@@ -737,6 +737,7 @@ extension Application: NSWindowDelegate {
     saved.tabs.dockWidths = w.tabs.dockWidths
     saved.tabs.changesDiffOptions = w.tabs.changesDiffOptions
     saved.tabs.comparisonRefs = w.tabs.comparisonRefs
+    saved.tabs.pageAddresses = w.tabs.pageAddresses.filter { moved.leaves.contains($0.key) }
     saved.tabs.outputItems = w.tabs.outputItems.filter { moved.leaves.contains($0.key) }
     saved.tabs.confirmTerminalClose = w.tabs.confirmTerminalClose
     saved.tabs.confirmTerminalPaste = w.tabs.confirmTerminalPaste
@@ -759,10 +760,26 @@ extension Application: NSWindowDelegate {
     w.extract(tab, pane)
     root.workspace.drafts.merge(w.drafts) { original, _ in original }
     w.displayTab()
-    root.spawn(saved, point, transferring: transferred)
+    // Several panes stay beside each other only in a window as wide as the one they come from.
+    let size = moved.leaves.count > 1 ? main.contentRect(forFrameRect: main.frame).size : nil
+    root.spawn(saved, point, size: size, transferring: transferred)
     w.showDraftWithoutTabs()
   }
-  func spawn(_ saved: SavedWorkspace, _ point: NSPoint?, transferring: [Pane: PaneView] = [:]) {
+
+  /// A window of its own with a new chat, beside the one it was asked from.
+  func newWindow(from w: Workspace) {
+    var saved = SavedWorkspace(w)
+    (saved.windows, saved.frame, saved.tabs, saved.drafts) = (nil, nil, Tabs(), [:])
+    saved.tabs.sidebar = w.tabs.sidebar
+    saved.tabs.sideWidth = w.tabs.sideWidth
+    saved.tabs.projectOrder = w.tabs.projectOrder
+    let corner = NSPoint(x: main.frame.minX + 28, y: main.frame.maxY - 28)
+    let child = root.spawn(saved, corner, size: main.contentRect(forFrameRect: main.frame).size)
+    child.workspace.newChat(w.current?.projectID)
+  }
+
+  @discardableResult
+  func spawn(_ saved: SavedWorkspace, _ point: NSPoint?, size: NSSize? = nil, transferring: [Pane: PaneView] = [:]) -> Application {
     let child = Application(server: workspace.server, live: workspace.live)
     children.append(child)
     child.parent = self
@@ -780,13 +797,27 @@ extension Application: NSWindowDelegate {
     }
     sync(child)
     w.focus(w.selected, markRead: false)
-    if saved.frame == nil { child.main.setContentSize(w.isTerminalWindow ? Measures.poppedTerminal : Measures.poppedWindow) }
+    if saved.frame == nil {
+      var size = size ?? (w.isTerminalWindow ? Measures.poppedTerminal : Measures.poppedWindow)
+      if let room = (main.screen ?? NSScreen.main)?.visibleFrame.size {
+        size = NSSize(width: min(size.width, room.width), height: min(size.height, room.height))
+      }
+      child.main.setContentSize(size)
+    }
     child.main.center()
     if let frame = saved.frame { child.main.setFrame(from: frame) }
-    if let point { child.main.setFrameTopLeftPoint(point) }
+    if let point {
+      child.main.setFrameTopLeftPoint(point)
+      if size != nil, let room = (main.screen ?? NSScreen.main)?.visibleFrame {
+        let frame = child.main.frame
+        child.main.setFrameOrigin(NSPoint(x: max(room.minX, min(frame.minX, room.maxX - frame.width)),
+          y: max(room.minY, min(frame.minY, room.maxY - frame.height))))
+      }
+    }
     if workspace.live { child.main.makeKeyAndOrderFront(nil) }
     w.changed?()
     scheduleSave()
+    return child
   }
   func sync(_ child: Application) {
     let w = child.workspace

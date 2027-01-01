@@ -1973,6 +1973,12 @@ final class Browser: Surface, NSSearchFieldDelegate {
     var sendToAgent: ((String) -> Void)?
     let picker = PagePointer()
     private var previewObserver: PreviewObserver?
+    /// The page that was asked for last, also when it did not answer.
+    var wanted: URL?
+    var serverWatch: Task<Void, Never>?
+    var staleWatch: Task<Void, Never>?
+    var keptPlace: CGPoint?
+    var isSeen: (Browser) -> Bool = { $0.window?.occlusionState.contains(.visible) == true && !$0.isHiddenOrHasHiddenAncestor }
     var usesPreviewControls = true
   #endif
   init(_ s: Style, _ initial: String = "") {
@@ -2090,6 +2096,8 @@ final class Browser: Surface, NSSearchFieldDelegate {
       page?.load(URLRequest(url: url))
       needsLayout = true
     #else
+      serverWatch?.cancel()
+      staleWatch?.cancel()
       guard let url = webAddress(address.stringValue) ?? previewStyle?.browserSearchURL(address.stringValue) else {
         empty.stringValue = "Use an HTTP or HTTPS address"
         empty.isHidden = false
@@ -2116,6 +2124,7 @@ final class Browser: Surface, NSSearchFieldDelegate {
       tryAgain.isHidden = true
       page?.isHidden = false
       reload.isEnabled = true
+      wanted = url
       page?.load(URLRequest(url: url))
     #endif
   }

@@ -814,11 +814,7 @@ extension Workspace {
         if let newChat = drafts[chat]?.newChat {
           path = newChat.worktreePath ?? folder.path
         } else if let remote = server as? RemoteServer {
-          guard let directory = await remote.directory(chat) else {
-            report("Folder unavailable.")
-            return
-          }
-          path = directory
+          path = await remote.loadedDirectory(chat) ?? folder.path
         } else {
           path = folder.path
         }
@@ -841,16 +837,14 @@ extension Workspace {
   func openMounted(_ ref: TerminalRef, chat: String, folder: Project) async {
     let draft = drafts[chat]?.newChat
     let known = draft.map { $0.worktreePath ?? folder.path }
-    let remote = hereServer as? RemoteServer
-    var path = known ?? (remote == nil ? folder.path : nil)
-    if path == nil { path = await remote?.directory(chat) }
+    let path: String
+    if let known { path = known } else { path = await (hereServer as? RemoteServer)?.loadedDirectory(chat) ?? folder.path }
     var failure: TerminalLaunchFailure?
     do {
-      guard let path else { throw FoxClientError.rejected("Folder unavailable.") }
       try await server.send(.openTerminal(ref, cwd: path, size: .init(cols: 90, rows: 28),
         worktree: draft?.worktreePath, projectRoot: folder.path))
     } catch {
-      failure = .init(message: error.localizedDescription, directory: path ?? folder.path, worktree: draft?.worktreePath,
+      failure = .init(message: error.localizedDescription, directory: path, worktree: draft?.worktreePath,
         model: nil, projectRoot: folder.path)
     }
     finishOpening(ref, .terminal(chat, ref.terminalID), failure: failure)
@@ -1034,6 +1028,11 @@ extension Workspace {
       let browser = Browser(s)
       #if FOX_STORE
         browser.allowsChatPreview = p.pinnedWorkspacePane == .preview
+      #else
+        if let saved = tabs.pageAddresses[key] {
+          browser.address.stringValue = saved
+          browser.loadPage()
+        }
       #endif
       host = PaneView(browser, "Browser", s)
     case .terminal(let chat, let id):

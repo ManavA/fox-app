@@ -334,9 +334,9 @@ import FoxKit
         return label
       }
       self.badge = badge.map {
-        let color = $0 == "Coming Soon" ? style.amber : $0 == "Credential rejected" ? style.red : style.text
+        let color = $0 == "Credential rejected" ? style.red : style.text
         let label = style.label(NativeStrings.parts($0), -3, color, .medium)
-        label.paint(($0 == "Not authenticated" ? style.muted : color).withAlphaComponent(0.10), style.corner(4))
+        label.paint(($0 == "Not signed in" ? style.muted : color).withAlphaComponent(0.10), style.corner(4))
         label.alignment = .center
         return label
       }

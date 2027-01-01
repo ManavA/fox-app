@@ -67,8 +67,7 @@ enum QuitChoice { case keep, stop, cancel }
     dialog.note(busy ? work.names
       : "Keep agents and terminals running in the background, or end local work and shut down the local server.")
     if work.controlsComputer { dialog.note("Agents cannot control this computer while Fox is closed.") }
-    dialog.note("Fox remembers Keep working. You can change it in Settings, General.")
-    _ = dialog.option(text("Do not ask again"), detail: nil, on: false) { ticked = $0 }
+    _ = dialog.option(text("Do not ask again"), detail: text("You can change this in Settings, General."), on: false) { ticked = $0 }
   }
   let choices: [(String, QuitChoice)] = [("Cancel", .cancel), ("Stop everything", .stop)] + (stopping ? [] : [("Keep working", .keep)])
   for (title, choice) in choices {
@@ -82,14 +81,7 @@ enum QuitChoice { case keep, stop, cancel }
 }
 
 extension QuitAction {
-  /// Keeping work is safe to repeat. Stopping it is repeated only when the person ticked the box.
-  func remembered(ticked: Bool) -> QuitAction? {
-    switch self {
-    case .keep: .keep
-    case .stop: ticked ? .stop : nil
-    case .ask: nil
-    }
-  }
+  func remembered(ticked: Bool) -> QuitAction? { ticked && self != .ask ? self : nil }
 }
 
 enum QuitStep: Equatable {

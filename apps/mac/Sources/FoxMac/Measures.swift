@@ -110,6 +110,7 @@ import AppKit
   static let conversationTopGap: CGFloat = 24
   static let composerTranscriptGap: CGFloat = 6
   static let edgeFade: CGFloat = 28
+  static let topFade: CGFloat = 24
   static let pickerGroupTop: CGFloat = 8
   static let pickerHeaderGap: CGFloat = 4
   static let pickerContentInset: CGFloat = 16

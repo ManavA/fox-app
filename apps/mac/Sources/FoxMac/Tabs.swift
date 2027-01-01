@@ -204,6 +204,8 @@ struct Tabs: Codable {
   var changesDiffOptions = ChangesDiffOptions()
   var comparisonRefs = [String: String]()
   var terminalLaunchFailures = [Pane: TerminalLaunchFailure]()
+  /// The page of each browser pane, so that it comes back after a restart.
+  var pageAddresses = [Pane: String]()
   var confirmTerminalClose = true
   var confirmTerminalPaste = true
   var markedUnread = Set<Pane>()
@@ -234,7 +236,7 @@ struct Tabs: Codable {
     case expandedSidebarShelves, sidebarProjectScope, sidebarIncludesNoProject, unreadTabs, mutedPanes
     case draftTitles, markedUnread, unreadTabSubjects, mutedTerminals, lastLaunch, hiddenTerminalLayouts, hiddenTerminalFocus, hiddenStandaloneTerminals, outputItems
     case emptyTerminalDocks, emptyTerminalDirectories
-    case terminalListPinned, terminalGroupFocus, dockWidths, changesDiffOptions, comparisonRefs, terminalLaunchFailures
+    case terminalListPinned, terminalGroupFocus, dockWidths, changesDiffOptions, comparisonRefs, terminalLaunchFailures, pageAddresses
     case confirmTerminalClose, confirmTerminalPaste, inactiveTerminalGroups, terminalSurfaceOrder, terminalRepositoryPins
     case placedDividers, rememberedTerminalModels, pinnedWorkspaceSurface, tabTerminalOwners
   }
@@ -268,7 +270,10 @@ struct Tabs: Codable {
     placedDividers = try values.decodeIfPresent(Set<UUID>.self, forKey: .placedDividers) ?? []
     changesDiffOptions = try values.decodeIfPresent(ChangesDiffOptions.self, forKey: .changesDiffOptions) ?? .init()
     comparisonRefs = try values.decodeIfPresent([String: String].self, forKey: .comparisonRefs) ?? [:]
-    terminalLaunchFailures = try values.decodeIfPresent([Pane: TerminalLaunchFailure].self, forKey: .terminalLaunchFailures) ?? [:]
+    // A shell that did not start gets a new try after a restart. An agent waits for the person.
+    terminalLaunchFailures = (try values.decodeIfPresent([Pane: TerminalLaunchFailure].self, forKey: .terminalLaunchFailures) ?? [:])
+      .filter { $0.key.terminalRef?.agent != nil || $0.value.worktreeFrom != nil }
+    pageAddresses = try values.decodeIfPresent([Pane: String].self, forKey: .pageAddresses) ?? [:]
     confirmTerminalClose = try values.decodeIfPresent(Bool.self, forKey: .confirmTerminalClose) ?? true
     confirmTerminalPaste = try values.decodeIfPresent(Bool.self, forKey: .confirmTerminalPaste) ?? true
     lastLaunch = try values.decodeIfPresent(String.self, forKey: .lastLaunch)

@@ -109,7 +109,7 @@ private final class FrontWindow: NSWindow {
     panel.setScope(.branch)
     await panel.previewTask?.value
     panel.layoutSubtreeIfNeeded()
-    #expect(panel.status.stringValue == "No net changes in this selection.")
+    #expect(panel.status.stringValue == "No changes")
     let above = try #require(panel.subviews.firstIndex(of: panel.status))
     let below = try #require(panel.subviews.firstIndex(of: panel.inlineDiff))
     #expect(!panel.status.isHidden && above > below)

@@ -233,7 +233,7 @@ extension Settings {
     case "defaultProjectScripts":
       value?.elements.isEmpty == false
         ? value?.elements.compactMap { $0.fields["name"]?.string }.joined(separator: ", ") ?? ""
-        : "No actions configured."
+        : "No actions yet"
     default: ""
     }
   }
@@ -360,7 +360,7 @@ extension Settings {
     let environmentWide = targets.first?.project == nil
     let key = "defaultProjectScripts"
     rows.section(environmentWide ? "Default actions" : "Actions", gapAfter: environmentWide ? 48 : 25,
-      subtitle: environmentWide ? "Inherited by every project on this computer unless overridden." : nil)
+      subtitle: environmentWide ? "For every project on this computer that has no actions of its own." : nil)
     let connected = connectedProjectSettingTargets(targets)
     let lists = connected.map { ProjectSettingsValues.scripts(for: $0.project, in: projectSettings.settings[$0.environment.id] ?? [:]) }
     let scripts = lists.first ?? []
@@ -371,7 +371,7 @@ extension Settings {
       rows.item("Different actions across folders",
         "Narrow the selection above to one folder to edit its list. Adding an action here adds it to every selected folder.")
     } else if scripts.isEmpty {
-      let empty = workspace.s.label(NativeStrings.text("No actions configured."), -1, workspace.s.muted)
+      let empty = workspace.s.label(NativeStrings.text("No actions yet"), -1, workspace.s.muted)
       rows.block(ProjectInsetLabel(empty), height: 37)
     } else {
       for script in scripts {

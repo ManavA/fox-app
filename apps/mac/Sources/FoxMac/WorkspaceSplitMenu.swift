@@ -472,7 +472,7 @@ extension Workspace {
       let directory: String?
       if let known = sourceInfo?.cwd ?? worktree ?? emptyDirectory { directory = known }
       else if draft != nil { directory = projectPath ?? workspaceLaunchProject?.path }
-      else if let remote = hereServer as? RemoteServer { directory = await remote.directory(chat) ?? projectPath }
+      else if let remote = hereServer as? RemoteServer { directory = await remote.loadedDirectory(chat) ?? projectPath }
       else { directory = projectPath }
       var failure: TerminalLaunchFailure?
       do {

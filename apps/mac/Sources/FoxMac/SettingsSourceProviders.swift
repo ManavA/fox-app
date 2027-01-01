@@ -65,21 +65,32 @@ extension Settings {
         icon: "", controls: [sourceRefresh(rows, label: "Scan")])
       return
     }
-    if !systems.isEmpty {
-      rows.section("Version Control" + suffix, gapAfter: 38, headerAction: rescan)
-      for item in systems { sourceDiscoveryRow(scope, host: host, item: item.fields, provider: false) }
+    func ready(_ item: JSONValue) -> Bool { item.fields["status"] == .string("available") }
+    let offered = systems.filter { $0.fields["implemented"] != .bool(false) }
+    let here = (systems: offered.filter(ready), providers: providers.filter(ready))
+    let away = offered.filter { !ready($0) }.map { ($0, false) } + providers.filter { !ready($0) }.map { ($0, true) }
+    rows.section("Version Control" + suffix, gapAfter: 38, headerAction: rescan)
+    for item in here.systems { sourceDiscoveryRow(scope, host: host, item: item.fields, provider: false) }
+    if here.systems.isEmpty { rows.item("Git is not installed on this computer", icon: "") }
+    if !here.providers.isEmpty {
+      rows.section("Source control providers")
+      for item in here.providers { sourceDiscoveryRow(scope, host: host, item: item.fields, provider: true) }
     }
-    if !providers.isEmpty {
-      rows.section("Source control providers" + (systems.isEmpty ? suffix : ""), headerAction: systems.isEmpty ? rescan : nil)
-      for item in providers { sourceDiscoveryRow(scope, host: host, item: item.fields, provider: true) }
-    }
+    guard !away.isEmpty else { return }
+    let key = host.id + ":more-services"
+    if let targetRow, away.contains(where: { $0.0.fields["label"]?.string == targetRow }) { sourceControl.expanded.insert(key) }
+    let open = sourceControl.expanded.contains(key)
+    rows.block(sourceDisclosure("More services", open: open) { [weak self, weak rows] in
+      guard let self, let rows else { return }
+      toggleSourceDisclosure(key, rows: rows)
+    }, height: 40, target: "More services")
+    if open { for (item, provider) in away { sourceDiscoveryRow(scope, host: host, item: item.fields, provider: provider) } }
   }
 
   private func sourceDiscoveryRow(_ scope: SourceControlScope, host: SourceTarget, item: [String: JSONValue], provider: Bool) {
     let rows = scope.rows
     guard let label = item["label"]?.string, let kind = item["kind"]?.string else { return }
     let available = item["status"] == .string("available")
-    let coming = item["implemented"] == .bool(false)
     let auth = item["auth"]?.fields ?? [:]
     let authenticated = auth["status"] == .string("authenticated")
     let unauthenticated = auth["status"] == .string("unauthenticated")
@@ -90,20 +101,22 @@ extension Settings {
     let revealed = sourceControl.expanded.contains(revealKey)
     let supportsDetails = ["github", "gitcafe", "tanstack-source", "bitbucket", "bitbucket-data-center"].contains(kind)
     let hint = item["installHint"]?.string ?? ""
+    func plain(_ text: String) -> String { text.contains("`") ? "" : text }
     let detail: String
-    if coming { detail = NativeStrings.format("Support for %@ is coming soon.", label) }
-    else if !available { detail = NativeStrings.format("Not available on this server: %@", hint) }
+    if !available {
+      detail = NativeStrings.text(hint.contains("another CPU architecture") ? "It does not run on this computer" : "Not installed")
+    }
     else if !provider { detail = "Available" }
     else if authenticated {
       detail = (account.map { NativeStrings.format("Signed in as %@", revealed ? $0 : "••••••") } ?? NativeStrings.text("Signed in"))
         + (sourceOption(auth["detail"]).map { " · " + $0 } ?? "")
-    } else if unauthenticated, let command = item["executable"]?.string {
+    } else if unauthenticated, item["executable"]?.string != nil {
       let accounts = auth["accounts"]?.elements ?? []
       detail = accounts.contains { $0.fields["authenticated"] == .bool(true) }
         ? sourceOption(auth["detail"]) ?? NativeStrings.format("Every %@ host is turned off.", label)
-        : NativeStrings.format("%1$@ is not signed in on this server. Sign in there with the %2$@ command to use its pull requests.", label, command)
-    } else if unauthenticated { detail = NativeStrings.text("Available") + ". " + hint }
-    else { detail = NativeStrings.format("Could not verify %@.", label) + " " + (sourceOption(auth["detail"]) ?? hint) }
+        : NativeStrings.text("Sign in on this computer to use its pull requests.")
+    } else if unauthenticated { detail = plain(hint) }
+    else { detail = NativeStrings.format("Could not verify %@.", label) + " " + plain(sourceOption(auth["detail"]) ?? hint) }
     var controls: [NSView] = []
     if available && authenticated && account != nil {
       let reveal = workspace.s.button("", revealed ? "eye.slash" : "eye") { [weak self, weak rows] in
@@ -131,15 +144,15 @@ extension Settings {
         guard let self, let rows else { return }
         sourceHostPatch(rows, host, "offeredSourceControlProviders", .object([kind: .bool(value)]))
       })
-    } else if !coming {
+    } else {
       let status = SettingsSwitch(label, on: available, enabled: false) { _ in }
       status.reportsAvailability = true
       controls.append(status)
     }
     rows.item(label, detail, icon: "", image: sourceMark(kind, ready: available && (!provider || authenticated)),
-      controls: controls, stateColor: workspace.s.muted.withAlphaComponent(coming ? 0.65 : 0.8),
+      controls: controls, stateColor: workspace.s.muted.withAlphaComponent(0.8),
       headingDetail: sourceOption(item["version"]),
-      badge: coming ? "Coming Soon" : available && unauthenticated ? "Not authenticated" : nil)
+      badge: available && unauthenticated ? "Not signed in" : nil)
     guard open, supportsDetails, let config else { return }
     let fields = config.settings["sourceControlHosts"]?.fields[kind]?.fields ?? [:]
     let writable = host.permissions.contains("settings:write") && config.managedPolicy?.locks("sourceControlHosts.\(kind)") != true

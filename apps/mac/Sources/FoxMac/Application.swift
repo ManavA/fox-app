@@ -928,6 +928,7 @@ import FoxKit
     add("File", "Open Prompt Link…") { _, w in w.askForDraftLink() }
     add("Chat", "Start triage") { _, w in w.startTriageDraft() }
     add("File", "New Chat…", "n") { _, w in w.startNewChat() }
+    add("File", "New Window", "n", [.control, .command]) { a, w in a.newWindow(from: w) }
     #if !FOX_STORE
       if !root.workspace.recoveredDrafts.isEmpty {
         add("File", "Recovered Drafts…") { app, _ in app.root.showRecoveredDrafts() }

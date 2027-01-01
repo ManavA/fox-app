@@ -161,7 +161,7 @@ extension ChangesPanelTests {
     #expect(panel.inlineDiff.context["distance.ts"]?[1] == "// Ridge trail")
     panel.setScope(.uncommitted)
     await panel.previewTask?.value
-    #expect(panel.status.stringValue == "No net changes in this selection.")
+    #expect(panel.status.stringValue == "No changes")
     panel.selectedTurn = 2
     panel.setScope(.turn)
     await panel.previewTask?.value

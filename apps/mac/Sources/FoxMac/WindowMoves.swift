@@ -22,6 +22,7 @@ extension Application {
     for leaf in leaves {
       if let ref = leaf.terminalRef, w.openingTerminals.remove(ref) != nil { other.openingTerminals.insert(ref) }
       if let failure = w.tabs.terminalLaunchFailures.removeValue(forKey: leaf) { other.tabs.terminalLaunchFailures[leaf] = failure }
+      if let address = w.tabs.pageAddresses.removeValue(forKey: leaf) { other.tabs.pageAddresses[leaf] = address }
       if let item = w.tabs.outputItems.removeValue(forKey: leaf) { other.tabs.outputItems[leaf] = item }
       if w.tabs.markedUnread.contains(leaf) { other.tabs.markedUnread.insert(leaf) }
       if w.tabs.mutedTerminals.contains(leaf) { other.tabs.mutedTerminals.insert(leaf) }

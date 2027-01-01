@@ -940,6 +940,8 @@ struct ModelPickerSection: Identifiable {
           .fixedSize().frame(height: 16)
           .offset(x: ModelPickerPlacement.nameStart(width: width, center: cell * (CGFloat(current) + 0.5), area: area.size.width), y: 25)
       }
+      // The steps are placed by offsets, so without this the last one is outside the ring and the clicks.
+      .frame(width: area.size.width, height: area.size.height, alignment: .topLeading)
       .contentShape(Rectangle())
       .gesture(DragGesture(minimumDistance: 0).onChanged { press in
         let index = min(labels.count - 1, max(0, Int(press.location.x / cell)))

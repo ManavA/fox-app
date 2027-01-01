@@ -107,7 +107,12 @@
       browser?.clearConsole()
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-      if let url = webView.url { browser?.address.stringValue = url.absoluteString }
+      if let url = webView.url {
+        browser?.address.stringValue = url.absoluteString
+        browser?.wanted = url
+      }
+      browser?.serverWatch?.cancel()
+      browser?.returnToPlace()
       browser?.previewError(nil)
       browser?.titleChanged?()
       browser?.needsLayout = true
@@ -125,7 +130,7 @@
     ) {
       if (error as NSError).code != NSURLErrorCancelled {
         let url = (error as NSError).userInfo[NSURLErrorFailingURLErrorKey] as? URL ?? webView.url
-        browser?.unanswered(url)
+        browser?.unanswered(url, off: (error as NSError).code == NSURLErrorCannotConnectToHost)
       }
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -158,11 +163,13 @@
       log.scrollToEndOfDocument(nil)
     }
 
-    func unanswered(_ url: URL?) {
+    func unanswered(_ url: URL?, off: Bool = false) {
       previewError("Could not reach this address.")
-      if let url, let host = url.host, Style.nearbyAddress(host + (url.port.map { ":\($0)" } ?? "")) != nil {
-        empty.stringValue = NativeStrings.format("%@ does not answer. Is its server running?", host + (url.port.map { ":\($0)" } ?? ""))
+      if let url, let name = url.nearbyName {
+        empty.stringValue = NativeStrings.format(off ? "The server at %@ is off" : "%@ does not answer. Is its server running?", name)
+        waitForServer(url)
       }
+      titleChanged?()
       needsLayout = true
     }
 
