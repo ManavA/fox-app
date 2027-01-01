@@ -171,6 +171,7 @@ const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "fox-app project rename",
   "fox-app thread",
   "fox-app thread list",
+  "fox-app thread overview",
   "fox-app thread start",
   "fox-app thread send",
   "fox-app thread show",
