@@ -1018,7 +1018,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   }
   func steerQueue() {
     guard online, let target = activeRunID,
-      let run = transcript.items.first(where: { $0.state == .queued && $0.role == .user })?.runID
+      let run = queuedComposerItems.first?.runID
     else { return }
     Task {
       do {

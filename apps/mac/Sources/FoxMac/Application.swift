@@ -1094,7 +1094,9 @@ import FoxKit
         }
         if let browser = w.focusedBrowser { browser.zoomPage(step); return }
         var value = w.p
-        value.size = step == 0 ? 15 : min(22, max(12, value.size + step))
+        if step == 0 { value.fontSizeInterface = nil }
+        if let size = value.fontSizeInterface { value.fontSizeInterface = min(22, max(12, size + step)) }
+        else { value.size = step == 0 ? 15 : min(22, max(12, value.size + step)) }
         w.apply(value)
       }
     }

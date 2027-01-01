@@ -305,6 +305,26 @@ import UserNotifications
     #expect(w.warning == NativeStrings.text("Connection lost. Retrying… Your drafts are saved."))
   }
 
+  @Test func textSizeAlsoStepsFromTheSizeOfTheSettings() {
+    let (_, w) = stage()
+    var p = w.p
+    p.fontSizeInterface = 18
+    w.apply(p)
+    #expect(w.s.size == 18)
+    w.performCommand("Larger Text")
+    #expect(w.s.size == 19)
+    w.performCommand("Actual Size")
+    #expect(w.p.fontSizeInterface == nil && w.s.size == CGFloat(w.p.size))
+  }
+
+  @Test func aSplitClosesFromTheMenu() {
+    let (app, w) = stage()
+    w.showPanel(.chat("b"))
+    #expect(w.leaves.count == 2 && app.menuState("Close Split").enabled)
+    w.performCommand("Close Split")
+    #expect(w.leaves.count == 1)
+  }
+
   // MARK: Window
 
   @Test func aNarrowWindowClosesTheListByClickAndEscape() {
