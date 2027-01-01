@@ -888,6 +888,7 @@ struct ModelPickerSection: Identifiable {
     .accessibilityValue(values[current].title)
     .accessibilityAdjustableAction { move($0 == .increment ? 1 : -1) }
     .disabled(!online || !availableSelection || values.count < 2 || (focus == .thinking && promptThinking?.isInBody == true))
+    .contentShape(.focusEffect, RoundedRectangle(cornerRadius: style.corner(8)))
     .focusable()
     .focused($traitFocus, equals: focus)
     .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
@@ -940,7 +941,7 @@ struct ModelPickerSection: Identifiable {
           .fixedSize().frame(height: 16)
           .offset(x: ModelPickerPlacement.nameStart(width: width, center: cell * (CGFloat(current) + 0.5), area: area.size.width), y: 25)
       }
-      // The steps are placed by offsets, so without this the last one is outside the ring and the clicks.
+      // The steps are placed by offsets, so without this the last one is outside the area for clicks.
       .frame(width: area.size.width, height: area.size.height, alignment: .topLeading)
       .contentShape(Rectangle())
       .gesture(DragGesture(minimumDistance: 0).onChanged { press in

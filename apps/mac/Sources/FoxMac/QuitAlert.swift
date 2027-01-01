@@ -67,7 +67,8 @@ enum QuitChoice { case keep, stop, cancel }
     dialog.note(busy ? work.names
       : "Keep agents and terminals running in the background, or end local work and shut down the local server.")
     if work.controlsComputer { dialog.note("Agents cannot control this computer while Fox is closed.") }
-    _ = dialog.option(text("Do not ask again"), detail: text("You can change this in Settings, General."), on: false) { ticked = $0 }
+    _ = dialog.option(text("Do not ask again"), detail: nil, on: false) { ticked = $0 }
+    dialog.note("You can change this in Settings, General.")
   }
   let choices: [(String, QuitChoice)] = [("Cancel", .cancel), ("Stop everything", .stop)] + (stopping ? [] : [("Keep working", .keep)])
   for (title, choice) in choices {
