@@ -298,7 +298,7 @@ function startThreadOverlayRetention(router: AppRouter): void {
  */
 export function startAppServices(): AppRouter {
   // Ahead of the history: the provider auth code must leave the address before anything reads it.
-  startProviderAuthDelivery();
+  if (!import.meta.env.FOX_LINK_WEB_BUILD) startProviderAuthDelivery();
 
   // Electron loads the app from a file-backed shell, so hash history avoids path resolution issues.
   const router = getRouter(
@@ -355,7 +355,7 @@ export function startAppServices(): AppRouter {
   startModelPreferencesMigration();
   startFollowingWorkspaceDefaults();
   startAgentOpenedPreviews();
-  if (isElectron) startElectronBrowserHost();
+  if (!import.meta.env.FOX_LINK_WEB_BUILD && isElectron) startElectronBrowserHost();
   startPreviewTitleRecording();
   startBrowserProfileReporting();
   registerOpenFavoriteEditorCommand();
@@ -383,7 +383,7 @@ export function startAppServices(): AppRouter {
   startMainAppLocationTracking(router, { rememberThread: isElectron });
   startWorkspaceFocus(router);
   startThreadVisitedMigration(appAtomRegistry);
-  startSshPasswordPromptQueue();
+  if (!import.meta.env.FOX_LINK_WEB_BUILD) startSshPasswordPromptQueue();
 
   return router;
 }

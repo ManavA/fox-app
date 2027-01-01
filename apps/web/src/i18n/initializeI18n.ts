@@ -12,7 +12,7 @@ async function loadTranslations(locale: string): Promise<unknown> {
   return module.default;
 }
 
-initializeGT({
+export const i18nReady = initializeGT({
   defaultLocale: DEFAULT_LOCALE,
   locales: [...SUPPORTED_LOCALES],
   loadTranslations,

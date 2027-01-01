@@ -1,3 +1,5 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Vite reads the HTML entry in its build process.
+import * as NodeFS from "node:fs";
 import * as NodeZlib from "node:zlib";
 
 import react from "@vitejs/plugin-react";
@@ -27,7 +29,8 @@ import {
   WEB_APP_BASE_NAME,
 } from "./src/branding.logic";
 
-const repoEnv = loadRepoEnv();
+const linkPageBuild = process.env.FOX_LINK_WEB_BUILD === "1";
+const repoEnv = linkPageBuild ? {} : loadRepoEnv();
 Object.assign(process.env, repoEnv);
 
 // Signal single-origin dev explicitly; loadRepoEnv can restore deleted URL keys from .env.
@@ -444,7 +447,17 @@ export default defineConfig(({ command, mode }) => {
       },
     },
     assetsInclude: ["**/*.wasm"],
+    ...(linkPageBuild ? { envDir: false } : {}),
     plugins: [
+      linkPageBuild
+        ? {
+            name: "fox-link:document",
+            transformIndexHtml: {
+              order: "pre",
+              handler: () => NodeFS.readFileSync(new URL("./link.html", import.meta.url), "utf8"),
+            },
+          }
+        : undefined,
       bootstrapDocumentPlugin(configuredAppVersion),
       devCompressionPlugin(),
       desktopFrontendPlugin(),
@@ -487,9 +500,12 @@ export default defineConfig(({ command, mode }) => {
       ],
     },
     define: {
-      "import.meta.env.VITE_WS_URL": JSON.stringify(configuredWsUrl ?? ""),
+      "import.meta.env.FOX_LINK_WEB_BUILD": JSON.stringify(linkPageBuild),
+      "import.meta.env.VITE_WS_URL": JSON.stringify(linkPageBuild ? "" : (configuredWsUrl ?? "")),
       // Override .env URLs with empty values in single-origin dev so clients use window.location.origin.
-      "import.meta.env.VITE_HTTP_URL": JSON.stringify(configuredHttpUrl ?? ""),
+      "import.meta.env.VITE_HTTP_URL": JSON.stringify(
+        linkPageBuild ? "" : (configuredHttpUrl ?? ""),
+      ),
       "import.meta.env.VITE_T3CODE_RELAY_URL": JSON.stringify(configuredRelayUrl),
       "import.meta.env.VITE_CLERK_PUBLISHABLE_KEY": JSON.stringify(configuredClerkPublishableKey),
       "import.meta.env.VITE_CLERK_JWT_TEMPLATE": JSON.stringify(configuredClerkJwtTemplate),
@@ -501,10 +517,14 @@ export default defineConfig(({ command, mode }) => {
         configuredRelayTracingDataset,
       ),
       "import.meta.env.VITE_RELAY_OTLP_TRACES_TOKEN": JSON.stringify(configuredRelayTracingToken),
-      "import.meta.env.VITE_HOSTED_APP_URL": JSON.stringify(configuredHostedAppUrl ?? ""),
-      "import.meta.env.VITE_HOSTED_APP_CHANNEL": JSON.stringify(configuredHostedAppChannel),
+      "import.meta.env.VITE_HOSTED_APP_URL": JSON.stringify(
+        linkPageBuild ? "" : (configuredHostedAppUrl ?? ""),
+      ),
+      "import.meta.env.VITE_HOSTED_APP_CHANNEL": JSON.stringify(
+        linkPageBuild ? "" : configuredHostedAppChannel,
+      ),
       "import.meta.env.T3CODE_DESKTOP_UPDATE_REPOSITORY": JSON.stringify(
-        configuredDesktopUpdateRepository,
+        linkPageBuild ? "" : configuredDesktopUpdateRepository,
       ),
       "import.meta.env.VITE_RELEASE_CHANNEL": JSON.stringify(configuredReleaseChannel),
       "import.meta.env.APP_VERSION": JSON.stringify(configuredAppVersion),
@@ -567,13 +587,14 @@ export default defineConfig(({ command, mode }) => {
       devSourcemap: buildSourcemap !== false,
     },
     build: {
-      outDir: "dist",
+      outDir: linkPageBuild ? "dist-link" : "dist",
       emptyOutDir: true,
-      manifest: true,
-      sourcemap: buildSourcemap,
+      manifest: !linkPageBuild,
+      sourcemap: !linkPageBuild && buildSourcemap,
+      reportCompressedSize: !linkPageBuild,
       ...(builtDev ? { watch: { exclude: rolldownWatchExclude } } : {}),
       rolldownOptions: {
-        input: ["index.html", "epub-preview.html"],
+        input: linkPageBuild ? ["index.html"] : ["index.html", "epub-preview.html"],
         output: {
           // PDF.js resolves decoder modules and ICC data relative to wasmUrl.
           assetFileNames: (asset) =>

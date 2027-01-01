@@ -11,7 +11,9 @@ for (const name of ["dispose", "asyncDispose"] as const) {
 }
 
 // Shared dev chunks need the React refresh preamble first. Catch failures before React mounts.
-export const boot = import("./main")
+export const boot = import("./i18n/initializeI18n")
+  .then(({ i18nReady }) => i18nReady)
+  .then(() => import("./main"))
   .then(({ startup }) => startup)
   .catch((error: unknown) => {
     if (!chunkLoadState.reloadScheduled) showBootError(error);

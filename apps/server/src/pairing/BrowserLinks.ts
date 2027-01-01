@@ -125,7 +125,7 @@ const make = Effect.gen(function* () {
   const sessions = yield* SessionStore.SessionStore;
   const grants = yield* PairingGrantStore.PairingGrantStore;
   const mainServer = yield* MainServer;
-  const page = yield* PairRelay.BrowserPage;
+  const browserPageFor = yield* PairRelay.BrowserPage;
   const context = yield* Effect.context<never>();
   const runFork = Effect.runForkWith(context);
   const runPromise = Effect.runPromiseWith(context);
@@ -542,6 +542,7 @@ const make = Effect.gen(function* () {
   return BrowserLinks.of({
     offer: Effect.fn("BrowserLinks.offer")(function* (pairingLinkId) {
       const { on, address } = yield* relay.view;
+      const page = browserPageFor(address);
       if (!on || page === null) return { way: null, why: "off" };
       if (isFull()) return { way: null, why: "full" };
       const now = yield* Clock.currentTimeMillis;
@@ -581,13 +582,20 @@ const make = Effect.gen(function* () {
 
 export const layer = Layer.effect(BrowserLinks, make);
 
-/** `FOX_LINK_PAGE_URL` names it until the app has one of its own. */
+const DEFAULT_FOX_LINK_PAGE_URL = "https://link.foxapp.us";
+
 export const layerPage = Layer.effect(
   PairRelay.BrowserPage,
   Effect.map(HostProcess.Environment, ({ FOX_LINK_PAGE_URL: typed }) => {
-    const url = typed === undefined ? null : URL.parse(typed);
-    if (url === null) return null;
+    if (typed === undefined) {
+      return (address: string) =>
+        address === PairRelay.PUBLIC_RELAY ? DEFAULT_FOX_LINK_PAGE_URL : null;
+    }
+    const url = URL.parse(typed);
+    if (url === null) return () => null;
     const here = ["127.0.0.1", "localhost"].includes(url.hostname);
-    return url.protocol === "https:" || (here && url.protocol === "http:") ? url.origin : null;
+    const origin =
+      url.protocol === "https:" || (here && url.protocol === "http:") ? url.origin : null;
+    return () => origin;
   }),
 );

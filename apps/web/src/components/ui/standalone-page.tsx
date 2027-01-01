@@ -1,8 +1,11 @@
 import type { ReactNode, Ref } from "react";
 
 import { APP_BASE_NAME } from "../../branding";
+import { useRenderedAppearance } from "../../hooks/useTheme";
 
 export function StandalonePage({ children }: { readonly children: ReactNode }) {
+  // These routes can render before the app shell subscribes to the theme.
+  useRenderedAppearance();
   return (
     // The page owns scrolling because root cannot scroll; safe centering keeps oversized cards top-aligned.
     <div className="flex h-full items-center-safe justify-center overflow-y-auto scrollbar-gutter-both bg-background px-4 py-10 text-foreground sm:px-6">

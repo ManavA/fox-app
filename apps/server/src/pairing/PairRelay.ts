@@ -37,7 +37,7 @@ import * as PairClient from "./PairClient.ts";
 import * as PairKeys from "./PairKeys.ts";
 
 const SECRET = "pair-relay";
-const PUBLIC_RELAY = "https://relay.foxapp.us";
+export const PUBLIC_RELAY = "https://relay.foxapp.us";
 /** The relay is a stranger, so what it may make this computer hold is small. */
 const MAX_MESSAGE_BYTES = 1024 * 1024;
 /** The longest true answer is one line. */
@@ -96,9 +96,10 @@ export interface RelayGuest {
 }
 
 /** Where the page for browsers in other networks is served from. Null offers this way to nobody. */
-export const BrowserPage = Context.Reference<string | null>("t3/pairing/BrowserPage", {
-  defaultValue: () => null,
-});
+export const BrowserPage = Context.Reference<(address: string) => string | null>(
+  "t3/pairing/BrowserPage",
+  { defaultValue: () => () => null },
+);
 
 /** What became of the line for a guest. "word": the relay wants an invite, or another one. */
 export type GuestArrival = "in" | "off" | "word" | "limit" | "ended" | "unreachable";
@@ -177,7 +178,7 @@ const make = Effect.gen(function* () {
   let registration: RegistrationLease | undefined;
   const lines = new Map<string, Line>();
   const guests = new Map<string, RelayGuest>();
-  const page = yield* BrowserPage;
+  const browserPageFor = yield* BrowserPage;
   const guestLines = new Map<string, RelayLine>();
   /** The relay turned away the last line for a guest. The line goes with its code; this stays. */
   let guestRefused = false;
@@ -551,6 +552,7 @@ const make = Effect.gen(function* () {
       if (any("connecting")) return "connecting";
       return over("replaced") ? "replaced" : "ended";
     };
+    const page = browserPageFor(address);
     return {
       on,
       address,

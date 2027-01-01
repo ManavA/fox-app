@@ -183,7 +183,7 @@ export function HostedPairingRouteSurface({
   nextPath = "/",
   onPaired,
 }: {
-  /** Where "Open app" leads: the chat that the link was made for, else the start page. */
+  /** The linked chat or the start page. */
   readonly nextPath?: string;
   readonly onPaired?: () => void;
 }) {
@@ -393,7 +393,11 @@ export function HostedPairingRouteSurface({
         ) : null}
         {status === "paired" ? (
           <Button size="sm" variant="outline" onClick={() => (window.location.href = nextPath)}>
-            <T>Open app</T>
+            {import.meta.env.FOX_LINK_WEB_BUILD && nextPath !== "/" ? (
+              m(msg("Open chat"))
+            ) : (
+              <T>Open app</T>
+            )}
           </Button>
         ) : null}
       </div>
