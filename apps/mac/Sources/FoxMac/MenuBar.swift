@@ -243,9 +243,10 @@ extension Application: NSMenuItemValidation {
     case "Stop": return .init(enabled: chat?.working == true)
     case "Next Chat Needing Attention":
       return .init(enabled: w.shell.chats.contains { $0.status == .needsYou && $0.id != w.current?.id })
-    case "Attach Files…", "Choose Model", "Choose Thinking", "Chat Outline", "Copy Message", "First Message", "Latest Message",
-      "Previous message", "Next message":
+    case "Attach Files…", "Choose Model", "Choose Thinking", "Chat Outline", "Copy Message":
       return .init(enabled: chat != nil)
+    case "First Message", "Latest Message", "Previous message", "Next message":
+      return .init(enabled: chat != nil && chat?.program == nil)
     case "Open in program":
       return .init(enabled: chat != nil, title: NativeStrings.text(chat.map { w.isShownInProgram($0.id) } == true ? "Continue in Fox view" : title))
     case "Rename Chat…", "Archive Chat", "Delete…", "Snooze…", "Mark as Read", "New Group…", "Add to Group…":
