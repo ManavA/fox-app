@@ -5,6 +5,7 @@ mod card;
 mod keyboard;
 pub mod signer;
 pub mod text;
+mod trust;
 
 use crate::backend::{
     Backend, Button, ElementAction, MenuBarItem, PermissionState, Pointer, moves,
@@ -44,6 +45,7 @@ use std::process::Command;
 use std::ptr::NonNull;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
+use trust::trusted_for_all;
 
 const FOCUS_LIMIT: Duration = Duration::from_millis(150);
 const MAX_NODES: usize = 4_000;
@@ -792,11 +794,7 @@ impl Backend for Mac {
 
     fn permissions(&mut self) -> Vec<PermissionState> {
         vec![
-            PermissionState {
-                id: Permission::Accessibility,
-                granted: trusted(),
-                detail: None,
-            },
+            trust::state(trusted_for_all(), trusted()),
             PermissionState {
                 id: Permission::ScreenRecording,
                 granted: CGPreflightScreenCaptureAccess() || new_process_may_record(),

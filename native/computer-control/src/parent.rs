@@ -57,7 +57,8 @@ fn is_main(helper: &Path, parent: &Path) -> bool {
 #[cfg(any(target_os = "macos", test))]
 fn runs_as_node(args: &[u8]) -> bool {
     args.split(|byte| *byte == 0)
-        .any(|part| part.starts_with(b"ELECTRON_RUN_AS_NODE=") && !part.ends_with(b"="))
+        .filter_map(|part| part.strip_prefix(b"ELECTRON_RUN_AS_NODE="))
+        .any(|value| !value.is_empty())
 }
 
 /// A copied bundle can hold another program in the place of Fox. `own` is None when the signature of
@@ -204,6 +205,10 @@ mod tests {
         assert!(!runs_as_node(
             b"\x01\0\0\0/Fox\0Fox\0ELECTRON_RUN_AS_NODE=\0"
         ));
+        for value in ["1=", "="] {
+            let args = format!("\x01\0\0\0/Fox\0Fox\0ELECTRON_RUN_AS_NODE={value}\0");
+            assert!(runs_as_node(args.as_bytes()), "{value}");
+        }
         assert!(signed_alike(Some(None), None));
         assert!(!signed_alike(None, None));
         assert!(!signed_alike(None, Some(("T", "com.foxapp.native"))));

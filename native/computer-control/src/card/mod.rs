@@ -163,6 +163,9 @@ pub enum Message {
     /// The person asked for a permission again while the card is open.
     Start {
         id: String,
+        /// The person agreed that System Settings may quit for this.
+        #[serde(default)]
+        anew: bool,
     },
     Focus {
         id: String,

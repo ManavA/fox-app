@@ -575,6 +575,11 @@ impl View {
 impl super::Card {
     fn grant(&mut self, index: usize) {
         let id = self.setup.rows[index].id.clone();
-        self.event(Event::Grant(&id));
+        if self.flow.missing(self.now()) == Some(&id) {
+            // The desktop app asks the person and answers with a start.
+            super::emit(&serde_json::json!({ "event": "anew", "id": id }));
+        } else {
+            self.event(Event::Grant(&id));
+        }
     }
 }
