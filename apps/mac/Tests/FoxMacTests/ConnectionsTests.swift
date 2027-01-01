@@ -179,6 +179,34 @@ import Testing
   }
 }
 
+@Suite(.serialized) @MainActor struct ControlOfThisMacTests {
+  @Test(arguments: [true, false]) func thePageAsksInPlainWordsOnThisMac(local: Bool) async throws {
+    let suite = "FoxControlTests." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let host = ProjectSettingsTestHost(settings: ["enableComputerControl": .bool(true)], configuration: [
+      "computerControl.status": .object(["approved": .bool(false), "availability": .string("ready"), "platform": .string("darwin")]),
+      "computerControl.turnOn": .object([:]), "server.discoverSourceControl": .object([:])])
+    let app = Application(server: host, live: false,
+      destination: Destination(base: try #require(URL(string: "http://127.0.0.1:9")), environmentID: "home", local: local), defaults: defaults)
+    defer { app.main.close() }
+    app.workspace.connected = true
+    app.workspace.permissions = ["settings:write"]
+    let settings = Settings(app.workspace)
+    settings.frame.size = SettingsWindow.initialSize
+    settings.select(.permissions)
+    func texts() -> [String] { lookViews(settings).compactMap { ($0 as? NSTextField)?.stringValue } }
+    let wanted = local ? "Fox may not use this Mac yet" : "Needs your answer in the desktop app"
+    for _ in 0..<200 where !texts().contains(wanted) { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(texts().contains(wanted))
+    let button = try #require(lookViews(settings).compactMap { $0 as? NSButton }
+      .first { $0.accessibilityLabel() == (local ? "Allow" : "Ask in the desktop app") + " computer control" })
+    button.performClick(nil)
+    for _ in 0..<200 where await host.requests("computerControl.turnOn").isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(await host.requests("computerControl.turnOn").count == 1)
+  }
+}
+
 /// Holds a sheet without showing it.
 @MainActor final class SheetWindow: NSWindow {
   private var held: NSWindow?

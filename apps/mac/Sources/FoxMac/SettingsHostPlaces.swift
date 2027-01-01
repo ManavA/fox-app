@@ -1083,9 +1083,11 @@ extension Settings {
       if status == nil, let reason = host.failure("computerControl.status") { host.unavailable("Could not check permissions", reason) }
       if let status, status["approved"]?.bool != true, status["availability"]?.string == "ready" {
         rows.section("Not on yet")
-        rows.item("Needs your answer in the desktop app",
+        let home = workspace.owner?.root.destination
+        let here = home?.local == true && host.target?.id == home?.environmentID
+        rows.item(here ? "Fox may not use this Mac yet" : "Needs your answer in the desktop app",
           "The setting is on, but nobody has allowed it on this computer. Agents cannot use it until then.",
-          controls: [host.button("Ask in the desktop app", for: "computer control", enabled: editable) { turnOn() }])
+          controls: [host.button(here ? "Allow" : "Ask in the desktop app", for: "computer control", enabled: editable) { turnOn() }])
       }
       if let controller = status?["controller"], controller != .null {
         rows.section("Now")
