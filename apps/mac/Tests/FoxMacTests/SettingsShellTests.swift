@@ -37,7 +37,7 @@ struct SettingsShellTests {
       let buttons = settings.selection.subviews.compactMap { $0 as? NSButton }
       let marked = buttons.filter { $0.isAccessibilitySelected() }
       #expect(marked.count == 1)
-      #expect(marked.first?.accessibilityLabel() == "Providers")
+      #expect(marked.first?.accessibilityLabel() == "Agents & accounts")
       let fill = try #require(marked.first?.layer?.backgroundColor)
       #expect(fill == settings.workspace.s.sidebarSelected.cgColor)
     }

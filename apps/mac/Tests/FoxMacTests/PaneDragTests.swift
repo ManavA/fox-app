@@ -695,7 +695,7 @@ extension FixtureServer: FolderCopyHost {
   #expect(try button(false) == NativeStrings.text("Try again"))
 }
 
-@Test @MainActor func anAgentSignInFromAChatReturnsToThatChat() throws {
+@Test @MainActor func openingAgentSettingsKeepsTheCurrentChat() throws {
   let app = Application(server: FixtureServer(sample: true), live: false)
   defer { app.main.close() }
   let w = app.workspace
@@ -705,10 +705,13 @@ extension FixtureServer: FolderCopyHost {
   w.tabs.insert(.pane(.chat("a")))
   w.displayTab()
   w.focus(.chat("a"))
-  (w.panes[.chat("a")]?.content as? Conversation)?.openAgentSettings?(nil)
-  #expect(app.firstRun != nil)
-  app.closeFirstRun(project: nil)
-  #expect(app.main.contentView === w && w.selected == .chat("a") && w.tabs.ids.count == 1)
+  let content = app.main.contentView
+  let chat = try #require(w.panes[.chat("a")]?.content as? Conversation)
+  chat.openAgentSettings?("codex")
+  let settings = try #require(app.preferences as? SettingsWindow)
+  defer { settings.close() }
+  #expect(settings.settings.page == .agents && settings.settings.hostState.provider == "codex")
+  #expect(app.main.contentView === content && w.selected == .chat("a") && w.tabs.ids.count == 1)
 }
 
 @Test @MainActor func aSplitTabKeepsTheNameOfItsFirstChat() throws {

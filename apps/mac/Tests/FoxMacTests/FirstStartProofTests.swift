@@ -247,7 +247,7 @@
       let list = try await draw(model)
       defer { list.window.close() }
       for name in ["Codex", "Claude Code", "Antigravity", "Cursor", "Kiro"] { #expect(list.has(name), "\(name)") }
-      #expect(list.has("Ready"))
+      #expect(list.has("Signed in"))
       #expect(list.has("Turn on: Claude Code") && !list.has("Sign in: Claude Code"))
       #expect(list.has("Set up: Antigravity") && list.has("Sign in: Cursor") && list.has("Update: Kiro"))
       let icons = try ["codex", "claudeAgent"].map { id in
@@ -354,7 +354,7 @@
       #expect(page.has("Signed in") && !page.has("Sign-in failed"))
       model.clear()
       try await Task.sleep(for: .milliseconds(60))
-      #expect(page.has("Ready"))
+      #expect(page.has("Signed in"))
     }
 
     // MARK: Computer control
@@ -540,7 +540,7 @@
 
     @Test func workNamesTheAgentsThatItNeeds() throws {
       let (page, _, _) = try setupPage(.work)
-      let words = "Turn on Codex or Claude Code in Settings, under Providers, to import from it."
+      let words = "Turn on Codex or Claude Code under Settings → Agents & accounts to import from it."
       page.showAgentPreview([try agent("codex", "Codex", enabled: false), try agent("cursor", "Cursor")])
       page.showImportPreview([])
       #expect(shown(words, on: page) && !shown("No projects found", on: page))

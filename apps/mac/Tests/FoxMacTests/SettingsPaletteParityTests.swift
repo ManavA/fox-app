@@ -9,8 +9,8 @@ import Testing
 struct SettingsPaletteParityTests {
   @Test func settingsSidebarUsesShippedOrder() {
     #expect(Settings.mainPages.map(\.rawValue) == [
-      "General", "Appearance", "Chat", "Keyboard shortcuts", "Voice",
-      "Providers", "Agent defaults", "Tools", "Learning", "Local models", "Decision engine", "Computer control",
+      "General", "Providers", "Appearance", "Chat", "Keyboard shortcuts", "Voice",
+      "Agent defaults", "Tools", "Learning", "Local models", "Decision engine", "Computer control",
       "Projects", "Git and issues", "Connections",
       "Archived chats", "About Fox",
     ])

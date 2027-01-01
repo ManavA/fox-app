@@ -790,6 +790,11 @@ func setupCanSkipFromWelcomeOrLook(_ step: FirstRunProgress.Step) throws {
   empty.frame.size = chat.frame.size
   empty.layoutSubtreeIfNeeded()
   #expect(allViews(empty.composer).compactMap { $0 as? NSButton }
+    .contains { $0.title == "Open agent settings" && !$0.isHidden })
+  empty.draft.selection = nil
+  empty.rememberedModel = nil
+  empty.refresh()
+  #expect(allViews(empty.composer).compactMap { $0 as? NSButton }
     .contains { $0.title == "Set up an agent" && !$0.isHidden })
 }
 

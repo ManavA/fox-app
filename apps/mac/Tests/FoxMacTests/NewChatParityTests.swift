@@ -412,11 +412,11 @@ extension NewChatParityTests {
     chat.replaceComposerPrompt("Draw the legend.")
     chat.refresh()
     let way = ". Sign in with Fox on that computer, or choose another agent."
-    #expect(chat.notice.notice?.text == "Codex is signed out" + way && chat.notice.notice?.actions.isEmpty == true)
+    #expect(chat.notice.notice?.text == "Codex is signed out" + way && chat.notice.notice?.actions.map(\.title) == ["Open agent settings"])
     #expect(chat.holdForSignIn())
     #expect(chat.notice.notice?.text == "Sends when Codex is signed in" + way)
-    #expect(chat.notice.notice?.actions.map(\.title) == ["Cancel"])
-    #expect(!chat.modelPicker().signsIn(try #require(try agent(true).first)))
+    #expect(chat.notice.notice?.actions.map(\.title) == ["Open agent settings", "Cancel"])
+    #expect(chat.modelPicker().signsIn(try #require(try agent(true).first)))
   }
 
   @Test func theMenuOfNewTabsOffersNoSignInThatLeadsNowhere() throws {
