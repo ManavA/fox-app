@@ -32,7 +32,7 @@ enum PlainAddress {
 extension Workspace {
   var plainComputers: [String] {
     let app = owner?.root
-    let home = connected && app.flatMap { $0.routeStates[$0.homeID]?.active ?? $0.destination?.base }.map { PlainAddress.name($0) != nil } == true ? [app?.homeName ?? "This computer"] : []
+    let home = connected && app?.homeDestination.map { PlainAddress.name($0.base) != nil } == true ? [app?.homeName ?? "This computer"] : []
     return home + computers.filter { $0.facts.connected && PlainAddress.name(($0.facts.destination ?? $0.destination).base) != nil }.map(\.name)
   }
 }

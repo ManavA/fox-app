@@ -55,6 +55,10 @@ extension ComputerServer {
   fileprivate func link(_ base: URL? = nil) -> URL { URL(string: (base ?? self.base).absoluteString + "/pair#token=fixture")! }
 }
 
+extension Link {
+  fileprivate var restingForTest: [URL] { routes.filter { rests($0) }.map(\.base) }
+}
+
 private let model = FoxModel(instanceId: "codex", model: "gpt-5.6-sol")
 private let dead = URL(string: "http://127.0.0.1:9")!
 
@@ -66,11 +70,67 @@ private let dead = URL(string: "http://127.0.0.1:9")!
     ("http://[fd00::1]", .lan), ("https://fox.example.com", .other), ("http://172.40.0.1", .other)])
   func anAddressHasAKind(text: String, kind: RouteKind) { #expect(RouteKind(url(text)) == kind) }
 
-  @Test func aNewAddressGoesBeforeItsKindAndASavedOneStays() {
+  @Test func theNewestPairingComesFirstAndASavedOneIsNotDoubled() {
     let lan = url("http://192.168.1.20:3773"), away = url("https://fox.example.com"), tail = url("https://studio.tail1.ts.net")
-    #expect(RouteKind.adding(tail, to: [lan, away]) == [lan, tail, away])
-    #expect(RouteKind.adding(url("http://192.168.1.30:3773"), to: [lan, away]).first?.host == "192.168.1.30")
+    #expect(RouteKind.adding(tail, to: [lan, away]) == [tail, lan, away])
     #expect(RouteKind.adding(url("https://FOX.example.com:443/"), to: [lan, away]).count == 2)
+  }
+
+  @Test func anAddressAndACodeMakeALink() throws {
+    #expect(try routeLink("https://fox.example.com", code: " ABCD ").absoluteString == "https://fox.example.com/pair#token=ABCD")
+    #expect(try routeLink("fox.example.com", code: "ABCD").absoluteString == "https://fox.example.com/pair#token=ABCD")
+    #expect(try routeLink("localhost:3773", code: "ABCD").absoluteString == "http://localhost:3773/pair#token=ABCD")
+    #expect(try routeLink("https://fox.example.com/pair#token=LINK", code: "ABCD").absoluteString.hasSuffix("#token=LINK"))
+    #expect(throws: FoxClientError.invalidEndpoint) { try routeLink("https://fox.example.com", code: "") }
+    #if FOX_STORE
+      #expect(try routeLink("http://192.168.1.20:3773/pair#token=abc", code: "").host == "192.168.1.20")
+    #else
+      #expect(throws: FoxClientError.rejected("Enter an address that starts with https://.")) {
+        try routeLink("http://192.168.1.20:3773/pair#token=abc", code: "")
+      }
+    #endif
+  }
+
+  @Test @MainActor func theWindowsComputerPairedAgainAtANewAddressStartsThere() async throws {
+    let suite = "FoxRoutesTests." + UUID().uuidString, defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let a = url("https://a.example.com"), b = url("https://b.example.com"), c = url("https://c.example.com"), store = Grants()
+    try await store.grant(b, c)
+    var record = ComputerRecord(environmentID: "computer-b")
+    record.routes = [a, b]
+    defaults.set(try JSONEncoder().encode([record]), forKey: "computers")
+    await Application.keepPairing(c, of: "computer-b", known: [], store: store, in: defaults)
+    let peer = Destination(base: c, environmentID: "computer-b", local: false)
+    #expect(Application.startRoutes(of: peer, in: defaults) == [c, b], "An address without a sign-in is gone")
+    defaults.removeObject(forKey: "computers")
+    await Application.keepPairing(c, of: "computer-b", known: [Destination(base: b, environmentID: "computer-b", local: false)], store: store, in: defaults)
+    #expect(Application.startRoutes(of: peer, in: defaults) == [c, b])
+  }
+
+  @Test @MainActor func linksOfTheWindowsComputerLeaveARemovedAddress() async throws {
+    let suite = "FoxRoutesTests." + UUID().uuidString, defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let a = url("https://a.example.com"), b = url("https://b.example.com")
+    let app = Application(server: FixtureServer(sample: true), live: false,
+      destination: Destination(base: a, environmentID: "home", local: false), defaults: defaults)
+    defer { app.main.close() }
+    app.pairedSessionStore = Grants()
+    app.changeRecord("home") { $0.routes = [a, b] }
+    app.routeStates["home"] = RouteState(active: a)
+    await app.removeRoute(a, of: "home")
+    #expect(app.workspace.homeFacts.destination?.base == b)
+    #expect(app.workspace.phoneRoutes(nil).local() == b)
+    #expect(app.destination?.base == a, "Drafts stay where they are")
+    try await (try #require(app.pairedSessionStore as? Grants)).grant(b)
+    await app.forgetRoutes()
+    #expect(app.routes(of: "home") == [a], "Signed out")
+  }
+
+  @Test @MainActor func theSearchFindsRoutesAndTheRelay() {
+    for word in ["relay", "invite word", "anywhere"] {
+      #expect(Settings.searchResults(word).contains { $0.title == "Reach my computers from anywhere" }, "\(word)")
+    }
+    #expect(Settings.searchResults("route").contains { $0.title == "Routes" })
   }
 
   @Test @MainActor func recordsFromBeforeKeepTheirAddress() throws {
@@ -132,6 +192,50 @@ private let dead = URL(string: "http://127.0.0.1:9")!
     await #expect(throws: FoxClientError.needsPairing) { _ = try await open([b.base, b.other], Grants()) }
   }
 
+  @Test(.timeLimit(.minutes(1))) func aRefusedCodeKeepsTheSignInThatWorks() async throws {
+    let b = try await ComputerServer("computer-b", "Laptop"), store = Grants()
+    defer { b.stop() }
+    try await store.grant(b.base)
+    let before = await store.load(base: b.base, environmentID: "computer-b")
+    try await b.ask("trouble/used-code")
+    await #expect(throws: FoxClientError.needsPairing) {
+      _ = try await RemoteServer.pairRoute(b.link(), environmentID: "computer-b", store: store)
+    }
+    #expect(await store.load(base: b.base, environmentID: "computer-b") == before && before != nil)
+  }
+
+  @Test(.timeLimit(.minutes(1))) func anAddressWithoutAWebSocketIsNotOpen() async throws {
+    let half = try await ComputerServer("computer-b", "Laptop"), b = try await ComputerServer("computer-b", "Laptop"), store = Grants()
+    defer { half.stop(); b.stop() }
+    try await half.ask("trouble/no-socket")
+    try await store.grant(half.base, b.base)
+    let server = try await open([half.base, b.base], store)
+    #expect(await server.routeState().active == b.base)
+    #expect(await server.link.link.restingForTest == [half.base], "It waits while the others are tried")
+    await #expect(throws: FoxClientError.disconnected) {
+      _ = try await RemoteServer.pairRoute(half.link(), environmentID: "computer-b", store: store)
+    }
+  }
+
+  @Test(.timeLimit(.minutes(1))) func removingAnAddressDuringItsSignInLeavesTheOther() async throws {
+    let slow = try await ComputerServer("computer-b", "Laptop"), b = try await ComputerServer("computer-b", "Laptop"), store = Grants()
+    defer { slow.stop(); b.stop() }
+    try await slow.ask("trouble/slow-ticket")
+    try await store.grant(slow.base, b.base)
+    let server = try RemoteServer(routes: [slow.base, b.base], model: model, expectedEnvironmentID: "computer-b", store: store)
+    let ended = Task { () -> Bool in
+      for await state in server.connection() {
+        if state.isReady { return true }
+        if state == .needsPairing { return false }
+      }
+      return false
+    }
+    try await Task.sleep(for: .milliseconds(700))
+    #expect(try await server.changeRoutes([b.base], environmentID: "computer-b", store: store))
+    #expect(await ended.value)
+    #expect(await server.routeState() == RouteState(active: b.base))
+  }
+
   // MARK: The window
 
   @MainActor private final class Window {
@@ -166,9 +270,8 @@ private let dead = URL(string: "http://127.0.0.1:9")!
     try await app.addRoute(b.link(b.other), to: "computer-b")
     #expect(app.routes(of: "computer-b") == [b.other, b.base])
     #expect(await window.store.has(b.other))
-    #expect(app.computers.first === laptop && laptop.raw === raw && laptop.facts.connected)
-    await raw.link.cut()
-    try await eventually("first address") { app.routeStates["computer-b"]?.active == b.other }
+    #expect(app.computers.first === laptop && laptop.raw === raw)
+    try await eventually("The first address is used at once") { app.routeStates["computer-b"]?.active == b.other && laptop.facts.connected }
     #expect(laptop.facts.destination?.base == b.other && app.address(of: "computer-b") == b.other)
     #expect(app.computerRecords.first { $0.environmentID == "computer-b" }?.routes == [b.other, b.base], "Kept for the next start")
   }
@@ -191,6 +294,7 @@ private let dead = URL(string: "http://127.0.0.1:9")!
     try await app.addRoute(b.link(b.other), to: "computer-b")
     await app.moveRouteUp(b.base, of: "computer-b")
     #expect(app.routes(of: "computer-b") == [b.base, b.other])
+    try await eventually("The order counts at once") { app.routeStates["computer-b"]?.active == b.base && laptop.facts.connected }
     await app.removeRoute(b.base, of: "computer-b")
     #expect(app.routes(of: "computer-b") == [b.other])
     #expect(await !window.store.has(b.base))
@@ -226,23 +330,32 @@ private let dead = URL(string: "http://127.0.0.1:9")!
     #expect(!texts().contains("Fox uses the first one that answers."))
     try #require(button("Add route Laptop")).performClick(nil)
     let form = try #require(sheet.attachedSheet?.contentView)
-    let field = try #require(lookViews(form).compactMap { $0 as? NSTextField }.first { $0.isEditable })
-    #expect(field.accessibilityLabel() == "Pairing link")
+    let fields = lookViews(form).compactMap { $0 as? NSTextField }.filter(\.isEditable)
+    #expect(fields.map { $0.accessibilityLabel() } == ["Address or pairing link", "Pairing code"])
     func submit() throws {
       try #require(lookViews(form).compactMap { $0 as? NSButton }.first { $0.title == "Add route" }).performClick(nil)
     }
-    field.stringValue = "http://localhost:1/nothing"
+    fields[0].stringValue = b.other.absoluteString
     try submit()
-    #expect(sheet.texts.contains("Check the server address and pairing link."))
-    field.stringValue = b.link(b.other).absoluteString
+    #expect(sheet.texts.contains("Enter an address with a pairing code, or a pairing link."))
+    fields[0].stringValue = "http://localhost:1"
+    fields[1].stringValue = "fixture"
+    try submit()
+    let silent = "This address does not answer. Check that the computer is on and that this Mac can reach it."
+    try await eventually("says that nothing answers") { sheet.texts.contains(silent) }
+    fields[0].stringValue = b.other.absoluteString
     try submit()
     try await eventually("added") { app.routes(of: "computer-b").count == 2 && sheet.attachedSheet == nil }
-    settings.redrawHostPage()
+    #expect(button("Remove computer Laptop") != nil)
     #expect(texts().contains("Fox uses the first one that answers.") && texts().contains("This device"))
-    #expect(texts().contains(b.base.absoluteString + " · In use"))
+    try await eventually("in use") { settings.redrawHostPage(); return texts().contains(b.other.absoluteString + " · In use") }
+    sheet.makeFirstResponder(try #require(button("Move up This device, " + b.base.absoluteString)))
     try #require(button("Move up This device, " + b.base.absoluteString)).performClick(nil)
     try await eventually("moved") { app.routes(of: "computer-b").first == b.base }
-    settings.redrawHostPage()
+    try await eventually("The keyboard stays in the list") {
+      (sheet.firstResponder as? NSButton)?.accessibilityLabel() == "Move up This device, " + b.other.absoluteString
+    }
+    try await eventually("connected again") { app.routeStates["computer-b"]?.active == b.base }
     app.routeStates["computer-b"]?.refused = [b.other]
     settings.redrawHostPage()
     #expect(texts().contains("The host refused this device's sign-in. Pair this address again with Add route."))
@@ -250,6 +363,51 @@ private let dead = URL(string: "http://127.0.0.1:9")!
     #expect(app.routes(of: "computer-b").count == 2 && sheet.texts.contains("Remove the route This device?"))
     try sheet.press("Remove")
     try await eventually("removed") { app.routes(of: "computer-b") == [b.base] }
+  }
+
+  @Test(.timeLimit(.minutes(1))) func cancelAddsNothing() async throws {
+    let b = try await ComputerServer("computer-b", "Laptop"), slow = try await ComputerServer("computer-b", "Laptop"), window = try Window()
+    defer { b.stop(); slow.stop(); window.close() }
+    _ = try await window.add(b)
+    try await slow.ask("trouble/slow-answer")
+    let settings = Settings(window.app.workspace), sheet = SheetWindow(settings)
+    settings.select(.computers)
+    settings.showConnection("computer-b")
+    try #require(lookViews(settings).compactMap { $0 as? NSButton }.first { $0.accessibilityLabel() == "Add route Laptop" }).performClick(nil)
+    let form = try #require(sheet.attachedSheet?.contentView)
+    lookViews(form).compactMap { $0 as? NSTextField }.first(where: \.isEditable)?.stringValue = slow.link().absoluteString
+    func press(_ title: String) throws {
+      try #require(lookViews(form).compactMap { $0 as? NSButton }.first { $0.title == title }).performClick(nil)
+    }
+    try press("Add route")
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(sheet.texts.contains("Connecting…"))
+    try press("Cancel")
+    try await Task.sleep(for: .milliseconds(1600))
+    #expect(window.app.routes(of: "computer-b") == [b.base])
+    #expect(await !window.store.has(slow.base))
+    #expect(try await slow.requests("oauth.token").isEmpty)
+  }
+
+  @Test func anAddressThatNobodyAllowedSaysSoAndCanBeAllowed() async throws {
+    let window = try Window(), app = window.app
+    defer { window.close() }
+    let plain = URL(string: "http://192.168.1.20:3773")!, away = URL(string: "https://laptop.sample.ts.net")!
+    let laptop = Computer(Destination(base: away, environmentID: "computer-b", local: false), name: "Laptop")
+    app.computers.append(laptop)
+    app.pairedEnvironments.append(laptop.destination)
+    app.changeRecord("computer-b") { $0.routes = [away, plain] }
+    let settings = Settings(app.workspace), sheet = SheetWindow(settings)
+    settings.select(.computers, target: "Routes")
+    func texts() -> [String] { lookViews(settings).compactMap { ($0 as? NSTextField)?.stringValue } }
+    let words = "Not encrypted. Fox uses it only after you allow it."
+    #expect(texts().contains("Routes"), "The search opens the details")
+    settings.showConnection("computer-b")
+    #expect(texts().contains(words))
+    app.askPlain = { _, _, allow in allow() }
+    try #require(lookViews(settings).compactMap { $0 as? NSButton }.first { $0.accessibilityLabel() == "Allow LAN, http://192.168.1.20:3773" }).performClick(nil)
+    try await eventually("allowed") { !texts().contains(words) && PlainAddress.accepted(plain, in: window.defaults) }
+    _ = sheet
   }
 
   @Test func thisMacHasNoAddressToChoose() throws {

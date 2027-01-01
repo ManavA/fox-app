@@ -199,6 +199,8 @@ actor Link {
   /// Every address of this computer, preferred first. Empty when it has only the one in `auth`.
   private(set) var routes: [SignIn]
   private(set) var refused = Set<URL>()
+  private var failed: [URL: ContinuousClock.Instant] = [:]
+  private var generation = 0
   private var telemetry: DeviceTelemetry?
   private var shell = ShellProjection()
   private var pagedSettledChats = false
@@ -441,6 +443,7 @@ actor Link {
     case .foreground: background = false
     case .networkChanged: break
     }
+    failed = [:]
     retry?.cancel()
     if asleep || background {
       state = .waiting(retryAt: .distantFuture)
@@ -475,12 +478,12 @@ actor Link {
       state = .connecting
       let began = ContinuousClock.now
       do {
-        let (ws, info) = try await routes.count > 1 ? openFirstRoute() : auth.open()
+        let (ws, info) = try await open()
         guard stopped == nil else {
           ws.cancel()
           return
         }
-        if asleep || background || !routes.isEmpty && !routes.contains(where: { $0 === auth }) {
+        if asleep || background {
           ws.cancel()
           continue
         }
@@ -606,23 +609,48 @@ actor Link {
     if case .ready = state { return .init(active: auth.base, refused: refused) }
     return .init(refused: refused)
   }
-  func use(_ route: SignIn) {
-    auth = route
-    refused.remove(route.base)
+  /// True for a route that failed a short while ago. It waits while the others are tried.
+  func rests(_ route: SignIn) -> Bool { failed[route.base].map { $0.duration(to: .now) < .seconds(60) } == true }
+
+  private func open() async throws -> (URLSessionWebSocketTask, ServerInfo) {
+    let turn = generation
+    do {
+      let route: SignIn, ws: URLSessionWebSocketTask, info: ServerInfo
+      if routes.count > 1 { (route, ws, info) = try await openFirstRoute(turn) }
+      else {
+        route = routes.first ?? auth
+        (ws, info) = try await route.open()
+      }
+      guard turn == generation else {
+        ws.cancel()
+        throw FoxClientError.disconnected
+      }
+      auth = route
+      refused.remove(route.base)
+      failed[route.base] = nil
+      return (ws, info)
+    } catch {
+      // The addresses changed meanwhile, so this answer says nothing about the ones that remain.
+      throw turn == generation ? error : FoxClientError.disconnected
+    }
   }
-  func refuse(_ route: SignIn) { refused.insert(route.base) }
+
+  func refuse(_ route: SignIn, _ turn: Int) { if turn == generation { refused.insert(route.base) } }
+  func fail(_ route: SignIn, _ turn: Int) { if turn == generation { failed[route.base] = .now } }
 
   func changeRoutes(_ fresh: [SignIn], renewed: URL?) async -> Bool {
-    guard stopped == nil else { return false }
+    guard stopped == nil, let preferred = fresh.first else { return false }
+    generation += 1
+    failed = [:]
     let old = routes.isEmpty ? [auth] : routes
     routes = fresh.map { route in old.first { $0.base == route.base && route.base != renewed } ?? route }
     refused = refused.filter { base in base != renewed && routes.contains { $0.base == base } }
-    if let telemetry { for route in routes { await route.setDeviceTelemetry(telemetry) } }
-    if let first = routes.first, !routes.contains(where: { $0 === auth }) {
-      auth = first
+    if !routes.contains(where: { $0 === auth }) || old.first?.base != preferred.base && auth.base != preferred.base {
+      auth = routes[0]
       cut()
     }
     retry?.cancel()
+    if let telemetry { for route in routes { await route.setDeviceTelemetry(telemetry) } }
     for route in old where !fresh.contains(where: { $0.base == route.base }) { try? await route.forget() }
     return true
   }

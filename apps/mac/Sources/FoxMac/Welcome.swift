@@ -388,6 +388,10 @@ final class Welcome: Surface {
             return
           }
           if app == nil || self.replacing, let destination = opening(state, base: base, previous: known, local: local) {
+            if link != nil {
+              await Application.keepPairing(base, of: destination.environmentID, known: paired, store: store)
+              _ = try? await server.changeRoutes(Application.startRoutes(of: destination), environmentID: destination.environmentID, store: store)
+            }
             let key = await keyForStart(destination)
             try Task.checkCancellation()
             UserDefaults.standard.set(try JSONEncoder().encode(destination), forKey: "destination")

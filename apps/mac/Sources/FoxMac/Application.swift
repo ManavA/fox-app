@@ -941,6 +941,7 @@ import FoxKit
       Task {
         do {
           try await server.signOut()
+          await a.root.forgetRoutes()
           #if FOX_STORE
             a.root.signedOut?()
           #else

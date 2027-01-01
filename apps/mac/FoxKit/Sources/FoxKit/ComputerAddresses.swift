@@ -1,7 +1,7 @@
 import Foundation
 
-/// What an address of a computer is, nearest first.
-package enum RouteKind: Int, Sendable {
+/// What an address of a computer is.
+package enum RouteKind: Sendable {
   case here, lan, tailscale, vpn, other
 
   package init(_ base: URL) {
@@ -23,20 +23,8 @@ package enum RouteKind: Int, Sendable {
     }
   }
 
-  private var rank: Int { self == .vpn ? RouteKind.tailscale.rawValue : rawValue }
-
-  /// A new address goes before others of its kind. One that is saved already keeps its place.
-  package static func adding(_ base: URL, to routes: [URL]) -> [URL] {
-    if let index = routes.firstIndex(where: { same($0, base) }) {
-      var next = routes
-      next[index] = base
-      return next
-    }
-    let rank = RouteKind(base).rank
-    var next = routes
-    next.insert(base, at: routes.firstIndex { RouteKind($0).rank >= rank } ?? routes.count)
-    return next
-  }
+  /// The newest pairing comes first.
+  package static func adding(_ base: URL, to routes: [URL]) -> [URL] { [base] + routes.filter { !same($0, base) } }
 
   package static func same(_ a: URL, _ b: URL) -> Bool {
     func key(_ url: URL) -> String {
@@ -80,9 +68,31 @@ extension RemoteServer {
   /// Pairs one more address of a computer that is known already. Another computer never sees the code of the link.
   package static func pairRoute(_ link: URL, environmentID: String, store: any SessionStore) async throws -> URL {
     let endpoint = try Endpoint(link: link)
-    let (socket, _) = try await SignIn(endpoint, expectedID: environmentID, store: store).open()
-    socket.cancel()
+    let route = SignIn(endpoint, expectedID: environmentID, store: store)
+    let (socket, _) = try await route.open()
+    // The connection ends with its sign-in.
+    defer { withExtendedLifetime(route) { socket.cancel() } }
+    guard await socket.answers() else { throw FoxClientError.disconnected }
     return endpoint.base
+  }
+}
+
+extension URLSessionWebSocketTask {
+  /// A server can answer every other question and still refuse this kind of connection.
+  func answers() async -> Bool {
+    let limit = Task {
+      try await Task.sleep(for: .seconds(6))
+      cancel()
+    }
+    defer { limit.cancel() }
+    do {
+      try await send(.string(#"{"_tag":"Ping"}"#))
+      _ = try await receive()
+      return true
+    } catch {
+      cancel()
+      return false
+    }
   }
 }
 
@@ -90,8 +100,8 @@ extension Link {
   /// How long the preferred addresses may stay silent before another one that answers is used.
   static let patience = Duration.milliseconds(1200)
 
-  func openFirstRoute() async throws -> (URLSessionWebSocketTask, ServerInfo) {
-    let routes = routes
+  func openFirstRoute(_ turn: Int) async throws -> (SignIn, URLSessionWebSocketTask, ServerInfo) {
+    let routes = routes.filter { !rests($0) } + routes.filter(rests)
     return try await withThrowingTaskGroup(of: (Int, Bool).self) { group in
       defer { group.cancelAll() }
       for (index, route) in routes.enumerated() { group.addTask { (index, await route.answers()) } }
@@ -113,12 +123,15 @@ extension Link {
           tried.insert(index)
           let route = routes[index]
           do {
-            let opened = try await route.open()
-            use(route)
-            return opened
-          } catch FoxClientError.needsPairing { refuse(route) }
+            let (ws, info) = try await route.open()
+            if await ws.answers() { return (route, ws, info) }
+            fail(route, turn)
+          } catch FoxClientError.needsPairing { refuse(route, turn) }
           catch FoxClientError.incompatibleServer(let version) { throw FoxClientError.incompatibleServer(version) }
-          catch { try Task.checkCancellation() }
+          catch {
+            try Task.checkCancellation()
+            fail(route, turn)
+          }
         }
       }
       throw routes.allSatisfy({ refused.contains($0.base) }) ? FoxClientError.needsPairing : .disconnected

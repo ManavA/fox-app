@@ -263,6 +263,10 @@
           for await state in server.connection() {
             try Task.checkCancellation()
             if app == nil, let destination = opening(state, base: base, previous: previous, local: local) {
+              if link != nil {
+                await Application.keepPairing(base, of: destination.environmentID, known: recent, store: store)
+                _ = try? await server.changeRoutes(Application.startRoutes(of: destination), environmentID: destination.environmentID, store: store)
+              }
               let key = try? await store.workspaceKey(destination)
               try Task.checkCancellation()
               recent = [destination] + recent.filter { $0.base != base && !(local && $0.local) && $0.environmentID != destination.environmentID }.prefix(15)

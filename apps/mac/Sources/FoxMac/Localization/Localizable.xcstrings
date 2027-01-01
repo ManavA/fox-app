@@ -53634,7 +53634,7 @@
       "localizations": {
         "de": { "stringUnit": { "state": "translated", "value": "Der andere Computer zeigt beides nach „Code zeigen“. Du kannst auch einen Kopplungslink einfügen; er braucht keinen Code." } },
         "es": { "stringUnit": { "state": "translated", "value": "El otro ordenador muestra ambos tras Mostrar un código. También puedes pegar un enlace de vinculación; no necesita código." } },
-        "fr": { "stringUnit": { "state": "translated", "value": "L’autre ordinateur montre les deux après Afficher un code. Vous pouvez aussi coller un lien d’association, sans code." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "L’autre ordinateur montre les deux après Afficher un code. Vous pouvez aussi coller un lien de jumelage, sans code." } },
         "ja": { "stringUnit": { "state": "translated", "value": "もう一方のコンピュータで「コードを表示」を選ぶと両方表示されます。ペアリングリンクも貼り付けられます（コード不要）。" } },
         "ko": { "stringUnit": { "state": "translated", "value": "다른 컴퓨터에서 코드 표시를 선택하면 둘 다 나타납니다. 페어링 링크를 붙여 넣어도 되며 코드는 필요 없습니다." } },
         "pl": { "stringUnit": { "state": "translated", "value": "Drugi komputer pokazuje oba po wybraniu Pokaż kod. Możesz też wkleić link parowania, bez kodu." } },
@@ -53662,7 +53662,7 @@
       "localizations": {
         "de": { "stringUnit": { "state": "translated", "value": "Adresse oder Kopplungslink" } },
         "es": { "stringUnit": { "state": "translated", "value": "Dirección o enlace de vinculación" } },
-        "fr": { "stringUnit": { "state": "translated", "value": "Adresse ou lien d’association" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Adresse ou lien de jumelage" } },
         "ja": { "stringUnit": { "state": "translated", "value": "アドレスまたはペアリングリンク" } },
         "ko": { "stringUnit": { "state": "translated", "value": "주소 또는 페어링 링크" } },
         "pl": { "stringUnit": { "state": "translated", "value": "Adres lub link parowania" } },
@@ -55776,7 +55776,7 @@
       "localizations": {
         "de": { "stringUnit": { "state": "translated", "value": "Der Kopplungslink ließ sich nicht erstellen. Prüfe deinen Zugriff." } },
         "es": { "stringUnit": { "state": "translated", "value": "No se pudo crear el enlace de vinculación. Comprueba tu acceso." } },
-        "fr": { "stringUnit": { "state": "translated", "value": "Impossible de créer le lien d’association. Vérifiez votre accès." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Impossible de créer le lien de jumelage. Vérifiez votre accès." } },
         "ja": { "stringUnit": { "state": "translated", "value": "ペアリングリンクを作成できませんでした。アクセス権を確認してください。" } },
         "ko": { "stringUnit": { "state": "translated", "value": "페어링 링크를 만들지 못했습니다. 액세스 권한을 확인하세요." } },
         "pl": { "stringUnit": { "state": "translated", "value": "Nie udało się utworzyć linku parowania. Sprawdź swój dostęp." } },
@@ -59402,7 +59402,7 @@
       "localizations": {
         "de": { "stringUnit": { "state": "translated", "value": "Prüfe die Serveradresse und den Kopplungslink." } },
         "es": { "stringUnit": { "state": "translated", "value": "Comprueba la dirección del servidor y el enlace de vinculación." } },
-        "fr": { "stringUnit": { "state": "translated", "value": "Vérifiez l’adresse du serveur et le lien d’association." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Vérifiez l’adresse du serveur et le lien de jumelage." } },
         "ja": { "stringUnit": { "state": "translated", "value": "サーバーのアドレスとペアリングリンクを確認してください。" } },
         "ko": { "stringUnit": { "state": "translated", "value": "서버 주소와 페어링 링크를 확인하세요." } },
         "pl": { "stringUnit": { "state": "translated", "value": "Sprawdź adres serwera i link parowania." } },
@@ -79663,13 +79663,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El host rechazó el inicio de sesión de este dispositivo. Vuelve a emparejar esta dirección con Añadir ruta."
+            "value": "El host rechazó el inicio de sesión de este dispositivo. Vuelve a vincular esta dirección con Añadir ruta."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "L’hôte a refusé la connexion de cet appareil. Appairez à nouveau cette adresse avec Ajouter une route."
+            "value": "L’hôte a refusé la connexion de cet appareil. Associez à nouveau cette adresse avec Ajouter une route."
           }
         },
         "ja": {
@@ -80164,70 +80164,6 @@
         }
       }
     },
-    "Paste a pairing link of the same computer with its other address.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Füge einen Kopplungslink desselben Computers mit seiner anderen Adresse ein."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pega un enlace de emparejamiento del mismo ordenador con su otra dirección."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Collez un lien d’appairage du même ordinateur avec son autre adresse."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "同じコンピューターの、別のアドレスのペアリングリンクを貼り付けてください。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "같은 컴퓨터의 다른 주소로 된 페어링 링크를 붙여넣으세요."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wklej link parowania tego samego komputera z jego innym adresem."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cole um link de emparelhamento do mesmo computador com o outro endereço dele."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Вставьте ссылку для сопряжения того же компьютера с другим его адресом."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Klistra in en parkopplingslänk till samma dator med dess andra adress."
-          }
-        },
-        "zh": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "粘贴同一台电脑的配对链接，使用它的另一个地址。"
-          }
-        }
-      }
-    },
     "That address reaches a different computer. Add that one by itself.": {
       "localizations": {
         "de": {
@@ -80416,6 +80352,454 @@
           "stringUnit": {
             "state": "translated",
             "value": "输入你的邀请词。"
+          }
+        }
+      }
+    },
+    "This code or link no longer works. Create a new one.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Code oder Link funktioniert nicht mehr. Erstelle einen neuen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este código o enlace ya no funciona. Crea uno nuevo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce code ou ce lien ne fonctionne plus. Créez-en un nouveau."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このコードまたはリンクはもう使えません。新しく作成してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 코드나 링크는 더 이상 작동하지 않습니다. 새로 만드세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ten kod lub link już nie działa. Utwórz nowy."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este código ou link não funciona mais. Crie um novo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот код или ссылка больше не действует. Создайте новые."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Koden eller länken fungerar inte längre. Skapa en ny."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此代码或链接已失效。请新建一个。"
+          }
+        }
+      }
+    },
+    "This address does not answer. Check that the computer is on and that this Mac can reach it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Adresse antwortet nicht. Prüfe, ob der Computer an ist und dieser Mac ihn erreichen kann."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta dirección no responde. Comprueba que el ordenador está encendido y que este Mac puede acceder a él."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette adresse ne répond pas. Vérifiez que l’ordinateur est allumé et que ce Mac peut le joindre."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このアドレスは応答しません。コンピューターの電源が入っていて、この Mac から接続できるか確認してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 주소가 응답하지 않습니다. 컴퓨터가 켜져 있고 이 Mac에서 연결할 수 있는지 확인하세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ten adres nie odpowiada. Sprawdź, czy komputer jest włączony i czy ten Mac może się z nim połączyć."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este endereço não responde. Verifique se o computador está ligado e se este Mac consegue acessá-lo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот адрес не отвечает. Проверьте, что компьютер включён и доступен с этого Mac."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adressen svarar inte. Kontrollera att datorn är på och att den här Mac-datorn kan nå den."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该地址没有响应。请检查电脑是否已开机，以及这台 Mac 能否连接到它。"
+          }
+        }
+      }
+    },
+    "Not encrypted. Fox uses it only after you allow it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht verschlüsselt. Fox nutzt sie erst, wenn du sie erlaubst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sin cifrar. Fox solo la usa cuando la permites."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non chiffrée. Fox ne l’utilise qu’après votre autorisation."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暗号化されていません。許可するまで Fox は使いません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "암호화되지 않았습니다. 허용해야 Fox가 사용합니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bez szyfrowania. Fox użyje jej dopiero po Twojej zgodzie."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem criptografia. O Fox só a usa depois que você permitir."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Без шифрования. Fox использует его только с вашего разрешения."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inte krypterad. Fox använder den först när du tillåter det."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未加密。只有在你允许后 Fox 才会使用它。"
+          }
+        }
+      }
+    },
+    "%1$@ is now route %2$d.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ ist jetzt Route %2$d."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ es ahora la ruta %2$d."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ est maintenant la route %2$d."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ は %2$d 番目のルートになりました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@이(가) 이제 %2$d번째 경로입니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ to teraz trasa %2$d."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ agora é a rota %2$d."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ теперь маршрут %2$d."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ är nu rutt %2$d."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 现在是第 %2$d 条线路。"
+          }
+        }
+      }
+    },
+    "Enter another address of this computer and a pairing code from it. A pairing link needs no code.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gib eine weitere Adresse dieses Computers und einen Kopplungscode von ihm ein. Ein Kopplungslink braucht keinen Code."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Introduce otra dirección de este ordenador y un código de vinculación suyo. Un enlace de vinculación no necesita código."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saisissez une autre adresse de cet ordinateur et un de ses codes de jumelage. Un lien de jumelage n’a pas besoin de code."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このコンピューターの別のアドレスと、そこで作成したペアリングコードを入力してください。ペアリングリンクならコードは不要です。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 컴퓨터의 다른 주소와 그 컴퓨터의 페어링 코드를 입력하세요. 페어링 링크에는 코드가 필요 없습니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wpisz inny adres tego komputera i jego kod parowania. Link parowania nie wymaga kodu."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Digite outro endereço deste computador e um código de pareamento dele. Um link de pareamento dispensa o código."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Введите другой адрес этого компьютера и его код сопряжения. Для ссылки для сопряжения код не нужен."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ange en annan adress till den här datorn och en parkopplingskod från den. En parkopplingslänk behöver ingen kod."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入这台电脑的另一个地址及其配对码。配对链接不需要配对码。"
+          }
+        }
+      }
+    },
+    "Enter an address with a pairing code, or a pairing link.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gib eine Adresse mit Kopplungscode oder einen Kopplungslink ein."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Introduce una dirección con un código de vinculación, o un enlace de vinculación."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saisissez une adresse avec un code de jumelage, ou un lien de jumelage."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アドレスとペアリングコード、またはペアリングリンクを入力してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "주소와 페어링 코드 또는 페어링 링크를 입력하세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wpisz adres z kodem parowania albo link parowania."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Digite um endereço com um código de pareamento, ou um link de pareamento."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Введите адрес с кодом сопряжения или ссылку для сопряжения."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ange en adress med en parkopplingskod, eller en parkopplingslänk."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入地址和配对码，或输入配对链接。"
+          }
+        }
+      }
+    },
+    "Remove computer": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Computer entfernen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitar ordenador"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retirer l’ordinateur"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コンピューターを削除"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "컴퓨터 제거"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usuń komputer"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover computador"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить компьютер"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ta bort dator"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除电脑"
           }
         }
       }

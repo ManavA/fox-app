@@ -144,7 +144,7 @@ extension Workspace {
   }
 
   var homeFacts: ComputerFacts {
-    .init(name: owner?.root.homeName ?? serverInfo?.name, destination: owner?.root.destination,
+    .init(name: owner?.root.homeName ?? serverInfo?.name, destination: owner?.root.homeDestination,
       connected: connected, permissions: permissions, offeredPermissions: offeredPermissions, serverInfo: serverInfo, providers: providers,
       launchSettings: launchSettings, workspaceCapabilities: workspaceCapabilities, offeredCapabilities: offeredCapabilities,
       projectDefaults: projectDefaults, terminalAppearance: terminalAppearance, scratchRoot: scratchRoot,

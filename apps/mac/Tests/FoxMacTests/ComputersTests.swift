@@ -327,8 +327,8 @@ extension ComputersTests {
     }
     try await eventually("computers page") { texts().contains("Laptop") && button("Details Laptop") != nil }
     try #require(button("Details Laptop")).performClick(nil)
-    #expect(button("Disconnect Laptop") != nil && button("Remove Laptop") != nil)
-    #expect(button("Remove Studio") == nil)
+    #expect(button("Disconnect Laptop") != nil && button("Remove computer Laptop") != nil)
+    #expect(button("Remove computer Studio") == nil)
     let fresh = Settings(w)
     fresh.select(.projects)
     #expect(fresh.projectTargets.last?.label == "Laptop")

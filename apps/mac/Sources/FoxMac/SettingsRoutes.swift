@@ -13,7 +13,35 @@ extension RouteKind {
   }
 }
 
+/// A pairing link, or an address with the code that the other computer shows.
+func routeLink(_ address: String, code: String) throws -> URL {
+  let text = address.trimmingCharacters(in: .whitespacesAndNewlines)
+  let code = text.contains("#") ? "" : code.trimmingCharacters(in: .whitespacesAndNewlines)
+  guard !text.isEmpty else { throw FoxClientError.invalidEndpoint }
+  if text.contains("://") {
+    if let parts = URLComponents(string: text), parts.scheme?.lowercased() == "http", !Destination.allows(parts) {
+      throw FoxClientError.rejected("Enter an address that starts with https://.")
+    }
+    return try storeLink(text, code: code)
+  }
+  let plain = URLComponents(string: "http://" + text).map(Destination.allows) == true
+  return try storeLink((plain ? "http://" : "https://") + text, code: code)
+}
+
 extension Settings {
+  /// A search result inside the details of a computer opens them.
+  func openDetailsForSearch(_ host: HostPage) {
+    guard let targetRow, let app = workspace.owner?.root else { return }
+    switch targetRow {
+    case "Reach my computers from anywhere":
+      if let id = host.target?.id { hostState.open.insert(Self.connectionFold(id)) }
+    case "Routes":
+      if let id = host.environments.map(\.id).first(where: app.keepsRoutes) { hostState.open.insert(Self.connectionFold(id)) }
+      else { self.targetRow = "Computers" }
+    default: break
+    }
+  }
+
   /// The addresses of one computer, in its details.
   func routeRows(_ host: HostPage, _ id: String, name: String) {
     guard let app = workspace.owner?.root, app.keepsRoutes(id) else { return }
@@ -25,11 +53,25 @@ extension Settings {
     ])
     guard routes.count > 1 else { return }
     for (index, base) in routes.enumerated() {
-      let kind = RouteKind.name(base), address = base.absoluteString, refused = state?.refused.contains(base) == true
-      let spoken = kind + ", " + address
+      let kind = RouteKind.name(base), address = base.absoluteString
+      let blocked = !PlainAddress.accepted(base, in: app.workspaceDefaults), refused = state?.refused.contains(base) == true
+      let spoken = Self.spokenRoute(base)
       var controls: [NSView] = []
+      if blocked {
+        controls.append(host.button("Allow", for: spoken) { [weak self, weak app] in
+          guard let app, let window = self?.window else { return }
+          app.askPlain(base, window) {
+            Task {
+              await app.allowRoute(base, of: id)
+              self?.redrawHostPage()
+            }
+          }
+        })
+      }
       if index > 0 {
-        controls.append(host.button("Move up", for: spoken) { [weak app] in Task { await app?.moveRouteUp(base, of: id) } })
+        controls.append(host.button("Move up", for: spoken) { [weak self, weak app] in
+          if let app { self?.moveRouteUp(base, of: id, app) }
+        })
       }
       controls.append(host.button("Remove", for: spoken, destructive: true) { [weak app] in
         host.confirm(NativeStrings.format("Remove the route %@?", kind), address, "Remove") {
@@ -38,37 +80,69 @@ extension Settings {
       })
       host.rows.item(kind, [address, state?.active == base ? NativeStrings.text("In use") : nil].compactMap { $0 }.joined(separator: " · "),
         controls: controls,
-        status: refused ? "The host refused this device's sign-in. Pair this address again with Add route." : nil)
+        status: blocked ? "Not encrypted. Fox uses it only after you allow it."
+          : refused ? "The host refused this device's sign-in. Pair this address again with Add route." : nil)
+    }
+  }
+
+  private static func spokenRoute(_ base: URL) -> String { RouteKind.name(base) + ", " + base.absoluteString }
+
+  /// The button of the first address is gone after the move, so the keyboard goes on with the next one.
+  private func moveRouteUp(_ base: URL, of id: String, _ app: Application) {
+    func button(_ base: URL) -> NSButton? {
+      func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+      let label = NativeStrings.text("Move up") + " " + Self.spokenRoute(base)
+      return all(self).lazy.compactMap { $0 as? NSButton }.first { $0.accessibilityLabel() == label }
+    }
+    let focused = button(base).map { window?.firstResponder === $0 } == true
+    Task {
+      await app.moveRouteUp(base, of: id)
+      redrawHostPage()
+      let routes = app.routes(of: id)
+      guard let place = routes.firstIndex(of: base) else { return }
+      let previous = NativeStrings.choice
+      NativeStrings.choice = workspace.p.language
+      defer { NativeStrings.choice = previous }
+      if focused, let next = button(base) ?? routes.dropFirst(place + 1).first.flatMap(button) { window?.makeFirstResponder(next) }
+      NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [
+        .announcement: NativeStrings.format("%1$@ is now route %2$d.", RouteKind.name(base), place + 1),
+        .priority: NSAccessibilityPriorityLevel.high.rawValue,
+      ])
     }
   }
 
   private func addRoute(to id: String, _ app: Application) {
     guard let window, window.attachedSheet == nil else { return }
     let form = SettingsForm(workspace.s, title: "Add route", verb: "Add route", language: workspace.p.language)
-    form.note("Paste a pairing link of the same computer with its other address.")
-    let field = form.field("Pairing link")
-    var busy = false
-    form.present(on: window) { [weak form, weak field, weak app] in
-      guard let form, let app, !busy else { return "" }
-      let text = field?.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-      guard text.utf8.count < 16_384, let link = URL(string: text), link.fragment?.contains("token=") == true,
-        let base = try? Destination.origin(link) else { return "Check the server address and pairing link." }
+    form.note("Enter another address of this computer and a pairing code from it. A pairing link needs no code.")
+    let address = form.field("Address or pairing link"), code = form.field("Pairing code")
+    var work: Task<Void, Never>?
+    form.present(on: window, onClose: { work?.cancel() }) { [weak self, weak form, weak address, weak code, weak app] in
+      guard let form, let app, work == nil else { return "" }
+      let link: URL
+      do { link = try routeLink(address?.stringValue ?? "", code: code?.stringValue ?? "") } catch FoxClientError.invalidEndpoint {
+        return "Enter an address with a pairing code, or a pairing link."
+      } catch { return settingsRefusal(error) }
+      guard let base = try? Destination.origin(link) else { return "Enter an address with a pairing code, or a pairing link." }
       let pair = {
-        busy = true
-        Task {
-          form.tell("Connecting…", calm: true)
+        form.tell("Connecting…", calm: true)
+        work = Task {
           do {
             try await app.addRoute(link, to: id)
             form.dismiss()
-          } catch { form.tell(settingsRefusal(error)) }
-          busy = false
+            self?.redrawHostPage()
+          } catch { if !Task.isCancelled { form.tell(settingsRefusal(error)) } }
+          work = nil
         }
       }
-      if PlainAddress.accepted(base, in: app.workspaceDefaults) { _ = pair() }
-      else {
-        app.askPlain(base, form.dialog.panel) {
-          PlainAddress.accept(base, in: app.workspaceDefaults)
-          _ = pair()
+      // After this closure, so that its empty answer does not clear the line.
+      Task {
+        if PlainAddress.accepted(base, in: app.workspaceDefaults) { pair() }
+        else {
+          app.askPlain(base, form.dialog.panel) {
+            PlainAddress.accept(base, in: app.workspaceDefaults)
+            pair()
+          }
         }
       }
       return ""

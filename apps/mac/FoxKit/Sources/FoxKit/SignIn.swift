@@ -110,7 +110,11 @@ actor SignIn {
   private let store: (any SessionStore)?
   private var proof: ProofKey?
   private var consumed = false
+  /// What was saved here before this code. It returns when the code does not lead to a connection.
+  private var before: Data?
+  private var replaced = false
   private var signedOut = false
+  private var opened = false
   private var renewal: Task<SessionGrant, Error>?
   private let relay: Bool
   private var environment: String?
@@ -194,6 +198,10 @@ actor SignIn {
     guard let environment, !signedOut else { throw FoxClientError.needsPairing }
     grant = saved
     if case .desktopBootstrap = endpoint.credential { return saved }
+    if case .pairing = endpoint.credential, !renew, !replaced {
+      before = try await store?.load(base: endpoint.base, environmentID: environment)
+      replaced = true
+    }
     try await store?.save(
       JSONEncoder().encode(saved), base: endpoint.base, environmentID: environment)
     if signedOut {
@@ -201,6 +209,12 @@ actor SignIn {
       throw FoxClientError.needsPairing
     }
     return saved
+  }
+  /// A code that was refused takes nothing away from the sign-in that was here before.
+  private func takeBack() async throws {
+    signedOut = true
+    grant = nil
+    if replaced, let environment { try await store?.save(before, base: endpoint.base, environmentID: environment) }
   }
   func forget() async throws {
     signedOut = true
@@ -363,9 +377,10 @@ actor SignIn {
         { (identity, ticket) = try await authorize(refresh().token) }
       }
     } catch FoxClientError.needsPairing {
-      try? await forget()
+      if case .pairing = endpoint.credential, !opened { try? await takeBack() } else { try? await forget() }
       throw FoxClientError.needsPairing
     }
+    opened = true
     var url = URLComponents(
       url: endpoint.base.appending(path: "ws"), resolvingAgainstBaseURL: false)
     url?.scheme = endpoint.base.scheme == "https" ? "wss" : "ws"
