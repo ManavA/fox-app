@@ -1,6 +1,18 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Comments on lines that changed stay in Changes.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Kommentare zu geänderten Zeilen bleiben in Änderungen."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Los comentarios en líneas que cambiaron se quedan en Cambios."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Les commentaires sur des lignes modifiées restent dans Changements."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "変更された行へのコメントは「変更」に残ります。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "변경된 줄의 댓글은 변경 사항에 남습니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Komentarze do zmienionych wierszy pozostają w Zmianach."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Comentários em linhas que mudaram ficam em Alterações."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Комментарии к изменившимся строкам остаются в «Изменениях»."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Kommentarer på rader som ändrats ligger kvar i Ändringar."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "已更改行上的评论会留在“更改”中。"}}
+    } },
     "Waiting for the browser…": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Warten auf den Browser…"}},
       "es": {"stringUnit": {"state": "translated", "value": "Esperando al navegador…"}},
@@ -48,18 +60,6 @@
       "ru": {"stringUnit": {"state": "translated", "value": "Сначала отправьте изменения, чтобы строки совпадали."}},
       "sv": {"stringUnit": {"state": "translated", "value": "Pusha ändringarna först så att raderna stämmer."}},
       "zh": {"stringUnit": {"state": "translated", "value": "请先推送更改，以便行号一致。"}}
-    } },
-    "These lines are not in the pull request.": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Diese Zeilen sind nicht im Pull Request."}},
-      "es": {"stringUnit": {"state": "translated", "value": "Estas líneas no están en la pull request."}},
-      "fr": {"stringUnit": {"state": "translated", "value": "Ces lignes ne sont pas dans la pull request."}},
-      "ja": {"stringUnit": {"state": "translated", "value": "これらの行はプルリクエストにありません。"}},
-      "ko": {"stringUnit": {"state": "translated", "value": "이 줄은 풀 리퀘스트에 없습니다."}},
-      "pl": {"stringUnit": {"state": "translated", "value": "Tych wierszy nie ma w pull requeście."}},
-      "pt-BR": {"stringUnit": {"state": "translated", "value": "Essas linhas não estão no pull request."}},
-      "ru": {"stringUnit": {"state": "translated", "value": "Этих строк нет в запросе на слияние."}},
-      "sv": {"stringUnit": {"state": "translated", "value": "De här raderna finns inte i pull requesten."}},
-      "zh": {"stringUnit": {"state": "translated", "value": "这些行不在拉取请求中。"}}
     } },
     "Submit this review?": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Diese Prüfung absenden?"}},

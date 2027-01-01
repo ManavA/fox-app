@@ -125,4 +125,19 @@ import Testing
     try await ChangesBarTests.settle { sent == 1 }
     #expect(sent == 1)
   }
+
+  @Test func aCommentWhoseLinesMovedStaysInChanges() async throws {
+    let (app, panel, _) = try await Self.stage()
+    defer { app.main.close() }
+    let lines = try #require(panel.inlineDiff.excerpt("src/legend.ts")).filter { $0.new == 11 }
+    let moved = lines.map { ChangesInlineDiff.Line(kind: $0.kind, old: $0.old, new: $0.new, text: "let before = 1") }
+    let note = try #require(ChangesInlineDiff.commentAttachment(path: "src/legend.ts", oldSide: false, range: 11...11, text: "Why?", lines: moved))
+    #expect(panel.inlineDiff.addComment?(note) == true)
+    panel.addCommentsToReview()
+    #expect(app.workspace.page == nil && panel.reviewComments.count == 1)
+    try Self.comment(panel, 13...13, "Keep the brace.")
+    panel.addCommentsToReview()
+    try await ChangesBarTests.settle { panel.reviewComments.count == 1 }
+    #expect(panel.reviewComments.first?.terminalContext?.text == "Why?")
+  }
 }

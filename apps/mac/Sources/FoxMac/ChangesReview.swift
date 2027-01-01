@@ -30,14 +30,18 @@ extension Inspector {
     let ends = label.components(separatedBy: " to ").compactMap { Int($0.dropFirst()) }
     guard let first = ends.first, let last = ends.last, first <= last else { return nil }
     let old = label.hasPrefix("-")
-    return ReviewDraftComment(path, old: old, lines.filter { (old ? $0.old : $0.new).map((first...last).contains) ?? false }, context.text)
+    let now = lines.filter { (old ? $0.old : $0.new).map((first...last).contains) ?? false }
+    if let written = context.diff?.components(separatedBy: "\n").filter({ $0.first != (old ? "+" : "-") }),
+      written.map({ String($0.dropFirst()) }) != now.map(\.text) { return nil }
+    return ReviewDraftComment(path, old: old, now, context.text)
   }
 
   /// Opens the pull request with the comments in its review. Nothing leaves this Mac before the person submits it.
   func addCommentsToReview() {
     guard reviewObstacle == nil, let request = reviewRequest, let workspace, let draft = changesDraft else { return }
     let pairs = reviewComments.compactMap { note in reviewDraft(note).map { (note, $0) } }
-    guard !pairs.isEmpty else { workspace.report(NativeStrings.text("These lines are not in the pull request.")); return }
+    if pairs.count < reviewComments.count { workspace.report(NativeStrings.text("Comments on lines that changed stay in Changes.")) }
+    guard !pairs.isEmpty else { return }
     if workspace.pageKind != .pulls { workspace.openPage(.pulls) }
     guard let page = workspace.page as? PullRequestsPage, page.submitted(request.url),
       let view = page.details.first(where: { $0.id == page.current })?.view as? PullRequestView,
