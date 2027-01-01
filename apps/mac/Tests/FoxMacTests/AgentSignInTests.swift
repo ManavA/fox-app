@@ -485,6 +485,118 @@
       }
     }
 
+    private nonisolated static let fixture = ProcessInfo.processInfo.environment["FOX_SETUP_TEST_NODE"] != nil
+
+    private struct Sent: Decodable, Sendable {
+      struct Payload: Decodable, Sendable { let instanceId: String?; let refreshModels: Bool? }
+      let tag: String
+      let payload: Payload?
+    }
+
+    private func sent(_ server: RemoteServer, _ tag: String) async throws -> [Sent] {
+      let all: [Sent] = try await server.read("fixture.calls", [String: String]())
+      return all.filter { $0.tag == tag }
+    }
+
+    private func finish(_ server: RemoteServer, _ phase: String) async throws {
+      let _: [String: String] = try await server.read("fixture.finish", ["phase": phase])
+    }
+
+    private func list(_ model: AgentSetupModel, embedded: Bool = true) async throws -> String {
+      try await page(model, embedded: embedded).joined(separator: " ")
+    }
+
+    /// Opens the sign-in, sends the answer and leaves before the agent has checked it.
+    private func answerAndLeave(_ model: AgentSetupModel, _ row: SetupRow, code: String, wait phase: String) async throws {
+      model.agents = [row]
+      model.loaded = true
+      model.select(row)
+      try await wait("No sign-in methods.") { model.auth != nil }
+      model.start(row, method: row.driver == "codex" ? "apiKey" : nil)
+      try await wait("It did not start.") { model.auth?.phase == "waiting" && !model.busy }
+      model.reply(.credentials(["code": code]))
+      if !phase.isEmpty { try await wait("The answer was not taken.") { model.auth?.phase == phase && !model.busy } }
+      model.clear()
+    }
+
+    @Test(.enabled(if: fixture), arguments: ["antigravity", "codex"], [("hold", "verifying"), ("slow", "waiting"), ("hold", "")])
+    func leavingKeepsACheckThatRuns(_ driver: String, _ answer: (String, String)) async throws {
+      try await withServer { server in
+        let model = AgentSetupModel(server: server)
+        try await answerAndLeave(model, try Self.row(driver), code: answer.0, wait: answer.1)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(try await sent(server, "provider.auth.cancel").isEmpty)
+        #expect(try await list(model).contains("Checking your sign-in"))
+        #expect(try await list(model, embedded: false).contains("Checking your sign-in"))
+        try await finish(server, "succeeded")
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(try await !list(model).contains("Checking your sign-in"))
+        #expect(try await sent(server, "server.refreshProviders").contains { $0.payload?.instanceId == driver })
+      }
+    }
+
+    @Test(.enabled(if: fixture)) func aFailureAfterLeavingIsShownInTheList() async throws {
+      try await withServer { server in
+        let model = AgentSetupModel(server: server)
+        try await answerAndLeave(model, try Self.row("antigravity"), code: "hold", wait: "verifying")
+        try await finish(server, "failed")
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(try await list(model).contains("could not finish Google sign-in"))
+      }
+    }
+
+    @Test(.enabled(if: fixture)) func aRefusedAnswerAfterLeavingIsShownAndEnds() async throws {
+      try await withServer { server in
+        let model = AgentSetupModel(server: server)
+        try await answerAndLeave(model, try Self.row("antigravity"), code: "late no", wait: "")
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(try await list(model).contains("Paste the code from the Antigravity page"))
+        #expect(try await sent(server, "provider.auth.cancel").count == 1)
+      }
+    }
+
+    @Test(.enabled(if: fixture)) func onlyCancelStopsACheck() async throws {
+      try await withServer { server in
+        let model = AgentSetupModel(server: server)
+        let row = try Self.row("antigravity")
+        try await answerAndLeave(model, row, code: "hold", wait: "verifying")
+        model.select(row)
+        try await wait("The check is gone.") { model.auth?.phase == "verifying" }
+        #expect(try await page(model).contains("Cancel"))
+        model.cancelSignIn()
+        try await wait("Cancel did not stop it.") { model.auth?.phase == "cancelled" && !model.busy }
+        #expect(try await page(model).contains { $0.contains("Check Again") })
+      }
+    }
+
+    @Test(.enabled(if: fixture)) func leavingBeforeTheAnswerStillCancels() async throws {
+      try await withServer { server in
+        let model = AgentSetupModel(server: server)
+        let row = try Self.row("antigravity")
+        model.select(row, signIn: true)
+        try await wait("It did not start.") { model.auth?.phase == "waiting" && !model.busy }
+        model.clear()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(try await sent(server, "provider.auth.cancel").count == 1)
+      }
+    }
+
+    @Test(.enabled(if: fixture)) func anUncheckedAccountIsCheckedWithoutANewLogin() async throws {
+      try await withServer { server in
+        let model = AgentSetupModel(server: server)
+        let row = try Self.row("antigravity", auth: "unknown")
+        model.agents = [row]
+        model.loaded = true
+        #expect(try await list(model).contains("Check Again"))
+        #expect(try await list(model, embedded: false).contains("Check Again"))
+        model.checkAccount(row)
+        try await Task.sleep(for: .milliseconds(300))
+        let requests = try await sent(server, "server.refreshProviders")
+        #expect(requests.contains { $0.payload?.instanceId == "antigravity" && $0.payload?.refreshModels == true })
+        #expect(try await sent(server, "provider.auth.start").isEmpty)
+      }
+    }
+
     @Test func savedModelsComeFirstAndAPlanChangeIsAPersonsChoice() throws {
       func answer(_ json: String) throws -> OnboardingVendor { try JSONDecoder().decode(OnboardingVendor.self, from: Data(json.utf8)) }
       let plain = try answer(#"{"status":"ok","models":[{"slug":"a","name":"A"},{"slug":"b","name":"B"}]}"#)
@@ -590,6 +702,7 @@
         ("signout", "codex", try Self.state("idle", methods: Self.codexWays), true),
         ("savedkey", "kiro", .idle, true),
         ("vendor", "deepseek", .idle, true),
+        ("list", "", .idle, true),
       ]
       NativeStrings.choice = env["FOX_SIGNIN_LANGUAGE"]
       defer { NativeStrings.choice = nil }
@@ -612,6 +725,11 @@
             model.waysShown = name == "ways"
             model.confirming = name == "signout" ? .signOut : nil
             model.keySaved = name == "savedkey"
+            if name == "list", let unknown = try? Self.row("cursor", auth: "unknown", name: "Grok Build") {
+              model.auth = nil
+              model.agents[3] = unknown
+              model.checks = ["antigravity": .running, "claudeAgent": .failed("Claude Code could not finish sign-in. Start sign-in again.")]
+            }
             if name == "vendor" { model.savedVendor = .init(instanceId: "claudeAgent", vendor: "deepseek", plan: nil, models: ["b"]) }
           }
           for size in [NSSize(width: 500, height: 530), NSSize(width: 1203, height: 807)] {
@@ -639,7 +757,7 @@
           model.agents = agents.map(SetupRow.init)
           model.loaded = true
           prepare(model)
-          let view = NSHostingView(rootView: AgentSetupPage(model: model, focusedOnly: true, done: {}))
+          let view = NSHostingView(rootView: AgentSetupPage(model: model, focusedOnly: name != "list", done: {}))
           let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 680, height: 460), styleMask: .borderless, backing: .buffered, defer: false)
           window.isReleasedWhenClosed = false
           defer { window.close() }

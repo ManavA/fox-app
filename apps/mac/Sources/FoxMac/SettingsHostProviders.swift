@@ -155,12 +155,19 @@ extension Settings {
         self?.change(host, id, driver: driver) { $0["enabled"] = .bool(on) }
       }])
     var next: [NSView] = []
+    var checking: String?
     if let docs = provider.docs {
       next.append(host.button("Open guide", for: provider.name) { Outside.open(docs) })
     }
     #if !FOX_STORE
       if let agent = value.decode(SetupAgent.self), let server = host.target?.server as? RemoteServer {
         let row = SetupRow(agent)
+        checking = checkNote(server, id)
+        if row.unchecked, agentSetup(server)?.model.checks[id] != .running {
+          next = [host.button("Check Again", for: provider.name, enabled: editable) { [weak self] in
+            self?.agentSetup(server, create: true)?.model.checkAccount(row)
+          }]
+        }
         next.append(host.button(provider.installed ? row.actionTitle : "Set up", for: provider.name, enabled: editable) { [weak self] in
           self?.manageSetup(row, server: server)
         })
@@ -173,8 +180,8 @@ extension Settings {
         })
       }
       rows.item(provider.installed ? "Account" : NativeStrings.format("Set up %@", provider.name),
-        !provider.installed ? "Install the command on this computer, then sign in."
-          : provider.signedIn ? value["auth"]?["email"]?.string ?? "" : "Sign in, or use an API key.",
+        checking ?? (!provider.installed ? "Install the command on this computer, then sign in."
+          : provider.signedIn ? value["auth"]?["email"]?.string ?? "" : "Sign in, or use an API key."),
         controls: next)
     }
     if value["versionAdvisory"]?["canUpdate"]?.bool == true {
@@ -552,18 +559,29 @@ extension Settings {
   }
 
   #if !FOX_STORE
-    func manageSetup(_ row: SetupRow, github: GitHubSetup? = nil, server chosen: RemoteServer? = nil) {
-      guard workspace.live, let owner = workspace.owner?.root,
-        let server = chosen ?? workspace.server as? RemoteServer else { return }
-      if let setup = owner.localSetup, server === owner.workspace.server as? RemoteServer {
-        setup.manage(row, github: github)
-      } else {
-        if remoteSetup == nil || remoteSetupServer !== server {
-          remoteSetup = EngineSetup(owner, server: server, local: false)
-          remoteSetupServer = server
-        }
-        remoteSetup?.manage(row, github: github)
+    /// The same one that signs in, so its checks are known here.
+    func agentSetup(_ server: RemoteServer, create: Bool = false) -> EngineSetup? {
+      let owner = workspace.owner?.root
+      if let setup = owner?.localSetup, server === owner?.workspace.server as? RemoteServer { return setup }
+      if remoteSetupServer !== server {
+        guard create, let owner else { return nil }
+        remoteSetup = EngineSetup(owner, server: server, local: false)
+        remoteSetupServer = server
       }
+      return remoteSetup
+    }
+
+    func checkNote(_ server: RemoteServer, _ id: String) -> String? {
+      switch agentSetup(server)?.model.checks[id] {
+      case .running: NativeStrings.text("Checking your sign-in…")
+      case .failed(let reason): AgentSignInReasons.text(reason)
+      case nil: nil
+      }
+    }
+
+    func manageSetup(_ row: SetupRow, github: GitHubSetup? = nil, server chosen: RemoteServer? = nil) {
+      guard workspace.live, let server = chosen ?? workspace.server as? RemoteServer else { return }
+      agentSetup(server, create: true)?.manage(row, github: github)
     }
   #endif
 }

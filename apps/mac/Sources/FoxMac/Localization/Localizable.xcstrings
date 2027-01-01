@@ -1,6 +1,18 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "This sign-in asks another question. Open it to answer.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Diese Anmeldung stellt noch eine Frage. Öffne sie, um zu antworten."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Este inicio de sesión hace otra pregunta. Ábrelo para responder."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Cette connexion pose une autre question. Ouvrez-la pour répondre."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "このサインインにはもう1つ質問があります。開いて答えてください。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "이 로그인에 질문이 하나 더 있습니다. 열어서 답하세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "To logowanie zadaje kolejne pytanie. Otwórz je, aby odpowiedzieć."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Este login faz outra pergunta. Abra-o para responder."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "У этого входа есть ещё один вопрос. Откройте его, чтобы ответить."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Den här inloggningen ställer en fråga till. Öppna den för att svara."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "此登录还有一个问题。打开它来回答。"}}
+    } },
     "OpenCode models": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "OpenCode-Modelle"}},
       "es": {"stringUnit": {"state": "translated", "value": "Modelos de OpenCode"}},

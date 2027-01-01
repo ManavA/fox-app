@@ -270,6 +270,21 @@ struct SettingsPagesTests {
   }
 
   #if !FOX_STORE
+    @Test func aCheckThatGoesOnWithoutItsWindowIsNamedInSettings() async throws {
+      let fixture = try SettingsPagesFixture()
+      let remote = try RemoteServer(base: #require(URL(string: "https://example.invalid")), credential: .stored,
+        model: .init(instanceId: "codex", model: "gpt-5.4"))
+      let app = Application(server: FixtureServer(), live: false)
+      let setup = EngineSetup(app, server: remote, local: false)
+      fixture.settings.remoteSetup = setup
+      fixture.settings.remoteSetupServer = remote
+      #expect(fixture.settings.checkNote(remote, "antigravity") == nil)
+      setup.model.checks["antigravity"] = .running
+      #expect(fixture.settings.checkNote(remote, "antigravity") == "Checking your sign-in…")
+      setup.model.checks["antigravity"] = .failed("Sign-in failed. Start again.")
+      #expect(fixture.settings.checkNote(remote, "antigravity") == "Sign-in failed. Start again.")
+    }
+
     @Test func refusedPermissionHasItsOwnAction() async throws {
       let fixture = try SettingsPagesFixture()
       let remote = try RemoteServer(base: #require(URL(string: "https://example.invalid")), credential: .stored,

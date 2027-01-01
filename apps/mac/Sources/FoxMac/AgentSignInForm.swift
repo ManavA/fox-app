@@ -20,6 +20,7 @@
     static let githubLogin = "Copilot uses the login of your GitHub CLI, so you cannot sign out here. Switch the account to give Copilot its own login."
     static let removeKey = "Remove the saved API key of %1$@?"
     static let changeVendor = "Change your %1$@ key, or pick other models."
+    static let asksAgain = "This sign-in asks another question. Open it to answer."
     static let account = [
       "Other ways to sign in", "Use a terminal", "Sign out", "Change API key…", "Remove API key", "Remove",
       "Couldn’t remove the key. Try again.", "Could not sign out. Try again.", "Change key and models…",
@@ -28,6 +29,7 @@
     ]
     static let fields = ["Code from the Antigravity page", "Code from the sign-in page", "Address of the last page", "OpenAI API key", "ghe.com address"]
     static let steps = [
+      asksAgain, "Couldn’t refresh the connection.", "Couldn’t send the sign-in response.",
       "Starting the sign-in…", "Checking your sign-in…", "Another window or device is signing in right now.",
       "Complete the sign-in in the terminal below.", "How do you want to sign in?", "Sign-in stopped.", "Copy code and open page", "Copied",
       "Couldn’t cancel the sign-in. Try again.", "Switch account",

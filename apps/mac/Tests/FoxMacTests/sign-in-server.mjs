@@ -84,6 +84,7 @@ sockets.on("connection", (connection) => {
   const codex = (id, tag, payload) => {
     switch (tag) {
       case "provider.auth.subscribe":
+        if (state.instanceId === "codex") return false;
         state = {
           ...empty,
           instanceId: "codex",
@@ -146,6 +147,17 @@ sockets.on("connection", (connection) => {
     if (_tag === "Ping") return send({ _tag: "Pong" });
     if (_tag !== "Request") return;
     if (tag === "fixture.calls") return exit(id, calls);
+    if (tag === "fixture.finish") {
+      publish(
+        payload.phase === "failed"
+          ? {
+              phase: "failed",
+              message: "Antigravity could not finish Google sign-in. Start sign-in again.",
+            }
+          : { phase: payload.phase, message: null, interaction: null },
+      );
+      return exit(id, {});
+    }
     calls.push({ tag, payload });
     if (payload?.instanceId === "codex" && codex(id, tag, payload)) return;
     switch (tag) {
@@ -171,6 +183,11 @@ sockets.on("connection", (connection) => {
         const code = payload.response.values.code;
         // Some agents take an answer and stay in the same question while they check it.
         if (code === "slow") return exit(id, state);
+        if (code === "late no")
+          return setTimeout(
+            () => refuse(id, "Paste the code from the Antigravity page, or that page's full URL."),
+            200,
+          );
         if (code === "two words")
           return refuse(id, "Paste the code from the Antigravity page, or that page's full URL.");
         publish({
@@ -180,6 +197,7 @@ sockets.on("connection", (connection) => {
           message: "Waiting for Google to finish sign-in.",
         });
         exit(id, state);
+        if (code === "hold") return;
         return publish(
           code === "right"
             ? { phase: "succeeded", message: "Signed in with Google." }

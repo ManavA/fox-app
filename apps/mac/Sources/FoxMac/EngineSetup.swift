@@ -6,12 +6,13 @@
 
   extension Notification.Name {
     static let nativeGitHubStatusNeedsRefresh = Self("fox.native.github-status-refresh")
+    static let nativeAgentCheckChanged = Self("fox.native.agent-check-changed")
   }
 
   @MainActor final class EngineSetup: NSObject, NSWindowDelegate {
     private weak var controller: Application?
     private let server: RemoteServer
-    private let model: AgentSetupModel
+    let model: AgentSetupModel
     private lazy var window: NSWindow = {
       let window = NSWindow(
         contentRect: NSRect(x: 0, y: 0, width: 680, height: 640),
