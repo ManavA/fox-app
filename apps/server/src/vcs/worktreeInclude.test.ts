@@ -181,6 +181,48 @@ it.layer(layerTest)("files a folder copy needs", (it) => {
     }),
   );
 
+  it.effect.skipIf(!posix)("never write through a link deeper in a listed folder", () =>
+    Effect.gen(function* () {
+      const project = yield* setup({ ".gitignore": "secret.*\nkeys/\n", "local/a": "a" });
+      const outside = NodePath.join(project.root, "outside");
+      NodeFS.mkdirSync(outside);
+      yield* project.git(["checkout", "-b", "linked"]);
+      NodeFS.symlinkSync(outside, NodePath.join(project.cwd, "local/keys"));
+      yield* project.git(["add", "-f", "local/keys"]);
+      yield* project.git(["rm", "--cached", "local/a"]);
+      yield* project.git(["commit", "-m", "link"]);
+      yield* project.git(["checkout", "-f", "-B", "work", "main"]);
+      yield* project.git(["branch", "-f", "main", "linked"]);
+      yield* project.git(["rm", "-r", "--cached", "local"]);
+      NodeFS.writeFileSync(NodePath.join(project.cwd, ".gitignore"), "local/\n");
+      project.write("local/keys/secret.key", "secret");
+      project.write("local/keys/more/secret.key", "secret");
+      NodeFS.symlinkSync("secret.key", NodePath.join(project.cwd, "local/keys/link"));
+      project.write("local/b", "b");
+      project.write(".worktreeinclude", "local/\n");
+      const copy = yield* project.copy();
+      expect(NodeFS.readdirSync(outside)).toEqual([]);
+      expect(copy.read("local/b")).toBe("b");
+      expect(copy.included?.leftOut).toEqual([{ path: "local/keys/", bytes: null }]);
+    }),
+  );
+
+  it.effect.skipIf(!posix)("bring a link to a link in any order", () =>
+    Effect.gen(function* () {
+      const project = yield* setup({ ".gitignore": "tool/\n" });
+      project.write("tool/v2/run.js", "run");
+      const at = (file: string) => NodePath.join(project.cwd, "tool", file);
+      NodeFS.symlinkSync("v2", at("m"));
+      NodeFS.symlinkSync("m", at("a"));
+      NodeFS.symlinkSync("m", at("z"));
+      NodeFS.symlinkSync("z", at("b"));
+      project.write(".worktreeinclude", "tool/\n");
+      const copy = yield* project.copy();
+      for (const name of ["a", "b", "m", "z"]) expect(copy.read(`tool/${name}/run.js`)).toBe("run");
+      expect(copy.included?.leftOut).toEqual([]);
+    }),
+  );
+
   it.effect("ask before a folder above 200 MB and keep the yes", () =>
     Effect.gen(function* () {
       const project = yield* setup({ ".gitignore": "models/\n" });

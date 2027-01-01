@@ -364,6 +364,13 @@ export function updateNewChat(patch: Partial<Omit<NewChatDraft, "threadId">>): v
   });
 }
 
+/** A pick for the copy also keeps the copy, which the app may have chosen by itself. */
+export const pickNewChatBranch = (baseBranch: string) =>
+  updateNewChat({ workspaceMode: "worktree", baseBranch });
+
+export const pickStartFromRemote = (startFromOrigin: boolean, baseBranch: string | null) =>
+  updateNewChat({ workspaceMode: "worktree", startFromOrigin, baseBranch });
+
 export function projectSettingsOf(config: ServerConfig | null, project: EnvironmentProject | null) {
   return resolveProjectSettings(
     config?.settings ?? DEFAULT_SERVER_SETTINGS,

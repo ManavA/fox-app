@@ -247,37 +247,37 @@ async function copyAll(
         leftOut.push({ path: entry, bytes: null });
         continue;
       }
-      const taken = entry.endsWith("/")
-        ? await fs.lstat(NodePath.join(copy, entry.slice(0, -1))).catch(() => null)
-        : null;
-      if (taken?.isSymbolicLink()) {
-        leftOut.push({ path: entry, bytes: null });
-        continue;
+      // Parents come first. A link that the branch has for a folder leads elsewhere.
+      const linked = new Set<string>();
+      const isLinked = (file: string) => linked.has(NodePath.posix.dirname(file));
+      for (const folder of plan.folders) {
+        const to = NodePath.join(copy, folder.path);
+        if (isLinked(folder.path)) linked.add(folder.path);
+        else if ((await fs.lstat(to).catch(() => null))?.isSymbolicLink()) {
+          linked.add(folder.path);
+          leftOut.push({ path: `${folder.path}/`, bytes: null });
+        } else await fs.mkdir(to, { recursive: true, mode: folder.mode | 0o700 });
       }
-      for (const folder of plan.folders)
-        await fs.mkdir(NodePath.join(copy, folder.path), {
-          recursive: true,
-          mode: folder.mode | 0o700,
-        });
       let any = false;
       await inParallel(plan.files, async (file) => {
+        if (isLinked(file)) return;
         signal.throwIfAborted();
         if (await copyFile(NodePath.join(top, file), NodePath.join(copy, file))) any = true;
       });
-      links.push(...plan.links);
+      links.push(...plan.links.filter((link) => !isLinked(link)));
       if (any) copied += 1;
     } catch (cause) {
       signal.throwIfAborted();
       if (!isMissing(cause)) leftOut.push({ path: entry, bytes: null });
     }
   }
-  // Last, so that a link finds what this copy brought.
-  for (const link of links) {
+  // Last, so that a link finds what this copy brought. One that leads to another link waits for it.
+  const placeLink = async (link: string, mayWait: boolean) => {
     signal.throwIfAborted();
     const from = NodePath.join(top, link);
     const to = NodePath.join(copy, link);
     try {
-      if (!(await makeParent(copy, link))) continue;
+      if (!(await makeParent(copy, link))) return true;
       const text = await fs.readlink(from);
       const target = NodePath.resolve(NodePath.dirname(from), text);
       const stat = await fs.stat(from).catch(() => null);
@@ -290,8 +290,9 @@ async function copyAll(
             stat?.isDirectory() ? "junction" : "file",
           );
           if (input.entries.includes(link)) copied += 1;
-          continue;
+          return true;
         }
+        if (mayWait) return false;
       }
       // A linked folder would be shared with the project, so only a file's content comes along.
       if (stat?.isFile()) {
@@ -300,6 +301,14 @@ async function copyAll(
     } catch (cause) {
       if (!isTaken(cause) && !isMissing(cause)) leftOut.push({ path: link, bytes: null });
     }
+    return true;
+  };
+  let waiting: ReadonlyArray<string> = links;
+  for (let mayWait = true; waiting.length > 0;) {
+    const later: Array<string> = [];
+    for (const link of waiting) if (!(await placeLink(link, mayWait))) later.push(link);
+    mayWait = later.length < waiting.length;
+    waiting = later;
   }
   return { copied, leftOut: leftOut.slice(0, LEFT_OUT_SHOWN) };
 }
