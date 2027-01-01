@@ -2192,6 +2192,8 @@ it.layer(
       yield* manager.clear({ threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID });
 
       expect((yield* getEvents).map((event) => event.type)).toContain("cleared");
+      // Nothing prints any more once the manager stops and saves the rest.
+      printWhileSaving = Effect.void;
     }),
   );
 

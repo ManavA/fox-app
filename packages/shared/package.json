@@ -31,6 +31,7 @@
     "./themeFile": "./src/themeFile.ts",
     "./vscodeThemeImport": "./src/vscodeThemeImport.ts",
     "./terminalLook": "./src/terminalLook.ts",
+    "./terminalPromptRedraws": "./src/terminalPromptRedraws.ts",
     "./nativeTerminalInstance": "./src/nativeTerminalInstance.ts",
     "./openVsxThemes": "./src/openVsxThemes.ts",
     "./sidebarRowLayout": "./src/sidebarRowLayout.ts",
