@@ -52,7 +52,7 @@
       let plan = checked.plan ?? checked.plans?.first?.plan
       let offered = Self.offered(checked, plan: plan, first: []).map(\.slug)
       let kept = (saved?.models ?? []).filter(offered.contains)
-      self.init(plan: plan, models: kept.isEmpty ? Array(offered.prefix(1)) : kept)
+      self.init(plan: plan, models: !kept.isEmpty ? kept : saved == nil ? Array(offered.prefix(1)) : [])
     }
 
     static func offered(_ checked: OnboardingVendor, plan: String?, first: [String]) -> [OnboardingVendor.Model] {
@@ -91,6 +91,7 @@
       VStack(alignment: .leading, spacing: 14) {
         Text(catalog.title).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
         if catalog == .registry { registryBody } else { vendorBody }
+        if saved != nil { Text(NativeStrings.text(AgentSignInWords.savingStops)).foregroundStyle(.secondary) }
         if let problem { SignInProblem(text: problem) }
         HStack {
           if operation != nil { ProgressView().controlSize(.small).accessibilityLabel("Working") }
@@ -178,6 +179,9 @@
           .pickerStyle(.radioGroup)
         }
         let available = VendorChoice.offered(checked, plan: plan, first: saved?.models ?? [])
+        if let saved, !saved.models.isEmpty, plan == saved.plan, !available.contains(where: { saved.models.contains($0.slug) }) {
+          Text(NativeStrings.text(AgentSignInWords.lostModels)).fixedSize(horizontal: false, vertical: true)
+        }
         LiteralSearchBox(NativeStrings.text("Search models…"), text: $query)
         ScrollView {
           VStack(alignment: .leading, spacing: 8) {

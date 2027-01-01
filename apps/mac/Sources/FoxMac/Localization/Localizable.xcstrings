@@ -1,6 +1,78 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Sign out of %1$@ on %2$@? This stops running chats that use this sign-in. Your chats are kept.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Auf %2$@ von %1$@ abmelden? Laufende Chats mit dieser Anmeldung werden gestoppt. Deine Chats bleiben erhalten."}},
+      "es": {"stringUnit": {"state": "translated", "value": "¿Cerrar sesión en %1$@ en %2$@? Esto detiene los chats en curso que usan esta sesión. Tus chats se conservan."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Se déconnecter de %1$@ sur %2$@ ? Les chats en cours qui utilisent cette connexion s’arrêtent. Vos chats sont conservés."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%2$@で%1$@からサインアウトしますか？このサインインを使う実行中のチャットは停止します。チャットは残ります。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "%2$@에서 %1$@ 로그아웃을 할까요? 이 로그인을 쓰는 진행 중인 채팅이 멈춥니다. 채팅은 그대로 남습니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Wylogować z %1$@ na %2$@? To zatrzyma działające czaty z tym logowaniem. Czaty zostaną zachowane."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Sair do %1$@ em %2$@? Isso para os chats em andamento que usam este login. Seus chats são mantidos."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Выйти из %1$@ на %2$@? Работающие чаты с этим входом остановятся. Сами чаты сохранятся."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Logga ut från %1$@ på %2$@? Pågående chattar som använder inloggningen stoppas. Dina chattar finns kvar."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "要在 %2$@ 上退出 %1$@ 吗？使用此登录的正在运行的聊天会停止。你的聊天会保留。"}}
+    } },
+    "This also signs out %1$@ in the terminal and every other agent in Fox with this login.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Das meldet auch %1$@ im Terminal ab und jeden anderen Agenten in Fox mit dieser Anmeldung."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Esto también cierra la sesión de %1$@ en el terminal y de cualquier otro agente de Fox con esta cuenta."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Cela déconnecte aussi %1$@ dans le terminal et tout autre agent de Fox avec cette connexion."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "ターミナルの%1$@と、このログインを使うFoxのほかのエージェントもサインアウトします。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "터미널의 %1$@과(와) 이 로그인을 쓰는 Fox의 다른 에이전트도 로그아웃됩니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "To wyloguje też %1$@ w terminalu i każdego innego agenta w Fox z tym logowaniem."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Isso também desconecta o %1$@ no terminal e qualquer outro agente no Fox com este login."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Это также завершит вход %1$@ в терминале и у всех других агентов в Fox с этим входом."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Det loggar också ut %1$@ i terminalen och alla andra agenter i Fox med samma inloggning."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "这也会退出终端中的 %1$@，以及 Fox 中使用此登录的其他智能体。"}}
+    } },
+    "Saving stops its running chats.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Beim Sichern werden seine laufenden Chats gestoppt."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Al guardar se detienen sus chats en curso."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "L’enregistrement arrête ses chats en cours."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "保存すると、実行中のチャットが停止します。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "저장하면 진행 중인 채팅이 멈춥니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Zapisanie zatrzyma jego działające czaty."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Salvar para os chats em andamento dele."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "При сохранении его работающие чаты остановятся."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "När du sparar stoppas dess pågående chattar."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "保存会停止其正在运行的聊天。"}}
+    } },
+    "Fox cannot use the saved path of this program in a terminal. Change Command in its settings.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Fox kann den gespeicherten Pfad dieses Programms nicht im Terminal verwenden. Ändere „Befehl“ in seinen Einstellungen."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Fox no puede usar en un terminal la ruta guardada de este programa. Cámbiala en sus ajustes."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Fox ne peut pas utiliser dans un terminal le chemin enregistré de ce programme. Modifiez la commande dans ses réglages."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "このプログラムの保存されたパスはターミナルで使えません。設定でコマンドを変更してください。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "이 프로그램의 저장된 경로는 터미널에서 쓸 수 없습니다. 설정에서 명령을 바꾸세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Fox nie może użyć zapisanej ścieżki tego programu w terminalu. Zmień polecenie w jego ustawieniach."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "O Fox não pode usar em um terminal o caminho salvo deste programa. Mude o comando nas configurações dele."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Fox не может использовать сохранённый путь этой программы в терминале. Измените команду в её настройках."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Fox kan inte använda programmets sparade sökväg i en terminal. Ändra kommandot i dess inställningar."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "Fox 无法在终端中使用此程序的已保存路径。请在其设置中更改命令。"}}
+    } },
+    "Your saved models are no longer offered. Pick others.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Deine gespeicherten Modelle werden nicht mehr angeboten. Wähle andere."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Tus modelos guardados ya no se ofrecen. Elige otros."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Vos modèles enregistrés ne sont plus proposés. Choisissez-en d’autres."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "保存したモデルは提供が終了しました。別のモデルを選んでください。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "저장한 모델은 더 이상 제공되지 않습니다. 다른 모델을 고르세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Zapisane modele nie są już dostępne. Wybierz inne."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Seus modelos salvos não são mais oferecidos. Escolha outros."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Сохранённые модели больше не предлагаются. Выберите другие."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Dina sparade modeller erbjuds inte längre. Välj andra."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "你保存的模型已不再提供。请选择其他模型。"}}
+    } },
+    "Remove the saved API key of %1$@? This stops its running chats.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Den gespeicherten API-Schlüssel von %1$@ entfernen? Laufende Chats damit werden gestoppt."}},
+      "es": {"stringUnit": {"state": "translated", "value": "¿Quitar la clave de API guardada de %1$@? Esto detiene sus chats en curso."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Supprimer la clé API enregistrée de %1$@ ? Ses chats en cours s’arrêtent."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "保存した%1$@のAPIキーを削除しますか？実行中のチャットは停止します。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "저장된 %1$@ API 키를 제거할까요? 진행 중인 채팅이 멈춥니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Usunąć zapisany klucz API dla %1$@? To zatrzyma jego działające czaty."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Remover a chave de API salva do %1$@? Isso para os chats em andamento dele."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Удалить сохранённый ключ API для %1$@? Его работающие чаты остановятся."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Ta bort den sparade API-nyckeln för %1$@? Dess pågående chattar stoppas."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "要移除已保存的 %1$@ API 密钥吗？这会停止其正在运行的聊天。"}}
+    } },
     "This sign-in asks another question. Open it to answer.": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Diese Anmeldung stellt noch eine Frage. Öffne sie, um zu antworten."}},
       "es": {"stringUnit": {"state": "translated", "value": "Este inicio de sesión hace otra pregunta. Ábrelo para responder."}},
@@ -73,30 +145,6 @@
       "sv": {"stringUnit": {"state": "translated", "value": "Använd en terminal"}},
       "zh": {"stringUnit": {"state": "translated", "value": "使用终端"}}
     } },
-    "Sign out of %1$@? This stops running chats that use this sign-in. Your chats are kept.": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Von %1$@ abmelden? Laufende Chats mit dieser Anmeldung werden gestoppt. Deine Chats bleiben erhalten."}},
-      "es": {"stringUnit": {"state": "translated", "value": "¿Cerrar sesión en %1$@? Esto detiene los chats en curso que usan esta sesión. Tus chats se conservan."}},
-      "fr": {"stringUnit": {"state": "translated", "value": "Se déconnecter de %1$@ ? Les chats en cours qui utilisent cette connexion s’arrêtent. Vos chats sont conservés."}},
-      "ja": {"stringUnit": {"state": "translated", "value": "%1$@からサインアウトしますか？このサインインを使う実行中のチャットは停止します。チャットは残ります。"}},
-      "ko": {"stringUnit": {"state": "translated", "value": "%1$@에서 로그아웃할까요? 이 로그인을 쓰는 진행 중인 채팅이 멈춥니다. 채팅은 그대로 남습니다."}},
-      "pl": {"stringUnit": {"state": "translated", "value": "Wylogować z %1$@? To zatrzyma działające czaty z tym logowaniem. Czaty zostaną zachowane."}},
-      "pt-BR": {"stringUnit": {"state": "translated", "value": "Sair do %1$@? Isso para os chats em andamento que usam este login. Seus chats são mantidos."}},
-      "ru": {"stringUnit": {"state": "translated", "value": "Выйти из %1$@? Работающие чаты с этим входом остановятся. Сами чаты сохранятся."}},
-      "sv": {"stringUnit": {"state": "translated", "value": "Logga ut från %1$@? Pågående chattar som använder inloggningen stoppas. Dina chattar finns kvar."}},
-      "zh": {"stringUnit": {"state": "translated", "value": "要退出 %1$@ 吗？使用此登录的正在运行的聊天会停止。你的聊天会保留。"}}
-    } },
-    "This also signs out Copilot in the terminal and every other Copilot agent with this login.": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Das meldet auch Copilot im Terminal ab und jeden anderen Copilot-Agenten mit dieser Anmeldung."}},
-      "es": {"stringUnit": {"state": "translated", "value": "Esto también cierra la sesión de Copilot en el terminal y de cualquier otro agente de Copilot con esta cuenta."}},
-      "fr": {"stringUnit": {"state": "translated", "value": "Cela déconnecte aussi Copilot dans le terminal et tout autre agent Copilot avec cette connexion."}},
-      "ja": {"stringUnit": {"state": "translated", "value": "ターミナルのCopilotと、このログインを使うほかのCopilotエージェントもサインアウトします。"}},
-      "ko": {"stringUnit": {"state": "translated", "value": "터미널의 Copilot과 이 로그인을 쓰는 다른 Copilot 에이전트도 로그아웃됩니다."}},
-      "pl": {"stringUnit": {"state": "translated", "value": "To wyloguje też Copilot w terminalu i każdego innego agenta Copilot z tym logowaniem."}},
-      "pt-BR": {"stringUnit": {"state": "translated", "value": "Isso também desconecta o Copilot no terminal e qualquer outro agente Copilot com este login."}},
-      "ru": {"stringUnit": {"state": "translated", "value": "Это также завершит вход Copilot в терминале и у всех других агентов Copilot с этим входом."}},
-      "sv": {"stringUnit": {"state": "translated", "value": "Det loggar också ut Copilot i terminalen och alla andra Copilot-agenter med samma inloggning."}},
-      "zh": {"stringUnit": {"state": "translated", "value": "这也会退出终端中的 Copilot，以及使用此登录的其他 Copilot 智能体。"}}
-    } },
     "Copilot uses the login of your GitHub CLI, so you cannot sign out here. Switch the account to give Copilot its own login.": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Copilot nutzt die Anmeldung deiner GitHub CLI, daher kannst du dich hier nicht abmelden. Wechsle das Konto, um Copilot eine eigene Anmeldung zu geben."}},
       "es": {"stringUnit": {"state": "translated", "value": "Copilot usa la sesión de tu GitHub CLI, así que no puedes cerrarla aquí. Cambia de cuenta para dar a Copilot su propia sesión."}},
@@ -132,18 +180,6 @@
       "ru": {"stringUnit": {"state": "translated", "value": "Удалить ключ API"}},
       "sv": {"stringUnit": {"state": "translated", "value": "Ta bort API-nyckeln"}},
       "zh": {"stringUnit": {"state": "translated", "value": "移除 API 密钥"}}
-    } },
-    "Remove the saved API key of %1$@?": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Den gespeicherten API-Schlüssel von %1$@ entfernen?"}},
-      "es": {"stringUnit": {"state": "translated", "value": "¿Quitar la clave de API guardada de %1$@?"}},
-      "fr": {"stringUnit": {"state": "translated", "value": "Supprimer la clé API enregistrée de %1$@ ?"}},
-      "ja": {"stringUnit": {"state": "translated", "value": "保存した%1$@のAPIキーを削除しますか？"}},
-      "ko": {"stringUnit": {"state": "translated", "value": "저장된 %1$@ API 키를 제거할까요?"}},
-      "pl": {"stringUnit": {"state": "translated", "value": "Usunąć zapisany klucz API dla %1$@?"}},
-      "pt-BR": {"stringUnit": {"state": "translated", "value": "Remover a chave de API salva do %1$@?"}},
-      "ru": {"stringUnit": {"state": "translated", "value": "Удалить сохранённый ключ API для %1$@?"}},
-      "sv": {"stringUnit": {"state": "translated", "value": "Ta bort den sparade API-nyckeln för %1$@?"}},
-      "zh": {"stringUnit": {"state": "translated", "value": "要移除已保存的 %1$@ API 密钥吗？"}}
     } },
     "Couldn’t remove the key. Try again.": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Der Schlüssel ließ sich nicht entfernen. Versuche es erneut."}},

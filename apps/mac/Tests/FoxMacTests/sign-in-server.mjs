@@ -32,6 +32,7 @@ sockets.on("connection", (connection) => {
   let stopping = false;
   let method;
   const calls = [];
+  let failSettings = false;
   const empty = {
     instanceId: "antigravity",
     phase: "idle",
@@ -158,6 +159,14 @@ sockets.on("connection", (connection) => {
       );
       return exit(id, {});
     }
+    if (tag === "fixture.failSettings") {
+      failSettings = true;
+      return exit(id, {});
+    }
+    if (tag === "fixture.config") {
+      instances[payload.id].config = payload.config;
+      return exit(id, {});
+    }
     calls.push({ tag, payload });
     if (payload?.instanceId === "codex" && codex(id, tag, payload)) return;
     switch (tag) {
@@ -219,7 +228,19 @@ sockets.on("connection", (connection) => {
           stopping = false;
           exit(id, state);
         }, 200);
+      case "provider.auth.logout":
+        if (payload.instanceId === "slow") return setTimeout(() => exit(id, state), 33_000);
+        publish({
+          phase: "idle",
+          message:
+            "Signed out locally. Remote revocation could not be confirmed. Disconnect the app in ChatGPT Settings.",
+        });
+        return exit(id, state);
       case "server.getSettings":
+        if (failSettings) {
+          failSettings = false;
+          return refuse(id, "Settings are not ready.");
+        }
         return exit(id, { providerInstances: instances });
       case "server.updateSettings": {
         const { instanceId, instance } = payload.providerInstanceMutation;

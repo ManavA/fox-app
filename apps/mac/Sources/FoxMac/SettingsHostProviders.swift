@@ -169,7 +169,7 @@ extension Settings {
           }]
         }
         next.append(host.button(provider.installed ? row.actionTitle : "Set up", for: provider.name, enabled: editable) { [weak self] in
-          self?.manageSetup(row, server: server)
+          self?.manageSetup(row, server: server, computer: host.target?.label)
         })
       }
     #endif
@@ -579,9 +579,9 @@ extension Settings {
       }
     }
 
-    func manageSetup(_ row: SetupRow, github: GitHubSetup? = nil, server chosen: RemoteServer? = nil) {
+    func manageSetup(_ row: SetupRow, github: GitHubSetup? = nil, server chosen: RemoteServer? = nil, computer: String? = nil) {
       guard workspace.live, let server = chosen ?? workspace.server as? RemoteServer else { return }
-      agentSetup(server, create: true)?.manage(row, github: github)
+      agentSetup(server, create: true)?.manage(row, github: github, computer: computer)
     }
   #endif
 }

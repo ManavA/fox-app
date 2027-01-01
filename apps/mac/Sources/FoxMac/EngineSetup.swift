@@ -96,8 +96,10 @@
       else { displayPage() }
     }
 
-    func manage(_ row: SetupRow, github: GitHubSetup? = nil) {
+    func manage(_ row: SetupRow, github: GitHubSetup? = nil, computer: String? = nil) {
       guard terminal == nil else { return }
+      let main = server === controller?.workspace.server as? RemoteServer
+      if let name = computer ?? (main ? controller?.homeName : nil), !name.isEmpty { model.computer = name }
       fromSettings = true
       if row.driver == "github" { model.github = github }
       model.select(row, signIn: true)

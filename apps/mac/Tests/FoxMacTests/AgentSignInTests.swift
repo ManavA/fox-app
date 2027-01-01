@@ -60,8 +60,11 @@
 
     /// The lines a person can read on the drawn page.
     private func page(_ model: AgentSetupModel, embedded: Bool = false) async throws -> [String] {
-      let view = NSHostingView(rootView: AgentSetupPage(model: model, focusedOnly: !embedded, embedded: embedded, done: {})
-        .background(Color.white).environment(\.colorScheme, .light))
+      try await read(AgentSetupPage(model: model, focusedOnly: !embedded, embedded: embedded, done: {}))
+    }
+
+    private func read(_ content: some View) async throws -> [String] {
+      let view = NSHostingView(rootView: content.background(Color.white).environment(\.colorScheme, .light))
       let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 460), styleMask: .borderless, backing: .buffered, defer: false)
       window.isReleasedWhenClosed = false
       defer { window.close() }
@@ -450,7 +453,7 @@
         model.select(try Self.row("codex", auth: "authenticated", name: "Codex"))
         try await wait("No methods.") { model.auth != nil }
         model.confirming = .signOut
-        #expect(try await page(model).contains { $0.contains("Sign out of Codex?") })
+        #expect(try await page(model).contains { $0.contains("Sign out of Codex on") })
         #expect(try await calls(server, "provider.auth.logout").isEmpty)
         model.signOut()
         try await wait("It did not finish.") { model.confirming == nil && !model.busy }
@@ -597,6 +600,114 @@
       }
     }
 
+    private func put(_ server: RemoteServer, _ id: String, _ config: [String: String]) async throws {
+      struct Input: Encodable, Sendable { let id: String; let config: [String: String] }
+      let _: [String: String] = try await server.read("fixture.config", Input(id: id, config: config))
+    }
+
+    @Test(.enabled(if: fixture)) func aManagedCodexHasNoTerminalWay() async throws {
+      try await withServer { server in
+        try await put(server, "codex", ["setupMode": "managed"])
+        let model = AgentSetupModel(server: server)
+        model.select(try Self.row("codex"))
+        try await wait("No methods.") { model.auth?.methods?.count == 2 }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(try await !page(model).contains { $0.contains("terminal") })
+        model.start(try Self.row("codex"), method: "chatgpt")
+        try await wait("It did not start.") { model.auth?.phase == "waiting" && !model.busy }
+        model.waysShown = true
+        #expect(try await !page(model).contains { $0.contains("terminal") })
+        // The program of the person keeps its own login.
+        model.focused = try Self.row("codex", auth: "authenticated")
+        model.confirming = .signOut
+        #expect(try await !page(model).contains { $0.contains("terminal") })
+      }
+    }
+
+    @Test(.enabled(if: fixture)) func aProgramPathIsCheckedBeforeTheSignInStops() async throws {
+      for (path, command) in [("/opt/my tools/codex", "'/opt/my tools/codex' login"), ("/opt/a\nb", nil)] as [(String, String?)] {
+        try await withServer { server in
+          try await put(server, "codex", ["binaryPath": path])
+          let model = AgentSetupModel(server: server)
+          model.openURL = { _ in true }
+          let codex = try Self.row("codex")
+          model.select(codex)
+          try await wait("No methods.") { model.auth?.methods?.count == 2 }
+          model.start(codex, method: "chatgpt")
+          try await wait("It did not start.") { model.auth?.phase == "waiting" && !model.busy }
+          model.useTerminal(codex)
+          try await wait("No answer.") { !model.busy }
+          #expect(model.review?.text == command)
+          #expect(model.auth?.phase == (command == nil ? "waiting" : "cancelled"))
+          #expect(model.failure == (command == nil ? "Fox cannot use the saved path of this program in a terminal. Change Command in its settings." : nil))
+        }
+      }
+    }
+
+    @Test(.enabled(if: fixture)) func aSignOutThatIsNotConfirmedSaysSo() async throws {
+      try await withServer { server in
+        let model = AgentSetupModel(server: server)
+        model.select(try Self.row("codex", auth: "authenticated"))
+        try await wait("No methods.") { model.auth != nil }
+        model.signOut()
+        try await wait("It did not finish.") { !model.busy }
+        #expect(try await page(model).joined(separator: " ").contains("Disconnect the app in ChatGPT Settings"))
+      }
+    }
+
+    @Test(.enabled(if: fixture)) func tryAgainReadsTheSavedKeyAgain() async throws {
+      try await withServer { server in
+        let _: [String: String] = try await server.read("fixture.failSettings", [String: String]())
+        let model = AgentSetupModel(server: server)
+        let kiro = try Self.row("kiro", auth: "authenticated", canAuthenticate: false)
+        model.select(kiro)
+        try await wait("The failure is not shown.") { model.failure != nil }
+        model.refresh(kiro)
+        try await wait("The saved key stays unknown.") { model.keySaved && !model.busy }
+        #expect(model.failure == nil)
+      }
+    }
+
+    /// Takes longer than the usual limit of a request.
+    @Test(.enabled(if: fixture && ProcessInfo.processInfo.environment["FOX_SLOW_TESTS"] != nil))
+    func aSlowSignOutIsNotAFailure() async throws {
+      try await withServer { server in try await server.signOutAgent("slow") }
+    }
+
+    @Test func aChangeOfAKeyWarnsAboutRunningChats() async throws {
+      let model = AgentSetupModel(server: nil)
+      model.focused = try Self.row("kiro", auth: "authenticated", canAuthenticate: false, name: "Kiro")
+      model.auth = .idle
+      model.keySaved = true
+      model.confirming = .removeKey
+      #expect(try await page(model).joined(separator: " ").contains("This stops its running chats"))
+      model.confirming = nil
+      model.showingKey = true
+      #expect(try await page(model).joined(separator: " ").contains("Saving stops its running chats"))
+      let saved = SavedVendor(instanceId: "x", vendor: "deepseek", plan: nil, models: ["b"])
+      #expect(try await read(OnboardingAgentCatalogSheet(catalog: .deepseek, server: nil, saved: saved) {}).joined(separator: " ").contains("Saving stops its running chats"))
+      #expect(try await !read(OnboardingAgentCatalogSheet(catalog: .deepseek, server: nil) {}).joined(separator: " ").contains("running chats"))
+    }
+
+    @Test(arguments: [("claudeAgent", "Claude Code"), ("codex", "Codex"), ("githubCopilot", "Copilot")])
+    func signOutNamesTheComputerAndTheTerminalProgram(_ driver: String, _ name: String) async throws {
+      let model = AgentSetupModel(server: nil)
+      model.computer = "Studio Mac"
+      model.focused = try Self.row(driver, auth: "authenticated", name: "Work", canLogout: true)
+      model.auth = .idle
+      model.confirming = .signOut
+      let text = try await page(model).joined(separator: " ")
+      #expect(text.contains("Sign out of Work on Studio Mac?"), "\(text)")
+      #expect(text.contains("This also signs out \(name) in the terminal"), "\(text)")
+    }
+
+    @Test func lostModelsAreNotReplacedWithoutThePerson() throws {
+      let checked = try JSONDecoder().decode(OnboardingVendor.self, from: Data(
+        #"{"status":"ok","models":[{"slug":"a","name":"A"},{"slug":"b","name":"B"}]}"#.utf8))
+      let saved = SavedVendor(instanceId: "x", vendor: "openrouter", plan: nil, models: ["old"])
+      #expect(VendorChoice(checked, saved: saved) == VendorChoice(plan: nil, models: []))
+    }
+
     @Test func savedModelsComeFirstAndAPlanChangeIsAPersonsChoice() throws {
       func answer(_ json: String) throws -> OnboardingVendor { try JSONDecoder().decode(OnboardingVendor.self, from: Data(json.utf8)) }
       let plain = try answer(#"{"status":"ok","models":[{"slug":"a","name":"A"},{"slug":"b","name":"B"}]}"#)
@@ -616,6 +727,7 @@
         model.focused = try Self.row(driver)
         model.take(state)
         model.waysShown = open
+        model.managed = false
         return try await page(model)
       }
       let codex = try Self.state("waiting", url: "https://auth.openai.com/oauth/authorize", methods: Self.codexWays)
@@ -633,7 +745,10 @@
       #expect(SetupCommand.login("claudeAgent", program: nil)?.text == "claude auth login")
       #expect(SetupCommand.login("codex", program: "")?.text == "codex login")
       #expect(SetupCommand.login("claudeAgent", program: "/opt/tools/claude")?.text == "/opt/tools/claude auth login")
-      for bad in ["/opt/my tools/claude", "claude; rm x", "$(id)", "-x"] { #expect(SetupCommand.login("codex", program: bad) == nil, "\(bad)") }
+      for bad in ["/opt/a\nb", "a\tb"] { #expect(SetupCommand.login("codex", program: bad) == nil, "\(bad)") }
+      #expect(SetupCommand.login("codex", program: "~/my tools/codex")?.text == "~/'my tools/codex' login")
+      #expect(SetupCommand.login("codex", program: "it's; rm x")?.text == #"'it'"'"'s; rm x' login"#)
+      #expect(SetupCommand.login("codex", program: "$(id)")?.text == "'$(id)' login")
       #expect(SetupCommand.login("cursor", program: nil) == nil)
     }
 
@@ -723,6 +838,7 @@
             }
             model.take(state)
             model.waysShown = name == "ways"
+            model.managed = false
             model.confirming = name == "signout" ? .signOut : nil
             model.keySaved = name == "savedkey"
             if name == "list", let unknown = try? Self.row("cursor", auth: "unknown", name: "Grok Build") {

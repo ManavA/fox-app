@@ -15,10 +15,14 @@
     static let deviceSetting = "First time? Turn on device code sign-in in the ChatGPT security settings."
     static let elsewhere = "Fox cannot sign in to %1$@. Use its own sign-in, or add its key in Settings under Environment variables."
     static let onThatComputer = "On that computer, run %1$@ in a terminal. Then choose Check Again."
-    static let signOut = "Sign out of %1$@? This stops running chats that use this sign-in. Your chats are kept."
-    static let copilotSignOut = "This also signs out Copilot in the terminal and every other Copilot agent with this login."
+    static let signOut = "Sign out of %1$@ on %2$@? This stops running chats that use this sign-in. Your chats are kept."
+    static let sharedSignOut = "This also signs out %1$@ in the terminal and every other agent in Fox with this login."
+    static let notRevoked = "Signed out locally. Remote revocation could not be confirmed. Disconnect the app in ChatGPT Settings."
+    static let savingStops = "Saving stops its running chats."
+    static let badPath = "Fox cannot use the saved path of this program in a terminal. Change Command in its settings."
+    static let lostModels = "Your saved models are no longer offered. Pick others."
     static let githubLogin = "Copilot uses the login of your GitHub CLI, so you cannot sign out here. Switch the account to give Copilot its own login."
-    static let removeKey = "Remove the saved API key of %1$@?"
+    static let removeKey = "Remove the saved API key of %1$@? This stops its running chats."
     static let changeVendor = "Change your %1$@ key, or pick other models."
     static let asksAgain = "This sign-in asks another question. Open it to answer."
     static let account = [
@@ -57,7 +61,7 @@
       "The vendor refused that API key.", "The vendor is unavailable for this account.",
     ]
     static let all = [openWithCode, closedWithCode, open, closed, address, notOpened, unsafe, device, deviceSetting, elsewhere, onThatComputer]
-      + [signOut, copilotSignOut, githubLogin, removeKey, changeVendor] + account + fields + steps + answers + methods + status + keys
+      + [signOut, sharedSignOut, savingStops, badPath, lostModels, githubLogin, removeKey, changeVendor] + account + fields + steps + answers + methods + status + keys
   }
 
   /// One running sign-in: the page, the code or the question, and the way out.
@@ -105,7 +109,7 @@
     }
 
     @ViewBuilder private func ways(_ row: SetupRow) -> some View {
-      let terminal = model.local && row.hasSecondWay
+      let terminal = model.offersTerminal(row)
       let key = row.keyName != nil && auth.methods?.contains { $0.id == "apiKey" } != true
       if terminal || key || !model.otherWays.isEmpty {
         Button { model.waysShown.toggle() } label: {

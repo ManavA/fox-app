@@ -366,7 +366,8 @@ extension RemoteServer {
   }
 
   package func signOutAgent(_ id: String) async throws {
-    try await link.call("provider.auth.logout", ["instanceId": id])
+    // The server stops the chats first and then waits for the vendor.
+    _ = try await link.response("provider.auth.logout", ["instanceId": id], timeout: .seconds(120))
   }
 
   /// The server checks the key of DeepSeek Harness before it saves it.
