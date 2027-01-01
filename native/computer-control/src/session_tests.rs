@@ -917,6 +917,52 @@ fn a_refused_window_is_neither_read_nor_pictured() {
     assert!(world.borrow().log.is_empty());
 }
 
+fn with_settings_in_front(world: &mut World) {
+    let mut settings = window("settings", 50, "System Settings", "Privacy & Security");
+    settings.app.id = "com.apple.systempreferences".into();
+    world.windows[0].focused = false;
+    world.windows[0].app.active = false;
+    settings.app.active = true;
+    settings.focused = true;
+    world.windows.insert(0, settings);
+    let tree = world.trees["main"].clone();
+    world.trees.insert("settings".into(), tree);
+}
+
+#[test]
+fn a_look_without_a_name_passes_over_an_app_only_the_user_may_use() {
+    let (mut session, world) = setup(with_settings_in_front);
+    let open = LookInput::default();
+    let out = session.look(&open).unwrap();
+    assert_eq!(out["window"]["app"], "Notes");
+    let left_out = out["left_out"].as_str().unwrap();
+    assert!(left_out.contains("System Settings") && left_out.contains("`app`"));
+    assert!(!left_out.contains('\n'));
+
+    let named: LookInput = serde_json::from_value(json!({"app": "System Settings"})).unwrap();
+    assert_eq!(session.look(&named).unwrap_err().code, "refused");
+    assert_eq!(session.look(&open).unwrap()["window"]["app"], "Notes");
+    assert!(
+        world
+            .borrow()
+            .log_reads
+            .iter()
+            .all(|read| !read.contains("settings"))
+    );
+}
+
+#[test]
+fn a_look_with_only_a_protected_app_open_says_how_to_go_on() {
+    let (mut session, world) = setup(|world| {
+        with_settings_in_front(world);
+        world.windows.retain(|window| window.key != "main");
+    });
+    let error = session.look(&LookInput::default()).unwrap_err();
+    assert_eq!(error.code, "not_found");
+    assert!(error.message.contains("System Settings") && error.message.contains("open step"));
+    assert!(world.borrow().log_reads.is_empty());
+}
+
 #[test]
 fn a_terminal_can_be_looked_at_but_not_used_or_opened() {
     let (mut session, world) = setup(|world| {
