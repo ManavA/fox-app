@@ -301,6 +301,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   scheduledTaskGateScripts: Schema.optionalKey(Schema.Boolean),
   /** Server saves `whenAsleep` for scheduled tasks and answers `scheduledTasks.history`. */
   scheduledTaskWhenAsleep: Schema.optionalKey(Schema.Boolean),
+  /** Server saves `gateWhen` for scheduled tasks and answers `scheduledTasks.tryCheck`. */
+  scheduledTaskCheckChoice: Schema.optionalKey(Schema.Boolean),
   /** Takes `queued-runs.join` and `queued-run.split`. */
   queueJoin: Schema.optionalKey(Schema.Boolean),
   /** Server can transcribe 16 kHz mono PCM audio on the environment machine. */

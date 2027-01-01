@@ -78,6 +78,7 @@ import {
   SCHEDULED_TASK_SEND_MODE_COPY,
   SCHEDULED_TASK_SEND_MODES,
 } from "@t3tools/client-runtime/scheduled-task-send-mode";
+import { tryCheckInput } from "@t3tools/client-runtime/scheduled-task-check";
 import {
   SCHEDULED_TASK_WHEN_ASLEEP,
   SCHEDULED_TASK_WHEN_ASLEEP_LABELS,
@@ -110,6 +111,7 @@ import { webhookAddress } from "@t3tools/client-runtime/webhook-address";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { ScheduledRelativeLabel } from "./ScheduledRelativeLabel";
+import { ScheduledTaskCheckOptions } from "./ScheduledTaskCheckOptions";
 import { ScheduledTaskHistoryDialog } from "./ScheduledTaskHistoryDialog";
 import {
   useEnvironment,
@@ -264,6 +266,7 @@ const EMPTY_DRAFT: DraftState = {
   runtimeMode: "full-access",
   interactionMode: "default",
   gateScript: "",
+  gateWhen: "succeeds",
   whenAsleep: "run_once",
   signatureEnabled: false,
   ...WEBHOOK_SIGNATURE_DEFAULTS,
@@ -1751,6 +1754,8 @@ function ScheduledTaskEditorForm({
     environment?.serverConfig?.environment.capabilities.scheduledTaskThreadModes === true;
   const offersGateScripts =
     environment?.serverConfig?.environment.capabilities.scheduledTaskGateScripts === true;
+  const offersCheckChoice =
+    environment?.serverConfig?.environment.capabilities.scheduledTaskCheckChoice === true;
   const offersWhenAsleep =
     environment?.serverConfig?.environment.capabilities.scheduledTaskWhenAsleep === true;
   const connected =
@@ -1772,6 +1777,9 @@ function ScheduledTaskEditorForm({
   );
   const upsertTask = useAtomCommand(serverEnvironment.upsertScheduledTask, {
     label: "scheduled task upsert",
+  });
+  const runCheck = useAtomCommand(serverEnvironment.tryScheduledTaskCheck, {
+    label: "scheduled task check",
   });
   const managedPolicy = useManagedPolicy(environmentId);
   const webhookDenial = managedCapabilityDenial(managedPolicy, "webhookTasks", messages);
@@ -1879,6 +1887,23 @@ function ScheduledTaskEditorForm({
     );
   };
 
+  const tryCheck = async () => {
+    const result = await runCheck({
+      environmentId,
+      input: tryCheckInput({
+        gateScript: draft.gateScript,
+        projectId: selectedProjectId as ProjectId,
+        threadId: draft.threadId === "" ? null : (draft.threadId as ThreadId),
+        folder: draft.workspaceMode === "existing_worktree" ? draft.existingWorktreePath : null,
+      }),
+    });
+    if (result._tag === "Success") return result.value;
+    if (!isAtomCommandInterrupted(result)) {
+      reportFailure(gt`Could not try the check`, squashAtomCommandFailure(result));
+    }
+    return null;
+  };
+
   const submit = async () => {
     if (
       !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
@@ -1979,6 +2004,7 @@ function ScheduledTaskEditorForm({
         draft.runtimeMode,
       interactionMode: draft.interactionMode,
       ...(offersGateScripts ? { gateScript: draft.gateScript.trim() || null } : {}),
+      ...(offersCheckChoice ? { gateWhen: draft.gateWhen } : {}),
       ...(offersWhenAsleep
         ? whenAsleepUpdate(draft.whenAsleep, draft.editingId === null ? null : liveTask)
         : {}),
@@ -2756,6 +2782,15 @@ function ScheduledTaskEditorForm({
                     <p className="text-xs text-muted-foreground">
                       <T>Runs before each scheduled run. The agent starts only if it exits 0.</T>
                     </p>
+                    {offersCheckChoice && draft.gateScript.trim() !== "" ? (
+                      <ScheduledTaskCheckOptions
+                        when={draft.gateWhen}
+                        onWhenChange={(gateWhen) =>
+                          setDraft((current) => ({ ...current, gateWhen }))
+                        }
+                        onTry={selectedProjectId === "" || !connected ? null : tryCheck}
+                      />
+                    ) : null}
                   </div>
                 ) : null}
               </div>

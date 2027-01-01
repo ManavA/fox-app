@@ -583,6 +583,7 @@ const migrationEntries = [
   [214, "PageStartPermissions", () => import("./Migrations/214_PageStartPermissions.ts")],
   [215, "FoxShownNotes", () => import("./Migrations/215_FoxShownNotes.ts")],
   [218, "ScheduledTaskHistory", () => import("./Migrations/218_ScheduledTaskHistory.ts")],
+  [219, "ScheduledTaskCheckChoice", () => import("./Migrations/219_ScheduledTaskCheckChoice.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

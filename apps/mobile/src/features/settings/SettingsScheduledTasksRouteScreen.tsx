@@ -79,6 +79,12 @@ import {
   SCHEDULED_TASK_SEND_MODES,
 } from "@t3tools/client-runtime/scheduled-task-send-mode";
 import {
+  checkResultTitle,
+  SCHEDULED_TASK_GATE_WHEN,
+  SCHEDULED_TASK_GATE_WHEN_LABELS,
+  tryCheckInput,
+} from "@t3tools/client-runtime/scheduled-task-check";
+import {
   SCHEDULED_TASK_WHEN_ASLEEP,
   SCHEDULED_TASK_WHEN_ASLEEP_LABELS,
   whenAsleepUpdate,
@@ -768,6 +774,11 @@ function TaskForm({
     label: "scheduled task upsert",
     reportFailure: false,
   });
+  const runCheck = useAtomCommand(serverEnvironment.tryScheduledTaskCheck, {
+    label: "scheduled task check",
+    reportFailure: false,
+  });
+  const [checking, setChecking] = useState(false);
   const submissionPending = useRef(false);
   const [timePickerOpen, setTimePickerOpen] = useState(false);
   const [runAtPicker, setRunAtPicker] = useState<"date" | "time" | null>(null);
@@ -793,7 +804,28 @@ function TaskForm({
     draft.task?.schedule.type === "once";
   const offersThreadModes = config?.environment.capabilities.scheduledTaskThreadModes === true;
   const offersGateScripts = config?.environment.capabilities.scheduledTaskGateScripts === true;
+  const offersCheckChoice = config?.environment.capabilities.scheduledTaskCheckChoice === true;
   const offersWhenAsleep = config?.environment.capabilities.scheduledTaskWhenAsleep === true;
+  const tryCheck = async () => {
+    if (!draft.projectId) return;
+    setChecking(true);
+    const result = await runCheck({
+      environmentId,
+      input: tryCheckInput({
+        gateScript: draft.gateScript,
+        projectId: draft.projectId,
+        threadId: draft.threadId,
+        folder: draft.workspace === "existing_worktree" ? draft.checkoutPath : null,
+      }),
+    });
+    setChecking(false);
+    if (result._tag === "Failure") {
+      failure(gt`Could not try the check`, result);
+      return;
+    }
+    Dialog.alert(checkResultTitle(result.value, m), result.value.detail ?? result.value.output);
+  };
+
   const save = async () => {
     const current = readEditor();
     if (!current || current.environmentId !== environmentId) return;
@@ -902,6 +934,7 @@ function TaskForm({
         clampManagedRuntimeMode(config?.managedPolicy, draft.runtimeMode) ?? draft.runtimeMode,
       interactionMode: draft.task?.interactionMode ?? "default",
       ...(offersGateScripts ? { gateScript: draft.gateScript.trim() || null } : {}),
+      ...(offersCheckChoice ? { gateWhen: draft.gateWhen } : {}),
       ...(offersWhenAsleep ? whenAsleepUpdate(draft.whenAsleep, draft.task) : {}),
       creationSource: draft.task?.creationSource ?? "mobile",
     };
@@ -1513,6 +1546,33 @@ function TaskForm({
               <Text className="px-4 pb-3 text-sm text-foreground-muted">
                 <T>Runs before each scheduled run. The agent starts only if it exits 0.</T>
               </Text>
+              {offersCheckChoice && draft.gateScript.trim() !== "" ? (
+                <>
+                  <SettingsSelectRow
+                    label={gt`Start the agent`}
+                    value={m(SCHEDULED_TASK_GATE_WHEN_LABELS[draft.gateWhen])}
+                    borderTop
+                    actions={SCHEDULED_TASK_GATE_WHEN.map((choice) => ({
+                      id: choice,
+                      title: m(SCHEDULED_TASK_GATE_WHEN_LABELS[choice]),
+                      state: choice === draft.gateWhen ? "on" : undefined,
+                    }))}
+                    onSelect={(id) => {
+                      const gateWhen = SCHEDULED_TASK_GATE_WHEN.find((choice) => choice === id);
+                      if (gateWhen) setDraft((current) => ({ ...current, gateWhen }));
+                    }}
+                  />
+                  <View className="px-4 pb-3">
+                    <Button
+                      fullWidth
+                      loading={checking}
+                      disabled={saving || !draft.projectId}
+                      onPress={() => void tryCheck()}
+                      label={checking ? gt`Checking…` : gt`Try the check now`}
+                    />
+                  </View>
+                </>
+              ) : null}
             </>
           ) : null}
           <View className="min-h-14 flex-row items-center gap-3 border-t border-border-subtle px-4 py-3">

@@ -1,3 +1,5 @@
+import { savedGateWhen } from "@t3tools/client-runtime/scheduled-task-check";
+import type { ScheduledTaskGateWhen } from "@t3tools/contracts/scheduledTask";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { EnvironmentId, ScheduledTaskId, type ProjectId } from "@t3tools/contracts/baseSchemas";
@@ -148,6 +150,7 @@ export interface DraftState extends WebhookDedupeDraft {
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   readonly gateScript: string;
+  readonly gateWhen: ScheduledTaskGateWhen;
   readonly whenAsleep: ScheduledTaskWhenAsleep;
   readonly signatureEnabled: boolean;
   readonly signatureHeader: string;
@@ -355,6 +358,7 @@ export function taskToDraft(task: ScheduledTask): DraftState {
     runtimeMode: task.runtimeMode,
     interactionMode: task.interactionMode,
     gateScript: task.gateScript ?? "",
+    gateWhen: savedGateWhen(task),
     whenAsleep: savedWhenAsleep(task),
     ...(schedule.type === "webhook" && schedule.signature !== null
       ? {
@@ -411,6 +415,7 @@ export function rebaseTaskDraft(
           ["interactionMode"],
           ["sendMode"],
           ["gateScript"],
+          ["gateWhen"],
           ["whenAsleep"],
           ["modelSelection"],
         ],

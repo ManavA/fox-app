@@ -1,3 +1,5 @@
+import { savedGateWhen } from "@t3tools/client-runtime/scheduled-task-check";
+import type { ScheduledTaskGateWhen } from "@t3tools/contracts/scheduledTask";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -40,6 +42,7 @@ export type ScheduledTaskDraft = {
   readonly startFromOrigin: boolean;
   readonly runtimeMode: RuntimeMode;
   readonly gateScript: string;
+  readonly gateWhen: ScheduledTaskGateWhen;
   readonly whenAsleep: ScheduledTaskWhenAsleep;
 };
 
@@ -133,6 +136,7 @@ function draftSignature(draft: ScheduledTaskDraft): string {
     draft.startFromOrigin,
     draft.runtimeMode,
     draft.gateScript,
+    draft.gateWhen,
     draft.whenAsleep,
   ]);
 }
@@ -206,6 +210,7 @@ export function createDraft(
     startFromOrigin: true,
     runtimeMode: "full-access",
     gateScript: "",
+    gateWhen: "succeeds",
     whenAsleep: "run_once",
   };
 }
@@ -226,6 +231,7 @@ export function editDraft(task: ScheduledTask): ScheduledTaskDraft {
     enabled: task.enabled,
     runtimeMode: task.runtimeMode,
     gateScript: task.gateScript ?? "",
+    gateWhen: savedGateWhen(task),
     whenAsleep: savedWhenAsleep(task),
   };
 }

@@ -638,8 +638,10 @@ import {
   ScheduledTaskListResult,
   ScheduledTaskRunNowInput,
   ScheduledTaskRotateWebhookTokenInput,
+  ScheduledTaskCheckResult,
   ScheduledTaskHistoryInput,
   ScheduledTaskHistoryResult,
+  ScheduledTaskTryCheckInput,
   ScheduledTaskListWebhookDeliveriesInput,
   ScheduledTaskListWebhookDeliveriesResult,
   ScheduledTaskGetWebhookDeliveryInput,
@@ -1045,6 +1047,7 @@ export const WS_METHODS = {
   guestShareCreate: "guestShare.create",
   guestShareList: "guestShare.list",
   scheduledTasksHistory: "scheduledTasks.history",
+  scheduledTasksTryCheck: "scheduledTasks.tryCheck",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
 
@@ -3802,6 +3805,12 @@ const WsAgentFeedbackAnswerRequestRpc = Rpc.make(WS_METHODS.agentFeedbackAnswerR
   error: Schema.Union([AgentFeedbackRequestError, EnvironmentAuthorizationError]),
 });
 
+const WsScheduledTasksTryCheckRpc = Rpc.make(WS_METHODS.scheduledTasksTryCheck, {
+  payload: ScheduledTaskTryCheckInput,
+  success: ScheduledTaskCheckResult,
+  error: Schema.Union([ScheduledTaskError, EnvironmentAuthorizationError]),
+});
+
 const WsScheduledTasksHistoryRpc = Rpc.make(WS_METHODS.scheduledTasksHistory, {
   payload: ScheduledTaskHistoryInput,
   success: ScheduledTaskHistoryResult,
@@ -4081,6 +4090,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSecretsStorePastedRpc,
   WsAgentFeedbackAnswerRequestRpc,
   WsScheduledTasksHistoryRpc,
+  WsScheduledTasksTryCheckRpc,
   WsScheduledTasksListWebhookDeliveriesRpc,
   WsScheduledTasksGetWebhookDeliveryRpc,
   WsServerReportClientActivityRpc,

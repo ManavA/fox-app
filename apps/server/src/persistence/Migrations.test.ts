@@ -201,6 +201,7 @@ describe("runMigrations", () => {
           "PageStartPermissions",
           "FoxShownNotes",
           "ScheduledTaskHistory",
+          "ScheduledTaskCheckChoice",
         ],
       );
       assert.deepStrictEqual(yield* history, migrationManifest);

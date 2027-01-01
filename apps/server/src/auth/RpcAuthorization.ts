@@ -191,6 +191,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.agentFeedbackAnswerRequest]: AuthOrchestrationOperateScope,
   // Check output can hold anything the command prints.
   [WS_METHODS.scheduledTasksHistory]: AuthOrchestrationOperateScope,
+  [WS_METHODS.scheduledTasksTryCheck]: AuthOrchestrationOperateScope,
   // Delivery logs hold request bodies, so they need the same scope as the URL.
   [WS_METHODS.scheduledTasksListWebhookDeliveries]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksGetWebhookDelivery]: AuthOrchestrationOperateScope,

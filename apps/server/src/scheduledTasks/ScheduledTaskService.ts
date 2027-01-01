@@ -27,7 +27,9 @@ import {
   type ScheduledTaskDeleteResult,
   type ScheduledTaskGetWebhookDeliveryInput,
   type ScheduledTaskGetWebhookDeliveryResult,
+  type ScheduledTaskCheckResult,
   type ScheduledTaskHistoryInput,
+  type ScheduledTaskTryCheckInput,
   type ScheduledTaskHistoryResult,
   type ScheduledTaskListWebhookDeliveriesInput,
   type ScheduledTaskListWebhookDeliveriesResult,
@@ -53,7 +55,6 @@ import * as Effect from "effect/Effect";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
-import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Exit from "effect/Exit";
 import * as FiberMap from "effect/FiberMap";
 import * as Duration from "effect/Duration";
@@ -103,6 +104,12 @@ import {
   nextScheduledRunAt,
   rezonedFixedTimeSlot,
 } from "./Schedule.ts";
+import {
+  checkFailed,
+  type CheckOutcome,
+  promptWithCheckOutput,
+  runTaskCheck,
+} from "./scheduledTaskCheck.ts";
 import { addHistoryEntry, listHistoryEntries } from "./scheduledTaskHistory.ts";
 import {
   redactHeaders,
@@ -140,9 +147,6 @@ const isOrchestratorDispatchError = Schema.is(OrchestratorDispatchError);
 const isThreadLaunchError = Schema.is(ThreadLaunchService.ThreadLaunchError);
 const isOrchestratorThreadMovedError = Schema.is(OrchestratorThreadMovedError);
 const PROMPT_TOO_LONG = "The filled-in prompt is too long.";
-const GATE_TIMEOUT = "60 seconds";
-// Not executable and not found, from a POSIX shell and from cmd.exe.
-const CHECK_NOT_RUN_CODES: ReadonlySet<number> = new Set([126, 127, 9009]);
 const WEBHOOK_DELIVERY_RETENTION = 50;
 const WEBHOOK_DEDUPE_DELIVERY_RETENTION = 20;
 const WEBHOOK_FILTERED_DELIVERY_RETENTION = 20;
@@ -314,6 +318,7 @@ interface ScheduledTaskRow {
   readonly run_count: number;
   readonly gate_script: string | null;
   readonly when_asleep: string | null;
+  readonly gate_when: string | null;
   readonly webhook_token: string | null;
   readonly webhook_secret: string | null;
 }
@@ -380,6 +385,9 @@ export class ScheduledTaskService extends Context.Service<
     readonly rotateWebhookToken: (
       input: ScheduledTaskRotateWebhookTokenInput,
     ) => Effect.Effect<ScheduledTaskMutationResult, ScheduledTaskError>;
+    readonly tryCheck: (
+      input: ScheduledTaskTryCheckInput,
+    ) => Effect.Effect<ScheduledTaskCheckResult, ScheduledTaskError>;
     readonly history: (
       input: ScheduledTaskHistoryInput,
     ) => Effect.Effect<ScheduledTaskHistoryResult, ScheduledTaskError>;
@@ -560,6 +568,7 @@ const decodeRow = Effect.fnUntraced(
       runCount: row.run_count,
       ...(row.gate_script === null ? {} : { gateScript: row.gate_script }),
       ...(row.when_asleep === null ? {} : { whenAsleep: row.when_asleep }),
+      ...(row.gate_when === null ? {} : { gateWhen: row.gate_when }),
       ...(webhook === undefined ? {} : { webhook }),
     });
   },
@@ -718,6 +727,7 @@ export const layer = Layer.effect(
         run_count,
         gate_script,
         when_asleep,
+        gate_when,
         webhook_token,
         webhook_secret
       FROM scheduled_tasks
@@ -767,6 +777,7 @@ export const layer = Layer.effect(
         run_count,
         gate_script,
         when_asleep,
+        gate_when,
         webhook_token,
         webhook_secret
       FROM scheduled_tasks
@@ -877,6 +888,7 @@ export const layer = Layer.effect(
           run_count,
           gate_script,
           when_asleep,
+          gate_when,
           webhook_token,
           webhook_secret
         )
@@ -907,6 +919,7 @@ export const layer = Layer.effect(
           ${task.runCount},
           ${task.gateScript ?? null},
           ${task.whenAsleep ?? null},
+          ${task.gateWhen ?? null},
           ${webhook.token},
           ${webhook.secret}
         WHERE ${requireExisting ? 0 : 1} = 1
@@ -933,6 +946,7 @@ export const layer = Layer.effect(
           interaction_mode = excluded.interaction_mode,
           gate_script = excluded.gate_script,
           when_asleep = excluded.when_asleep,
+          gate_when = excluded.gate_when,
           link_origin_json = excluded.link_origin_json,
           updated_at = excluded.updated_at,
           -- Keep a next_run_at that a finishing run moved during this save, unless
@@ -1587,12 +1601,13 @@ export const layer = Layer.effect(
         Effect.asVoid,
       );
 
-    // Passed: exit 0. Skipped: any other exit. A string: the command could not run or finish.
-    const checkGate = Effect.fn("ScheduledTaskService.checkGate")(function* (
-      task: ScheduledTask,
+    const checkTask = Effect.fn("ScheduledTaskService.checkTask")(function* (
+      task: Pick<ScheduledTask, "threadId" | "projectId" | "workspaceStrategy">,
       script: string,
     ) {
-      if (Option.isNone(processRunner)) return "Gate scripts cannot run on this server.";
+      if (Option.isNone(processRunner)) {
+        return checkFailed("Gate scripts cannot run on this server.");
+      }
       // A bound run works in its thread's folder, whatever strategy the task saved.
       const thread =
         task.threadId === null
@@ -1601,7 +1616,7 @@ export const layer = Layer.effect(
               .getThreadShell(ThreadId.make(task.threadId))
               .pipe(Effect.orElseSucceed(() => null));
       if (task.threadId !== null && thread === null) {
-        return "Could not find the thread for the gate script.";
+        return checkFailed("Could not find the thread for the gate script.");
       }
       const [project] = yield* sql<{ readonly workspace_root: string }>`
         SELECT workspace_root FROM projection_projects
@@ -1617,39 +1632,27 @@ export const layer = Layer.effect(
           : task.workspaceStrategy.type === "existing_worktree"
             ? task.workspaceStrategy.worktreePath
             : null;
-      const cwd = worktreePath ?? root;
-      if (cwd === undefined) return "Could not find the project folder for the gate script.";
-      const shell = (yield* HostProcess.isWindows) ? "cmd.exe" : "/bin/sh";
-      const runIn = (folder: string) =>
-        processRunner.value.run({
-          command: shell,
-          args: [script],
-          shell: true,
-          cwd: folder,
-          timeout: GATE_TIMEOUT,
-          timeoutBehavior: "timedOutResult",
-          maxOutputBytes: 4096,
-          outputMode: "truncate",
-        });
-      const result = yield* runIn(cwd).pipe(
-        // Storage cleanup removes a thread's worktree but keeps its path; only the run recreates it.
-        Effect.catchTags({
-          ProcessSpawnError: (error) =>
-            thread !== null && root !== undefined && root !== cwd
-              ? runIn(root)
-              : Effect.fail(error),
-        }),
-        Effect.result,
-      );
-      if (Result.isFailure(result)) return `Gate script could not run: ${result.failure.message}`;
-      if (result.success.timedOut) return `Gate script timed out after ${GATE_TIMEOUT}.`;
-      const { code } = result.success;
-      if (code !== null && CHECK_NOT_RUN_CODES.has(code)) {
-        const said = result.success.stderr.trim().slice(0, 500);
-        return `The check could not run (exit code ${code}).${said ? ` ${said}` : ""}`;
+      const folder = worktreePath ?? root;
+      if (folder === undefined) {
+        return checkFailed("Could not find the project folder for the gate script.");
       }
-      return code === 0 ? "passed" : "skipped";
+      return yield* runTaskCheck({
+        processRunner: processRunner.value,
+        script,
+        folder,
+        fallbackFolder: thread === null ? undefined : root,
+      });
     });
+
+    /** What the command printed before the last run that started. */
+    const lastPrinted = (taskId: ScheduledTaskId) =>
+      sql<{ readonly gate_printed: string | null }>`
+        SELECT gate_printed FROM scheduled_tasks WHERE task_id = ${taskId}
+      `.pipe(
+        NodeSqliteClient.readOnly,
+        Effect.map(([row]) => row?.gate_printed ?? null),
+        Effect.orElseSucceed(() => null),
+      );
 
     const runTask = Effect.fn("ScheduledTaskService.runTask")(function* (
       task: ScheduledTask,
@@ -1867,19 +1870,26 @@ export const layer = Layer.effect(
             return { task: active, threadId: null, dispatchFailed: false };
           }
         }
+        let check: CheckOutcome | undefined;
         // Run now and webhook deliveries are explicit requests, so only timed runs check first.
         if (trigger === "scheduled" && active.gateScript !== undefined) {
-          const gate = yield* checkGate(active, active.gateScript);
-          if (gate !== "passed") {
+          const ran = yield* checkTask(active, active.gateScript);
+          const unchanged =
+            active.gateWhen === "changed" &&
+            ran.outcome === "passed" &&
+            ran.printed === (yield* lastPrinted(active.id));
+          check = ran;
+          if (ran.outcome !== "passed" || unchanged) {
+            const failure = ran.outcome === "failed" ? (ran.detail ?? "") : undefined;
             yield* rescheduleMissedRun(
               active,
               // A clock step back during the gate must not offer the skipped slot again.
               DateTime.max(startedAt, yield* localNow),
               "gate script did not pass",
-              gate === "skipped" ? undefined : gate,
-              gate === "skipped"
+              failure,
+              failure === undefined
                 ? { kind: "nothing_to_do" }
-                : { kind: "check_failed", detail: gate },
+                : { kind: "check_failed", detail: failure },
             );
             return { task: active, threadId: null, dispatchFailed: false };
           }
@@ -1933,7 +1943,10 @@ export const layer = Layer.effect(
             : `${active.id}:webhook:${webhook.deliveryId}`;
         const commandId = CommandId.make(`scheduled-task:${fireKey}`);
         const messageId = MessageId.make(`scheduled-task-message:${fireKey}`);
-        const prompt = webhook?.prompt ?? active.prompt;
+        const prompt =
+          check === undefined || active.gateScript === undefined
+            ? (webhook?.prompt ?? active.prompt)
+            : promptWithCheckOutput(active.prompt, active.gateScript, check);
         const threadMode = scheduledTaskThreadMode(active);
 
         const boundThreadId = active.threadId === null ? null : ThreadId.make(active.threadId);
@@ -2117,6 +2130,10 @@ export const layer = Layer.effect(
             }
           }
           if (written) {
+            if (runSucceeded && check !== undefined) {
+              yield* sql`UPDATE scheduled_tasks SET gate_printed = ${check.printed}
+                WHERE task_id = ${task.id}`;
+            }
             if (trigger === "scheduled" && Option.isSome(parsedNextRunAt)) {
               const dueAt = parsedNextRunAt.value;
               if (isMissedFixedTimeRun(active.schedule, dueAt, startedAt)) {
@@ -2794,6 +2811,7 @@ export const layer = Layer.effect(
       // A task from before this choice keeps skipping until the person changes it.
       const whenAsleep =
         input.whenAsleep ?? (existingTask === null ? "run_once" : existingTask.whenAsleep);
+      const gateWhen = input.gateWhen ?? existingTask?.gateWhen;
       const { createdFrom } = existingTask ?? initial ?? input;
       const linkOrigin = yield* WorkOrigin;
       const task: ScheduledTask = {
@@ -2828,6 +2846,7 @@ export const layer = Layer.effect(
         runCount: existingTask?.runCount ?? 0,
         ...(gateScript == null ? {} : { gateScript }),
         ...(whenAsleep === undefined ? {} : { whenAsleep }),
+        ...(gateWhen === undefined ? {} : { gateWhen }),
       };
       yield* saveTask(
         task,
@@ -3139,6 +3158,11 @@ export const layer = Layer.effect(
       missingFields: Option.getOrElse(decodeMissingFieldsJson(row.missing_fields_json), () => []),
       error: row.error,
     });
+
+    const tryCheck: ScheduledTaskService["Service"]["tryCheck"] = (input) =>
+      checkTask({ ...input, threadId: input.threadId ?? null }, input.gateScript).pipe(
+        Effect.map(({ printed: _, ...result }) => result),
+      );
 
     const history: ScheduledTaskService["Service"]["history"] = (input) =>
       listHistoryEntries(sql, input.id).pipe(
@@ -4074,6 +4098,7 @@ export const layer = Layer.effect(
       moveThreadTasks,
       runNow,
       rotateWebhookToken,
+      tryCheck,
       history,
       listWebhookDeliveries,
       getWebhookDelivery,

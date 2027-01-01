@@ -21,3 +21,5 @@ The switch of a task pauses it. Its menu has **Run now** and **Delete**, and a c
 ## Start a task from another program
 
 A task can start from a web address instead of at a time. It can also have a check that runs before each start; the agent starts only if the check succeeds.
+
+What the check prints goes to the agent with the prompt. Under **Start the agent**, choose **Only when its output changed** to skip runs where the check prints the same as before the last run. **Try the check now** runs it once and shows the result without starting an agent. A check gets no keyboard input and ends after 60 seconds. When there is nothing to do, the history shows one quiet line that counts up.

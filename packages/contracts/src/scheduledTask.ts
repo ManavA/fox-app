@@ -251,6 +251,10 @@ export const ScheduledTaskSendMode = Schema.Literals(["queue", "auto"]);
 export type ScheduledTaskSendMode = typeof ScheduledTaskSendMode.Type;
 
 /** What a daily or weekly task does with a time the computer slept through. */
+/** When the command before a run lets it start: each time it exits 0, or only if it then printed something new. */
+export const ScheduledTaskGateWhen = Schema.Literals(["succeeds", "changed"]);
+export type ScheduledTaskGateWhen = typeof ScheduledTaskGateWhen.Type;
+
 export const ScheduledTaskWhenAsleep = Schema.Literals(["run_once", "skip"]);
 export type ScheduledTaskWhenAsleep = typeof ScheduledTaskWhenAsleep.Type;
 
@@ -318,6 +322,8 @@ export const ScheduledTask = Schema.Struct({
   runCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   /** Shell command run before each scheduled run; the run starts only if it exits 0. */
   gateScript: Schema.optional(TrimmedNonEmptyString),
+  /** Absent: `succeeds`. */
+  gateWhen: Schema.optional(ScheduledTaskGateWhen),
   /** Absent on tasks saved before the choice existed; they skip. */
   whenAsleep: Schema.optional(ScheduledTaskWhenAsleep),
   webhook: Schema.optional(ScheduledTaskWebhookEndpoint),
@@ -373,6 +379,8 @@ export const ScheduledTaskUpsertInput = Schema.Struct({
   interactionMode: ProviderInteractionMode,
   /** Omitted: keep the stored command, or none for a new task. Null clears it. */
   gateScript: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  /** Omitted: keep the stored choice, or `succeeds` for a new task. */
+  gateWhen: Schema.optional(ScheduledTaskGateWhen),
   /** Omitted: keep the stored choice, or `run_once` for a new task. */
   whenAsleep: Schema.optional(ScheduledTaskWhenAsleep),
   createdBy: Schema.optional(OrchestrationV2Actor),
@@ -503,6 +511,25 @@ export const ScheduledTaskHistoryResult = Schema.Struct({
   entries: Schema.Array(ScheduledTaskHistoryEntry),
 });
 export type ScheduledTaskHistoryResult = typeof ScheduledTaskHistoryResult.Type;
+
+/** Runs the command once, where the task would run it, and starts no agent. */
+export const ScheduledTaskTryCheckInput = Schema.Struct({
+  gateScript: TrimmedNonEmptyString,
+  projectId: ProjectId,
+  threadId: Schema.optional(Schema.NullOr(ThreadId)),
+  workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy,
+});
+export type ScheduledTaskTryCheckInput = typeof ScheduledTaskTryCheckInput.Type;
+
+export const ScheduledTaskCheckResult = Schema.Struct({
+  outcome: Schema.Literals(["passed", "nothing_to_do", "failed"]),
+  /** Why it could not run or finish. */
+  detail: Schema.NullOr(Schema.String),
+  exitCode: Schema.NullOr(Schema.Int),
+  output: Schema.String,
+  outputCut: Schema.Boolean,
+});
+export type ScheduledTaskCheckResult = typeof ScheduledTaskCheckResult.Type;
 
 export const ScheduledTaskMutationResult = Schema.Struct({
   task: ScheduledTask,
