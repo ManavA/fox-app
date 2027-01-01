@@ -9358,7 +9358,7 @@ describe("CodexAdapter file-change approval paths", () => {
                 yield* controller.sendServerRequest("execCommandApproval", {
                   callId: "legacy",
                   conversationId: threadId,
-                  command: ["pnpm", "run", "build"],
+                  command: ["pnpm", "run", "build", "for Mac"],
                   cwd: "/w/app",
                   parsedCmd: [],
                   reason,
@@ -9389,6 +9389,11 @@ describe("CodexAdapter file-change approval paths", () => {
           yield* turn.respond({ requestId: req.id, decision: "accept" });
         }
         yield* turn.awaitTerminal();
+        assert.deepEqual(approvalItem(harness, seen[3]!)?.command, {
+          text: "pnpm run build 'for Mac'",
+          cwd: "/w/app",
+        });
+        assert.isUndefined(approvalItem(harness, seen[1]!)?.command);
         assert.deepEqual(
           seen.slice(0, 4).map((pending) => {
             const item = approvalItem(harness, pending);
@@ -9401,7 +9406,7 @@ describe("CodexAdapter file-change approval paths", () => {
             ],
             ["pnpm install\ncwd /w/app\nnetwork https example.com", reason],
             [[...manyFiles.map((file) => `add ${file.path}`), "write /w"].join("\n"), reason],
-            ["pnpm run build\ncwd /w/app", reason],
+            ["pnpm run build 'for Mac'\ncwd /w/app", reason],
           ],
         );
         assert.equal(seen[0]?.kind, "file-change");

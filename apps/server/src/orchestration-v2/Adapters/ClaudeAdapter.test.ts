@@ -3056,6 +3056,11 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
         .pipe(Effect.forkScoped);
       const req = yield* h.harness.awaitRequest();
       assert.equal(req.kind, "command");
+      const card = yield* h.harness.awaitEventOf(
+        "turn_item.updated",
+        (e) => e.turnItem.type === "approval_request" && e.turnItem.requestId === req.id,
+      );
+      assert.deepPropertyVal(card.turnItem, "command", { text: "git status" });
       yield* h.runtime.respondToRuntimeRequest({ requestId: req.id, decision: "decline" });
       assert.equal((yield* Fiber.join(perm))?.behavior, "deny");
 

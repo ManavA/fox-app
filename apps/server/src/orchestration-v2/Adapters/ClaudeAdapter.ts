@@ -4921,10 +4921,6 @@ function classifyClaudeNativeTool(toolName: string): ClaudeToolClassification {
       };
 }
 
-function providerRequestKindFromClaudeTool(toolName: string): ProviderRequestKind {
-  return classifyClaudeNativeTool(toolName).requestKind;
-}
-
 function isClaudeWebSearchOutput(output: unknown): output is WebSearchOutput {
   return (
     typeof output === "object" &&
@@ -11862,6 +11858,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           readonly parentNodeId?: OrchestrationV2ExecutionNode["id"];
           readonly requestKind: OrchestrationV2RuntimeRequest["kind"];
           readonly prompt?: string;
+          readonly command?: Extract<
+            OrchestrationV2TurnItem,
+            { type: "approval_request" }
+          >["command"];
           readonly appName?: string;
           readonly pushHooks?: ProviderApprovalPushHooks | undefined;
           readonly options?: ReadonlyArray<ProviderApprovalOption>;
@@ -11966,6 +11966,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   requestId,
                   requestKind: input.requestKind as ProviderRequestKind,
                   ...(input.prompt === undefined ? {} : { prompt: input.prompt }),
+                  ...(input.command === undefined ? {} : { command: input.command }),
                   ...(input.appName === undefined ? {} : { appName: input.appName }),
                   ...(input.pushHooks === undefined ? {} : { pushHooks: input.pushHooks }),
                   ...(input.options === undefined ? {} : { options: input.options }),
@@ -16697,11 +16698,15 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             } satisfies PermissionResult;
           }
 
-          const requestKind = providerRequestKindFromClaudeTool(toolName);
+          const { requestKind, itemType } = classifyClaudeNativeTool(toolName);
           // The user approves the command itself; Claude's title and description only summarize it.
-          const command = inputRecordValue(nativeToolInput, "command");
+          const commandInput = inputRecordValue(nativeToolInput, "command");
+          const command =
+            typeof commandInput === "string" && commandInput.trim() !== ""
+              ? commandInput
+              : undefined;
           const prompt =
-            (typeof command === "string" && command.trim() !== "" ? command : undefined) ??
+            command ??
             callbackOptions.title ??
             callbackOptions.description ??
             callbackOptions.decisionReason ??
@@ -16714,6 +16719,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             nativeRequestId,
             requestKind,
             prompt,
+            ...(itemType === "command_execution" && command !== undefined
+              ? { command: { text: command } }
+              : {}),
             presentation: claudeApprovalPresentation({
               permissionMode: context.queryPolicy.permissionMode,
               prompt,

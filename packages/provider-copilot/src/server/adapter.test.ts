@@ -138,6 +138,47 @@ describe("copilotEnvironmentProvider", () => {
 
 describe("CopilotAdapter", () => {
   it.layer(COPILOT_TEST_LAYER)((it) => {
+    it.effect("publishes the exact shell command on a Copilot approval", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const command = "git status && git diff --check";
+          const { harness, thread } = yield* open({
+            runtimeMode: "approval-required",
+            onSend: (session, message) => {
+              session.readPrompt(message);
+              const promptRequest = {
+                kind: "commands" as const,
+                fullCommandText: command,
+                intention: "Check the working tree",
+                commandIdentifiers: ["git"],
+                canOfferSessionApproval: false,
+              };
+              void Promise.resolve(
+                session.options.permissions?.onRequest?.(
+                  { kind: "shell" } as never,
+                  {
+                    sessionId: session.sessionId,
+                    requestId: "permission-1",
+                    promptRequest,
+                  } as never,
+                ),
+              ).then(() => session.idle());
+            },
+          });
+          const turn = yield* thread.startTurn("Check the working tree.");
+          const request = yield* turn.awaitRequest();
+          const approval = yield* harness.awaitEventOf(
+            "turn_item.updated",
+            ({ turnItem }) =>
+              turnItem.type === "approval_request" && turnItem.requestId === request.id,
+          );
+          assert.deepPropertyVal(approval.turnItem, "command", { text: command });
+          yield* turn.respond({ requestId: request.id, decision: "accept" });
+          yield* turn.awaitTerminal();
+        }),
+      ),
+    );
+
     it.effect("starts a session for a thread record that has none and keeps the record", () =>
       Effect.scoped(
         Effect.gen(function* () {
