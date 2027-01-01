@@ -329,11 +329,19 @@ describe("published themes keep their own colours outside the terminal", () => {
     );
     expect(exceptions).toMatchInlineSnapshot(`
       {
+        "fox-ayu dark": [],
+        "fox-ayu light": [
+          "marks: #f29718 #6cbf43 #22a4e6",
+        ],
         "fox-catppuccin dark": [],
         "fox-catppuccin light": [
           "marks: #df8e1d #40a02b",
         ],
         "fox-dracula dark": [],
+        "fox-everforest dark": [],
+        "fox-everforest light": [
+          "marks: #dfa000 #8da101 #f85552",
+        ],
         "fox-gruvbox dark": [],
         "fox-gruvbox light": [],
         "fox-kanagawa dark": [],
