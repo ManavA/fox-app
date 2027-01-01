@@ -2,13 +2,16 @@
 
 # Fox
 
-Fox runs coding agents side by side on your Mac. They split big jobs as a swarm, share a code graph and memory, and learn from checks that failed. You see every pane and review the result.
+Fox is a free, open source desktop app that runs **your own** Claude Code, Codex, DeepSeek, OpenCode and other agents side by side. It works with the accounts and subscriptions you already have. Your agents can split a big job as a swarm, and they share one code graph and memory, kept on your own computers.
+
+Fox is in beta on Mac and Linux. [Help us test it or build it](#help-test-or-build-fox).
 
 - **Multi-agent.** Up to four panes in a tab, with agents and terminals next to each other. Zoom one while the others run. They keep working when you close the window, and **Needs you** lists the ones that wait for an answer.
+- **Your own agents.** Fox starts the Claude Code or Codex you have installed and uses the sign-in you already made. Most agents need no API key, and Fox adds no charge of its own.
 - **Swarms.** A lead splits the job between 1 to 64 workers, each on its own branch and folder copy. Message one worker or the whole group, and see where branches overlap before you merge.
 - **Shared memory.** Every agent can look up callers in the code graph and the reasons behind earlier decisions.
 - **Self-improving.** With learning on, a failed check becomes a suggested rule for later chats. No agent gets it until you approve it. [How learning works](#recursive-learning-and-self-improvement)
-- **Decision engine**. [Small choices, made on your Mac](#decision-engine).
+- **Decision engine**. [Small choices, made on your computer](#decision-engine).
 
 [Install beta 7](#install-beta-7) · [Use cases](#use-cases) · [Features](#features) · [Supported agents](#supported-agents) · [User guide](./docs/user/README.md) · [foxapp.us](https://foxapp.us)
 
@@ -24,7 +27,7 @@ _Follow a pickup receipt from the first prompt to a $10 preview. Sped up._
 - **Try it out** · [Computer control](#computer-control) · [Preview](#preview) · [Data](#data-work) · [Learning](#recursive-learning-and-self-improvement) · [Race](#race)
 - **Set up Fox** · [Phone](#phone) · [Looks](#looks) · [Companies](#fox-for-companies) · [Install](#install-beta-7) · [Agents](#supported-agents) · [Decision engine](#decision-engine) · [Local models](#local-models)
 - **Reference** · [Tokens](#how-fox-uses-tokens) · [Keys](#keys) · [Commands](#commands) · [Settings](#settings) · [Privacy](#privacy) · [Limits](#beta-limits)
-- **Project** · [Architecture](#how-fox-is-built) · [Development](#development) · [FAQ](#questions-and-answers) · [Credits](#credits) · [Licence](#licence)
+- **Project** · [Help out](#help-test-or-build-fox) · [Architecture](#how-fox-is-built) · [Development](#development) · [FAQ](#questions-and-answers) · [Credits](#credits) · [Licence](#licence)
 
 ## Use cases
 
@@ -270,7 +273,7 @@ Open a [pairing link](./docs/user/remote-access.md#pair-over-a-lan-or-private-ne
 
 _A chat and its test results fit a 400-pixel mobile browser._
 
-A companion app for iPhone and iPad is in testing. On the Mac, see [Fox-App](#native-mac-app).
+The iPhone app, [Fox-App](https://apps.apple.com/us/app/fox-app/id6853908907), is free in the App Store. It connects to Fox on your computer. On the Mac, see [Fox-App](#native-mac-app).
 
 ### Looks
 
@@ -289,6 +292,15 @@ Use a [managed policy](./docs/user/managed-policy.md) to set defaults, lock sett
 > Draft a desktop-only policy for our Macs. Show me how to validate it and check which settings it locks. Leave the installed policy alone.
 
 ![Illustration of a desktop-only policy on three Macs](./docs/images/scene-policy-poster.webp)
+
+## Help test or build Fox
+
+We are looking for people who use Claude Code, Codex or another agent a lot.
+
+- **Test it.** [Install beta 7](#install-beta-7), use it for real work and [tell us what broke](https://github.com/ManavA/fox-app/issues). Confusing screens count too.
+- **Build it.** Pick an [open issue](https://github.com/ManavA/fox-app/issues) or open one that says what you want to work on. Read [CONTRIBUTING.md](./CONTRIBUTING.md) first.
+
+Fox is free and uses the [MIT licence](./LICENSE). [fox-dev](https://github.com/ManavA/fox-dev) and [FoxDB](https://github.com/ManavA/fox-db) are open source too.
 
 ## New in beta 7
 

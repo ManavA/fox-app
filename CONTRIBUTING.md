@@ -1,5 +1,7 @@
 # Contributing to Fox
 
+Testers and collaborators are welcome, with any agent they already use. To work on something larger than a bug fix, open an issue first and say what you want to build.
+
 File Fox bugs in [Fox Issues](https://github.com/ManavA/fox-app/issues). Include the Fox version, OS, steps to reproduce, and what you saw. Remove credentials and private project details from logs or screenshots. Check for an existing issue before opening one.
 
 <a id="prior-approval"></a>
