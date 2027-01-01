@@ -1,6 +1,8 @@
 # OpenCode
 
-Run OpenCode **1.14.19+** or **OpenCode 2.0.18+** in Fox. Install and authenticate OpenCode on the server computer, then enable it in **Settings → Providers** (see [provider setup](./install.md#providers)).
+Run OpenCode **1.14.19+** or **OpenCode 2.0.18+** in Fox. Open **Settings → Providers → OpenCode** and choose **Set up**: Fox installs OpenCode on the server computer and turns it on (see [provider setup](./install.md#providers)). If it is your first agent, **Done** opens a new chat.
+
+OpenCode needs no account for its free models. Fox then shows **Ready, free models**, and the model picker marks each of them **Free**. To use other models, sign in with OpenCode itself.
 
 ## OpenCode 1.x vs. 2.x
 
