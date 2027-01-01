@@ -191,6 +191,7 @@
     "./state/decisionEngine": "./src/state/decisionEngine.ts",
     "./state/phone-alerts": "./src/state/phoneAlerts.ts",
     "./state/saved-skills": "./src/state/savedSkills.ts",
+    "./state/saved-prompt-questions": "./src/state/savedPromptQuestions.ts",
     "./state/taught-tasks": "./src/state/taughtTasks.ts",
     "./state/deviceHubAccess": "./src/state/deviceHubAccess.ts",
     "./state/previewTunnel": "./src/state/previewTunnel.ts",

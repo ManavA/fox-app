@@ -86,6 +86,7 @@ vi.mock("./threadOutbox.ts", () => ({
   threadPendingMessageAtom: (key: string) => (key === "env:queued" ? queued : Atom.make(null)),
 }));
 vi.mock("./threads.ts", () => ({
+  folderTakenAtom: () => () => Atom.make(false),
   projectHasThreadsAtom: () => () => projectHasThreads,
   environmentThreadShells: {
     threadShellAtom: ({ threadId }: { threadId: string }) =>

@@ -73,6 +73,7 @@ import {
 } from "./SnapShotAttachmentDetails";
 import { GuestMessageName, guestBubbleClassName } from "./guestMessageStyle";
 import { RememberButton } from "../memory/RememberButton";
+import { SavePromptButton } from "../prompts/SavePromptButton";
 import { MessageCopyButton } from "./MessageCopyButton";
 import { promptLinkFor } from "../promptLinks/copyPromptLink";
 import { PierreEntryIcon } from "./PierreEntryIcon";
@@ -1171,6 +1172,7 @@ function UserTimelineRow({
           />
         )}
         <RememberButton threadRef={ctx.threadRef} text={plainText} />
+        <SavePromptButton threadRef={ctx.threadRef} text={plainText} />
         {promptLink !== null && (
           <MessageCopyButton
             text={promptLink}

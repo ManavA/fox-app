@@ -10,7 +10,9 @@ import {
 import * as Dialog from "../../components/ui/Dialog";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { COMPOSER_CONTEXT_MAX_RECORDS } from "@t3tools/contracts/composerContext";
+import type { SavedPrompt } from "@t3tools/contracts/savedPrompts";
 import type { ServerProvider } from "@t3tools/contracts/server";
+import { matchSavedPrompts } from "@t3tools/client-runtime/state/saved-prompt-questions";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import {
   type ComposerEnvironmentCandidate,
@@ -334,6 +336,9 @@ export function useComposerCommandMenu({
   linkedEnvironments = NO_LINKED_ENVIRONMENTS,
   currentThreadId = null,
   projectCwd,
+  savedPrompts,
+  fillPrompt,
+  onSavePrompt,
   pullRequestProjectId = null,
   pullRequestRepository = null,
   threadPullRequests,
@@ -356,6 +361,11 @@ export function useComposerCommandMenu({
   readonly draftMessage: string;
   readonly ownerKey: string | null;
   readonly environmentId: EnvironmentId | null;
+  readonly savedPrompts?: ReadonlyArray<SavedPrompt>;
+  /** Asks for the prompt's blanks; undefined when the person cancelled. */
+  readonly fillPrompt?: (prompt: SavedPrompt) => Promise<string | undefined>;
+  /** Present where the draft can be saved as a prompt. */
+  readonly onSavePrompt?: ((text: string) => void) | undefined;
   readonly threadShells?: ReadonlyArray<EnvironmentThreadShell>;
   readonly projects?: ReadonlyArray<ComposerProjectCandidate>;
   readonly environments?: ReadonlyArray<ComposerEnvironmentCandidate>;
@@ -560,7 +570,31 @@ export function useComposerCommandMenu({
           description: skill.shortDescription ?? skill.description ?? "",
         }));
 
-      return dedupeSlashMenuItems([...commandItems, ...skillItems]);
+      const promptItems = matchSavedPrompts(savedPrompts ?? [], q).map((prompt) => ({
+        id: `prompt:${prompt.place}:${prompt.name}`,
+        type: "prompt" as const,
+        prompt,
+        label: `/${prompt.name}`,
+        description: prompt.text,
+      }));
+      const savePromptItems =
+        onSavePrompt && "save-prompt".includes(q)
+          ? [
+              {
+                id: "cmd:save-prompt",
+                type: "slash-command" as const,
+                command: "save-prompt",
+                label: "/save-prompt",
+                description: gt`Save this message as a prompt`,
+              },
+            ]
+          : [];
+      return dedupeSlashMenuItems<ComposerCommandItem>([
+        ...commandItems,
+        ...savePromptItems,
+        ...promptItems,
+        ...skillItems,
+      ]);
     }
 
     if (trigger.kind === "skill") {
@@ -783,6 +817,7 @@ export function useComposerCommandMenu({
         (item.type === "provider-slash-command" ||
           (item.type === "slash-command" &&
             item.command !== "model" &&
+            item.command !== "save-prompt" &&
             item.command !== "secret")) &&
         !isTriggerAtPromptStart(text, active)
       )
@@ -928,6 +963,25 @@ export function useComposerCommandMenu({
       onChangeDraftMessage(cleared.text);
       return true;
     };
+    if (item.type === "prompt") {
+      void (fillPrompt?.(item.prompt) ?? Promise.resolve(undefined)).then((filled) => {
+        if (filled === undefined) return;
+        const now = ownerKey ? getComposerDraftSnapshot(ownerKey).text : text;
+        // Text that changed while the blanks were asked for stays as it is.
+        const result =
+          now === text
+            ? replaceTextRange(text, active.rangeStart, active.rangeEnd, filled)
+            : replaceTextRange(now, now.length, now.length, filled);
+        setSelection({ start: result.cursor, end: result.cursor });
+        onChangeDraftMessage(result.text);
+      });
+      return;
+    }
+    if (item.type === "slash-command" && item.command === "save-prompt" && onSavePrompt) {
+      clearTrigger();
+      onSavePrompt(replaceTextRange(text, active.rangeStart, active.rangeEnd, "").text);
+      return;
+    }
     if (item.type === "slash-command" && item.command === "model") {
       clearTrigger();
       onOpenModelPicker();

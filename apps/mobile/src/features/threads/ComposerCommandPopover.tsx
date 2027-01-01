@@ -5,6 +5,7 @@ import {
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { PullRequestContextMetadata } from "@t3tools/contracts/composerContext";
 import type { EnvironmentMachineKind, ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { SavedPrompt } from "@t3tools/contracts/savedPrompts";
 import type { ServerProviderSkill, ServerProviderSlashCommand } from "@t3tools/contracts/server";
 import type { ComposerTriggerKind } from "@t3tools/shared/composerTrigger";
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
@@ -77,6 +78,13 @@ export type ComposerCommandItem =
     }
   | {
       readonly id: string;
+      readonly type: "prompt";
+      readonly prompt: SavedPrompt;
+      readonly label: string;
+      readonly description: string;
+    }
+  | {
+      readonly id: string;
       readonly type: "skill";
       readonly skill: ServerProviderSkill;
       readonly label: string;
@@ -134,6 +142,8 @@ function itemIcon(item: ComposerCommandItem, m: M): AppSymbolName | null {
     case "slash-command":
     case "provider-slash-command":
       return "terminal";
+    case "prompt":
+      return "text.bubble";
     case "skill":
       return SKILL_SOURCE_SYMBOL_BY_KIND[resolveProviderSkillSourceKind(item.skill)];
     case "path":

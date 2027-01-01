@@ -14,6 +14,7 @@ import {
   BlocksIcon,
   FolderIcon,
   MessagesSquareIcon,
+  MessageSquareTextIcon,
   PackageIcon,
   SettingsIcon,
   UserRoundIcon,
@@ -41,6 +42,7 @@ import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ComposerBanner } from "./ComposerBanner";
+import type { SavedPrompt } from "@t3tools/contracts/savedPrompts";
 import { resolvePullRequestState } from "../pullRequest/pullRequestPresentation";
 
 export type ComposerCommandItem =
@@ -65,6 +67,13 @@ export type ComposerCommandItem =
       type: "provider-slash-command";
       provider: ProviderDriverKind;
       command: ServerProviderSlashCommand;
+      label: string;
+      description: string;
+    }
+  | {
+      id: string;
+      type: "prompt";
+      prompt: SavedPrompt;
       label: string;
       description: string;
     }
@@ -418,6 +427,12 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
       ) : null}
       {props.item.type === "thread" ? (
         <MessagesSquareIcon aria-hidden="true" className="size-4 shrink-0 text-secondary-label" />
+      ) : null}
+      {props.item.type === "prompt" ? (
+        <MessageSquareTextIcon
+          aria-hidden="true"
+          className="size-4 shrink-0 text-secondary-label"
+        />
       ) : null}
       {props.item.type === "environment" ? (
         <EnvironmentMachineIcon

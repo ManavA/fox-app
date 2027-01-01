@@ -342,6 +342,7 @@ import * as DecisionEngine from "./decisionEngine/DecisionEngine.ts";
 import * as ComputerControl from "./computerControl/ComputerControl.ts";
 import * as PhoneAlerts from "./phoneAlerts/PhoneAlerts.ts";
 import * as SkillLearning from "./savedSkills/SkillLearning.ts";
+import * as SavedPrompts from "./savedSkills/SavedPrompts.ts";
 import * as SavedSkills from "./savedSkills/SavedSkills.ts";
 import * as TaughtTasks from "./taughtTasks/TaughtTasks.ts";
 import { rewindFolders, submodulesARewindLeaves } from "./orchestration-v2/AgentFolderAccess.ts";
@@ -4065,6 +4066,7 @@ const layerWsRpc = (
           managesDevices: currentSession.scopes.includes(AuthAccessWriteScope),
         };
         const savedSkills = yield* SavedSkills.SavedSkills;
+        const savedPrompts = yield* SavedPrompts.SavedPrompts;
         const skillLearning = yield* SkillLearning.SkillLearning;
         const superAgent = yield* SuperAgentMode.SuperAgentMode;
         const orchestrationEngine = yield* Orchestrator.OrchestratorV2;
@@ -5916,6 +5918,9 @@ const layerWsRpc = (
           [WS_METHODS.savedSkillsDraft]: ({ threadId }) => savedSkills.draft(threadId),
           [WS_METHODS.savedSkillsSave]: (input) => savedSkills.save(input),
           [WS_METHODS.savedSkillsRemove]: (input) => savedSkills.remove(input),
+          [WS_METHODS.savedPromptsList]: (input) => savedPrompts.list(input),
+          [WS_METHODS.savedPromptsSave]: (input) => savedPrompts.save(input),
+          [WS_METHODS.savedPromptsRemove]: (input) => savedPrompts.remove(input),
           [WS_METHODS.skillLearningSetMode]: ({ mode }) => skillLearning.setMode(mode),
           [WS_METHODS.skillLearningAct]: skillLearning.act,
           [WS_METHODS.skillLearningSuggestion]: ({ projectId }) =>

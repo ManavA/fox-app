@@ -382,6 +382,7 @@ export const make = Effect.gen(function* () {
       scheduledTaskGateScripts: true,
       scheduledTaskWhenAsleep: true,
       scheduledTaskCheckChoice: true,
+      savedPrompts: true,
       queueJoin: true,
       memoryNotes: true,
       sampleProject: true,

@@ -17,6 +17,7 @@ import * as PhoneAlertsHttp from "./phoneAlerts/http.ts";
 import * as SkillLearning from "./savedSkills/SkillLearning.ts";
 import * as DecisionEngine from "./decisionEngine/DecisionEngine.ts";
 import * as LessonMemory from "./savedSkills/LessonMemoryService.ts";
+import * as SavedPrompts from "./savedSkills/SavedPrompts.ts";
 import * as SavedSkills from "./savedSkills/SavedSkills.ts";
 import * as MilestoneHub from "./milestones/MilestoneHub.ts";
 import * as OrchestrationMilestones from "./milestones/OrchestrationMilestones.ts";
@@ -1142,7 +1143,10 @@ const layerPhoneAlerts = Layer.effectDiscard(
   Layer.provide(ProjectionStoreV2.layer),
 );
 
-const layerSavedSkills = SavedSkills.layer.pipe(Layer.provide(ProcessRunner.layer));
+const layerSavedSkills = Layer.merge(
+  SavedSkills.layer.pipe(Layer.provide(ProcessRunner.layer)),
+  SavedPrompts.layer,
+);
 
 const layerRuntimeDependencies = Layer.merge(
   layerPhoneAlerts,

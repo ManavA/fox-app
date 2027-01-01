@@ -500,6 +500,14 @@ import {
   SkillImprovementView,
 } from "./savedSkills.ts";
 import {
+  SavedPrompt,
+  SavedPromptError,
+  SavedPromptRemoveInput,
+  SavedPromptSaveInput,
+  SavedPromptSaveResult,
+  SavedPromptsListInput,
+} from "./savedPrompts.ts";
+import {
   TaskRun,
   TaughtTaskError,
   TaughtTasksAnswerInput,
@@ -900,6 +908,9 @@ export const WS_METHODS = {
   savedSkillsDraft: "savedSkills.draft",
   savedSkillsSave: "savedSkills.save",
   savedSkillsRemove: "savedSkills.remove",
+  savedPromptsList: "savedPrompts.list",
+  savedPromptsSave: "savedPrompts.save",
+  savedPromptsRemove: "savedPrompts.remove",
   taughtTasksSubscribe: "taughtTasks.subscribe",
   taughtTasksRecord: "taughtTasks.record",
   taughtTasksSave: "taughtTasks.save",
@@ -3141,6 +3152,23 @@ const WsSavedSkillsRemoveRpc = Rpc.make(WS_METHODS.savedSkillsRemove, {
   error: Schema.Union([SavedSkillError, EnvironmentAuthorizationError]),
 });
 
+const WsSavedPromptsListRpc = Rpc.make(WS_METHODS.savedPromptsList, {
+  payload: SavedPromptsListInput,
+  success: Schema.Array(SavedPrompt),
+  error: Schema.Union([SavedPromptError, EnvironmentAuthorizationError]),
+});
+
+const WsSavedPromptsSaveRpc = Rpc.make(WS_METHODS.savedPromptsSave, {
+  payload: SavedPromptSaveInput,
+  success: SavedPromptSaveResult,
+  error: Schema.Union([SavedPromptError, EnvironmentAuthorizationError]),
+});
+
+const WsSavedPromptsRemoveRpc = Rpc.make(WS_METHODS.savedPromptsRemove, {
+  payload: SavedPromptRemoveInput,
+  error: Schema.Union([SavedPromptError, EnvironmentAuthorizationError]),
+});
+
 const WsTaughtTasksSubscribeRpc = Rpc.make(WS_METHODS.taughtTasksSubscribe, {
   payload: Schema.Struct({}),
   success: TaughtTasksState,
@@ -4257,6 +4285,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsSavedSkillsDraftRpc,
   WsSavedSkillsSaveRpc,
   WsSavedSkillsRemoveRpc,
+  WsSavedPromptsListRpc,
+  WsSavedPromptsSaveRpc,
+  WsSavedPromptsRemoveRpc,
   WsTaughtTasksSubscribeRpc,
   WsTaughtTasksRecordRpc,
   WsTaughtTasksSaveRpc,

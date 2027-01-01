@@ -439,6 +439,9 @@ import { useMemoryOffered } from "~/state/memory";
 import { withoutNote } from "../memory/noteText";
 import { askToRemember } from "../memory/rememberStore";
 import { offerRaceChooser } from "./raceChooser";
+import { savedPromptsOfferedAtom, useSavedPrompts } from "../../state/savedPrompts";
+import { applyPrompt, openPromptDialog } from "../prompts/promptDialogStore";
+import { offerPromptTarget } from "../prompts/promptTarget";
 import { type RaceAgentOption, pickRaceAgent, RacePicker, raceAgentKey } from "./RacePicker";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
@@ -1771,6 +1774,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     [canChooseRace],
   );
   const canRemember = useMemoryOffered(environmentId) && activeProjectId !== null;
+  const promptsOffered = useAtomValue(savedPromptsOfferedAtom(environmentId));
+  const savedPrompts = useSavedPrompts(
+    environmentId,
+    activeProjectId,
+    promptsOffered && composerTrigger?.kind === "slash-command" && !activePendingProgress,
+  );
   const rememberNote = (text: string) => {
     if (activeProjectId !== null)
       askToRemember({ environmentId, projectId: activeProjectId }, text, (note) => {
@@ -1784,6 +1793,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     ...(canChooseRace ? (["race"] as const) : []),
     ...(goalComposer.canOpen ? (["goal"] as const) : []),
     ...(canRemember ? (["remember"] as const) : []),
+    ...(promptsOffered ? (["save-prompt"] as const) : []),
   ];
   const composerCommands = activePendingProgress
     ? undefined
@@ -1827,6 +1837,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     freshSessionAvailable: props.onFreshSession !== undefined,
     compactSlashCommandAvailable,
     slashCommandAtPromptStart,
+    savedPrompts,
     selectedProvider,
     selectedProviderSkills:
       composerTrigger &&
@@ -2956,6 +2967,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       }
       return;
     }
+    if (item.type === "prompt") {
+      const { rangeStart, rangeEnd } = trigger;
+      const expectedText = snapshot.value.slice(rangeStart, rangeEnd);
+      setComposerHighlightedItemId(null);
+      applyPrompt(item.prompt, (text) =>
+        applyPromptReplacementStable(rangeStart, rangeEnd, text, { expectedText }),
+      );
+      return;
+    }
     if (item.type === "slash-command") {
       const terminalAction = terminalActions?.[item.command];
       if (terminalAction) {
@@ -3014,6 +3034,21 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         if (applied) {
           setComposerHighlightedItemId(null);
           setIsComposerModelPickerOpen(true);
+        }
+        return;
+      }
+      if (item.command === "save-prompt") {
+        const applied = applyPromptReplacement(trigger.rangeStart, trigger.rangeEnd, "", {
+          expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
+          focusEditorAfterReplace: false,
+        });
+        if (applied) {
+          setComposerHighlightedItemId(null);
+          openPromptDialog({
+            kind: "save",
+            place: { environmentId, projectId: activeProjectId },
+            text: promptRef.current,
+          });
         }
         return;
       }
@@ -4381,6 +4416,26 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     return inserted;
   };
   const insertComposerTextAtEndStable = useStableCallback(insertComposerTextAtEnd);
+  const openSavedPrompts = useStableCallback(() =>
+    openPromptDialog({
+      kind: "list",
+      place: { environmentId, projectId: activeProjectId },
+      text: promptRef.current,
+      onUse: insertComposerTextAtEndStable,
+    }),
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this message field for saved prompts picked in the search field while it is mounted
+  useEffect(
+    () =>
+      promptsOffered
+        ? offerPromptTarget({
+            place: { environmentId, projectId: activeProjectId },
+            readText: () => promptRef.current,
+            use: insertComposerTextAtEndStable,
+          })
+        : undefined,
+    [promptsOffered, environmentId, activeProjectId, promptRef, insertComposerTextAtEndStable],
+  );
 
   const insertComposerFolders = async (
     folders: readonly { readonly name: string; readonly path: string | null }[],
@@ -5500,6 +5555,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         onAddSecret={
           canStorePastedSecrets && !requiresSelections ? () => openAddSecret() : undefined
         }
+        onPrompts={promptsOffered && !activePendingProgress ? openSavedPrompts : undefined}
       />
     ) : null;
   // Resolved outside the footer's JSX: inline, the prompt becomes a dependency of the whole footer and every typed character rebuilds it.

@@ -86,6 +86,7 @@
     "./String": "./src/String.ts",
     "./projectScripts": "./src/projectScripts.ts",
     "./projectSettings": "./src/projectSettings.ts",
+    "./promptBlanks": "./src/promptBlanks.ts",
     "./repositoryProjects": "./src/repositoryProjects.ts",
     "./listedModels": "./src/listedModels.ts",
     "./t3ProjectFile": "./src/t3ProjectFile.ts",

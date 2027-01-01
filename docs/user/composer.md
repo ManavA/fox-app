@@ -105,6 +105,16 @@ Fox cannot find every program. It misses one that left Fox's control, such as a 
 
 Rewinding removes later messages from the active chat and provider history (requires provider rewind support), but cannot undo external actions or separate provider memory.
 
+## Saved prompts
+
+Keep a message you send often. Choose **Save as prompt** under a sent message, or type `/save-prompt` in the message field. Give it a name, and choose whether it belongs to this project or to all projects.
+
+- Type `/` and its name to put it into your message. On web and desktop, the search field finds it too.
+- Write a blank as a name in braces, such as `{file}`. Fox asks for it each time. A blank you leave empty stays as written.
+- **In the project's files** saves it as `.fox/prompts/<name>.md`. Commit that file to share the prompt with everyone who works on the project.
+- To use, change or remove prompts on web and desktop, open the attach menu and choose **Saved prompts**.
+- On a phone, touch and hold the copy button under a sent message to save it.
+
 ## Prompt stash
 
 On web and desktop, press `Cmd+S` (macOS) or `Ctrl+S` (Windows/Linux) to stash the current draft and its attachments (wait for uploads to finish first). Press the same shortcut in an empty composer to restore the stash (or open the stash menu if you have multiple).
