@@ -67,6 +67,24 @@ struct ConnectionsTests {
     #expect(memory.arrivals(try list([session("before"), session("new")]).devices).map(\.id) == ["new"])
   }
 
+  @Test func aTrustedDeviceThatIsAwayStaysInTheListAndInTheMemory() throws {
+    func snapshot(_ sessions: [String]) throws -> JSONValue {
+      try event("snapshot", #"{"pairingLinks":[],"clientSessions":[\#(sessions.joined(separator: ","))],"connectDevices":[{"proofKeyThumbprint":"key","verificationCode":"ABCD-EFGH","client":{"label":"Field phone","deviceType":"mobile","os":"iOS"},"approvedAt":"2026-12-20T09:00:00.000Z"}]}"#)
+    }
+    let live = session("one", #","proofKeyThumbprint":"key""#)
+    var list = AccessList(), memory = DeviceMemory()
+    _ = memory.arrivals([])
+    list.apply(try snapshot([live]))
+    #expect(list.devices.count == 1 && memory.arrivals(list.devices).count == 1)
+    list.apply(try event("clientRemoved", #"{"sessionId":"one"}"#))
+    #expect(list.devices.map(\.id) == ["key"] && list.devices.first?.label == "Field phone" && list.devices.first?.connected == false)
+    #expect(memory.arrivals(list.devices).isEmpty)
+    list.apply(try snapshot([]))
+    #expect(list.devices.map(\.kind) == [.phone] && memory.arrivals(list.devices).isEmpty)
+    list.apply(try event("clientUpserted", session("two", #","proofKeyThumbprint":"key""#)))
+    #expect(list.devices.count == 1 && memory.arrivals(list.devices).isEmpty)
+  }
+
   /// The iPhone app 1.0.0 gives this name and no kind, so the server takes it for a desktop.
   @Test func theFirstPhoneAppCountsAsADevice() throws {
     var memory = DeviceMemory()

@@ -130,11 +130,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
       yield* sessions.markConnected(client.sessionId, "tailscale");
       expect((yield* read)?.route).toBe("tailscale");
       yield* TestClock.adjust(Duration.minutes(30));
-      yield* sessions.markDisconnected(client.sessionId);
+      yield* sessions.markDisconnected(client.sessionId, "tailscale");
       const still = yield* read;
       expect(still?.connected).toBe(true);
+      expect(still?.route).toBe("network");
       expect(still?.lastConnectedAt).toEqual(connected?.lastConnectedAt);
-      yield* sessions.markDisconnected(client.sessionId);
+      yield* sessions.markDisconnected(client.sessionId, "network");
       const gone = yield* read;
       expect(gone?.connected).toBe(false);
       expect(gone?.route).toBeUndefined();
@@ -143,6 +144,33 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
           (connected?.lastConnectedAt?.epochMilliseconds ?? 0),
       ).toBe(30 * 60_000);
     }).pipe(Effect.provide(Layer.merge(layerSessionStore(), TestClock.layer()))),
+  );
+
+  it.effect("keeps the last connection of a device whose socket outlives its first session", () =>
+    Effect.gen(function* () {
+      const sessions = yield* SessionStore.SessionStore;
+      const ttl = Duration.minutes(60);
+      const first = yield* sessions.issue({ ...relaySessionInput, ttl });
+      yield* sessions.markConnected(first.sessionId, "relay");
+      yield* TestClock.adjust(Duration.minutes(55));
+      const second = yield* sessions.issue({ ...relaySessionInput, ttl });
+      yield* TestClock.adjust(Duration.minutes(50));
+      const change = yield* sessions.streamChanges.pipe(
+        Stream.filter((entry) => entry.type === "clientUpserted"),
+        Stream.runHead,
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      yield* sessions.markDisconnected(first.sessionId, "relay");
+      const now = yield* DateTime.now;
+      const [left, ...rest] = yield* sessions.listActive();
+      expect(rest).toEqual([]);
+      expect(left?.sessionId).toBe(second.sessionId);
+      expect(left?.lastConnectedAt?.epochMilliseconds).toBe(now.epochMilliseconds);
+      const entry = Option.getOrThrow(yield* Fiber.join(change));
+      expect(entry.type === "clientUpserted" && entry.clientSession.sessionId).toBe(
+        second.sessionId,
+      );
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerSessionStore(), TestClock.layer()))),
   );
 
   it.effect("keeps the mark of a paired computer when it connects", () =>

@@ -752,7 +752,7 @@ actor ProjectSettingsTestHost: ProjectSettingsHost, FoxServer {
   private var calls: [(String, [String: JSONValue])] = []
   private var failMethod: String?
   private let missing: Set<String>
-  let configuration: [String: JSONValue]
+  private(set) var configuration: [String: JSONValue]
 
   init(settings: [String: JSONValue] = [:], configuration: [String: JSONValue] = [:], missing: Set<String> = []) {
     self.missing = missing
@@ -818,6 +818,7 @@ actor ProjectSettingsTestHost: ProjectSettingsHost, FoxServer {
     return value
   }
   func failNext(_ method: String) { failMethod = method }
+  func answer(_ method: String, with value: JSONValue) { configuration[method] = value }
 
   func requests(_ method: String) -> [[String: JSONValue]] { calls.filter { $0.0 == method }.map(\.1) }
 }

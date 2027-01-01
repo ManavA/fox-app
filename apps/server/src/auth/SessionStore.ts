@@ -526,7 +526,11 @@ export class SessionStore extends Context.Service<
       sessionId: AuthSessionId,
       route?: AuthConnectionRoute,
     ) => Effect.Effect<void, never>;
-    readonly markDisconnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
+    /** `route` is the one that the closed socket was marked with. */
+    readonly markDisconnected: (
+      sessionId: AuthSessionId,
+      route?: AuthConnectionRoute,
+    ) => Effect.Effect<void, never>;
   }
 >()("t3/auth/SessionStore") {}
 
@@ -609,8 +613,8 @@ const make = Effect.gen(function* () {
     yield* secretStore.getOrCreateRandom(SIGNING_SECRET_NAME, 32),
   );
   const connectedSessionsRef = yield* Ref.make(new Map<AuthSessionId, number>());
-  /** The way of the newest socket of each connected session. */
-  const routes = new Map<AuthSessionId, AuthConnectionRoute>();
+  /** The ways of the open sockets of each connected session, the newest last. */
+  const routes = new Map<AuthSessionId, Array<AuthConnectionRoute | undefined>>();
   const changesPubSub = yield* PubSub.unbounded<SessionCredentialChange>();
   // Newest session per DPoP key. A live socket moves to it at expiry, so a
   // client that renews its short-lived token keeps its socket.
@@ -664,7 +668,7 @@ const make = Effect.gen(function* () {
     }).pipe(Effect.asVoid);
 
   const connectionRoute = (sessionId: AuthSessionId, connected: boolean) => {
-    const route = connected ? routes.get(sessionId) : undefined;
+    const route = connected ? routes.get(sessionId)?.at(-1) : undefined;
     return route ? { route } : {};
   };
 
@@ -709,12 +713,20 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** The newer session of the same device key got the time of the last connection too. */
+  const publishRenewedSession = Effect.fnUntraced(function* (sessionId: AuthSessionId) {
+    const key = Option.getOrUndefined(yield* authSessions.getProofKeyThumbprint({ sessionId }));
+    const latest = key === undefined ? undefined : latestSessionByProofKey.get(key);
+    if (latest === undefined || latest === sessionId) return;
+    const session = yield* loadActiveSession(latest);
+    if (Option.isSome(session)) yield* emitUpsert(session.value);
+  });
+
   const markConnected: SessionStore["Service"]["markConnected"] = (sessionId, route) =>
     Ref.modify(connectedSessionsRef, (current) => {
-      if (route) routes.set(sessionId, route);
-      else routes.delete(sessionId);
       const next = new Map(current);
       const wasDisconnected = !next.has(sessionId);
+      routes.set(sessionId, [...(wasDisconnected ? [] : (routes.get(sessionId) ?? [])), route]);
       next.set(sessionId, (next.get(sessionId) ?? 0) + 1);
       return [wasDisconnected, next] as const;
     }).pipe(
@@ -736,12 +748,16 @@ const make = Effect.gen(function* () {
       Effect.withSpan("SessionStore.markConnected"),
     );
 
-  const markDisconnected: SessionStore["Service"]["markDisconnected"] = (sessionId) =>
+  const markDisconnected: SessionStore["Service"]["markDisconnected"] = (sessionId, route) =>
     Ref.modify(connectedSessionsRef, (current) => {
       const next = new Map(current);
       const remaining = (next.get(sessionId) ?? 0) - 1;
       if (remaining > 0) {
         next.set(sessionId, remaining);
+        const open = [...(routes.get(sessionId) ?? [])];
+        const closed = open.lastIndexOf(route);
+        if (closed >= 0) open.splice(closed, 1);
+        routes.set(sessionId, open);
       } else {
         next.delete(sessionId);
         routes.delete(sessionId);
@@ -753,6 +769,7 @@ const make = Effect.gen(function* () {
       Effect.flatMap((session) =>
         Option.isSome(session) ? emitUpsert(session.value) : emitRemoved(sessionId),
       ),
+      Effect.andThen(publishRenewedSession(sessionId)),
       Effect.catchCause((cause) =>
         Effect.logError("Failed to publish disconnected-session auth update.").pipe(
           Effect.annotateLogs({

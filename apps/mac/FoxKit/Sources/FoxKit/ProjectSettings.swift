@@ -56,6 +56,10 @@ extension RemoteServer: ProjectSettingsHost {
       guard let id = input["sessionId"]?.string else { throw FoxClientError.invalidFrame }
       try await revoke(sessionID: id)
       return .null
+    case "auth.revokeDevice":
+      guard let key = input["proofKeyThumbprint"]?.string else { throw FoxClientError.invalidFrame }
+      try await link.revokeDevice(key)
+      return .null
     case "voice.models":
       return try .encoded(await settingsVoiceModels(
         action: input["action"]?.string.flatMap(VoiceModelAction.init), id: input["id"]?.string))

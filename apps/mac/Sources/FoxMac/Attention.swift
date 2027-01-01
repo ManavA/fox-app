@@ -52,6 +52,8 @@ enum AttentionKind: String, CaseIterable {
 }
 
 extension Preferences {
+  var showsAlerts: Bool { AttentionKind.allCases.contains { alertMode($0) != .off } }
+
   func alertMode(_ kind: AttentionKind) -> AlertMode {
     guard alerts != false else { return .off }
     let saved = switch kind {
@@ -323,7 +325,7 @@ extension Preferences {
 
   /// Says that a device connected while Fox is in the background. False when macOS does not show it.
   func postConnection(_ text: String) async -> Bool {
-    guard let center, await center.notificationSettings().authorizationStatus == .authorized else { return false }
+    guard let center, app?.workspace.p.showsAlerts == true, await center.notificationSettings().authorizationStatus == .authorized else { return false }
     let content = UNMutableNotificationContent()
     content.title = clientName
     content.body = text

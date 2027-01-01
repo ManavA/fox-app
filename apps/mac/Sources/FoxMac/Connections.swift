@@ -8,7 +8,7 @@ extension ConnectedDevice {
     switch kind {
     case .phone: return NativeStrings.text("Phone")
     case .tablet: return NativeStrings.text("Tablet")
-    case .desktop where system == nil: return NativeStrings.text("Fox app")
+    case .desktop: return system.map { NativeStrings.format("%1$@ on %2$@", NativeStrings.text("Fox app"), $0) } ?? NativeStrings.text("Fox app")
     default: return system ?? browser ?? NativeStrings.text("Unknown device")
     }
   }
@@ -16,7 +16,7 @@ extension ConnectedDevice {
   @MainActor var routeName: String? {
     switch route {
     case .computer: NativeStrings.text("This computer")
-    case .network: NativeStrings.text("Same Wi-Fi")
+    case .network: NativeStrings.text("Private network")
     case .tailscale: "Tailscale"
     case .relay: NativeStrings.text("Relay")
     case nil: nil
@@ -40,7 +40,14 @@ extension ConnectedDevice {
     }
   }
 
+  /// What tells this device from others with the same name. Empty when its name is enough.
+  @MainActor func marks(among devices: [ConnectedDevice]) -> [String] {
+    guard devices.contains(where: { $0.id != id && $0.name == name }) else { return [] }
+    return [system, browser, address, paired.map { NativeStrings.format("Paired %@", settingsMoment($0)) }].compactMap { $0 }
+  }
+
   @MainActor func state(online: Bool) -> String {
+    if trusted, !wasConnected { return NativeStrings.text("Can connect") }
     guard online, connected else { return Connections.away(lastConnected) }
     return [NativeStrings.text("Connected"), routeName].compactMap { $0 }.joined(separator: " · ")
   }
@@ -62,7 +69,10 @@ extension ConnectedDevice {
   private var tasks = [String: Task<Void, Never>]()
   private var memory = DeviceMemory()
   private var waiting = Set<String>()
-  private var held = [(session: String, text: String)]()
+  private struct Note { let device, session, text: String }
+  private var held = [Note]()
+  /// The lines of the note that is on screen.
+  private var shown = [Note]()
   var patience = Duration.seconds(5)
   var isInFront: () -> Bool = { NSApp?.isActive == true }
 
@@ -147,30 +157,37 @@ extension ConnectedDevice {
 
   private func tell(_ device: ConnectedDevice, _ words: String) {
     let text = NativeStrings.format(words, device.name)
+    let note = Note(device: device.id, session: device.session, text: text)
     guard let app, !([app] + app.children).contains(where: { $0.workspace.phoneSheet != nil }) else {
-      held.append((device.session, text))
+      held = Self.joined(held, [note])
       return
     }
-    show(text, for: device.session)
+    show([note])
   }
 
-  private func show(_ text: String, for session: String) {
+  /// The newest words about a device replace the older ones.
+  private static func joined(_ old: [Note], _ new: [Note]) -> [Note] {
+    old.filter { note in !new.contains { $0.device == note.device } } + new
+  }
+
+  private func show(_ notes: [Note]) {
     guard isInFront() else {
       Task { [weak self] in
         guard let self else { return }
-        if await app?.attention.postConnection(text) == true { return }
-        if isInFront() { show(text, for: session) }
-        else { held.append((session, text)) }
+        if await app?.attention.postConnection(notes.map(\.text).joined(separator: "\n")) == true { return }
+        if isInFront() { show(notes) } else { held = Self.joined(held, notes) }
       }
       return
     }
     let windows = app.map { [$0] + $0.children } ?? []
-    (windows.first { $0.main.isKeyWindow } ?? windows.first)?.workspace.showDeviceNote(text)
+    guard let workspace = (windows.first { $0.main.isKeyWindow } ?? windows.first)?.workspace else { return }
+    shown = Self.joined(workspace.deviceNote.isEmpty ? [] : shown, notes)
+    workspace.showDeviceNote(shown.map(\.text).joined(separator: "\n"))
   }
 
   /// `shown` is the device that the sheet has named itself.
-  func sheetClosed(showed shown: String?) {
-    held.removeAll { $0.session == shown }
+  func sheetClosed(showed session: String?) {
+    held.removeAll { $0.session == session }
     release()
   }
 
@@ -180,15 +197,22 @@ extension ConnectedDevice {
   }
 
   private func release() {
-    let notes = held
+    let notes = held.filter { note in devices.contains { $0.id == note.device } }
     held = []
-    guard let last = notes.last else { return }
-    show(notes.map(\.text).joined(separator: "\n"), for: last.session)
+    if !notes.isEmpty { show(notes) }
   }
 
   // MARK: The short list
 
-  var others: [ConnectedDevice] { devices.filter { !$0.current && $0.kind != .app } }
+  /// Without the Fox app of a computer that the list names anyway.
+  var others: [ConnectedDevice] {
+    let names = Set(((app?.computers.map(\.name) ?? []) + pairs.compactMap { $0["label"]?.string }).map { "Fox on " + $0 })
+    let hosts = Set(app?.computers.compactMap(\.destination.base.host) ?? [])
+    return devices.filter { device in
+      !device.current && device.kind != .app
+        && !(device.kind == .desktop && (names.contains(device.label ?? "") || hosts.contains(device.address ?? "")))
+    }
+  }
 
   var entries: [Entry] {
     guard let app else { return [] }
@@ -204,8 +228,9 @@ extension ConnectedDevice {
         : settingsDate(pair["lastSeenAt"]?.string).map { Self.away($0) } ?? NativeStrings.text("Offline"),
         connected: on, kind: .init(system: pair["os"]?.string, name: name)))
     }
+    let others = others
     return others.map {
-      Entry(id: $0.id, name: $0.name, state: $0.state(online: online), connected: online && $0.connected, kind: $0.computerKind)
+      Entry(id: $0.id, name: $0.name, state: ([$0.state(online: online)] + $0.marks(among: others)).joined(separator: " · "), connected: online && $0.connected, kind: $0.computerKind)
     } + computers.sorted { $0.connected && !$1.connected }
   }
 
@@ -287,8 +312,16 @@ extension Workspace {
 extension Application {
   func openConnection(_ id: String) {
     openSettings(.computers)
-    guard let settings = (preferences as? SettingsWindow)?.settings else { return }
-    settings.hostState.open.insert(Settings.connectionFold(id))
-    settings.redrawHostPage()
+    (preferences as? SettingsWindow)?.settings.showConnection(id)
+  }
+}
+
+extension Settings {
+  /// Opens one entry of the page, closes the others and scrolls to it.
+  func showConnection(_ id: String) {
+    let fold = Self.connectionFold(id)
+    hostState.open = hostState.open.filter { !$0.hasPrefix(Self.connectionFold("")) }.union([fold])
+    targetRow = fold
+    redrawHostPage()
   }
 }

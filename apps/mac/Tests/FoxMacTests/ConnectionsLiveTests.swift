@@ -101,7 +101,7 @@ import Testing
     settings.redrawHostPage()
     let remove = try #require(lookViews(settings).compactMap { $0 as? NSButton }.first { $0.accessibilityLabel()?.hasPrefix("Remove ") == true })
     remove.performClick(nil)
-    #expect(window.texts.contains("Remove Phone?"))
+    #expect(window.texts.contains { $0.hasPrefix("Remove Phone, ") && $0.contains("Paired ") })
     try window.press("Remove")
     try await wait("the removal") { app.connections.others.map(\.id) == [device.id] && app.connections.count == 0 }
     try await wait("the page after the removal") {

@@ -117,6 +117,13 @@ describe("resolveConnectionRoute", () => {
     },
     { from: "a tunnel", peer: "127.0.0.1", headers: { "cf-ray": "1" }, route: "relay" },
     {
+      from: "Tailscale Serve with the header of a tunnel",
+      peer: "127.0.0.1",
+      headers: { "cf-ray": "1", "x-forwarded-for": "100.101.102.103" },
+      route: "tailscale",
+    },
+    { from: "its own network address", peer: "192.168.1.5", headers: {}, route: "this-computer" },
+    {
       from: "another proxy on this computer",
       peer: "127.0.0.1",
       headers: { "x-forwarded-for": "192.168.1.20" },
@@ -132,7 +139,7 @@ describe("resolveConnectionRoute", () => {
     { from: "no address", peer: undefined, headers: {}, route: undefined },
   ])("names the way of a connection from $from", ({ peer, headers, route }) => {
     const request = { headers, source: { remoteAddress: peer } } as never;
-    expect(resolveConnectionRoute(request)).toBe(route);
+    expect(resolveConnectionRoute(request, () => ["192.168.1.5"])).toBe(route);
   });
 });
 

@@ -9,8 +9,10 @@ package struct ConnectedDevice: Identifiable, Equatable, Sendable {
   }
 
   package let id: String
-  /// The session to end. Ending it ends every session of its device key.
+  /// The session to end. Ending it ends every session of its device key. Empty while only the key is trusted.
   package let session: String
+  /// Fox Connect lets this key in again without a question, so the key itself must go.
+  package let trusted: Bool
   /// The label is nil when the app on it only gave its own name.
   package let label, system, browser, address: String?
   package let kind: Kind
@@ -27,6 +29,7 @@ package struct ConnectedDevice: Identifiable, Equatable, Sendable {
 /// The sign-ins of one computer, kept current by the events of its server.
 package struct AccessList: Equatable, Sendable {
   private var sessions = [String: JSONValue]()
+  private var trusted = [String: JSONValue]()
   package private(set) var links = [JSONValue]()
   package private(set) var received = false
 
@@ -41,6 +44,10 @@ package struct AccessList: Equatable, Sendable {
       sessions = [:]
       for session in payload["clientSessions"]?.elements ?? [] {
         if let id = session.fields["sessionId"]?.string { sessions[id] = session }
+      }
+      trusted = [:]
+      for device in payload["connectDevices"]?.elements ?? [] {
+        if let key = device.fields["proofKeyThumbprint"]?.string { trusted[key] = device }
       }
     case "clientUpserted":
       guard let id = payload["sessionId"]?.string else { return }
@@ -68,14 +75,18 @@ package struct AccessList: Equatable, Sendable {
     let groups = Dictionary(grouping: sessions.values.filter { $0.fields["pairedComputer"]?.bool != true }) {
       $0.fields["proofKeyThumbprint"]?.string ?? $0.fields["sessionId"]?.string ?? ""
     }
-    return groups.map { Self.device($0.key, $0.value) }.sorted { first, second in
+    let keys = Set(sessions.values.compactMap { $0.fields["proofKeyThumbprint"]?.string })
+    let away = trusted.filter { !keys.contains($0.key) }.mapValues { device in
+      [JSONValue.object(["client": device.fields["client"] ?? .null, "issuedAt": device.fields["approvedAt"] ?? .null])]
+    }
+    return groups.merging(away) { group, _ in group }.map { Self.device($0.key, $0.value, trusted: trusted[$0.key] != nil) }.sorted { first, second in
       if first.connected != second.connected { return first.connected }
       let a = first.lastConnected ?? .distantPast, b = second.lastConnected ?? .distantPast
       return a == b ? first.id < second.id : a > b
     }
   }
 
-  private static func device(_ id: String, _ group: [JSONValue]) -> ConnectedDevice {
+  private static func device(_ id: String, _ group: [JSONValue], trusted: Bool) -> ConnectedDevice {
     func date(_ session: JSONValue, _ key: String) -> Date? {
       guard let text = session.fields[key]?.string else { return nil }
       return (try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
@@ -97,7 +108,7 @@ package struct AccessList: Equatable, Sendable {
     case "bot": .app
     default: oldPhone || ["iOS", "iPadOS", "Android"].contains(system ?? "") ? .phone : browser == nil || browser == "Electron" ? .desktop : .browser
     }
-    return ConnectedDevice(id: id, session: newest.fields["sessionId"]?.string ?? "",
+    return ConnectedDevice(id: id, session: newest.fields["sessionId"]?.string ?? "", trusted: trusted,
       label: label.flatMap { PhoneDevices.Device.appNames.contains($0) ? nil : $0 }, system: system, browser: browser, address: client["ipAddress"]?.string, kind: kind,
       scopes: Set((newest.fields["scopes"] ?? newest.fields["permissions"])?.elements.compactMap(\.string) ?? []),
       connected: group.contains(where: live),
@@ -124,6 +135,29 @@ package struct DeviceMemory: Codable, Equatable, Sendable {
     let new = devices.filter { $0.connected && !known.contains($0.id) }
     self.known = known.intersection(devices.map(\.id)).union(new.map(\.id))
     return new
+  }
+}
+
+extension ProjectSettingsHost {
+  package func accessList() async throws -> AccessList {
+    var list = AccessList()
+    list.apply(try await projectSettingsRequest("subscribeAuthAccess", [:]))
+    return list
+  }
+
+  /// Ends the devices that fit now, never this app itself. One that is gone already stops nothing.
+  package func signOut(_ fits: @Sendable (ConnectedDevice) -> Bool) async throws {
+    var failed = [String: Error]()
+    for device in try await accessList().devices where !device.current && fits(device) {
+      do {
+        _ = device.trusted
+          ? try await projectSettingsRequest("auth.revokeDevice", ["proofKeyThumbprint": .string(device.id)])
+          : try await projectSettingsRequest("auth.revoke", ["sessionId": .string(device.session)])
+      } catch { failed[device.id] = error }
+    }
+    guard !failed.isEmpty else { return }
+    let left = try await accessList().devices.map(\.id)
+    if let error = failed.first(where: { left.contains($0.key) })?.value { throw error }
   }
 }
 

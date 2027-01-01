@@ -359,6 +359,7 @@ struct ComputerRouter: Sendable {
   func reloadShell() async throws { try await link.reloadShell() }
   func signOut() async throws { try await link.signOut() }
   func revoke(_ id: String) async throws { try await link.revoke(id) }
+  func revokeDevice(_ key: String) async throws { try await link.revokeDevice(key) }
   func refresh() async throws { try await link.refresh() }
   func pairingToken() async throws -> String { try await link.pairingToken() }
   func setDeviceTelemetry(_ choice: DeviceTelemetry) async { await link.setDeviceTelemetry(choice) }

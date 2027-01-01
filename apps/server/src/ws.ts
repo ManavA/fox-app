@@ -5974,8 +5974,9 @@ export const makeWsRoute = <E, R>(
           }),
         ),
       );
+      const route = resolveConnectionRoute(request);
       return yield* Effect.acquireUseRelease(
-        sessions.markConnected(session.sessionId, resolveConnectionRoute(request)),
+        sessions.markConnected(session.sessionId, route),
         () =>
           Effect.raceFirst(
             framedRpcWebSocketHttpEffect,
@@ -5987,7 +5988,7 @@ export const makeWsRoute = <E, R>(
               }),
             ),
           ),
-        () => sessions.markDisconnected(session.sessionId),
+        () => sessions.markDisconnected(session.sessionId, route),
       );
     }).pipe(
       Effect.catchTags({

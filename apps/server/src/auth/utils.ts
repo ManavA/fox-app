@@ -8,6 +8,7 @@ import type * as HttpServerRequest from "effect/http/HttpServerRequest";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Digest is effectful; the cookie name stays a plain function.
 import * as NodeCrypto from "node:crypto";
 import * as NodeNet from "node:net";
+import * as NodeOS from "node:os";
 import {
   isPrivateNetworkHost,
   isSharedAddressSpaceHost,
@@ -218,20 +219,27 @@ export function isTailscalePeerRequest(request: HttpServerRequest.HttpServerRequ
   );
 }
 
+const ownNetworkAddresses = (): ReadonlyArray<string> =>
+  Object.values(NodeOS.networkInterfaces()).flatMap(
+    (entries) => entries?.map((entry) => entry.address) ?? [],
+  );
+
 /** How the request reached this computer. Headers count only from a proxy on this computer. */
 export function resolveConnectionRoute(
   request: HttpServerRequest.HttpServerRequest,
+  ownAddresses: () => ReadonlyArray<string> = ownNetworkAddresses,
 ): AuthConnectionRoute | undefined {
   const peer = readRemoteAddressFromSource(request.source);
   if (peer === undefined || NodeNet.isIP(peer) === 0) return undefined;
   const local = isLoopbackIpAddress(peer);
-  if (request.headers["cf-ray"] !== undefined) return local ? "relay" : undefined;
+  const tunnel = request.headers["cf-ray"] !== undefined;
   const forwarded = isForwarded(request);
-  if (forwarded && !local) return undefined;
+  if ((forwarded || tunnel) && !local) return undefined;
   const address = resolveClientIpAddress(request) ?? peer;
+  if (!forwarded && !tunnel && (local || ownAddresses().includes(address))) return "this-computer";
   if (isTailnetHost(address) || isSharedAddressSpaceHost(address)) return "tailscale";
+  if (tunnel) return "relay";
   if (forwarded) return undefined;
-  if (local) return "this-computer";
   return isPrivateNetworkHost(address) ? "network" : undefined;
 }
 

@@ -54,8 +54,20 @@ const messages = new Map();
 const rows = (id) => {
   if (!messages.has(id))
     messages.set(id, [
-      { id: "message-1", role: "user", text: `Hello from ${label}`, streaming: false, createdAt: time(5) },
-      { id: "message-2", role: "assistant", text: `This is ${label}.`, streaming: false, createdAt: time(4) },
+      {
+        id: "message-1",
+        role: "user",
+        text: `Hello from ${label}`,
+        streaming: false,
+        createdAt: time(5),
+      },
+      {
+        id: "message-2",
+        role: "assistant",
+        text: `This is ${label}.`,
+        streaming: false,
+        createdAt: time(4),
+      },
     ]);
   return messages.get(id);
 };
@@ -109,6 +121,17 @@ const config = () => ({
 });
 const log = [];
 const connections = new Set();
+const watchers = new Set();
+let devices = null;
+const device = (id, name) => ({
+  sessionId: id,
+  client: { label: name, deviceType: "mobile", os: "iOS" },
+  scopes: ["orchestration:operate"],
+  issuedAt: "2026-12-28T09:00:00.000Z",
+  lastConnectedAt: "2026-12-30T10:00:00.000Z",
+  connected: true,
+  current: false,
+});
 let revoked = false;
 let quiet = false;
 let index = "ready";
@@ -145,6 +168,10 @@ const http = NodeHttp.createServer((incoming, response) => {
     for (const connection of connections) connection.terminate();
     return reply(200, {});
   }
+  if (path === "/test/devices") {
+    devices = [device(`${environment}-phone`, `${label} phone`)];
+    return reply(200, {});
+  }
   if (quiet) return incoming.socket.destroy();
   if (path === "/.well-known/t3/environment")
     return reply(200, {
@@ -156,8 +183,26 @@ const http = NodeHttp.createServer((incoming, response) => {
     });
   if (revoked) return reply(401, {});
   if (path === "/api/auth/session")
-    return reply(200, { authenticated: true, permissions, scopes: permissions, sessionId: "session-1" });
+    return reply(200, {
+      authenticated: true,
+      permissions,
+      scopes: permissions,
+      sessionId: "session-1",
+    });
   if (path.startsWith("/api/auth/websocket-ticket")) return reply(200, { ticket: "fixture" });
+  if (path === "/api/auth/clients/revoke") {
+    let text = "";
+    incoming.on("data", (part) => (text += part));
+    incoming.on("end", () => {
+      const payload = JSON.parse(text);
+      log.push({ tag: "auth.revoke", payload });
+      const revoked = devices.some((entry) => entry.sessionId === payload.sessionId);
+      devices = devices.filter((entry) => entry.sessionId !== payload.sessionId);
+      for (const { chunk, id } of watchers) chunk(id, { type: "clientRemoved", payload });
+      reply(200, { revoked });
+    });
+    return;
+  }
   if (path === "/oauth/token")
     return reply(200, { access_token: "fixture", token_type: "DPoP", expires_in: 3600 });
   return reply(404, {});
@@ -171,7 +216,8 @@ sockets.on("connection", (connection) => {
   connections.add(connection);
   const send = (message) => connection.readyState === 1 && connection.send(JSON.stringify(message));
   const chunk = (id, ...values) => send({ _tag: "Chunk", requestId: id, values });
-  const exit = (id, value) => send({ _tag: "Exit", requestId: id, exit: { _tag: "Success", value } });
+  const exit = (id, value) =>
+    send({ _tag: "Exit", requestId: id, exit: { _tag: "Success", value } });
   const mine = [];
   const watch = (set, entry) => {
     set.add(entry);
@@ -195,7 +241,12 @@ sockets.on("connection", (connection) => {
         watch(shells, { chunk, id });
         return chunk(id, {
           kind: "snapshot",
-          snapshot: { snapshotSequence: sequence, eventLogId: "log-1", projects, threads: [...threads.values()] },
+          snapshot: {
+            snapshotSequence: sequence,
+            eventLogId: "log-1",
+            projects,
+            threads: [...threads.values()],
+          },
         });
       case "orchestration.subscribeThread":
         watch(chats, { chunk, id, chat: payload.threadId });
@@ -210,6 +261,13 @@ sockets.on("connection", (connection) => {
               ? [{ id: "request-1", responseCapability: { type: "live" } }]
               : [],
           },
+        });
+      case "subscribeAuthAccess":
+        if (devices === null) break;
+        watch(watchers, { chunk, id });
+        return chunk(id, {
+          type: "snapshot",
+          payload: { pairingLinks: [], clientSessions: devices },
         });
       case "subscribeServerConfig":
         return chunk(id, { type: "snapshot", config: config() });
@@ -243,7 +301,8 @@ sockets.on("connection", (connection) => {
         screens.set(key, (screens.get(key) ?? "") + payload.data);
         sequence += 1;
         for (const entry of terminals)
-          if (entry.key === key) entry.chunk(entry.id, { type: "output", sequence, data: payload.data });
+          if (entry.key === key)
+            entry.chunk(entry.id, { type: "output", sequence, data: payload.data });
         return exit(id, {});
       }
       case "terminal.resize":
@@ -254,18 +313,32 @@ sockets.on("connection", (connection) => {
           matches: [...threads.values()]
             .filter((row) => row.title.toLowerCase().includes(payload.query.toLowerCase()))
             .slice(0, 5)
-            .map((row) => ({ threadId: row.id, snippet: `${row.title} on ${label}`, messageId: "message-1" })),
+            .map((row) => ({
+              threadId: row.id,
+              snippet: `${row.title} on ${label}`,
+              messageId: "message-1",
+            })),
         });
       case "projects.searchEntries":
       case "projects.listEntries":
-        return exit(id, { entries: [{ path: `${label.toLowerCase().replaceAll(" ", "-")}.md`, kind: "file" }], truncated: false });
+        return exit(id, {
+          entries: [{ path: `${label.toLowerCase().replaceAll(" ", "-")}.md`, kind: "file" }],
+          truncated: false,
+        });
       case "orchestration.dispatchCommand": {
         sequence += 1;
         const chat = payload.threadId;
         if (payload.type === "thread.create")
-          threads.set(chat, { ...thread(0), id: chat, projectId: payload.projectId, title: payload.title, updatedAt: new Date().toISOString() });
+          threads.set(chat, {
+            ...thread(0),
+            id: chat,
+            projectId: payload.projectId,
+            title: payload.title,
+            updatedAt: new Date().toISOString(),
+          });
         const row = threads.get(chat);
-        if (!row && payload.type?.startsWith("thread.") && !payload.projectId) return exit(id, { sequence });
+        if (!row && payload.type?.startsWith("thread.") && !payload.projectId)
+          return exit(id, { sequence });
         if (payload.type === "message.dispatch") {
           const message = {
             id: payload.messageId,
@@ -277,15 +350,32 @@ sockets.on("connection", (connection) => {
           rows(chat).push(message);
           for (const entry of chats)
             if (entry.chat === chat)
-              entry.chunk(entry.id, { kind: "event", sequence, event: { type: "message.updated", payload: message } });
+              entry.chunk(entry.id, {
+                kind: "event",
+                sequence,
+                event: { type: "message.updated", payload: message },
+              });
         }
         if (payload.type === "runtime-request.respond" && row) delete row.pendingRuntimeRequest;
-        if (payload.type === "thread.metadata.update" && row && payload.title) row.title = payload.title;
+        if (payload.type === "thread.metadata.update" && row && payload.title)
+          row.title = payload.title;
         if (payload.type === "thread.archive") {
           threads.delete(chat);
-          for (const entry of shells) entry.chunk(entry.id, { kind: "thread.removed", location: "active", sequence, threadId: chat });
+          for (const entry of shells)
+            entry.chunk(entry.id, {
+              kind: "thread.removed",
+              location: "active",
+              sequence,
+              threadId: chat,
+            });
         } else if (row) {
-          for (const entry of shells) entry.chunk(entry.id, { kind: "thread.updated", location: "active", sequence, thread: row });
+          for (const entry of shells)
+            entry.chunk(entry.id, {
+              kind: "thread.updated",
+              location: "active",
+              sequence,
+              thread: row,
+            });
         }
         return exit(id, { sequence });
       }
@@ -296,21 +386,35 @@ sockets.on("connection", (connection) => {
       case "fox.read":
         if (index === "ready")
           return exit(id, {
-            entries: [{ title: "Keep the pinch point fixed", handle: "g:1", kind: "decision", author: "Sample", at: null, body: null }],
+            entries: [
+              {
+                title: "Keep the pinch point fixed",
+                handle: "g:1",
+                kind: "decision",
+                author: "Sample",
+                at: null,
+                body: null,
+              },
+            ],
             nextCursor: null,
           });
         return send({
           _tag: "Exit",
           requestId: id,
-          exit: { _tag: "Failure", cause: [{ _tag: "Fail", error: { _tag: "FoxError", reason: "unindexed" } }] },
-        });
-      default:
-        return send({
-          _tag: "Exit",
-          requestId: id,
-          exit: { _tag: "Failure", cause: [{ _tag: "Fail", error: { message: "Not in this sample" } }] },
+          exit: {
+            _tag: "Failure",
+            cause: [{ _tag: "Fail", error: { _tag: "FoxError", reason: "unindexed" } }],
+          },
         });
     }
+    return send({
+      _tag: "Exit",
+      requestId: id,
+      exit: {
+        _tag: "Failure",
+        cause: [{ _tag: "Fail", error: { message: "Not in this sample" } }],
+      },
+    });
   });
 });
 http.listen(Number(fixedPort), "127.0.0.1", () => console.log(http.address().port));
