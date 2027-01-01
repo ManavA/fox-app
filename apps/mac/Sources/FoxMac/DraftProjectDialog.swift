@@ -167,7 +167,6 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
     actions = machines[index].actions
     root = nil
     folderParent = nil
-    startsGit = true
     found = nil
     looking = false
     listed = nil

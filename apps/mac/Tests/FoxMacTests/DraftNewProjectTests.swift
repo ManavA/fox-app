@@ -216,3 +216,22 @@ private let bakery = Project(id: "bakery", name: "Bakery", path: "/sample/projec
     withExtendedLifetime(frame) {}
   }
 }
+
+@Test @MainActor func changingComputersKeepsTheGitChoice() async throws {
+  var gitChoices = [Bool]()
+  let actions = DraftProjectDialogActions(root: { "/sample/Projects" }, create: { _ in (trail, nil) },
+    clone: { _, _, _ in trail }, pick: { _, _ in }, makeFolder: { _, _, startsGit in
+      gitChoices.append(startsGit)
+      return (trail, nil)
+    })
+  let dialog = DraftProjectDialog(style: Style(Preferences()), actions: actions, root: "/sample/Projects",
+    machines: [.init(label: "This Mac", actions: actions, local: true), .init(label: "Studio", actions: actions)])
+  dialog.open(.newProject, input: "June plans")
+  for _ in 0..<2 {
+    _ = dialog.control(dialog.field, textView: NSTextView(), doCommandBy: #selector(NSResponder.moveDown(_:)))
+  }
+  _ = dialog.control(dialog.field, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:)))
+  await dialog.selectMachine(1)?.value
+  await dialog.runPrimary()?.value
+  #expect(gitChoices == [false])
+}
