@@ -113,7 +113,7 @@ extension MessageRow {
     y += 26
     if state.showsDetails, case .tool(let input, let output, _) = item.detail {
       let panel = outputCard(command: input, output: output ?? "", style: s, width: width, state: state, resize: resize,
-        status: item.needsBody ? failure ?? NativeStrings.text("Loading…") : nil, language: "javascript")
+        status: item.needsBody ? failure ?? NativeStrings.text("Loading…") : nil, language: "javascript", directory: item.directory)
       view.put(panel, 0, y, panel.frame.width, panel.frame.height)
       y += panel.frame.height
     }

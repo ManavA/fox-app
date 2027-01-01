@@ -6,10 +6,13 @@ enum Block {
   case code(String, String)
   case picture(String, String)
   case table(String)
-  static func split(_ text: String) -> [Block] {
+  static func split(_ text: String) -> [Block] { parse(text).parts }
+
+  static func parse(_ text: String) -> (parts: [Block], hasOpenFence: Bool) {
     var parts = [Block]()
     var lines = [String]()
     var language: String?
+    var fence: (marker: Character, count: Int)?
     func flush() {
       let value = lines.joined(separator: "\n")
       if let language {
@@ -24,10 +27,27 @@ enum Block {
     while index < source.count {
       let line = source[index]
       index += 1
-      if line.hasPrefix("```") {
-        flush()
-        language =
-          language == nil ? String(line.dropFirst(3)).trimmingCharacters(in: .whitespaces) : nil
+      let indent = line.prefix(while: { $0 == " " }).count
+      let trimmed = line.dropFirst(indent)
+      let marker = trimmed.first
+      let delimiter = trimmed.prefix(while: { $0 == marker && ($0 == "`" || $0 == "~") })
+      if indent <= 3, let marker, marker == "`" || marker == "~", delimiter.count >= 3 {
+        let rest = trimmed.dropFirst(delimiter.count).trimmingCharacters(in: .whitespaces)
+        if let opening = fence {
+          if opening.marker == marker, delimiter.count >= opening.count, rest.isEmpty {
+            flush()
+            language = nil
+            fence = nil
+          } else {
+            lines.append(line)
+          }
+        } else if marker != "`" || !rest.contains("`") {
+          flush()
+          language = rest
+          fence = (marker, delimiter.count)
+        } else {
+          lines.append(line)
+        }
       } else if language == nil, index < source.count,
         let header = Style.tableCells(line), let rules = Style.tableCells(source[index]),
         header.count == rules.count, rules.allSatisfy(Style.isTableSeparator) {
@@ -53,7 +73,41 @@ enum Block {
       }
     }
     flush()
-    return parts
+    return (parts, fence != nil)
+  }
+}
+
+@MainActor struct StreamingCodeHighlight {
+  let source: String
+  let language: String
+  let palette: [String: NSColor]
+  let font: NSFont
+  let text: NSColor
+  let value: NSAttributedString
+}
+
+extension MessageRow {
+  private func streamingHighlight(_ source: String, language: String, style: Style)
+    -> NSMutableAttributedString
+  {
+    // The open line can contain half a token. Color it after the stream reaches a newline.
+    let boundary = source.lastIndex(where: \.isNewline).map { source.index(after: $0) } ?? source.startIndex
+    let complete = String(source[..<boundary])
+    let font = style.font(-1, mono: true)
+    let cached: NSAttributedString
+    if let saved = streamingCode, saved.source == complete, saved.language == language,
+      saved.font == font, saved.palette == style.code, saved.text == style.text
+    {
+      cached = saved.value
+    } else {
+      cached = style.highlight(complete, language: language, inlineShell: true)
+      streamingCode = StreamingCodeHighlight(source: complete, language: language, palette: style.code,
+        font: font, text: style.text, value: cached)
+    }
+    let value = NSMutableAttributedString(attributedString: cached)
+    value.append(NSAttributedString(string: String(source[boundary...]).monospacedTextPresentation,
+      attributes: [.font: font, .foregroundColor: style.code["foreground"] ?? style.text]))
+    return value
   }
 }
 
@@ -90,7 +144,9 @@ extension MessageRow {
     var resting = [NSView]()
     defer { if !resting.isEmpty { Quiet.attach(stack) { [resting] in resting } } }
     var y: CGFloat = 0
-    for (index, part) in Block.split(item.text).enumerated() {
+    let parsed = Block.parse(item.text)
+    if !item.streaming || !parsed.hasOpenFence { streamingCode = nil }
+    for (index, part) in parsed.parts.enumerated() {
       if index > 0 { y += Measures.blockGap }
       switch part {
       case .prose(let value), .table(let value):
@@ -173,7 +229,13 @@ extension MessageRow {
         let lineHeight = Measures.codeBaselineStep + s.size - 15
         let paragraph = NSMutableParagraphStyle()
         paragraph.minimumLineHeight = lineHeight
-        let highlighted = NSMutableAttributedString(attributedString: s.highlight(source, language: language, inlineShell: true))
+        let highlighted: NSMutableAttributedString
+        if item.streaming, parsed.hasOpenFence, index == parsed.parts.count - 1 {
+          highlighted = streamingHighlight(source, language: language, style: s)
+        } else {
+          highlighted = NSMutableAttributedString(
+            attributedString: s.highlight(source, language: language, inlineShell: true))
+        }
         highlighted.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: highlighted.length))
         text.textStorage?.setAttributedString(decorate(highlighted, in: text, style: s))
         let wrap = s.button("Wrap lines") {}

@@ -26,7 +26,7 @@ import FoxKit
   private(set) var parts = [Part]()
   private(set) var longest = 0
   let gutter: CGFloat
-  private var embedded = Set<Int>()
+  private var syntax: DiffSyntax
   private var columns = [Int32]()
   private var coloured = [Int: NSAttributedString]()
   private var heights = [Int: CGFloat]()
@@ -37,21 +37,13 @@ import FoxKit
   init(path: String, key: Key, source: [Int: String]?) {
     self.path = path
     self.key = key
-    language = (path as NSString).pathExtension
+    language = Style.highlightLanguage(forPath: path)
     let all = ChangesInlineDiff.numberedLines(key.patch, hideWhitespace: false)
+    syntax = DiffSyntax(all)
     let lines = key.hidesWhitespace ? ChangesInlineDiff.numberedLines(key.patch, hideWhitespace: true) : all
     excerpt = lines
     let widest = lines.reduce(0) { max($0, $1.old ?? 0, $1.new ?? 0) }
     gutter = max(lines.allSatisfy { $0.kind == "+" } ? 41 : 33, 18 + CGFloat(String(widest).count * 8))
-    if language == "html" {
-      var css = false
-      for line in lines {
-        let source = line.text.trimmingCharacters(in: .whitespaces)
-        if source.hasPrefix("</style") { css = false }
-        if css { embedded.insert(line.position) }
-        if source.hasPrefix("<style"), !source.contains("</style") { css = true }
-      }
-    }
     let shown = Dictionary(grouping: lines, by: \.hunk)
     var next = (old: 1, new: 1), index = 0
     func gap(_ count: Int, position: Int) {
@@ -61,7 +53,7 @@ import FoxKit
       guard open, let source else { return }
       for offset in 0..<count {
         guard let text = source[next.new + offset] else { continue }
-        let line = Line(kind: " ", old: next.old + offset, new: next.new + offset, text: text, position: position)
+        let line = Line(kind: " ", old: next.old + offset, new: next.new + offset, text: text, hunk: -1, position: position)
         add(Row(old: line, new: line, oldSide: false, partner: nil))
       }
     }
@@ -164,14 +156,18 @@ import FoxKit
     return lines
   }
 
-  func forgetColours() { coloured.removeAll(); heights.removeAll() }
+  func forgetColours() {
+    coloured.removeAll()
+    heights.removeAll()
+    syntax.reset()
+  }
 
   func text(_ row: Int, old: Bool, style: Style, wraps: Bool) -> NSAttributedString {
     let slot = row * 2 + (old ? 1 : 0)
     if let known = coloured[slot] { return known }
     guard let line = line(row, old: old) else { return NSAttributedString() }
-    let value = NSMutableAttributedString(attributedString: style.highlight(line.text,
-      language: embedded.contains(line.position) ? "css" : language))
+    let value = NSMutableAttributedString(attributedString:
+      syntax.text(line, before: key.split ? old : line.kind == "-", style: style, language: language))
     let paragraph = NSMutableParagraphStyle()
     paragraph.minimumLineHeight = 20
     paragraph.maximumLineHeight = 20
@@ -194,6 +190,46 @@ import FoxKit
   }
 }
 
+/// Each side of a hunk has its own comments and strings. Keep one hunk per side
+/// in memory while scrolling, and leave undisplayed hunks uncoloured.
+@MainActor struct DiffSyntax {
+  private typealias Hunk = (number: Int, value: NSAttributedString, ranges: [Int: NSRange])
+  private let lines: [Int: [ChangesInlineDiff.Line]]
+  private var old, new: Hunk?
+
+  init(_ lines: [ChangesInlineDiff.Line]) {
+    self.lines = Dictionary(grouping: lines, by: \.hunk)
+  }
+
+  mutating func reset() { old = nil; new = nil }
+
+  mutating func text(_ line: ChangesInlineDiff.Line, before: Bool, style: Style, language: String)
+    -> NSAttributedString {
+    let cached = before ? old : new
+    if cached?.number != line.hunk, let group = lines[line.hunk] {
+      var source = ""
+      var ranges = [Int: NSRange]()
+      var offset = 0
+      for row in group where before ? row.old != nil : row.new != nil {
+        let text = row.text.monospacedTextPresentation
+        let length = text.utf16.count
+        // Bound the work needed before the first row of an unusually large hunk can draw.
+        if offset + length > 250_000 { break }
+        ranges[row.position] = NSRange(location: offset, length: length)
+        source += text + "\n"
+        offset += length + 1
+      }
+      let hunk = (line.hunk, style.highlight(source, language: language), ranges)
+      if before { old = hunk } else { new = hunk }
+    }
+    if let hunk = before ? old : new, hunk.number == line.hunk,
+      let range = hunk.ranges[line.position], NSMaxRange(range) <= hunk.value.length {
+      return hunk.value.attributedSubstring(from: range)
+    }
+    return style.highlight(line.text, language: language)
+  }
+}
+
 /// The rows on screen in reading order, so VoiceOver does not follow the order of reuse.
 final class DiffDocument: Surface {
   override func accessibilityChildren() -> [Any]? {
@@ -208,6 +244,7 @@ final class DiffCell: Surface {
   private var fill = NSColor.clear, gutterColor = NSColor.clear
   private var gutter: CGFloat = 0
   private var mark: NSColor?
+  private var diagnostic: NSAttributedString?
   private var removed = false
   private(set) var number: NSAttributedString?
   private static let numbers = {
@@ -232,8 +269,9 @@ final class DiffCell: Surface {
   required init?(coder: NSCoder) { fatalError() }
 
   func show(_ line: ChangesInlineDiff.Line?, oldSide: Bool, text value: NSAttributedString, gutter: CGFloat,
-    wraps: Bool, style: Style)
+    wraps: Bool, style: Style, problem: CapturedDiagnostic.Severity? = nil)
   {
+    diagnostic = problem?.symbol(style)
     self.gutter = line == nil ? 0 : gutter
     if text.currentEditor() != nil { window?.makeFirstResponder(nil) }
     text.isHidden = line == nil
@@ -256,7 +294,7 @@ final class DiffCell: Surface {
     let place = (oldSide ? line.old : line.new).map(String.init) ?? ""
     number = NSAttributedString(string: place,
       attributes: [.font: style.font(-2, mono: true), .foregroundColor: tint, .paragraphStyle: Self.numbers])
-    text.setAccessibilityLabel(place)
+    text.setAccessibilityLabel(problem.map { $0.symbolText + " " + place } ?? place)
     text.maximumNumberOfLines = wraps ? 0 : 1
     text.lineBreakMode = wraps ? .byWordWrapping : .byClipping
     text.attributedStringValue = value
@@ -309,6 +347,9 @@ final class DiffCell: Surface {
     dirtyRect.intersection(bounds).fill(using: .sourceOver)
     if let marked { marked.setFill(); dirtyRect.intersection(bounds).fill(using: .sourceOver) }
     number?.draw(in: NSRect(x: 4, y: 0, width: gutter - 13, height: 20))
+    if let diagnostic {
+      diagnostic.draw(at: NSPoint(x: gutter - 6, y: (20 - diagnostic.size().height) / 2))
+    }
     guard let mark else { return }
     gutterColor.setFill()
     NSRect(x: gutter - 2, y: 0, width: 2, height: bounds.height).fill()

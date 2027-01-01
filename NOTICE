@@ -12,3 +12,7 @@ or maintain it. T3 Code trademarks belong to T3 Tools, Inc.
 The desktop app includes the separate programs fox and foxd from foxdb,
 under the GNU Affero General Public License, version 3 or later. Its text
 is in the app's foxdb folder. Source: https://github.com/ManavA/fox-db
+
+The native Mac app uses the shared @pierre/highlights lexer and its wasm2c
+and SIMDe runtime components. Their notices are in the app resources and
+in apps/mac/Sources/FoxMac/Highlighting-LICENSES.txt.

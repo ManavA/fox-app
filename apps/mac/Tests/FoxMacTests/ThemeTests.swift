@@ -509,7 +509,7 @@ extension NativeThemeTests {
       value.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor)
     for (word, role) in [
       ("git", "function"), ("diff", "keyword"), ("--check", "attribute"), ("'", "string"),
-      ("$HOME", "variable"), ("./src/app.ts", "string"), ("|", "operator"), ("# result", "comment"),
+      ("$HOME", "variable"), ("./src/app.ts", "type"), ("|", "operator"), ("# result", "comment"),
     ] {
       let range = (source as NSString).range(of: word)
       #expect(
@@ -638,10 +638,10 @@ extension NativeThemeTests {
 
 extension NativeThemeTests {
   @Test(arguments: [
-    ("typescript", "interface Task { label: string }; Math.abs(-2)", "Math", "variable.builtin"),
+    ("typescript", "interface Task { label: string }; Math.abs(-2)", "Math", "type"),
     ("javascript", "const item = { value: 3 }; item.value", "value", "property"),
     ("swift", "let number: Int = 0", "Int", "type"),
-    ("python", "if True:\n    print('yes')", "print", "variable.builtin"),
+    ("python", "if True:\n    print('yes')", "print", "function"),
     ("rust", "let n: u16 = 0;", "u16", "type"),
     ("go", "package main", "package", "keyword"),
     ("json", #"{"done":true}"#, "\"done\"", "property"),

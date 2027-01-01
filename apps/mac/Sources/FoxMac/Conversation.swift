@@ -846,6 +846,13 @@ final class Conversation: Surface, NSTextViewDelegate {
     }
     if hero != isHero || previous != queuedComposerItems || previousRequests != pendingComposerRequests
       || previousPlan != composerPlan { refresh() }
+    if let panel = workspace?.inspector, workspace?.drafts[panel.chat]?.visible === self {
+      switch change {
+      case .snapshot, .remove: panel.refreshCheckMarks()
+      case .upsert(let row) where row.isCommand == true && !row.streaming: panel.refreshCheckMarks()
+      default: break
+      }
+    }
     workspace?.refreshSupplement(for: self)
   }
   required init?(coder: NSCoder) { fatalError() }

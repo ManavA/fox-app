@@ -117,6 +117,7 @@ extension Inspector {
           reviewRepository = alternative?.path
         }
         cwd = root
+        refreshCheckMarks()
         let copy = await (remote as? any GitLander)?.threadWorktree(chat)
         let project = workspace?.shell.chats.first { $0.id == chat }?.projectID
         landingState.projectFolder = copy == nil || copy != root ? nil
@@ -282,6 +283,7 @@ extension Inspector {
 
   func displayTurnRepositories() {
     guard let turnPatch else { return }
+    refreshCheckMarks()
     let repositories = turnPatch.repositories ?? []
     branchStats = (0, 0)
     if turnRepository == "" {

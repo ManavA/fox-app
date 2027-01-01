@@ -139,11 +139,29 @@ import Testing
   @Test func longOutputStopsAtSixteenLines() throws {
     let row = MessageRow()
     let state = TranscriptOutputState()
-    let output = (1...120).map { "line \($0)" }.joined(separator: "\n")
+    let output = (1...120).map { $0 == 1 ? "line 1\u{2028}continued" : "line \($0)" }.joined(separator: "\n")
     let card = row.outputCard(command: nil, output: output, style: Style(Preferences()), width: 600, state: state, resize: {})
     let text = try #require(lookViews(card).compactMap { $0 as? NSTextView }.first)
     #expect(text.string.components(separatedBy: "\n").count == 16)
     #expect(text.string.hasSuffix("line 120"))
-    #expect(lookViews(card).compactMap { $0 as? NSButton }.contains { $0.title == "Show all 120 lines" })
+    let label = (text.string as NSString).range(of: "Show 105 more lines")
+    try #require(label.location != NSNotFound)
+    #expect(text.string.components(separatedBy: "\n")[8] == "Show 105 more lines")
+    let link = try #require(text.attributedString().attribute(.link, at: label.location, effectiveRange: nil))
+    #expect(text.delegate?.textView?(text, clickedOnLink: link, at: label.location) == true)
+    #expect(state.allLines)
+  }
+}
+
+extension ReaderPlaceTests {
+  @Test func aNarrowCommandRowKeepsTheWholeStepWord() {
+    let width: CGFloat = 130
+    let row = ActivityRow()
+    let style = Style(Preferences(), offscreen: true)
+    _ = row.bind(width: width, style: style, title: "Runs", value: "git status --untracked-files=all",
+      running: true, command: true, open: false, step: true) {}
+    #expect(row.verb.frame.width >= ceil(row.verb.intrinsicContentSize.width))
+    #expect(row.subject.frame.minX >= row.verb.frame.maxX)
+    #expect(row.subject.frame.maxX < width)
   }
 }

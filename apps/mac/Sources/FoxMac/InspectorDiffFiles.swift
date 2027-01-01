@@ -95,7 +95,8 @@ final class InspectorDiffFile: Surface {
     } else {
       before.stringValue = ""
       after.attributedStringValue = numbered.flatMap { $0.length > 0 ? $0 : nil }
-        ?? style.highlight(renderedPatch.isEmpty ? "No changes to show" : renderedPatch, language: "text")
+        ?? style.capturedOutput(renderedPatch.isEmpty ? NativeStrings.text("No changes to show") : renderedPatch,
+          on: style.canvas)
     }
   }
 
