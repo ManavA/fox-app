@@ -1,3 +1,4 @@
+import { isFreeModel } from "@t3tools/shared/model";
 import { isProviderAvailable, type ServerProvider } from "@t3tools/contracts/server";
 import { mSource, msg, type M } from "gt-i18n";
 
@@ -150,8 +151,16 @@ export function getProviderSummary(provider: ServerProvider | undefined, resolve
       account: authLabel,
     };
   }
+  // With an account of OpenCode's own, its list also has models that cost money.
+  const ownModels = provider.models.filter((model) => !model.isCustom);
+  const isFreeOpenCode =
+    provider.driver === "opencode" &&
+    ownModels.length > 0 &&
+    ownModels.every((model) => model.slug.startsWith("opencode/") && isFreeModel(model));
   return {
-    headline: resolve(msg({ context: "a provider that can be used" })`Ready`),
+    headline: isFreeOpenCode
+      ? resolve(msg("Ready, free models"))
+      : resolve(msg({ context: "a provider that can be used" })`Ready`),
     detail: provider.message ?? null,
   };
 }

@@ -397,6 +397,9 @@ function flattenOpenCodeModels(
         model: {
           slug: `${provider.id}/${model.id}`,
           name: openCodeModelName(provider.id, model.id, name),
+          ...(model.cost?.input === 0 && model.cost.output === 0
+            ? { inputPrice: 0, outputPrice: 0 }
+            : {}),
           ...(subProvider ? { subProvider } : {}),
           isCustom: false,
           capabilities: openCodeCapabilitiesForModel({
@@ -953,6 +956,9 @@ export function openCode2ProviderModels(
           model: {
             slug: `${model.providerID}/${model.id}`,
             name: openCodeModelName(model.providerID, model.id, model.name),
+            ...(model.price === openCodePrice({ input: 0, output: 0 })
+              ? { inputPrice: 0, outputPrice: 0 }
+              : {}),
             ...(subProvider ? { subProvider } : {}),
             isCustom: false,
             ...(model === defaultModel ? { isDefault: true } : {}),

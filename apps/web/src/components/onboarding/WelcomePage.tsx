@@ -60,11 +60,17 @@ export function WelcomePage({
   reviewProjects = false,
   setupInstanceId,
   connectAgent = false,
+  startsChat = false,
 }: {
   readonly environmentId: EnvironmentId;
   /** Opens the project, a chat in a folder of its own, or the way to copy a project. */
   readonly onDone: (
-    target?: ScopedProjectRef | "without-folder" | "clone" | { readonly sample: SampleProject },
+    target?:
+      | ScopedProjectRef
+      | "new-chat"
+      | "without-folder"
+      | "clone"
+      | { readonly sample: SampleProject },
   ) => void | Promise<void>;
   // Leaves without importing or finishing setup, such as back to Settings.
   readonly onCancel?: (() => void) | undefined;
@@ -73,6 +79,8 @@ export function WelcomePage({
   readonly setupInstanceId?: ProviderInstanceId | undefined;
   /** Shows the agents alone, for a person who has none yet. */
   readonly connectAgent?: boolean;
+  /** Done opens a new chat once the first agent is ready, in place of the page before. */
+  readonly startsChat?: boolean;
 }) {
   const environments = useEnvironmentIdentities();
   const gt = useGT();
@@ -83,6 +91,7 @@ export function WelcomePage({
     useWelcomeAgents(environmentId);
   const offersOpenCode = [...found, ...available].some(({ driver }) => driver === "opencode");
   const agentReady = readyCount > 0;
+  const [hadAgent] = useState(agentReady);
   const { count: sourceCount } = useImportSourcesLabel(environmentId);
   // `fox-app` on PATH belongs to the primary computer, so only it offers that.
   const isPrimary = usePrimaryEnvironmentId() === environmentId;
@@ -406,7 +415,8 @@ export function WelcomePage({
           ? { ...next, disabled: !agentReady }
           : {
               label: gt({ context: "button, ends agent setup" })`Done`,
-              onClick: close ?? (() => leave()),
+              onClick:
+                startsChat && !hadAgent ? () => leave("new-chat") : (close ?? (() => leave())),
               disabled: !agentReady,
             },
       ...(agentReady || !sampleOffered || (onlyStep !== null && wasSampleTried)

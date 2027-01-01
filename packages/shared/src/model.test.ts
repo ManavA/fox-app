@@ -4,6 +4,8 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 
 import {
   findDefaultChatModel,
+  isFreeModel,
+  withoutFreeInName,
   applyClaudePromptEffortPrefix,
   buildExplicitProviderOptionSelectionsFromDescriptors,
   createModelCapabilities,
@@ -249,5 +251,18 @@ describe("findDefaultChatModel", () => {
     });
     expect(findDefaultChatModel([example, real], identity)).toBe(real);
     expect(findDefaultChatModel([example], identity)).toBeUndefined();
+  });
+});
+
+describe("isFreeModel", () => {
+  it.each([
+    [{ name: "DeepSeek V4.1 Flash 1214 Free" }, true, "DeepSeek V4.1 Flash 1214"],
+    [{ name: "Beam (free)" }, true, "Beam"],
+    [{ name: "Big Pickle", inputPrice: 0, outputPrice: 0 }, true, "Big Pickle"],
+    [{ name: "Big Pickle", inputPrice: 0, outputPrice: 2 }, false, "Big Pickle"],
+    [{ name: "Freeform" }, false, "Freeform"],
+  ])("reads %o", (model, free, name) => {
+    expect(isFreeModel(model)).toBe(free);
+    expect(withoutFreeInName(model.name)).toBe(name);
   });
 });

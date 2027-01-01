@@ -41,6 +41,29 @@ describe("getProviderSummary", () => {
     expect(summary.headline).toBe("Ready");
   });
 
+  it("says that OpenCode without an account has free models", () => {
+    const model = (slug: string, name: string) => ({
+      slug,
+      name,
+      isCustom: false,
+      capabilities: null,
+    });
+    const openCode = {
+      ...provider,
+      driver: ProviderDriverKind.make("opencode"),
+      models: [
+        model("opencode/flash-free", "Flash Free"),
+        { ...model("opencode/big-pickle", "Big Pickle"), inputPrice: 0, outputPrice: 0 },
+      ],
+    };
+    expect(getProviderSummary(openCode).headline).toBe("Ready, free models");
+    const withAccount = {
+      ...openCode,
+      models: [...openCode.models, model("openai/gpt-5.4", "GPT-5.4")],
+    };
+    expect(getProviderSummary(withAccount).headline).toBe("Ready");
+  });
+
   it("keeps authentication failures actionable when their provider status is error", () => {
     expect(
       getProviderSummary({

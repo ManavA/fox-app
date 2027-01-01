@@ -1,6 +1,6 @@
 # Antigravity
 
-Use Antigravity to run Gemini models with your Google account. Fox runs Google's official Antigravity ACP agent on your selected computer, with a T3-managed CLI installation and sign-in separate from your terminal or IDE.
+Use Antigravity to run Gemini models with your Google account. Fox runs Google's official Antigravity ACP agent on your selected computer, with a Fox-managed CLI installation and sign-in separate from your terminal or IDE.
 
 ## Set up Antigravity
 

@@ -88,7 +88,14 @@ function fakeOpenCode() {
         {
           id: MODEL.providerID,
           name: "OpenCode Zen",
-          models: { free: { id: "free", name: "Free model", release_date: "2026-01-01" } },
+          models: {
+            free: {
+              id: "free",
+              name: "DeepSeek V4.1 Flash 1214 Free",
+              release_date: "2026-01-01",
+              cost: { input: 0, output: 0 },
+            },
+          },
         },
       ],
       default: { [MODEL.providerID]: MODEL.modelID },
@@ -131,7 +138,7 @@ function fakeOpenCode() {
 }
 
 test(
-  "The first OpenCode chat says that it starts, and ends with its answer",
+  "The first OpenCode chat says that it starts, ends with its answer, and its model is marked free",
   WEB,
   async ({ t3, app, screen }) => {
     const opencode = fakeOpenCode();
@@ -151,7 +158,9 @@ test(
       await t3.project("demo");
       await t3.open();
       await screen.getByRole("button", "New chat", { exact: true }).tap({ timeout: 90_000 });
-      await expect(screen.getByText("Free model").first()).toBeVisible({ timeout: 60_000 });
+      await expect(screen.getByText("DeepSeek V4.1 Flash 1214 Free").first()).toBeVisible({
+        timeout: 60_000,
+      });
       await screen.getByRole("textbox").fill("Check the file");
       await screen.getByRole("button", "Submit message").tap();
       const starting = screen.getByText("Starting OpenCode").first();
@@ -164,6 +173,17 @@ test(
       await expect(screen.getByText(ANSWER).first()).toBeVisible({ timeout: 30_000 });
       await expect(screen.getByText(/Working for/)).toHaveCount(0, { timeout: 8_000 });
       await app.screenshot("answer");
+
+      await screen
+        .getByRole("button", /DeepSeek V4.1 Flash/)
+        .first()
+        .tap();
+      const option = screen.getByRole("option", /DeepSeek V4.1 Flash 1214/);
+      await expect(option.getByText("Free", { exact: true })).toHaveCount(1);
+      await app.screenshot("free-model");
+      await app.open("/settings/providers");
+      await expect(screen.getByText("Ready, free models").first()).toBeVisible({ timeout: 30_000 });
+      await app.screenshot("provider");
     } finally {
       opencode.chat.resolve();
       opencode.models.resolve();

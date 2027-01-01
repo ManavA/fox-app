@@ -714,3 +714,17 @@ export function applyClaudePromptEffortPrefix(
   }
   return `Ultrathink:\n${trimmed}`;
 }
+
+const FREE_IN_NAME = /\s+\(?free\)?$/iu;
+
+/** Whether the provider asks nothing for the model, by its prices or by the name it gives it. */
+export function isFreeModel(model: {
+  readonly name: string;
+  readonly inputPrice?: number | undefined;
+  readonly outputPrice?: number | undefined;
+}): boolean {
+  return (model.inputPrice === 0 && model.outputPrice === 0) || FREE_IN_NAME.test(model.name);
+}
+
+/** The name without a closing "Free", for places that show it as a mark. */
+export const withoutFreeInName = (name: string): string => name.replace(FREE_IN_NAME, "");
