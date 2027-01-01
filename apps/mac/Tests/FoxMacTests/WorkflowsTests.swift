@@ -184,6 +184,20 @@ actor SampleWorkflows: WorkflowHost {
     #expect(opened.ref["projectId"] == .string(ComputerID.join("lab", "trail-map")))
   }
 
+  @Test func aLongResultCanBeReadToItsEnd() async throws {
+    let words = String(repeating: "The server did not answer. ", count: 40) + "Last line."
+    let host = SampleWorkflows()
+    await host.fail(words)
+    let stage = try await Self.stage(host); defer { stage.base.end() }
+    let view = try await Self.open(stage, "map")
+    func told() -> String { pageViews(view).compactMap { ($0 as? WorkflowStepRow)?.told.stringValue }.joined() }
+    #expect(!told().contains("Last line."))
+    try #require(pageButton(view, "Show more")).invoke()
+    #expect(told().contains("Last line."))
+    try #require(pageButton(view, "Show less")).invoke()
+    #expect(!told().contains("Last line."))
+  }
+
   @Test func theListFollowsTheRunsAndComesBackAfterALoss() async throws {
     let stage = try await Self.stage(); defer { stage.base.end() }
     await stage.host.change([SampleWorkflows.run("release", "release", "Release 2.4", "completed", started: 30, updated: 0, ended: 0)],

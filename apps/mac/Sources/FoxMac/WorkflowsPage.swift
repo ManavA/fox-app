@@ -252,6 +252,8 @@ final class WorkflowRunView: PageDetail {
   /// The open reason field of each question, by the key of the question.
   private var reasons = [String: Reason]()
   private var opened = Set<Int>()
+  /// Steps whose long words are shown to their end.
+  private var unfolded = Set<String>()
   private var clock: Task<Void, Never>?
   private var s: Style { page.s }
 
@@ -273,6 +275,7 @@ final class WorkflowRunView: PageDetail {
     detail = old.detail
     reasons = old.reasons.mapValues { Reason(choice: $0.choice, draft: $0.words) }
     opened = old.opened
+    unfolded = old.unfolded
     old.clock?.cancel()
     rebuild()
   }
@@ -514,6 +517,16 @@ final class WorkflowRunView: PageDetail {
     card("Paused", [run.detail ?? "A step failed", next, "Only the failed step runs again; what finished before it is kept."].joined(separator: "\n"), s.red, [resume])
   }
 
+  private func stepRow(_ step: WorkflowStep, _ questions: [WorkflowQuestion], _ tools: [PageControl] = []) -> WorkflowStepRow {
+    let words = WorkflowText.told(step, questions), id = step.name + " " + step.startedAt, whole = unfolded.contains(id)
+    guard words.count > WorkflowStepRow.fold else { return WorkflowStepRow(s, step, words, tools) }
+    let more = PageControl(s, whole ? "Show less" : "Show more", look: .quiet) { [weak self] in
+      self?.unfolded.formSymmetricDifference([id])
+      self?.rebuild()
+    }
+    return WorkflowStepRow(s, step, whole ? words : words.prefix(WorkflowStepRow.fold) + "…", tools + [more])
+  }
+
   private func add(_ row: WorkflowRow, _ index: Int, _ questions: [WorkflowQuestion]) {
     let column = body.column
     switch row {
@@ -528,7 +541,7 @@ final class WorkflowRunView: PageDetail {
       button.setAccessibilityLabel("Quick steps: " + button.caption)
       button.setAccessibilityExpanded(open)
       column.add(PageFlow([button]), gap: 8)
-      if open { for step in steps { column.add(WorkflowStepRow(s, step, WorkflowText.told(step, questions)), gap: 2) } }
+      if open { for step in steps { column.add(stepRow(step, questions), gap: 2) } }
     case .step(let step):
       var tools = [PageControl]()
       if let thread = step.threadId {
@@ -537,7 +550,7 @@ final class WorkflowRunView: PageDetail {
           page.openChat(thread, environment: step.environmentId, from: source)
         }]
       }
-      column.add(WorkflowStepRow(s, step, WorkflowText.told(step, questions), tools), gap: 8)
+      column.add(stepRow(step, questions, tools), gap: 8)
     case .run(let step, let child):
       let node = page.node(child.runId) ?? WorkflowNode(run: child, children: [], questions: [])
       column.add(WorkflowStepRow(s, step, "\(node.state.word) · \(node.now)", title: child.title,
@@ -599,6 +612,7 @@ enum WorkflowText {
 }
 
 final class WorkflowStepRow: Surface, Fitted {
+  static let fold = 400
   private let icon = NSImageView()
   private let name: NSTextField
   let told: PageNote
@@ -606,8 +620,7 @@ final class WorkflowStepRow: Surface, Fitted {
 
   init(_ s: Style, _ step: WorkflowStep, _ words: String, title: String? = nil, _ buttons: [PageControl] = []) {
     name = s.label(title ?? step.name, -1, s.text, .medium)
-    let short = words.count > 400 ? String(words.prefix(400)) + "…" : words
-    told = .make(short, s.font(-2), step.status == "failed" ? s.red : s.muted, selectable: true)
+    told = .make(words, s.font(-2), step.status == "failed" ? s.red : s.muted, selectable: true)
     tools = PageFlow(buttons)
     super.init(frame: .zero)
     let look: (String, NSColor) = step.status == "failed" ? ("xmark.circle", s.red)
