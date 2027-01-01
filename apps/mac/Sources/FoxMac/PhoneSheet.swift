@@ -111,6 +111,7 @@ final class PhoneSheet {
   private var device: PhoneDevices.Device?
   private var connected: Bool { device?.connected == true }
   var shownDevice: String? { device?.id }
+  var onDone: (() -> Void)?
   private var before: Set<String>?
   private var earlier: [PhoneDevices.Device] = []
   private var network = PhoneNetwork.open
@@ -311,14 +312,16 @@ final class PhoneSheet {
           alerts()
         }
       }
-      if device.connected {
-        dialog.button("Pair another", footer: true) { [weak self] in
-          self?.device = nil
-          self?.before = nil
-          self?.change()
-        }
+      dialog.button("Pair another", footer: true) { [weak self] in
+        self?.device = nil
+        self?.before = nil
+        self?.change()
       }
-      let done = dialog.button("Done", primary: true, footer: true) { [weak self] in self?.dialog.close() }
+      let done = dialog.button("Done", primary: true, footer: true) { [weak self] in
+        guard let self else { return }
+        dialog.close()
+        onDone?()
+      }
       done.keyEquivalent = "\r"
       dialog.layout()
       return
@@ -339,6 +342,7 @@ final class PhoneSheet {
     }
     if permissions.contains("access:write") {
       if session != nil { access() }
+      if session == nil { dialog.note("No Fox account needed.") }
       way()
       if base == nil { missing() } else if ScreenMask.on { dialog.note(Self.hiddenCode) } else { picture() }
     } else {
@@ -368,7 +372,7 @@ final class PhoneSheet {
 
   private func way() {
     let row = Surface(), width = (dialog.contentWidth - 8) / 2
-    for (index, item) in [("Same Wi-Fi", Route.local), ("From anywhere", .anywhere)].enumerated() {
+    for (index, item) in [("Same Wi-Fi", Route.local), ("Tailscale, from anywhere", .anywhere)].enumerated() {
       let button = SoftButton(dialog.text(item.0), route == item.1 ? .primary : .second, style: style) { [weak self] in
         self?.choose(item.1)
       }
@@ -417,7 +421,16 @@ final class PhoneSheet {
 
   private func missing() {
     switch (route, address?.state) {
-    case (nil, _): dialog.note("Loading…")
+    case (nil, _):
+      let line = Surface()
+      let spinner = NSProgressIndicator()
+      spinner.style = .spinning
+      spinner.controlSize = .small
+      spinner.setAccessibilityLabel(dialog.text("Loading…"))
+      spinner.startAnimation(nil)
+      line.put(spinner, 0, 2, 16, 16)
+      line.put(style.label(dialog.text("Loading…"), -1, style.muted), 24, 0, dialog.contentWidth - 24, 20)
+      dialog.add(line, height: 20)
     case (.local, _):
       guard network == .open else {
         dialog.note(network == .none ? "This Mac is on no network that a phone can join. Connect it to Wi-Fi, or choose From anywhere."

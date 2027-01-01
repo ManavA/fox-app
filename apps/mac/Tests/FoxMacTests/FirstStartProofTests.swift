@@ -614,6 +614,7 @@
       let sheet = sheet(PhoneSheetHost(), PhoneRoutes(openLocal: {}))
       sheet.render()
       #expect(sheet.route == nil && texts(sheet).contains("Loading…") && texts(sheet).contains("Use Fox on your phone"))
+      #expect(views(sheet).contains { $0 is NSProgressIndicator })
       await sheet.step(0, now: Self.start)
       #expect(!texts(sheet).contains("Loading…"))
     }
@@ -624,6 +625,8 @@
       #expect(views(sheet).contains { $0 is NSProgressIndicator })
       await sheet.step(0, now: Self.start)
       #expect(!views(sheet).contains { $0 is NSProgressIndicator })
+      #expect(button(sheet, "Tailscale, from anywhere") != nil)
+      #expect(texts(sheet).contains("No Fox account needed."))
       let way = try #require(button(sheet, "Same Wi-Fi"))
       #expect(way.accessibilityValue() as? Int == 1 && way.accessibilityRole() == .radioButton)
       #expect(texts(sheet).contains("Same Wi-Fi is ready. Connect both devices to this network."))
@@ -641,7 +644,7 @@
       sheet.openPage = { opened.append($0.absoluteString) }
       sheet.render()
       await sheet.step(0, now: Self.start)
-      try #require(button(sheet, "From anywhere")).performClick(nil)
+      try #require(button(sheet, "Tailscale, from anywhere")).performClick(nil)
       await sheet.step(3, now: Self.start)
       try #require(button(sheet, title)).performClick(nil)
       #expect(opened == [page])
@@ -653,7 +656,7 @@
       let sheet = sheet(host, PhoneRoutes(openLocal: {}, openTailscale: { _ in }))
       sheet.render()
       await sheet.step(0, now: Self.start)
-      try #require(button(sheet, "From anywhere")).performClick(nil)
+      try #require(button(sheet, "Tailscale, from anywhere")).performClick(nil)
       await sheet.step(3, now: Self.start)
       #expect(texts(sheet).contains("Tailscale is getting its address ready."))
       #expect(button(sheet, "Allow and restart Fox") == nil)
@@ -665,7 +668,7 @@
       let sheet = sheet(host, PhoneRoutes(openLocal: {}, openTailscale: { ports.append($0) }))
       sheet.render()
       await sheet.step(0, now: Self.start)
-      try #require(button(sheet, "From anywhere")).performClick(nil)
+      try #require(button(sheet, "Tailscale, from anywhere")).performClick(nil)
       await sheet.step(3, now: Self.start)
       #expect(texts(sheet).contains { $0.hasPrefix("Tailscale is on this computer but not connected.") })
       await host.set(#"{"state":"not-shared","servePort":8443}"#)
@@ -777,7 +780,18 @@
       #expect(sheet.shownDevice == nil)
     }
 
-    @Test func doneReturnsToTheSetup() async throws {
+    @Test func aPairedPhoneCanBeOfflineWhenAddingAnother() async throws {
+      let host = PhoneSheetHost(), sheet = sheet(host, PhoneRoutes(local: { network }))
+      defer { sheet.stop() }
+      await sheet.step(0, now: Self.start)
+      await host.join(connected: false)
+      await sheet.step(1, now: Self.start + 1)
+      #expect(texts(sheet).contains("Your phone is paired"))
+      try #require(button(sheet, "Pair another")).performClick(nil)
+      #expect(sheet.shownDevice == nil)
+    }
+
+    @Test func doneAdvancesTheSetup() async throws {
       let (page, _, _) = try setupPage(.phone)
       let window = SheetWindow(page)
       defer { window.close() }
@@ -792,7 +806,7 @@
       for _ in 0..<200 where button(sheet, "Done") == nil { try await Task.sleep(for: .milliseconds(20)) }
       try #require(button(sheet, "Done")).performClick(nil)
       for _ in 0..<100 where workspace.phoneSheet != nil { try await Task.sleep(for: .milliseconds(20)) }
-      #expect(workspace.phoneSheet == nil && page.step == .phone && window.contentView === page)
+      #expect(workspace.phoneSheet == nil && page.step == .done && window.contentView === page)
     }
   }
 #endif

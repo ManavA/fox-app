@@ -1226,7 +1226,15 @@ enum FirstRunMeasures {
   #endif
 
   #if !FOX_STORE
-    func pairPhone() { openPhone(window) }
+    func pairPhone() {
+      let previous = app?.workspace.phoneSheet
+      openPhone(window)
+      guard let sheet = app?.workspace.phoneSheet, sheet !== previous else { return }
+      sheet.onDone = { [weak self] in
+        guard let self, step == .phone else { return }
+        goOn()
+      }
+    }
 
     /// A test replaces it.
     lazy var readPhones: () async -> PhoneDevices? = { [weak self] in
