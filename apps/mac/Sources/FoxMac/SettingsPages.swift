@@ -95,11 +95,12 @@ import FoxKit
           y += height + SettingsMeasures.titleGap
         }
         if let subtitle = section.subtitle {
-          let lines = ceil((subtitle.stringValue as NSString).size(
-            withAttributes: [.font: subtitle.font ?? .systemFont(ofSize: 12)]).width + 6) > width - inset * 2 ? 2 : 1
+          let lines = max(1, Int(ceil((subtitle.stringValue as NSString).boundingRect(
+            with: NSSize(width: width - inset * 2 - 6, height: 200), options: .usesLineFragmentOrigin,
+            attributes: [.font: subtitle.font ?? .systemFont(ofSize: 12)]).height / 17 - 0.1)))
           subtitle.maximumNumberOfLines = lines
           subtitle.lineBreakMode = lines == 1 ? .byTruncatingTail : .byWordWrapping
-          subtitle.cell?.wraps = lines == 2
+          subtitle.cell?.wraps = lines > 1
           body.put(subtitle, left + inset, y - 5, width - inset * 2, CGFloat(lines) * 17)
           y += CGFloat(lines) * 17 + 3
         }

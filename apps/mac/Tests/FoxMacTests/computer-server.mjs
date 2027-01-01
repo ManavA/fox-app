@@ -292,6 +292,10 @@ sockets.on("connection", (connection) => {
           type: "snapshot",
           payload: { pairingLinks: [], clientSessions: devices },
         });
+      case "server.getStorageCleanupReport":
+        return chunk(id, { counts: { removed: 2, kept: 1, failed: 0 } });
+      case "server.getDatabaseStorage":
+        return chunk(id, { databaseBytes: 2048, reclaimableBytes: 0 });
       case "subscribeServerConfig":
         return chunk(id, { type: "snapshot", config: config() });
       case "server.getConfig":

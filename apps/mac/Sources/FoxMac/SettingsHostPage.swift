@@ -18,6 +18,8 @@ final class SettingsHostState {
   var optionModel: String?
   var toolSource: String?
   var licenses: [LicenseEntry]?
+  var askedSignIns = Set<String>()
+  var showsAllProcesses = false
 }
 
 struct HostQuery: Sendable {
@@ -74,9 +76,9 @@ struct HostPage {
     page.hostMutation(rows) { _ = try await host.projectSettingsRequest(method, input) }
   }
 
-  func mutate(on environment: Settings.SourceTarget? = nil, _ run: @escaping (any ProjectSettingsHost) async throws -> Void) {
+  func mutate(on environment: Settings.SourceTarget? = nil, failing words: String = "Not saved: %1$@", _ run: @escaping (any ProjectSettingsHost) async throws -> Void) {
     guard let host = (environment ?? target)?.host else { return }
-    page.hostMutation(rows) { try await run(host) }
+    page.hostMutation(rows, failing: words) { try await run(host) }
   }
 
   func patch(_ value: [String: JSONValue]) { call("server.updateSettings", ["patch": .object(value)]) }
@@ -335,7 +337,7 @@ extension Settings {
     return changed
   }
 
-  func hostMutation(_ rows: SettingsRows, _ run: @escaping () async throws -> Void) {
+  func hostMutation(_ rows: SettingsRows, failing words: String = "Not saved: %1$@", _ run: @escaping () async throws -> Void) {
     let previous = hostState.write
     let generation = hostGeneration
     notice.stringValue = ""
@@ -348,7 +350,7 @@ extension Settings {
       if let refusal {
         notice.stringValue = refusal as? FoxClientError == .disconnected
           ? NativeStrings.text("Not saved. Check the connection and try again.")
-          : said("Not saved: %1$@", settingsRefusal(refusal))
+          : said(words, settingsRefusal(refusal))
         NSAccessibility.post(element: notice, notification: .announcementRequested, userInfo: [
           .announcement: notice.stringValue, .priority: NSAccessibilityPriorityLevel.high.rawValue,
         ])

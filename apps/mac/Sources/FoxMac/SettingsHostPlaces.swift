@@ -1005,16 +1005,14 @@ extension Settings {
 
   func diagnosticsPage(_ host: HostPage) {
     let rows = host.rows
+    guard host.target?.host != nil else { return }
     liveProcessRows(host)
     let input: [String: JSONValue] = ["windowMs": .number(300_000), "bucketMs": .number(30_000)]
     let method = "server.getResourceTelemetryHistory"
     let answer = host.answer(method, input)
     rows.section("Resource monitor", headerAction: host.button("Refresh", for: "resource use") { [weak self] in self?.loadHostPage(rows, forced: true) })
-    if answer == nil {
-      if let reason = host.failure(method, input) { host.unavailable("Could not read resource use", reason) }
-      else { rows.item("Reading resource use…") }
-      return
-    }
+    if let reason = host.failure(method, input) { return host.unavailable("Could not read resource use", reason) }
+    if answer == nil { return rows.item("Reading resource use…") }
     let processes = answer?["topProcesses"]?.elements ?? []
     rows.item("Current use", processes.isEmpty ? "No samples yet. Processes appear once the server collects resource data."
       : NativeStrings.format("%1$@ CPU, %2$@ memory", percent(processes.reduce(0) { $0 + ($1["avgCpuPercent"]?.number ?? 0) }),
@@ -1034,22 +1032,58 @@ extension Settings {
   private func liveProcessRows(_ host: HostPage) {
     let rows = host.rows, method = "server.getProcessDiagnostics"
     rows.section("Live processes", headerAction: host.button("Refresh", for: "live processes") { [weak self] in self?.loadHostPage(rows, forced: true) })
-    guard let answer = host.answer(method) else {
-      if let reason = host.failure(method) { host.unavailable("Could not read resource use", reason) }
-      else { rows.item("Reading resource use…") }
-      return
-    }
+    if let reason = host.failure(method) { return host.unavailable("Could not read resource use", reason) }
+    guard let answer = host.answer(method) else { return rows.item("Reading resource use…") }
     func use(_ value: JSONValue, _ cpu: String, _ bytes: String) -> String {
       NativeStrings.format("%1$@ CPU, %2$@ memory", percent(value[cpu]?.number ?? 0), memory(value[bytes]?.number ?? 0))
     }
     if let problem = answer["error"]?["value"]?["message"]?.string { rows.item("Could not read resource use", problem) }
     rows.item("Programs started by Fox",
-      String(Int(answer["processCount"]?.number ?? 0)) + " · " + use(answer, "totalCpuPercent", "totalRssBytes"))
+      String(Int(answer["processCount"]?.number ?? 0)) + " · " + use(answer, "totalCpuPercent", "totalRssBytes"),
+      details: [settingsRelativeDate(answer["readAt"]?.string).map { NativeStrings.format("Checked %@", $0) }].compactMap { $0 })
     rows.item("Process number of Fox", answer["serverPid"]?.number.map { String(Int($0)) } ?? "")
-    for process in answer["processes"]?.elements.prefix(12) ?? [] {
-      let program = process["command"]?.string?.split(separator: " ").first.map { URL(filePath: String($0)).lastPathComponent }
-      rows.item(process["name"]?.string ?? program ?? "Process", use(process, "cpuPercent", "rssBytes"))
+    func order(_ process: JSONValue) -> (Double, Double) { (process["cpuPercent"]?.number ?? 0, process["rssBytes"]?.number ?? 0) }
+    let processes = (answer["processes"]?.elements ?? []).sorted { order($0) > order($1) }
+    func name(_ process: JSONValue) -> String {
+      process["name"]?.string
+        ?? process["command"]?.string?.split(separator: " ").first.map { URL(filePath: String($0)).lastPathComponent } ?? "Process"
     }
+    let names = Dictionary(processes.map { ($0["pid"]?.number ?? 0, name($0)) }) { first, _ in first }
+    for process in processes.prefix(hostState.showsAllProcesses ? processes.count : 12) {
+      let number = process["pid"]?.number ?? 0, title = name(process)
+      let parent = process["ppid"]?.number.flatMap { names[$0] }.map { NativeStrings.format("started by %@", $0) }
+      rows.item(title, [use(process, "cpuPercent", "rssBytes"), NativeStrings.format("number %@", String(Int(number))), parent]
+        .compactMap { $0 }.joined(separator: " · "), controls: process["startTimeMs"] == nil ? [] : [
+          host.button("End…", for: title + " " + String(Int(number)), enabled: host.can("environment:maintain"), destructive: true) { [weak self] in
+            self?.askToEnd(process, title, host)
+          },
+        ])
+    }
+    if !hostState.showsAllProcesses, processes.count > 12 {
+      rows.item(NativeStrings.format("%@ more", String(processes.count - 12)), controls: [
+        host.button("Show all", for: "processes") { [weak self] in
+          self?.hostState.showsAllProcesses = true
+          self?.redrawHostPage()
+        },
+      ])
+    }
+  }
+
+  /// The computer ends only programs that its Fox started, and checks the start time, so a reused number is safe.
+  private func askToEnd(_ process: JSONValue, _ title: String, _ host: HostPage) {
+    guard let window, window.attachedSheet == nil else { return }
+    GeneralDialog.ask(workspace.s, title: NativeStrings.format("End “%@”?", title),
+      message: "An agent that uses it may stop working. End now does not let it save first.", symbol: "xmark.octagon", hue: .red,
+      buttons: [("Cancel", .cancel), ("End now", .danger), ("End", .primary)]) { pressed in
+      guard let pressed, pressed > 0 else { return }
+      host.mutate(failing: "%1$@") { server in
+        let answer = try await server.projectSettingsRequest("server.signalProcess", [
+          "pid": process["pid"] ?? .null, "startTimeMs": process["startTimeMs"] ?? .null,
+          "signal": .string(pressed == 1 ? "SIGKILL" : "SIGINT"),
+        ])
+        if answer["signaled"]?.bool != true { throw FoxClientError.rejected("Fox could not end it. It may have ended already.") }
+      }
+    }.present(on: window)
   }
 
   // MARK: Labs
@@ -1278,6 +1312,7 @@ extension Settings {
         host.choice("Capture sound", [("Off", "off"), ("Whoosh", "soft-pop"), ("Click", "click")],
           selected: p.snapShotPlaySound == false ? "off" : p.snapShotSound == "click" ? "click" : "soft-pop", width: 128,
           enabled: enabled) { [weak self] value in
+          NativeSnapshots.play(value)
           self?.change {
             $0.snapShotPlaySound = value != "off"
             if value != "off" { $0.snapShotSound = value }

@@ -200,6 +200,7 @@ extension Application {
       computer.facts.launchSettings = config.settings
     }
     update { $0.facts.workspaceCapabilities = try? await marked.workspaceCapabilities() }
+    update { $0.facts.sidebar = try? await marked.sidebarCapabilities() }
     update { $0.facts.scratchRoot = (try? await marked.scratchWorkspaceRoot()) ?? $0.facts.scratchRoot }
     update { computer in
       guard computer.facts.permissions.contains("orchestration:operate") else { return }

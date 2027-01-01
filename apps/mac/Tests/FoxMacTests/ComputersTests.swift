@@ -64,7 +64,7 @@ import Testing
     let home = Destination(base: server.base, environmentID: id, local: false)
     if let state { defaults.set(state, forKey: home.key) }
     let remote = try server.client()
-    app = Application(server: remote, destination: home, workspaceKey: key, defaults: defaults)
+    app = Application(server: remote, window: QuietWindow.main(), destination: home, workspaceKey: key, defaults: defaults)
     app.start(hidden: true)
     tasks.append(Task { [weak app] in for await state in remote.connection() { app?.connection(state) } })
   }
@@ -178,6 +178,65 @@ extension ComputersTests {
     #expect(again.app.workspace.drafts["chat-1"]?.text.isEmpty != false)
     again.close()
     window.close()
+  }
+
+  @MainActor @Test(.timeLimit(.minutes(2))) func theMenuOfAChatActsOnTheComputerOfThatChat() async throws {
+    let a = try await ComputerServer("computer-a", "Studio"), b = try await ComputerServer("menu", "Laptop", chats: 4)
+    defer { a.stop(); b.stop() }
+    let window = try OneWindow(a, "computer-a"), app = window.app, w = app.workspace
+    defer { window.close(); SourceList.board = .general }
+    SourceList.board = .withUniqueName()
+    try await eventually("home chats") { w.hasShell && w.shell.chats.count == 3 }
+    let laptop = try window.add(b, "menu")
+    let far = { ComputerID.join("menu", $0) }
+    try await eventually("chats of both") { w.shell.chats.count == 7 && laptop.current && laptop.facts.sidebar != nil }
+    func items(_ chat: String) throws -> [NSMenuItem] {
+      func all(_ menu: NSMenu) -> [NSMenuItem] { menu.items.flatMap { [$0] + ($0.submenu.map(all) ?? []) } }
+      return all(w.sidebar.contextMenu(try #require(w.sidebar.entries.firstIndex { $0.chat?.id == chat })))
+    }
+    func choose(_ title: String, _ chat: String) throws {
+      let item = try #require(try items(chat).first { $0.title == title }, Comment(rawValue: title))
+      #expect(item.isEnabled, Comment(rawValue: title))
+      _ = (item.target as? NSObject)?.perform(try #require(item.action), with: item)
+    }
+    let offered = Set(["Share with guest…", "Continue on another computer…", "Move to project…"])
+    #expect(offered.isSubset(of: try items(far("chat-3")).map(\.title)))
+    #expect(offered.isDisjoint(with: try items("chat-3").map(\.title)))
+    for (what, text) in [("Chat ID", "chat-3"), ("Branch", "summit-photos")] {
+      let before = SourceList.board.changeCount
+      try choose(what, far("chat-3"))
+      try await eventually("\(what) copied") { SourceList.board.changeCount != before && SourceList.board.string(forType: .string) == text }
+    }
+
+    w.open(far("chat-2"))
+    let farTab = try #require(w.tabs.containing(.chat(far("chat-2"))))
+    w.open("chat-1")
+    try await a.ask("revoke")
+    try await eventually("home offline") { !w.connected }
+    #expect(!w.here.connected && w.mayOperate(far("chat-1")))
+    try choose("Stop agent group…", far("chat-4"))
+    let sheet = try #require(app.main.attachedSheet?.contentView)
+    try #require(foxViews(sheet).compactMap { $0 as? ActionButton }.first { $0.title == "Stop All" }).performClick(nil)
+    try await eventually("the group of the laptop stopped") { try await b.requests("swarm.stop").count == 1 }
+    #expect(w.canPerform(.rename, on: farTab))
+    w.renameTab(farTab, pane: .chat(far("chat-2")), to: "Hut list for June")
+    try await eventually("renamed") { w.shell.chats.contains { $0.id == far("chat-2") && $0.title == "Hut list for June" } }
+    let shell = TerminalRef(chatID: far("chat-2"), terminalID: "one")
+    w.closeTerminalFromList(.terminal(shell.chatID, shell.terminalID))
+    #expect(w.closingTerminals.contains(shell), "A terminal of a connected computer closes.")
+    w.closeTerminalFromList(.terminal("chat-1", "one"))
+    #expect(!w.closingTerminals.contains(.init(chatID: "chat-1", terminalID: "one")))
+  }
+
+  @Test(.timeLimit(.minutes(1))) func aReportThatStaysOpenAnswersWithItsFirstValue() async throws {
+    let server = try await ComputerServer("computer-a", "Studio")
+    defer { server.stop() }
+    let client = try server.client()
+    try await ready(client)
+    let report = try await client.projectSettingsRequest("server.getStorageCleanupReport", [:])
+    #expect(report["counts"]?["removed"]?.number == 2)
+    let storage = try await client.projectSettingsRequest("server.getDatabaseStorage", [:])
+    #expect(storage["databaseBytes"]?.number == 2048)
   }
 
   @MainActor @Test(.timeLimit(.minutes(2))) func computersLeaveAndReturnWithoutLosingDrafts() async throws {

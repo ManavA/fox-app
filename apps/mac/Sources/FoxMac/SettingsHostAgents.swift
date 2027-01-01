@@ -37,7 +37,9 @@ extension Settings {
   func hostQueries(_ target: SourceTarget) -> [HostQuery] {
     switch page {
     case .agents: [HostQuery("fox.agents"), HostQuery("savedSkills.list")]
-    case .tools: [HostQuery("tools.list"), HostQuery("tools.agentMcpServers"), HostQuery("foxdb.status")]
+    case .tools: [HostQuery("tools.list"), HostQuery("tools.agentMcpServers"), HostQuery("foxdb.status"), HostQuery("mcpGateway.servers")]
+      + target.shell.projects.filter { !ownTools(of: $0, hostState.configs[target.id]?.settings ?? [:]).isEmpty }
+        .map { HostQuery("mcpGateway.servers", ["projectId": .string($0.id)]) }
     case .learning: [HostQuery("skillLearning.view")]
     case .localModels, .decisionEngine: [HostQuery("decisionEngine.status")]
     case .permissions: [HostQuery("computerControl.status")]
@@ -267,20 +269,7 @@ extension Settings {
     let configured = host.settings["mcpServers"]?.fields ?? [:]
     for server in own {
       let name = server["name"]?.string ?? ""
-      let on = server["enabled"]?.bool != false
-      var controls: [NSView] = [host.button("Remove", for: name, enabled: editable, destructive: true) {
-        host.confirm(NativeStrings.format("Remove %@?", name), "New agent sessions will stop using this MCP server.", "Remove") {
-          Self.removeTool(name, configured[name]?["transport"], project: nil, patch: ["mcpServers": .object([name: .null])], on: host)
-        }
-      }]
-      if let config = configured[name] {
-        controls.append(SettingsSwitch(name, on: on, enabled: editable) { value in
-          var next = config.fields
-          next["enabled"] = .bool(value)
-          host.patch(["mcpServers": .object([name: .object(next)])])
-        })
-      }
-      rows.item(name, server["summary"]?.string ?? "", controls: controls)
+      toolRow(host, name, address: server["summary"]?.string ?? "", config: configured[name], editable: editable)
     }
     let found = host.answer("tools.agentMcpServers")
     let discovered = found?["servers"]?.elements ?? found?.elements ?? []

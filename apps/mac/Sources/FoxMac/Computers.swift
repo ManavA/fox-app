@@ -19,6 +19,7 @@ struct ComputerFacts {
   var projectDefaults: [String: JSONValue] = [:]
   var terminalAppearance = AppearanceTerminalSettings.defaults
   var scratchRoot: String?
+  var sidebar: SidebarCapabilities?
   var canStoreComposerSecret = false
 
   var canOperate: Bool { connected && permissions.contains("orchestration:operate") }

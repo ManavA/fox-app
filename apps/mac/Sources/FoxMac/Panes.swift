@@ -1013,7 +1013,7 @@ extension Workspace {
       close(tab)
     }
     drawerPanes = drawerPanes.filter { $0.value != pane }
-    if allowsWorkspaceOperation("terminal:operate") { dispatch(.closeTerminal(ref)) }
+    if allowsWorkspaceOperation("terminal:operate", for: ref.chatID) { dispatch(.closeTerminal(ref)) }
   }
 
   func makePane(_ key: Pane) -> PaneView {

@@ -23,7 +23,8 @@ final class SettingsForm {
     problem.textColor = style.red
   }
 
-  func add(_ label: String, _ control: NSView, height: CGFloat) {
+  @discardableResult
+  func add(_ label: String, _ control: NSView, height: CGFloat) -> NSView {
     let row = Surface()
     let title = style.label(dialog.text(label), -1, style.muted, .medium)
     title.setAccessibilityElement(false)
@@ -32,6 +33,7 @@ final class SettingsForm {
     (control as? Choice)?.useSettingsStyle(style)
     if !(control is Choice), first == nil { first = control }
     dialog.add(row, height: height + 22)
+    return row
   }
 
   func block(_ control: NSView, height: CGFloat) { dialog.add(control, height: height) }
@@ -43,6 +45,12 @@ final class SettingsForm {
 
   @discardableResult
   func field(_ label: String, value: String = "", secure: Bool = false) -> NSTextField {
+    let input = input(label, value: value, secure: secure)
+    add(label, input, height: 28)
+    return input
+  }
+
+  func input(_ label: String, value: String = "", secure: Bool = false) -> NSTextField {
     let input = secure ? NSSecureTextField(string: value) : LiteralTextField(string: value)
     input.cell = secure ? SettingsSecretCell(textCell: value) : ProjectNameCell(textCell: value)
     input.isEditable = true
@@ -55,7 +63,6 @@ final class SettingsForm {
     input.textColor = style.text
     input.paint(style.settingsControlFill, style.corner(8), style.settingsContrastEdge)
     input.setAccessibilityLabel(dialog.text(label))
-    add(label, input, height: 28)
     return input
   }
 
@@ -90,6 +97,29 @@ final class SettingsForm {
     show(on: window) { [self] in if !saved { closed() } }
   }
 
+  /// Stays open while `work` runs, and says why when it fails.
+  func present(on window: NSWindow, busy: String, check: @escaping () -> String?, work: @escaping () async throws -> Void,
+    done: @escaping () -> Void) {
+    var task: Task<Void, Never>?
+    present(on: window, onClose: { task?.cancel() }) { [self] in
+      guard task == nil else { return "" }
+      if let problem = check() { return problem }
+      tell(busy, calm: true)
+      task = Task {
+        do {
+          try await work()
+          guard !Task.isCancelled else { return }
+          dismiss()
+          done()
+        } catch {
+          task = nil
+          if !Task.isCancelled { tell(settingsRefusal(error)) }
+        }
+      }
+      return ""
+    }
+  }
+
   /// Presents a form that is already finished.
   func show(on window: NSWindow, ended: @escaping () -> Void) {
     dialog.present(on: window, completion: ended)
@@ -116,7 +146,7 @@ final class SettingsForm {
 
   func submit() {
     if let text = save() {
-      tell(text)
+      if !text.isEmpty { tell(text) }
       return
     }
     saved = true

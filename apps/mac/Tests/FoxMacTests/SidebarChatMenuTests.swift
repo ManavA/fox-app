@@ -20,11 +20,11 @@ import Testing
       server = try await ComputerServer("menu", "Studio", chats: 4)
       defaults = try #require(UserDefaults(suiteName: suite))
       let remote = try server.client()
-      app = Application(server: remote, destination: Destination(base: server.base, environmentID: "menu", local: false),
+      app = Application(server: remote, window: QuietWindow.main(), destination: Destination(base: server.base, environmentID: "menu", local: false),
         workspaceKey: SymmetricKey(size: .bits256), defaults: defaults)
       app.start(hidden: true)
       states = Task { [weak app] in for await state in remote.connection() { app?.connection(state) } }
-      try await until("The chats did not arrive.") { self.w.shell.chats.count == 4 && self.w.sidebar.guestShare != nil }
+      try await until("The chats did not arrive.") { self.w.shell.chats.count == 4 && self.w.sidebar.canShareChats }
       w.scratchRoot = "/sample/scratch"
     }
 
@@ -213,11 +213,11 @@ import Testing
   @Test(.timeLimit(.minutes(1))) func anAgentGroupStopsFromTheMenuOfItsLeadAndItsWorker() async throws {
     try await stage { s in
       #expect(try s.item("Stop agent group…", of: "chat-2") == nil)
-      try s.choose("Stop agent group…", of: "chat-4")
+      try s.choose("Stop agent group…", of: "chat-1")
       #expect(try s.words().contains { $0.contains("Plan the river route") })
       try s.answer("Cancel")
       #expect(try await s.server.requests("swarm.stop").isEmpty)
-      try s.choose("Stop agent group…", of: "chat-1")
+      try s.choose("Stop agent group…", of: "chat-4")
       try s.answer("Stop All")
       try await s.until("The group still runs.") { try await !s.server.requests("swarm.stop").isEmpty }
       #expect(try await s.server.requests("swarm.stop").first?["swarmId"] as? String == "group-1")

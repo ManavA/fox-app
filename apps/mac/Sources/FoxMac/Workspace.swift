@@ -1001,7 +1001,8 @@ final class Workspace: Surface {
           do {
             guard let path = await reader.directory(chat.id) else { throw FoxClientError.disconnected }
             if branch {
-              guard let name = try await reader.checkout(path).refName else {
+              guard let place = self?.server(for: chat.id) as? any ProjectReader,
+                let name = try await place.checkout(path).refName else {
                 self?.report("This folder has no branch.")
                 return
               }

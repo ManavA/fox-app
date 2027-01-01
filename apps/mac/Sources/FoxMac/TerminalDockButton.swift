@@ -53,7 +53,7 @@ class TerminalDockButton: ActionButton {
 
 extension Workspace {
   func renameDockTerminal(_ pane: Pane, name: String) {
-    guard let ref = pane.terminalRef, allowsWorkspaceOperation("terminal:operate") else { return }
+    guard let ref = pane.terminalRef, allowsWorkspaceOperation("terminal:operate", for: ref.chatID) else { return }
     let name = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(64))
       .trimmingCharacters(in: .whitespacesAndNewlines)
     dispatch(.renameTerminal(ref, name: name.isEmpty ? nil : name))

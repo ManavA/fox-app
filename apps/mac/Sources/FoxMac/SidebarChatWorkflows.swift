@@ -4,17 +4,21 @@ import FoxKit
 extension Workspace {
   func applySidebarCapabilities(_ capabilities: SidebarCapabilities?) {
     needsLayout = true
+    let own = Self.abilities(capabilities)
     sidebar.snoozePresets = capabilities?.settings?.snoozePresets ?? SidebarSnoozePreset.defaults
     sidebar.canGroupChats = capabilities?.settings?.threadGroupsEnabled ?? !live
-    sidebar.canMoveChats = capabilities?.environment.capabilities.threadWorkspaceMoves == true
-    sidebar.canHandOffChats = capabilities?.environment.capabilities.peerLinks == true
-      && capabilities?.managedPolicy?.limits?.linkedEnvironments != false
-    if let remote = server as? RemoteServer, capabilities?.settings?.guestSharingEnabled == true,
-      capabilities?.managedPolicy?.limits?.connect != false {
-      sidebar.guestShare = { [weak self] in self?.sharePaletteChat($0, via: remote) }
-    } else {
-      sidebar.guestShare = nil
-    }
+    sidebar.canMoveChats = own.move
+    sidebar.canHandOffChats = own.handOff
+    sidebar.canShareChats = own.share
+    sidebar.guestShare = (server as? RemoteServer).map { remote in { [weak self] in self?.sharePaletteChat($0, via: remote) } }
+    sidebar.abilities = { [weak self] chat in self?.computer(for: chat.id).map { Self.abilities($0.facts.sidebar) } }
+  }
+
+  private static func abilities(_ value: SidebarCapabilities?) -> SourceList.Abilities {
+    .init(group: value?.settings?.threadGroupsEnabled == true,
+      move: value?.environment.capabilities.threadWorkspaceMoves == true,
+      handOff: value?.environment.capabilities.peerLinks == true && value?.managedPolicy?.limits?.linkedEnvironments != false,
+      share: value?.settings?.guestSharingEnabled == true && value?.managedPolicy?.limits?.connect != false)
   }
 
   func moveChatToProject(_ chat: Chat, via remote: RemoteServer) {

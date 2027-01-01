@@ -690,7 +690,7 @@ extension Workspace {
   }
 
   func runProjectAction(_ action: JSONValue) {
-    guard connected, permissions.contains("terminal:operate"), let chat = contextChat,
+    guard let chat = contextChat, facts(for: chat.id).connected, facts(for: chat.id).permissions.contains("terminal:operate"),
       let host = server as? any ProjectSettingsHost,
       let project = shell.projects.first(where: { $0.id == chat.projectID }),
       let command = action.fields["command"]?.string, !command.isEmpty

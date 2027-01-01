@@ -6,7 +6,7 @@ extension Workspace {
   /// and ten seconds of Undo. Every other tab closes and its work goes on.
   func closeTab(endingTerminal id: String) {
     guard case .pane(let pane)? = tabs.layouts[id], let ref = pane.terminalRef,
-      allowsWorkspaceOperation("terminal:operate"), !closingTerminals.contains(ref),
+      allowsWorkspaceOperation("terminal:operate", for: ref.chatID), !closingTerminals.contains(ref),
       terminals.contains(where: { $0.ref == ref && ["running", "starting"].contains($0.status) })
     else { close(id); return }
     confirmTerminalClose(busyTerminals([ref])) { [weak self] in

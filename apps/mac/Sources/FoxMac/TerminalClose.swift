@@ -27,14 +27,14 @@ extension Workspace {
   func closeTerminalGroup(_ group: [Pane]) {
     let members = group.filter { $0.terminalRef.map { !closingTerminals.contains($0) } == true }
     let refs = Set(members.compactMap(\.terminalRef))
-    guard !refs.isEmpty, allowsWorkspaceOperation("terminal:operate") else { return }
+    guard !refs.isEmpty, refs.allSatisfy({ allowsWorkspaceOperation("terminal:operate", for: $0.chatID) }) else { return }
     confirmTerminalClose(busyTerminals(refs)) { [weak self] in
       self?.hideClosingTerminals(members, refs: refs)
     }
   }
 
   private func hideClosingTerminals(_ members: [Pane], refs: Set<TerminalRef>) {
-    guard allowsWorkspaceOperation("terminal:operate"), refs.isDisjoint(with: closingTerminals) else { return }
+    guard refs.allSatisfy({ allowsWorkspaceOperation("terminal:operate", for: $0.chatID) }), refs.isDisjoint(with: closingTerminals) else { return }
     let live = refs.filter { ref in
       let state = terminals.first { $0.ref == ref }?.status
       return state == "running" || state == "starting" || (self.live && state == nil)

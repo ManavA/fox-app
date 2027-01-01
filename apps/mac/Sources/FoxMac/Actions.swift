@@ -23,7 +23,7 @@ extension NSView {
 
 extension Workspace {
   func dispatch(_ command: FoxCommand, then: (() -> Void)? = nil) {
-    guard here.connected else { return }
+    guard facts(for: command.subject ?? hereID).connected else { return }
     let chat = noticeChat
     report("", in: chat)
     Task {
@@ -240,6 +240,16 @@ extension ShellState {
     return [tree[start].0] + tree.dropFirst(start + 1).prefix { $0.1 > 0 }.map { $0.0 }
   }
 }
+extension FoxCommand {
+  /// What names the computer that runs the command.
+  var subject: String? {
+    switch self {
+    case .stop(let id), .archive(let id), .unarchive(let id), .markRead(let id, _), .rename(let id, _): id
+    case .closeTerminal(let ref), .renameTerminal(let ref, _): ref.chatID
+    default: nil
+    }
+  }
+}
 protocol GroupStopper: FoxServer {
   func workGroups() async throws -> WorkGroups
   func stopWorkGroup(_ group: String) async throws
@@ -270,14 +280,14 @@ extension Workspace {
 
   func stopGroup(_ id: String) {
     let team = shell.team(id)
-    guard here.connected, let window, let lead = team.first else {
+    guard let window, let lead = team.first, mayOperate(lead.id) else {
       report("Select an agent group first.")
       return
     }
     GeneralDialog.ask(s, title: said("Stop “%1$@” and its workers?", lead.title),
       message: team.dropFirst().map(\.title).joined(separator: "\n"), symbol: "stop.fill", hue: .red,
       buttons: [("Cancel", .cancel), ("Stop All", .danger)]) { [weak self] pressed in
-      guard let self, pressed == 1, here.connected else { return }
+      guard let self, pressed == 1 else { return }
       Task { await self.stopTeam(team, via: self.server(for: lead.id)) }
     }.present(on: window)
   }
