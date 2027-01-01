@@ -597,6 +597,40 @@
       #expect(model.checks["codex"] != nil, "A failed switch of the account keeps its reason.")
     }
 
+    @Test(.enabled(if: fixture)) func aLostConnectionIsNotARefusedAnswer() async throws {
+      try await withServer { server in
+        let model = AgentSetupModel(server: server)
+        try await answerAndLeave(model, try Self.row("antigravity"), code: "drop", wait: "")
+        for _ in 0..<40 {
+          try await Task.sleep(for: .milliseconds(50))
+          if case .failed(let reason) = model.checks["antigravity"] { Issue.record("It failed: \(reason)"); break }
+        }
+        var cancelled: Int?
+        for _ in 0..<100 where cancelled == nil {
+          cancelled = try? await sent(server, "provider.auth.cancel").count
+          try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(cancelled == 0)
+      }
+    }
+
+    @Test(.enabled(if: fixture)) func lookingAtACheckDoesNotForgetTheAnswer() async throws {
+      try await withServer { server in
+        let model = AgentSetupModel(server: server)
+        let row = try Self.row("codex")
+        try await answerAndLeave(model, row, code: "slow", wait: "waiting")
+        for _ in 0..<2 {
+          model.select(row)
+          try await wait("The sign-in is gone.") { model.auth?.phase == "waiting" }
+          #expect(model.answered)
+          model.clear()
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(try await sent(server, "provider.auth.cancel").isEmpty)
+        #expect(model.checks["codex"] == .running)
+      }
+    }
+
     @Test(.enabled(if: fixture)) func anUncheckedAccountIsCheckedWithoutANewLogin() async throws {
       try await withServer { server in
         let model = AgentSetupModel(server: server)

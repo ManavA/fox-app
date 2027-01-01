@@ -190,10 +190,13 @@
     @Published var checks = [String: AccountCheck]() {
       didSet { if checks != oldValue { NotificationCenter.default.post(name: .nativeAgentCheckChanged, object: nil) } }
     }
-    private var follows = [String: (flow: String, task: Task<Void, Never>)]()
+    private var follows = [String: (flow: String, task: Task<Void, Never>, asks: Bool)]()
     /// The flow whose answer is on its way to the server.
     private var answering: String?
     private var sent: String?
+    /// The question of each flow that has its answer, also after the page was left.
+    private var accepted = [String: String]()
+    private var unsure: String?
     private var following: String?
     private var stopping: Task<Void, Error>?
     private var flowTask: Task<Void, Never>?
@@ -268,6 +271,7 @@
         do {
           following: for try await state in server.agentSignInStates(row.id) {
             guard !Task.isCancelled else { return }
+            self?.follows[row.id]?.asks = state.phase == "waiting"
             switch state.phase {
             case _ where state.flowId != flow, "succeeded":
               try? await server.refreshSetupAgent(row.id)
@@ -287,7 +291,7 @@
         } catch {}
         if !Task.isCancelled { self?.finish(row, flow, result) }
       }
-      follows[row.id] = (flow, task)
+      follows[row.id] = (flow, task, true)
     }
 
     private func finish(_ row: SetupRow, _ flow: String, _ result: AccountCheck?) {
@@ -398,7 +402,9 @@
         forgetPage()
         waysShown = false
       }
-      if state.flowId != auth?.flowId || state.interaction?.id != auth?.interaction?.id { sent = nil }
+      if state.flowId != auth?.flowId || state.interaction?.id != auth?.interaction?.id {
+        sent = state.flowId.flatMap { accepted[$0] }.flatMap { $0 == state.interaction?.id ? $0 : nil }
+      }
       auth = state
       guard wantsPage, state.phase == "waiting", state.interaction?.requiresConsent != true,
         state.interaction?.type != "deviceCode", page != nil else { return }
@@ -531,8 +537,9 @@
       let flow = auth?.running == true ? auth?.flowId : nil
       let cancelGitHub = row?.driver == "github" && (busy || device != nil)
       let sending = flow != nil && answering == flow
-      let past = sending || answered || auth?.phase == "verifying"
+      let past = sending || answered || auth?.phase == "verifying" || unsure != nil && unsure == flow
       let question = auth?.interaction?.id
+      if sending, let flow { accepted[flow] = question }
       stopAction(letFinish: sending)
       flowTask?.cancel()
       following = nil
@@ -633,6 +640,14 @@
     private func answer(_ row: SetupRow, _ flow: String, _ send: () async throws -> Void) async throws {
       defer { if answering == flow { answering = nil } }
       do { try await send() } catch {
+        guard case FoxClientError.rejected = error else {
+          // The agent may have the answer: only its next state can tell.
+          unsure = flow
+          if follows[row.id]?.flow == flow { doubt(row, flow) }
+          throw error
+        }
+        if sent == accepted[flow] { objectWillChange.send(); sent = nil }
+        accepted[flow] = nil
         if follows[row.id]?.flow == flow {
           var reason = "Couldn’t send the sign-in response."
           if case FoxClientError.rejected(let words) = error, words != "RPC" { reason = words }
@@ -643,7 +658,16 @@
       }
     }
 
+    private func doubt(_ row: SetupRow, _ flow: String) {
+      Task { [weak self] in
+        try? await Task.sleep(for: .seconds(30))
+        guard let self, let follow = follows[row.id], follow.flow == flow, follow.asks else { return }
+        checks[row.id] = .failed(AgentSignInWords.asksAgain)
+      }
+    }
+
     private func markSent(_ flow: String, _ interaction: String) {
+      accepted[flow] = interaction
       guard auth?.flowId == flow, auth?.interaction?.id == interaction else { return }
       objectWillChange.send()
       sent = interaction

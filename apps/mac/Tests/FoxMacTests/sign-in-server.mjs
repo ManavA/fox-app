@@ -26,13 +26,14 @@ const http = NodeHttp.createServer((request, response) => {
   response.end(JSON.stringify(body ?? {}));
 });
 const sockets = new WebSocketServer({ server: http });
+const calls = [];
 sockets.on("connection", (connection) => {
   let auth;
   let flow = 0;
   let stopping = false;
   let method;
-  const calls = [];
   let failSettings = false;
+  let slowRefresh = false;
   const empty = {
     instanceId: "antigravity",
     phase: "idle",
@@ -159,6 +160,10 @@ sockets.on("connection", (connection) => {
       );
       return exit(id, {});
     }
+    if (tag === "fixture.slowRefresh") {
+      slowRefresh = true;
+      return exit(id, {});
+    }
     if (tag === "fixture.failSettings") {
       failSettings = true;
       return exit(id, {});
@@ -192,6 +197,7 @@ sockets.on("connection", (connection) => {
         const code = payload.response.values.code;
         // Some agents take an answer and stay in the same question while they check it.
         if (code === "slow") return exit(id, state);
+        if (code === "drop") return setTimeout(() => connection.terminate(), 100);
         if (code === "late no")
           return setTimeout(
             () => refuse(id, "Paste the code from the Antigravity page, or that page's full URL."),
@@ -228,6 +234,18 @@ sockets.on("connection", (connection) => {
           stopping = false;
           exit(id, state);
         }, 200);
+      case "server.refreshProviders":
+        if (!slowRefresh) return exit(id, {});
+        slowRefresh = false;
+        return setTimeout(() => exit(id, {}), 900);
+      case "sourceControl.signInStart":
+        return exit(id, {
+          userCode: "ABCD-EFGH",
+          verificationUri: "https://github.com/login/device",
+          expiresAt: Date.now() + 600_000,
+        });
+      case "sourceControl.signInWait":
+        return;
       case "provider.auth.logout":
         if (payload.instanceId === "slow") return setTimeout(() => exit(id, state), 33_000);
         publish({
