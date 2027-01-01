@@ -1202,6 +1202,10 @@ final class Conversation: Surface, NSTextViewDelegate {
       refresh()
       return
     }
+    if afterSend == nil, case .immediate = mode, let moved = moveBalancedDraftForSend() {
+      moved.submit(delivery: mode, afterSend: afterSend)
+      return
+    }
     let freshContext = draft.freshContext
     let raw = draft.text
     let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)

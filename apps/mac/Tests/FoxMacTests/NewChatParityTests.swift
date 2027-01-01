@@ -142,9 +142,65 @@ extension NewChatParityTests {
     #expect(alone.draftMachineMenu()?.item(withTitle: "Auto balance") == nil)
   }
 
+  @Test func autoBalancedDraftKeepsTheRouteUntilAMachineIsChosen() throws {
+    let (app, chat) = try twoPlaces([trail])
+    let busy = Chat(id: "busy", projectID: trail.id, title: "Busy", status: .working, updatedAt: .now)
+    app.homeShell = ShellState(projects: [trail], chats: [busy])
+    app.mergeComputers()
+    let auto = NativeStrings.text("Auto balance")
+    try press(chat.draftMachineMenu()?.item(withTitle: auto))
+    let moved = try #require(app.workspace.focused)
+    #expect(moved.draftMachineButton.title == "Desk")
+    #expect(moved.draftMachineButton.accessibilityLabel()?.contains(auto) == true)
+    #expect(moved.draftMachineMenu()?.item(withTitle: auto)?.state == .on)
+    let saved = try #require(moved.draft.newChat)
+    moved.draft.newChat = try JSONDecoder().decode(NewChatChoices.self, from: JSONEncoder().encode(saved))
+    #expect(moved.draftMachineMenu()?.item(withTitle: auto)?.state == .on)
+    try press(moved.draftMachineMenu()?.item(withTitle: "Desk"))
+    #expect(moved.draftMachineMenu()?.item(withTitle: auto)?.state == .off)
+    #expect(moved.draftMachineMenu()?.item(withTitle: "Desk")?.state == .on)
+  }
+
+  @Test func autoBalanceSkipsAReadOnlyComputerBeforeSend() throws {
+    let destination = Destination(base: try #require(URL(string: "https://home.example")), environmentID: "home", local: false)
+    let app = Application(server: FixtureServer(), live: true, destination: destination,
+      defaults: try #require(UserDefaults(suiteName: "FoxDraftRoute." + UUID().uuidString)))
+    defer { app.main.close() }
+    let peer = Computer(Destination(base: try #require(URL(string: "https://desk.example")), environmentID: "desk", local: false), name: "Desk")
+    peer.facts.connected = true
+    peer.facts.permissions = ["orchestration:read"]
+    peer.receivedShell = true
+    peer.shell = ShellState(projects: [trail]).marked("desk")
+    app.computers = [peer]
+    app.workspace.permissions = ["orchestration:operate"]
+    let busy = Chat(id: "busy", projectID: trail.id, title: "Busy", status: .working, updatedAt: .now)
+    app.homeShell = ShellState(projects: [trail], chats: [busy])
+    app.mergeComputers()
+    app.workspace.newChat(trail.id)
+    let chat = try #require(app.workspace.focused)
+    chat.draft.newChat?.balancesMachine = true
+    #expect(app.workspace.chatWriteBlock(ComputerID.join("desk", trail.id)) != nil)
+    let moved = chat.moveBalancedDraftForSend() != nil
+    let retained = app.workspace.focused === chat
+    #expect(!moved)
+    #expect(retained)
+  }
+
+  @Test func theMachineRowOffersAKeyboardPinAction() throws {
+    let (app, chat) = try twoPlaces([trail])
+    let menu = try #require(chat.draftMachineMenu())
+    let index = try #require(menu.items.firstIndex { $0.title == "Desk" })
+    let alternate = try #require(menu.item(at: index + 1))
+    #expect(alternate.isAlternate && alternate.keyEquivalentModifierMask == [.option])
+    let pin = try #require(alternate as? ChatMenuItem)
+    pin.invokeChatAction()
+    #expect(app.workspace.pinnedDraftMachines.contains("desk"))
+    #expect(app.workspace.focused === chat)
+  }
+
   @Test func aPinnedComputerStandsFirstAndStaysPinned() throws {
     let (app, chat) = try twoPlaces([trail])
-    func names(_ menu: NSMenu?) -> [String] { (menu?.items ?? []).filter { $0.submenu == nil }.map { $0.isSeparatorItem ? "-" : $0.title } }
+    func names(_ menu: NSMenu?) -> [String] { (menu?.items ?? []).filter { $0.submenu == nil && !$0.isAlternate }.map { $0.isSeparatorItem ? "-" : $0.title } }
     let before = try #require(chat.draftMachineMenu())
     let pins = try #require(before.item(withTitle: "Pinned computers")?.submenu)
     #expect(pins.items.map(\.title).contains("Desk") && pins.items.allSatisfy { $0.state == .off })

@@ -26,6 +26,7 @@ struct NewChatChoices: Codable, Equatable {
   var group: NamedChatGroup?
   var triage: TriageDraft?
   var interactionMode: String?
+  var balancesMachine: Bool?
   var selectedModels: [FoxModel]?
   var raceAgents: [DraftRaceAgent]?
   var pendingModelLaunches: [FirstMessage]?
@@ -346,6 +347,7 @@ extension Conversation {
     draft.registeredFolder = false
     draft.newChat?.projectID = id
     draft.newChat?.scratch = nil
+    draft.newChat?.balancesMachine = nil
     draft.newChat?.folder = folder
     draft.newChat?.repositories = nil
     draft.newChat?.pick(nil)
@@ -441,8 +443,12 @@ extension Conversation {
     }
     draftMachineButton.isHidden = !new || isScratchChat || (workspace?.draftComputers(for: id).count ?? 0) < 2
     draftMachineButton.isEnabled = editable && online && !switchingDraftBranch
-    draftMachineButton.title = place.name ?? NativeStrings.text("Run on")
-    draftMachineButton.setAccessibilityLabel(NativeStrings.text("Run on") + (place.name.map { ": " + $0 } ?? ""))
+    let runOn = NativeStrings.text("Run on")
+    let machineStatus = runOn + (place.name.map { ": " + $0 } ?? "")
+    let balancing = draft.newChat?.balancesMachine == true ? NativeStrings.text("Auto balance") : nil
+    draftMachineButton.title = place.name ?? runOn
+    draftMachineButton.toolTip = [machineStatus, balancing].compactMap { $0 }.joined(separator: " · ")
+    draftMachineButton.setAccessibilityLabel(draftMachineButton.toolTip)
     updateDraftRepositoryControls()
     if new {
       checkout.image = checkout.title == NativeStrings.text("New folder copy") ? s.symbol("folder.badge.plus", size: 12)
