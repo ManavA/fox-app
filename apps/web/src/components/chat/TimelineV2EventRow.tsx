@@ -18,6 +18,7 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
     visibility === "local" &&
     item.type === "run_interrupt_result" &&
     item.runId !== null &&
+    item.runId !== ctx.setupCardRetryRunId &&
     ctx.retryableWorkspacePreparationRunIds.has(item.runId)
       ? item.runId
       : null;
