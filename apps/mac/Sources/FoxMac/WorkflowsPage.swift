@@ -241,9 +241,14 @@ final class WorkflowRunView: PageDetail {
   private(set) var detail: WorkflowDetail?
   private var problem: String?, note: String?
   private var busy = false, loading = false, again = false
-  private var reasoned: (question: String, choice: String)?
-  private var reason: PageEditor?
-  private var draft = ""
+  private struct Reason {
+    let choice: String
+    var draft = ""
+    var editor: PageEditor?
+    var words: String { editor?.text.string ?? draft }
+  }
+  /// The open reason field of each question, by the key of the question.
+  private var reasons = [String: Reason]()
   private var opened = Set<Int>()
   private var clock: Task<Void, Never>?
   private var s: Style { page.s }
@@ -264,8 +269,7 @@ final class WorkflowRunView: PageDetail {
   override func adopt(_ old: PageDetail) {
     guard let old = old as? WorkflowRunView else { return }
     detail = old.detail
-    reasoned = old.reasoned
-    draft = old.reason?.text.string ?? ""
+    reasons = old.reasons.mapValues { Reason(choice: $0.choice, draft: $0.words) }
     opened = old.opened
     old.clock?.cancel()
     rebuild()
@@ -304,7 +308,7 @@ final class WorkflowRunView: PageDetail {
     }
   }
 
-  func send(_ method: String, _ input: [String: JSONValue], _ failure: String) {
+  func send(_ method: String, _ input: [String: JSONValue], _ failure: String, then done: (() -> Void)? = nil) {
     guard !busy else { return }
     busy = true
     note = nil
@@ -314,9 +318,7 @@ final class WorkflowRunView: PageDetail {
       do {
         try await source.host.write(method, input)
         busy = false
-        reasoned = nil
-        reason = nil
-        draft = ""
+        done?()
         load()
       } catch { busy = false; note = failure + " " + pageMessage(error) }
       rebuild()
@@ -336,7 +338,7 @@ final class WorkflowRunView: PageDetail {
     ["runId": .string(question.runId), "name": .string(question.name), "choice": .string(choice)]
   }
   func answer(_ question: WorkflowQuestion, _ choice: String) {
-    send("workflows.answer", input(question, choice), "Could not answer the question.")
+    send("workflows.answer", input(question, choice), "Could not answer the question.") { [weak self] in self?.reasons[question.key] = nil }
   }
   /// A refusal stays in the field, with the words of the person.
   func answer(_ question: WorkflowQuestion, _ choice: String, reason: String) async throws {
@@ -344,10 +346,15 @@ final class WorkflowRunView: PageDetail {
     input["reason"] = .string(reason.trimmingCharacters(in: .whitespacesAndNewlines))
     do { try await source.host.write("workflows.answer", input) }
     catch { throw FoxClientError.rejected("Could not answer the question. " + pageMessage(error)) }
-    reasoned = nil
-    self.reason = nil
-    draft = ""
+    reasons[question.key] = nil
     load()
+  }
+  /// The words in an open field belong to its choice, whichever of the two buttons sends them.
+  private func press(_ question: WorkflowQuestion, _ choice: WorkflowQuestion.Choice) {
+    if let reason = reasons[question.key], reason.choice == choice.value, let editor = reason.editor,
+      !reason.words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { editor.submit() }
+    else if choice.needsReason { explain(question, choice.value) }
+    else { answer(question, choice.value) }
   }
 
   private func line(_ words: String, _ color: NSColor? = nil, _ step: CGFloat = -2) -> PageNote {
@@ -355,7 +362,7 @@ final class WorkflowRunView: PageDetail {
   }
 
   func rebuild() {
-    let focused = (window?.firstResponder as? NSTextView) === reason?.text && reason != nil
+    let typing = reasons.values.lazy.compactMap(\.editor).first { $0.text === self.window?.firstResponder }
     let place = body.contentView.bounds.origin, column = body.column
     column.clear()
     defer {
@@ -363,7 +370,7 @@ final class WorkflowRunView: PageDetail {
       needsLayout = true
       layoutSubtreeIfNeeded()
       body.contentView.scroll(to: place)
-      if focused, let reason, reason.window != nil { window?.makeFirstResponder(reason.text) }
+      if let typing, typing.window != nil { window?.makeFirstResponder(typing.text) }
     }
     guard let detail else {
       if let problem {
@@ -464,8 +471,7 @@ final class WorkflowRunView: PageDetail {
     }
     for choice in question.choices {
       let button = PageControl(s, choice.value, look: choice == question.choices.first ? .primary : .outline) { [weak self] in
-        guard let self else { return }
-        if choice.needsReason { explain(question, choice.value) } else { answer(question, choice.value) }
+        self?.press(question, choice)
       }
       button.isEnabled = !busy
       let why = PageControl(s, "Add a reason", look: .quiet) { [weak self] in self?.explain(question, choice.value) }
@@ -473,15 +479,13 @@ final class WorkflowRunView: PageDetail {
       why.isEnabled = !busy
       card.add(PageFlow(choice.needsReason ? [button] : [button, why]), gap: 10)
       if let text = choice.description { card.add(line(text), gap: 3) }
-      if let reasoned, reasoned.question == question.key, reasoned.choice == choice.value {
-        let editor = reason ?? PageEditor(s, "Why, in a sentence.", value: draft, action: choice.value, cancel: { [weak self] in
-          self?.reasoned = nil
-          self?.reason = nil
-          self?.draft = ""
+      if let reason = reasons[question.key], reason.choice == choice.value {
+        let editor = reason.editor ?? PageEditor(s, "Why, in a sentence.", value: reason.draft, action: choice.value, cancel: { [weak self] in
+          self?.reasons[question.key] = nil
           self?.rebuild()
         }) { [weak self] in try await self?.answer(question, choice.value, reason: $0) }
         editor.lines = 2
-        reason = editor
+        reasons[question.key]?.editor = editor
         card.add(editor, gap: 8)
         if choice.needsReason { card.add(line("\(choice.value) needs a reason."), gap: 4) }
       }
@@ -490,11 +494,9 @@ final class WorkflowRunView: PageDetail {
     body.column.add(card, gap: 12)
   }
   func explain(_ question: WorkflowQuestion, _ choice: String) {
-    reasoned = (question.key, choice)
-    draft = reason?.text.string ?? draft
-    reason = nil
+    reasons[question.key] = Reason(choice: choice, draft: reasons[question.key]?.words ?? "")
     rebuild()
-    if let reason { window?.makeFirstResponder((reason as PageEditor).text) }
+    if let editor = reasons[question.key]?.editor { window?.makeFirstResponder(editor.text) }
   }
 
   private func paused(_ run: WorkflowRun) {
