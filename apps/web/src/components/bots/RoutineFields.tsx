@@ -7,18 +7,26 @@ import { useId } from "react";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
-import { Toggle } from "../ui/toggle";
-import { ToggleGroup } from "../ui/toggle-group";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { BotField } from "./BotFields";
 
 const WEEK = [1, 2, 3, 4, 5, 6, 0];
 const isBranch = Schema.is(BotBranch);
 
-export const routineIsWhole = ({ title, prompt, when }: BotRoutineDraft) =>
-  title.trim() !== "" &&
-  prompt.trim() !== "" &&
-  (when.type !== "time" || when.timeOfDay !== "") &&
-  (when.type !== "commit" || isBranch(when.branch));
+/** What a grey button waits for, or null. */
+export function useRoutineLack() {
+  const gt = useGT();
+  return ({ title, prompt, when }: BotRoutineDraft) =>
+    title.trim() === ""
+      ? gt`Give the routine a name.`
+      : prompt.trim() === ""
+        ? gt`Write what the routine should do.`
+        : when.type === "time" && when.timeOfDay === ""
+          ? gt`Choose a time for the routine.`
+          : when.type === "commit" && !isBranch(when.branch)
+            ? gt`Write the name of a branch.`
+            : null;
+}
 
 const START: Record<BotWhen["type"], BotWhen> = {
   time: { type: "time", timeOfDay: "09:00", weekdays: [1, 2, 3, 4, 5] },
@@ -104,7 +112,7 @@ export function RoutineFields({
           </BotField>
           <ToggleGroup
             multiple
-            variant="outline"
+            variant="ghost"
             size="sm"
             aria-label={gt`Days to run`}
             value={(when.weekdays ?? WEEK).map(String)}

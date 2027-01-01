@@ -163,3 +163,28 @@ it("only the Commander's request makes a new chat the Commander, also after a re
     );
   }
 });
+
+it("a new Commander starts Supervised, whatever new chats start with", async () => {
+  await page.viewport(1280, 800);
+  using _environment = installFakeEnvironment([], {
+    acceptCommands: true,
+    plans: true,
+    bots: true,
+    scratchWorkspaceRoot: "/workspace/render",
+    settings: { defaultRuntimeMode: "full-access", workflowsEnabled: true },
+  });
+  using _plans = answerPlans({ plans: [], workflows: true, mayApprove: true });
+  using _bots = answerRpc(WS_METHODS.botSubscribe, () =>
+    Stream.concat(Stream.make({ bots: [], mayDecide: true }), Stream.never),
+  );
+  using _scratch = answerRpc(WS_METHODS.projectsEnsureScratch, () =>
+    Effect.succeed({ projectId: PROJECT_ID }),
+  );
+  await using _app = await openApp("/workflows");
+  await page.getByRole("button", { name: "Open Commander", exact: true }).click();
+  await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+  const drafts = useComposerDraftStore.getState().draftThreadsByThreadKey;
+  expect(Object.values(drafts).map(({ runtimeMode }) => runtimeMode)).toContain(
+    "approval-required",
+  );
+});

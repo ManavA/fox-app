@@ -27,7 +27,7 @@ import { BotProblem } from "./BotAccess";
 import { BotFields, BotTextField } from "./BotFields";
 import { BotGlyph } from "./BotGlyph";
 import { BotNotes } from "./BotNotes";
-import { NEW_ROUTINE, RoutineFields, routineIsWhole } from "./RoutineFields";
+import { NEW_ROUTINE, RoutineFields, useRoutineLack } from "./RoutineFields";
 import { botChats, useBotAction, useOpenBotChat, waitsForPerson } from "./useBots";
 
 type Run = (input: BotAction) => Promise<{ readonly bot: Bot | null } | null>;
@@ -231,6 +231,7 @@ function RoutineForm({
   readonly onCancel: () => void;
 }) {
   const [routine, setRoutine] = useState(start);
+  const lack = useRoutineLack()(routine);
   return (
     <form
       className="space-y-4 rounded-lg border p-3"
@@ -240,13 +241,14 @@ function RoutineForm({
       }}
     >
       <RoutineFields routine={routine} onChange={setRoutine} />
-      <div className="flex gap-2">
-        <Button type="submit" size="sm" disabled={busy || !routineIsWhole(routine)}>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" size="sm" disabled={busy || lack !== null}>
           <T>Save</T>
         </Button>
         <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onCancel}>
           <T>Cancel</T>
         </Button>
+        {lack === null ? null : <p className="self-center text-xs text-muted-foreground">{lack}</p>}
       </div>
     </form>
   );
@@ -403,6 +405,8 @@ interface Draft {
   readonly version: number;
   readonly profile: BotProfile;
   readonly notes: string;
+  /** The notes it was written over. The Bot and the person may change them meanwhile. */
+  readonly notesFrom: string;
 }
 
 function Settings({
@@ -422,6 +426,7 @@ function Settings({
     version: bot.version,
     profile: { name, icon, role, agent, mode, projectId, runsPerDay, minutesPerRun },
     notes: bot.notes,
+    notesFrom: bot.notes,
   };
   const { profile, notes } = shown;
   const overtaken = draft !== null && draft.version !== bot.version;
@@ -433,6 +438,7 @@ function Settings({
       version: shown.version,
       profile: { ...profile, name: profile.name.trim() },
       notes,
+      notesFrom: shown.notesFrom,
     });
     if (saved !== null) setDraft(null);
   };

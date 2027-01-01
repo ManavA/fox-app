@@ -1,10 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
-import { scheduledTaskDefaultModel } from "@t3tools/client-runtime/scheduled-task-model";
+import { namedDefaultModel } from "@t3tools/client-runtime/scheduled-task-model";
 import { botNameFrom, readBotSentence } from "@t3tools/client-runtime/state/bots";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   BOT_MINUTES_PER_RUN,
   BOT_RUNS_PER_DAY,
+  type Bot,
   type BotProfile,
   type BotRoutineDraft,
   botTextFits,
@@ -12,6 +13,8 @@ import {
 import { T, useGT, useMessages } from "gt-react";
 import { useId, useState } from "react";
 
+import { openCommandPalette } from "../../commandPaletteBus";
+import { useConnectAgent } from "../../hooks/useConnectAgent";
 import { useCurrentProjectRef } from "../../hooks/useCurrentProjectRef";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { randomUUID } from "../../lib/utils";
@@ -26,14 +29,16 @@ import { BotProblem } from "./BotAccess";
 import { BotFields } from "./BotFields";
 import { BOT_ICONS } from "./BotGlyph";
 import { BOT_TEMPLATES } from "./botTemplates";
-import { NEW_ROUTINE, RoutineFields, routineIsWhole } from "./RoutineFields";
+import { NEW_ROUTINE, RoutineFields, useRoutineLack } from "./RoutineFields";
 import { useBotAction } from "./useBots";
 
 interface Draft {
   /** The same press of Make twice makes one Bot. */
   readonly key: string;
   readonly profile: BotProfile;
-  readonly routine: BotRoutineDraft | null;
+  readonly routine: BotRoutineDraft;
+  /** A routine that is switched off keeps its words until Make. */
+  readonly hasRoutine: boolean;
 }
 
 export function MakeBot({
@@ -43,7 +48,7 @@ export function MakeBot({
 }: {
   readonly environmentId: EnvironmentId;
   readonly disabled: boolean;
-  readonly onMade: (botId: string) => void;
+  readonly onMade: (bot: Bot) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -64,15 +69,25 @@ export function MakeBot({
       ({ id }) => current?.environmentId === environmentId && id === current.projectId,
     ) ?? projects[0];
   const agentIn = (projectId: BotProfile["projectId"]) =>
-    scheduledTaskDefaultModel(
+    namedDefaultModel(
       { settings, providers, managedPolicy },
       projects.find(({ id }) => id === projectId) ?? null,
     );
+  const connectAgent = useConnectAgent();
+  const routineLack = useRoutineLack();
   const missing =
     here === undefined
-      ? gt`Add a project first. A Bot works in one.`
+      ? {
+          text: gt`Add a project first. A Bot works in one.`,
+          way: gt`Add project`,
+          go: () => openCommandPalette({ open: "add-project", browseEnvironmentId: environmentId }),
+        }
       : agentIn(here.id) === null
-        ? gt`Set up an agent first. A Bot works with one.`
+        ? {
+            text: gt`Connect an agent or sign in to one first. A Bot works with it.`,
+            way: gt`Connect an agent`,
+            go: () => connectAgent(environmentId),
+          }
         : null;
 
   const begin = (
@@ -92,7 +107,8 @@ export function MakeBot({
         runsPerDay: BOT_RUNS_PER_DAY,
         minutesPerRun: BOT_MINUTES_PER_RUN,
       },
-      routine,
+      routine: routine ?? NEW_ROUTINE,
+      hasRoutine: routine !== null,
     });
   };
   const fromSentence = () => {
@@ -136,7 +152,14 @@ export function MakeBot({
           >
             <T context="goes on to the next step">Next</T>
           </Button>
-          {missing === null ? null : <p className="text-sm text-muted-foreground">{missing}</p>}
+          {missing === null ? null : (
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-sm text-muted-foreground">{missing.text}</p>
+              <Button type="button" size="sm" variant="outline" onClick={missing.go}>
+                {missing.way}
+              </Button>
+            </div>
+          )}
         </form>
         <section className="space-y-2">
           <h2 className="text-sm font-medium">
@@ -179,27 +202,30 @@ export function MakeBot({
     );
   }
 
-  const { profile, routine } = draft;
-  const whole =
-    profile.name.trim() !== "" &&
-    botTextFits(profile.role) &&
-    (routine === null || routineIsWhole(routine));
+  const { profile, routine, hasRoutine } = draft;
+  const lack =
+    profile.name.trim() === ""
+      ? gt`Give the Bot a name.`
+      : hasRoutine
+        ? routineLack(routine)
+        : null;
+  const whole = lack === null && botTextFits(profile.role);
   const make = async () => {
     const made = await run({
       action: "make",
       key: draft.key,
       profile: { ...profile, name: profile.name.trim() },
-      ...(routine === null
-        ? {}
-        : {
+      ...(hasRoutine
+        ? {
             routine: {
               ...routine,
               title: routine.title.trim(),
               prompt: routine.prompt.trim(),
             },
-          }),
+          }
+        : {}),
     });
-    if (made?.bot != null) onMade(made.bot.botId);
+    if (made?.bot != null) onMade(made.bot);
   };
   return (
     <form
@@ -227,12 +253,12 @@ export function MakeBot({
           </div>
           <Switch
             id={routineSwitchId}
-            checked={routine !== null}
+            checked={hasRoutine}
             disabled={busy}
-            onCheckedChange={(on) => setDraft({ ...draft, routine: on ? NEW_ROUTINE : null })}
+            onCheckedChange={(on) => setDraft({ ...draft, hasRoutine: on })}
           />
         </div>
-        {routine === null ? null : (
+        {!hasRoutine ? null : (
           <RoutineFields
             routine={routine}
             onChange={(next) => setDraft({ ...draft, routine: next })}
@@ -246,6 +272,7 @@ export function MakeBot({
         <Button type="button" variant="ghost" disabled={busy} onClick={() => setDraft(null)}>
           <T>Back</T>
         </Button>
+        {lack === null ? null : <p className="self-center text-sm text-muted-foreground">{lack}</p>}
         <BotProblem error={error} />
       </div>
     </form>

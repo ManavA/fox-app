@@ -3,6 +3,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { ArrowLeftIcon, PlusIcon } from "lucide-react";
 
+import { useState } from "react";
+
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { AppPageWindow } from "../AppPageWindow";
 import { Button } from "../ui/button";
@@ -11,7 +13,7 @@ import { BotAccess } from "./BotAccess";
 import { BotGlyph } from "./BotGlyph";
 import { BotPage } from "./BotPage";
 import { MakeBot } from "./MakeBot";
-import { useBotHosts, useBots } from "./useBots";
+import { type HostedBot, useBotHosts, useBots } from "./useBots";
 
 export interface BotsSearch {
   readonly env?: EnvironmentId | undefined;
@@ -34,12 +36,17 @@ export function BotsPage({ env, bot: botId, make }: BotsSearch) {
   const go = (search: BotsSearch) => void navigate({ to: "/bots", search, replace: true });
   const nameOf = (environmentId: EnvironmentId) =>
     presentationById.get(environmentId)?.entry.target.label ?? environmentId;
-  const shown =
+  // The list comes a moment after the answer that made the Bot.
+  const [made, setMade] = useState<HostedBot | null>(null);
+  const listed =
     botId === undefined
       ? undefined
       : bots.find(
           (hosted) => hosted.environmentId === host?.environmentId && hosted.bot.botId === botId,
         )?.bot;
+  const isMade = made?.environmentId === host?.environmentId && made?.bot.botId === botId;
+  if (isMade && listed !== undefined) setMade(null);
+  const shown = listed ?? (isMade ? made?.bot : undefined);
   const makes = make === true || (botId === undefined && bots.length === 0);
   const title = shown === undefined && makes ? gt`Make a Bot` : gt`Bots`;
 
@@ -101,7 +108,10 @@ export function BotsPage({ env, bot: botId, make }: BotsSearch) {
                     key={host.environmentId}
                     environmentId={host.environmentId}
                     disabled={!host.list.mayDecide}
-                    onMade={(made) => go({ env: host.environmentId, bot: made })}
+                    onMade={(bot) => {
+                      setMade({ environmentId: host.environmentId, bot });
+                      go({ env: host.environmentId, bot: bot.botId });
+                    }}
                   />
                 </>
               ) : (

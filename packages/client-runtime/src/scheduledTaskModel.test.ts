@@ -5,7 +5,7 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 
-import { scheduledTaskDefaultModel } from "./scheduledTaskModel.ts";
+import { namedDefaultModel, scheduledTaskDefaultModel } from "./scheduledTaskModel.ts";
 
 const codex = ProviderInstanceId.make("codex");
 const claude = ProviderInstanceId.make("claudeAgent");
@@ -129,5 +129,23 @@ describe("scheduledTaskDefaultModel", () => {
       providers: [provider(codex, [{ slug: "gpt-other", isDefault: true }])],
     } as unknown as ServerConfig;
     expect(scheduledTaskDefaultModel(beforeRefresh, null)?.model).toBe("gpt-team");
+  });
+});
+
+describe("namedDefaultModel", () => {
+  it("passes over Auto, which is no model by name, as the configured and as the first one", () => {
+    const providers = [
+      provider(codex, [
+        { slug: "auto", name: "Auto", isDefault: true },
+        { slug: "gpt-5.5", name: "GPT" },
+      ]),
+    ];
+    for (const defaultModelSelection of [null, { instanceId: codex, model: "auto" }]) {
+      const config = {
+        settings: { ...DEFAULT_SERVER_SETTINGS, defaultModelSelection },
+        providers,
+      } as unknown as ServerConfig;
+      expect(namedDefaultModel(config, null)).toMatchObject({ model: "gpt-5.5" });
+    }
   });
 });

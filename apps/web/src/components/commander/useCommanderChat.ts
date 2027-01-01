@@ -87,6 +87,8 @@ export function useOpenCommander() {
     if (project === null) return;
     await handleNewThread(scopeProjectRef(environmentId, project.id), {
       prompt: m(COMMANDER_PROMPT),
+      // Full access is a choice on its page.
+      runtimeMode: "approval-required",
     });
   };
 }

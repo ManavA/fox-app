@@ -757,7 +757,13 @@ const BOTS = [
       },
     ],
   }),
-  sampleBot({ botId: "bot:ridge", name: "Pull request reviewer", icon: "branch", state: "paused" }),
+  sampleBot({
+    botId: "bot:ridge",
+    name: "Pull request reviewer",
+    icon: "branch",
+    state: "paused",
+    homeThreadId: approval.id,
+  }),
 ];
 SCENES["bot chat"] = {
   bots: true,
@@ -801,6 +807,24 @@ SCENES["check a bot"] = {
   open: async () => {
     await page.getByText("Morning summary").last().click();
     await expect.element(page.getByText("Starts turned off.", { exact: false })).toBeVisible();
+    await page.getByLabelText("What to do").fill("");
+    const lack = page.getByText("Write what the routine should do.");
+    await expect.element(lack).toBeVisible();
+    lack.element().scrollIntoView({ block: "end" });
+  },
+};
+
+// The last one: the sidebar stays folded.
+SCENES["bots folded"] = {
+  bots: true,
+  widths: [1280],
+  path: `/${ENVIRONMENT_ID}/${botChat.id}`,
+  ready: "Bot settings",
+  open: async () => {
+    const group = page.getByTestId("sidebar-bots");
+    const fold = group.getByRole("button", { name: /^Bots/u });
+    if (fold.element().getAttribute("aria-expanded") === "true") await fold.click();
+    await expect.element(group.getByText("Needs you")).toBeVisible();
   },
 };
 

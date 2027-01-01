@@ -10,15 +10,23 @@ import { useBots, useOpenBotChat } from "./useBots";
 export function BotPickerRows({
   environmentId,
   draftId,
+  search,
   onPick,
 }: {
   readonly environmentId: EnvironmentId;
   readonly draftId: DraftId;
+  /** What stands in the search field of the models. */
+  readonly search: string;
   readonly onPick: () => void;
 }) {
   const gt = useGT();
   const openChat = useOpenBotChat();
-  const bots = useBots().filter((hosted) => hosted.environmentId === environmentId);
+  const wanted = search.trim().toLocaleLowerCase();
+  const bots = useBots().filter(
+    (hosted) =>
+      hosted.environmentId === environmentId &&
+      hosted.bot.name.toLocaleLowerCase().includes(wanted),
+  );
   if (bots.length === 0) return null;
   return (
     <section

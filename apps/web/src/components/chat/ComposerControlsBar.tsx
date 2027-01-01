@@ -204,7 +204,7 @@ export function ComposerControlsBar(props: {
   });
   const effort = describeComposerEffort(traitsInput, props.effortDisplay, controlSize, m);
   const terminalModelControl = useRef<HTMLDivElement>(null);
-  // A Bot's permission is set on its own page, and the bar above the message field names it.
+  // A Bot's agent and permission are set on its own page, and the bar above the message field names it.
   const ofBot = useBotOfChat(
     environmentId,
     routeKind === "server" ? routeThreadRef.threadId : null,
@@ -230,6 +230,8 @@ export function ComposerControlsBar(props: {
       : [];
   const [raceDraft, setRaceDraft] = useState<RaceStart["agents"] | null>(null);
   if (!modelPickerOpen && raceDraft !== null) setRaceDraft(null);
+  const [pickerSearch, setPickerSearch] = useState("");
+  if (!modelPickerOpen && pickerSearch !== "") setPickerSearch("");
   const raceOptions = props.inlineRace?.options ?? [];
   const raceOptionByKey = new Map(raceOptions.map((option) => [raceAgentKey(option), option]));
   const raceAgents = raceDraft?.filter((agent) => raceOptionByKey.has(raceAgentKey(agent))) ?? [];
@@ -279,7 +281,8 @@ export function ComposerControlsBar(props: {
       isComposerOwned
       // The trigger grows away from this edge when its model or effort label changes.
       popupAlign="end"
-      disabled={providerCatalogPending || isSendBusy}
+      // A Bot's page chooses its agent.
+      disabled={providerCatalogPending || isSendBusy || ofBot !== null}
       {...(raceActive ? { raceSelection: raceAgents, onToggleRaceModel: toggleRaceModel } : {})}
       multipleModelsEnabled={multipleModelsEnabled}
       multipleModelSelections={multipleModelSelections}
@@ -357,10 +360,12 @@ export function ComposerControlsBar(props: {
           <BotPickerRows
             environmentId={environmentId}
             draftId={draftId}
+            search={pickerSearch}
             onPick={() => changePickerOpen(false)}
           />
         ) : null
       }
+      onSearch={setPickerSearch}
       footer={
         raceActive ? (
           <div className="flex items-center justify-end gap-2 px-2 pb-2">
