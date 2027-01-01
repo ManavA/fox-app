@@ -23,8 +23,13 @@ import Testing
   #expect(workspace.sidebarFilterMenu().items.filter { !$0.isSeparatorItem }.map(\.title)
     == ["Add project", "All projects", "No project", "trail-map", "field-notes"])
   let tab = try #require(workspace.tabs.active)
-  #expect(workspace.tabMenu(tab).items.filter { !$0.isSeparatorItem }.map(\.title)
-    == ["Rename", "Mark as unread", "Mute", "Close", "Close others"])
+  #if FOX_STORE
+    #expect(workspace.tabMenu(tab).items.filter { !$0.isSeparatorItem }.map(\.title)
+      == ["Rename", "Mark as unread", "Mute", "Close", "Close others"])
+  #else
+    #expect(workspace.tabMenu(tab).items.filter { !$0.isSeparatorItem }.map(\.title)
+      == ["Rename", "Mark as unread", "Mute", "Chat actions", "Close", "Close others"])
+  #endif
   workspace.perform(.mute, on: tab)
   #expect(workspace.p.mutedChats == [chat.id])
   #expect(workspace.tabMenu(tab).items.contains { $0.title == "Unmute" })

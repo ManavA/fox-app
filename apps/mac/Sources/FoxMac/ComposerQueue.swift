@@ -11,7 +11,7 @@ final class ComposerQueue: Surface {
   private struct State: Equatable {
     let items: [ChatMessage]
     let edit: QueuedPromptEdit?
-    let expanded, online, sending, changing, joins: Bool
+    let expanded, online, sending, changing, joins, canWrite: Bool
   }
 
   init(_ chat: Conversation) {
@@ -30,7 +30,7 @@ final class ComposerQueue: Surface {
     var items = chat.queuedComposerItems
     let edit = chat.draft.queueEdit
     let next = State(items: items, edit: edit, expanded: expanded, online: chat.online, sending: chat.draft.sending,
-      changing: chat.draft.changesQueue, joins: chat.queueJoins)
+      changing: chat.draft.changesQueue, joins: chat.queueJoins, canWrite: chat.mayReply)
     guard next != state else { return }
     state = next
     if let edit, !items.contains(where: { $0.runID == edit.run }) {
@@ -123,7 +123,27 @@ final class ComposerQueue: Surface {
     line.label = label
     line.icon = NSImageView(image: s.symbol("text.append", size: Measures.compactSymbol) ?? NSImage())
     line.icon?.contentTintColor = s.muted
-    line.setAccessibilityLabel("Queued message \(position) of \(total), not sent")
+    var spoken = said("Queued message %1$@ of %2$@, not sent", String(position), String(total))
+    if !item.attachments.isEmpty, !editing {
+      let names = item.attachments.map(\.name).joined(separator: ", ")
+      let words = item.attachments.count == 1 ? names : said("%1$@ files", String(item.attachments.count))
+      let value = NSMutableAttributedString()
+      if let clip = s.symbol("paperclip", size: 10) {
+        let mark = NSTextAttachment()
+        mark.image = clip
+        value.append(NSAttributedString(attachment: mark))
+        value.append(NSAttributedString(string: " "))
+      }
+      value.append(NSAttributedString(string: words))
+      value.addAttributes([.font: s.font(-3), .foregroundColor: s.muted], range: NSRange(location: 0, length: value.length))
+      let note = s.label("", -3, s.muted)
+      note.attributedStringValue = value
+      note.lineBreakMode = .byTruncatingMiddle
+      note.toolTip = names
+      line.files = note
+      spoken += ", " + ScreenMask.plain(names)
+    }
+    line.setAccessibilityLabel(spoken)
     func control(_ title: String, _ symbol: String, _ action: @escaping () -> Void) -> (NSView, CGFloat) {
       let button = s.button(title, symbol, action)
       button.isEnabled = chat.mayReply && chat.online && !chat.draft.sending
@@ -132,7 +152,7 @@ final class ComposerQueue: Surface {
       return (button, 24)
     }
     if editing {
-      line.trailing = [control("Cancel queued edit", "xmark") { [weak chat] in chat?.cancelQueueEdit() }]
+      line.trailing = [control("Cancel queued edit", "xmark") { [weak chat] in chat?.cancelQueueEdit(preserveChanges: true) }]
     } else {
       line.trailing = [
         control("Send now", "arrow.up") { [weak chat] in chat?.changeQueuedRun(run, action: .start) },
@@ -171,6 +191,8 @@ final class QueueRow: Surface {
   var icon: NSImageView?
   var label: NSTextField?
   var trailing = [(NSView, CGFloat)]()
+  /// The files of the message, right behind its words.
+  var files: NSTextField?
   /// Stays visible after the controls.
   var lasting: (NSView, CGFloat)?
   var leads = false
@@ -188,7 +210,7 @@ final class QueueRow: Surface {
   var showsTools: Bool { !quiet || pointed || !focused.isEmpty }
 
   func build() {
-    subviews = [icon, label].compactMap { $0 } + trailing.map(\.0) + [lasting?.0].compactMap { $0 }
+    subviews = [icon, label, files].compactMap { $0 } + trailing.map(\.0) + [lasting?.0].compactMap { $0 }
     guard quiet else { return }
     for (view, _) in trailing {
       view.alphaValue = 0
@@ -272,7 +294,14 @@ final class QueueRow: Surface {
     if let icon { put(icon, inset, 7, 14, 14) }
     if let label {
       let height = ceil(label.fittingSize.height)
-      put(label, inset + 20, floor((bounds.height - height) / 2), right - inset - 28, height)
+      let space = right - inset - 28
+      let note = files.map { min(ceil($0.fittingSize.width) + 4, max(60, space * 0.4)) } ?? 0
+      let words = note == 0 ? space : min(ceil(label.fittingSize.width) + 2, space - note - 8)
+      put(label, inset + 20, floor((bounds.height - height) / 2), words, height)
+      if let files {
+        let low = ceil(files.fittingSize.height)
+        put(files, inset + 28 + words, floor((bounds.height - low) / 2), note, low)
+      }
     }
   }
 }

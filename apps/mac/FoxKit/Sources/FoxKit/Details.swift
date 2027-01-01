@@ -12,6 +12,7 @@ public struct Question: Codable, Sendable, Identifiable, Equatable {
   public struct Choice: Codable, Sendable, Equatable {
     public let label, value: String
     public let description: String?
+    public var preview: String?
   }
   public let id, text: String
   public let choices: [Choice]

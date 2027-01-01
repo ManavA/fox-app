@@ -25,10 +25,13 @@ import UniformTypeIdentifiers
   var sendHeld = false
   var notSent: String?
   var group: HeldGroup?
-  var heldAttachmentSend: (queue: Bool, delivery: Delivery?)?
+  var heldAttachmentSend: (chat: ChatID, request: String?, delivery: Delivery, afterSend: (() -> Void)?)?
   var keepFullHistory = false
   var queueEdit: QueuedPromptEdit?
   var changesQueue = false
+  /// The files of the waiting message that is being edited.
+  var queueFiles: Draft?
+  var answerDrafts = [String: AnswerDraft]()
   var pendingQueueEdit: QueuedPromptEdit?
   weak var visible: Conversation?
   var reading = [Transcript.ReadingMark]()
@@ -42,13 +45,21 @@ final class Editor: MaskingText {
   var intake: ((NSPasteboard) -> Bool)?
   var mention: ((String, String) -> Bool)?
   override func paste(_ sender: Any?) {
-    if let text = NSPasteboard.general.string(forType: .string), chat?.pasteLong(text) == true { return }
-    if intake?(.general) != true { pasteAsPlainText(sender) }
+    take(.general) { pasteAsPlainText(sender) }
+  }
+
+  func take(_ board: NSPasteboard, words: () -> Void) {
+    let text = board.string(forType: .string) ?? ""
+    if chat?.pasteLong(text) == true { return }
+    let kind = PastedKind(board)
+    if kind != .words, intake?(board) == true, kind != .pictureAndWords { return }
+    words()
   }
   override func copy(_ sender: Any?) {
     if !copyPromptSelection() { super.copy(sender) }
   }
   weak var chat: Conversation?
+  var skillNames: Set<String> { Set(chat?.provider?.skills?.map(\.name) ?? []) }
   override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
     if let chat, sender.draggingPasteboard.availableType(from: Conversation.droppable) != nil {
       return chat.draggingEntered(sender)
@@ -332,6 +343,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   lazy var composerOverflow = s.button("Composer actions", "ellipsis") { [weak self] in
     self?.showComposerTools()
   }
+  lazy var stashButton = s.button("") { [weak self] in self?.takeFromStash() }
   lazy var awayNotice = AwayNotice(s) { [weak self] in
     guard let self, let app = workspace?.owner?.root else { return }
     app.connectAgain(ComputerID.computer(id) ?? app.homeID)
@@ -375,6 +387,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   private var workingSince: Date?
   private var stopNotice = false
   private(set) var escapeArmed = false
+  private var escapeTarget: String?
   private var escapeTimer: Task<Void, Never>?
   private var workingClock: Task<Void, Never>?
   let files = OverlayScroll()
@@ -392,15 +405,18 @@ final class Conversation: Surface, NSTextViewDelegate {
     return button
   }()
   lazy var freshSessionButton: ActionButton = {
-    let button = s.button("Fresh session · Cancel", "xmark.circle") { [weak self] in
+    let button = s.button(NativeStrings.text("Keep the current session"), "xmark") { [weak self] in
       guard let self else { return }
       draft.freshContext = false
       refresh()
     }
-    button.imagePosition = .imageTrailing
-    button.contentTintColor = s.muted
+    button.setInteraction(hover: s.hover, pressed: s.pressed)
     return button
   }()
+  lazy var freshSessionNote = s.label(
+    NativeStrings.text("Your next message starts a fresh session without the earlier messages."), -2, s.muted)
+  /// Offered after a long pause, when a long history costs the most.
+  lazy var compactButton = s.button("Compact") { [weak self] in self?.compactAndSend() }
   var resumeTask: Task<Void, Never>?
   var resumeCandidate: String?
   var resumableRun: String?
@@ -408,6 +424,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     online && !working && !draft.sending && !draft.freshContext && draft.text.isEmpty
       && draft.files.isEmpty && draft.loadingFiles == 0 && resumableRun != nil
   }
+  weak var displayedHolder: Draft?
   var displayed = [Attachment]()
   var displayedFailedUploads = Set<Int>()
   var displayedUploads = [Bool]()
@@ -582,6 +599,16 @@ final class Conversation: Surface, NSTextViewDelegate {
     attach.run = { [weak self] in self?.showAttachmentMenu() }
     attach.setChromeFocus(s.accent)
     composerOverflow.setChromeFocus(s.accent)
+    stashButton.setChromeFocus(s.accent)
+    stashButton.font = s.font(-3)
+    stashButton.contentTintColor = s.muted
+    stashButton.setInteraction(hover: s.hover, pressed: s.pressed)
+    addSubview(stashButton)
+    compactButton.setChromeFocus(s.accent)
+    compactButton.font = s.font(-3)
+    compactButton.contentTintColor = s.muted
+    compactButton.setInteraction(hover: s.hover, pressed: s.pressed)
+    addSubview(compactButton)
     editor.registerForDraggedTypes(editor.registeredDraggedTypes + Self.droppable)
     editor.chat = self
     registerForDraggedTypes(Self.droppable)
@@ -738,15 +765,26 @@ final class Conversation: Surface, NSTextViewDelegate {
       }
       queuedComposerItems = rows.filter { $0.state == .queued && $0.role == .user && $0.runID != nil }.inQueueOrder
       if let edit = draft.pendingQueueEdit {
-        if let queued = queuedComposerItems.first(where: { $0.runID == edit.run }), queued.text == edit.original {
+        if let queued = queuedComposerItems.first(where: { $0.runID == edit.run }), queued.text == edit.original,
+          edit.files.map({ $0.map(\.id) == queued.attachments.map(\.id) }) ?? true {
           draft.pendingQueueEdit = nil
-          draft.queueEdit = QueuedPromptEdit(run: edit.run, previousText: draft.text, text: queued.text)
+          openQueueEdit(queued)
+          if let contents = edit.contents, let holder = draft.queueFiles {
+            holder.dropUploads()
+            holder.files = contents
+            for (index, file) in contents.enumerated() {
+              holder.uploadedFiles[index] = file.legacyFile?.upload
+            }
+          } else {
+            draft.queueFiles?.files += edit.added ?? []
+          }
           replaceComposerPrompt(edit.text)
         } else if let workspace {
           draft.pendingQueueEdit = nil
-          if !edit.text.isEmpty, edit.text != edit.original {
-            workspace.composerStash.insert(.init(text: edit.text, files: [], fresh: false), at: 0)
-            report?("The queued run has changed. Its unsent edit is in your stash.")
+          let files = edit.contents ?? edit.added ?? []
+          if edit.text != edit.original || !files.isEmpty {
+            workspace.composerStash.insert(stashedPrompt(text: edit.text, files: files, fresh: false), at: 0)
+            report?(NativeStrings.text("The queued run has changed. Its unsent edit is in your stash."))
           }
           workspace.changed?()
         }
@@ -772,6 +810,14 @@ final class Conversation: Surface, NSTextViewDelegate {
       pendingComposerRequests.removeAll { $0.id == id }
       if composerPlan?.id == id { composerPlan = nil }
     }
+    let visibleRequests = Set(pendingComposerRequests.map(\.id))
+    let missing: [String]
+    if case .snapshot = change {
+      missing = draft.answerDrafts.keys.filter { !visibleRequests.contains($0) }
+    } else {
+      missing = previousRequests.map(\.id).filter { !visibleRequests.contains($0) }
+    }
+    for key in missing where draft.answers[key] == nil { recoverUnsentAnswer(key) }
     func waits(_ row: ChatMessage) -> Bool { row.state == .queued && row.role == .user && row.runID != nil }
     func visibleRow(_ row: ChatMessage) -> ChatMessage {
       guard isRequest(row) else { return row }
@@ -826,17 +872,18 @@ final class Conversation: Surface, NSTextViewDelegate {
     if isHero { permission.font = s.font(-3) }
     refreshDraftStart()
     composerRequest.show(pendingComposerRequests.first(where: { draft.answers[$0.id] == nil }) ?? composerPlan)
-    composerRequest.enabled = online && mayReply && !draft.sending
-    composerRequest.reason = awayName.map { $0 + " is offline" }
+    composerRequest.enabled = mayReply && online && !draft.sending
+    composerRequest.reason = awayName.map { $0 + " is offline" } ?? replyBlock
     refreshAwayNotice()
     refreshNotice()
-    composerRequest.canDismiss = pendingComposerRequests.first?.requestID != nil
+    composerRequest.filesChanged()
+    refreshStash()
     hint.isHidden = !draft.text.isEmpty
     chooseAgent.isHidden = !catalog.isEmpty || workspace?.awaitsAgents == true
     if !chooseAgent.isHidden {
       chooseAgent.isEnabled = workspace?.canSignIn("codex", for: id) != false
       chooseAgent.toolTip = workspace?.setupWay(for: id)
-      chooseAgent.title = NativeStrings.text(isHero ? "Set up an agent" : "Choose agent")
+      chooseAgent.title = NativeStrings.text(isHero ? "Set up an agent" : "Connect an agent")
       chooseAgent.attributedTitle = NSAttributedString(
         string: chooseAgent.title, attributes: [.font: s.font(-2, .medium),
           .foregroundColor: s.muted.readable(on: [s.boxFill], minimum: 4.55)])
@@ -847,7 +894,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     modelControl.isEnabled = !draft.sending && !draft.pendingLaunch
     updateModelButton()
     #if !FOX_STORE
-      let dictation = speech.active ? "Stop dictation" : "Dictate"
+      let dictation = NativeStrings.text(speech.active ? "Stop dictation" : "Dictate")
       if microphone.accessibilityLabel() != dictation || microphone.image == nil {
         microphone.image = NSImage(systemSymbolName: speech.active ? "mic.fill" : "mic",
           accessibilityDescription: nil)
@@ -855,7 +902,8 @@ final class Conversation: Surface, NSTextViewDelegate {
       }
       microphone.contentTintColor = speech.active ? s.accent : s.muted
       microphone.isEnabled = !draft.sending && !draft.pendingLaunch
-      microphone.toolTip = speech.active ? "Stop voice input. Return stops and sends. Esc discards the recording." : "Dictate"
+      microphone.toolTip = NativeStrings.text(speech.active
+        ? "Stop voice input. Return stops and sends. Esc discards the recording." : "Dictate")
       voiceStatus.stringValue = speech.status ?? ""
       voiceStatus.isHidden = voiceStatus.stringValue.isEmpty
       cancelVoiceDownload.isHidden = pendingVoiceDownload == nil
@@ -866,7 +914,8 @@ final class Conversation: Surface, NSTextViewDelegate {
       && (draft.newChat == nil || draft.pendingLaunch
         || (canLaunchDraft && currentModel != nil && draftManagedPermissionDenial(draftPermissionIndex) == nil))
       && (draft.pendingLaunch || !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        || !draft.files.isEmpty || draft.loadingFiles > 0)
+        || !fileDraft.files.isEmpty || fileDraft.loadingFiles > 0)
+      && (draft.queueEdit == nil || fileDraft.loadingFiles == 0)
     if isMovedAway || lacksAgent && !draft.pendingLaunch { send.isEnabled = false }
     if draft.newChat != nil, isSignedOut, online, !draft.sending, !draft.pendingLaunch, draft.loadingFiles == 0,
       !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { send.isEnabled = true }
@@ -889,24 +938,28 @@ final class Conversation: Surface, NSTextViewDelegate {
     editor.setAccessibilityHelp(suggested.map { said("Suggested: %1$@. Press Tab to use it.", $0) })
     if escapeArmed { hint.stringValue = NativeStrings.text("Esc again to stop") }
     let stopOnly = working && !draft.pendingLaunch
-      && draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && draft.files.isEmpty
+      && draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && fileDraft.files.isEmpty
     send.isHidden = canResume || composerRequest.questionActive || stopOnly
     stop.isHidden = !working || composerRequest.questionActive
     resumeButton.isHidden = !canResume || composerRequest.questionActive
+    resumeButton.isEnabled = mayReply
+    resumeButton.toolTip = replyBlock ?? NativeStrings.text("Resume")
     if composerRequest.questionActive { hint.isHidden = true }
     scroll.isHidden = composerRequest.questionActive
     sendOptions.isHidden = !working || stopOnly || approval
+    send.isEnabled = send.isEnabled && mayReply
     sendOptions.isEnabled = send.isEnabled
     freshSessionButton.isHidden = !draft.freshContext
-    stop.isEnabled = online && working && !stoppingRun
+    freshSessionNote.isHidden = !draft.freshContext
+    refreshCompactOffer()
+    stop.isEnabled = mayReply && online && working && !stoppingRun
     stop.contentTintColor = s.onAccent
     stop.paint(s.red, s.corner(15))
-    stop.toolTip = stoppingRun ? "Stopping…" : "Stop generation (Esc)"
-    stop.setAccessibilityLabel(stop.toolTip)
+    updateStopHint()
     queueList.update()
     contextLabel.stringValue = contextUsage?.percent.map { "\($0)% context" } ?? ""
     contextLabel.isHidden = !s.terminal || contextLabel.stringValue.isEmpty || draft.freshContext
-    let status = composerStatus ?? (draft.newChat == nil ? nil : draftManagedPermissionDenial(draftPermissionIndex))
+    let status = composerStatus ?? (draft.newChat == nil && existingCheckout == nil ? nil : draftManagedPermissionDenial(draftPermissionIndex))
     sendingStatus.stringValue = online ? status ?? "" : ""
     if escapeArmed, hint.isHidden, runStatus.isHidden { sendingStatus.stringValue = NativeStrings.text("Esc again to stop") }
     sendingStatus.isHidden = sendingStatus.stringValue.isEmpty
@@ -928,7 +981,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     editor.isEditable = (draft.queueEdit == nil && draft.newChat == nil)
       || (!draft.sending && !draft.pendingLaunch)
     if isMovedAway { editor.isEditable = false }
-    attach.isEnabled = !draft.sending && !draft.pendingLaunch && !isMovedAway
+    attach.isEnabled = !draft.sending && !draft.pendingLaunch && !isMovedAway && (!composerRequest.questionActive || composerRequest.takesFiles)
     send.refreshInteraction()
     previews()
     workspace?.showTightLimit(for: self)
@@ -964,13 +1017,23 @@ final class Conversation: Surface, NSTextViewDelegate {
       : s.text.readable(on: [fill], minimum: 3)
   }
   var planWaits: Bool { composerRequest.message?.proposedPlan == true }
-  func pick() {
-    guard let window else { return }
+  func pick(target: FileTarget? = nil) {
+    guard let window, let target = target ?? fileTarget else { return }
     let picker = NSOpenPanel()
     picker.allowsMultipleSelection = true
     picker.message = "Attach pictures or files to this message."
-    picker.beginSheetModal(for: window) { [weak self] result in
-      if result == .OK { self?.add(picker.urls) }
+    let attachFiles = filePickerCompletion(target: target)
+    picker.beginSheetModal(for: window) { result in
+      attachFiles(result == .OK ? picker.urls : [])
+    }
+  }
+  func filePickerCompletion(target input: FileTarget? = nil) -> ([URL]) -> Void {
+    guard let target = input ?? fileTarget else { return { _ in } }
+    target.holder.loadingFiles += 1
+    refresh()
+    return { urls in
+      self.add(urls, to: target)
+      self.finishComposerIntake(success: true, of: target.holder)
     }
   }
   func clearFiles() {
@@ -980,13 +1043,13 @@ final class Conversation: Surface, NSTextViewDelegate {
   }
   /// The first Escape asks, the second one within two seconds stops.
   func escapeRun() {
-    guard mayReply else { return }
+    guard escapeStops, online, working, !stoppingRun else { return }
     if escapeArmed {
+      let sameRun = escapeTarget == activeRunID
       disarmEscape()
-      stopRun()
-      return
+      if sameRun { stopRun(); return }
     }
-    guard !stoppingRun else { return }
+    escapeTarget = activeRunID
     escapeArmed = true
     refresh()
     updateRunStatus()
@@ -1001,6 +1064,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     escapeTimer?.cancel()
     escapeTimer = nil
     escapeArmed = false
+    escapeTarget = nil
     refresh()
     updateRunStatus()
   }
@@ -1051,9 +1115,14 @@ final class Conversation: Surface, NSTextViewDelegate {
   func submit(queue: Bool = false, delivery: Delivery? = nil, afterSend: (() -> Void)? = nil) {
     guard mayReply else { return }
     if composerRequest.questionActive { composerRequest.advance(); return }
+    let mode = delivery ?? (queue ? .queue : working ? followUpBehavior.delivery(runID: activeRunID) : .immediate)
     #if !FOX_STORE
       if speech.active {
-        sendAfterSpeech = { [weak self] in self?.submit(queue: queue, delivery: delivery, afterSend: afterSend) }
+        let request = composerRequest.message?.id, edit = draft.queueFiles
+        sendAfterSpeech = { [weak self] in
+          guard let self, composerRequest.message?.id == request, draft.queueFiles === edit else { return }
+          submit(delivery: mode, afterSend: afterSend)
+        }
         speech.stop()
         return
       }
@@ -1068,7 +1137,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     if holdForSignIn() { return }
     draft.notSent = nil
     if draft.loadingFiles > 0 {
-      draft.heldAttachmentSend = (queue, delivery)
+      draft.heldAttachmentSend = (id, composerRequest.message?.id, mode, afterSend)
       refresh()
       return
     }
@@ -1094,8 +1163,6 @@ final class Conversation: Surface, NSTextViewDelegate {
     if pending == nil { refreshStartPlace() }
     let choices = draft.newChat
     dismissSuggestions()
-    let mode = delivery ?? (queue ? .queue : working
-      ? followUpBehavior.delivery(runID: activeRunID) : .immediate)
     let enqueue: Bool
     if case .queue = mode { enqueue = true } else { enqueue = false }
     draft.sending = true
@@ -1159,18 +1226,38 @@ final class Conversation: Surface, NSTextViewDelegate {
       }
     }
   }
+  /// Escape stops the agent only from an empty message box. The first press asks, the second one stops.
+  var escapeStops: Bool {
+    guard mayReply, !composerRequest.questionActive, draft.text.isEmpty, fileDraft.files.isEmpty, draft.queueEdit == nil,
+      draft.heldAttachmentSend == nil, !finding, suggestions.isHidden, window?.attachedSheet == nil,
+      PictureViewer.shown(in: window) == nil, workspace?.palette == nil else { return false }
+    #if !FOX_STORE
+      if speech.active { return false }
+    #endif
+    if let text = window?.firstResponder as? NSTextView, text.isEditable {
+      return text === editor && !editor.hasMarkedText()
+    }
+    return true
+  }
+
+  func updateStopHint() {
+    stop.toolTip = replyBlock ?? NativeStrings.text(stoppingRun ? "Stopping…" : escapeStops ? "Stop (Esc twice)" : "Stop")
+    stop.setAccessibilityLabel(stop.toolTip)
+  }
+  private var stopHint: String { escapeStops ? " · " + NativeStrings.text("Esc twice to stop") : "" }
+
   private func updateRunStatus() {
     if escapeArmed {
       runStatus.stringValue = NativeStrings.text("Esc again to stop")
     } else if stopNotice {
-      runStatus.stringValue = "Stop requested. Shell commands may still be running."
+      runStatus.stringValue = NativeStrings.text("Stop requested. Shell commands may still be running.")
     } else if let runningCommand {
-      runStatus.stringValue = "Running " + runningCommand + " · Esc to stop"
+      runStatus.stringValue = said("Running %1$@", runningCommand) + stopHint
     } else if let runningStep {
-      runStatus.stringValue = runningStep + " · Esc to stop"
+      runStatus.stringValue = runningStep + stopHint
     } else {
       let elapsed = Int(max(0, Date().timeIntervalSince(workingSince ?? .now)))
-      runStatus.stringValue = "Working for \(elapsed)s"
+      runStatus.stringValue = said("Working for %1$@", "\(elapsed)s") + stopHint
     }
     runStatus.toolTip = runStatus.stringValue
   }
@@ -1201,7 +1288,8 @@ final class Conversation: Surface, NSTextViewDelegate {
     let queueHeight = queueList.height
     let sessionHeight: CGFloat = (draft.freshContext ? Measures.composerSessionHeight : 0) + queueHeight
     let textWidth = ceil((draft.text as NSString).size(withAttributes: [.font: s.font()]).width)
-    let canInlineFile = draft.files.count == 1 && draft.failedUploads.isEmpty && draft.files[0].previewKind == .file
+    let held = fileDraft
+    let canInlineFile = !composerRequest.questionActive && held.files.count == 1 && held.failedUploads.isEmpty && held.files[0].previewKind == .file
       && !draft.text.isEmpty && !draft.text.contains(where: \.isNewline) && textWidth + 220 < w
     if displaysInlineFile != canInlineFile {
       displaysInlineFile = canInlineFile
@@ -1211,7 +1299,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     let warnsImage = isHero && workspace?.owner?.workspaceKey == nil && draft.files.contains { $0.mime.hasPrefix("image/") }
     attachmentPersistence.isHidden = !warnsImage
     let warningHeight: CGFloat = warnsImage ? Measures.composerWarningHeight : 0
-    let attachmentHeight: CGFloat = draft.files.isEmpty || canInlineFile ? 0 : Measures.composerAttachmentHeight
+    let attachmentHeight: CGFloat = held.files.isEmpty || canInlineFile ? 0 : Measures.composerAttachmentHeight
     let raceHeight: CGFloat = draft.newChat?.raceAgents == nil ? 0 : 24
     let signSpace = s.terminal ? ceil(2 * ("0" as NSString).size(withAttributes: [.font: s.promptFont()]).width) : 0
     let editorInset = Measures.composerEditorInset + signSpace
@@ -1330,7 +1418,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     if left {
       for view in [checkout, branch, draftFolder, draftMachineButton, draftRepositoryButton, draftRepositoryBaseLabel,
         changeInsertions, changeDeletions, changesLink, requestLink, requestLabel] as [NSView] { view.isHidden = true }
-    } else if !checkout.isHidden || !branch.isHidden || !permission.isHidden || !draftFolder.isHidden {
+    } else if !checkout.isHidden || !branch.isHidden || !permission.isHidden || !draftFolder.isHidden || !stashButton.isHidden || !compactButton.isHidden {
       let x = composerX
       let rowY = base + h + (isHero ? Measures.composerContextGap + 2 : 0)
       let folderWidth: CGFloat = draftFolder.isHidden ? 0 : 26
@@ -1340,6 +1428,8 @@ final class Conversation: Surface, NSTextViewDelegate {
         (draftRepositoryButton, min(160, draftRepositoryButton.intrinsicContentSize.width + 14)),
         (branch, min(220, Measures.contextLabelX + Measures.contextTrailing
           + ceil((branch.title as NSString).size(withAttributes: [.font: s.font(-3)]).width))),
+        (compactButton, min(220, ceil(compactButton.intrinsicContentSize.width) + 14)),
+        (stashButton, min(120, ceil(stashButton.intrinsicContentSize.width) + 14)),
         (permission, isHero ? min(136, ceil(permission.intrinsicContentSize.width) + 18) : 0),
       ].filter { !$0.0.isHidden && $0.1 > 0 }
       let rowWidth = max(0, w - 15 - folderWidth)
@@ -1422,7 +1512,9 @@ final class Conversation: Surface, NSTextViewDelegate {
     composer.isHidden = left || !draftStart.isHidden
     placeComposerLine()
     composer.put(queueList, 0, 0, w, queueHeight)
-    composer.put(freshSessionButton, 10, 4 + queueHeight, 156, 23)
+    composer.put(freshSessionNote, Measures.composerTextInset, 7 + queueHeight, w - Measures.composerTextInset - 42, 18)
+    freshSessionNote.toolTip = freshSessionNote.stringValue
+    composer.put(freshSessionButton, w - 34, 4 + queueHeight, 24, 23)
     if !canInlineFile { composer.put(files, 12, 6 + sessionHeight, w - 24, Measures.composerPicture + 6) }
     if warnsImage { composer.put(attachmentPersistence, 13, 61 + sessionHeight, w - 26, 17) }
     draftRaceSummary.isHidden = raceHeight == 0

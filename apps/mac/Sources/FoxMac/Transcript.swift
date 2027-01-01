@@ -239,7 +239,7 @@ final class Transcript: OverlayScroll {
   private let codeWrap = TranscriptCodeWrap()
   let pictures = TranscriptPictures()
   private var ruledAnswers = Set<Int>()
-  private lazy var speech: TranscriptSpeech = {
+  lazy var speech: TranscriptSpeech = {
     let value = TranscriptSpeech()
     value.changed = { [weak self] id in self?.invalidate(id) }
     return value
@@ -1359,6 +1359,7 @@ final class Transcript: OverlayScroll {
           }
           row.outputState = outputStates[id]
           row.resizeOutput = { [weak self] in self?.invalidate(id) }
+          row.savePlanBlock = conversation?.workspaceWriteBlock
           row.savePlan = conversation?.server is RemoteServer
             ? { [weak self] path, markdown in self?.savePlan(path: path, markdown: markdown) } : nil
           row.codeWrapState = codeWrap

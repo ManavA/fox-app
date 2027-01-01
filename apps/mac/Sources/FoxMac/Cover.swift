@@ -49,7 +49,7 @@ extension Workspace {
     if Self.sidebarChatWrites.contains(title) {
       return sidebarActionChats.lazy.compactMap { self.chatWriteBlock($0.id) }.first
     }
-    if title == "Restore Last Archived Chat" { return archived.last.flatMap(chatWriteBlock) }
+    if title == "Restore Last Archived Chat" { return archived.last.flatMap { chatWriteBlock($0) } }
     if title == "Steer Queued Message or Zoom Terminal", terminal != nil { return nil }
     guard Self.focusedChatWrites.contains(title), let id = focused?.id ?? contextChat?.id else { return nil }
     return chatWriteBlock(id)

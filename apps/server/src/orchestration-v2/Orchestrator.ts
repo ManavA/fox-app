@@ -16098,12 +16098,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
   ) {
-    if (command.text.trim().length === 0) {
-      return yield* new OrchestratorDispatchError({
+    const { expectedAttachments } = command;
+    const hasNoText = command.text.trim().length === 0;
+    const emptyMessageError = () =>
+      new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
         cause: `Queued run ${command.runId} cannot be edited to an empty message.`,
       });
+    if (hasNoText && expectedAttachments === undefined) {
+      return yield* emptyMessageError();
     }
     const {
       runs: [queuedRun],
@@ -16149,16 +16153,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
     // A joined message holds others that a writer who does not say what it saw may not know of.
-    if (
+    const textChanged =
       command.expectedText === undefined
         ? queuedRun.joinedFrom !== undefined
-        : command.expectedText !== queuedMessage.text
-    ) {
+        : command.expectedText !== queuedMessage.text;
+    const attachmentsChanged =
+      expectedAttachments !== undefined &&
+      (expectedAttachments.length !== queuedMessage.attachments.length ||
+        queuedMessage.attachments.some(
+          (attachment, index) => attachment.id !== expectedAttachments[index],
+        ));
+    if (textChanged || attachmentsChanged) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
         cause: "This message changed in another window. Open it again to edit it.",
       });
+    }
+    const attachments = command.attachments ?? queuedMessage.attachments;
+    if (hasNoText && attachments.length === 0) {
+      return yield* emptyMessageError();
     }
     const text = command.keepContextLinks
       ? withQueuedContextLinks(command, queuedMessage)
@@ -16166,7 +16180,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const modelSelection = command.modelSelection ?? queuedRunModelSelection(projection, queuedRun);
     yield* ensureGoalCommandSupported(
       command,
-      { text: command.text, attachments: command.attachments ?? queuedMessage.attachments },
+      { text: command.text, attachments },
       modelSelection.instanceId,
     );
     const editProblem =
@@ -16174,7 +16188,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? null
         : outputRequestProblem(queuedRun.outputSchema, {
             text: command.text,
-            attachments: command.attachments ?? queuedMessage.attachments,
+            attachments,
           });
     if (editProblem !== null) {
       return yield* new OrchestratorDispatchError({
@@ -16202,7 +16216,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       updatedRun.steerWhenReadyRunId !== undefined &&
       (isSlashCommand({
         text: command.text,
-        attachments: command.attachments ?? queuedMessage.attachments,
+        attachments,
       }) ||
         (yield* limitForbidsParkedSteer))
     ) {
@@ -16256,9 +16270,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
     // Thread deletion only cleans files the thread still references.
-    const keptAttachmentIds = new Set(
-      (command.attachments ?? queuedMessage.attachments).map((attachment) => attachment.id),
-    );
+    const keptAttachmentIds = new Set(attachments.map((attachment) => attachment.id));
     const droppedAttachmentIds = queuedMessage.attachments
       .map((attachment) => attachment.id)
       .filter((id) => !keptAttachmentIds.has(id));

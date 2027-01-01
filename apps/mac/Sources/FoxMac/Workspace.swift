@@ -219,30 +219,38 @@ final class Workspace: Surface {
     menu.popUp(positioning: nil, at: .zero, in: details)
   }
 
-  func chatDetailMenu() -> NSMenu {
+  func chatDetailMenu(for chat: String? = nil) -> NSMenu {
     let menu = NSMenu()
     menu.appearance = appearance
-    let selected = contextChat.map { p.detail(of: $0.id) }
+    let detailChat = chat ?? commandChat?.id
+    let selected = detailChat.map { p.detail(of: $0) }
     for level in ChatDetail.allCases {
-      menu.chatAction(NativeStrings.text(level.title)) { [weak self] in self?.setChatDetail(level) }
+      menu.chatAction(NativeStrings.text(level.title), enabled: detailChat != nil) { [weak self] in
+        guard let detailChat else { return }
+        self?.setChatDetail(level, of: detailChat)
+      }
       menu.items.last?.state = level == selected ? .on : .off
       menu.items.last?.toolTip = NativeStrings.text(level.explanation)
     }
-    if !s.terminal, let transcript = focused?.transcript, let chat = focused?.id {
+    if !s.terminal, let terminalChat = chat ?? focused?.id {
       menu.addItem(.separator())
-      menu.chatAction("Terminal view") { [weak self, weak transcript] in
+      menu.chatAction("Terminal view") { [weak self] in
         guard let self else { return }
-        terminalTranscriptChats.formSymmetricDifference([chat])
-        transcript?.setDetail(p.detail(of: chat), terminal: terminalTranscriptChats.contains(chat))
+        terminalTranscriptChats.formSymmetricDifference([terminalChat])
+        showChatDetails()
       }
       menu.items.last?.toolTip = "This chat as a full terminal transcript"
-      menu.items.last?.state = terminalTranscriptChats.contains(chat) ? .on : .off
+      menu.items.last?.state = terminalTranscriptChats.contains(terminalChat) ? .on : .off
     }
     return menu
   }
 
   func setChatDetail(_ level: ChatDetail) {
     guard let chat = commandChat?.id else { return }
+    setChatDetail(level, of: chat)
+  }
+
+  private func setChatDetail(_ level: ChatDetail, of chat: String) {
     let app = owner?.root
     var spaces = [self]
     for space in [app?.workspace].compactMap({ $0 }) + (app?.children.map(\.workspace) ?? []) where !spaces.contains(where: { $0 === space }) {

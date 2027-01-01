@@ -116,8 +116,17 @@ struct WireAnswer: Codable, Sendable {
   let threadId: String
   let requestId: String
   let answers: [String: QuestionAnswer]?
+  var attachmentsByQuestionId: [String: [Attachment]]?
   let decision: ApprovalDecision?
   let feedback: String?
+}
+
+struct WireQueuedEdit: Encodable, Sendable {
+  let type = Wire.queuedRunEdit
+  let threadId, commandId, runId, text: String
+  let expectedText: String?
+  let attachments: [Attachment]?
+  var expectedAttachments: [String]? = nil
 }
 
 struct WireRename: Codable, Sendable {
@@ -323,6 +332,7 @@ struct WireOption: Codable, Sendable {
   let label: String
   let value: String?
   let description: String?
+  let preview: String?
 }
 
 struct WireQuestion: Codable, Sendable {
@@ -359,6 +369,11 @@ struct WireFileChange: Codable, Sendable {
 }
 
 struct WireItem: Codable, Sendable {
+  struct QuestionAnswer: Codable, Sendable {
+    let attachmentsByQuestionId: [String: [Attachment]]?
+  }
+
+  let questionAnswer: QuestionAnswer?
   let id: String?
   let type: String?
   let title: String?
@@ -366,6 +381,7 @@ struct WireItem: Codable, Sendable {
   let updatedAt: String?
   let requestId: String?
   let questions: [WireQuestion]?
+  let responseMode: String?
   let diffStr: String?
   let fileName: String?
   let status: String?

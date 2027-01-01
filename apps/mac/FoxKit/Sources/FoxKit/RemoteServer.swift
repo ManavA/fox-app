@@ -443,10 +443,9 @@ extension ComputerRouter {
           answers: nil, decision: decision, feedback: feedback))
     case .changeQueued(let id, let run, let action):
       try await call(Wire.dispatch, ["type": "queued-run." + action.rawValue, "commandId": key, "threadId": id, "runId": run])
-    case .editQueued(let id, let run, let text, let expected):
-      var edit = ["type": Wire.queuedRunEdit, "threadId": id, "commandId": key, "runId": run, "text": text]
-      edit["expectedText"] = expected
-      try await call(Wire.dispatch, edit)
+    case .editQueued(let id, let run, let text, let expected, let files, let baseline):
+      try await call(Wire.dispatch, WireQueuedEdit(threadId: id, commandId: key, runId: run, text: text,
+        expectedText: expected, attachments: files, expectedAttachments: baseline))
     case .resumeQueue(let id):
       try await call(Wire.dispatch, ["type": "queue.resume", "commandId": key, "threadId": id])
     case .moveQueued(let id, let run, let before):
@@ -541,6 +540,12 @@ extension ComputerRouter {
     case .answer(let id, let request, let answers):
       try await dispatch(
         .respond(id, requestID: request, answers: answers.mapValues(QuestionAnswer.text)))
+    case .respondWithFiles(let id, let request, let answers, let files):
+      try await call(
+        Wire.dispatch,
+        WireAnswer(
+          type: Wire.runtimeRequestRespond, commandId: key, threadId: id, requestId: request,
+          answers: answers, attachmentsByQuestionId: files, decision: nil, feedback: nil))
     case .respond(let id, let request, let answers):
       try await call(
         Wire.dispatch,

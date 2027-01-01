@@ -9,7 +9,7 @@ import Testing
     let run = "run-\(n)"
     let at = Double(n * 100)
     var rows = [LookFixture.user("ask-\(n)", "Question \(n)", at: at, run: run)]
-    rows += [ChatMessage(id: "think-\(n)", role: .tool, text: "The sum is rounded once.", createdAt: LookFixture.start.addingTimeInterval(at + 1),
+    rows += [ChatMessage(id: "think-\(n)", role: .tool, text: "The sum is rounded once.\nEach line stays exact.", createdAt: LookFixture.start.addingTimeInterval(at + 1),
       runID: run, detail: .thinking)]
     rows += (0..<steps).map { step in
       LookFixture.command("step-\(n)-\(step)", "check \(step)", at: at + 2 + Double(step), run: run,
@@ -66,11 +66,12 @@ import Testing
     #expect(words(every).contains { $0.contains("line 0") && $0.contains("line 39") && !$0.contains("line 20\n") })
     #expect(lookViews(every).contains { ($0 as? NSButton)?.title == "Show all 40 lines" })
     every.scrollToStart()
-    #expect(!words(every).contains { $0.contains("rounded once") })
+    #expect(words(every).contains { $0.contains("rounded once") })
+    #expect(!words(every).contains { $0.contains("stays exact") })
     let full = transcript(turn(0, steps: 1), .everything)
     #expect(words(full).contains { $0.contains("line 0") && $0.contains("line 39") && !$0.contains("line 20\n") })
     full.scrollToStart()
-    #expect(words(full).contains { $0.contains("rounded once") })
+    #expect(words(full).contains { $0.contains("stays exact") })
   }
 
   @Test func theTerminalStyleKeepsTheChosenAmount() {

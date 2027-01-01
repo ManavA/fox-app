@@ -415,18 +415,19 @@ extension Conversation {
       branch.title = change?.local ?? choices.branch ?? draftBranchName ?? NativeStrings.text("Current branch")
       branch.isEnabled = hasDraftProject && editable && online && !switchingDraftBranch
       checkout.isEnabled = hasDraftProject && editable && !separateWorktrees && !switchingDraftBranch
-      permission.isEnabled = editable && online
+      permission.isEnabled = mayReply && editable && online
     } else {
       checkout.title = NativeStrings.text("Project folder")
       checkoutExplanation.isHidden = true
       checkout.isEnabled = false
       branch.title = existingCheckout?.branch ?? NativeStrings.text("Current branch")
       branch.isEnabled = false
-      draftPermissionIndex = NewChatChoices.permissions.firstIndex(of: existingCheckout?.runtimeMode ?? "") ?? 0
+      let savedIndex = NewChatChoices.permissions.firstIndex(of: existingCheckout?.runtimeMode ?? "") ?? 0
+      draftPermissionIndex = availableDraftPermissions.contains(savedIndex) ? savedIndex : availableDraftPermissions[0]
       #if FOX_STORE
         permission.isEnabled = false
       #else
-        permission.isEnabled = existingCheckout != nil && online && !draft.sending
+        permission.isEnabled = mayReply && existingCheckout != nil && online && !draft.sending
       #endif
     }
     if new && !offersDraftWorkspaceChoices {
@@ -447,7 +448,7 @@ extension Conversation {
     permission.imageHugsTitle = true
     permission.image = ChromeGlyph.spaced(
       s.symbol(NewChatChoices.permissionSymbols[draftPermissionIndex], size: new ? 11 : 12), trailing: 4)
-    permission.toolTip = permission.title + " · " + NativeStrings.text(NewChatChoices.permissionDescriptions[draftPermissionIndex])
+    permission.toolTip = replyBlock ?? permission.title + " · " + NativeStrings.text(NewChatChoices.permissionDescriptions[draftPermissionIndex])
     permission.setAccessibilityHelp(NativeStrings.text(NewChatChoices.permissionDescriptions[draftPermissionIndex]))
     #if !FOX_STORE
       if superAgentFlow?.state.on == true {

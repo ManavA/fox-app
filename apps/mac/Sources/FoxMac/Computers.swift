@@ -195,11 +195,11 @@ extension Workspace {
     ComputerID.computer(id) ?? owner?.root.homeID ?? serverInfo?.environmentID ?? ""
   }
 
-  func chatWriteBlock(_ id: String) -> String? {
+  func chatWriteBlock(_ id: String, permission: String = "orchestration:operate") -> String? {
     guard live else { return nil }
     let rights = facts(for: id).permissions
-    return rights.isEmpty || rights.contains("orchestration:operate")
-      ? nil : NativeStrings.text("This device may only read here.")
+    if rights.contains(permission) || permission == "orchestration:operate" && rights.isEmpty { return nil }
+    return NativeStrings.text("This device may only read here.")
   }
 
   func mayOperate(_ id: String?) -> Bool {

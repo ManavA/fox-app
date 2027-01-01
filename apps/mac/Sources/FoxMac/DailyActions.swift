@@ -4,15 +4,22 @@ import FoxKit
 extension Conversation {
   func sendActionMenu() -> NSMenu {
     let menu = NSMenu()
-    menu.chatAction("Queue after current run", enabled: send.isEnabled) { [weak self] in
-      self?.submit(queue: true)
+    let request = composerRequest.message?.id, edit = draft.queueFiles
+    let run = activeRunID
+    func stillShowsDraft() -> Bool {
+      composerRequest.message?.id == request && draft.queueFiles === edit
     }
-    menu.chatAction(
-      "Steer current run", enabled: send.isEnabled && activeRunID != nil && !draft.freshContext
-    ) {
-      [weak self] in _ = self?.steerDraft()
+    chatWriteAction(in: menu, "Queue after current run", enabled: send.isEnabled) { [weak self] in
+      guard let self, stillShowsDraft() else { return }
+      submit(queue: true)
     }
-    menu.items.last?.toolTip = "Control-Return"
+    chatWriteAction(in: menu,
+      "Steer current run", enabled: send.isEnabled && run != nil && !draft.freshContext
+    ) { [weak self] in
+      guard let self, let run, run == activeRunID, stillShowsDraft() else { return }
+      _ = steerDraft()
+    }
+    if mayReply { menu.items.last?.toolTip = "Control-Return" }
     return menu
   }
 
@@ -43,8 +50,7 @@ extension Conversation {
   }
 
   func resume() {
-    guard mayReply else { return }
-    guard canResume, let run = resumableRun else { return }
+    guard mayReply, canResume, let run = resumableRun else { return }
     draft.sending = true
     refresh()
     Task {
@@ -80,8 +86,8 @@ extension Workspace {
   }
 
   func markUnread(_ id: String) {
-    if let reason = chatWriteBlock(id) { report(reason); return }
     guard !id.isEmpty, shell.chats.contains(where: { $0.id == id }) else { return }
+    if let reason = chatWriteBlock(id) { report(reason); return }
     unreadSubmitted.remove(id)
     readResults[id] = shell.chats.first { $0.id == id }?.resultAt
     dispatch(.markRead(id, false), for: id)
@@ -92,6 +98,10 @@ extension Workspace {
     guard window?.attachedSheet == nil, NSApp.keyWindow == nil || NSApp.keyWindow === window,
       (window?.firstResponder as? NSTextView)?.hasMarkedText() != true
     else { return false }
+    if let viewer = PictureViewer.shown(in: window) {
+      viewer.dismiss()
+      return true
+    }
     if palette != nil {
       hidePalette()
       return true
@@ -116,11 +126,11 @@ extension Workspace {
     guard terminal == nil, selected?.isBrowser != true else { return false }
     if let chat = focused {
       #if !FOX_STORE
-        if chat.speech.active { chat.sendAfterSpeech = nil; chat.speech.cancel(); return true }
+        if chat.speech.active { chat.discardDictation(); return true }
       #endif
       if chat.draft.heldAttachmentSend != nil { chat.cancelHeldAttachmentSend(); return true }
-      if chat.draft.queueEdit != nil { chat.cancelQueueEdit(); return true }
-      if !chat.suggestions.values.isEmpty {
+      if chat.draft.queueEdit != nil { chat.cancelQueueEdit(preserveChanges: true); return true }
+      if !chat.suggestions.isHidden {
         chat.dismissSuggestions()
         return true
       }
@@ -128,15 +138,11 @@ extension Workspace {
         chat.hideFind()
         return true
       }
-      if let text = window?.firstResponder as? NSTextView, text.isEditable {
-        guard text === chat.editor, !chat.editor.hasMarkedText(),
-          chat.editor.string.isEmpty, chat.draft.files.isEmpty
-        else { return false }
-      }
-      if chat.working && chat.online && chat.mayReply {
+      if chat.working && chat.online && chat.escapeStops {
         chat.escapeRun()
         return true
       }
+      if (window?.firstResponder as? NSTextView)?.isEditable == true { return false }
     }
     if let effectiveZoom {
       toggleZoom(effectiveZoom)

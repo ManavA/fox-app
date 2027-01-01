@@ -145,6 +145,7 @@ struct SavedWorkspace: Codable {
     var pendingFirstMessage: FirstMessage? = nil
     var pendingFirstUploads: [Int: FoxKit.Attachment]? = nil
     var queueEdit: QueuedPromptEdit? = nil
+    var answerDrafts: [String: AnswerDraft.Saved]? = nil
     var placeChosen: Bool? = nil
   }
   var windows: [SavedWorkspace]?
@@ -195,14 +196,17 @@ struct SavedWorkspace: Codable {
     #endif
     drafts = w.drafts.compactMapValues { draft in
       let text = draft.queueEdit?.previousText ?? draft.text
-      let edit = draft.queueEdit.map { QueuedPromptEdit(run: $0.run, previousText: $0.previousText, text: draft.text, original: $0.text) }
+      let edit = draft.queueEdit.map { QueuedPromptEdit(run: $0.run, previousText: $0.previousText, text: draft.text, original: $0.text,
+        files: $0.files, contents: draft.queueFiles?.files) }
         ?? draft.pendingQueueEdit
-      guard !text.isEmpty || !draft.files.isEmpty || draft.freshContext || draft.newChat != nil || edit != nil
+      let answers = draft.answerDrafts.compactMapValues(\.saved)
+      guard !text.isEmpty || !draft.files.isEmpty || draft.freshContext || draft.newChat != nil || edit != nil || !answers.isEmpty
       else { return nil }
       return Message(text: text, files: draft.files, freshContext: draft.freshContext ? true : nil,
         newChat: draft.newChat, selection: draft.newChat == nil ? nil : draft.selection,
         pendingFirstMessage: draft.pendingFirstMessage,
         pendingFirstUploads: draft.pendingLaunch ? draft.uploadedFiles : nil, queueEdit: edit,
+        answerDrafts: answers.isEmpty ? nil : answers,
         placeChosen: draft.newChat == nil ? nil : draft.worktreeManuallyChosen)
     }
   }
@@ -237,6 +241,7 @@ struct SavedWorkspace: Codable {
       draft.pendingFirstMessage = item.pendingFirstMessage
       draft.uploadedFiles = item.pendingFirstUploads ?? [:]
       draft.pendingQueueEdit = item.queueEdit
+      draft.answerDrafts = item.answerDrafts?.mapValues { AnswerDraft(saved: $0, preferences: w.p) } ?? [:]
       return draft
     }
   }

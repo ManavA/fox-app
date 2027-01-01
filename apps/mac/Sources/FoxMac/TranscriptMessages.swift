@@ -31,9 +31,42 @@ extension ChatMessage {
     return inputIntent == "promoted_queued_to_steer" ? "Steer · promoted from queue" : "Steer"
   }
 
+  /// What a steer status means, in a sentence.
+  var deliveryHelp: String? {
+    guard sending != true, deliveryState != .failed, inputIntent == "steer" || inputIntent == "promoted_queued_to_steer" else { return nil }
+    switch deliveryState {
+    case .pending:
+      return "Waiting for the agent to read this. It reads steers between steps, after a running command finishes."
+    case .cancelled: return "Stopped before the agent confirmed reading this. It may not have been delivered."
+    default:
+      return inputIntent == "steer" ? "Steered the active turn" : "Originally queued, then promoted to steer the active turn"
+    }
+  }
+
+  /// The first line of a thought, for the closed row.
+  @MainActor var thoughtLine: String? {
+    guard case .thinking = detail else { return nil }
+    let line = TranscriptSpeech.spoken(text.replacing("<think>", with: "")).split(whereSeparator: \.isNewline).first.map(String.init)
+    return line?.isEmpty == false ? line : nil
+  }
+
+  @MainActor var localCopyNote: String? {
+    guard retryPreparation == true, let localBaseRef else { return nil }
+    let name = ["refs/heads/", "refs/remotes/"].first(where: localBaseRef.hasPrefix).map { String(localBaseRef.dropFirst($0.count)) } ?? localBaseRef
+    return said("This computer has a copy of %1$@. It may be older than the branch on the remote.", name)
+  }
+
   @MainActor var promptLink: String? {
     Workspace.palettePromptLink(promptText.trimmingCharacters(in: .whitespacesAndNewlines), repositoryKey: nil, provider: nil, model: nil)?
       .absoluteString
+  }
+}
+
+/// Where copied words go and how a place for a file is asked. A test takes both over.
+@MainActor enum Handover {
+  static var board = NSPasteboard.general
+  static var place: (NSSavePanel, NSWindow, @escaping (URL) -> Void) -> Void = { panel, window, done in
+    panel.beginSheetModal(for: window) { if $0 == .OK, let url = panel.url { done(url) } }
   }
 }
 
@@ -45,8 +78,7 @@ extension MessageRow {
     let panel = NSSavePanel()
     panel.appearance = effectiveAppearance
     panel.nameFieldStringValue = (name as NSString).lastPathComponent
-    panel.beginSheetModal(for: window) { result in
-      guard result == .OK, let url = panel.url else { return }
+    Handover.place(panel, window) { url in
       do { try data.write(to: url, options: .atomic) } catch { window.presentError(error) }
     }
   }
@@ -101,13 +133,14 @@ extension Transcript {
 
   func replyToResponse(_ message: ChatMessage) {
     guard let conversation else { return }
-    let excerpt = String(message.text.prefix(1200)).split(
-      separator: "\n", omittingEmptySubsequences: false
-    )
-    .map { "> " + $0 }.joined(separator: "\n")
-    let old = conversation.editor.string
+    var excerpt = String(message.text.prefix(1200))
+    if excerpt.count < message.text.count {
+      excerpt = excerpt.replacing(/\s\S*$/, with: "") + "…"
+    }
+    excerpt = excerpt.split(separator: "\n", omittingEmptySubsequences: false).map { "> " + $0 }.joined(separator: "\n")
+    let old = conversation.editor.promptText
     let prefix = old.isEmpty ? "" : old + "\n\n"
-    conversation.editor.string = prefix + excerpt + "\n\n"
+    conversation.editor.setPrompt(prefix + excerpt + "\n\n", style: conversation.s)
     conversation.editor.setSelectedRange(
       NSRange(location: conversation.editor.string.utf16.count, length: 0))
     conversation.editor.didChangeText()
@@ -115,7 +148,8 @@ extension Transcript {
   }
 
   func savePlan(path: String, markdown: String) {
-    guard let conversation, let remote = conversation.server as? RemoteServer else { return }
+    guard let conversation, let remote = conversation.server as? RemoteServer,
+      conversation.workspaceWriteBlock == nil else { return }
     let chat = conversation.id
     Task { [weak conversation] in
       do {

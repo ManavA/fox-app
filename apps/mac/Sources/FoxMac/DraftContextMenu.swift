@@ -603,8 +603,7 @@ extension Conversation {
 
   var availableDraftPermissions: [Int] {
     let all = Array(NewChatChoices.permissions.indices)
-    guard let choices = draft.newChat else { return all }
-    let groups = choices.selectedModels?.map { model in
+    let groups = draft.newChat?.selectedModels?.map { model in
       catalog.first { $0.instanceId == model.instanceId }?.supportedRuntimeModes ?? []
     } ?? [provider?.supportedRuntimeModes ?? []]
     guard !groups.contains(where: \.isEmpty) else { return all }
@@ -630,15 +629,23 @@ extension Conversation {
     }
   }
 
+  /// What the limits depend on: the agent and the folder of this chat.
+  var permissionTarget: DraftPermissionTarget? {
+    guard online, draft.newChat != nil || existingCheckout != nil else { return nil }
+    let instances = Set(draft.newChat?.selectedModels?.map(\.instanceId) ?? [draft.selection?.instanceId].compactMap { $0 })
+    let project = workspace?.shell.chats.first { $0.id == id }?.projectID
+    let path = draft.newChat == nil
+      ? existingCheckout?.worktreePath ?? workspace?.shell.projects.first { $0.id == project }?.path
+      : draft.newChat?.worktreePath ?? draftProject?.path ?? draft.newChat?.folder
+    return DraftPermissionTarget(session: place.serverInfo?.sessionID, instance: instances.count == 1 ? instances.first : nil, path: path)
+  }
+
   func updateDraftPermissionLimits() {
-    guard let remote = server as? RemoteServer, online, draft.newChat != nil else {
+    guard let remote = server as? RemoteServer, let target = permissionTarget else {
       draftPermissionTask?.cancel()
       draftPermissionTarget = nil
       return
     }
-    let instances = Set(draft.newChat?.selectedModels?.map(\.instanceId) ?? [draft.selection?.instanceId].compactMap { $0 })
-    let target = DraftPermissionTarget(session: place.serverInfo?.sessionID,
-      instance: instances.count == 1 ? instances.first : nil, path: draft.newChat?.worktreePath ?? draftProject?.path ?? draft.newChat?.folder)
     guard draftPermissionTarget != target else { return }
     draftPermissionTask?.cancel()
     draftPermissionTarget = target
@@ -669,13 +676,19 @@ extension Conversation {
     }
     #if !FOX_STORE
       guard let remote = server as? RemoteServer else { return }
-      changeChat {
-        try await remote.configureChat(self.id, permissions: mode)
-        self.existingCheckout = try await remote.composerCheckout(self.id)
-        self.refresh()
-      }
+      changeChatPermission(mode, on: remote)
     #endif
   }
+
+  #if !FOX_STORE
+  func changeChatPermission(_ mode: String, on remote: RemoteServer) {
+    changeChat {
+      try await remote.configureChat(self.id, permissions: mode)
+      self.existingCheckout = try await remote.composerCheckout(self.id)
+      self.refresh()
+    }
+  }
+  #endif
 }
 
 final class DraftFloatingMenu: Surface {

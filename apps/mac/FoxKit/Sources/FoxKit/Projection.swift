@@ -316,7 +316,7 @@ extension WireItem {
         Question(
           id: q.id, text: q.question,
           choices: q.options.map {
-            .init(label: $0.label, value: $0.value ?? $0.label, description: $0.description)
+            .init(label: $0.label, value: $0.value ?? $0.label, description: $0.description, preview: $0.preview)
           }, allowsText: q.allowCustomAnswer ?? true, multiple: q.multiSelect ?? false,
           required: q.required, minSelections: q.minSelections, initialAnswer: q.initialAnswer, header: q.header)
       }
@@ -324,6 +324,12 @@ extension WireItem {
         id: id, role: .question, text: list.map(\.text).joined(separator: "\n"), createdAt: time,
         options: list.first?.choices.map(\.label) ?? [], requestID: requestId, runID: runId,
         state: row.state, detail: .questions(list))
+      row.dismissible = responseMode == "message" ? true : nil
+      if let files = questionAnswer?.attachmentsByQuestionId {
+        let ids = list.map(\.id)
+        let order = ids + files.keys.filter { !ids.contains($0) }.sorted()
+        row.attachments = order.flatMap { files[$0] ?? [] }
+      }
     default: return nil
     }
     row.requestKind = requestKind

@@ -2,7 +2,8 @@ import AppKit
 import FoxKit
 
 final class ComposerSuggestions: Surface {
-  private let rows = NSStackView()
+  private let rows = Surface()
+  private let scroll = NSScrollView()
   private var buttons = [SuggestionRow]()
   private var query = ""
   private(set) var values = [String]()
@@ -20,9 +21,11 @@ final class ComposerSuggestions: Surface {
     self.style = style
     super.init(frame: .zero)
     Overlay.paint(self, style)
-    rows.orientation = .vertical
-    rows.alignment = .leading
-    rows.spacing = 0
+    scroll.documentView = rows
+    scroll.drawsBackground = false
+    scroll.hasVerticalScroller = true
+    scroll.autohidesScrollers = true
+    scroll.scrollerStyle = .overlay
     setAccessibilityRole(.group)
     setAccessibilityLabel("Composer suggestions")
     isHidden = true
@@ -31,22 +34,19 @@ final class ComposerSuggestions: Surface {
   required init?(coder: NSCoder) { fatalError() }
 
   func show(_ values: [String], query: String = "", descriptions: [String: String] = [:], labels: [String: String] = [:]) {
-    let visible = Array(values.prefix(7))
+    let visible = Array(values.prefix(Self.most))
     guard self.values != visible || self.query != query || !note.isHidden else { return }
     note.isHidden = true
     self.values = visible
     self.query = query
     for button in buttons {
-      rows.removeArrangedSubview(button)
       button.removeFromSuperview()
     }
     buttons = self.values.map { value in
       let entry = Self.entry(value, description: descriptions[value], label: labels[value])
       let button = SuggestionRow(entry, query: query, style: style)
       button.run = { [weak self] in self?.choose?(value) }
-      rows.addArrangedSubview(button)
-      button.heightAnchor.constraint(equalToConstant: Self.rowHeight).isActive = true
-      button.widthAnchor.constraint(equalTo: rows.widthAnchor).isActive = true
+      rows.addSubview(button)
       return button
     }
     isHidden = buttons.isEmpty
@@ -56,6 +56,8 @@ final class ComposerSuggestions: Surface {
   }
 
   static let rowHeight: CGFloat = 28
+  static let visibleRows = 7
+  private static let most = 100
   static func selection(_ s: Style) -> NSColor { s.overlayChosen }
   static let teamPrefix = "team:"
   struct Entry { let symbol, name, detail: String }
@@ -95,15 +97,18 @@ final class ComposerSuggestions: Surface {
     note.stringValue = text
     note.isHidden = false
     if note.superview == nil { addSubview(note) }
+    note.setAccessibilityLabel(text)
     isHidden = false
     superview?.needsLayout = true
   }
-  var lineCount: Int { note.isHidden ? values.count : 1 }
+  var lineCount: Int { note.isHidden ? min(values.count, Self.visibleRows) : 1 }
 
   func move(_ delta: Int) {
     guard !values.isEmpty else { return }
     index = (index + delta + values.count) % values.count
     paintSelection()
+    superview?.layoutSubtreeIfNeeded()
+    buttons[index].scrollToVisible(buttons[index].bounds)
     if window?.isKeyWindow == true {
       NSAccessibility.post(
         element: self, notification: .announcementRequested,
@@ -122,7 +127,11 @@ final class ComposerSuggestions: Surface {
 
   override func layout() {
     super.layout()
-    put(rows, 5, 5, bounds.width - 10, bounds.height - 10)
+    put(scroll, 5, 5, bounds.width - 10, bounds.height - 10)
+    rows.frame.size = NSSize(width: scroll.contentSize.width, height: CGFloat(buttons.count) * Self.rowHeight)
+    for (row, button) in buttons.enumerated() {
+      rows.put(button, 0, CGFloat(row) * Self.rowHeight, rows.bounds.width, Self.rowHeight)
+    }
     if !note.isHidden { put(note, 13, 10, bounds.width - 26, 18) }
   }
 }
@@ -264,8 +273,9 @@ extension Conversation {
         if value.hasPrefix("@") {
           editor.insertFileMention(String(value.dropFirst()), in: range, style: s)
         } else {
-          let promptValue = value.hasPrefix("/skill:") ? "$" + value.dropFirst(7) : value
-          replaceSuggestion(promptValue + " ", range: range)
+          let skill = value.hasPrefix("/skill:") ? String(value.dropFirst(7)) : value.hasPrefix("$") ? String(value.dropFirst()) : nil
+          if let skill { editor.insertMention("$" + skill, in: range, style: s) }
+          else { replaceSuggestion(value + " ", range: range) }
         }
       }
       dismissSuggestions()
@@ -307,18 +317,33 @@ extension Conversation {
       let shown = ranked.prefix(room) + prompts.map(Self.promptValue) + ranked.dropFirst(room)
       suggestions.show(Array(shown), query: query, descriptions: descriptions,
         labels: skillOnly ? labels : labels.filter { $0.key.hasPrefix(Self.promptPrefix) })
+      if shown.isEmpty, provider != nil {
+        suggestions.explain(said(skillOnly ? "No skill matches “%1$@”" : "No command matches “%1$@”", query))
+      }
     } else if fileNames != nil || server is any ComposerServer {
       let names = fileNames
       suggestionTask = Task { [weak self] in
         do {
           try await Task.sleep(for: .milliseconds(120))
           let query = String(token.dropFirst())
-          async let crew = self?.loadTeam() ?? []
-          let paths = try await names?(query) ?? []
-          let choices = Self.teamChoices(await crew, query: query)
+          let slow = Task { [weak self] in
+            try await Task.sleep(for: .milliseconds(200))
+            guard let self, !Task.isCancelled, editor.string == snapshot,
+              editor.selectedRange() == selection else { return }
+            suggestions.explain(NativeStrings.text("Searching files…"))
+          }
+          defer { slow.cancel() }
+          let (paths, choices) = try await withTaskCancellationHandler {
+            async let crew = self?.loadTeam() ?? []
+            let paths = try await names?(query) ?? []
+            return (paths, Self.teamChoices(await crew, query: query))
+          } onCancel: {
+            slow.cancel()
+          }
           guard let self, !Task.isCancelled, editor.string == snapshot,
             editor.selectedRange() == selection
           else { return }
+          slow.cancel()
           teamAddresses = choices
           let ranked = ComposerSuggestions.ranked(paths, query: query) { path in
             let name = (path as NSString).lastPathComponent
@@ -329,7 +354,9 @@ extension Conversation {
             suggestions.explain(said("No file named “%1$@”", String(token.dropFirst())))
           }
         } catch {
-          if force, !Task.isCancelled { self?.report?(error.localizedDescription) }
+          guard !Task.isCancelled, let self else { return }
+          suggestions.show([])
+          if force { report?(error.localizedDescription) }
         }
       }
     }
@@ -368,16 +395,18 @@ extension Conversation {
   func dismissSuggestions() {
     suggestionTask?.cancel()
     suggestions.show([])
+    updateStopHint()
   }
 
   func handleEditorKey(_ event: NSEvent) -> Bool {
     let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+    if modifiers.isEmpty, event.keyCode == 53, !suggestions.isHidden {
+      dismissSuggestions()
+      return true
+    }
     if modifiers.isEmpty, suggestions.values.isEmpty, takeNextPrompt(event) { return true }
     if modifiers.isEmpty, !suggestions.values.isEmpty {
       switch event.keyCode {
-      case 53:
-        dismissSuggestions()
-        return true
       case 126:
         suggestions.move(-1)
         return true
@@ -539,6 +568,22 @@ extension Editor {
   private static let fileReferencePattern = try! NSRegularExpression(
     pattern: #"\[(?:\\.|[^\]\\\n])*\]\(\./([^()\n]+)\)"#)
 
+  private static let secretPattern = try! NSRegularExpression(
+    pattern: #"\b([A-Za-z_][A-Za-z0-9_]{0,63}) \(saved in `[^`\n]+`; read it inside commands and never print it\)"#)
+  static func hasSecretReference(_ text: String) -> Bool {
+    secretPattern.firstMatch(in: text, range: NSRange(location: 0, length: text.utf16.count)) != nil
+  }
+
+  private static let skillPattern = try! NSRegularExpression(pattern: #"(?<!\S)\$([^\s$]+)(?!\S)"#)
+
+  /// A skill as a chip. The agent still gets `$name`.
+  func insertMention(_ reference: String, in range: NSRange, style: Style) {
+    let attachment = FileMention(path: String(reference.dropFirst()), reference: reference, style: style)
+    let value = NSMutableAttributedString(attributedString: NSAttributedString(attachment: attachment))
+    value.append(NSAttributedString(string: " ", attributes: typingAttributes))
+    insertText(value, replacementRange: range)
+  }
+
   var promptText: String { Self.wireText(attributedString()) }
 
   private static func wireText(_ value: NSAttributedString) -> String {
@@ -554,15 +599,32 @@ extension Editor {
   func setPrompt(_ text: String, style: Style) {
     let value = NSMutableAttributedString(string: text, attributes: typingAttributes)
     let plain = text as NSString
-    let matches = Self.fileReferencePattern.matches(in: text, range: NSRange(location: 0, length: plain.length))
-    for match in matches.reversed() {
-      guard let path = plain.substring(with: match.range(at: 1)).removingPercentEncoding,
-        Conversation.fileReference(path) == plain.substring(with: match.range)
-      else { continue }
+    let all = NSRange(location: 0, length: plain.length)
+    let matches = [Self.fileReferencePattern, Self.secretPattern, Self.skillPattern].flatMap { $0.matches(in: text, range: all) }
+      .sorted {
+        if $0.range.location == $1.range.location { return $0.range.length > $1.range.length }
+        return $0.range.location < $1.range.location
+      }
+    var chips = [(NSRange, NSAttributedString)]()
+    var end = 0
+    for match in matches {
+      guard match.range.location >= end else { continue }
+      let reference = plain.substring(with: match.range)
+      let path: String
+      if match.regularExpression === Self.fileReferencePattern {
+        guard let file = plain.substring(with: match.range(at: 1)).removingPercentEncoding,
+          Conversation.fileReference(file) == reference else { continue }
+        path = file
+      } else {
+        path = plain.substring(with: match.range(at: 1))
+        guard match.regularExpression === Self.secretPattern || skillNames.contains(path) else { continue }
+      }
       let attachment = NSAttributedString(attachment: FileMention(
-        path: path, reference: plain.substring(with: match.range), style: style))
-      value.replaceCharacters(in: match.range, with: attachment)
+        path: path, reference: reference, style: style))
+      chips.append((match.range, attachment))
+      end = NSMaxRange(match.range)
     }
+    for (range, attachment) in chips.reversed() { value.replaceCharacters(in: range, with: attachment) }
     textStorage?.setAttributedString(value)
     styleMarkdown(style)
   }

@@ -35,17 +35,7 @@ extension MessageRow {
     heading.imagePosition = .imageTrailing
     heading.title = "Plan"
     heading.alignment = .left
-    let menu = NSMenu()
-    let markdown = item.planMarkdown
-    menu.chatAction("Copy to clipboard") {
-      NSPasteboard.general.clearContents()
-      NSPasteboard.general.setString(markdown, forType: .string)
-    }
-    menu.chatAction("Download as markdown") { [weak self] in self?.downloadPlan(markdown) }
-    menu.chatAction("Save to workspace…", enabled: savePlan != nil && !item.streaming) {
-      [weak self] in
-      self?.showPlanPath(markdown)
-    }
+    let markdown = item.planMarkdown, menu = planMenu(item)
     let actions = s.button("Plan actions", "ellipsis") {}
     actions.run = { [weak actions] in
       guard let actions else { return }
@@ -65,14 +55,31 @@ extension MessageRow {
     return card
   }
 
+  func planMenu(_ item: ChatMessage) -> NSMenu {
+    let menu = NSMenu(), markdown = item.planMarkdown
+    menu.chatAction("Copy to clipboard") {
+      Handover.board.clearContents()
+      Handover.board.setString(markdown, forType: .string)
+    }
+    menu.chatAction("Download as markdown") { [weak self] in self?.downloadPlan(markdown) }
+    menu.chatAction("Save to workspace…", enabled: savePlan != nil && savePlanBlock == nil && !item.streaming) {
+      [weak self] in
+      self?.showPlanPath(markdown)
+    }
+    if let savePlanBlock {
+      menu.items.last?.subtitle(savePlanBlock)
+      menu.items.last?.toolTip = savePlanBlock
+    }
+    return menu
+  }
+
   private func downloadPlan(_ markdown: String) {
     guard let window else { return }
     let panel = NSSavePanel()
     panel.appearance = effectiveAppearance
     panel.nameFieldStringValue = "plan.md"
     if let type = UTType(filenameExtension: "md") { panel.allowedContentTypes = [type] }
-    panel.beginSheetModal(for: window) { response in
-      guard response == .OK, let url = panel.url else { return }
+    Handover.place(panel, window) { url in
       do { try markdown.write(to: url, atomically: true, encoding: .utf8) } catch {
         window.presentError(error)
       }

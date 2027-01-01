@@ -291,7 +291,9 @@ sockets.on("connection", (connection) => {
     if (!tag.startsWith("subscribe") && !tag.startsWith("server.get")) log.push({ tag, payload });
     switch (tag) {
       case "orchestration.getThreadProjection":
-        return exit(id, guestShare === "unavailable" ? {} : { thread: { guestShare } });
+        return exit(id, guestShare === "unavailable" ? {} : {
+          thread: { guestShare, runtimeMode: threads.get(payload.threadId)?.runtimeMode ?? "approval-required" },
+        });
       case "guestShare.create":
         return exit(id, { url: "https://example.com/guest#token=sample" });
 
@@ -455,6 +457,7 @@ sockets.on("connection", (connection) => {
                 event: { type: "message.updated", payload: message },
               });
         }
+        if (payload.type === "thread.runtime-mode.set" && row) row.runtimeMode = payload.runtimeMode;
         if (payload.type === "runtime-request.respond" && row) delete row.pendingRuntimeRequest;
         if (payload.type === "thread.metadata.update" && row && payload.title)
           row.title = payload.title;

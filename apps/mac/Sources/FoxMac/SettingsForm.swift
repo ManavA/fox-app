@@ -9,6 +9,7 @@ final class SettingsForm {
   private let problem: NSTextField
   private weak var first: NSView?
   private var save: () -> String? = { nil }
+  private var saveAsync: (() async -> String?)?
   private var closed: () -> Void = {}
   private(set) var saved = false
   private(set) var work: Task<Void, Never>?
@@ -99,6 +100,11 @@ final class SettingsForm {
     show(on: window) { [self] in if !saved { closed() } }
   }
 
+  func presentAsync(on window: NSWindow, onClose: @escaping () -> Void = {}, saveAsync: @escaping () async -> String?) {
+    self.saveAsync = saveAsync
+    present(on: window, onClose: onClose, save: { nil })
+  }
+
   /// Presents a form that is already finished.
   func show(on window: NSWindow, ended: @escaping () -> Void) {
     dialog.present(on: window, completion: ended)
@@ -127,6 +133,20 @@ final class SettingsForm {
     guard !sending else { return }
     if let text = save() {
       tell(text)
+      return
+    }
+    if let saveAsync {
+      sending = true
+      done?.isEnabled = false
+      tell("Saving…", calm: true)
+      work = Task {
+        let problem = await saveAsync()
+        if dialog.panel.sheetParent != nil {
+          if let problem { tell(problem) } else { end() }
+        }
+        sending = false
+        done?.isEnabled = true
+      }
       return
     }
     guard let send else { return end() }

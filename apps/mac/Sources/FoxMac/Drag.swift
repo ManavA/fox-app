@@ -139,6 +139,21 @@ extension Workspace {
     }
 
   func route(_ event: NSEvent) -> NSEvent? {
+    if event.type == .leftMouseDown || event.type == .keyDown && event.keyCode == 48 {
+      // AppKit moves focus after the monitor returns the event.
+      Task { [weak self] in self?.focused?.updateStopHint() }
+    }
+    if let viewer = PictureViewer.shown(in: window) {
+      if event.type == .keyDown {
+        let flags = event.modifierFlags.intersection([.control, .shift, .command, .option])
+        if event.keyCode == 53, flags.isEmpty {
+          viewer.dismiss()
+          return nil
+        }
+        if event.keyCode == 48, flags == .control || flags == [.control, .shift] { return nil }
+      }
+      return event
+    }
     if event.type == .leftMouseDragged || event.type == .leftMouseUp {
       guard let drag = dragSession, !drag.pictured else { return event }
       if event.type == .leftMouseDragged {

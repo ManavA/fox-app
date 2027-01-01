@@ -22,11 +22,31 @@ final class TranscriptSpeech: NSObject, AVSpeechSynthesizerDelegate {
       return
     }
     stop()
-    let speech = AVSpeechUtterance(string: text)
+    let speech = AVSpeechUtterance(string: Self.spoken(text))
     utterance = speech
     message = id
     player.speak(speech)
     changed?(id)
+  }
+
+  /// The words of an answer without Markdown signs. Code blocks are left out, because nobody can follow them by ear.
+  static func spoken(_ text: String) -> String {
+    var lines = [String](), code = false
+    for line in text.components(separatedBy: "\n") {
+      var line = line.trimmingCharacters(in: .whitespaces)
+      if line.hasPrefix("```") { code.toggle(); continue }
+      if code { continue }
+      if line.hasPrefix("|") {
+        let cells = line.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        if cells.allSatisfy({ $0.allSatisfy { "-: ".contains($0) } }) { continue }
+        line = cells.joined(separator: ", ")
+      }
+      line.replace(/^(#{1,6}|>+|[-*+])\s+(\[[ xX]\]\s+)?/, with: "")
+      let words = (try? AttributedString(markdown: line, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+        .map { String($0.characters) } ?? line
+      lines.append(words)
+    }
+    return lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
   func stop() {
