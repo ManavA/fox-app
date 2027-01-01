@@ -14,6 +14,7 @@ import {
 } from "@t3tools/shared/foxLink/browserLink";
 import { browserIdentity, makeBrowserKey } from "@t3tools/shared/foxLink/secureChannel";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -322,5 +323,22 @@ it.live("says that the relay wants an invite word", () =>
   Effect.gen(function* () {
     const { links, code } = yield* host({ ACCESS: "invite" });
     expect(yield* links.offer(code.id)).toEqual({ way: null, why: "word" });
+  }),
+);
+
+it.live("says that the relay has reached its registration limit", () =>
+  Effect.gen(function* () {
+    const today = yield* DateTime.now;
+    const reset = DateTime.startOf(DateTime.add(today, { days: 1 }), "day");
+    const { computer, links, code } = yield* host({
+      ACCESS: "invite",
+      REGISTRATION: "on",
+      DAILY_REGISTRATIONS: "0",
+    });
+    expect(yield* links.offer(code.id)).toEqual({ way: null, why: "limit" });
+    const next = yield* computer.auth.createPairingLink();
+    expect(yield* links.offer(next.id)).toEqual({ way: null, why: "limit" });
+    const { relay } = yield* computer.until(({ relay }) => relay?.state === "paused");
+    expect(relay?.until).toEqual(reset);
   }),
 );

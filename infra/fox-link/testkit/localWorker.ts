@@ -47,6 +47,7 @@ export const startWorker = async (
       bindings: {
         ...(workerOptions.bindings as Record<string, string>),
         ACCESS: "open",
+        REGISTRATION: "off",
         ...bindings,
       },
       outboundService: apple,

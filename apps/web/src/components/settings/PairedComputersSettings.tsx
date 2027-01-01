@@ -38,6 +38,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { textDirection } from "../../textDirection";
 import { formatShortTimestamp } from "../../timestampFormat";
 import { ConnectionStatusDot } from "../ConnectionStatusDot";
+import { RelayOptIn } from "../RelayOptIn";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -123,6 +124,8 @@ export function PairedComputersSettings({
   const remove = useAtomCommand(pairingEnvironment.remove);
   const cancel = useAtomCommand(pairingEnvironment.cancel);
   const computers = state.data?.computers ?? [];
+  const relay = state.data?.relay;
+  const unreachable = computers.find((computer) => computer.status === "off" || computer.oneWay);
   const openLocalNetwork = useOpenLocalNetworkSettings(environmentId);
 
   const removeComputer = async ({ environmentId: computer, label, access }: PairedComputer) => {
@@ -202,6 +205,11 @@ export function PairedComputersSettings({
             }
             onRemove={() => void removeComputer(computer)}
             onOpenLocalNetwork={openLocalNetwork}
+            relayFallback={
+              relay?.on === false && computer === unreachable ? (
+                <RelayOptIn environmentId={environmentId} enabled={false} />
+              ) : null
+            }
           />
         ))
       )}
@@ -235,6 +243,7 @@ export function PairedComputerRow({
   onAnswersWork,
   onRemove,
   onOpenLocalNetwork,
+  relayFallback,
 }: {
   readonly computer: PairedComputer;
   readonly busy: boolean;
@@ -244,6 +253,7 @@ export function PairedComputerRow({
   readonly onRemove: () => void;
   /** Left out where the page cannot be opened from. */
   readonly onOpenLocalNetwork?: (() => void) | undefined;
+  readonly relayFallback?: ReactNode;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -280,6 +290,7 @@ export function PairedComputerRow({
           {computer.localNetworkBlocked === true ? (
             <LocalNetworkButton onOpen={onOpenLocalNetwork} />
           ) : null}
+          {relayFallback}
           {pairedAs === label ? null : (
             <p className="text-xs text-warning-foreground">
               {gt`You paired it as ${{ name: pairedAs }}.`}

@@ -1,31 +1,19 @@
-import { pairingFailureText, pairingRelayTexts } from "@t3tools/client-runtime/state/pairing";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+import { pairingRelayTexts } from "@t3tools/client-runtime/state/pairing";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import {
-  type PairingRelay,
-  PairingError,
-  type PairingRelayInput,
-} from "@t3tools/contracts/pairing";
+import type { PairingRelay, PairingRelayInput } from "@t3tools/contracts/pairing";
 import * as DateTime from "effect/DateTime";
 import * as Redacted from "effect/Redacted";
-import * as Schema from "effect/Schema";
 import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { useClientSettings } from "~/hooks/useSettings";
-import { pairingEnvironment } from "~/state/pairing";
-import { useAtomCommand } from "~/state/use-atom-command";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
+import { RelayPrivacyNote, useChangePairingRelay } from "../RelayOptIn";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
 import { AdvancedSettings } from "./AdvancedSettings";
 import { SettingsRow } from "./settingsLayout";
-
-const isPairingError = Schema.is(PairingError);
 
 /** With one computer only a phone can use it, and only where a page for phones is set up. */
 export const usesRelay = (computers: number, { on, browserPage }: PairingRelay) =>
@@ -40,16 +28,7 @@ export function PairingRelaySettings({
   readonly relay: PairingRelay;
   readonly phonesOnly: boolean;
 }) {
-  const m = useMessages();
-  const setRelay = useAtomCommand(pairingEnvironment.setRelay, { reportFailure: false });
-  const [problem, setProblem] = useState<string | null>(null);
-  const change = async (input: PairingRelayInput) => {
-    setProblem(null);
-    const done = await setRelay({ environmentId, input });
-    if (done._tag !== "Failure" || isAtomCommandInterrupted(done)) return;
-    const failure = squashAtomCommandFailure(done);
-    setProblem(pairingFailureText(isPairingError(failure) ? failure : { reason: "storage" }, m));
-  };
+  const { change, problem } = useChangePairingRelay(environmentId);
   return (
     <PairingRelayRows
       relay={relay}
@@ -88,7 +67,7 @@ export function PairingRelayRows({
           ),
         }}.`
       : phonesOnly && on && state === "off"
-        ? gt`Ready. Fox connects to the relay when you open a chat on another device.`
+        ? gt`Ready. Fox connects to the relay when you choose Connect from anywhere.`
         : phonesOnly && state === "alone"
           ? gt`Connected. No phone or browser is using it now.`
           : phonesOnly && state === "ended"
@@ -101,13 +80,17 @@ export function PairingRelayRows({
     <>
       <SettingsRow
         title={gt`Reach my computers from anywhere`}
-        description={gt`On other networks, the connection goes through a relay. It sees which computers connect, when, from which IP address and how much they send, but not what they send.`}
         status={
-          problem !== null ? (
-            <span role="alert">{problem}</span>
-          ) : text === null ? undefined : (
-            <span role="status">{text}</span>
-          )
+          <div className="space-y-1">
+            <p>
+              <RelayPrivacyNote />
+            </p>
+            {problem !== null ? (
+              <p role="alert">{problem}</p>
+            ) : text === null ? null : (
+              <p role="status">{text}</p>
+            )}
+          </div>
         }
         control={
           <Switch
@@ -117,21 +100,21 @@ export function PairingRelayRows({
           />
         }
       />
-      {wantsWord || (phonesOnly && on && !relay.hasWord) ? (
-        <SavedText
-          title={gt`Invite word`}
-          description={
-            wantsWord
-              ? undefined
-              : gt`Only for a relay that is by invitation. You can add it later.`
-          }
-          secret
-          saved=""
-          onSave={(word) => onChange({ word: Redacted.make(word) })}
-        />
-      ) : null}
       {on ? (
         <AdvancedSettings targetIds={[]}>
+          {wantsWord || (phonesOnly && !relay.hasWord) ? (
+            <SavedText
+              title={gt`Invite word`}
+              description={
+                wantsWord
+                  ? undefined
+                  : gt`Only for a relay that is by invitation. You can add it later.`
+              }
+              secret
+              saved=""
+              onSave={(word) => onChange({ word: Redacted.make(word) })}
+            />
+          ) : null}
           <SavedText
             key={address}
             title={gt`Relay address`}

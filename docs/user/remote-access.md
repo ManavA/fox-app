@@ -1,12 +1,12 @@
 # Remote access
 
-The Mac beta can pair directly over LAN or Tailscale. T3 Connect needs a relay and sign-in configured in the build. Fox-App, the native companion for Mac, iPhone and iPad, connects to a running Fox server and is waiting for Apple’s review. You can pair a phone or tablet through its browser today. The T3 Connect mobile instructions below apply to the upstream T3 Code app.
+The Mac beta can pair directly over LAN or Tailscale. T3 Connect needs a relay and sign-in configured in the build. The native Fox-App for Mac, iPhone and iPad can connect to a running Fox server directly. You can pair a phone or tablet through its browser today. The T3 Connect mobile instructions below apply to the upstream T3 Code app.
 
 Drive Fox from your phone, browser (`app.t3.codes`), or another desktop app while your agents run on a computer or server. The host must stay awake and running while you work.
 
 ## Open a running session on another device
 
-On the host, choose **Open on another device** in the chat header or terminal toolbar. Choose **Watch only**, **Allow replies**, or **Allow terminal control** as offered. The dialog describes what the device can do across the host. Scan the QR code to open the selected chat or terminal in the other browser. The line under the code says from where it works: the same network, Tailscale, or any network through the relay. The relay is offered when it is on and set up for browsers, and passes on only encrypted data. Pictures, sound and files in a chat, and files that you attach, work over it up to 32 MB each. Documents that open as a page do not. Without a camera, select **Copy link** and open the link on the other device. Select **New code** to replace the code. When the relay cannot be used, the dialog says why.
+On the host, choose **Open on another device** in the chat header or terminal toolbar. Choose **Watch only**, **Allow replies**, or **Allow terminal control** as offered. The dialog describes what the device can do across the host. Scan the QR code to open the selected chat or terminal in the other browser. The line under the code says from where it works: the same network, Tailscale, or any network through the relay. If the other device cannot reach Fox directly, choose **Connect from anywhere** to turn on the relay on the host. It starts off. A supported host can register itself with the hosted relay without an invite word. The relay is offered when it is on and set up for browsers, and passes on only encrypted data. Pictures, sound and files in a chat, and files that you attach, work over it up to 32 MB each. Documents that open as a page do not. Without a camera, select **Copy link** and open the link on the other device. Select **New code** to replace the code. When the relay cannot be used, the dialog says why.
 
 Share a control code with a device you trust. **Allow replies** also lets the device manage chats and projects on the host. Terminal control lets the device run commands on the host. The code works once. In **Settings → Sharing & access**, select a device to see when it last connected or revoke its access.
 
@@ -149,8 +149,8 @@ Paired computers find each other on the same Wi-Fi or over Tailscale. To reach t
 
 - **When it is used**: Fox tries the direct way first and uses the relay only if that fails.
 - **What the relay sees**: which computers connect, when, from which IP address and how much they send. It cannot read code, chats, notes or names, and it cannot pose as one of your computers.
-- **Invite word**: the hosted relay at `relay.foxapp.us` is invitation-only. Fox asks for the word when the relay requires it. Fox saves it on this computer and sends it to the relay to sign in.
-- **Paused**: the service has daily limits. Fox shows when it goes on. The direct way works all the time.
+- **Invite word**: use **Advanced** if your relay requires a word or you already have one. Fox saves it on this computer and sends it to the relay when it connects. Supported hosts can register themselves with the hosted relay at `relay.foxapp.us`.
+- **Paused**: the service has daily limits. Fox shows when to try again if the relay gives a reset time. Direct access is still available when the two devices can reach each other.
 - **Your own relay**: under **Advanced** you can enter another address, the same on both computers. [How to run one](../../infra/fox-link/README.md).
 
 **Remove** also ends the pair at the relay.

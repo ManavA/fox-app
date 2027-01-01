@@ -758,6 +758,7 @@ export function installFakeEnvironment(
     readonly runSteps?: boolean;
     readonly cloudVoiceTranscription?: boolean;
     readonly memoryNotes?: boolean;
+    readonly pairing?: number;
     /** Offers new projects, made in this folder unless the client names another. */
     readonly newProjectsRoot?: string;
     readonly noProjects?: boolean;
@@ -788,6 +789,7 @@ export function installFakeEnvironment(
         ...config.environment.capabilities,
         ...(options?.savedPrompts === undefined ? {} : { savedPrompts: options.savedPrompts }),
         ...(options?.memoryNotes ? { memoryNotes: true } : {}),
+        ...(options?.pairing === undefined ? {} : { pairing: options.pairing, peerLinks: true }),
         ...(options?.newProjectsRoot === undefined ? {} : { newProjectPlace: true }),
         ...(options?.projectOrganization ? { projectOrganization: true } : {}),
         cloudVoiceTranscription: options?.cloudVoiceTranscription === true,

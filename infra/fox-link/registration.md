@@ -86,12 +86,12 @@ rows read, 100,000 rows written and 13,000 GB-seconds of Durable Object duration
 per day. [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/)
 [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/)
 
-At the default caps, accepted registrations change at most 301 and renewals at
-most 3,001 SQLite rows per day before cleanup and alarm bookkeeping. At steady state
-there can be up to 3,000 active leases at the default cap. A registration
+At the default caps, up to 100 new grants and 1,000 renewals can write four SQLite rows each per day,
+plus a daily salt and cleanup and alarm bookkeeping. New grants can create 3,000 leases in a
+30-day window. Renewal can keep earlier leases active beyond that window. A registration
 requests one Durable Object call after signature verification. In invite mode
 with registration enabled, opening or acting on a room with an enrolled key
-and no valid invite adds one admission call and up to three SQLite counter
+and no valid invite adds one admission call and up to four SQLite counter
 writes. Relay frames need no registration database calls.
 
 On Workers Paid, the subscription starts at $5/month and includes 10 million

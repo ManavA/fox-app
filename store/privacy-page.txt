@@ -10,7 +10,7 @@ For live work FoxApp saves recent server addresses, environment identifiers and 
 
 Where your work goes
 
-This Mac edition connects directly to your chosen Fox server. It does not use our invitation-only relay at relay.foxapp.us. Nothing is sent to the publisher by FoxApp when you use the sample or work on your own server.
+This Mac edition connects directly to your chosen Fox server. The optional Fox Link relay used by other Fox clients is a separate service. It can see device key hashes, connection times, IP addresses and encrypted traffic sizes. The paired devices encrypt the content for each other. Nothing is sent to the publisher by FoxApp when you use the sample or work on your own server.
 
 When you approve a connection, FoxApp sends authentication information to the server you chose. The server receives your network address and can record activity. FoxApp sends messages, project actions, approvals and terminal input to that server. When you send a message with attachments, FoxApp uploads the names and contents of the chosen pictures and files to your server. Loading an external image in a message contacts its host, which can see your network address. Use HTTPS when possible. If you confirm HTTP on a local or private network, others on the network may read or change your traffic, including credentials and commands.
 

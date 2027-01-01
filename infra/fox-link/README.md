@@ -1,7 +1,7 @@
 # Fox link
 
 A small relay for two devices of one person that cannot reach each other directly, and a sender for
-iPhone alerts. One Cloudflare Worker with two kinds of Durable Object. No accounts, no other service.
+iPhone alerts. One Cloudflare Worker with three kinds of Durable Object. No accounts, no other service.
 
 Fox always tries the direct way first. Over the relay, the devices still talk TLS with each other,
 with the keys they exchanged when they were paired. The relay passes the bytes on and cannot read them.
@@ -36,6 +36,7 @@ The operator can also cut connections. It cannot add a device to a pair or pose 
 | Per pair: when each device was last there                              | With the pair                                          |
 | Per pair: which device vouched for its browser, and under which invite | Its invite or registration ends, or with the pair      |
 | Per day: counts per pair, key hash, invite and hashed IP               | Midnight UTC                                           |
+| Registered device key hashes and grant and expiration dates            | Lease expiration and daily cleanup                     |
 
 In the day's counts, IP addresses are hashed with a random number that is deleted with them. Until then,
 someone with access to the Cloudflare account could test addresses against it. An open connection carries
@@ -52,31 +53,32 @@ pnpm install --filter @t3tools/fox-link
 cd infra/fox-link
 npx wrangler login
 npx wrangler deploy                          # also connects relay.foxapp.us and gets its certificate
-openssl rand -base64 32                      # prints an invite word; copy it
-npx wrangler secret put INVITE_ANNA_PHONE    # asks for the word; paste it
 curl https://relay.foxapp.us/                # answers: Fox link
 ```
 
 Run all commands further down in `infra/fox-link` too.
 
-Nobody can connect until there is a secret whose name starts with `INVITE_`. A word with fewer than 20
-characters, or fewer than 8 different ones, lets nobody in. Give each device its own; the
-word goes into Fox next to the relay's address. The relay's counts and connections hold the name, so choose
-one that tells you enough and others little. To take one back, for example for a lost phone:
-
-```sh
-npx wrangler secret delete INVITE_ANNA_PHONE
-```
+With `REGISTRATION=on`, supported hosts can register their device key when the owner turns
+the relay on. For a host that needs an invite, add a secret named `INVITE_<NAME>`. Generate
+a word with at least 20 characters and at least eight different characters. Save it under
+**Advanced** in Fox. Use a different word per computer so you can revoke access to one at a
+time. The relay stores the invite name alongside usage counts and open connections.
 
 A browser never gets a word. The computer that shows the code says in its own signed request that it
-vouches for the other device of that room. The browser is then let in under the computer's invite, only into
-that room, and only as long as the computer's own access lasts. What the browser uses counts for the
-computer too, so nobody gets a second daily amount by vouching for keys of their own. A computer keeps one
-room a day for all codes it shows to browsers.
+vouches for the other device of that room. The browser is then let into
+that room under the computer's invite or registration, and only while the computer has access.
+Browser use counts toward the computer's limits. A computer keeps one room a day for its browser codes.
+Set `FOX_LINK_PAGE_URL` on the host to the trusted HTTPS origin serving the compatible Fox web app.
+Without that page the host does not offer a relay link to a phone browser.
 
-The others keep working. An open connection that came with it ends at the next message of
-either device, before that message is passed on.
-Also remove the phone in Fox on the computer: that ends the pair. To let in everybody who runs Fox, set
+To take back one invite, delete only its secret. An existing connection using it ends at
+the next message.
+
+```sh
+pnpm exec wrangler secret delete INVITE_EXAMPLE
+```
+
+Remove the phone in Fox on the computer to end the pair too. To let in everybody who runs Fox, set
 `ACCESS` to `open` in `wrangler.jsonc` and deploy. The daily limits are then the only fence.
 
 To run your own, change `routes` in `wrangler.jsonc` to your domain and enter that address in Fox.
@@ -94,6 +96,12 @@ npx wrangler secret put APNS_BUNDLE_ID
 ```
 
 Delete one of them (`npx wrangler secret delete APNS_KEY`) to turn alerts off.
+
+### Suspend self-service access
+
+Keep `ACCESS=invite`. `REGISTRATION=paused` stops new enrollments and lets active leases connect
+and renew. `REGISTRATION=off` also suspends registered access. Existing invites continue to work.
+Keep all three Durable Object classes and their bindings when deploying either setting.
 
 ### Turn it off at once
 
@@ -186,11 +194,11 @@ takes one. The rest is assumed, for one person with two computers that are never
 | 100 people, paid plan   | $5 a month | about $6  |
 | 1,000 people, paid plan | about $6   | about $27 |
 
-The free plan's page does not say clearly that 20 messages count as one there too. If each counted
-fully, it would carry about 24 people on normal days and 2 on heavy ones. Check this on the usage page
-with the first testers. For 1,000 people, raise the two daily totals in `wrangler.jsonc`.
+Cloudflare applies the 20-to-one ratio to incoming WebSocket messages in its request allowance.
+Worker requests, Durable Object requests, duration, SQLite operations and storage have separate
+account-wide ceilings. Check each on the usage page before raising service limits.
 
-### The most it can cost
+### Cost at the relay traffic limits
 
 An idle phone sends a free ping to the relay, which Cloudflare answers while the relay sleeps. Once a minute
 it asks the computer itself. Question and answer pass the relay as about two messages, some 3,000 a day for a
@@ -209,11 +217,10 @@ reports after 512 messages, so in the worst case each of the 6,000 passes the to
 | Subscription            |                  |                       | $5           |
 | **Relayed traffic**     |                  |                       | **about $6** |
 
-Allow $7. Running time assumes 5 ms a message, as above; it was not measured at Cloudflare.
+This estimates accepted relay traffic only. Running time assumes 5 ms per message. Requests the relay refuses and other workloads share the account’s quotas. On Free, exceeding a daily quota causes affected operations to fail until midnight UTC, with no overage charge. Total SQLite storage has a separate 5 GB limit.
 
 **Free reconnects do not raise this.** They still count under **Everybody**, for the pair and for the network,
-and each is one Worker request, two or three Durable Object requests and about ten rows written. A registered
-key that makes its 1,000 tries every day adds about 35 cents a month once the included amounts are used up. Fox also waits
+and each is one Worker request, two or three Durable Object requests and about ten rows written. Registered requests also count toward the per-key and shared [registration limits](registration.md#controls). Fox also waits
 longer after each short connection, up to five minutes.
 
 **Refused requests are not in this.** The relay cannot cap them, because Cloudflare counts a request before

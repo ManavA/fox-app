@@ -40,6 +40,7 @@ import { pairingEnvironment, usePairingHosts } from "../../state/pairing";
 import { phoneAlertsEnvironment } from "../../state/phoneAlerts";
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentScope } from "../../state/session";
+import { RelayOptIn } from "../RelayOptIn";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -79,11 +80,10 @@ export function PhonePairingDialog({
   const address = useEnvironmentQuery(phoneAlertsEnvironment.address({ environmentId, input: {} }));
   const offersRelay = usePairingHosts().some((host) => host.environmentId === environmentId);
   const pairing = useEnvironmentQuery(
-    chat !== undefined && offersRelay
-      ? pairingEnvironment.state({ environmentId, input: {} })
-      : null,
+    offersRelay ? pairingEnvironment.state({ environmentId, input: {} }) : null,
   );
-  const overRelay = pairing.data?.relay?.browsers === true;
+  const relay = pairing.data?.relay;
+  const [overRelay, setOverRelay] = useState(false);
   const exposure = desktop.data?.serverExposureState ?? null;
   const ways = phoneWays({
     exposure,
@@ -97,6 +97,17 @@ export function PhonePairingDialog({
   const kind = chosen ?? bestPhoneWay(ways);
   const way = ways[kind];
   const url = way.state === "ready" && !picking ? way.url : null;
+  const relayFallback =
+    (relay?.browserPage === true || relay?.browsers === true) && !overRelay ? (
+      <RelayOptIn
+        environmentId={environmentId}
+        enabled={relay.on}
+        onReady={() => {
+          setPicking(false);
+          setOverRelay(true);
+        }}
+      />
+    ) : null;
 
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
@@ -126,22 +137,14 @@ export function PhonePairingDialog({
                     reach it, or share it through Tailscale.
                   </T>
                 )}
-                {pairing.data?.relay?.browserPage === true ? (
-                  <>
-                    {" "}
-                    <T>
-                      Or switch on "Reach my computers from anywhere" in Sharing & access, which
-                      also works from other networks.
-                    </T>
-                  </>
-                ) : null}
               </DialogDescription>
             </DialogHeader>
+            {relayFallback === null ? null : <DialogPanel>{relayFallback}</DialogPanel>}
             <DialogFooter>
               <Button variant="outline" onClick={onClose}>
                 <T>Done</T>
               </Button>
-              <AccessSettingsButton environmentId={environmentId} onClose={onClose} />
+              <ConnectionSettingsButton environmentId={environmentId} onClose={onClose} />
             </DialogFooter>
           </>
         ) : url === null && !overRelay ? (
@@ -150,6 +153,7 @@ export function PhonePairingDialog({
             ways={ways}
             kind={kind}
             onKind={setChosen}
+            relayFallback={relayFallback}
             isResumed={resumed === kind}
             onRestart={onRestart}
             onSignedIn={address.refresh}
@@ -166,7 +170,15 @@ export function PhonePairingDialog({
             chat={chat}
             url={url}
             needsTailscale={kind === "tailscale"}
-            onBack={chat === undefined ? () => setPicking(true) : undefined}
+            relayFallback={relayFallback}
+            onBack={
+              chat === undefined
+                ? () => {
+                    setOverRelay(false);
+                    setPicking(true);
+                  }
+                : undefined
+            }
             onClose={onClose}
           />
         )}
@@ -216,6 +228,7 @@ function WayStep({
   ways,
   kind,
   onKind,
+  relayFallback,
   isResumed,
   onRestart,
   onSignedIn,
@@ -225,6 +238,7 @@ function WayStep({
   readonly ways: PhoneWays;
   readonly kind: PhoneWayKind;
   readonly onKind: (kind: PhoneWayKind) => void;
+  readonly relayFallback: ReactNode;
   readonly isResumed: boolean;
   readonly onRestart: (way: PhoneWayKind | null) => void;
   readonly onSignedIn: () => void;
@@ -280,6 +294,7 @@ function WayStep({
               />
             )}
           </div>
+          {relayFallback}
         </div>
       </DialogPanel>
       <DialogFooter variant="bare">
@@ -668,24 +683,28 @@ interface ScanStepProps {
   /** Null when only the relay reaches this computer. */
   readonly url: string | null;
   readonly overRelay: boolean;
+  readonly relayFallback: ReactNode;
   readonly needsTailscale: boolean;
   readonly onBack?: (() => void) | undefined;
   readonly onClose: () => void;
 }
 
-function AccessSettingsButton({
+function ConnectionSettingsButton({
   environmentId,
   onClose,
+  computers = false,
 }: {
   readonly environmentId: EnvironmentId;
   readonly onClose: () => void;
+  readonly computers?: boolean;
 }) {
   const view = useOwnerWindow();
   return (
     <Button
       render={
         <RouteLink
-          to="/settings/access"
+          to={computers ? "/settings/connections" : "/settings/access"}
+          {...(computers ? { hash: "paired-computers" } : {})}
           search={{ machine: environmentId }}
           onClick={() => {
             if (view !== window) void window.desktopBridge?.revealWindow();
@@ -694,14 +713,14 @@ function AccessSettingsButton({
         />
       }
     >
-      <T>Open Sharing & access</T>
+      {computers ? <T>Open Computers</T> : <T>Open Sharing & access</T>}
     </Button>
   );
 }
 
 const NO_RELAY = {
   off: msg("The relay is switched off."),
-  word: msg("The relay wants an invite word. Enter it in Sharing & access."),
+  word: msg("The relay wants an invite word. Enter it in Advanced under Paired computers."),
   full: msg("20 phones and browsers use the relay already. Remove one in Sharing & access."),
   limit: msg("The relay takes no more for now. Try again later."),
   unreachable: msg("The relay did not answer. Check the connection, then make a new code."),
@@ -783,7 +802,7 @@ function ScanStep(props: ScanStepProps) {
   const scopes = mode === null ? null : sessionHandoffScopes(terminal ? "terminal" : "chat", mode);
   return (
     <LiveCode
-      key={attempt}
+      key={`${attempt}:${props.overRelay}`}
       {...props}
       onBack={props.chat === undefined ? props.onBack : () => setMode(null)}
       access={access}
@@ -799,6 +818,7 @@ function LiveCode({
   url,
   overRelay,
   needsTailscale,
+  relayFallback,
   onBack,
   onClose,
   access,
@@ -852,7 +872,7 @@ function LiveCode({
                 ? needsTailscale && way === null
                   ? gt`Connect the other device to your private network, then scan this code.`
                   : gt`Scan this code on the other device.`
-                : needsTailscale
+                : needsTailscale && way === null
                   ? gt`With Tailscale on, scan this with the camera. Fox opens in the browser.`
                   : gt`Scan this with the camera. Fox opens in the browser.`}
         </DialogDescription>
@@ -907,6 +927,14 @@ function LiveCode({
                   </p>
                 </div>
               )}
+              {way === null && relayFallback !== null ? (
+                <div className="w-full border-t pt-3">
+                  <p className="mb-2 text-sm">
+                    <T>Can’t reach this computer?</T>
+                  </p>
+                  {relayFallback}
+                </div>
+              ) : null}
             </>
           ) : (
             <div className="flex h-52 flex-col items-center justify-center gap-3 text-sm">
@@ -940,7 +968,11 @@ function LiveCode({
                     <T>New code</T>
                   </Button>
                   {settingsHelp ? (
-                    <AccessSettingsButton environmentId={environmentId} onClose={onClose} />
+                    <ConnectionSettingsButton
+                      environmentId={environmentId}
+                      onClose={onClose}
+                      computers={why !== "full"}
+                    />
                   ) : null}
                 </>
               )}

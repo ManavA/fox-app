@@ -2,7 +2,7 @@
 
 Use the **Fox-App** listing for macOS and iOS with bundle ID `com.foxapp.mac`. The installed Mac app remains **FoxApp**. Replace {{PUBLISHER}} on both pages and rebuild before distribution. Confirm privacy answers across both platforms.
 
-The Mac launcher uses direct Fox server sessions only. FoxKit’s separate RelayClient resolves environment routes and is never invoked by this launcher. It does not implement [Fox Link](../infra/fox-link/README.md). The invitation-only relay sees paired key hashes, connection addresses and traffic metadata, and can store pair history, daily counts and iPhone push tokens. It cannot read the encrypted workspace. The Mac app sends it nothing.
+The Mac launcher uses direct Fox server sessions only. FoxKit’s separate RelayClient resolves environment routes and is never invoked by this launcher. It does not implement [Fox Link](../infra/fox-link/README.md). Other Fox clients can opt in to the Fox Link relay. It can see device key hashes, IP addresses, connection times and traffic sizes. It stores limited records for registrations, pairing and daily quotas. If iPhone alerts use it, it also stores their push tokens. It cannot read the encrypted workspace. The Mac app sends it nothing.
 
 ## Build and validation
 

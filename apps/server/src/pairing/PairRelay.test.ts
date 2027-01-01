@@ -7,6 +7,7 @@ import { expect, it } from "@effect/vitest";
 import type { PairingRelay } from "@t3tools/contracts/pairing";
 import { startWorker } from "@t3tools/fox-link/testkit/localWorker";
 import {
+  LINK_CLOSE,
   LINK_REGISTRATION_PATH,
   linkPairSecrets,
   linkRoomId,
@@ -16,6 +17,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
@@ -272,6 +274,95 @@ it.live("says until when the service is paused", () =>
     yield* a.pairs.setRelay({ on: true, address: worker.url });
     const { relay } = yield* isAt(a, "paused");
     expect(DateTime.isGreaterThan(relay!.until!, before)).toBe(true);
+  }),
+);
+
+const guestAtRefusingRelay = Effect.fnUntraced(function* (http: HttpClient.HttpClient) {
+  const relay = yield* Effect.acquireRelease(
+    Effect.callback<NodeWS.WebSocketServer>((resume) => {
+      const made: NodeWS.WebSocketServer = new NodeWS.WebSocketServer(
+        { host: "127.0.0.1", port: 0 },
+        () => resume(Effect.succeed(made)),
+      );
+      made.on("connection", (socket) => socket.close(LINK_CLOSE.refused));
+    }),
+    (made) =>
+      Effect.sync(() => {
+        for (const socket of made.clients) socket.terminate();
+        made.close();
+      }),
+  );
+  const { port } = relay.address() as NodeNet.AddressInfo;
+  const stored = yield* makeComputer("a");
+  const computer = Context.get(
+    yield* Layer.build(PairRelay.layer).pipe(
+      Effect.provideService(ServerSecretStore.ServerSecretStore, stored.secrets),
+      Effect.provideService(PairKeys.PairKeys, stored.keys),
+      Effect.provideService(HttpClient.HttpClient, http),
+    ),
+    PairRelay.PairRelay,
+  );
+  yield* computer.configure({ on: true, address: `http://127.0.0.1:${port}` });
+  const room = { peer: keyHashOf(makeCertificate().publicKey), salt: "a".repeat(22) };
+  return { computer, room };
+});
+
+it.effect.each([
+  { action: "keep the relay on", turnOff: false, arrival: "unreachable", state: "connecting" },
+  { action: "turn the relay off", turnOff: true, arrival: "off", state: "off" },
+] as const)(
+  "reports $arrival when you $action during guest registration",
+  ({ turnOff, arrival, state }) =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<string>();
+      const http = HttpClient.make((_request, url) =>
+        Deferred.succeed(started, url.pathname).pipe(Effect.andThen(Effect.never)),
+      );
+      const { computer, room } = yield* guestAtRefusingRelay(http);
+      const offered = yield* computer
+        .addGuest("browser", { room, onStream: () => Effect.void })
+        .pipe(Effect.forkScoped);
+      expect(yield* Deferred.await(started)).toBe(LINK_REGISTRATION_PATH);
+      if (turnOff) yield* computer.configure({ on: false });
+      else expect((yield* computer.view).state).toBe("connecting");
+      yield* TestClock.adjust("10 seconds");
+      expect(yield* Fiber.join(offered)).toBe(arrival);
+      yield* TestClock.adjust("5 seconds");
+      expect((yield* computer.view).state).toBe(state);
+    }),
+);
+
+it.effect("retries guest registration at the relay's quota reset", () =>
+  Effect.gen(function* () {
+    const start = Date.UTC(2027, 0, 1);
+    yield* TestClock.setTime(start);
+    let posts = 0;
+    const http = HttpClient.make((request) =>
+      Effect.sync(() => {
+        posts += 1;
+        return HttpClientResponse.fromWeb(
+          request,
+          posts === 1
+            ? Response.json({ reason: "limit", until: start + 60_000 }, { status: 429 })
+            : Response.json({ reason: "off" }, { status: 503 }),
+        );
+      }),
+    );
+    const { computer, room } = yield* guestAtRefusingRelay(http);
+    const guest = { room, onStream: () => Effect.void };
+    expect(yield* computer.addGuest("browser", guest)).toBe("limit");
+    expect((yield* computer.view).until).toEqual(DateTime.makeUnsafe(start + 60_000));
+    yield* TestClock.adjust("1 minute");
+    const refused = yield* Deferred.make<void>();
+    yield* computer.serve({
+      onStream: () => Effect.void,
+      onState: () => Effect.void,
+      onGuestState: Deferred.succeed(refused, undefined).pipe(Effect.asVoid),
+    });
+    const offered = yield* computer.addGuest("browser", guest).pipe(Effect.forkScoped);
+    yield* Deferred.await(refused);
+    yield* TestClock.adjust("10 seconds");
+    expect(yield* Fiber.join(offered)).toBe("word");
   }),
 );
 

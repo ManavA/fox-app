@@ -5,6 +5,7 @@ import * as DateTime from "effect/DateTime";
 import * as Redacted from "effect/Redacted";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 
 import "../../index.css";
 import { peerLinkEnvironment, useLinksFollowPairing } from "../../state/peerLinks";
@@ -268,7 +269,7 @@ it("explains the macOS question before Fox looks for computers", async () => {
   expect(done).toEqual(["look", "page"]);
 });
 
-it("asks for an invite word only when the relay wants one", async () => {
+it("keeps the relay off until opted in and puts the invite word in Advanced", async () => {
   const done: Array<unknown> = [];
   const rows = (
     relay: Partial<PairingRelay>,
@@ -292,10 +293,17 @@ it("asks for an invite word only when the relay wants one", async () => {
   await using screen = await render(rows({ on: false, state: "off" }));
   const word = screen.getByLabelText("Invite word");
   await expect.element(word).not.toBeInTheDocument();
-  await screen.getByRole("switch", { name: "Reach my computers from anywhere" }).click();
+  const reach = screen.getByRole("switch", { name: "Reach my computers from anywhere" });
+  await expect.element(reach).not.toBeChecked();
+  await expect
+    .element(screen.getByText(/which devices connect, when, their IP addresses/))
+    .toBeVisible();
+  await reach.click();
   expect(done.splice(0)).toEqual([{ on: true }]);
 
   await screen.rerender(rows({ state: "off" }, null, true));
+  await expect.element(word).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Advanced" }).click();
   await expect.element(word).toBeVisible();
   await expect.element(screen.getByText(/^Ready\./)).toBeVisible();
   await screen.rerender(rows({ state: "alone", hasWord: true }, null, true));
@@ -304,7 +312,7 @@ it("asks for an invite word only when the relay wants one", async () => {
 
   await screen.rerender(rows({ state: "word_needed" }));
   await word.fill(" a long word ");
-  await screen.getByRole("button", { name: "Save" }).click();
+  await userEvent.keyboard("{Enter}");
   const [saved] = done.splice(0) as Array<{ word: Redacted.Redacted }>;
   expect(Redacted.value(saved!.word)).toBe("a long word");
 
@@ -314,9 +322,9 @@ it("asks for an invite word only when the relay wants one", async () => {
 
   await screen.rerender(rows({}, "Enter an address that starts with https://."));
   await expect.element(screen.getByRole("alert")).toBeVisible();
-  await screen.getByRole("button", { name: "Advanced" }).click();
-  await screen.getByLabelText("Relay address").fill("https://other.example");
-  await screen.getByRole("button", { name: "Save" }).click();
+  const relayAddress = screen.getByLabelText("Relay address");
+  await relayAddress.fill("https://other.example");
+  await userEvent.keyboard("{Enter}");
   expect(done).toEqual([{ address: "https://other.example" }]);
 });
 

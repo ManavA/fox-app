@@ -270,7 +270,7 @@ Open a [pairing link](./docs/user/remote-access.md#pair-over-a-lan-or-private-ne
 
 _A chat and its test results fit a 400-pixel mobile browser._
 
-A companion app for iPhone and iPad is in testing. On the Mac, see [Fox-App](#native-mac-app).
+The [native Fox-App for iPhone and iPad](https://apps.apple.com/us/app/fox-app/id6853908907) can also connect directly to a running Fox server. On the Mac, see [Fox-App](#native-mac-app).
 
 ### Looks
 
@@ -434,6 +434,8 @@ Use `fox-app terminal list` to find existing panes, `fox-app swarm` to coordinat
 
 Fox stores app data and the FoxDB index on the host. Hosted agents send prompts and project context to their model providers. Connecting a local model for titles leaves your coding agent’s provider unchanged.
 
+If you turn on [remote access](./docs/user/remote-access.md), the Fox Link relay can see which device keys connect, when, their IP addresses and how much data they send. The devices encrypt the content for each other.
+
 Fox ships without a product telemetry collector. Usage events, automatic error reports and feedback stay local unless an administrator configures a collector and the [telemetry settings](./docs/user/telemetry.md) allow sending.
 
 Choose [Supervised](./docs/user/permission-modes.md) to review commands and file changes. **[Super agent mode](./docs/user/super-agent-mode.md) gives agents every permission you gave Fox and approves requests without asking again.** It starts off. Use it only with projects and pages you trust.
@@ -442,7 +444,7 @@ Choose [Supervised](./docs/user/permission-modes.md) to review commands and file
 
 - The Mac app requires Apple silicon. The Linux packages are for x64.
 - Phone pairing has yet to be tested on a physical phone. The phone browser shows one terminal at a time and does not accept pasted files in a terminal.
-- The encrypted relay at `relay.foxapp.us` is by invitation.
+- The encrypted relay at `relay.foxapp.us` is optional and has daily limits. Turn on **Reach my computers from anywhere** on the computer you want to reach.
 - Computer control stops when you quit Fox, even if agents keep working.
 - Chat and agent terminal resume depend on what each program saves. To keep a shell running through an update or crash, turn on **Settings → Maintenance → Keep terminals running when Fox restarts** before opening it.
 

@@ -109,7 +109,19 @@ interface RegistrationLease {
   readonly expiresAt: number | undefined;
   readonly probeAt?: number;
   readonly retryAt: number;
+  readonly limit?: { readonly until: number | undefined };
+  readonly wordNeeded?: true;
 }
+
+const activeRegistrationLimit = (lease: RegistrationLease | undefined, now: number) =>
+  lease?.limit !== undefined && (lease.limit.until ?? lease.retryAt) > now
+    ? lease.limit
+    : undefined;
+
+const registrationArrival = (lease: RegistrationLease | undefined, now: number) => {
+  if (activeRegistrationLimit(lease, now) !== undefined) return "limit" as const;
+  if (lease?.wordNeeded && lease.retryAt > now) return "word" as const;
+};
 
 export interface PairRelayHandler {
   /** The key of whoever sent it is not proven yet. */
@@ -323,8 +335,23 @@ const make = Effect.gen(function* () {
           Deferred.doneUnsafe(arrival, Exit.succeed(arrived));
         }
         void runFork(handler.onGuestState);
-        if (options.invite === undefined && state.at === "over" && state.why === "refused") {
-          void runFork(tryRegistration(options.relay, { atStart }).pipe(Effect.forkIn(scope)));
+        if (mayRegister) {
+          void runFork(
+            tryRegistration(options.relay, { atStart }).pipe(
+              Effect.tap((result) =>
+                Effect.sync(() => {
+                  if (
+                    result !== undefined &&
+                    arrival !== undefined &&
+                    guestLines.get(id) === line
+                  ) {
+                    Deferred.doneUnsafe(arrival, Exit.succeed(result));
+                  }
+                }),
+              ),
+              Effect.forkIn(scope),
+            ),
+          );
         }
       },
     });
@@ -403,7 +430,7 @@ const make = Effect.gen(function* () {
         }
         if (previous.probeAt > at) return;
       } else if (previous !== undefined && previous.retryAt > at) {
-        return;
+        return registrationArrival(previous, at);
       }
       const identity = linkIdentity(yield* keys.identity);
       const answer = yield* Effect.tryPromise({
@@ -418,21 +445,39 @@ const make = Effect.gen(function* () {
         const before = previous?.expiresAt;
         rememberLease(address, result.expiresAt, now);
         yield* reopenRefused(address, before !== undefined && result.expiresAt > before);
+        if (previous?.limit !== undefined || previous?.wordNeeded) yield* handler.onGuestState;
         return;
       }
+      const until = result?.until;
+      const limit =
+        result?.status === 429
+          ? { until: until !== undefined && until > now ? until : undefined }
+          : undefined;
+      const wordNeeded = result?.reason === "off" || result?.reason === "refused";
       registration = {
         address,
         expiresAt: registration?.address === address ? registration.expiresAt : undefined,
         retryAt:
-          result?.status === 429
-            ? Math.max(later, result.until ?? later)
+          limit !== undefined
+            ? (limit.until ?? later)
             : result === undefined || (result.status >= 500 && result.reason !== "off")
               ? later
               : now + REGISTRATION_OFF_PAUSE,
+        ...(limit === undefined ? {} : { limit }),
+        ...(wordNeeded ? { wordNeeded: true } : {}),
       };
+      if (
+        limit !== undefined ||
+        previous?.limit !== undefined ||
+        wordNeeded !== (previous?.wordNeeded ?? false)
+      ) {
+        yield* handler.onGuestState;
+      }
+      if (limit !== undefined) return "limit" as const;
+      if (wordNeeded) return "word" as const;
     },
     registrationLock.withPermits(1),
-    (effect) => Effect.ignore(effect),
+    Effect.orElseSucceed(() => undefined),
   );
 
   const settleLock = yield* Semaphore.make(1);
@@ -464,7 +509,10 @@ const make = Effect.gen(function* () {
     const refused = [...[...lines.values()].map(({ relay }) => relay), ...guestLines.values()].some(
       ({ state }) => state.at === "over" && state.why === "refused",
     );
-    return tryRegistration(registration.address, refused ? { atStart: registration } : undefined);
+    return tryRegistration(
+      registration.address,
+      refused ? { atStart: registration } : undefined,
+    ).pipe(Effect.asVoid);
   });
   yield* forkParked(
     settle.pipe(Effect.andThen(refreshRegistration), Effect.repeat(Schedule.spaced(END_AGAIN))),
@@ -481,14 +529,22 @@ const make = Effect.gen(function* () {
     const any = (at: RelayState["at"]) => states.some((state) => state.at === at);
     const over = (why: string) => states.some((state) => state.at === "over" && state.why === why);
     const paused = states.find((state) => state.at === "paused");
-    const until = paused === undefined ? null : DateTime.makeUnsafe(paused.until);
+    const refused = over("refused") || (states.length === 0 && guestRefused);
+    const lease =
+      refused && word === null && registration?.address === address ? registration : undefined;
+    const now = platform.now();
+    const limit = on ? activeRegistrationLimit(lease, now) : undefined;
+    const reset = limit?.until ?? paused?.until;
+    const until = reset === undefined ? null : DateTime.makeUnsafe(reset);
     const stateNow = (): PairingRelay["state"] => {
       if (!on) return "off";
-      if (states.length === 0) {
-        if (!guestRefused) return "off";
-        return word === null ? "word_needed" : "word_refused";
+      if (limit !== undefined) return "paused";
+      if (refused) {
+        if (word !== null) return "word_refused";
+        if (registrationArrival(lease, now) === "word") return "word_needed";
+        return states.length === 0 ? "off" : "connecting";
       }
-      if (over("refused")) return word === null ? "word_needed" : "word_refused";
+      if (states.length === 0) return "off";
       if (paused !== undefined) return "paused";
       if (any("ready")) return "connected";
       if (any("alone")) return "alone";
@@ -565,11 +621,15 @@ const make = Effect.gen(function* () {
       }).pipe(lock.withPermits(1));
       if (!setup.on) return "off";
       const arrived = yield* Deferred.await(arrival).pipe(Effect.timeoutOption(GUEST_ARRIVES));
+      if (!setup.on) return "off";
+      if (Option.isSome(arrived)) return arrived.value;
       const last = guestLines.get(id)?.state;
-      return Option.getOrElse(
-        arrived,
-        () => (last === undefined ? null : arrivalOf(last)) ?? ("unreachable" as const),
-      );
+      const result = last === undefined ? null : arrivalOf(last);
+      if (result === "word" && setup.word === null) {
+        const lease = registration?.address === setup.address ? registration : undefined;
+        return registrationArrival(lease, platform.now()) ?? "unreachable";
+      }
+      return result ?? "unreachable";
     }),
     removeGuest: Effect.fn("PairRelay.removeGuest")((id) =>
       Effect.sync(() => {
