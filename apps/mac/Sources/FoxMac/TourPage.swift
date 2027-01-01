@@ -215,8 +215,7 @@ import AppKit
     let line = words(NativeStrings.text("Next: your own work, or a look at the rest."))
     for label in [heading, line] { label.alignment = .center }
     let more = button("See what else Fox can do", .primary) { [weak self] in
-      self?.tour.progress.walk = .done
-      self?.tour.openList()
+      self?.tour.seeTheRest()
     }
     var others = [
       button("New project") { [weak self] in self?.tour.startWork { $0.showNewProject() } },

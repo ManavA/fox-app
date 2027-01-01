@@ -1,7 +1,8 @@
 import AppKit
 import FoxKit
 
-@MainActor func said(_ key: String, _ values: String...) -> String {
+@MainActor func said(_ key: String, _ values: String...) -> String { said(key, values) }
+@MainActor func said(_ key: String, _ values: [String]) -> String {
   values.enumerated().reduce(NativeStrings.text(key)) {
     $0.replacingOccurrences(of: "%\($1.offset + 1)$@", with: $1.element)
   }

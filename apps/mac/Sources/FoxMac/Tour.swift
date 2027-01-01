@@ -17,7 +17,7 @@ enum TourEdition: CaseIterable {
 
 /// Where a step of the walkthrough happens in the app.
 enum TourPlace: Equatable {
-  case example, split, tabs, model, permission, race, memory, pulls, usage, search
+  case example, split, tabs, model, permission, race, memory, pulls, usage, search, end
   case setting(Settings.Page, String)
 
   var isInSettings: Bool { if case .setting = self { true } else { false } }
@@ -26,11 +26,16 @@ enum TourPlace: Equatable {
 struct TourStep: Equatable {
   let text: String
   let place: TourPlace
+  /// The buttons and menu items that the text names. Their own words stand in the place of %1$@ and %2$@.
+  var names: [String]
 
-  init(_ text: String, _ place: TourPlace) {
+  init(_ text: String, _ place: TourPlace, names: [String] = []) {
     self.text = text
     self.place = place
+    self.names = names
   }
+
+  @MainActor var words: String { said(text, names.map { NativeStrings.text($0) }) }
 }
 
 struct TourCard: Identifiable {
@@ -41,8 +46,10 @@ struct TourCard: Identifiable {
     case look = "Look and follow"
   }
 
-  /// A feature that only some computers have.
-  enum Offer: String, CaseIterable { case race, skills, tasks, learning, decisions, browser, memory, phone, superAgent }
+  /// What this person has now: an agent, something to open beside a chat, or a feature that only some computers have.
+  enum Offer: String, CaseIterable {
+    case chat, agent, beside, terminal, race, skills, tasks, learning, decisions, browser, memory, phone, superAgent
+  }
 
   let id: String
   let group: Group
@@ -103,9 +110,17 @@ struct TourCard: Identifiable {
   fileprivate(set) var page: TourPage?
   fileprivate(set) var guide: TourGuide?
   private var probe: Task<Void, Never>?
+  private var awaited: (card: String, step: Int)?
+  private var ownChat: (id: String, before: String?)?
+  private var ownMemory = false
   lazy var settings: (Settings.Page, String) -> Settings? = { [weak self] page, row in
     self?.app?.openSettings(page, target: row)
     return (self?.app?.preferences as? SettingsWindow)?.settings
+  }
+
+  /// Brings the main window forward when the person asks from another window.
+  lazy var front: () -> Void = { [weak self] in
+    if let app = self?.app, app.workspace.live { app.main.makeKeyAndOrderFront(nil) }
   }
 
   init(_ app: Application, _ defaults: UserDefaults = .standard, edition: TourEdition = .current) {
@@ -115,7 +130,15 @@ struct TourCard: Identifiable {
     _ = progress.level
   }
 
-  var cards: [TourCard] { Self.cards(edition, offers: offers) }
+  /// A card is here only while its place exists. Each step names what its button offers now.
+  var cards: [TourCard] {
+    let tabs = workspace?.usesWorkspaceTabs != false
+    return Self.cards(edition, offers: offers).map { card in
+      var card = card
+      if !tabs { card.steps.removeAll { $0.place == .tabs } }
+      return card
+    }
+  }
   var groups: [(TourCard.Group, [TourCard])] {
     let cards = cards
     let order: [TourCard.Group] = edition == .direct ? TourCard.Group.allCases : [.computer, .work, .know, .look]
@@ -135,13 +158,48 @@ struct TourCard: Identifiable {
   }
 
   func startWalk() {
+    guard app?.firstRun == nil else { return }
+    front()
     progress.walk = .ask
     show(.ask)
   }
 
+  /// Fox was closed or started again in the middle. The walkthrough goes on where the person was.
+  func resume() {
+    guard app?.firstRun == nil, page == nil, guide == nil else { return }
+    switch progress.walk {
+    case .ask: show(.ask)
+    case .changes: show(.changes)
+    case .find: showFind()
+    case .last: show(.last)
+    case .fresh, .skipped, .done: if progress.open != nil { reopen() }
+    }
+  }
+
+  private static let list = "list"
+
+  private func reopen() {
+    guard let open = progress.open, open.card != Self.list else { return openList() }
+    awaited = open
+    findOffers()
+  }
+
+  /// A card of a feature that the computer confirms later opens when the answer is here.
+  private func openAwaited(last: Bool) {
+    guard let open = awaited else { return }
+    if let card = cards.first(where: { $0.id == open.card }) {
+      awaited = nil
+      self.open(card, at: open.step)
+    } else if last {
+      openList()
+    }
+  }
+
   func openList() {
-    progress.open = nil
+    awaited = nil
+    progress.open = (Self.list, 0)
     show(.list)
+    tidy()
     findOffers()
   }
 
@@ -163,9 +221,31 @@ struct TourCard: Identifiable {
   }
 
   func close() {
+    awaited = nil
     removeGuide()
     progress.open = nil
     showWorkspace()
+    tidy()
+  }
+
+  /// Takes back what a step opened, unless the person uses it.
+  private func tidy() {
+    guard let workspace else { return }
+    if ownMemory {
+      ownMemory = false
+      if workspace.foxPanelOpen {
+        if workspace.usesWorkspaceTabs { workspace.toggleWorkspaceSplit(.ready) } else { workspace.overlayInspector?.dismiss() }
+      }
+    }
+    guard let (id, before) = ownChat else { return }
+    ownChat = nil
+    guard let draft = workspace.drafts[id], draft.newChat != nil, draft.text.isEmpty, draft.files.isEmpty,
+      !draft.sending, !draft.pendingLaunch else { return }
+    if let tab = workspace.tabs.containing(.chat(id)), workspace.tabs.layouts[tab] == .pane(.chat(id)) {
+      workspace.close(tab)
+      workspace.tabs.forgetClosedTab(tab)
+    }
+    if let before { workspace.open(before) }
   }
 
   /// Ends the walk early, from any step. It opens again only when the person asks for it.
@@ -185,7 +265,7 @@ struct TourCard: Identifiable {
       case .ask, .changes: skip()
       }
     } else if let guide {
-      guide.card == nil ? skip() : openList()
+      guide.step.place == .end ? finish() : guide.card == nil ? skip() : openList()
     }
   }
 
@@ -210,11 +290,24 @@ struct TourCard: Identifiable {
       show(.changes)
     case .changes:
       progress.walk = .find
-      guide(card: nil, step: .init(Self.findText, .search), count: "")
+      showFind()
     default:
       progress.walk = .last
       show(.last)
     }
+  }
+
+  private func showFind() { guide(card: nil, step: Self.find, count: "") }
+
+  /// The person chose something in the search. It stays, and the walk says its last words beside it.
+  func found() {
+    progress.walk = .last
+    guide(card: nil, step: .init("Next: your own work, or a look at the rest.", .end), count: "")
+  }
+
+  func seeTheRest() {
+    progress.walk = .done
+    openList()
   }
 
   func open(_ card: TourCard, at index: Int = 0) {
@@ -228,6 +321,16 @@ struct TourCard: Identifiable {
     let count = card.steps.count > 1
       ? NativeStrings.format("%1$@ of %2$@", String(index + 1), String(card.steps.count)) : ""
     guide(card: card, step: step, count: count)
+  }
+
+  /// "Files" needs a chat that has begun, so a new chat names what its menu has.
+  private func named(_ step: TourStep) -> TourStep {
+    guard step.place == .split, let workspace else { return step }
+    let open = workspace.workspaceSplitSurfaces.map(\.title)
+    guard let first = open.first, !step.names.allSatisfy(open.contains) else { return step }
+    var step = step
+    step.names = [first]
+    return step
   }
 
   func next() {
@@ -247,16 +350,19 @@ struct TourCard: Identifiable {
     guard let app else { return }
     removeGuide()
     showWorkspace()
+    if step.place != .end { tidy() }
     let host: NSView
     if case .setting(let page, let row) = step.place {
       guard let found = settings(page, row) else { return }
       host = found
     } else {
-      app.preferences?.close()
-      prepare(step.place)
+      if step.place != .end {
+        app.preferences?.close()
+        prepare(step.place)
+      }
       host = app.workspace
     }
-    let view = TourGuide(self, style: app.workspace.s, card: card, step: step, count: count)
+    let view = TourGuide(self, style: app.workspace.s, card: card, step: named(step), count: count)
     guide = view
     view.attach(to: host)
   }
@@ -274,11 +380,17 @@ struct TourCard: Identifiable {
     workspace.usageSheet?.close()
     guard place != .search else { return }
     let chat = workspace.focused
-    if chat == nil || place == .race && chat?.draft.newChat == nil {
+    let lacks = place == .race || place == .permission && chat?.permission.isHidden == true
+    if chat == nil || lacks && chat?.draft.newChat == nil {
       let project = workspace.chromeProject ?? workspace.shell.projects.first { !workspace.isScratch($0) }
+      let before = chat?.id
       workspace.newChat(project?.id)
+      if let id = workspace.focused?.id { ownChat = (id, before) }
     }
-    if place == .memory, !workspace.isWorkspaceSplitOpen(.ready) { workspace.toggleFoxPanel() }
+    if place == .memory, !workspace.foxPanelOpen {
+      ownMemory = true
+      workspace.openWorkspaceSurface(.ready)
+    }
   }
 
   /// The control that a step talks about, or nil when it is not on the screen now.
@@ -291,6 +403,7 @@ struct TourCard: Identifiable {
     case .model: chat?.modelControl
     case .permission: chat?.permission
     case .race: chat?.composerOverflow
+    case .memory: workspace.foxPanelOpen ? workspace.inspector : nil
     default: nil
     }
     if place == .split { view?.alphaValue = 1 }
@@ -305,15 +418,18 @@ struct TourCard: Identifiable {
     guard let workspace else { return }
     offers = Self.local(workspace, edition)
     page?.refresh()
-    guard let server = workspace.hereServer as? any ProjectSettingsHost else { return }
+    guard let server = workspace.hereServer as? any ProjectSettingsHost else { return openAwaited(last: true) }
+    openAwaited(last: false)
     probe?.cancel()
     probe = Task { [weak self] in
       let found = await Self.ask(server)
       guard !Task.isCancelled, let self else { return }
       let remote = workspace.owner?.runsInTheAppSandbox == true ? found.subtracting([.skills, .tasks]) : found
-      guard !remote.isSubset(of: offers) else { return }
-      offers.formUnion(remote)
-      page?.refresh()
+      if !remote.isSubset(of: offers) {
+        offers.formUnion(remote)
+        page?.refresh()
+      }
+      openAwaited(last: true)
     }
   }
 
@@ -321,11 +437,22 @@ struct TourCard: Identifiable {
     let here = workspace.here
     var offers = Set<TourCard.Offer>()
     let ownServer = workspace.owner?.runsInTheAppSandbox == true
-    if !ownServer, here.permissions.isSuperset(of: ["orchestration:operate", "source-control:write"]) { offers.insert(.race) }
-    if here.permissions.contains("preview:operate"), edition == .direct || here.workspaceCapabilities?.serverBrowser == true {
-      offers.insert(.browser)
+    let started = workspace.contextChat != nil
+    // A new chat shows its controls once it has a project.
+    if started || workspace.shell.projects.contains(where: { !workspace.isScratch($0) }) { offers.insert(.chat) }
+    if offers.contains(.chat), !(workspace.focused?.catalog ?? here.providers).isEmpty { offers.insert(.agent) }
+    if !ownServer, offers.contains(.agent), here.permissions.isSuperset(of: ["orchestration:operate", "source-control:write"]) {
+      offers.insert(.race)
     }
-    if workspace.canReadWorkspaceFiles { offers.insert(.memory) }
+    // The same rules as the menu beside the chat, for a person who has no chat yet.
+    let beside = workspace.usesWorkspaceTabs
+    if beside, workspace.allowsWorkspaceOperation("terminal:operate") { offers.formUnion([.terminal, .beside]) }
+    if beside, workspace.allowsWorkspaceOperation("preview:operate"),
+      here.destination?.local != false || here.workspaceCapabilities?.serverBrowser == true { offers.formUnion([.browser, .beside]) }
+    if workspace.canReadWorkspaceFiles {
+      if beside, started { offers.insert(.beside) }
+      if offers.contains(.chat) { offers.insert(.memory) }
+    }
     if workspace.server is any PhonePairingHost { offers.insert(.phone) }
     #if !FOX_STORE
       if workspace.owner?.root.localSetup != nil { offers.insert(.superAgent) }
@@ -348,10 +475,9 @@ struct TourCard: Identifiable {
 extension Tour {
   /// From the menu, the search and About. A card that was open when Fox quit opens at its step.
   func openFromMenu() {
-    if page == nil, guide == nil, let open = progress.open, let card = cards.first(where: { $0.id == open.card }) {
-      return self.open(card, at: open.step)
-    }
-    openList()
+    guard app?.firstRun == nil else { return }
+    front()
+    if page == nil, guide == nil, progress.open != nil { reopen() } else { openList() }
   }
 
   /// The setup takes the window. The walkthrough leaves without a word.

@@ -1,14 +1,14 @@
 import Foundation
 
 extension Tour {
-  static let findText = "Press ⌘K and type what you want, for example “text size” or “help”."
+  static let find = TourStep("Press ⌘K and type what you want, for example “%1$@” or “%2$@”.", .search, names: ["Theme", "Computers"])
   private static let agent = "For your own work: an agent that is set up."
   private static let connected = "For your own work: a computer with Fox that is connected."
 
   static func cards(_ edition: TourEdition, offers: Set<TourCard.Offer>) -> [TourCard] {
     var list = all.filter { card in card.offer.map(offers.contains) ?? true }
     guard edition != .direct else { return list }
-    list.removeAll { ["local-models", "terminals", "computer", "super-agent"].contains($0.id) }
+    list.removeAll { ["local-models", "terminals", "computer", "super-agent", "voice"].contains($0.id) }
     // The edition with the engine runs its own agent, but no groups and no tasks at set times.
     let remote = edition == .store ? ["changes", "race", "models", "tasks"] : ["race", "tasks"]
     for index in list.indices {
@@ -23,8 +23,8 @@ extension Tour {
 
   static let all: [TourCard] = [
     .init(id: "beside", group: .work, symbol: "rectangle.split.2x1", hue: .blue, title: "Two things side by side",
-      text: "Put a terminal, the changes or a web page beside a chat.", steps: [
-        .init("Press the marked button and choose what opens beside the chat, for example \"Files\". Drag the line between the two to change their size.", .split),
+      text: "Put a terminal, the changes or a web page beside a chat.", offer: .beside, steps: [
+        .init("Press the marked button and choose what opens beside the chat, for example “%1$@”. Drag the line between the two to change their size. A chat that has begun also offers its files and its changes.", .split, names: ["Files"]),
         .init("Each chat and terminal is a tab at the top. Drag a tab to move it, and press + for a new one. On a narrow screen the tabs are a menu.", .tabs),
       ]),
     .init(id: "changes", group: .work, symbol: "plus.forwardslash.minus", hue: .green, title: "See and undo changes",
@@ -34,15 +34,15 @@ extension Tour {
     .init(id: "race", group: .work, symbol: "flag.checkered", hue: .orange, title: "Several agents on one task",
       text: "Give two or more agents the same task, compare, and keep the best result.",
       needs: "For your own work: two agents that are set up.", offer: .race, steps: [
-        .init("Write a task, open the marked menu and choose “Race this task”. Each agent works in its own copy of the project.", .race),
+        .init("Write a task, open the marked menu and choose “%1$@”. Each agent works in its own copy of the project.", .race, names: ["Race this task"]),
         .init("An agent can also lead a group. Ask for it in a chat: \"Start a group: one agent for the tests, one for the docs.\" Here you choose what its workers use.", .setting(.threads, "Swarm workers")),
       ]),
     .init(id: "models", group: .work, symbol: "cpu", hue: .indigo, title: "Model, thinking and speed",
-      text: "Choose which model answers, how long it thinks and how fast it is.", needs: agent, steps: [
+      text: "Choose which model answers, how long it thinks and how fast it is.", needs: agent, offer: .agent, steps: [
         .init("Press the marked button to choose the agent, the model, the thinking and the speed. You can change them in the middle of a chat.", .model),
       ]),
     .init(id: "permissions", group: .work, symbol: "checkmark.shield", hue: .teal, title: "What an agent may do",
-      text: "Decide for each chat whether an agent asks before it acts.", steps: [
+      text: "Decide for each chat whether an agent asks before it acts.", offer: .chat, steps: [
         .init("The marked button shows what this chat may do. Press it to change that.", .permission),
         .init("This is the choice for every new chat.", .setting(.threads, "Permissions")),
       ]),
@@ -59,7 +59,7 @@ extension Tour {
     .init(id: "tasks", group: .know, symbol: "calendar.badge.clock", hue: .red, title: "Scheduled tasks",
       text: "An agent does a task at the times you choose, such as every morning.",
       needs: "For your own work: an agent, and a computer that is awake at that time.", offer: .tasks, steps: [
-        .init("Press “New task”, write the task, and choose the days and the time. Each run is a chat that you can read later.", .setting(.scheduling, "New task")),
+        .init("Press “%1$@”, write the task, and choose the days and the time. Each run is a chat that you can read later.", .setting(.scheduling, "New task"), names: ["New task"]),
       ]),
     .init(id: "learning", group: .know, symbol: "graduationcap", hue: .orange, title: "Learning",
       text: "When a check fails, Fox can suggest a short rule for the next chats.",
@@ -76,8 +76,8 @@ extension Tour {
         .init("The first line shows what this computer can run. Nothing is downloaded until you choose a model.", .setting(.localModels, "This computer")),
       ]),
     .init(id: "terminals", group: .computer, symbol: "terminal", hue: .graphite, title: "Terminals",
-      text: "A terminal beside your chat, on the same computer and in the same folder.", steps: [
-        .init("Press the marked button and choose \"Terminal\". Then type a command.", .split),
+      text: "A terminal beside your chat, on the same computer and in the same folder.", offer: .terminal, steps: [
+        .init("Press the marked button and choose “%1$@”. Then type a command.", .split, names: ["Terminal"]),
       ]),
     .init(id: "computer", group: .computer, symbol: "cursorarrow.rays", hue: .blue, title: "Computer control",
       text: "Agents can see and use the apps on your computer.", steps: [
@@ -91,7 +91,7 @@ extension Tour {
       ]),
     .init(id: "browser", group: .computer, symbol: "globe", hue: .teal, title: "Web page beside the chat",
       text: "Open the page you build beside the chat, and point at what should change.", offer: .browser, steps: [
-        .init("Press the marked button and choose \"Preview\".", .split),
+        .init("Press the marked button and choose “%1$@”.", .split, names: ["Preview"]),
       ]),
     .init(id: "phone", group: .computer, symbol: "iphone", hue: .green, title: "Phone and other computers",
       text: "Read and answer your chats from a phone, or work on another computer.",

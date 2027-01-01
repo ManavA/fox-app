@@ -1,6 +1,78 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Press the marked button and choose what opens beside the chat, for example “%1$@”. Drag the line between the two to change their size. A chat that has begun also offers its files and its changes.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Drücke auf die markierte Schaltfläche und wähle, was neben dem Chat aufgeht, zum Beispiel „%1$@“. Ziehe die Linie dazwischen, um die Größe zu ändern. Ein begonnener Chat bietet auch seine Dateien und Änderungen an."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Pulsa el botón marcado y elige qué se abre junto al chat, por ejemplo «%1$@». Arrastra la línea entre ambos para cambiar su tamaño. Un chat ya empezado ofrece también sus archivos y sus cambios."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Appuyez sur le bouton marqué et choisissez ce qui s’ouvre à côté du chat, par exemple « %1$@ ». Faites glisser la ligne entre les deux pour changer leur taille. Un chat déjà commencé propose aussi ses fichiers et ses modifications."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "印の付いたボタンを押し、チャットの横に開くものを選びます。例:「%1$@」。間の線をドラッグすると大きさが変わります。 始まったチャットでは、ファイルと変更も選べます。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "표시된 버튼을 누르고 채팅 옆에 열 항목을 고르세요. 예: \"%1$@\". 둘 사이의 선을 끌면 크기가 바뀝니다. 시작된 채팅에서는 파일과 변경 사항도 열 수 있습니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Naciśnij oznaczony przycisk i wybierz, co otworzy się obok czatu, na przykład „%1$@”. Przeciągnij linię między nimi, aby zmienić rozmiar. Rozpoczęty czat oferuje też swoje pliki i zmiany."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Pressione o botão marcado e escolha o que abre ao lado da conversa, por exemplo \"%1$@\". Arraste a linha entre os dois para mudar o tamanho. Um chat já iniciado também oferece seus arquivos e alterações."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Нажмите отмеченную кнопку и выберите, что откроется рядом с чатом, например «%1$@». Перетащите линию между ними, чтобы изменить размер. В начатом чате можно открыть и его файлы и изменения."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Tryck på den markerade knappen och välj vad som öppnas bredvid chatten, till exempel ”%1$@”. Dra linjen mellan dem för att ändra storleken. En påbörjad chatt erbjuder också sina filer och ändringar."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "按下标记的按钮，选择在聊天旁打开的内容，例如“%1$@”。拖动两者之间的线可调整大小。已经开始的聊天还可以打开它的文件和更改。"}}
+    }},
+    "Press the marked button and choose “%1$@”.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Drücke auf die markierte Schaltfläche und wähle „%1$@“."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Pulsa el botón marcado y elige «%1$@»."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Appuyez sur le bouton marqué et choisissez « %1$@ »."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "印の付いたボタンを押して「%1$@」を選びます。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "표시된 버튼을 누르고 \"%1$@\"를 고르세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Naciśnij oznaczony przycisk i wybierz „%1$@”."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Pressione o botão marcado e escolha \"%1$@\"."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Нажмите отмеченную кнопку и выберите «%1$@»."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Tryck på den markerade knappen och välj ”%1$@”."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "按下标记的按钮并选择“%1$@”。"}}
+    }},
+    "Press the marked button and choose “%1$@”. Then type a command.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Drücke auf die markierte Schaltfläche und wähle „%1$@“. Tippe dann einen Befehl."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Pulsa el botón marcado y elige «%1$@». Luego escribe un comando."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Appuyez sur le bouton marqué et choisissez « %1$@ ». Tapez ensuite une commande."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "印の付いたボタンを押して「%1$@」を選び、コマンドを入力します。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "표시된 버튼을 누르고 \"%1$@\"을 고른 다음 명령을 입력하세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Naciśnij oznaczony przycisk i wybierz „%1$@”. Potem wpisz polecenie."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Pressione o botão marcado e escolha \"%1$@\". Depois digite um comando."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Нажмите отмеченную кнопку и выберите «%1$@». Затем введите команду."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Tryck på den markerade knappen och välj ”%1$@”. Skriv sedan ett kommando."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "按下标记的按钮并选择“%1$@”，然后输入命令。"}}
+    }},
+    "Press “%1$@”, write the task, and choose the days and the time. Each run is a chat that you can read later.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Drücke „%1$@“, schreib die Aufgabe und wähle Tage und Uhrzeit. Jeder Lauf ist ein Chat, den du später lesen kannst."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Pulsa «%1$@», escribe la tarea y elige los días y la hora. Cada ejecución es un chat que puedes leer después."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Appuyez sur « %1$@ », écrivez la tâche, puis choisissez les jours et l’heure. Chaque exécution est un chat que vous pourrez lire plus tard."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "「%1$@」を押し、タスクを書いて曜日と時刻を選びます。毎回の実行はチャットとして残り、後で読めます。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "“%1$@”을 누르고 작업을 쓴 다음 요일과 시간을 선택하세요. 각 실행은 나중에 읽을 수 있는 채팅으로 남습니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Naciśnij „%1$@”, opisz zadanie i wybierz dni oraz godzinę. Każde uruchomienie to czat, który możesz przeczytać później."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Pressione “%1$@”, escreva a tarefa e escolha os dias e a hora. Cada execução é um chat que você pode ler depois."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Нажмите «%1$@», опишите задачу, выберите дни и время. Каждый запуск сохраняется как чат, который можно прочитать позже."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Tryck på ”%1$@”, skriv uppgiften och välj dagar och tid. Varje körning är en chatt som du kan läsa senare."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "按“%1$@”，写下任务，然后选择日期和时间。每次运行都是一个聊天，你可以稍后阅读。"}}
+    }},
+    "Press ⌘K and type what you want, for example “%1$@” or “%2$@”.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Drücke ⌘K und tippe, was du suchst, zum Beispiel „%1$@“ oder „%2$@“."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Pulsa ⌘K y escribe lo que buscas, por ejemplo «%1$@» o «%2$@»."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Appuyez sur ⌘K et saisissez ce que vous cherchez, par exemple « %1$@ » ou « %2$@ »."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "⌘K を押して、「%1$@」や「%2$@」など探したいものを入力します。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "⌘K를 누르고 “%1$@”나 “%2$@”처럼 찾는 것을 입력하세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Naciśnij ⌘K i wpisz, czego szukasz, na przykład „%1$@” lub „%2$@”."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Pressione ⌘K e digite o que procura, por exemplo “%1$@” ou “%2$@”."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Нажмите ⌘K и введите, что ищете, например «%1$@» или «%2$@»."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Tryck på ⌘K och skriv vad du söker, till exempel ”%1$@” eller ”%2$@”."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "按 ⌘K 并输入你要找的内容，例如“%1$@”或“%2$@”。"}}
+    }},
+    "Write a task, open the marked menu and choose “%1$@”. Each agent works in its own copy of the project.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Schreib eine Aufgabe, öffne das markierte Menü und wähle „%1$@“. Jeder Agent arbeitet in einer eigenen Kopie des Projekts."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Escribe una tarea, abre el menú marcado y elige «%1$@». Cada agente trabaja en su propia copia del proyecto."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Écrivez une tâche, ouvrez le menu marqué et choisissez « %1$@ ». Chaque agent travaille dans sa propre copie du projet."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "タスクを書き、印の付いたメニューを開いて「%1$@」を選びます。各エージェントはプロジェクトの別々のコピーで作業します。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "작업을 쓰고 표시된 메뉴를 열어 “%1$@”를 선택하세요. 각 에이전트는 프로젝트의 자체 복사본에서 작업합니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Napisz zadanie, otwórz zaznaczone menu i wybierz „%1$@”. Każdy agent pracuje we własnej kopii projektu."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Escreva uma tarefa, abra o menu marcado e escolha “%1$@”. Cada agente trabalha em sua própria cópia do projeto."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Напишите задачу, откройте отмеченное меню и выберите «%1$@». Каждый агент работает в своей копии проекта."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Skriv en uppgift, öppna den markerade menyn och välj ”%1$@”. Varje agent arbetar i sin egen kopia av projektet."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "写下任务，打开标出的菜单并选择“%1$@”。每个智能体都在项目的独立副本中工作。"}}
+    }},
     "%1$@ asks to try plans and turn them on. Allow it only if you asked for it there yourself.": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "%1$@ möchte Pläne ausprobieren und einschalten. Erlaube es nur, wenn du dort selbst darum gebeten hast."}},
       "es": {"stringUnit": {"state": "translated", "value": "%1$@ pide probar planes y activarlos. Permítelo solo si lo pediste tú allí."}},
@@ -1453,42 +1525,6 @@
       "sv": {"stringUnit": {"state": "translated", "value": "Tryck på skicka. En inspelad körning svarar, märkt ”Example”. Det kostar ingenting."}},
       "zh": {"stringUnit": {"state": "translated", "value": "按发送。标有“Example”的录制运行会作答。不产生费用。"}}
     }},
-    "Press the marked button and choose \"Preview\".": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Drücke auf die markierte Schaltfläche und wähle „Vorschau“."}},
-      "es": {"stringUnit": {"state": "translated", "value": "Pulsa el botón marcado y elige «Vista previa»."}},
-      "fr": {"stringUnit": {"state": "translated", "value": "Appuyez sur le bouton marqué et choisissez « Aperçu »."}},
-      "ja": {"stringUnit": {"state": "translated", "value": "印の付いたボタンを押して「プレビュー」を選びます。"}},
-      "ko": {"stringUnit": {"state": "translated", "value": "표시된 버튼을 누르고 \"미리 보기\"를 고르세요."}},
-      "pl": {"stringUnit": {"state": "translated", "value": "Naciśnij oznaczony przycisk i wybierz „Podgląd”."}},
-      "pt-BR": {"stringUnit": {"state": "translated", "value": "Pressione o botão marcado e escolha \"Prévia\"."}},
-      "ru": {"stringUnit": {"state": "translated", "value": "Нажмите отмеченную кнопку и выберите «Предпросмотр»."}},
-      "sv": {"stringUnit": {"state": "translated", "value": "Tryck på den markerade knappen och välj ”Förhandsvisning”."}},
-      "zh": {"stringUnit": {"state": "translated", "value": "按下标记的按钮并选择“预览”。"}}
-    }},
-    "Press the marked button and choose \"Terminal\". Then type a command.": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Drücke auf die markierte Schaltfläche und wähle „Terminal“. Tippe dann einen Befehl."}},
-      "es": {"stringUnit": {"state": "translated", "value": "Pulsa el botón marcado y elige «Terminal». Luego escribe un comando."}},
-      "fr": {"stringUnit": {"state": "translated", "value": "Appuyez sur le bouton marqué et choisissez « Terminal ». Tapez ensuite une commande."}},
-      "ja": {"stringUnit": {"state": "translated", "value": "印の付いたボタンを押して「ターミナル」を選び、コマンドを入力します。"}},
-      "ko": {"stringUnit": {"state": "translated", "value": "표시된 버튼을 누르고 \"터미널\"을 고른 다음 명령을 입력하세요."}},
-      "pl": {"stringUnit": {"state": "translated", "value": "Naciśnij oznaczony przycisk i wybierz „Terminal”. Potem wpisz polecenie."}},
-      "pt-BR": {"stringUnit": {"state": "translated", "value": "Pressione o botão marcado e escolha \"Terminal\". Depois digite um comando."}},
-      "ru": {"stringUnit": {"state": "translated", "value": "Нажмите отмеченную кнопку и выберите «Терминал». Затем введите команду."}},
-      "sv": {"stringUnit": {"state": "translated", "value": "Tryck på den markerade knappen och välj ”Terminal”. Skriv sedan ett kommando."}},
-      "zh": {"stringUnit": {"state": "translated", "value": "按下标记的按钮并选择“终端”，然后输入命令。"}}
-    }},
-    "Press the marked button and choose what opens beside the chat, for example \"Files\". Drag the line between the two to change their size.": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Drücke auf die markierte Schaltfläche und wähle, was neben dem Chat aufgeht, zum Beispiel „Dateien“. Ziehe die Linie dazwischen, um die Größe zu ändern."}},
-      "es": {"stringUnit": {"state": "translated", "value": "Pulsa el botón marcado y elige qué se abre junto al chat, por ejemplo «Archivos». Arrastra la línea entre ambos para cambiar su tamaño."}},
-      "fr": {"stringUnit": {"state": "translated", "value": "Appuyez sur le bouton marqué et choisissez ce qui s’ouvre à côté du chat, par exemple « Fichiers ». Faites glisser la ligne entre les deux pour changer leur taille."}},
-      "ja": {"stringUnit": {"state": "translated", "value": "印の付いたボタンを押し、チャットの横に開くものを選びます。例:「ファイル」。間の線をドラッグすると大きさが変わります。"}},
-      "ko": {"stringUnit": {"state": "translated", "value": "표시된 버튼을 누르고 채팅 옆에 열 항목을 고르세요. 예: \"파일\". 둘 사이의 선을 끌면 크기가 바뀝니다."}},
-      "pl": {"stringUnit": {"state": "translated", "value": "Naciśnij oznaczony przycisk i wybierz, co otworzy się obok czatu, na przykład „Pliki”. Przeciągnij linię między nimi, aby zmienić rozmiar."}},
-      "pt-BR": {"stringUnit": {"state": "translated", "value": "Pressione o botão marcado e escolha o que abre ao lado da conversa, por exemplo \"Arquivos\". Arraste a linha entre os dois para mudar o tamanho."}},
-      "ru": {"stringUnit": {"state": "translated", "value": "Нажмите отмеченную кнопку и выберите, что откроется рядом с чатом, например «Файлы». Перетащите линию между ними, чтобы изменить размер."}},
-      "sv": {"stringUnit": {"state": "translated", "value": "Tryck på den markerade knappen och välj vad som öppnas bredvid chatten, till exempel ”Filer”. Dra linjen mellan dem för att ändra storleken."}},
-      "zh": {"stringUnit": {"state": "translated", "value": "按下标记的按钮，选择在聊天旁打开的内容，例如“文件”。拖动两者之间的线可调整大小。"}}
-    }},
     "Press the marked button to choose the agent, the model, the thinking and the speed. You can change them in the middle of a chat.": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Drücke die markierte Taste, um Agent, Modell, Denken und Tempo zu wählen. Du kannst sie mitten im Chat ändern."}},
       "es": {"stringUnit": {"state": "translated", "value": "Pulsa el botón marcado para elegir el agente, el modelo, el razonamiento y la velocidad. Puedes cambiarlos en medio de un chat."}},
@@ -1512,30 +1548,6 @@
       "ru": {"stringUnit": {"state": "translated", "value": "Нажмите отмеченную кнопку. Она показывает, что изменил этот чат."}},
       "sv": {"stringUnit": {"state": "translated", "value": "Tryck på den markerade knappen. Den visar vad den här chatten ändrade."}},
       "zh": {"stringUnit": {"state": "translated", "value": "按标出的按钮。它会显示此聊天更改了什么。"}}
-    }},
-    "Press “New task”, write the task, and choose the days and the time. Each run is a chat that you can read later.": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Drücke „Neue Aufgabe“, schreib die Aufgabe und wähle Tage und Uhrzeit. Jeder Lauf ist ein Chat, den du später lesen kannst."}},
-      "es": {"stringUnit": {"state": "translated", "value": "Pulsa «Tarea nueva», escribe la tarea y elige los días y la hora. Cada ejecución es un chat que puedes leer después."}},
-      "fr": {"stringUnit": {"state": "translated", "value": "Appuyez sur « Nouvelle tâche », écrivez la tâche, puis choisissez les jours et l’heure. Chaque exécution est un chat que vous pourrez lire plus tard."}},
-      "ja": {"stringUnit": {"state": "translated", "value": "「新しいタスク」を押し、タスクを書いて曜日と時刻を選びます。毎回の実行はチャットとして残り、後で読めます。"}},
-      "ko": {"stringUnit": {"state": "translated", "value": "“새 작업”을 누르고 작업을 쓴 다음 요일과 시간을 선택하세요. 각 실행은 나중에 읽을 수 있는 채팅으로 남습니다."}},
-      "pl": {"stringUnit": {"state": "translated", "value": "Naciśnij „Nowe zadanie”, opisz zadanie i wybierz dni oraz godzinę. Każde uruchomienie to czat, który możesz przeczytać później."}},
-      "pt-BR": {"stringUnit": {"state": "translated", "value": "Pressione “Nova tarefa”, escreva a tarefa e escolha os dias e a hora. Cada execução é um chat que você pode ler depois."}},
-      "ru": {"stringUnit": {"state": "translated", "value": "Нажмите «Новая задача», опишите задачу, выберите дни и время. Каждый запуск сохраняется как чат, который можно прочитать позже."}},
-      "sv": {"stringUnit": {"state": "translated", "value": "Tryck på ”Ny uppgift”, skriv uppgiften och välj dagar och tid. Varje körning är en chatt som du kan läsa senare."}},
-      "zh": {"stringUnit": {"state": "translated", "value": "按“新任务”，写下任务，然后选择日期和时间。每次运行都是一个聊天，你可以稍后阅读。"}}
-    }},
-    "Press ⌘K and type what you want, for example “text size” or “help”.": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Drücke ⌘K und tippe, was du suchst, zum Beispiel „Textgröße“ oder „Hilfe“."}},
-      "es": {"stringUnit": {"state": "translated", "value": "Pulsa ⌘K y escribe lo que buscas, por ejemplo «tamaño del texto» o «ayuda»."}},
-      "fr": {"stringUnit": {"state": "translated", "value": "Appuyez sur ⌘K et saisissez ce que vous cherchez, par exemple « taille du texte » ou « aide »."}},
-      "ja": {"stringUnit": {"state": "translated", "value": "⌘K を押して、「文字サイズ」や「ヘルプ」など探したいものを入力します。"}},
-      "ko": {"stringUnit": {"state": "translated", "value": "⌘K를 누르고 “글자 크기”나 “도움말”처럼 찾는 것을 입력하세요."}},
-      "pl": {"stringUnit": {"state": "translated", "value": "Naciśnij ⌘K i wpisz, czego szukasz, na przykład „rozmiar tekstu” lub „pomoc”."}},
-      "pt-BR": {"stringUnit": {"state": "translated", "value": "Pressione ⌘K e digite o que procura, por exemplo “tamanho do texto” ou “ajuda”."}},
-      "ru": {"stringUnit": {"state": "translated", "value": "Нажмите ⌘K и введите, что ищете, например «размер текста» или «справка»."}},
-      "sv": {"stringUnit": {"state": "translated", "value": "Tryck på ⌘K och skriv vad du söker, till exempel ”textstorlek” eller ”hjälp”."}},
-      "zh": {"stringUnit": {"state": "translated", "value": "按 ⌘K 并输入你要找的内容，例如“文字大小”或“帮助”。"}}
     }},
     "Put a terminal, the changes or a web page beside a chat.": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Lege ein Terminal, die Änderungen oder eine Webseite neben einen Chat."}},
@@ -2040,18 +2052,6 @@
       "ru": {"stringUnit": {"state": "translated", "value": "Выполняется…"}},
       "sv": {"stringUnit": {"state": "translated", "value": "Arbetar…"}},
       "zh": {"stringUnit": {"state": "translated", "value": "处理中…"}}
-    }},
-    "Write a task, open the marked menu and choose “Race this task”. Each agent works in its own copy of the project.": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Schreib eine Aufgabe, öffne das markierte Menü und wähle „Diese Aufgabe als Wettlauf starten“. Jeder Agent arbeitet in einer eigenen Kopie des Projekts."}},
-      "es": {"stringUnit": {"state": "translated", "value": "Escribe una tarea, abre el menú marcado y elige «Hacer una carrera con esta tarea». Cada agente trabaja en su propia copia del proyecto."}},
-      "fr": {"stringUnit": {"state": "translated", "value": "Écrivez une tâche, ouvrez le menu marqué et choisissez « Mettre cette tâche en course ». Chaque agent travaille dans sa propre copie du projet."}},
-      "ja": {"stringUnit": {"state": "translated", "value": "タスクを書き、印の付いたメニューを開いて「このタスクで競わせる」を選びます。各エージェントはプロジェクトの別々のコピーで作業します。"}},
-      "ko": {"stringUnit": {"state": "translated", "value": "작업을 쓰고 표시된 메뉴를 열어 “이 작업으로 경쟁시키기”를 선택하세요. 각 에이전트는 프로젝트의 자체 복사본에서 작업합니다."}},
-      "pl": {"stringUnit": {"state": "translated", "value": "Napisz zadanie, otwórz zaznaczone menu i wybierz „Uruchom wyścig dla tego zadania”. Każdy agent pracuje we własnej kopii projektu."}},
-      "pt-BR": {"stringUnit": {"state": "translated", "value": "Escreva uma tarefa, abra o menu marcado e escolha “Fazer uma corrida com esta tarefa”. Cada agente trabalha em sua própria cópia do projeto."}},
-      "ru": {"stringUnit": {"state": "translated", "value": "Напишите задачу, откройте отмеченное меню и выберите «Устроить гонку по этой задаче». Каждый агент работает в своей копии проекта."}},
-      "sv": {"stringUnit": {"state": "translated", "value": "Skriv en uppgift, öppna den markerade menyn och välj ”Kör den här uppgiften som en tävling”. Varje agent arbetar i sin egen kopia av projektet."}},
-      "zh": {"stringUnit": {"state": "translated", "value": "写下任务，打开标出的菜单并选择“让多个模型竞赛此任务”。每个智能体都在项目的独立副本中工作。"}}
     }},
     "You find it again in Help.": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Du findest ihn wieder in der Hilfe."}},

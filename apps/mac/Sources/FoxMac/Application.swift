@@ -46,6 +46,7 @@ import FoxKit
     var movedPort = false
   #endif
   private var pendingFirstRun: FirstRunProgress?
+  private var pendingWalk = false
   @objc private func rememberComposerActivity() {
     guard NSApp.keyWindow === main else { return }
     workspace.awayLastActive = .now
@@ -58,10 +59,12 @@ import FoxKit
       firstRun?.returnedToFox()
     #endif
   }
-  func offerFirstRun(upgraded: Bool = false) {
-    let progress = FirstRunProgress(.standard)
+  func offerFirstRun(upgraded: Bool = false, progress: FirstRunProgress = FirstRunProgress(.standard)) {
     if upgraded && !progress.hasRecord { progress.finish() }
-    guard !progress.isComplete else { return }
+    guard !progress.isComplete else {
+      if workspace.hasShell && !workspace.shell.stale { tour.resume() } else { pendingWalk = true }
+      return
+    }
     if progress.isPaused { offerPausedSetup() }
     else if progress.hasRecord { showFirstRun(progress: progress) }
     else if workspace.hasShell && !workspace.shell.stale {
@@ -70,13 +73,14 @@ import FoxKit
       pendingFirstRun = progress
     }
   }
-  private func openFirstRunIfFresh(_ progress: FirstRunProgress, shell: ShellState) {
+  func openFirstRunIfFresh(_ progress: FirstRunProgress, shell: ShellState) {
     pendingFirstRun = nil
     if progress.shouldOpen(for: shell) {
       progress.move(to: .welcome)
       showFirstRun(progress: progress)
     } else {
       progress.finish()
+      tour.startAfterSetup()
     }
   }
   private func offerPausedSetup() {
@@ -512,6 +516,10 @@ import FoxKit
           }
           if let self {
             if let pendingFirstRun, !shell.stale { openFirstRunIfFresh(pendingFirstRun, shell: shell) }
+            if pendingWalk, !shell.stale {
+              pendingWalk = false
+              tour.resume()
+            }
             #if !FOX_STORE
               if persistImportedDrafts != nil { save() }
               if !shell.stale {

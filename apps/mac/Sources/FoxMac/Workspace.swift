@@ -579,6 +579,8 @@ final class Workspace: Surface {
   var pages = [PageKind: WorkspacePage]()
   var pageKind: PageKind?
   var pageTab: String?
+  /// The last search ended with a choice, and not with Escape.
+  var choseInSearch = false
   var page: WorkspacePage? { pageKind.flatMap { pages[$0] } }
   private var pageCovers = [NSView]()
   var usageSheet: UsageSheet?

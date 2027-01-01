@@ -26,12 +26,14 @@ import AppKit
     self.step = step
     self.count = count
     let last = card.map { $0.steps.last == step } ?? false
-    onward = SoftButton(NativeStrings.text(card == nil ? "Open search" : last ? "Done" : "Next"), .primary, style: style) {}
-    leave = SoftButton(NativeStrings.text(card == nil ? "Skip" : "Back to the list"), .plain, style: style) {}
+    let end = step.place == .end
+    onward = SoftButton(NativeStrings.text(end ? "See what else Fox can do" : card == nil ? "Open search" : last ? "Done" : "Next"),
+      .primary, style: style) {}
+    leave = SoftButton(NativeStrings.text(end ? "Close" : card == nil ? "Skip" : "Back to the list"), .plain, style: style) {}
     again = SoftButton(NativeStrings.text("Show the place again"), style: style, height: 24) {}
-    title = style.softLabel(NativeStrings.text(card?.title ?? "Find everything"), 14, .semibold, wraps: true)
-    text = style.softLabel(NativeStrings.text(step.text), 13, wraps: true)
-    number = style.softLabel(card == nil ? NativeStrings.format("%1$@ of %2$@", "3", "3") : count, 12, muted: true)
+    title = style.softLabel(NativeStrings.text(card?.title ?? (end ? "That is the short walkthrough" : "Find everything")), 14, .semibold, wraps: true)
+    text = style.softLabel(step.words, 13, wraps: true)
+    number = style.softLabel(card == nil && !end ? NativeStrings.format("%1$@ of %2$@", "3", "3") : count, 12, muted: true)
     missing = style.softLabel(NativeStrings.text("It is not on the screen now. First choose a project or open a chat."), 12, muted: true, wraps: true)
     super.init(frame: .zero)
     autoresizingMask = [.width, .height]
@@ -95,7 +97,7 @@ import AppKit
 
   /// Escape leaves the step, unless something above it takes the key first.
   private func takes(_ event: NSEvent) -> Bool {
-    guard event.keyCode == 53, event.window === window, !isHidden, window?.attachedSheet == nil,
+    guard step.place != .end, event.keyCode == 53, event.window === window, !isHidden, window?.attachedSheet == nil,
       event.modifierFlags.intersection([.command, .shift, .option, .control]).isEmpty,
       (window?.firstResponder as? NSTextView)?.hasMarkedText() != true,
       tour.app?.workspace.focused?.draftFloatingMenu == nil else { return false }
@@ -104,7 +106,8 @@ import AppKit
   }
 
   private func goOn() {
-    if card == nil { tour.app?.workspace.showCommandPalette() } else { tour.next() }
+    if step.place == .end { tour.seeTheRest() }
+    else if card == nil { tour.app?.workspace.showCommandPalette() } else { tour.next() }
   }
 
   /// Follows the control while the window changes, and goes on when the search was opened.
@@ -115,7 +118,7 @@ import AppKit
     isHidden = searching && !step.place.isInSettings
     if step.place == .search {
       if searching { sawSearch = true }
-      else if sawSearch { return tour.walkOn() }
+      else if sawSearch { return tour.app?.workspace.choseInSearch == true ? tour.found() : tour.walkOn() }
     }
     if superview == nil || step.place.isInSettings && host.subviews.last !== self { host.addSubview(self) }
     if frame.size != host.bounds.size { frame = host.bounds }
@@ -142,7 +145,7 @@ import AppKit
 
   private var wantsControl: Bool {
     switch step.place {
-    case .split, .tabs, .model, .permission, .race: true
+    case .split, .tabs, .model, .permission, .race, .memory: true
     default: false
     }
   }

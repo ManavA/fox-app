@@ -19,7 +19,9 @@ extension Workspace {
       guard let self, let view else { return }
       searchPalette(view, query: query)
     }
-    view.used = { item in
+    choseInSearch = false
+    view.used = { [weak self] item in
+      self?.choseInSearch = true
       guard item.group == "Actions" else { return }
       Self.recentPaletteCommands.removeAll { $0 == item.title }
       Self.recentPaletteCommands.insert(item.title, at: 0)
@@ -522,7 +524,7 @@ extension Workspace {
       }
     }
     let open = (owner?.root.preferences as? SettingsWindow)?.settings
-    let settings = Settings.searchResults(phrase, keybindings: sharedKeybindings, terminals: owner?.offersTerminals != false).filter {
+    let settings = Settings.searchResults(phrase, keybindings: sharedKeybindings, localized: true, terminals: owner?.offersTerminals != false).filter {
       open?.pageIsAvailable($0.page) != false
     }.map { item in
         Command("Settings", item.title, icon: item.page.icon, subtitle: item.page.rawValue) {

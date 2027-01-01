@@ -24,8 +24,11 @@ import Testing
     let app = Application(server: FixtureServer(), live: false, window: window)
     app.workspace.update(.init(projects: [Project(id: "trail", name: "Trail", path: "/sample/trail")]))
     window.contentView = app.workspace
+    app.workspace.permissions = ["filesystem:read", "terminal:operate", "orchestration:operate"]
+    app.workspace.connected = true
     let tour = Tour(app, try store ?? defaults(), edition: edition)
     app.tour = tour
+    tour.findOffers()
     return (app, tour)
   }
 
@@ -49,7 +52,7 @@ import Testing
   @Test func theWordsOfEveryCardAreTranslated() throws {
     let texts = TourEdition.allCases.flatMap { Tour.cards($0, offers: everything) }.flatMap {
       [$0.title, $0.text, $0.needs, $0.group.rawValue].compactMap { $0 } + $0.steps.map(\.text)
-    } + [Tour.findText, TourExample.prompt, TourExample.answer]
+    } + [Tour.find.text, TourExample.prompt, TourExample.answer]
     let strings = try strings()
     for text in Set(texts) {
       #expect(((strings[text] as? [String: Any])?["localizations"] as? [String: Any])?.count ?? 0 >= 10, "\(text)")

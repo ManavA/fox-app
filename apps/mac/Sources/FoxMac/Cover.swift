@@ -12,6 +12,7 @@ extension Application {
 
   func mayRun(_ group: String, _ title: String) -> Bool {
     if Self.sending.contains(title), let key = NSApp.keyWindow, key !== main { return false }
+    if root.firstRun != nil, ["Show the walkthrough", "See what else Fox can do"].contains(title) { return false }
     switch cover {
     case nil: return true
     case .window: return Self.ofTheApp.contains(title) || title.hasPrefix("About ") || group == "Help"
