@@ -155,7 +155,7 @@ private actor KeptSignIns: WorkspaceKeyStore {
       try await launch { launcher in
         launcher.welcome.pair.performClick(nil)
         let page = place(launcher)
-        #expect(page.note.stringValue == "Paste a fresh pairing link from the other computer.")
+        #expect(page.note.stringValue == "In Fox on your computer, open Settings, then Connections and Sharing & access. Choose Create link and paste it here.")
         #expect((page.field as NSTextField) is NSSecureTextField && page.field.accessibilityLabel() == "Pairing link")
         #expect(page.submit.title == "Connect" && !page.submit.isHidden && page.local.isHidden && page.pair.isHidden)
         #expect(launcher.main.firstResponder === page.field.currentEditor() && page.field.currentEditor() != nil)

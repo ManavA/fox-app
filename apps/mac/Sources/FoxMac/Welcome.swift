@@ -91,7 +91,8 @@ final class Welcome: Surface {
     let y = floor(bounds.midY - 170)
     put(logo, bounds.midX - 45, y - 8, 90, 90)
     put(heading, x - 80, y + 81, 460, 36)
-    put(note, x - 80, y + 122, 460, 55)
+    let noteWidth = max(0, min(460, bounds.width - 24))
+    put(note, floor(bounds.midX - noteWidth / 2), y + 122, noteWidth, 55)
     local.isHidden = pairing || starting
     progress.isHidden = pairing || !showProgress
     put(progress, x, y + 187, 300, 34)
@@ -388,7 +389,7 @@ final class Welcome: Surface {
     welcome.stalled = false
     welcome.starting = false
     welcome.labelLocal("Use Fox on this Mac")
-    welcome.note.stringValue = NativeStrings.text("Paste a fresh pairing link from the other computer.")
+    welcome.note.stringValue = NativeStrings.text("In Fox on your computer, open Settings, then Connections and Sharing & access. Choose Create link and paste it here.")
     welcome.layoutSubtreeIfNeeded()
     main.makeFirstResponder(welcome.field)
   }
