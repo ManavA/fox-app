@@ -584,6 +584,19 @@
       }
     }
 
+    @Test func aLaterSignInRemovesTheOldReason() throws {
+      let model = AgentSetupModel(server: nil)
+      model.agents = [try Self.row("codex")]
+      model.checks["codex"] = .failed("Sign-in failed. Start again.")
+      model.agents = [try Self.row("codex")]
+      #expect(model.checks["codex"] != nil)
+      model.agents = [try Self.row("codex", auth: "authenticated")]
+      #expect(model.checks["codex"] == nil)
+      model.checks["codex"] = .failed("Sign-in failed. Start again.")
+      model.agents = [try Self.row("codex", auth: "authenticated")]
+      #expect(model.checks["codex"] != nil, "A failed switch of the account keeps its reason.")
+    }
+
     @Test(.enabled(if: fixture)) func anUncheckedAccountIsCheckedWithoutANewLogin() async throws {
       try await withServer { server in
         let model = AgentSetupModel(server: server)

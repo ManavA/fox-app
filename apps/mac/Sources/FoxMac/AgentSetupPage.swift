@@ -150,6 +150,9 @@
     @Published var onboardingQueue = [SetupRow]()
     @Published var agents: [SetupRow] = [] {
       didSet {
+        for row in agents where row.auth == "authenticated" && oldValue.first(where: { $0.id == row.id })?.auth != "authenticated" {
+          forgetFailure(row)
+        }
         if following == nil, let row = focused, let now = agents.first(where: { $0.id == row.id }), now.canAuthenticate { follow(now) }
       }
     }
@@ -233,6 +236,11 @@
         if row == nil || row?.driver == "github" { await self?.refreshGitHub() }
       }
       if let row, row.id == focused?.id { loadSaved() }
+    }
+
+    /// Another login succeeded or starts, so the reason of an older one no longer counts.
+    private func forgetFailure(_ row: SetupRow) {
+      if case .failed = checks[row.id] { checks[row.id] = nil }
     }
 
     /// Asks the agent who is signed in, without a new login.
@@ -654,6 +662,7 @@
           else { try await server.saveSetupKey(row.id, driver: row.driver, value: value) }
           self?.showingKey = false
           self?.keySaved = true
+          self?.forgetFailure(row)
           try? await server.refreshSetupAgent(row.id)
         }
       }
@@ -662,6 +671,7 @@
     func runReviewedCommand() {
       guard let row = focused, let command = review else { return }
       review = nil
+      forgetFailure(row)
       runCommand?(command, row)
     }
 
