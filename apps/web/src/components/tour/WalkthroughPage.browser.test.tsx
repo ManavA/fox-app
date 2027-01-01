@@ -39,7 +39,6 @@ async function open(path: string) {
   const environment = installFakeEnvironment([chat], {
     providers: [CODEX_PROVIDER],
     sampleProject: true,
-    memoryNotes: true,
   });
   const app = await openApp(path, () =>
     __setClientSettingsForTests({
@@ -79,7 +78,7 @@ const addressOf = (place: FeaturePlace) =>
         ? { to: `/${ENVIRONMENT_ID}/${chat.id}` }
         : null;
 
-/** These rows come from answers that the stand-in server does not give. features.test.ts looks for them in the source. */
+/** These rows and the notes come from answers that the stand-in server does not give. features.test.ts looks for them in the source. */
 const NEEDS_SERVER = [
   "saved-skills",
   "learning",
@@ -92,7 +91,7 @@ const PLACES = FEATURES.flatMap(({ id, steps }) =>
   steps.flatMap(({ place }, step) => {
     const address = addressOf(place);
     return address === null ||
-      (place.kind === "page" && place.anchor === undefined) ||
+      (place.kind === "page" && (place.anchor === undefined || place.to === "/memory")) ||
       (place.kind === "setting" && NEEDS_SERVER.includes(place.id))
       ? []
       : [{ id, step, address }];

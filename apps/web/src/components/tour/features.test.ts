@@ -20,6 +20,13 @@ const ROUTES = import.meta.glob<string>("../../routeTree.gen.ts", {
   eager: true,
 })["../../routeTree.gen.ts"]!;
 
+/** The buttons of the panes carry the kind of their pane. */
+const isInSource = (mark: string) =>
+  SOURCES.includes(mark) ||
+  (mark.startsWith('data-tour="pane-') &&
+    SOURCES.includes("data-tour={`pane-${kind}`}") &&
+    SOURCES.includes(`kind="${mark.slice('data-tour="pane-'.length, -1)}"`));
+
 /** The attributes that a selector asks for, as they stand in the source. */
 const marksOf = (anchor: string) =>
   [...anchor.matchAll(/\[([\w-]+)(?:="([^"]+)")?\]/gu)].map(([, name, value]) =>
@@ -40,11 +47,11 @@ describe("the cards of the walkthrough", () => {
     for (const { place } of steps) {
       if (place.kind === "setting") {
         expect(searchableSettingPlace(place.id).to).toMatch(/^\/settings\//u);
-        expect(SOURCES).toContain(`"${place.id}"`);
+        expect(SOURCES.includes(`"${place.id}"`), place.id).toBe(true);
         continue;
       }
       if (place.kind === "page") expect(ROUTES).toContain(`'${place.to}': typeof`);
-      for (const mark of marksOf(place.anchor ?? "")) expect(SOURCES).toContain(mark);
+      for (const mark of marksOf(place.anchor ?? "")) expect(isInSource(mark), mark).toBe(true);
     }
   });
 });

@@ -605,6 +605,7 @@ export function CompactWorkspaceTabs({
               aria-describedby={titleId}
             />
           }
+          data-tour="tabs"
           className="min-w-0 max-w-full"
         >
           <span id={titleId} className="flex min-w-0 gap-1">

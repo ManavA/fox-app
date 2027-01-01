@@ -45,6 +45,21 @@ const boxOf = (element: Element): Box => {
   const { left, top, width, height } = element.getBoundingClientRect();
   return { left, top, width, height };
 };
+/** A long list goes on behind the edge of its window. */
+const visibleBoxOf = (element: Element): Box => {
+  const box = boxOf(element);
+  const window = element.closest("[data-app-modal]");
+  if (window === null) return box;
+  const around = boxOf(window);
+  const left = Math.max(box.left, around.left);
+  const top = Math.max(box.top, around.top);
+  return {
+    left,
+    top,
+    width: Math.min(box.left + box.width, around.left + around.width) - left,
+    height: Math.min(box.top + box.height, around.top + around.height) - top,
+  };
+};
 const isShown = ({ width, height }: Box) => width > 0 && height > 0;
 
 export const findTarget = (selector: string | undefined): HTMLElement | null =>
@@ -87,7 +102,7 @@ export function useSeen(
         marked = element;
       }
       onLook?.();
-      const target = element && boxOf(element);
+      const target = element && visibleBoxOf(element);
       if (card.current === null) return;
       if (!isBar) {
         const free = placeCard(

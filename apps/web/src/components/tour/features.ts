@@ -74,9 +74,9 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
           },
           {
             text: msg(
-              "Each chat and terminal is a tab at the top. Drag a tab to move it, and press + for a new one.",
+              "Each chat and terminal is a tab at the top. Drag a tab to move it, and press + for a new one. On a narrow screen the tabs are a menu.",
             ),
-            place: { kind: "chat", anchor: "[data-workspace-tab-strip]" },
+            place: { kind: "chat", anchor: `[data-workspace-tab-strip], ${tourMark("tabs")}` },
           },
         ],
       },
@@ -101,6 +101,7 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
             text: msg(
               'Press the arrow beside the file, then "Undo this file". "Restore" brings the change back.',
             ),
+            otherwise: msg('First open "Changes" at the top right.'),
             place: { kind: "answer", anchor: tourMark("undo") },
           },
         ],

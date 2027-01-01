@@ -573,7 +573,7 @@ const SCENES: Record<string, Scene> = {
       await expect.element(page.getByText("Find everything")).toBeVisible();
     },
   },
-  walkthrough: { front: "[data-app-modal]", path: "/walkthrough", ready: "Commander" },
+  walkthrough: { front: "[data-app-modal]", path: "/walkthrough", ready: "See and undo changes" },
   "goal-panel": {
     front: '[role="dialog"]',
     path: chatPath,

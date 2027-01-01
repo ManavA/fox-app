@@ -105,7 +105,7 @@ const PICTURES: Readonly<Record<string, Picture>> = {
   },
   computer: { of: "#computer-control", from: "start" },
   "super-agent": { of: "#super-agent-mode", from: "start" },
-  browser: { prepare: openSplit("Preview") },
+  browser: { staysOpen: true, prepare: openSplit("Preview") },
   phone: { of: "#phone-pairing", from: "end" },
   voice: { of: "#voice-transcription-destination", from: "start" },
   detail: {
