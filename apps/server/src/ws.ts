@@ -343,6 +343,7 @@ import * as DecisionEngine from "./decisionEngine/DecisionEngine.ts";
 import * as ComputerControl from "./computerControl/ComputerControl.ts";
 import * as PhoneAlerts from "./phoneAlerts/PhoneAlerts.ts";
 import * as SkillLearning from "./savedSkills/SkillLearning.ts";
+import * as SavedPrompts from "./savedSkills/SavedPrompts.ts";
 import * as SavedSkills from "./savedSkills/SavedSkills.ts";
 import * as TaughtTasks from "./taughtTasks/TaughtTasks.ts";
 import { rewindFolders, submodulesARewindLeaves } from "./orchestration-v2/AgentFolderAccess.ts";
@@ -388,6 +389,7 @@ import * as ThreadWorkspaceService from "./project/ThreadWorkspaceService.ts";
 import { mutateProjectWithClone } from "./project/ProjectMutation.ts";
 import * as ProjectCloneTracker from "./project/ProjectCloneTracker.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
+import * as WorktreeCopyFiles from "./project/WorktreeCopyFiles.ts";
 import * as WorktreeSetupTracker from "./project/WorktreeSetupTracker.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
@@ -4104,6 +4106,7 @@ const layerWsRpc = (
           managesDevices: currentSession.scopes.includes(AuthAccessWriteScope),
         };
         const savedSkills = yield* SavedSkills.SavedSkills;
+        const savedPrompts = yield* SavedPrompts.SavedPrompts;
         const skillLearning = yield* SkillLearning.SkillLearning;
         const superAgent = yield* SuperAgentMode.SuperAgentMode;
         const orchestrationEngine = yield* Orchestrator.OrchestratorV2;
@@ -4126,6 +4129,7 @@ const layerWsRpc = (
         const wrapped = yield* WrappedService.WrappedService;
         const chatUsage = yield* ChatUsageService.ChatUsageService;
         const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+        const worktreeCopyFiles = yield* WorktreeCopyFiles.WorktreeCopyFiles;
         const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
         const repositoryIdentityResolver =
           yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
@@ -4772,6 +4776,11 @@ const layerWsRpc = (
               Effect.map((file) => ({ file })),
             ),
           [WS_METHODS.agentFeedbackAnswerRequest]: (input) => feedbackStore.answer(input),
+          [WS_METHODS.scheduledTasksTryCheck]: (input) => scheduledTasks.tryCheck(input),
+          [WS_METHODS.scheduledTasksHistory]: (input) =>
+            Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
+              Effect.andThen(scheduledTasks.history(input)),
+            ),
           [WS_METHODS.scheduledTasksListWebhookDeliveries]: (input) =>
             Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
               Effect.andThen(scheduledTasks.listWebhookDeliveries(input)),
@@ -5728,6 +5737,7 @@ const layerWsRpc = (
             worktreeSetupTracker
               .cancel(input.threadId)
               .pipe(Effect.map((cancelled) => ({ cancelled }))),
+          [WS_METHODS.worktreeSetupCopyFiles]: (input) => worktreeCopyFiles.answer(input),
           [WS_METHODS.vcsRefreshStatus]: (input) =>
             vcsStatusBroadcaster
               .refreshStatus(input.cwd, { localOnly: input.localOnly ?? false })
@@ -5948,6 +5958,9 @@ const layerWsRpc = (
           [WS_METHODS.savedSkillsDraft]: ({ threadId }) => savedSkills.draft(threadId),
           [WS_METHODS.savedSkillsSave]: (input) => savedSkills.save(input),
           [WS_METHODS.savedSkillsRemove]: (input) => savedSkills.remove(input),
+          [WS_METHODS.savedPromptsList]: (input) => savedPrompts.list(input),
+          [WS_METHODS.savedPromptsSave]: (input) => savedPrompts.save(input),
+          [WS_METHODS.savedPromptsRemove]: (input) => savedPrompts.remove(input),
           [WS_METHODS.skillLearningSetMode]: ({ mode }) => skillLearning.setMode(mode),
           [WS_METHODS.skillLearningAct]: skillLearning.act,
           [WS_METHODS.skillLearningSuggestion]: ({ projectId }) =>

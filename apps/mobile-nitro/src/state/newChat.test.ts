@@ -86,6 +86,7 @@ vi.mock("./threadOutbox.ts", () => ({
   threadPendingMessageAtom: (key: string) => (key === "env:queued" ? queued : Atom.make(null)),
 }));
 vi.mock("./threads.ts", () => ({
+  folderTakenAtom: () => () => folderTaken,
   projectHasThreadsAtom: () => () => projectHasThreads,
   environmentThreadShells: {
     threadShellAtom: ({ threadId }: { threadId: string }) =>
@@ -111,6 +112,8 @@ import {
   moveUnsentNewChats,
   newChatDraftAtom,
   newChatSent,
+  pickNewChatBranch,
+  pickStartFromRemote,
   pendingTasksAtom,
   resetNewChat,
   selectNewChatProject,
@@ -129,6 +132,7 @@ const lastUsed = {
 };
 const unsentSettings = Atom.make<object>({}).pipe(Atom.keepAlive);
 const queued = Atom.make<object | null>({}).pipe(Atom.keepAlive);
+const folderTaken = Atom.make(false).pipe(Atom.keepAlive);
 const projectHasThreads = Atom.make(false).pipe(Atom.keepAlive);
 const outboxReady = Promise.withResolvers<boolean>();
 
@@ -320,4 +324,33 @@ it("starts a new chat on the model and options the last one was sent with", asyn
   await send({ threadId: "unpicked" });
   expect(enqueueNewChat.mock.calls[0]?.[0].modelSelection).toEqual(lastUsed);
   expect(enqueueNewChat.mock.calls[1]?.[0].modelSelection).toEqual(lastUsed);
+});
+
+it("keeps the own copy when a branch or the remote is picked for it", async () => {
+  const settings = { ...DEFAULT_SERVER_SETTINGS, defaultThreadEnvMode: "local" };
+  appAtomRegistry.set(projectHasThreads, false);
+  saved.config = { settings, environment: { capabilities: { resultHome: true } } };
+  appAtomRegistry.set(folderTaken, true);
+  const start = async (pick: () => void) => {
+    resetNewChat({
+      environmentId: EnvironmentId.make("env"),
+      projectId: ProjectId.make("project"),
+    } as never);
+    updateNewChat({ workspaceMode: null, baseBranch: null, startFromOrigin: null });
+    pick();
+    enqueueNewChat.mockClear();
+    await send();
+    return enqueueNewChat.mock.calls[0]?.[0];
+  };
+  try {
+    const own = { workspaceMode: "worktree", branch: "main", includeChanges: true };
+    expect(await start(() => {})).toMatchObject(own);
+    const release = await start(() => pickNewChatBranch("release"));
+    expect(release).toMatchObject({ workspaceMode: "worktree", branch: "release" });
+    const remote = await start(() => pickStartFromRemote(true, "main"));
+    expect(remote).toMatchObject({ workspaceMode: "worktree", startFromOrigin: true });
+  } finally {
+    appAtomRegistry.set(folderTaken, false);
+    saved.config = null;
+  }
 });

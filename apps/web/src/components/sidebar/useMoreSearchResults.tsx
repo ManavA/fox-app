@@ -24,7 +24,7 @@ export function useMoreSearchResults(query: string): ReadonlyArray<CommandPalett
   const navigate = useNavigate();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const asked = query.trim();
-  const everyday = useCommandPaletteEverydayItems(runNow);
+  const everyday = useCommandPaletteEverydayItems(runNow, asked !== "");
   const settings = useCommandPaletteSettingsItems(asked !== "");
   if (asked === "") return NOTHING;
   const actions: CommandPaletteActionItem[] = [

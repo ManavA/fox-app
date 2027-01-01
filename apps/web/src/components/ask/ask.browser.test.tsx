@@ -118,7 +118,7 @@ it("asks by name before it stops anything", async () => {
   using _environment = environment();
   await using _app = await open();
   await ask("stop everything");
-  await expect.element(first()).toMatchTextContent("Stop all agents");
+  await expect.element(first()).toMatchTextContent("Stop everything");
   await userEvent.keyboard("{Enter}");
   const question = page.getByRole("alertdialog");
   await expect.element(question).toMatchTextContent("Move the trail photos");

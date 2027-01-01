@@ -22,6 +22,7 @@ import { useGT, useLocale } from "gt-react";
 import { ActivityIcon } from "lucide-react";
 import { createContext, use, useEffect, useState, type ReactNode } from "react";
 
+import { useStableCallback } from "../../hooks/useStableCallback";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { openAttentionTerminal } from "../../lib/openAttention";
@@ -32,10 +33,11 @@ import { useEnvironments } from "../../state/environments";
 import { environmentPresentations } from "../../state/presentation";
 import { environmentSession, sessionHasScope } from "../../state/session";
 import { terminalEnvironment } from "../../state/terminal";
-import { threadEnvironment } from "../../state/threads";
+import { environmentThreadShells, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
+import { useContinueStopped, useStopChats } from "../ask/useStopChats";
 import { Button } from "../ui/button";
 import { Dialog, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "../ui/dialog";
 import { toastManager } from "../ui/toast";
@@ -66,6 +68,19 @@ const OpenRunningWork = createContext<(() => void) | null>(null);
 
 export function RunningWorkProvider({ children }: { readonly children: ReactNode }) {
   const [open, setOpen] = useState(false);
+  const stopChats = useStableCallback(useStopChats());
+  const continueStopped = useStableCallback(useContinueStopped());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the desktop menu runs these in this window
+  useEffect(() => {
+    const disposers = [
+      registerMenuAction(
+        "stop-everything",
+        () => void stopChats(appAtomRegistry.get(environmentThreadShells.threadShellsAtom)),
+      ),
+      registerMenuAction("continue-stopped", () => void continueStopped()),
+    ];
+    return () => disposers.forEach((dispose) => dispose());
+  }, [stopChats, continueStopped]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- native quit dialog opens this same view
   useEffect(() => registerMenuAction(OPEN_RUNNING_WORK_MENU_ACTION, () => setOpen(true)), []);
   return (

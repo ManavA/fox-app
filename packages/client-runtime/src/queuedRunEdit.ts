@@ -249,3 +249,28 @@ export function makeQueuedRunEditStore<E extends { readonly runId: RunId }>(opti
     },
   };
 }
+
+/** Shown when a save was refused because the message is no longer what the edit began with. */
+export const QUEUED_MESSAGE_CHANGED = msg(
+  "This message changed in another window. Your edit is still in the composer. To go on, copy it, cancel the edit and open the message again.",
+);
+
+export function queuedMessageChanged(
+  projection:
+    | {
+        readonly runs: ReadonlyArray<{ readonly id: RunId; readonly joinedFrom?: unknown }>;
+        readonly messages: ReadonlyArray<{ readonly id: string; readonly text: string }>;
+      }
+    | null
+    | undefined,
+  edit: {
+    readonly runId: RunId;
+    readonly messageId: string;
+    readonly expectedText?: string | undefined;
+  },
+): boolean {
+  if (edit.expectedText === undefined)
+    return projection?.runs.find(({ id }) => id === edit.runId)?.joinedFrom !== undefined;
+  const message = projection?.messages.find(({ id }) => id === edit.messageId);
+  return message !== undefined && message.text !== edit.expectedText;
+}

@@ -27,6 +27,10 @@ import {
   type ScheduledTaskDeleteResult,
   type ScheduledTaskGetWebhookDeliveryInput,
   type ScheduledTaskGetWebhookDeliveryResult,
+  type ScheduledTaskCheckResult,
+  type ScheduledTaskHistoryInput,
+  type ScheduledTaskTryCheckInput,
+  type ScheduledTaskHistoryResult,
   type ScheduledTaskListWebhookDeliveriesInput,
   type ScheduledTaskListWebhookDeliveriesResult,
   type ScheduledTaskRotateWebhookTokenInput,
@@ -51,7 +55,6 @@ import * as Effect from "effect/Effect";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
-import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Exit from "effect/Exit";
 import * as FiberMap from "effect/FiberMap";
 import * as Duration from "effect/Duration";
@@ -96,9 +99,18 @@ import {
   isMissedFixedTimeRun,
   isSameSchedule,
   makeSlotCorrections,
+  makeWakeWaits,
+  missedFixedTimes,
   nextScheduledRunAt,
   rezonedFixedTimeSlot,
 } from "./Schedule.ts";
+import {
+  checkFailed,
+  type CheckOutcome,
+  promptWithCheckOutput,
+  runTaskCheck,
+} from "./scheduledTaskCheck.ts";
+import { addHistoryEntry, listHistoryEntries } from "./scheduledTaskHistory.ts";
 import {
   redactHeaders,
   redactQuery,
@@ -134,8 +146,9 @@ const isScheduledTaskError = Schema.is(ScheduledTaskError);
 const isOrchestratorDispatchError = Schema.is(OrchestratorDispatchError);
 const isThreadLaunchError = Schema.is(ThreadLaunchService.ThreadLaunchError);
 const isOrchestratorThreadMovedError = Schema.is(OrchestratorThreadMovedError);
+/** Before a stored print while its run is being sent. It matches no print, so a run that was not sent checks anew. */
+const SENDING_PRINT = "sending:";
 const PROMPT_TOO_LONG = "The filled-in prompt is too long.";
-const GATE_TIMEOUT = "60 seconds";
 const WEBHOOK_DELIVERY_RETENTION = 50;
 const WEBHOOK_DEDUPE_DELIVERY_RETENTION = 20;
 const WEBHOOK_FILTERED_DELIVERY_RETENTION = 20;
@@ -306,6 +319,9 @@ interface ScheduledTaskRow {
   readonly pending_outcome_message_id: MessageId | null;
   readonly run_count: number;
   readonly gate_script: string | null;
+  readonly when_asleep: string | null;
+  readonly gate_when: string | null;
+  readonly gate_printed: string | null;
   readonly webhook_token: string | null;
   readonly webhook_secret: string | null;
 }
@@ -372,6 +388,12 @@ export class ScheduledTaskService extends Context.Service<
     readonly rotateWebhookToken: (
       input: ScheduledTaskRotateWebhookTokenInput,
     ) => Effect.Effect<ScheduledTaskMutationResult, ScheduledTaskError>;
+    readonly tryCheck: (
+      input: ScheduledTaskTryCheckInput,
+    ) => Effect.Effect<ScheduledTaskCheckResult, ScheduledTaskError>;
+    readonly history: (
+      input: ScheduledTaskHistoryInput,
+    ) => Effect.Effect<ScheduledTaskHistoryResult, ScheduledTaskError>;
     readonly listWebhookDeliveries: (
       input: ScheduledTaskListWebhookDeliveriesInput,
     ) => Effect.Effect<ScheduledTaskListWebhookDeliveriesResult, ScheduledTaskError>;
@@ -548,6 +570,8 @@ const decodeRow = Effect.fnUntraced(
         : { lastRunInProgress: true }),
       runCount: row.run_count,
       ...(row.gate_script === null ? {} : { gateScript: row.gate_script }),
+      ...(row.when_asleep === null ? {} : { whenAsleep: row.when_asleep }),
+      ...(row.gate_when === null ? {} : { gateWhen: row.gate_when }),
       ...(webhook === undefined ? {} : { webhook }),
     });
   },
@@ -705,6 +729,9 @@ export const layer = Layer.effect(
         pending_outcome_message_id,
         run_count,
         gate_script,
+        when_asleep,
+        gate_when,
+        gate_printed,
         webhook_token,
         webhook_secret
       FROM scheduled_tasks
@@ -753,6 +780,8 @@ export const layer = Layer.effect(
         pending_outcome_message_id,
         run_count,
         gate_script,
+        when_asleep,
+        gate_when,
         webhook_token,
         webhook_secret
       FROM scheduled_tasks
@@ -862,6 +891,8 @@ export const layer = Layer.effect(
           last_run_error,
           run_count,
           gate_script,
+          when_asleep,
+          gate_when,
           webhook_token,
           webhook_secret
         )
@@ -891,6 +922,8 @@ export const layer = Layer.effect(
           ${task.lastRunError},
           ${task.runCount},
           ${task.gateScript ?? null},
+          ${task.whenAsleep ?? null},
+          ${task.gateWhen ?? null},
           ${webhook.token},
           ${webhook.secret}
         WHERE ${requireExisting ? 0 : 1} = 1
@@ -916,6 +949,8 @@ export const layer = Layer.effect(
           runtime_mode = excluded.runtime_mode,
           interaction_mode = excluded.interaction_mode,
           gate_script = excluded.gate_script,
+          when_asleep = excluded.when_asleep,
+          gate_when = excluded.gate_when,
           link_origin_json = excluded.link_origin_json,
           updated_at = excluded.updated_at,
           -- Keep a next_run_at that a finishing run moved during this save, unless
@@ -966,7 +1001,12 @@ export const layer = Layer.effect(
           ),
         );
 
-    const markRunning = (id: ScheduledTaskId, startedAtIso: string, webhookDeliveryId?: string) =>
+    const markRunning = (
+      id: ScheduledTaskId,
+      startedAtIso: string,
+      webhookDeliveryId?: string,
+      printed?: string | null,
+    ) =>
       sql<{ task_id: string }>`
         UPDATE scheduled_tasks
         SET updated_at = ${startedAtIso},
@@ -977,6 +1017,7 @@ export const layer = Layer.effect(
             last_run_queued = 0,
             pending_outcome_thread_id = NULL,
             pending_outcome_message_id = NULL
+            ${printed == null ? sql`` : sql`, gate_printed = ${SENDING_PRINT + printed}`}
         WHERE task_id = ${id}
         RETURNING task_id
       `.pipe(
@@ -1024,6 +1065,26 @@ export const layer = Layer.effect(
           taskError("Could not record schedule task run.", { taskId: input.id, cause }),
         ),
       );
+
+    // The history is a record beside the run, so a failed write must not fail the run.
+    const writeHistory = (entry: Parameters<typeof addHistoryEntry>[1]) =>
+      addHistoryEntry(sql, entry).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not write scheduled task history", {
+            taskId: entry.taskId,
+            cause,
+          }),
+        ),
+      );
+    const missedLine = (
+      kind: "missed" | "ran_late",
+      schedule: ScheduledTask["schedule"],
+      dueAt: DateTime.DateTime,
+      now: DateTime.Zoned,
+    ) => {
+      const { first, last, count } = missedFixedTimes(schedule, dueAt, now);
+      return { kind, at: iso(first), lastAt: iso(last), count };
+    };
 
     const usedOnce = sql`json_extract(schedule_json, '$.type') = 'once'
       AND julianday(last_run_at) >= julianday(json_extract(schedule_json, '$.runAt'))`;
@@ -1550,12 +1611,13 @@ export const layer = Layer.effect(
         Effect.asVoid,
       );
 
-    // Passed: exit 0. Skipped: any other exit. A string: the command could not finish.
-    const checkGate = Effect.fn("ScheduledTaskService.checkGate")(function* (
-      task: ScheduledTask,
+    const checkTask = Effect.fn("ScheduledTaskService.checkTask")(function* (
+      task: Pick<ScheduledTask, "threadId" | "projectId" | "workspaceStrategy">,
       script: string,
     ) {
-      if (Option.isNone(processRunner)) return "Gate scripts cannot run on this server.";
+      if (Option.isNone(processRunner)) {
+        return checkFailed("Gate scripts cannot run on this server.");
+      }
       // A bound run works in its thread's folder, whatever strategy the task saved.
       const thread =
         task.threadId === null
@@ -1564,7 +1626,7 @@ export const layer = Layer.effect(
               .getThreadShell(ThreadId.make(task.threadId))
               .pipe(Effect.orElseSucceed(() => null));
       if (task.threadId !== null && thread === null) {
-        return "Could not find the thread for the gate script.";
+        return checkFailed("Could not find the thread for the gate script.");
       }
       const [project] = yield* sql<{ readonly workspace_root: string }>`
         SELECT workspace_root FROM projection_projects
@@ -1580,34 +1642,27 @@ export const layer = Layer.effect(
           : task.workspaceStrategy.type === "existing_worktree"
             ? task.workspaceStrategy.worktreePath
             : null;
-      const cwd = worktreePath ?? root;
-      if (cwd === undefined) return "Could not find the project folder for the gate script.";
-      const shell = (yield* HostProcess.isWindows) ? "cmd.exe" : "/bin/sh";
-      const runIn = (folder: string) =>
-        processRunner.value.run({
-          command: shell,
-          args: [script],
-          shell: true,
-          cwd: folder,
-          timeout: GATE_TIMEOUT,
-          timeoutBehavior: "timedOutResult",
-          maxOutputBytes: 4096,
-          outputMode: "truncate",
-        });
-      const result = yield* runIn(cwd).pipe(
-        // Storage cleanup removes a thread's worktree but keeps its path; only the run recreates it.
-        Effect.catchTags({
-          ProcessSpawnError: (error) =>
-            thread !== null && root !== undefined && root !== cwd
-              ? runIn(root)
-              : Effect.fail(error),
-        }),
-        Effect.result,
-      );
-      if (Result.isFailure(result)) return `Gate script could not run: ${result.failure.message}`;
-      if (result.success.timedOut) return `Gate script timed out after ${GATE_TIMEOUT}.`;
-      return result.success.code === 0 ? "passed" : "skipped";
+      const folder = worktreePath ?? root;
+      if (folder === undefined) {
+        return checkFailed("Could not find the project folder for the gate script.");
+      }
+      return yield* runTaskCheck({
+        processRunner: processRunner.value,
+        script,
+        folder,
+        fallbackFolder: thread === null ? undefined : root,
+      });
     });
+
+    /** What the command printed before the last run that started. */
+    const lastPrinted = (taskId: ScheduledTaskId) =>
+      sql<{ readonly gate_printed: string | null }>`
+        SELECT gate_printed FROM scheduled_tasks WHERE task_id = ${taskId}
+      `.pipe(
+        NodeSqliteClient.readOnly,
+        Effect.map(([row]) => row?.gate_printed ?? null),
+        Effect.orElseSucceed(() => null),
+      );
 
     const runTask = Effect.fn("ScheduledTaskService.runTask")(function* (
       task: ScheduledTask,
@@ -1825,16 +1880,28 @@ export const layer = Layer.effect(
             return { task: active, threadId: null, dispatchFailed: false };
           }
         }
+        let check: CheckOutcome | undefined;
+        let printedBefore: string | null = null;
         // Run now and webhook deliveries are explicit requests, so only timed runs check first.
         if (trigger === "scheduled" && active.gateScript !== undefined) {
-          const gate = yield* checkGate(active, active.gateScript);
-          if (gate !== "passed") {
+          const ran = yield* checkTask(active, active.gateScript);
+          printedBefore = yield* lastPrinted(active.id);
+          const unchanged =
+            active.gateWhen === "changed" &&
+            ran.outcome === "passed" &&
+            ran.printed === printedBefore;
+          check = ran;
+          if (ran.outcome !== "passed" || unchanged) {
+            const failure = ran.outcome === "failed" ? (ran.detail ?? "") : undefined;
             yield* rescheduleMissedRun(
               active,
               // A clock step back during the gate must not offer the skipped slot again.
               DateTime.max(startedAt, yield* localNow),
               "gate script did not pass",
-              gate === "skipped" ? undefined : gate,
+              failure,
+              failure === undefined
+                ? { kind: "nothing_to_do" }
+                : { kind: "check_failed", detail: failure },
             );
             return { task: active, threadId: null, dispatchFailed: false };
           }
@@ -1861,7 +1928,8 @@ export const layer = Layer.effect(
           if (reason !== null) return yield* new WebhookDeliverySkipped({ reason });
         }
 
-        if (webhook === undefined) yield* markRunning(active.id, startedAtIso);
+        if (webhook === undefined)
+          yield* markRunning(active.id, startedAtIso, undefined, check?.printed);
         else
           yield* sql
             .withTransaction(
@@ -1888,7 +1956,10 @@ export const layer = Layer.effect(
             : `${active.id}:webhook:${webhook.deliveryId}`;
         const commandId = CommandId.make(`scheduled-task:${fireKey}`);
         const messageId = MessageId.make(`scheduled-task-message:${fireKey}`);
-        const prompt = webhook?.prompt ?? active.prompt;
+        const prompt =
+          check === undefined || active.gateScript === undefined
+            ? (webhook?.prompt ?? active.prompt)
+            : promptWithCheckOutput(active.prompt, active.gateScript, check);
         const threadMode = scheduledTaskThreadMode(active);
 
         const boundThreadId = active.threadId === null ? null : ThreadId.make(active.threadId);
@@ -2071,6 +2142,42 @@ export const layer = Layer.effect(
               if (counted.length > 0) written = yield* completion;
             }
           }
+          if (written) {
+            if (check !== undefined) {
+              yield* sql`UPDATE scheduled_tasks SET gate_printed = ${runSucceeded ? check.printed : printedBefore}
+                WHERE task_id = ${task.id}`;
+            }
+            if (trigger === "scheduled" && Option.isSome(parsedNextRunAt)) {
+              const dueAt = parsedNextRunAt.value;
+              if (isMissedFixedTimeRun(active.schedule, dueAt, startedAt)) {
+                // This run can be on time for a later slot than the one that was missed.
+                const onTime =
+                  slot !== undefined &&
+                  DateTime.toEpochMillis(slot) > DateTime.toEpochMillis(dueAt);
+                yield* writeHistory({
+                  ...(onTime
+                    ? missedLine(
+                        "missed",
+                        active.schedule,
+                        dueAt,
+                        DateTime.setZone(
+                          DateTime.subtract(slot, { milliseconds: 1 }),
+                          startedAt.zone,
+                        ),
+                      )
+                    : missedLine("ran_late", active.schedule, dueAt, startedAt)),
+                  taskId: task.id,
+                });
+              }
+            }
+            yield* writeHistory({
+              taskId: task.id,
+              kind: runSucceeded ? "started" : "start_failed",
+              at: startedAtIso,
+              threadId,
+              detail: lastRunError,
+            });
+          }
           // A row recreated mid-run is not this run's, so report what is stored.
           return { recorded: written ? completed : current, written };
         });
@@ -2140,6 +2247,9 @@ export const layer = Layer.effect(
       now: DateTime.DateTime,
       reason = "missed",
       runError?: string,
+      historyLine?: Omit<Parameters<typeof addHistoryEntry>[1], "taskId" | "at"> & {
+        readonly at?: string;
+      },
     ) {
       const next = nextRunAt(task, now, task.nextRunAt);
       yield* Effect.logInfo("Skipping schedule task run", {
@@ -2173,9 +2283,14 @@ export const layer = Layer.effect(
           taskError("Could not reschedule missed schedule task run.", { taskId: task.id, cause }),
         ),
       );
-      if (updated.length > 0) yield* notifyChanged;
+      if (updated.length === 0) return;
+      if (historyLine !== undefined) {
+        yield* writeHistory({ at: iso(now), ...historyLine, taskId: task.id });
+      }
+      yield* notifyChanged;
     });
 
+    const wakeWaits = makeWakeWaits();
     const slotCorrections = makeSlotCorrections();
     // Saved slots are instants, so a zone change leaves them at the old zone's time of day,
     // and a clock that was ahead leaves them further away than the schedule allows.
@@ -2187,9 +2302,13 @@ export const layer = Layer.effect(
         readonly schedule_json: string;
         readonly next_run_at: string;
         readonly last_run_at: string | null;
+        readonly late_slot: string | null;
         readonly saved_at: string;
       }>`
         SELECT task_id, schedule_json, next_run_at, last_run_at,
+          (SELECT last_at FROM scheduled_task_history h
+            WHERE h.task_id = scheduled_tasks.task_id AND kind = 'ran_late'
+            ORDER BY entry_id DESC LIMIT 1) AS late_slot,
           -- A run that ends after the clock is put back still counted from its start.
           MAX(updated_at, COALESCE(last_run_at, updated_at)) AS saved_at
         FROM scheduled_tasks
@@ -2210,6 +2329,9 @@ export const layer = Layer.effect(
             row.last_run_at === null
               ? undefined
               : Option.getOrUndefined(DateTime.make(row.last_run_at)),
+            row.late_slot === null
+              ? undefined
+              : Option.getOrUndefined(DateTime.make(row.late_slot)),
           ) ?? rezonedFixedTimeSlot(schedule.value, saved.value, now);
         if (slot === null) continue;
         yield* sql`
@@ -2235,6 +2357,7 @@ export const layer = Layer.effect(
         const now = DateTime.setZone(DateTime.makeUnsafe(nowMs), yield* localZone);
         const zone = DateTime.zoneToString(now.zone);
         const clock = slotCorrections.observe(nowMs);
+        wakeWaits.observe(nowMs);
         const previousZone = yield* Ref.get(slotsZone);
         // Until the time catches up, a run started while the clock was ahead can still save its
         // slot. That write ends the idle hint, so quiet polls skip the read.
@@ -2283,16 +2406,32 @@ export const layer = Layer.effect(
           due,
           ({ task, dueAt }) =>
             Effect.suspend(() => {
+              if (task.schedule.type === "fixed_time" && task.whenAsleep === "run_once") {
+                return wakeWaits.ready(dueAt, nowMs)
+                  ? runTask(task, "scheduled", undefined, dueAt)
+                  : Effect.void;
+              }
               // A missed slot does not skip a later one the server is back in time for.
-              const slot = isMissedFixedTimeRun(task.schedule, dueAt, now)
+              const current = isMissedFixedTimeRun(task.schedule, dueAt, now)
                 ? currentFixedTimeSlot(task.schedule, now)
                 : dueAt;
+              const slot =
+                current !== null &&
+                task.schedule.type === "fixed_time" &&
+                task.whenAsleep === "skip" &&
+                wakeWaits.sleptThrough(current)
+                  ? null
+                  : current;
               return slot === null
                 ? rescheduleMissedRun(
                     task,
                     now,
                     "missed",
-                    "Missed a scheduled run because the server was not running at that time.",
+                    // Whoever chose Skip expects this; an older task reports it as before.
+                    task.whenAsleep === "skip"
+                      ? undefined
+                      : "Missed a scheduled run because the server was not running at that time.",
+                    missedLine("missed", task.schedule, dueAt, now),
                   )
                 : runTask(task, "scheduled", undefined, slot);
             }).pipe(
@@ -2335,7 +2474,7 @@ export const layer = Layer.effect(
               // stored time between the two (another host zone's today) still means today's slot.
               const laterOccurrence =
                 slot === null ? null : nextScheduledRunAt(task.schedule, slot);
-              const next =
+              const unsent =
                 slot !== null &&
                 Option.isSome(startedAt) &&
                 DateTime.toEpochMillis(startedAt.value) < DateTime.toEpochMillis(slot) &&
@@ -2344,11 +2483,16 @@ export const layer = Layer.effect(
                   Option.isSome(scheduledNext) &&
                   DateTime.toEpochMillis(scheduledNext.value) >=
                     DateTime.toEpochMillis(laterOccurrence)
-                )
-                  ? iso(slot)
-                  : nextRunAfterRun(task, now);
+                );
+              const next = unsent ? iso(slot) : nextRunAfterRun(task, now);
+              const sending = row.gate_printed?.startsWith(SENDING_PRINT) === true;
               const hasIntervalSlot =
                 task.enabled && task.schedule.type === "interval" && Option.isSome(scheduledNext);
+              const hasLateSlot =
+                task.enabled &&
+                task.schedule.type === "fixed_time" &&
+                task.whenAsleep === "run_once" &&
+                Option.isSome(scheduledNext);
               // A one-time run, a still-due fixed-time slot inside its grace period, or an interval
               // run that was due when it started (not a Run now ahead of it) commits its dispatch
               // with an accepted receipt; without one, run it again.
@@ -2361,7 +2505,7 @@ export const layer = Layer.effect(
                       Option.isSome(scheduledNext) &&
                       DateTime.toEpochMillis(scheduledNext.value) <= DateTime.toEpochMillis(slot)
                     ? Option.some(slot)
-                    : hasIntervalSlot &&
+                    : (hasIntervalSlot || hasLateSlot) &&
                         Option.isSome(startedAt) &&
                         DateTime.toEpochMillis(scheduledNext.value) <=
                           DateTime.toEpochMillis(startedAt.value)
@@ -2373,26 +2517,27 @@ export const layer = Layer.effect(
               // An edit during dispatch can move the interval slot into the future. Its receipt
               // still determines cadence even though that slot cannot be retried.
               const accepted =
-                (Option.isSome(retryAt) || hasIntervalSlot) &&
+                (Option.isSome(retryAt) || hasIntervalSlot || sending) &&
                 Option.isSome(startedAt) &&
-                (yield* sql<{ readonly command_id: string }>`
-                  SELECT command_id FROM orchestration_command_receipts
+                (yield* sql<{ readonly command_id: string; readonly aggregate_id: string }>`
+                  SELECT command_id, aggregate_id FROM orchestration_command_receipts
                   WHERE status = 'accepted' AND command_id IN ${sql.in(runCommandIds)}
                 `.pipe(
                   NodeSqliteClient.readOnly,
-                  Effect.map((rows) => rows.map((row) => row.command_id)),
                   Effect.orElseSucceed(() => false as const),
                 ));
               const retry = Option.isSome(retryAt) && accepted !== false && accepted.length === 0;
               // A dispatched scheduled run keeps the cadence of its slot, as when it finishes.
               const keepCadence =
-                accepted !== false && accepted.some((id) => id.endsWith(":scheduled"));
+                accepted !== false &&
+                accepted.some(({ command_id }) => command_id.endsWith(":scheduled"));
               yield* sql`
                 UPDATE scheduled_tasks
                 SET last_run_status = 'failed',
                     last_run_error = 'Run was interrupted by a server restart.',
                     thread_id = ${recoveredThread(runCommandIds)},
-                    next_run_at = ${retry ? iso(retryAt.value) : keepCadence ? nextRunAfterRun(task, now, task.nextRunAt) : next},
+                    next_run_at = ${retry ? iso(retryAt.value) : keepCadence && !unsent ? nextRunAfterRun(task, now, task.nextRunAt) : next},
+                    gate_printed = ${sending && keepCadence ? row.gate_printed!.slice(SENDING_PRINT.length) : row.gate_printed},
                     updated_at = ${iso(now)},
                     run_count = run_count + CASE WHEN ${retry ? 1 : 0} = 1 THEN 0 WHEN EXISTS (
                       SELECT 1 FROM scheduled_task_webhook_pending
@@ -2401,6 +2546,14 @@ export const layer = Layer.effect(
                     ) THEN 0 ELSE 1 END
                 WHERE task_id IS ${row.task_id} AND last_run_status = 'running'
               `;
+              if (sending && keepCadence && task.lastRunAt !== null) {
+                yield* writeHistory({
+                  taskId: task.id,
+                  kind: "started",
+                  at: task.lastRunAt,
+                  threadId: ThreadId.make(accepted[0]!.aggregate_id),
+                });
+              }
               return;
             }
             yield* Effect.logWarning(
@@ -2705,6 +2858,10 @@ export const layer = Layer.effect(
       }
       const gateScript =
         input.gateScript === undefined ? existingTask?.gateScript : input.gateScript;
+      // A task from before this choice keeps skipping until the person changes it.
+      const whenAsleep =
+        input.whenAsleep ?? (existingTask === null ? "run_once" : existingTask.whenAsleep);
+      const gateWhen = input.gateWhen ?? existingTask?.gateWhen;
       const { createdFrom } = existingTask ?? initial ?? input;
       const linkOrigin = yield* WorkOrigin;
       const task: ScheduledTask = {
@@ -2738,6 +2895,8 @@ export const layer = Layer.effect(
         ...(existingTask?.lastRunInProgress === true ? { lastRunInProgress: true } : {}),
         runCount: existingTask?.runCount ?? 0,
         ...(gateScript == null ? {} : { gateScript }),
+        ...(whenAsleep === undefined ? {} : { whenAsleep }),
+        ...(gateWhen === undefined ? {} : { gateWhen }),
       };
       yield* saveTask(
         task,
@@ -3049,6 +3208,20 @@ export const layer = Layer.effect(
       missingFields: Option.getOrElse(decodeMissingFieldsJson(row.missing_fields_json), () => []),
       error: row.error,
     });
+
+    const tryCheck: ScheduledTaskService["Service"]["tryCheck"] = (input) =>
+      checkTask({ ...input, threadId: input.threadId ?? null }, input.gateScript).pipe(
+        Effect.map(({ printed: _, ...result }) => result),
+      );
+
+    const history: ScheduledTaskService["Service"]["history"] = (input) =>
+      listHistoryEntries(sql, input.id).pipe(
+        NodeSqliteClient.readOnly,
+        Effect.map((entries) => ({ entries })),
+        Effect.mapError((cause) =>
+          taskError("Could not list the task's history.", { taskId: input.id, cause }),
+        ),
+      );
 
     const listWebhookDeliveries: ScheduledTaskService["Service"]["listWebhookDeliveries"] = (
       input,
@@ -3975,6 +4148,8 @@ export const layer = Layer.effect(
       moveThreadTasks,
       runNow,
       rotateWebhookToken,
+      tryCheck,
+      history,
       listWebhookDeliveries,
       getWebhookDelivery,
       triggerWebhook,

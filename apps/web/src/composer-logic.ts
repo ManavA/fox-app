@@ -40,6 +40,7 @@ export type ComposerSlashCommand =
   | "race"
   | "goal"
   | "remember"
+  | "save-prompt"
   | "voice"
   | "send"
   | "check"

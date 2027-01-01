@@ -17,6 +17,7 @@ import * as PhoneAlertsHttp from "./phoneAlerts/http.ts";
 import * as SkillLearning from "./savedSkills/SkillLearning.ts";
 import * as DecisionEngine from "./decisionEngine/DecisionEngine.ts";
 import * as LessonMemory from "./savedSkills/LessonMemoryService.ts";
+import * as SavedPrompts from "./savedSkills/SavedPrompts.ts";
 import * as SavedSkills from "./savedSkills/SavedSkills.ts";
 import * as MilestoneHub from "./milestones/MilestoneHub.ts";
 import * as OrchestrationMilestones from "./milestones/OrchestrationMilestones.ts";
@@ -244,6 +245,7 @@ import * as SourceControlProviderRegistry from "./sourceControl/SourceControlPro
 import * as PullRequestReadCache from "./pullRequest/PullRequestReadCache.ts";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import * as SourceControlRepositoryService from "./sourceControl/SourceControlRepositoryService.ts";
+import * as WorktreeCopyFiles from "./project/WorktreeCopyFiles.ts";
 import * as WorktreeSetupTracker from "./project/WorktreeSetupTracker.ts";
 import * as Observability from "./observability/Observability.ts";
 import * as HeapSnapshot from "./observability/HeapSnapshot.ts";
@@ -603,6 +605,7 @@ const layerGitManager = GitManager.layer.pipe(
   Layer.provide(Layer.merge(ProjectionStoreV2.layer, ProjectStore.layer)),
   Layer.provide(layerPullRequestService.pipe(Layer.provide(RuntimeLayer.layerProjectService))),
   Layer.provideMerge(RuntimeLayer.layerProjectSetupScriptRunner),
+  Layer.provideMerge(WorktreeCopyFiles.layer),
   Layer.provideMerge(WorktreeSetupTracker.layer),
   Layer.provideMerge(GitVcsDriver.layer),
   Layer.provideMerge(layerSourceControlProviderRegistry),
@@ -1142,7 +1145,10 @@ const layerPhoneAlerts = Layer.effectDiscard(
   Layer.provide(ProjectionStoreV2.layer),
 );
 
-const layerSavedSkills = SavedSkills.layer.pipe(Layer.provide(ProcessRunner.layer));
+const layerSavedSkills = Layer.merge(
+  SavedSkills.layer.pipe(Layer.provide(ProcessRunner.layer)),
+  SavedPrompts.layer,
+);
 
 const layerRuntimeDependencies = Layer.merge(
   layerPhoneAlerts,

@@ -94,7 +94,8 @@ import { resolveUserMessageIntentBadge } from "./userMessageIntentBadge.ts";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { Shimmer } from "../../ui/Shimmer.tsx";
 import { colorWithAlpha, type Theme, useTheme } from "../../ui/theme.ts";
-import { alert, prompt } from "../../ui/uikit.ts";
+import { offersSavedPrompts, saveAsPrompt } from "../../state/savedPrompts.ts";
+import { alert, chooseOption, prompt } from "../../ui/uikit.ts";
 import { AgentRequestCard, isAgentRequestActivityGroup } from "./AgentRequestCards.tsx";
 import { VoiceMessage } from "./AttachmentStrip.tsx";
 import {
@@ -454,6 +455,7 @@ export const CopyButton = memo(function CopyButton(props: {
   readonly text: string;
   readonly size?: number;
   readonly title?: string;
+  readonly onLongPress?: () => void;
 }) {
   const theme = useTheme();
   const m = useMessages();
@@ -483,6 +485,7 @@ export const CopyButton = memo(function CopyButton(props: {
           COPY_FEEDBACK_MS,
         );
       }}
+      {...(props.onLongPress ? { onLongPress: props.onLongPress } : {})}
       accessibilityTitle={copied ? m(msg("Copied")) : (props.title ?? m(msg("Copy message")))}
       layout={layout}
     >
@@ -490,6 +493,30 @@ export const CopyButton = memo(function CopyButton(props: {
     </Pressable>
   );
 });
+
+/** A long press on a sent message's copy button offers what else can be done with its text. */
+function UserCopyButton({
+  threadRef,
+  text,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly text: string;
+}) {
+  const m = useMessages();
+  const { environmentId } = threadRef;
+  if (!offersSavedPrompts(environmentId)) return <CopyButton text={text} />;
+  const offer = async () => {
+    const chosen = await chooseOption(m(msg("Message")), [
+      { title: m(msg("Copy message")), selected: false },
+      { title: m(msg("Save as prompt")), selected: false },
+    ]);
+    if (chosen === 0) copyText(text);
+    if (chosen !== 1) return;
+    const shell = appAtomRegistry.get(environmentThreadShells.threadShellAtom(threadRef));
+    await saveAsPrompt(environmentId, shell?.projectId ?? null, text);
+  };
+  return <CopyButton text={text} onLongPress={() => void offer()} />;
+}
 
 export function automationRowId(messageId: string): string {
   return `automation:${messageId}`;
@@ -961,7 +988,7 @@ const UserMessage = memo(function UserMessage(props: {
           <Text fontSize={12} fontWeight="medium" color={theme.secondary}>
             {formatMessageTime(message.createdAt)}
           </Text>
-          {copied.trim().length > 0 ? <CopyButton text={copied} /> : null}
+          {copied.trim().length > 0 ? <UserCopyButton threadRef={threadRef} text={copied} /> : null}
         </View>
       </View>
     </View>

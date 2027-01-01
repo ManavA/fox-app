@@ -1800,6 +1800,10 @@ export function createServerEnvironmentAtoms<R, E>(
         );
       },
     }),
+    scheduledTaskHistory: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:scheduled-task:history",
+      tag: WS_METHODS.scheduledTasksHistory,
+    }),
     scheduledTaskWebhookDeliveries: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:scheduled-task:webhook-deliveries",
       tag: WS_METHODS.scheduledTasksListWebhookDeliveries,
@@ -2264,6 +2268,10 @@ export function createServerEnvironmentAtoms<R, E>(
     runScheduledTaskNow: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:scheduled-task:run-now",
       tag: WS_METHODS.scheduledTasksRunNow,
+    }),
+    tryScheduledTaskCheck: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:scheduled-task:try-check",
+      tag: WS_METHODS.scheduledTasksTryCheck,
     }),
     rotateScheduledTaskWebhookToken: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:scheduled-task:rotate-webhook-token",

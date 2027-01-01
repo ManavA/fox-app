@@ -8,6 +8,8 @@ import {
   makeQueuedRunsAtom,
   queuedRunEditBlockedReason,
   withoutRemovedScreenshots,
+  QUEUED_MESSAGE_CHANGED,
+  queuedMessageChanged,
 } from "@t3tools/client-runtime/queued-run-edit";
 import type { ComposerDispatchMode } from "@t3tools/client-runtime/state/composer-dispatch";
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
@@ -95,6 +97,8 @@ interface EditingQueuedRun {
   readonly runId: RunId;
   readonly messageId: MessageId;
   readonly originalText: string;
+  /** The message as the server had it. Absent when that is not known any more. */
+  readonly expectedText?: string | undefined;
   readonly originalModelSelection?: ModelSelection;
   readonly followsThreadSelection: boolean;
   readonly originalAttachments: ReadonlyArray<ChatAttachment>;
@@ -229,6 +233,7 @@ async function submitQueuedRunEdit(input: {
       input: {
         threadId: editing.threadId,
         runId: editing.runId,
+        expectedText: editing.expectedText,
         text: restoreAttachmentOnlyBootstrapPrompt(editText, uploads.length > 0),
         ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
         edit: {
@@ -247,7 +252,12 @@ async function submitQueuedRunEdit(input: {
         },
       },
     });
-    return result._tag === "Failure" ? m(msg("Could not save the edited queued message.")) : null;
+    if (result._tag !== "Failure") return null;
+    const threadRef = { environmentId, threadId: editing.threadId };
+    const thread = appAtomRegistry.get(environmentThreadDetails.quietThreadAtom(threadRef));
+    return queuedMessageChanged(thread?.projection, editing)
+      ? m(QUEUED_MESSAGE_CHANGED)
+      : m(msg("Could not save the edited queued message."));
   } catch (error) {
     return thrownErrorMessage(error, m) ?? m(msg("Could not save the edited queued message."));
   }
@@ -427,6 +437,8 @@ export function useQueuedRunEdit(input: {
         runId: request.runId,
         messageId: request.messageId,
         originalText,
+        // What a draft from before a reload began with is not known.
+        ...(resume ? {} : { expectedText: message?.text }),
         followsThreadSelection,
         ...(originalModelSelection ? { originalModelSelection } : {}),
         originalAttachments: request.attachments,

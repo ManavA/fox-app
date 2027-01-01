@@ -328,3 +328,21 @@ export function resolveWorktreeCleanup(
     worktreeUnchanged,
   };
 }
+
+/** The one question behind two settings: where a new chat works. */
+export const WORK_PLACE_SETTINGS = {
+  folder: { defaultThreadEnvMode: "local", secondChatOwnCopy: false },
+  copyWhenTaken: { defaultThreadEnvMode: "local", secondChatOwnCopy: true },
+  copy: { defaultThreadEnvMode: "worktree", secondChatOwnCopy: true },
+} as const;
+export type WorkPlace = keyof typeof WORK_PLACE_SETTINGS;
+
+export const workPlace = (settings: {
+  readonly defaultThreadEnvMode: ThreadEnvMode;
+  readonly secondChatOwnCopy: boolean;
+}): WorkPlace =>
+  settings.defaultThreadEnvMode === "worktree"
+    ? "copy"
+    : settings.secondChatOwnCopy
+      ? "copyWhenTaken"
+      : "folder";

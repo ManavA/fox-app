@@ -80,6 +80,8 @@ const QueuedNewChat = Schema.Struct({
   /** The checkout's branch, or a new worktree's base; null takes HEAD. */
   branch: Schema.NullOr(Schema.String),
   startFromOrigin: Schema.Boolean,
+  /** The copy starts with the project folder's present files, uncommitted ones included. */
+  includeChanges: Schema.optional(Schema.Boolean),
   /** Tracked repositories a new worktree takes, by path; absent leaves the choice to the server. */
   repositories: Schema.optional(Schema.Array(Schema.String)),
   /** A pull request whose worktree the thread runs in, checked out at its head first. */
@@ -416,6 +418,7 @@ async function deliver(chat: QueuedNewChat) {
                     projectCwd: chat.projectCwd,
                     baseBranch: chat.branch ?? "HEAD",
                     ...(chat.startFromOrigin ? { startFromOrigin: true } : {}),
+                    ...(chat.includeChanges ? { includeChanges: true } : {}),
                     ...(chat.repositories === undefined
                       ? {}
                       : { repositories: chat.repositories.map((path) => ({ path })) }),

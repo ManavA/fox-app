@@ -144,6 +144,8 @@ import { ComposerPopoverAnchor } from "./ComposerPopoverAnchor";
 import { ComposerQueuedEditAttachments } from "./ComposerQueuedEdit";
 import { watchShownPage } from "./threadForkNavigation";
 import { useComposerCommandMenu } from "./use-composer-command-menu";
+import { fillPromptByAsking } from "@t3tools/client-runtime/state/saved-prompt-questions";
+import { promptQuestions, saveAsPrompt, useSavedPrompts } from "../../state/savedPrompts";
 import type { ComposerEnvironmentCandidate } from "@t3tools/client-runtime/composerThreadItems";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import {
@@ -502,7 +504,18 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     const prefix = leadingBoundary(target.text, target.start);
     insertComposerDraftText(composerDraftKey, `${prefix}${reference} `, target);
   };
+  const promptsOffered = props.serverConfig?.environment.capabilities.savedPrompts === true;
+  const savedPrompts = useSavedPrompts(
+    props.environmentId,
+    project?.id ?? null,
+    promptsOffered && draftMessage.includes("/"),
+  );
   const composerMenu = useComposerCommandMenu({
+    savedPrompts,
+    fillPrompt: (prompt) => fillPromptByAsking(prompt, promptQuestions, messages),
+    onSavePrompt: promptsOffered
+      ? (text) => void saveAsPrompt(props.environmentId, project?.id ?? null, text)
+      : undefined,
     projects,
     draftMessage: draftMessage,
     ownerKey: composerDraftKey,

@@ -1,3 +1,4 @@
+import { continueEverything, stopEverything, stoppedChatsAtom } from "./stopEverything";
 import { environmentSession, sessionHasScope } from "../../state/session";
 import { AuthTerminalReadScope } from "@t3tools/contracts/auth";
 import type { AskKind } from "@t3tools/client-runtime/ask";
@@ -377,6 +378,7 @@ export function CommandPalette(props: {
       ),
     [search.matches],
   );
+  const stoppedCount = useAtomValue(stoppedChatsAtom).length;
   const items = useMemo(() => {
     const actions: CommandPaletteItem[] = [
       {
@@ -497,6 +499,23 @@ export function CommandPalette(props: {
             : gt`On this computer`,
         searchTerms: ["triage", "bug", "issue", "report", "broken", "debug", "help", "support"],
         run: () => void startTriage(triageEnvironmentId),
+      });
+    }
+    actions.push({
+      key: "stopEverything",
+      kind: "action",
+      title: gt`Stop everything`,
+      searchTerms: ["stop all agents", "halt", "interrupt", "pause everything"],
+      run: () => void stopEverything(),
+    });
+    if (stoppedCount > 0) {
+      actions.push({
+        key: "continueStopped",
+        kind: "action",
+        title: gt`Continue everything that I stopped`,
+        detail: String(stoppedCount),
+        searchTerms: ["continue all", "resume all", "go on"],
+        run: () => void continueEverything(),
       });
     }
     const projectByKey = new Map(
@@ -650,6 +669,7 @@ export function CommandPalette(props: {
     activeThread,
     activeThreadRef,
     boringSidebarEnabled,
+    stoppedCount,
     savePreferences,
     environments.length,
     canTriage,

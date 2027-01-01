@@ -15,6 +15,7 @@ import {
   Clock3Icon,
   CopyIcon,
   FlaskConicalIcon,
+  HistoryIcon,
   InboxIcon,
   MessageSquareIcon,
   MoreHorizontalIcon,
@@ -77,6 +78,12 @@ import {
   SCHEDULED_TASK_SEND_MODE_COPY,
   SCHEDULED_TASK_SEND_MODES,
 } from "@t3tools/client-runtime/scheduled-task-send-mode";
+import { tryCheckInput } from "@t3tools/client-runtime/scheduled-task-check";
+import {
+  SCHEDULED_TASK_WHEN_ASLEEP,
+  SCHEDULED_TASK_WHEN_ASLEEP_LABELS,
+  whenAsleepUpdate,
+} from "@t3tools/client-runtime/scheduled-task-when-asleep";
 import {
   isAtomCommandInterrupted,
   atomCommandFailureMessage,
@@ -104,6 +111,8 @@ import { webhookAddress } from "@t3tools/client-runtime/webhook-address";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { ScheduledRelativeLabel } from "./ScheduledRelativeLabel";
+import { ScheduledTaskCheckOptions } from "./ScheduledTaskCheckOptions";
+import { ScheduledTaskHistoryDialog } from "./ScheduledTaskHistoryDialog";
 import {
   useEnvironment,
   useEnvironmentHttpBaseUrl,
@@ -257,6 +266,8 @@ const EMPTY_DRAFT: DraftState = {
   runtimeMode: "full-access",
   interactionMode: "default",
   gateScript: "",
+  gateWhen: "succeeds",
+  whenAsleep: "run_once",
   signatureEnabled: false,
   ...WEBHOOK_SIGNATURE_DEFAULTS,
   signatureSecret: "",
@@ -987,6 +998,10 @@ function ScheduledTaskRow({
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const [busy, setBusy] = useState(false);
   const [deliveriesOpen, setDeliveriesOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const offersHistory =
+    useEnvironment(environmentId)?.serverConfig?.environment.capabilities
+      .scheduledTaskWhenAsleep === true;
   const project = useProject({ environmentId, projectId: task.projectId });
   const isWebhook = task.schedule.type === "webhook";
   const runStatus = reportedScheduledRunStatus(task);
@@ -1132,6 +1147,12 @@ function ScheduledTaskRow({
                   <T>Run now</T>
                 </MenuItem>
               )}
+              {offersHistory ? (
+                <MenuItem onClick={() => setHistoryOpen(true)}>
+                  <HistoryIcon />
+                  <T context="noun, past runs of a scheduled task">History</T>
+                </MenuItem>
+              ) : null}
               <MenuSeparator />
               <MenuItem onClick={() => void act("delete")}>
                 <Trash2Icon />
@@ -1139,6 +1160,16 @@ function ScheduledTaskRow({
               </MenuItem>
             </MenuPopup>
           </Menu>
+          {historyOpen ? (
+            <ScheduledTaskHistoryDialog
+              environmentId={environmentId}
+              task={task}
+              onClose={() => setHistoryOpen(false)}
+              renderThread={(threadId) => (
+                <ScheduledTaskThreadLink environmentId={environmentId} reference={{ threadId }} />
+              )}
+            />
+          ) : null}
           {deliveriesOpen ? (
             <WebhookDeliveriesDialog
               environmentId={environmentId}
@@ -1723,6 +1754,10 @@ function ScheduledTaskEditorForm({
     environment?.serverConfig?.environment.capabilities.scheduledTaskThreadModes === true;
   const offersGateScripts =
     environment?.serverConfig?.environment.capabilities.scheduledTaskGateScripts === true;
+  const offersCheckChoice =
+    environment?.serverConfig?.environment.capabilities.scheduledTaskCheckChoice === true;
+  const offersWhenAsleep =
+    environment?.serverConfig?.environment.capabilities.scheduledTaskWhenAsleep === true;
   const connected =
     environment?.connection.phase === "connected" && environment.serverConfig !== null;
   const tasksQuery = useEnvironmentQuery(
@@ -1742,6 +1777,9 @@ function ScheduledTaskEditorForm({
   );
   const upsertTask = useAtomCommand(serverEnvironment.upsertScheduledTask, {
     label: "scheduled task upsert",
+  });
+  const runCheck = useAtomCommand(serverEnvironment.tryScheduledTaskCheck, {
+    label: "scheduled task check",
   });
   const managedPolicy = useManagedPolicy(environmentId);
   const webhookDenial = managedCapabilityDenial(managedPolicy, "webhookTasks", messages);
@@ -1849,6 +1887,23 @@ function ScheduledTaskEditorForm({
     );
   };
 
+  const tryCheck = async () => {
+    const result = await runCheck({
+      environmentId,
+      input: tryCheckInput({
+        gateScript: draft.gateScript,
+        projectId: selectedProjectId as ProjectId,
+        threadId: draft.threadId === "" ? null : (draft.threadId as ThreadId),
+        folder: draft.workspaceMode === "existing_worktree" ? draft.existingWorktreePath : null,
+      }),
+    });
+    if (result._tag === "Success") return result.value;
+    if (!isAtomCommandInterrupted(result)) {
+      reportFailure(gt`Could not try the check`, squashAtomCommandFailure(result));
+    }
+    return null;
+  };
+
   const submit = async () => {
     if (
       !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
@@ -1949,6 +2004,10 @@ function ScheduledTaskEditorForm({
         draft.runtimeMode,
       interactionMode: draft.interactionMode,
       ...(offersGateScripts ? { gateScript: draft.gateScript.trim() || null } : {}),
+      ...(offersCheckChoice ? { gateWhen: draft.gateWhen } : {}),
+      ...(offersWhenAsleep
+        ? whenAsleepUpdate(draft.whenAsleep, draft.editingId === null ? null : liveTask)
+        : {}),
       creationSource: "web",
     };
     // Lock before React renders, and keep successful creates locked until the form closes.
@@ -2319,6 +2378,35 @@ function ScheduledTaskEditorForm({
                     </Toggle>
                   ))}
                 </ToggleGroup>
+                {offersWhenAsleep ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Label htmlFor="scheduled-task-when-asleep">
+                      <T>If the computer was asleep</T>
+                    </Label>
+                    <Select
+                      value={draft.whenAsleep}
+                      onValueChange={(value) =>
+                        setDraft((current) => ({
+                          ...current,
+                          whenAsleep: value ?? current.whenAsleep,
+                        }))
+                      }
+                    >
+                      <SelectTrigger size="sm" id="scheduled-task-when-asleep" className="w-auto">
+                        <SelectValue>
+                          {messages(SCHEDULED_TASK_WHEN_ASLEEP_LABELS[draft.whenAsleep])}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectPopup>
+                        {SCHEDULED_TASK_WHEN_ASLEEP.map((choice) => (
+                          <SelectItem key={choice} value={choice}>
+                            {messages(SCHEDULED_TASK_WHEN_ASLEEP_LABELS[choice])}
+                          </SelectItem>
+                        ))}
+                      </SelectPopup>
+                    </Select>
+                  </div>
+                ) : null}
               </div>
             ) : (
               <div className="flex items-center gap-2">
@@ -2694,6 +2782,15 @@ function ScheduledTaskEditorForm({
                     <p className="text-xs text-muted-foreground">
                       <T>Runs before each scheduled run. The agent starts only if it exits 0.</T>
                     </p>
+                    {offersCheckChoice && draft.gateScript.trim() !== "" ? (
+                      <ScheduledTaskCheckOptions
+                        when={draft.gateWhen}
+                        onWhenChange={(gateWhen) =>
+                          setDraft((current) => ({ ...current, gateWhen }))
+                        }
+                        onTry={selectedProjectId === "" || !connected ? null : tryCheck}
+                      />
+                    ) : null}
                   </div>
                 ) : null}
               </div>

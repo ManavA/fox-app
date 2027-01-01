@@ -40,7 +40,9 @@ export class WorktreeSetupTracker extends Context.Service<
       readonly stages: ReadonlyArray<WorktreeSetupStageId>;
       readonly projectCheckStartedAt?: string;
       readonly fiber: Fiber.Fiber<unknown, unknown> | null;
+      readonly projectRoot?: string;
     }) => Effect.Effect<void>;
+    readonly projectRoot: (threadId: ThreadId) => Effect.Effect<string | null>;
     readonly update: (
       threadId: ThreadId,
       mutate: (snapshot: WorktreeSetupSnapshot) => WorktreeSetupSnapshot,
@@ -102,12 +104,18 @@ function clampText(text: string, maxLength: number): string {
 const clampDetail = (detail: string | null): string | null =>
   detail === null ? null : clampText(detail, WORKTREE_SETUP_DETAIL_MAX_LENGTH);
 const FINISHED_RETENTION = "30 seconds";
+/** A question about files stays until someone is back at the screen. */
+const ASKING_RETENTION = "30 minutes";
+const asks = (snapshot: WorktreeSetupSnapshot) =>
+  (snapshot.copyOffer?.length ?? 0) > 0 ||
+  snapshot.leftOutFiles?.some(({ bytes }) => bytes !== null) === true;
 
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 
 interface TrackedSetup {
   readonly snapshot: WorktreeSetupSnapshot;
   readonly fiber: Fiber.Fiber<unknown, unknown> | null;
+  readonly projectRoot: string | null;
 }
 
 export const make = Effect.gen(function* () {
@@ -197,7 +205,11 @@ export const make = Effect.gen(function* () {
       lastSequenceByThread.set(input.threadId, snapshot.sequence);
       yield* Ref.update(setups, (current) => {
         const next = new Map(current);
-        next.set(input.threadId, { snapshot, fiber: input.fiber });
+        next.set(input.threadId, {
+          snapshot,
+          fiber: input.fiber,
+          projectRoot: input.projectRoot ?? null,
+        });
         return next;
       });
       yield* publish(input.threadId, snapshot);
@@ -270,6 +282,7 @@ export const make = Effect.gen(function* () {
   )(function* (threadId, phase, error) {
     const endedAt = yield* nowIso;
     const snapshot = yield* modify(threadId, (tracked) => ({
+      ...tracked,
       fiber: null,
       snapshot: {
         ...tracked.snapshot,
@@ -293,7 +306,7 @@ export const make = Effect.gen(function* () {
     if (!snapshot) return null;
     yield* clearRetention(threadId);
     const fiber = yield* remove(threadId).pipe(
-      Effect.delay(FINISHED_RETENTION),
+      Effect.delay(asks(snapshot) ? ASKING_RETENTION : FINISHED_RETENTION),
       Effect.ensuring(
         Effect.sync(() => {
           if (retentionFibers.get(threadId) === fiber) retentionFibers.delete(threadId);
@@ -435,8 +448,12 @@ export const make = Effect.gen(function* () {
       ),
     );
 
+  const projectRoot = (threadId: ThreadId) =>
+    Ref.get(setups).pipe(Effect.map((current) => current.get(threadId)?.projectRoot ?? null));
+
   return WorktreeSetupTracker.of({
     begin,
+    projectRoot,
     update,
     stage,
     stageStatus,

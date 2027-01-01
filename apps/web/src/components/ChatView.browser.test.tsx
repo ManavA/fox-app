@@ -146,6 +146,7 @@ import {
   type FakeDriver,
 } from "../../test/fakeEnvironment";
 import { openApp } from "../../test/openApp";
+import { readPromptTarget } from "./prompts/promptTarget";
 import { startMainAppLocationTracking } from "./sidebar/mainAppLocation";
 import { THREAD_SIDEBAR_WIDTH_STORAGE_KEY } from "./threadSidebarWidth";
 import { chooseAudioDestination } from "~/speech/voiceConsent";
@@ -1286,6 +1287,18 @@ it("/race opens the race picker outside the Terminal look, above matching skills
   await userEvent.keyboard("{Enter}");
   await expect.element(page.getByRole("dialog", { name: "Race this task" })).toBeVisible();
   await expect.element(editor).toHaveTextContent("");
+});
+
+it("keeps a space between the typed text and a saved prompt", async () => {
+  const thread = threadWithHistory("saved-prompt", 1);
+  using _environment = installFakeEnvironment([thread], { savedPrompts: true });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const editor = page.getByTestId("composer-editor");
+  await userEvent.click(editor);
+  await userEvent.keyboard("Please look at this.");
+  await vi.waitFor(() => expect(readPromptTarget()).not.toBeNull());
+  readPromptTarget()!.use("Fix the tests");
+  await expect.element(editor).toHaveTextContent("Please look at this. Fix the tests");
 });
 
 it("configures a race from the model picker with an effort for each selected model", async () => {

@@ -13,6 +13,7 @@ import {
   type OrchestrationV2DomainEvent,
   type OrchestrationV2RestartCancelledBackgroundWork,
   type OrchestrationV2Run,
+  type QueueHeldReason,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
   RESTART_CUT_NOTICE,
@@ -779,6 +780,7 @@ export const make = Effect.gen(function* () {
             ...run,
             status: "queued",
             queueHeld: true,
+            queueHeldReason: "restarted" satisfies QueueHeldReason,
             ...(retryableRuns.length === 0 ? {} : { queuePosition: index + 1 }),
           },
         });

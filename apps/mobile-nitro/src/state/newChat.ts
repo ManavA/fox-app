@@ -71,6 +71,7 @@ import {
   composerSettingsAtom,
   environmentProjects,
   environmentThreadShells,
+  folderTakenAtom,
   projectHasThreadsAtom,
 } from "./threads.ts";
 
@@ -363,6 +364,13 @@ export function updateNewChat(patch: Partial<Omit<NewChatDraft, "threadId">>): v
   });
 }
 
+/** A pick for the copy also keeps the copy, which the app may have chosen by itself. */
+export const pickNewChatBranch = (baseBranch: string) =>
+  updateNewChat({ workspaceMode: "worktree", baseBranch });
+
+export const pickStartFromRemote = (startFromOrigin: boolean, baseBranch: string | null) =>
+  updateNewChat({ workspaceMode: "worktree", startFromOrigin, baseBranch });
+
 export function projectSettingsOf(config: ServerConfig | null, project: EnvironmentProject | null) {
   return resolveProjectSettings(
     config?.settings ?? DEFAULT_SERVER_SETTINGS,
@@ -461,6 +469,22 @@ export const defaultWorkspaceModeAtom = Atom.family((environmentId: EnvironmentI
   ),
 );
 
+/** An untouched draft starts in a copy of the folder's present files while an agent works there. */
+export const ownCopyAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.family((projectId: ProjectId) =>
+    Atom.make((get) => {
+      const config = get(serverEnvironment.configValueAtom(environmentId));
+      const project = get(environmentProjects.projectAtom({ environmentId, projectId }));
+      return (
+        get(folderTakenAtom(environmentId)(projectId)) &&
+        config?.environment.capabilities.resultHome === true &&
+        projectSettingsOf(config, project).secondChatOwnCopy &&
+        get(defaultWorkspaceModeAtom(environmentId)(projectId)) === "local"
+      );
+    }).pipe(Atom.withLabel(`nitro:own-copy:${environmentId}:${projectId}`)),
+  ),
+);
+
 /**
  * Saves the thread with its first message to the outbox, which creates it as apps/mobile's outbox
  * delivers a new task. Resolves once it is saved: why it could not be, else whether it waits for
@@ -506,13 +530,22 @@ export async function startNewChat(input: {
       ? settings.runtimeMode
       : defaultNewThreadRuntimeMode(config, project);
   const canWorktree = input.isGitRepo !== false || input.tracksGitRepositories;
-  const workspaceMode = canWorktree
-    ? (draft.workspaceMode ??
-      appAtomRegistry.get(defaultWorkspaceModeAtom(environmentId)(project.id)))
-    : "local";
+  const ownCopy =
+    input.isGitRepo === true &&
+    input.currentBranch !== null &&
+    draft.workspaceMode === null &&
+    draft.baseBranch === null &&
+    appAtomRegistry.get(ownCopyAtom(environmentId)(project.id));
+  const workspaceMode = ownCopy
+    ? "worktree"
+    : canWorktree
+      ? (draft.workspaceMode ??
+        appAtomRegistry.get(defaultWorkspaceModeAtom(environmentId)(project.id)))
+      : "local";
   const branch =
     workspaceMode === "worktree" ? (draft.baseBranch ?? input.currentBranch) : input.currentBranch;
   const startFromOrigin =
+    !ownCopy &&
     input.isGitRepo !== false &&
     (draft.startFromOrigin ?? projectSettingsOf(config, project).newWorktreesStartFromOrigin);
   // Context chips added to the draft, such as the pull request it starts from.
@@ -546,6 +579,7 @@ export async function startNewChat(input: {
     workspaceMode,
     branch,
     startFromOrigin,
+    ...(ownCopy ? { includeChanges: true } : {}),
     ...(workspaceMode === "worktree" && draft.repositories !== null
       ? { repositories: draft.repositories }
       : {}),

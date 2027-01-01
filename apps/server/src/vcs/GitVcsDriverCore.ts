@@ -84,6 +84,7 @@ import {
   WORKSPACE_GIT_HARDENED_CONFIG_ARGS,
 } from "./VcsProcess.ts";
 import { makeWorktreeCheckoutCache, runPostCheckoutHook } from "./worktreeCheckoutCache.ts";
+import { COPY_LARGE_KEY, copyIncluded, listIncluded } from "./worktreeInclude.ts";
 import {
   linkedAdminDir,
   PAUSED_OPERATION_STATES,
@@ -11890,6 +11891,47 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     };
   });
 
+  /** A copy that misses a file is still a copy, so this never fails it. */
+  const copyIncludedFiles = Effect.fn("copyIncludedFiles")(
+    function* (
+      cwd: string,
+      copy: string,
+      progress: GitVcsDriver.CreateWorktreeProgress | undefined,
+    ) {
+      const operation = "GitVcsDriver.copyIncludedFiles";
+      const top = yield* readWorktreeRoot(cwd);
+      if (top === null) return;
+      const prefix = yield* runGitStdout(operation, cwd, ["rev-parse", "--show-prefix"]);
+      const entries = yield* listIncluded({
+        top,
+        folder: prefix.replace(/\/?\n$/, ""),
+        git: (args, stdin) =>
+          executeGit(operation, top, args, {
+            allowNonZeroExit: args[0] === "check-ignore",
+            maxOutputBytes: 4 * 1024 * 1024,
+            ...(stdin === undefined ? {} : { stdin }),
+          }).pipe(Effect.map(({ stdout }) => stdout)),
+      });
+      if (entries.length === 0) return;
+      const allowed = yield* executeGit(
+        operation,
+        top,
+        ["config", "--local", "-z", "--get-all", COPY_LARGE_KEY],
+        { allowNonZeroExit: true },
+      );
+      const included = yield* copyIncluded({
+        top,
+        copy,
+        entries,
+        allowedLarge: new Set(allowed.stdout.split("\0").filter(Boolean)),
+      });
+      yield* progress?.onIncludedFiles?.(included) ?? Effect.void;
+    },
+    Effect.catch((cause) =>
+      Effect.logWarning("could not bring the listed files into a folder copy", { cause }),
+    ),
+  );
+
   // Removal without force would still drop ignored files and commits that no ref holds.
   const removeIfAbandoned = Effect.fn("GitVcsDriver.removeIfAbandoned")(function* (
     cwd: string,
@@ -13288,6 +13330,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         return (cachedCommonDir ??= yield* readGitCommonDir(input.cwd));
       });
       return yield* createWorktree(input, options, resolveCommonDir).pipe(
+        Effect.tap(({ worktree }) =>
+          copyIncludedFiles(input.cwd, worktree.path, options?.progress),
+        ),
         Effect.ensuring(invalidateWorktreeCreationCaches(input.cwd, resolveCommonDir)),
       );
     }),

@@ -1297,6 +1297,7 @@ export function createThreadOutboxDelivery(): {
           branch: workspace.branch,
           worktreePath: workspace.worktreePath,
           startFromOrigin: workspace.startFromOrigin ?? false,
+          includeChanges: workspace.includeChanges ?? false,
           ...(workspace.repositories === undefined
             ? {}
             : { worktreeRepositories: workspace.repositories }),

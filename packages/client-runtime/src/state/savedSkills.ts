@@ -35,6 +35,26 @@ export function createSavedSkillsEnvironmentAtoms<R, E>(
   };
 }
 
+export function createSavedPromptsEnvironmentAtoms<R, E>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
+) {
+  return {
+    list: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:saved-prompts:list",
+      tag: WS_METHODS.savedPromptsList,
+      staleTimeMs: 15_000,
+    }),
+    save: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:saved-prompts:save",
+      tag: WS_METHODS.savedPromptsSave,
+    }),
+    remove: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:saved-prompts:remove",
+      tag: WS_METHODS.savedPromptsRemove,
+    }),
+  };
+}
+
 export function createSkillLearningEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
 ) {

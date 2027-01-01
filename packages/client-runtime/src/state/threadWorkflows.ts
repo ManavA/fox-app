@@ -3,9 +3,11 @@ import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import {
   isCompactionCommandMessage,
   type OrchestrationV2ProviderCapabilities,
+  type QueueHeldReason,
 } from "@t3tools/contracts/orchestrationV2";
 import { copySorted } from "@t3tools/shared/Array";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
+import { queueJoinGroups } from "@t3tools/shared/queuedRuns";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
@@ -55,10 +57,13 @@ export interface ThreadQueueWorkflowState {
   readonly activeRun: Run | null;
   readonly queuedRuns: ReadonlyArray<QueuedThreadRun>;
   readonly isHeld: boolean;
+  /** Why it waits, in the person's words. Null unless held. */
+  readonly heldReason: string | null;
   readonly canPromoteToSteer: boolean;
   /** The active run is a compaction, so promoting a queued message stops it instead of steering. */
   readonly promoteSkipsCompaction: boolean;
   readonly canSendNow: boolean;
+  readonly joinableRunIds: ReadonlyArray<Run["id"]>;
 }
 
 export function resolveActiveThreadRun(projection: Pick<Projection, "runs">): Run | null {
@@ -287,10 +292,15 @@ export function deriveThreadQueueWorkflowState(
     };
   });
 
+  const held =
+    queuedRuns.find(({ run }) => run.queueHeld === true)?.run ??
+    projection.runs.find((run) => run.status === "queued" && run.queueHeld === true);
+
   return {
     activeRun,
     queuedRuns,
-    isHeld: projection.runs.some((run) => run.status === "queued" && run.queueHeld === true),
+    isHeld: held !== undefined,
+    heldReason: held === undefined ? null : resolve(queueHeldWords(held.queueHeldReason)),
     canSendNow:
       activeRun === null &&
       projection.thread.archivedAt == null &&
@@ -301,7 +311,42 @@ export function deriveThreadQueueWorkflowState(
         (capabilities === undefined || canSteer)) ||
       (hasSteerableProviderTurn && canSteer),
     promoteSkipsCompaction,
+    joinableRunIds: queueJoinGroups(projection).flatMap((parts) => parts.map(({ run }) => run.id)),
   };
+}
+
+function queueHeldWords(reason: string | undefined) {
+  switch (reason as QueueHeldReason | undefined) {
+    case "stopped":
+      return msg("Paused because you stopped the agent");
+    case "failed":
+      return msg("Paused because the last turn failed");
+    case "limit":
+      return msg("Paused because the usage limit is reached");
+    case "restarted":
+      return msg("Paused because Fox restarted");
+    case "provider_off":
+      return msg("Paused because this agent is turned off");
+    case "folder_missing":
+      return msg("Paused because the folder copy is not ready");
+    case "background_work":
+      return msg("Paused because the agent still has work in the background");
+    default:
+      return msg("Paused");
+  }
+}
+
+/** The waiting messages that the server can join. It keeps the others where they are. */
+export const joinableRunIds = (workflow: ThreadQueueWorkflowState | null) =>
+  workflow?.joinableRunIds ?? [];
+
+/** Where a message goes that is dropped on another place. Null appends. */
+export function queuedRunDrop(
+  queued: ReadonlyArray<{ readonly run: Pick<Run, "id"> }>,
+  from: number,
+  to: number,
+): Run["id"] | null {
+  return queued[from < to ? to + 1 : to]?.run.id ?? null;
 }
 
 /** A move inserts before the destination's successor. Null appends, undefined disables. */

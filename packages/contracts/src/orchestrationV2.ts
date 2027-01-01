@@ -1060,6 +1060,15 @@ export const OrchestrationV2RunOutput = Schema.Struct({
 });
 export type OrchestrationV2RunOutput = typeof OrchestrationV2RunOutput.Type;
 
+export type QueueHeldReason =
+  | "stopped"
+  | "failed"
+  | "limit"
+  | "restarted"
+  | "provider_off"
+  | "folder_missing"
+  | "background_work";
+
 export const OrchestrationV2Run = Schema.Struct({
   id: RunId,
   threadId: ThreadId,
@@ -1073,6 +1082,17 @@ export const OrchestrationV2Run = Schema.Struct({
   status: OrchestrationV2RunStatus,
   queuePosition: Schema.optional(Schema.NullOr(PositiveInt)),
   queueHeld: Schema.optional(Schema.Boolean),
+  /** Why, as a `QueueHeldReason`. Read only while `queueHeld` is true. */
+  queueHeldReason: Schema.optionalKey(Schema.String),
+  /** Queued messages this one carries, and its own content before that, until it starts. */
+  joinedFrom: Schema.optionalKey(
+    Schema.Struct({
+      runIds: Schema.Array(RunId),
+      text: Schema.String,
+      attachments: Schema.Array(ChatAttachment),
+      context: Schema.optionalKey(OrchestrationMessageContext),
+    }),
+  ),
   /** Queued only until an update is installed, and not behind another turn. */
   waitsForUpdate: Schema.optionalKey(Schema.Literal(true)),
   /** The sender asked for a separate turn; it holds back later auto sends only once it has waited a while. */
@@ -4293,6 +4313,18 @@ export const OrchestrationV2Command = Schema.Union([
     beforeRunId: Schema.NullOr(RunId),
   }),
   Schema.Struct({
+    type: Schema.Literal("queued-runs.join"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runIds: Schema.Array(RunId),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("queued-run.split"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+  }),
+  Schema.Struct({
     type: Schema.Literal("queued-run.cancel"),
     commandId: CommandId,
     threadId: ThreadId,
@@ -4306,6 +4338,8 @@ export const OrchestrationV2Command = Schema.Union([
     threadId: ThreadId,
     runId: RunId,
     text: Schema.String,
+    /** The text when the edit began. Another window may have joined or changed it since. */
+    expectedText: Schema.optional(Schema.String),
     // Replaces all attachments; absent preserves them for older clients editing text.
     attachments: Schema.optional(Schema.Array(ChatAttachment)),
   }),

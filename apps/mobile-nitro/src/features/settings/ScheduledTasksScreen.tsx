@@ -24,6 +24,17 @@ import {
   SCHEDULED_TASK_SEND_MODE_COPY,
   SCHEDULED_TASK_SEND_MODES,
 } from "@t3tools/client-runtime/scheduled-task-send-mode";
+import {
+  checkResultTitle,
+  SCHEDULED_TASK_GATE_WHEN,
+  SCHEDULED_TASK_GATE_WHEN_LABELS,
+  tryCheckInput,
+} from "@t3tools/client-runtime/scheduled-task-check";
+import {
+  SCHEDULED_TASK_WHEN_ASLEEP,
+  SCHEDULED_TASK_WHEN_ASLEEP_LABELS,
+  whenAsleepUpdate,
+} from "@t3tools/client-runtime/scheduled-task-when-asleep";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
   isAtomCommandInterrupted,
@@ -592,6 +603,8 @@ function ScheduledTaskEditor(props: {
     config?.environment.capabilities.oneTimeSchedules === true || task?.schedule.type === "once";
   const offersThreadModes = config?.environment.capabilities.scheduledTaskThreadModes === true;
   const offersGateScripts = config?.environment.capabilities.scheduledTaskGateScripts === true;
+  const offersCheckChoice = config?.environment.capabilities.scheduledTaskCheckChoice === true;
+  const offersWhenAsleep = config?.environment.capabilities.scheduledTaskWhenAsleep === true;
 
   const updateDraft = (update: (current: ScheduledTaskDraft) => ScheduledTaskDraft) =>
     updateScheduledTaskEditorDraft(update);
@@ -619,6 +632,34 @@ function ScheduledTaskEditor(props: {
       base: nextDraft,
     });
     setCheckoutPathRevision((revision) => revision + 1);
+  };
+
+  const [checking, setChecking] = useState(false);
+  const tryCheck = async () => {
+    if (environmentId === null || draft.projectId === null) return;
+    setChecking(true);
+    const result = await runAtomCommand(
+      appAtomRegistry,
+      serverEnvironment.tryScheduledTaskCheck,
+      {
+        environmentId,
+        input: tryCheckInput({
+          gateScript: draft.gateScript,
+          projectId: ProjectId.make(draft.projectId),
+          threadId: draft.threadId,
+          folder: draft.workspace === "existing_worktree" ? draft.checkoutPath : null,
+        }),
+      },
+      { reportFailure: false },
+    );
+    setChecking(false);
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result)) {
+        void showAlert(m(msg("Could not try the check")), atomCommandFailureMessage(result, m));
+      }
+      return;
+    }
+    void showAlert(checkResultTitle(result.value, m), result.value.detail ?? result.value.output);
   };
 
   const save = async () => {
@@ -745,6 +786,8 @@ function ScheduledTaskEditor(props: {
         currentDraft.runtimeMode,
       interactionMode: task?.interactionMode ?? DEFAULT_PROVIDER_INTERACTION_MODE,
       ...(offersGateScripts ? { gateScript: currentDraft.gateScript.trim() || null } : {}),
+      ...(offersCheckChoice ? { gateWhen: currentDraft.gateWhen } : {}),
+      ...(offersWhenAsleep ? whenAsleepUpdate(currentDraft.whenAsleep, task) : {}),
       creationSource: task?.creationSource ?? "mobile",
     };
     submissionPending.current = true;
@@ -1194,6 +1237,30 @@ function ScheduledTaskEditor(props: {
                 );
               })}
             </View>
+            {offersWhenAsleep ? (
+              <ValueRow
+                key="whenAsleep"
+                label={m(msg("If the computer was asleep"))}
+                value={m(SCHEDULED_TASK_WHEN_ASLEEP_LABELS[draft.whenAsleep])}
+                chevron="down"
+                disabled={disabled}
+                menu={
+                  <MenuOverlay
+                    accessibilityTitle={m(msg("If the computer was asleep"))}
+                    items={SCHEDULED_TASK_WHEN_ASLEEP.map((choice) => ({
+                      id: choice,
+                      title: m(SCHEDULED_TASK_WHEN_ASLEEP_LABELS[choice]),
+                      group: "when-asleep",
+                      on: draft.whenAsleep === choice,
+                    }))}
+                    onSelect={(id) => {
+                      const whenAsleep = SCHEDULED_TASK_WHEN_ASLEEP.find((choice) => choice === id);
+                      if (whenAsleep) updateDraft((current) => ({ ...current, whenAsleep }));
+                    }}
+                  />
+                }
+              />
+            ) : null}
           </>
         ) : draft.schedule.mode === "once" ? (
           <ValueRow
@@ -1331,6 +1398,39 @@ function ScheduledTaskEditor(props: {
             <Caption>
               {m(msg("Runs before each scheduled run. The agent starts only if it exits 0."))}
             </Caption>
+            {offersCheckChoice && draft.gateScript.trim() !== "" ? (
+              <>
+                <ValueRow
+                  label={m(msg("Start the agent"))}
+                  value={m(SCHEDULED_TASK_GATE_WHEN_LABELS[draft.gateWhen])}
+                  chevron="down"
+                  disabled={disabled}
+                  menu={
+                    <MenuOverlay
+                      accessibilityTitle={m(msg("Start the agent"))}
+                      items={SCHEDULED_TASK_GATE_WHEN.map((choice) => ({
+                        id: choice,
+                        title: m(SCHEDULED_TASK_GATE_WHEN_LABELS[choice]),
+                        group: "gate-when",
+                        on: draft.gateWhen === choice,
+                      }))}
+                      onSelect={(id) => {
+                        const gateWhen = SCHEDULED_TASK_GATE_WHEN.find((choice) => choice === id);
+                        if (gateWhen) updateDraft((current) => ({ ...current, gateWhen }));
+                      }}
+                    />
+                  }
+                />
+                <ActionRow
+                  icon="play"
+                  title={m(msg("Try the check now"))}
+                  busyTitle={m(msg("Checking…"))}
+                  busy={checking}
+                  disabled={disabled || draft.projectId === null}
+                  onPress={() => void tryCheck()}
+                />
+              </>
+            ) : null}
           </View>
         ) : null}
         <View

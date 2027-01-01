@@ -227,6 +227,9 @@ import {
 import {
   WorktreeSetupCancelInput,
   WorktreeSetupCancelResult,
+  WorktreeSetupCopyFilesError,
+  WorktreeSetupCopyFilesInput,
+  WorktreeSetupCopyFilesResult,
   WorktreeSetupStreamEvent,
   WorktreeSetupSubscribeInput,
 } from "./worktreeSetup.ts";
@@ -497,6 +500,14 @@ import {
   SkillImprovementView,
 } from "./savedSkills.ts";
 import {
+  SavedPrompt,
+  SavedPromptError,
+  SavedPromptRemoveInput,
+  SavedPromptSaveInput,
+  SavedPromptSaveResult,
+  SavedPromptsListInput,
+} from "./savedPrompts.ts";
+import {
   TaskRun,
   TaughtTaskError,
   TaughtTasksAnswerInput,
@@ -635,6 +646,10 @@ import {
   ScheduledTaskListResult,
   ScheduledTaskRunNowInput,
   ScheduledTaskRotateWebhookTokenInput,
+  ScheduledTaskCheckResult,
+  ScheduledTaskHistoryInput,
+  ScheduledTaskHistoryResult,
+  ScheduledTaskTryCheckInput,
   ScheduledTaskListWebhookDeliveriesInput,
   ScheduledTaskListWebhookDeliveriesResult,
   ScheduledTaskGetWebhookDeliveryInput,
@@ -897,6 +912,9 @@ export const WS_METHODS = {
   savedSkillsDraft: "savedSkills.draft",
   savedSkillsSave: "savedSkills.save",
   savedSkillsRemove: "savedSkills.remove",
+  savedPromptsList: "savedPrompts.list",
+  savedPromptsSave: "savedPrompts.save",
+  savedPromptsRemove: "savedPrompts.remove",
   taughtTasksSubscribe: "taughtTasks.subscribe",
   taughtTasksRecord: "taughtTasks.record",
   taughtTasksSave: "taughtTasks.save",
@@ -1043,6 +1061,8 @@ export const WS_METHODS = {
   agentFeedbackAnswerRequest: "agentFeedback.answerRequest",
   guestShareCreate: "guestShare.create",
   guestShareList: "guestShare.list",
+  scheduledTasksHistory: "scheduledTasks.history",
+  scheduledTasksTryCheck: "scheduledTasks.tryCheck",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
 
@@ -1123,6 +1143,7 @@ export const WS_METHODS = {
   vcsRefreshBranch: "vcs.refreshBranch",
   subscribeWorktreeSetup: "subscribeWorktreeSetup",
   worktreeSetupCancel: "worktreeSetup.cancel",
+  worktreeSetupCopyFiles: "worktreeSetup.copyFiles",
   subscribeTerminalMetadata: "subscribeTerminalMetadata",
   subscribePreviewEvents: "subscribePreviewEvents",
   subscribeHtmlPreviewTheme: "subscribeHtmlPreviewTheme",
@@ -2736,6 +2757,12 @@ const WsWorktreeSetupCancelRpc = Rpc.make(WS_METHODS.worktreeSetupCancel, {
   error: EnvironmentAuthorizationError,
 });
 
+const WsWorktreeSetupCopyFilesRpc = Rpc.make(WS_METHODS.worktreeSetupCopyFiles, {
+  payload: WorktreeSetupCopyFilesInput,
+  success: WorktreeSetupCopyFilesResult,
+  error: Schema.Union([WorktreeSetupCopyFilesError, EnvironmentAuthorizationError]),
+});
+
 const WsGitRunStackedActionRpc = Rpc.make(WS_METHODS.gitRunStackedAction, {
   payload: GitRunStackedActionInput,
   success: GitActionProgressEvent,
@@ -3127,6 +3154,23 @@ const WsSavedSkillsSaveRpc = Rpc.make(WS_METHODS.savedSkillsSave, {
 const WsSavedSkillsRemoveRpc = Rpc.make(WS_METHODS.savedSkillsRemove, {
   payload: SavedSkillRemoveInput,
   error: Schema.Union([SavedSkillError, EnvironmentAuthorizationError]),
+});
+
+const WsSavedPromptsListRpc = Rpc.make(WS_METHODS.savedPromptsList, {
+  payload: SavedPromptsListInput,
+  success: Schema.Array(SavedPrompt),
+  error: Schema.Union([SavedPromptError, EnvironmentAuthorizationError]),
+});
+
+const WsSavedPromptsSaveRpc = Rpc.make(WS_METHODS.savedPromptsSave, {
+  payload: SavedPromptSaveInput,
+  success: SavedPromptSaveResult,
+  error: Schema.Union([SavedPromptError, EnvironmentAuthorizationError]),
+});
+
+const WsSavedPromptsRemoveRpc = Rpc.make(WS_METHODS.savedPromptsRemove, {
+  payload: SavedPromptRemoveInput,
+  error: Schema.Union([SavedPromptError, EnvironmentAuthorizationError]),
 });
 
 const WsTaughtTasksSubscribeRpc = Rpc.make(WS_METHODS.taughtTasksSubscribe, {
@@ -3809,6 +3853,18 @@ const WsAgentFeedbackAnswerRequestRpc = Rpc.make(WS_METHODS.agentFeedbackAnswerR
   error: Schema.Union([AgentFeedbackRequestError, EnvironmentAuthorizationError]),
 });
 
+const WsScheduledTasksTryCheckRpc = Rpc.make(WS_METHODS.scheduledTasksTryCheck, {
+  payload: ScheduledTaskTryCheckInput,
+  success: ScheduledTaskCheckResult,
+  error: Schema.Union([ScheduledTaskError, EnvironmentAuthorizationError]),
+});
+
+const WsScheduledTasksHistoryRpc = Rpc.make(WS_METHODS.scheduledTasksHistory, {
+  payload: ScheduledTaskHistoryInput,
+  success: ScheduledTaskHistoryResult,
+  error: Schema.Union([ScheduledTaskError, EnvironmentAuthorizationError]),
+});
+
 const WsScheduledTasksListWebhookDeliveriesRpc = Rpc.make(
   WS_METHODS.scheduledTasksListWebhookDeliveries,
   {
@@ -4081,6 +4137,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsSecretsAnswerRequestRpc,
   WsSecretsStorePastedRpc,
   WsAgentFeedbackAnswerRequestRpc,
+  WsScheduledTasksHistoryRpc,
+  WsScheduledTasksTryCheckRpc,
   WsScheduledTasksListWebhookDeliveriesRpc,
   WsScheduledTasksGetWebhookDeliveryRpc,
   WsServerReportClientActivityRpc,
@@ -4188,6 +4246,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsVcsRefreshBranchRpc,
   WsSubscribeWorktreeSetupRpc,
   WsWorktreeSetupCancelRpc,
+  WsWorktreeSetupCopyFilesRpc,
   WsVcsPullRpc,
   WsVcsRefreshStatusRpc,
   WsGitRunStackedActionRpc,
@@ -4246,6 +4305,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsSavedSkillsDraftRpc,
   WsSavedSkillsSaveRpc,
   WsSavedSkillsRemoveRpc,
+  WsSavedPromptsListRpc,
+  WsSavedPromptsSaveRpc,
+  WsSavedPromptsRemoveRpc,
   WsTaughtTasksSubscribeRpc,
   WsTaughtTasksRecordRpc,
   WsTaughtTasksSaveRpc,

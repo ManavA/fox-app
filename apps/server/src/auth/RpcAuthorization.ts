@@ -190,6 +190,9 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.secretsAnswerRequest]: AuthOrchestrationOperateScope,
   [WS_METHODS.secretsStorePasted]: AuthOrchestrationOperateScope,
   [WS_METHODS.agentFeedbackAnswerRequest]: AuthOrchestrationOperateScope,
+  // Check output can hold anything the command prints.
+  [WS_METHODS.scheduledTasksHistory]: AuthOrchestrationOperateScope,
+  [WS_METHODS.scheduledTasksTryCheck]: AuthOrchestrationOperateScope,
   // Delivery logs hold request bodies, so they need the same scope as the URL.
   [WS_METHODS.scheduledTasksListWebhookDeliveries]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksGetWebhookDelivery]: AuthOrchestrationOperateScope,
@@ -279,6 +282,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.vcsRefreshBranch]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeWorktreeSetup]: AuthOrchestrationReadScope,
   [WS_METHODS.worktreeSetupCancel]: AuthOrchestrationOperateScope,
+  [WS_METHODS.worktreeSetupCopyFiles]: AuthOrchestrationOperateScope,
   [WS_METHODS.subscribeResourceTelemetry]: AuthDiagnosticsReadScope,
   [WS_METHODS.vcsRefreshStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.gitResolvePullRequest]: AuthOrchestrationReadScope,
@@ -330,6 +334,9 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.savedSkillsDraft]: AuthOrchestrationOperateScope,
   [WS_METHODS.savedSkillsSave]: AuthOrchestrationOperateScope,
   [WS_METHODS.savedSkillsRemove]: AuthOrchestrationOperateScope,
+  [WS_METHODS.savedPromptsList]: AuthOrchestrationOperateScope,
+  [WS_METHODS.savedPromptsSave]: AuthOrchestrationOperateScope,
+  [WS_METHODS.savedPromptsRemove]: AuthOrchestrationOperateScope,
   [WS_METHODS.taughtTasksSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.taughtTasksRecord]: AuthOrchestrationOperateScope,
   [WS_METHODS.taughtTasksSave]: AuthOrchestrationOperateScope,
