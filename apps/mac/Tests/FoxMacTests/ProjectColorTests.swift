@@ -87,6 +87,36 @@ import Testing
     }
   }
 
+  @Test(.timeLimit(.minutes(1))) func theListShowsTheOwnPictureOfAProject() async throws {
+    let host = ProjectSettingsTestHost()
+    let w = Workspace(host, Preferences(), Tabs(), live: false)
+    w.frame.size = NSSize(width: 900, height: 620)
+    w.connected = true
+    let mark = UUID().uuidString
+    let plain = Project(id: mark, name: "picture", path: "/sample/" + mark)
+    let guarded = Project(id: mark + "g", name: "guarded", path: "/Users/sample/Documents/" + mark)
+    let chosen = Project(id: mark + "c", name: "chosen", path: "/sample/c" + mark, projectIcon: Self.icon("monogram", "blue", "CH"))
+    let chats = [plain, guarded, chosen].map { Chat(id: $0.id, projectID: $0.id, title: $0.name, status: .idle, updatedAt: .now) }
+    let state = ShellState(projects: [plain, guarded, chosen], chats: chats + [Chat(id: "front", projectID: chosen.id, title: "Front", status: .idle, updatedAt: .now)])
+    w.update(state)
+    w.open("front")
+    func shown(_ name: String) throws -> NSImage {
+      let index = try #require(w.sidebar.entries.firstIndex { $0.chat?.title == name })
+      let row = try #require(w.sidebar.tableView(w.sidebar.table, viewFor: w.sidebar.table.tableColumns.first, row: index))
+      return try #require(lookViews(row).compactMap { $0 as? NSImageView }.first { $0.accessibilityLabel() == name }?.image)
+    }
+    #expect(try shown("picture").size.height == 14, "letters first")
+    for _ in 0..<100 where try shown("picture").size.height == 14 { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(try shown("picture").size.height == 16)
+    #expect(try shown("guarded").size.height == 14 && shown("chosen").size.height == 14)
+    w.update(state)
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(isMissingProjectPicture("/a/project-favicon-missing?x=1") && !isMissingProjectPicture("/a/favicon.png"))
+    let asked = await host.requests("assets.createUrl").compactMap { $0["cwd"]?.string }
+    #expect(asked == [plain.path])
+    #expect(w.recentChatRows().first { $0.title == "picture" }?.mark?.size.height == 16)
+  }
+
   @Test func everyColorCanBeReadInEveryTheme() {
     for look in Look.allCases {
       for mode in [Mode.light, .dark] {
@@ -126,6 +156,8 @@ import Testing
         chats.append(chat)
       }
       w.sidebar.expandedShelves = [w.sidebar.foldKey("Settled")]
+      let assets = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../../assets/fox/macos/AppIcon.icns")
+      ProjectPictures.shared.keep(try Data(contentsOf: assets), for: Self.projects[3])
       w.update(ShellState(projects: Self.projects, chats: chats))
       w.open("trail")
       let menu = Surface(frame: NSRect(x: 0, y: 0, width: 260, height: 100))
@@ -136,7 +168,8 @@ import Testing
       }
       menu.frame.size = NSSize(width: 500, height: 200)
       menu.paint(w.s.canvas)
-      for (part, view) in [("list", w as NSView), ("by-project", w), ("archived", menu)] {
+      let recent = RecentChats(w.recentChatRows(), index: 1, style: w.s)
+      for (part, view) in [("list", w as NSView), ("by-project", w), ("archived", menu), ("switcher", recent)] {
         if part == "by-project" { w.changeList { $0.organize = .project } }
         view.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(300))

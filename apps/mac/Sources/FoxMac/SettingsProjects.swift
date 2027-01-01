@@ -270,7 +270,7 @@ extension Settings {
         projectSettings.images[member.key] = image
         projectSettings.imageChecks[member.key] = (signature, Date())
         if member.environment.id == (workspace.owner?.destination?.environmentID ?? "current") {
-          workspace.projectImages[project.id] = image
+          ProjectPictures.shared.keep(data, for: project)
         }
       }
       guard let self, !Task.isCancelled, !(window?.firstResponder is NSTextView) else { return }

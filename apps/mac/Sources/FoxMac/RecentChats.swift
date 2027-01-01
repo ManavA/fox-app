@@ -5,6 +5,7 @@ import FoxKit
 final class RecentChats: Surface {
   struct Row {
     let id, title, project: String
+    var mark: NSImage?
     let state: TabAttention?
   }
 
@@ -41,7 +42,13 @@ final class RecentChats: Surface {
         mark.contentTintColor = state.tint(style)
         line.put(mark, 10, 9, 16, 16)
       }
-      line.put(title, 34, 8, 408 - 34 - width - 22, 18)
+      let left: CGFloat = 56
+      if let image = row.mark {
+        let mark = NSImageView(image: image)
+        mark.setAccessibilityElement(false)
+        line.put(mark, 32, 9, 16, 16)
+      }
+      line.put(title, left, 8, 408 - left - width - 22, 18)
       line.put(project, 408 - width - 12, 9, width, 16)
       line.setAccessibilityElement(true)
       line.setAccessibilityRole(.staticText)
@@ -100,7 +107,9 @@ extension Workspace {
       ($0.0 == here ? 1 : 0, $0.1, $0.2) > ($1.0 == here ? 1 : 0, $1.1, $1.2)
     }.prefix(8).map { id, _, _ in
       let project = shell.chats.first { $0.id == id }?.projectID ?? drafts[id]?.newChat?.projectID
-      return .init(id: id, title: paneTitle(.chat(id)), project: shell.projects.first { $0.id == project }?.name ?? "",
+      let known = shell.projects.first { $0.id == project }
+      return .init(id: id, title: paneTitle(.chat(id)), project: known?.name ?? "",
+        mark: known.flatMap { isScratch($0) ? nil : ProjectMark.image($0, style: s) },
         state: attention(for: .chat(id)))
     }
   }

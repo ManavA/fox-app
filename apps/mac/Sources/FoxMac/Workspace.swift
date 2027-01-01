@@ -466,7 +466,7 @@ final class Workspace: Surface {
   var usageSourcesTask: Task<Void, Never>?
   var projectDefaults: [String: JSONValue] = [:]
   var projectFiles: [String: [String: JSONValue]] = [:]
-  var projectImages: [String: NSImage] = [:]
+  var picturesTask: Task<Void, Never>?
   var pairedProjectShells: [String: (Destination, ShellState)] = [:]
   var archived = [String]()
   var pendingChats = Set<String>()
@@ -1328,6 +1328,7 @@ final class Workspace: Surface {
     defer {
       peek?.refresh()
       readFrontChat()
+      loadProjectPictures()
     }
     if let current = contextChat, previous?.id == current.id,
       previous?.resultAt != current.resultAt || previous?.activeRunID != current.activeRunID || projectsChanged
@@ -2171,10 +2172,10 @@ final class Workspace: Surface {
     projectMenu.alignment = .left
     projectMenu.setAccessibilityLabel(projectName.map { "Project menu for \($0)" } ?? "Project menu")
     projectMenu.image = if scratch, chromeProject?.projectIcon?.fields.isEmpty != false,
-      chromeProject.flatMap({ projectImages[$0.id] }) == nil {
+      chromeProject.flatMap(ProjectPictures.shared.image) == nil {
       NSImage(systemSymbolName: "square.dashed", accessibilityDescription: nil)
     } else {
-      chromeProject.map { ProjectMark.image($0, style: s, fileImage: projectImages[$0.id]) }
+      chromeProject.map { ProjectMark.image($0, style: s) }
         ?? projectName.map { ProjectMark.image($0, style: s) }
     }
     projectMenu.isHidden = projectName == nil

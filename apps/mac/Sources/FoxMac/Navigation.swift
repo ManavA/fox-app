@@ -130,7 +130,7 @@ final class SidebarSurface: FileDropSurface {}
 @MainActor enum ProjectMark {
   static func image(_ project: Project, style: Style, fileImage: NSImage? = nil) -> NSImage {
     let icon = project.projectIcon?.fields ?? [:]
-    if let fileImage, project.faviconPath != nil, icon.isEmpty { return fileImage }
+    if let picture = fileImage ?? ProjectPictures.shared.image(project), icon.isEmpty { return picture }
     if let name = icon["name"]?.string, let shape = ProjectLucideArtwork.image(name) {
       let ink = color(project, style: style)
       let image = NSImage(size: shape.size, flipped: false) { rect in
