@@ -251,3 +251,69 @@ extension LiveRepairsTests {
 private final class KeyFixtureWindow: NSWindow {
   override var isKeyWindow: Bool { true }
 }
+
+extension LiveRepairsTests {
+  @Test(arguments: [Mode.light, .dark], [CGFloat(1000), CGFloat(650)])
+  func codeAndTheNextStepHaveRoom(_ mode: Mode, _ width: CGFloat) throws {
+    var preferences = Preferences()
+    preferences.mode = mode
+    let workspace = Workspace(FixtureServer(), preferences, Tabs(), live: false)
+    let project = Project(id: "shop", name: "Shop", path: "/sample/shop")
+    workspace.update(.init(projects: [project], chats: [
+      .init(id: "chat", projectID: project.id, title: "Prices", status: .idle, updatedAt: .now)
+    ]))
+    workspace.frame.size = NSSize(width: width, height: 720)
+    workspace.open("chat")
+    let chat = try #require(workspace.focused)
+    let transcript = chat.transcript
+    transcript.setChatDetail(.brief)
+    var note = ChatMessage(id: "note", role: .assistant,
+      text: "Check the output.\n\n```text\nXXXXX\nXXXXX\n```", createdAt: LookFixture.start.addingTimeInterval(2), runID: "turn")
+    note.streaming = true
+    let later = LookFixture.command("later", "git status", at: 3, run: "turn", exit: nil, state: .running)
+    let prompt = LookFixture.user("prompt", "Check the prices and show the repository status.", run: "turn")
+    let check = LookFixture.command("check", "swift test", at: 1, run: "turn")
+    chat.working = true
+    chat.acceptChatUpdate(.snapshot([prompt, check, note, later]))
+    workspace.layoutSubtreeIfNeeded()
+    transcript.scrollToEnd()
+
+    func checkGap() throws -> NSView {
+      let views = lookViews(transcript).filter { !$0.isHiddenOrHasHiddenAncestor }
+      let code = try #require(views.compactMap { $0 as? NSTextView }.first { $0.string.hasPrefix("XXXXX") })
+      let card = try #require(code.enclosingScrollView?.superview)
+      let step = try #require(views.compactMap { $0 as? ActivityRow }
+        .first { $0.verb.stringValue.contains("Waiting on 1 command") })
+      let cardFrame = card.convert(card.bounds, to: transcript.sheet)
+      let stepFrame = step.convert(step.bounds, to: transcript.sheet)
+      let gap = stepFrame.minY - cardFrame.maxY
+      #expect(abs(gap - Measures.stepParagraphGap) <= 1, "Gap: \(gap)")
+      return card
+    }
+    let card = try checkGap()
+
+    let bitmap = try #require(card.bitmapImageRepForCachingDisplay(in: card.bounds))
+    card.cacheDisplay(in: card.bounds, to: bitmap)
+    func brightness(_ color: NSColor?) -> CGFloat {
+      color?.usingColorSpace(.deviceRGB).map { ($0.redComponent + $0.greenComponent + $0.blueComponent) / 3 } ?? 0
+    }
+    let scale = CGFloat(bitmap.pixelsHigh) / card.bounds.height
+    let background = brightness(bitmap.colorAt(x: Int(9 * scale), y: bitmap.pixelsHigh / 2))
+    let ink = (0..<bitmap.pixelsHigh).filter { y in
+      (Int(14 * scale)..<Int(45 * scale)).contains { x in
+        abs(brightness(bitmap.colorAt(x: x, y: y)) - background) > 0.3
+      }
+    }
+    let first = try #require(ink.first)
+    let last = try #require(ink.last)
+    #expect(abs(first - (bitmap.pixelsHigh - last - 1)) <= Int(2 * scale))
+
+    note.streaming = false
+    chat.acceptChatUpdate(.upsert(note))
+    _ = try checkGap()
+
+    note.assistantPhase = "commentary"
+    chat.acceptChatUpdate(.upsert(note))
+    _ = try checkGap()
+  }
+}

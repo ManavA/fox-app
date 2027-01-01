@@ -269,6 +269,8 @@ extension MessageRow {
         let wrapKey = item.id + ":" + String(index)
         let wrapState = codeWrapState
         let wraps = wrapState?.overrides[wrapKey] ?? s.wordWrap
+        let edge = Measures.codeEdge - text.textContainerInset.height
+        var top = edge
         var height: CGFloat = 0
         if let container = text.textContainer, let manager = text.layoutManager {
           container.widthTracksTextView = false
@@ -276,8 +278,13 @@ extension MessageRow {
             : .greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
           manager.ensureLayout(for: container)
           height = min(380, ceil(manager.usedRect(for: container).height + 2 * text.textContainerInset.height))
+          if manager.numberOfGlyphs > 0, let font = highlighted.attribute(.font, at: 0, effectiveRange: nil) as? NSFont {
+            let line = manager.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil)
+            let center = manager.location(forGlyphAt: 0).y - font.capHeight / 2
+            top = min(2 * edge, max(0, edge + line.height / 2 - center))
+          }
         }
-        card.put(scroll, contentInset, Measures.codeEdge - text.textContainerInset.height, width - 2 * contentInset, height)
+        card.put(scroll, contentInset, top, width - 2 * contentInset, height)
         card.put(tools, width - toolsWidth - 8, 8, toolsWidth, control)
         func update(_ wrapped: Bool, text: NSTextView, scroll: OverlayScroll, button: ActionButton)
         {
@@ -325,7 +332,7 @@ extension MessageRow {
           resizeOutput?()
         }
         Quiet.attach(card) { [tools] }
-        var h = height + 2 * (Measures.codeEdge - text.textContainerInset.height)
+        var h = height + 2 * edge
         if language.lowercased() == "mermaid" {
           let web = s.button("Open in web view", nil, { [openWeb] in openWeb?() })
           web.contentTintColor = s.accent

@@ -886,7 +886,7 @@ final class MessageRow: Surface {
     agent: String, agentLogo: String = "", root: String?, proposal: ChatMessage?, groupCount: Int?, showGroup: Bool,
     insideGroup: Bool = false, toggleGroup: @escaping () -> Void, failure: String?,
     toggle: @escaping () -> Void, respond: @escaping (String) -> Void, topGap: CGFloat = 0,
-    approvalsEnabled: Bool = true
+    approvalsEnabled: Bool = true, answerGap: CGFloat = Measures.messageGap
   ) -> CGFloat {
     searchOffset = 0
     clock?.cancel()
@@ -1506,7 +1506,7 @@ final class MessageRow: Surface {
           }
         }
       } else {
-        y += Measures.messageGap
+        y += answerGap
       }
     }
     y += inset

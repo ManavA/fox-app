@@ -1518,16 +1518,25 @@ final class Transcript: OverlayScroll {
           row.searchQuery = query
           row.selectedOccurrence = current?.id == id ? current?.occurrence : nil
           let before = (0..<i).last { heights[$0] > 0 }
-          let previous = before.map { items[$0].role }
+          let previousItem = before.map { items[$0] }
+          let previous = previousItem?.role
+          let startsSteps = item.isTranscriptWork && previous == .assistant && previousItem?.isTranscriptWork == false
           let gap: CGFloat =
             before == nil ? max(Measures.conversationTopGap, findSpace)
             : previous == .user ? 0
             : item.role == .user ? Measures.messageGap - (before.map { trailingSpace(items[$0]) } ?? 0)
             : item.proposedPlan == true ? Measures.blockGap
             : item.isAnswer && previous != .assistant ? Measures.answerRuleGap
-            : groupTitles[i] != nil && before.map({ items[$0].isAnswer }) == true ? 0
-            : groupTitles[i] != nil && previous == .assistant ? Measures.stepParagraphGap - Measures.messageBottomGap
+            : startsSteps && previousItem?.isAnswer == true ? (previousItem?.streaming == true ? Measures.stepParagraphGap : 0)
+            : startsSteps ? Measures.stepParagraphGap - Measures.messageBottomGap
             : 0
+          let answerGap: CGFloat
+          if item.isAnswer, !item.streaming, let next = ((i + 1)..<items.count).first(where: { heights[$0] > 0 }),
+            items[next].isTranscriptWork {
+            answerGap = Measures.stepParagraphGap
+          } else {
+            answerGap = Measures.messageGap
+          }
           let bound = row.bind(
             item, width: w, style: style, open: open, answer: answers[id],
             agent: agent, agentLogo: agentLogo, root: root, proposal: proposal,
@@ -1536,7 +1545,8 @@ final class Transcript: OverlayScroll {
             toggleGroup: { [weak self] in self?.toggleGroup(id) },
             failure: failures[proposal?.id ?? id],
             toggle: { [weak self] in self?.toggle(id) },
-            respond: { [weak self] value in self?.answer?(id, value) }, topGap: gap, approvalsEnabled: approvalsEnabled)
+            respond: { [weak self] value in self?.answer?(id, value) }, topGap: gap,
+            approvalsEnabled: approvalsEnabled, answerGap: answerGap)
           let own = editing?.message.id == items[i].id ? editing.map { row.place($0, width: w, top: gap, style: style) } : nil
           let withRaces = bound + row.place((racesByRow[items[i].id] ?? []).compactMap { raceCards[$0] },
             below: bound, width: w, style: style)
