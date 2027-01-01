@@ -182,7 +182,13 @@ it("a new Commander starts Supervised, whatever new chats start with", async () 
   );
   await using _app = await openApp("/workflows");
   await page.getByRole("button", { name: "Open Commander", exact: true }).click();
-  await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toBeVisible();
+  const prompt = editor.element().textContent;
+  expect(prompt).toContain("t3_project_list");
+  expect(prompt).toContain("t3_commander_plan");
+  expect(prompt).toContain("fox-app plan draft");
+  expect(prompt).toContain("Try once");
   const drafts = useComposerDraftStore.getState().draftThreadsByThreadKey;
   expect(Object.values(drafts).map(({ runtimeMode }) => runtimeMode)).toContain(
     "approval-required",

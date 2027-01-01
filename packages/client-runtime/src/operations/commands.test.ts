@@ -311,7 +311,7 @@ describe("V2 environment commands", () => {
     }).pipe(Effect.provide(layerTestRandom)),
   );
 
-  it.effect("preserves an existing worktree and branch during first-message launch", () =>
+  it.effect("sends first-message launch options with an existing worktree", () =>
     Effect.gen(function* () {
       const launches: OrchestrationV2ThreadLaunchInput[] = [];
       const supervisor = yield* makeSupervisor({ commands: [], projects: [], launches });
@@ -328,6 +328,7 @@ describe("V2 environment commands", () => {
         runtimeMode: "full-access",
         interactionMode: "default",
         titleSeed: "Continue here",
+        registerCommander: true,
         bootstrap: {
           createThread: {
             projectId: ProjectId.make("project-1"),
@@ -347,6 +348,7 @@ describe("V2 environment commands", () => {
         threadId: v2ThreadId,
         title: "Continue here",
         generateTitle: true,
+        registerCommander: true,
         // A group draft's thread starts in its group.
         group: { id: "group-1", name: "Launch" },
         workspaceStrategy: {

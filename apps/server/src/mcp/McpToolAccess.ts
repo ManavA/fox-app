@@ -558,6 +558,7 @@ const THREAD_ONLY = new Set<unknown>([
   McpInvocationContext.hiddenWithoutComputerControl,
   McpInvocationContext.hiddenWithoutFullAccess,
   McpInvocationContext.botsOnly,
+  McpInvocationContext.commanderOnly,
 ]);
 
 /**

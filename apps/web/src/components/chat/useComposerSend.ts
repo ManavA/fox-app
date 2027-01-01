@@ -355,7 +355,7 @@ interface ComposerSendInput {
  */
 export function useComposerSend(input: ComposerSendInput) {
   const m = useStableCallback(useMessages());
-  const nameCommander = useNameCommander();
+  const { nameCommander, shouldRegisterCommander } = useNameCommander();
   const {
     environmentId,
     routeThreadKey,
@@ -1847,6 +1847,11 @@ export function useComposerSend(input: ComposerSendInput) {
                 dispatchMode: turnDispatchMode,
                 ...(freshArm === undefined ? {} : { freshContext: true }),
                 ...(bootstrap ? { bootstrap } : {}),
+                ...(isLocalDraftThread &&
+                activeProjectIsScratch &&
+                shouldRegisterCommander(environmentId, messageTextForSend)
+                  ? { registerCommander: true }
+                  : {}),
                 createdAt: messageCreatedAt,
                 waitForSession: true,
                 onSent: markMessageSent,
