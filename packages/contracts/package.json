@@ -66,6 +66,7 @@
     "./orchestrationProject": "./src/orchestrationProject.ts",
     "./orchestrationV2": "./src/orchestrationV2.ts",
     "./orchestratorMcp": "./src/orchestratorMcp.ts",
+    "./controlOverview": "./src/controlOverview.ts",
     "./pageChanges": "./src/pageChanges.ts",
     "./pairing": "./src/pairing.ts",
     "./peerLink": "./src/peerLink.ts",

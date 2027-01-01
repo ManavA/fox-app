@@ -16023,5 +16023,13 @@
   "bcd02f38680bfe76": [["count", "plural", { "one": "1 mensaje en espera", "other": [["count"], " mensajes en espera"] }]],
   "da54ea53b458a79f": [["count", "plural", { "one": "1 espera", "other": [["count"], " esperan"] }]],
   "e462e5ad8a0c1254": ["siguiente: ", ["name"]],
-  "ec3d1bada80ba638": ["Proyecto ", ["position"], " de ", ["count"]]
+  "ec3d1bada80ba638": ["Proyecto ", ["position"], " de ", ["count"]],
+  "94c88a18786b6a00": "No se pudo copiar el comando",
+  "aa6962b6b5cae4ad": "Dejar que otro agente controle Fox",
+  "ff9915d51e5bdd3c": "Ejecuta el comando en un proyecto que use .mcp.json. Inicia sesión desde el agente.",
+  "98801c2943fb162e": "Ejecuta el comando donde se ejecuta tu agente. Inicia sesión cuando se te pida.",
+  "d5c0526a40796e1d": "No hay agentes vinculados",
+  "dd92c13d8b9c27f6": "Agente externo",
+  "73b82d29e48fd2d1": "Abrir panel",
+  "066217798e6896ad": "Agente"
 }

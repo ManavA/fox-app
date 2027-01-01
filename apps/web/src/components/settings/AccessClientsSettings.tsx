@@ -1,3 +1,4 @@
+import type { ConnectionCatalogEntry } from "@t3tools/client-runtime/connection";
 import { useAtomValue } from "@effect/atom-react";
 import {
   accessColumns,
@@ -83,6 +84,7 @@ import {
   type RevokeStep,
   sessionRevokeRun,
 } from "./AccessRevokeDialog";
+import { ControlFoxSettings } from "./ControlFoxSettings";
 import { formatAccessTimestamp } from "./ConnectionsSettings.logic";
 import { openUseInAnotherApp } from "../mcp/useInAnotherAppDialogStore";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -138,6 +140,7 @@ export function AccessClientsSettings(props: {
   /** Asks which environment a new link is for. One environment brings its own `createLink`. */
   readonly onCreateLink: (environmentId: EnvironmentId) => void;
   readonly createLink?: ReactNode;
+  readonly entry?: ConnectionCatalogEntry;
   /** What this page knows about sharing the links it created. */
   readonly sharing?: PairingLinkSharing;
 }) {
@@ -174,8 +177,23 @@ export function AccessClientsSettings(props: {
     if (waiting === undefined) setOpenKey(row.key);
     else props.onOpenRequest(waiting.environment.environmentId);
   };
+  const controlEnvironment = environments.find(({ environmentId }) => environmentId === single);
   return (
     <>
+      {props.entry === undefined || controlEnvironment === undefined ? null : (
+        <ControlFoxSettings
+          entry={props.entry}
+          environment={controlEnvironment}
+          onRemove={(place) =>
+            setRevokeStep({
+              ...sessionRevocationCopy(place, access.deviceKey, (value) => value, m),
+              confirm: gt`Remove`,
+              failed: false,
+              run: sessionRevokeRun(place, m),
+            })
+          }
+        />
+      )}
       <SettingsSection
         id={ALL_CLIENTS_SECTION_ID}
         title={gt`Clients`}

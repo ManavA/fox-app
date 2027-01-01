@@ -1,3 +1,4 @@
+import type { ConnectionCatalogEntry } from "@t3tools/client-runtime/connection";
 import {
   connectedPairingEndpoints,
   delegatableScopes,
@@ -291,12 +292,13 @@ function AccessSettings() {
           key={accessEnvironmentId ?? "none"}
           view="access"
           accessEnvironmentId={accessEnvironmentId}
-          renderClients={({ createLink, sharing }) =>
+          renderClients={({ createLink, sharing, entry }) =>
             accessEnvironmentId === null ? null : (
               <AccessClientsSettings
                 environmentId={accessEnvironmentId}
                 createLink={createLink}
                 sharing={sharing}
+                {...(entry === undefined ? {} : { entry })}
                 {...links}
               />
             )
@@ -320,6 +322,7 @@ function ConnectionsSettingsContent({
   readonly renderClients?: (props: {
     readonly createLink: ReactNode;
     readonly sharing: PairingLinkSharing;
+    readonly entry?: ConnectionCatalogEntry;
   }) => ReactNode;
 }) {
   const subsection = useSettingsSubsection();
@@ -1176,6 +1179,7 @@ This forgets its pairing, credentials, and cached chats here. Switch it off inst
       {accessEnvironmentId !== null ? (
         <>
           {renderClients?.({
+            ...(accessEnvironment === null ? {} : { entry: accessEnvironment.entry }),
             createLink: canWriteAccess ? (
               <CreatePairingLink
                 environmentId={accessEnvironmentId}

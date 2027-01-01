@@ -64,10 +64,11 @@ model.
   `mcp-client` sessions (except the read-only thread relay and client-pairing routes restricted to
   [peer links](./05_remote.md#peer-links)). Every MCP tool must statically declare its access level in
   [`McpToolAccess.ts`](../../apps/server/src/mcp/McpToolAccess.ts), and thread-only tools must still
-  refuse outside callers in handlers—hiding from tool listings is only discovery. A workflow run
-  picks its own modes, so only a caller at the broadest mode a thread may run in here (full access,
-  or an administrator's ceiling below it) can start or change runs, change what workflows store, or
-  read webhook paths. Narrower callers can still read runs.
+  enforce access in their handlers. Outside MCP clients can read plans and workflow runs.
+  Plan and workflow changes and workflow hook paths require the broadest mode allowed here
+  (full access or the managed ceiling). Below-full linked callers cannot manage owner work.
+  The browser dashboard keeps the audience boundary. It requires an environment session
+  with `orchestration:read`. Outside MCP sessions use `t3_control_overview` on `/mcp`.
 - **Local MCP commands belong to one provider session.** Only its current credential can use its
   gateway routes. Worktrees of the same project share discovery replies on disk. Keep credentials,
   command arguments and environment settings out of those files.

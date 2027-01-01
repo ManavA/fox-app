@@ -624,6 +624,7 @@ const make = Effect.gen(function* () {
     start,
     lookAtAll,
     list: store.list(),
+    overview: store.overview,
     get: (planId: string): Effect.Effect<Plan, PlanError> => planAt(planId),
   };
 });

@@ -15755,5 +15755,13 @@
   "bcd02f38680bfe76": [["count", "plural", { "one": "1 meddelande väntar", "other": [["count"], " meddelanden väntar"] }]],
   "da54ea53b458a79f": [["count", "plural", { "one": "1 väntar", "other": [["count"], " väntar"] }]],
   "e462e5ad8a0c1254": ["härnäst: ", ["name"]],
-  "ec3d1bada80ba638": ["Projekt ", ["position"], " av ", ["count"]]
+  "ec3d1bada80ba638": ["Projekt ", ["position"], " av ", ["count"]],
+  "94c88a18786b6a00": "Det gick inte att kopiera kommandot",
+  "aa6962b6b5cae4ad": "Låt en annan agent styra Fox",
+  "ff9915d51e5bdd3c": "Kör i ett projekt som använder .mcp.json. Logga in från agenten.",
+  "98801c2943fb162e": "Kör kommandot där agenten körs. Logga in när du blir ombedd.",
+  "d5c0526a40796e1d": "Inga anslutna agenter",
+  "dd92c13d8b9c27f6": "Extern agent",
+  "73b82d29e48fd2d1": "Öppna översikten",
+  "066217798e6896ad": "Agent"
 }

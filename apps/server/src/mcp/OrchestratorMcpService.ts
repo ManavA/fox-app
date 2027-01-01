@@ -1,3 +1,8 @@
+import type {
+  ControlOverviewInput,
+  ControlOverviewResult,
+} from "@t3tools/contracts/controlOverview";
+import { overviewLinkScope, readControlOverview } from "../orchestration-v2/ControlOverview.ts";
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 
 import {
@@ -148,7 +153,7 @@ import {
   monitorUpdateRunIds,
 } from "@t3tools/provider-core/server/subagentProjection";
 import { WorkOrigin } from "../auth/WorkOrigin.ts";
-import { callerWorkOrigin } from "./linkOrigin.ts";
+import { callerWorkOrigin, fencingLinkOrigin } from "./linkOrigin.ts";
 import {
   DispatchModeLimit,
   type DispatchModeRefusal,
@@ -331,6 +336,10 @@ export interface OrchestratorMcpServiceShape {
     scope: McpInvocationScope,
     input: OrchestratorMcpRequestSecretInput,
   ) => Effect.Effect<OrchestratorMcpRequestSecretResult, OrchestratorMcpFailure>;
+  readonly controlOverview: (
+    scope: McpInvocationScope,
+    input: ControlOverviewInput,
+  ) => Effect.Effect<ControlOverviewResult, OrchestratorMcpFailure>;
   readonly listThreads: (
     scope: McpInvocationScope,
     input: OrchestratorMcpThreadListInput,
@@ -4498,6 +4507,23 @@ const make = Effect.gen(function* () {
         return { threads: created };
       },
     ),
+    controlOverview: Effect.fn("OrchestratorMcpService.controlOverview")(function* (scope, input) {
+      const { parent } = yield* loadCaller(scope, []);
+      const projectId =
+        input.projectId ?? (input.allProjects ? undefined : parent?.thread.projectId);
+      if (input.projectId !== undefined) yield* requireProject(input.projectId);
+      const fence = fencingLinkOrigin({ scope, caller: parent?.thread });
+      return yield* readControlOverview(
+        { ...input, ...(projectId === undefined ? {} : { projectId }) },
+        {
+          threadLink: (threadId) => threadLinkFor(scope, threadId),
+          ...overviewLinkScope(fence),
+        },
+      ).pipe(
+        Effect.provideService(ThreadManagementService.ThreadManagementService, threadManagement),
+        Effect.provideService(ScheduledTaskService.ScheduledTaskService, scheduledTasks),
+      );
+    }),
     listThreads: Effect.fn("OrchestratorMcpService.listThreads")(function* (scope, input) {
       const { parent } = yield* loadCaller(scope, []);
       const projectId = input.allProjects

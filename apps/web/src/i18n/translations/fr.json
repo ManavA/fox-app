@@ -16092,5 +16092,13 @@
   "bcd02f38680bfe76": [["count", "plural", { "one": "1 message en attente", "other": [["count"], " messages en attente"] }]],
   "da54ea53b458a79f": [["count", "plural", { "one": "1 attend", "other": [["count"], " attendent"] }]],
   "e462e5ad8a0c1254": ["ensuite : ", ["name"]],
-  "ec3d1bada80ba638": ["Projet ", ["position"], " sur ", ["count"]]
+  "ec3d1bada80ba638": ["Projet ", ["position"], " sur ", ["count"]],
+  "94c88a18786b6a00": "Impossible de copier la commande",
+  "aa6962b6b5cae4ad": "Laisser un autre agent contrôler Fox",
+  "ff9915d51e5bdd3c": "Exécute la commande dans un projet qui utilise .mcp.json. Connecte-toi depuis ton agent.",
+  "98801c2943fb162e": "Exécute la commande là où tourne ton agent. Connecte-toi à l’invite.",
+  "d5c0526a40796e1d": "Aucun agent lié",
+  "dd92c13d8b9c27f6": "Agent externe",
+  "73b82d29e48fd2d1": "Ouvrir le tableau de bord",
+  "066217798e6896ad": "Agent"
 }
