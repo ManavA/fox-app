@@ -118,8 +118,6 @@ final class Settings: Surface, NSSearchFieldDelegate {
     @objc private func showAgentChecks() {
       if page == .agents { redrawHostPage() }
     }
-    var remoteSetup: EngineSetup?
-    weak var remoteSetupServer: RemoteServer?
   #endif
   static let permissionModes = [
     ("Supervised", "approval-required"), ("Accept edits", "auto-accept-edits"),

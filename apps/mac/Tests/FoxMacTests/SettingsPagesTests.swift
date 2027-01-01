@@ -296,14 +296,18 @@ struct SettingsPagesTests {
       let remote = try RemoteServer(base: #require(URL(string: "https://example.invalid")), credential: .stored,
         model: .init(instanceId: "codex", model: "gpt-5.4"))
       let app = Application(server: FixtureServer(), live: false)
-      let setup = EngineSetup(app, server: remote, local: false)
-      fixture.settings.remoteSetup = setup
-      fixture.settings.remoteSetupServer = remote
+      fixture.workspace.owner = app
+      let setup = app.setup(for: remote)
       #expect(fixture.settings.checkNote(remote, "antigravity") == nil)
       setup.model.checks["antigravity"] = .running
       #expect(fixture.settings.checkNote(remote, "antigravity") == "Checking your sign-in…")
       setup.model.checks["antigravity"] = .failed("Sign-in failed. Start again.")
       #expect(fixture.settings.checkNote(remote, "antigravity") == "Sign-in failed. Start again.")
+      let other = try RemoteServer(base: #require(URL(string: "https://example.invalid")), credential: .stored,
+        model: .init(instanceId: "codex", model: "gpt-5.4"))
+      setup.model.focused = try AgentSignInTests.row("codex")
+      #expect(fixture.settings.checkNote(other, "antigravity") == nil)
+      #expect(fixture.settings.checkNote(remote, "antigravity") == "Sign-in failed. Start again.", "Another computer changes nothing here.")
     }
 
     @Test func refusedPermissionHasItsOwnAction() async throws {

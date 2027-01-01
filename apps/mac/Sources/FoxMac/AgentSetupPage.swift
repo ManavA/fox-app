@@ -341,6 +341,12 @@
       if follow.state?.running == true { ended(row, nil) }
     }
 
+    /// The server of this model is gone.
+    func retire() {
+      follows.values.forEach { $0.task.cancel() }
+      follows = [:]
+    }
+
     func canCancel(_ row: SetupRow) -> Bool {
       row.driver == "github" ? waitingDevice != nil : follows[row.id]?.state?.cancels != nil
     }

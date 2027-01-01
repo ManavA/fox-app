@@ -552,9 +552,7 @@ extension Conversation {
   static func open(_ agent: String, from chat: Conversation) {
     #if !FOX_STORE
       if chat.live, let owner = chat.workspace?.owner?.root, let server = chat.server as? RemoteServer {
-        let home = owner.workspace.server as? RemoteServer
-        let setup = server === home ? owner.localSetup ?? EngineSetup(owner, server: server, local: false)
-          : EngineSetup(owner, server: server, local: false)
+        let setup = owner.setup(for: server)
         task?.cancel()
         task = Task { [weak chat] in
           do {

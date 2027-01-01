@@ -158,6 +158,20 @@ import FoxKit
     let paletteForwards = PalettePortForwards()
     let snapshots = NativeSnapshots()
     var localSetup: EngineSetup?
+    private var setups = [ObjectIdentifier: EngineSetup]()
+    /// One for each computer, so that Settings, the first start and every chat show the same sign-ins.
+    func setup(for server: RemoteServer) -> EngineSetup {
+      if let localSetup, server === workspace.server as? RemoteServer { return localSetup }
+      if let known = setups[ObjectIdentifier(server)] { return known }
+      let current = workspace.root.places.compactMap { workspace.server(for: $0.id.map { ComputerID.join($0, "page") }) as? RemoteServer }
+      for (id, old) in setups where !old.isShown && !current.contains(where: { $0 === old.server }) {
+        old.model.retire()
+        setups[id] = nil
+      }
+      let made = EngineSetup(self, server: server, local: false)
+      setups[ObjectIdentifier(server)] = made
+      return made
+    }
     var backgroundServiceRunning: (() -> Bool)?
     var mayStopHost: (() -> Bool)?
     var quitEverything: (() -> Void)?
@@ -335,7 +349,7 @@ import FoxKit
     let settings = preferences?.contentView as? Settings
     #if !FOX_STORE
       localSetup?.applyAppearance(workspace.s)
-      settings?.remoteSetup?.applyAppearance(workspace.s)
+      setups.values.forEach { $0.applyAppearance(workspace.s) }
     #endif
     firstRun?.updateAppearance(workspace.s)
     if refreshSettings { settings?.render() }
