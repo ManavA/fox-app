@@ -701,7 +701,10 @@ class ActionButton: NSButton {
   var handlesFirstClick = false
   var takesFocus = false
   override var acceptsFirstResponder: Bool { super.acceptsFirstResponder || takesFocus && isEnabled }
-  override var canBecomeKeyView: Bool { super.canBecomeKeyView || takesSettingsFocus }
+  var includesInKeyLoop = false
+  override var canBecomeKeyView: Bool {
+    super.canBecomeKeyView || takesSettingsFocus || includesInKeyLoop && isEnabled && !isHiddenOrHasHiddenAncestor
+  }
   var squareCorners = false
 
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool {

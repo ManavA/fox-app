@@ -348,3 +348,120 @@ private struct PictureCopies: FolderCopyKeeper {
   func removesFolderCopies() -> Bool { false }
   func removeFolderCopy(_ path: String, of project: String) {}
 }
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_SIDEBAR_COMPUTER_PICTURES"] != nil))
+@MainActor func sidebarComputerPictures() async throws {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  let root = URL(filePath: try #require(ProcessInfo.processInfo.environment["FOX_SIDEBAR_COMPUTER_PICTURES"]))
+  try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+  let chats = [
+    sideChat("42", "Review the invoice", .needsYou),
+    sideChat("43", "Update the customer portal", .working),
+    sideChat(ComputerID.join("studio", "42"), "Check the login form", .done),
+    sideChat(ComputerID.join("studio", "43"), "Draft release notes"),
+  ]
+  for (look, mode, width) in [("light", Mode.light, 1000.0), ("dark-compact", .dark, 800.0)] {
+    let (w, window) = sideStage(chats, width: width)
+    defer { window.close() }
+    var appearance = w.p
+    appearance.mode = mode
+    if look == "dark-compact" { appearance.density = .compact }
+    w.apply(appearance)
+    w.sidebar.computerRows = {
+      [
+        .init(id: "", name: "MacBook", connected: true),
+        .init(id: "studio", name: "Studio · studio.local", connected: false, lastSeen: .now.addingTimeInterval(-3600)),
+      ]
+    }
+    w.sidebar.isReachable = { ComputerID.computer($0) == nil }
+    w.sidebar.reconnectComputer = { _ in }
+    w.sidebar.addComputer = {}
+    func capture(_ name: String, view: NSView? = nil) async throws {
+      let view = view ?? w.rail
+      w.layoutSubtreeIfNeeded()
+      view.layoutSubtreeIfNeeded()
+      try await Task.sleep(for: .milliseconds(350))
+      w.layoutSubtreeIfNeeded()
+      view.layoutSubtreeIfNeeded()
+      let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+      view.cacheDisplay(in: view.bounds, to: rep)
+      let data = try #require(rep.representation(using: .png, properties: [:]))
+      try data.write(to: root.appending(path: look + "-" + name + ".png"))
+    }
+    w.updateSidebar()
+    try await capture("computers")
+    let menu = NSMenu()
+    menu.chatAction("New chat here", enabled: false) {}
+    menu.chatAction("Details") {}
+    menu.chatAction("Reconnect") {}
+    menu.chatAction("Remove…") {}
+    menu.addItem(.separator())
+    menu.chatAction("Move up") {}
+    try await capture("computer-menu", view: WindowFrameMenu(menu, style: w.s, width: 220))
+    w.sidebar.toggleComputer("studio")
+    try await capture("computer-folded")
+    w.changeList { $0.groupsByComputer = false }
+    try await capture("computers-one-list")
+  }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_ONELIST_REVIEW_PICTURES"] != nil))
+@MainActor func oneListReviewPictures() async throws {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  let folder = try #require(ProcessInfo.processInfo.environment["FOX_ONELIST_REVIEW_PICTURES"])
+  let root = URL(filePath: folder, directoryHint: .isDirectory)
+  try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+  let names = ["Laptop", "Studio", "Desktop", "Office", "Workshop", "Notebook"]
+  let titles = ["Review the invoice", "Check the login form", "Update the guide",
+    "Draft release notes", "Review the charts", "Check the links"]
+
+  func save(_ view: NSView, as name: String) throws {
+    view.layoutSubtreeIfNeeded()
+    let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+    view.cacheDisplay(in: view.bounds, to: rep)
+    try #require(rep.representation(using: .png, properties: [:]))
+      .write(to: root.appending(path: name + ".png"))
+  }
+
+  for count in [1, 2, 6] {
+    let computers = names.prefix(count).enumerated().map { index, name in
+      SidebarComputerRow(id: index == 0 ? "" : "peer-\(index)", name: name,
+        connected: index != 1 && index != 4, lastSeen: .now.addingTimeInterval(-3600))
+    }
+    let chats = computers.enumerated().map { index, computer in
+      sideChat(ComputerID.join(computer.id.isEmpty ? nil : computer.id, "42"), titles[index],
+        index == 0 ? .needsYou : .idle)
+    }
+    let (w, window) = sideStage(chats, width: 760)
+    defer { window.close() }
+    window.setContentSize(NSSize(width: 760, height: 940))
+    w.tabs.sidebar = true
+    w.overlay = w.compact
+    w.needsLayout = true
+    for (name, mode, look) in [("light", Mode.light, AppLook.standard), ("dark", .dark, .standard), ("terminal", .dark, .terminal)] {
+      var preferences = w.p
+      preferences.mode = mode
+      preferences.appLook = look
+      if count == 6 { preferences.density = .compact }
+      w.apply(preferences)
+      w.sidebar.computerRows = { computers }
+      w.sidebar.isReachable = { id in
+        computers.first { $0.id == (ComputerID.computer(id) ?? "") }?.connected == true
+      }
+      w.sidebar.reconnectComputer = { _ in }
+      w.sidebar.addComputer = {}
+      w.updateSidebar()
+      try await Task.sleep(for: .milliseconds(250))
+      #expect(!w.rail.isHidden)
+      #expect(w.sidebar.entries.compactMap(\.computer).count == count)
+      try save(w, as: "sidebar-\(name)-\(count)")
+      let form = PairingForm(w.s, language: "en") { _, _ in }
+      form.render()
+      form.accept(names.prefix(count).enumerated().map { index, computer in
+        NearbyComputer(id: "peer-\(index)", name: index == 1 ? names[0] : computer,
+          address: "computer-\(index + 1).local:4010")
+      })
+      try save(try #require(form.dialog.panel.contentView), as: "add-\(name)-\(count)")
+    }
+  }
+}

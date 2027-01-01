@@ -27,6 +27,48 @@ import Testing
     try #require(bitmap.representation(using: .png, properties: [:])).write(to: root.appending(path: name + ".png"))
   }
 
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_ONELIST_ADD_PICTURES"] != nil))
+  func captureAddComputer() throws {
+    NSApplication.shared.setActivationPolicy(.prohibited)
+    let folder = try #require(ProcessInfo.processInfo.environment["FOX_ONELIST_ADD_PICTURES"])
+    let root = URL(filePath: folder, directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    for (mode, dark) in [("light", false), ("dark", true)] {
+      for width in [400, 520] {
+        var prefs = Preferences()
+        prefs.mode = dark ? .dark : .light
+        let form = PairingForm(Style(prefs), language: "en", width: CGFloat(width)) { _, _ in }
+        let view = try #require(form.dialog.panel.contentView)
+        func paint(_ state: String) throws {
+          view.layoutSubtreeIfNeeded()
+          let size = view.bounds.size
+          let bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil,
+            pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2), bitsPerSample: 8,
+            samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 0, bitsPerPixel: 32))
+          bitmap.size = size
+          view.cacheDisplay(in: view.bounds, to: bitmap)
+          try #require(bitmap.representation(using: .png, properties: [:]))
+            .write(to: root.appending(path: "add-\(state)-\(mode)-\(width).png"))
+        }
+        form.render()
+        try paint("looking")
+        form.accept([
+          NearbyComputer(id: "first", name: "Laptop", address: "laptop.local"),
+          NearbyComputer(id: "second", name: "Laptop", address: "laptop.example"),
+        ])
+        try paint("found")
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        let field = try #require(all(view).compactMap { $0 as? NSTextField }
+          .first { $0.accessibilityLabel() == "Name, address or code" })
+        field.stringValue = "Laptop"
+        field.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: field))
+        try #require(all(view).compactMap { $0 as? ActionButton }.first { $0.title == "Next" }).performClick(nil)
+        try paint("choose")
+      }
+    }
+  }
+
   @Test(.enabled(if: folder != nil)) func capture() async throws {
     NSApplication.shared.setActivationPolicy(.prohibited)
     let access = try JSONDecoder().decode(JSONValue.self, from: Data(Self.access.utf8))

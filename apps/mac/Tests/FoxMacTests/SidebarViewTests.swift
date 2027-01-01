@@ -279,3 +279,238 @@ extension Workspace {
     }
   }
 }
+
+@Test func computerGroupingDefaultsAndPersistsAnOverride() throws {
+  var view = SidebarView()
+  #expect(!view.groupsComputers(known: 0))
+  #expect(view.groupsComputers(known: 1))
+  #expect(view.groupsComputers(known: 2))
+  view.groupsByComputer = false
+  view.computerOrder = ["peer", ""]
+  let read = try JSONDecoder().decode(SidebarView.self, from: JSONEncoder().encode(view))
+  #expect(!read.groupsComputers(known: 2))
+  #expect(read.computerOrder == ["peer", ""])
+  let old = try JSONDecoder().decode(SidebarView.self, from: Data(#"{"oneLine":true}"#.utf8))
+  #expect(old.oneLine && old.groupsComputers(known: 2))
+}
+
+@Test @MainActor func computerGroupingKeepsDuplicateChatNumbersDistinct() {
+  let home = sideChat("42", "Home chat")
+  let peer = sideChat(ComputerID.join("peer", "42"), "Peer chat")
+  let (w, window) = sideStage([home, peer])
+  defer { window.close() }
+  w.sidebar.computerRows = {
+    [.init(id: "", name: "Home", connected: true), .init(id: "peer", name: "Peer", connected: false)]
+  }
+  w.updateSidebar()
+  #expect(w.sidebar.entries.compactMap(\.computer?.id) == ["", "peer"])
+  #expect(shown(w) == [home.id, peer.id])
+  w.sidebar.toggleComputer("peer")
+  #expect(shown(w) == [home.id])
+  w.sidebar.setSearch("Peer chat")
+  #expect(shown(w) == [peer.id])
+  w.sidebar.setSearch("")
+  #expect(shown(w) == [home.id])
+  w.sidebar.toggleComputer("peer")
+  w.changeList { $0.computerOrder = ["peer", ""] }
+  #expect(shown(w) == [peer.id, home.id])
+  w.changeList { $0.groupsByComputer = false }
+  #expect(Set(shown(w)) == [home.id, peer.id])
+}
+
+@Test @MainActor func computerGroupingMetrics() {
+  for count in [1, 2, 6] {
+    let computers = (0..<count).map { index in
+      SidebarComputerRow(id: index == 0 ? "" : "computer-\(index)", name: "Computer \(index + 1)", connected: true)
+    }
+    let chats = (0..<300).map { index -> Chat in
+      let computer = computers[index % count].id
+      return sideChat(ComputerID.join(computer.isEmpty ? nil : computer, String(index / count)),
+        "Chat \(index + 1)", ago: Double(index))
+    }
+    let (w, window) = sideStage([])
+    defer { window.close() }
+    w.sidebar.computerRows = { computers }
+    w.changeList { $0.organize = .list }
+    let clock = ContinuousClock()
+    let start = clock.now
+    w.update(.init(projects: [], chats: chats))
+    let first = start.duration(to: clock.now)
+    let warm = clock.now
+    for _ in 0..<10 { w.updateSidebar() }
+    let mean = warm.duration(to: clock.now) / 10
+    #expect(shown(w).count == chats.count)
+    #expect(w.sidebar.entries.compactMap(\.computer?.id).count == count)
+    print("Sidebar computers=\(count) chats=\(chats.count) first=\(first) mean=\(mean)")
+  }
+}
+
+@Test @MainActor func computerGroupingRoutesPeerHistoryAndProjectDrags() throws {
+  let peerID = ComputerID.join("peer", "notes")
+  let home = Project(id: "trail", name: "Home project", path: "/work/trail")
+  let peer = Project(id: peerID, name: "Peer project", path: "/work/notes")
+  let shelf = try JSONDecoder().decode(OlderSettledShelf.self, from: Data("""
+    {"before":"2026-10-10T10:20:00.000Z","asOfSequence":42,
+     "counts":[{"projectId":"notes","count":3}]}
+    """.utf8)).marked("peer")
+  let (w, window) = sideStage([])
+  defer { window.close() }
+  w.sidebar.computerRows = {
+    [.init(id: "", name: "Home", connected: true), .init(id: "peer", name: "Peer", connected: true)]
+  }
+  w.sidebar.computerOlderShelf = { $0 == "peer" ? shelf : nil }
+  var request: String?
+  w.sidebar.loadComputerSettled = { request = $0 }
+  w.changeList { $0.organize = .project }
+  w.update(.init(projects: [home, peer]))
+  let peerRow = try #require(w.sidebar.entries.firstIndex { $0.project?.id == peerID })
+  #expect(w.sidebar.projectDropAllowed(ComputerID.join("peer", "another"), row: peerRow))
+  #expect(!w.sidebar.projectDropAllowed(home.id, row: peerRow))
+  w.sidebar.scope = .project(peerID)
+  w.sidebar.expandedShelves.insert(w.sidebar.foldKey("computer:peer:Settled"))
+  w.updateSidebar()
+  let done = try #require(w.sidebar.entries.first { $0.name == "Settled" })
+  #expect(done.computerID == "peer")
+  #expect(done.count == 3)
+  let load = try #require(w.sidebar.entries.first { $0.name == "Show 3 more" }?.quickAction)
+  load()
+  #expect(request == "peer")
+}
+
+@Test @MainActor func computerGroupingKeepsActionsForHiddenFinishedAndRemovedProjects() throws {
+  let (w, window) = sideStage([])
+  defer { window.close() }
+  w.sidebar.computerRows = {
+    [.init(id: "", name: "Home", connected: true), .init(id: "peer", name: "Peer", connected: false)]
+  }
+  w.sidebar.reconnectComputer = { _ in }
+  var settled = sideChat("42", "Review", .done)
+  settled.settledOverride = "settled"
+  w.changeList { $0.hidesFinished = true }
+  w.update(.init(projects: w.shell.projects, chats: [settled]))
+  #expect(w.sidebar.entries.contains { $0.name == "Show finished chats" })
+  var removed = try #require(w.shell.projects.first)
+  removed.archivedAt = .now
+  w.update(.init(projects: [removed]))
+  let showRemoved = try #require(w.sidebar.entries.first { $0.name == "Show removed projects" }?.quickAction)
+  showRemoved()
+  #expect(w.sidebar.entries.contains { $0.name == removed.name })
+  #expect(w.sidebar.entries.compactMap(\.computer?.id) == ["", "peer"])
+}
+
+@Test @MainActor func computerRowsKeepAwayChatsReadableAndReconnectInTheHeader() throws {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  let peer = sideChat(ComputerID.join("peer", "42"), "Peer chat")
+  let (w, window) = sideStage([sideChat("42", "Home chat")], width: 760)
+  defer { window.close() }
+  var computers = [SidebarComputerRow(id: "", name: "Home", connected: true)]
+  w.sidebar.computerRows = { computers }
+  w.updateSidebar()
+  #expect(w.sidebar.entries.compactMap(\.computer?.id) == [""])
+  computers.append(.init(id: "peer", name: "Peer", connected: false, lastSeen: .now.addingTimeInterval(-3600)))
+  w.sidebar.isReachable = { ComputerID.computer($0) == nil }
+  var reconnected: [String] = []
+  w.sidebar.reconnectComputer = { reconnected.append($0) }
+  var shell = w.shell
+  shell.chats.append(peer)
+  w.update(shell)
+  let table = w.sidebar.table
+  let header = try #require(w.sidebar.entries.firstIndex { $0.computer?.id == "peer" })
+  let row = try #require(w.sidebar.entries.firstIndex { $0.chat?.id == peer.id })
+  let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("narrow"))
+  column.width = 228
+  let headerView = try #require(w.sidebar.tableView(table, viewFor: column, row: header))
+  let rowView = try #require(w.sidebar.tableView(table, viewFor: nil, row: row))
+  #expect(w.sidebar.entries[header].gapAbove > 12)
+  #expect(rowView.alphaValue == 1)
+  #expect(!w.sidebar.entries.contains { $0.name == "Reconnect" })
+  let detail = try #require(foxViews(headerView).compactMap { $0 as? NSTextField }
+    .first { $0.stringValue.hasPrefix("Away") })
+  #expect(detail.intrinsicContentSize.width <= detail.frame.width)
+  let reconnect = try #require(foxViews(headerView).compactMap { $0 as? ActionButton }
+    .first { $0.accessibilityLabel()?.contains("Reconnect") == true })
+  reconnect.performClick(nil)
+  #expect(reconnected == ["peer"])
+}
+
+@Test @MainActor func aMissingComputerNeverUsesTheHomeServer() {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  let (w, window) = sideStage([sideChat("42", "Home chat")])
+  defer { window.close() }
+  let rejectsRemovedChat = w.server(for: ComputerID.join("removed", "42")) is WaitingServer
+  #expect(rejectsRemovedChat)
+}
+
+@Test @MainActor func sidebarChatTextContrastInBuiltInThemes() {
+  for look in Look.allCases + [.classic] {
+    for mode in [Mode.light, .dark] {
+      for appLook in [AppLook.standard, .terminal] {
+        var preferences = Preferences()
+        preferences.look = look
+        preferences.mode = mode
+        preferences.appLook = appLook
+        let style = Style(preferences)
+        for ground in [style.sidebar, style.hover, style.sidebarSelected, style.sidebarAdditionalSelection] {
+          for text in [style.sidebarText, style.sidebarChatText, style.sidebarMuted] {
+            #expect(text.contrast(with: ground) >= 4.5, "\(look.id) \(mode) \(appLook)")
+          }
+        }
+      }
+    }
+  }
+}
+
+@Test @MainActor func flatListPinAndProjectDropsStayOnTheirComputer() throws {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  let peerProject = ComputerID.join("peer", "trail")
+  var peer = Chat(id: ComputerID.join("peer", "42"), projectID: peerProject, title: "Same name",
+    status: .idle, updatedAt: .now)
+  peer.pinnedAt = .now
+  let home = sideChat("42", "Same name")
+  let (w, window) = sideStage([home, peer])
+  defer { window.close() }
+  var shell = w.shell
+  shell.projects.append(Project(id: peerProject, name: "Peer project", path: "/work/peer"))
+  w.sidebar.computerRows = {
+    [.init(id: "", name: "Home", connected: true), .init(id: "peer", name: "Peer", connected: true)]
+  }
+  w.changeList { $0.groupsByComputer = false }
+  w.update(shell)
+  let pin = try #require(w.sidebar.entries.firstIndex { $0.chat?.id == peer.id })
+  let pinDestination = w.sidebar.dropTarget(for: home, row: pin, operation: .above) != nil
+  #expect(!pinDestination)
+  w.changeList { $0.organize = .project }
+  let project = try #require(w.sidebar.entries.firstIndex { $0.project?.id == peerProject })
+  #expect(!w.sidebar.projectDropAllowed("trail", row: project))
+}
+
+@Test @MainActor func theHomeComputerKeepsItsSavedShelfFolds() throws {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  var settled = sideChat("42", "Completed")
+  settled.settledOverride = "settled"
+  let (w, window) = sideStage([settled])
+  defer { window.close() }
+  w.sidebar.computerRows = { [.init(id: "", name: "Home", connected: true)] }
+  w.changeList { $0.organize = .status }
+  w.sidebar.expandedShelves.insert(w.sidebar.foldKey("Settled"))
+  w.updateSidebar()
+  #expect(w.sidebar.entries.contains { $0.chat?.id == settled.id })
+}
+
+@Test @MainActor func privateSidebarHidesComputerNamesAndTheCustomRowAddress() throws {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  let suite = "FoxPrivateSidebar." + UUID().uuidString
+  let defaults = try #require(UserDefaults(suiteName: suite))
+  let base = try #require(URL(string: "https://sample-computer.example"))
+  let home = Destination(base: base, environmentID: "home", local: false)
+  let app = Application(server: FixtureServer(), live: false, destination: home, defaults: defaults)
+  defer { app.main.close(); defaults.removePersistentDomain(forName: suite) }
+  let w = app.workspace
+  app.changeRecord("home") { $0.customName = "Private name" }
+  var preferences = w.p
+  preferences.broadcastMode = true
+  w.apply(preferences)
+  w.update(.init(chats: [sideChat("42", "Sample chat")]))
+  #expect(w.sidebar.entries.compactMap(\.computer?.name) == ["Computer 1"])
+  #expect(w.sidebar.environmentName == nil)
+}

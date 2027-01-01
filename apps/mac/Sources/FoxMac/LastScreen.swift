@@ -167,7 +167,7 @@ extension Conversation {
 
 extension Application {
   func saveLastScreen(in folder: URL? = LastScreen.folder) {
-    guard let folder, let destination, let workspaceKey, parent == nil, !waiting else { return }
+    guard let folder, let destination, let workspaceKey, parent == nil, !waiting, !discardsHomeHistory else { return }
     guard workspace.p.restore else { return LastScreen.forget(destination) }
     guard workspace.hasShell, !workspace.ownShell.stale else { return }
     workspace.panes.values.forEach(workspace.shelve)

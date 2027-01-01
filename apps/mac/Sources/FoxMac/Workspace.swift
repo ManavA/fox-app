@@ -1001,7 +1001,7 @@ final class Workspace: Surface {
     refreshSidebarListStyle()
     sidebar.stopGroup = { [weak self] in self?.stopGroup($0.id) }
     sidebar.markUnread = { [weak self] in self?.markUnread($0.id) }
-    sidebar.environmentName = owner?.destination?.base.host
+    sidebar.environmentName = p.broadcastMode == true ? nil : owner?.destination?.base.host
     sidebar.terminalCounts = Dictionary(grouping: terminals, by: \.threadId).mapValues(\.count)
     if let chat = contextChat?.id, let title = focused?.branch.title, !title.isEmpty {
       sidebar.branchNames[chat] = title
@@ -1074,7 +1074,11 @@ final class Workspace: Surface {
     sidebar.chatWriteReason = { [weak self] in self?.chatWriteBlock($0) }
     sidebar.guestWriteReason = { [weak self] in self?.guestLinkBlock($0) }
     sidebar.isScratch = { [weak self] in self?.isScratch($0) == true }
-    sidebar.computerMark = { [weak self] in self?.markStyle(for: $0) }
+    sidebar.computerMark = { [weak self] id in
+      guard let self, p.broadcastMode != true else { return nil }
+      return markStyle(for: id)
+    }
+    configureSidebarComputers()
     sidebar.isHere = { [weak self] id in
       guard let self else { return true }
       return facts(for: id).destination?.local ?? (!live && ComputerID.computer(id) == nil)
