@@ -231,18 +231,35 @@ export const generate = Effect.gen(function* () {
         "id summary createdAt kind",
         { kind: "String" },
       ),
-      "struct WireBackgroundTask: Codable, Sendable {\n  let kind: String\n}",
+      [
+        "struct WireBackgroundTask: Codable, Sendable {",
+        "  struct Place: Codable, Sendable { let label: String }",
+        "  let kind: String",
+        "  let description: String?",
+        "  let needsUserAction: Bool?",
+        "  let needsUserActionAt: String?",
+        "  let asksThere: Place?",
+        "}",
+      ].join("\n"),
       record(
         "Thread",
         {
           ...shapes.Thread,
           required:
             shapes.Thread.required?.filter(
-              (k) => !["modelSelection", "createdAt", "settledAt"].includes(k),
+              (k) =>
+                ![
+                  "modelSelection",
+                  "createdAt",
+                  "settledAt",
+                  "interactionMode",
+                  "hasActionableProposedPlan",
+                ].includes(k),
             ) ?? [],
         },
-        "id projectId title status updatedAt lineage pendingRuntimeRequest worktreePath branch linkedPullRequest pullRequests branchPullRequest issues modelSelection activeRunId lastVisitedAt snoozedUntil settledOverride latestRunId latestRunCompletedAt latestUserAuthoredMessageAt latestUserMessageAt latestRunQuiet lastResultAt group snoozedAt archivedAt pendingBackgroundTasks pinnedAt pinOrderKey activeOrderKey settledAt unsettledAt createdAt lastErrorClass usageLimitResetAt limitRecovery handoff pendingGuestMessageCount",
+        "id projectId title status updatedAt lineage pendingRuntimeRequest worktreePath branch linkedPullRequest pullRequests branchPullRequest issues modelSelection activeRunId lastVisitedAt snoozedUntil settledOverride latestRunId latestRunCompletedAt latestUserAuthoredMessageAt latestUserMessageAt latestRunQuiet lastResultAt group snoozedAt archivedAt pendingBackgroundTasks pinnedAt pinOrderKey activeOrderKey settledAt unsettledAt createdAt lastErrorClass usageLimitResetAt limitRecovery handoff pendingGuestMessageCount pendingGuestMessageAt interactionMode hasActionableProposedPlan latestRunPermissionDenied latestRunStopRequested lastError",
         {
+          interactionMode: "String",
           lastErrorClass: "String",
           limitRecovery: "LimitRecovery",
           handoff: "ChatHandoff",

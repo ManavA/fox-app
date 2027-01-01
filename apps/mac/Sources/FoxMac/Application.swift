@@ -863,6 +863,7 @@ import FoxKit
       add("View", "Sidebar: " + filter.rawValue) { _, workspace in workspace.sidebar.filter = filter }
     }
     add("View", "Issues") { _, w in w.openPage(.issues) }
+    add("View", "Needs you") { _, w in w.showSidebarAttention() }
     add("View", "Commander") { _, w in w.openPage(.commander) }
     #if !FOX_STORE
       add("View", "Paired computers") { _, w in w.openWorkLibrary(.paired) }

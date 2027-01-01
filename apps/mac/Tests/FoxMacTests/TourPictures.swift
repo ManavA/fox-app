@@ -68,12 +68,15 @@ import Testing
       try await shot("5-undone", try #require(tour.page))
       tour.walkOn()
       try await shot("6-find", app.workspace)
+      tour.found()
+      try await shot("6-found", app.workspace)
+      tour.progress.walk = .find
       tour.walkOn()
       try await shot("7-last", try #require(tour.page))
       tour.progress.seen = ["beside", "look"]
       tour.openList()
       try await shot("8-list", try #require(tour.page))
-      for id in ["beside", "models", "permissions", "race"] {
+      for id in ["beside", "models", "permissions", "race", "memory"] {
         guard let card = Tour.cards(.current, offers: Set(TourCard.Offer.allCases)).first(where: { $0.id == id }) else { continue }
         tour.open(card)
         try await shot("9-" + id, app.workspace)

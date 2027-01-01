@@ -162,7 +162,7 @@ import AppKit
     let size = arrange(min(Self.width, bounds.width - 24))
     var avoid = [mark?.insetBy(dx: -8, dy: -8)].compactMap { $0 }
     avoid.append(NSRect(x: 0, y: 0, width: bounds.width, height: step.place.isInSettings ? 60 : 46))
-    if !step.place.isInSettings, let chat = tour.app?.workspace.focused {
+    if !step.place.isInSettings, let chat = tour.app.flatMap({ $0.workspace.focused ?? $0.workspace.primary }) {
       for view in [chat.composer, chat.draftStart, chat.heroHeading, chat.heroProject] as [NSView]
       where view.superview != nil && !view.isHiddenOrHasHiddenAncestor && view.isDescendant(of: host ?? view) {
         avoid.append(convert(view.bounds, from: view))

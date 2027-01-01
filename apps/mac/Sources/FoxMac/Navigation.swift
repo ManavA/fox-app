@@ -48,6 +48,22 @@ extension Chat {
     }
   }
 
+  @MainActor private var needDetail: String? {
+    guard let need else { return nil }
+    if let computer = need.computer { return said("Needs your approval on %1$@", computer) }
+    switch need.reason {
+    case .plan: return NativeStrings.text("Plan ready. Start or change it")
+    case .guest: return NativeStrings.text("A guest sent a message")
+    case .limit: return NativeStrings.text("Usage limit reached")
+    case .failed: return need.detail.map { said("Stopped: %1$@", $0) } ?? NativeStrings.text("Stopped with an error")
+    case .question, .permission:
+      return need.detail.map { said("Waits for you · %1$@", $0) } ?? NativeStrings.text("Waits for something only you can do")
+    }
+  }
+
+  /// What tells this wait from the next one of the same chat.
+  var waitKey: String { requestID ?? resultID ?? "" }
+
   @MainActor var sidebarRequestDetail: String? {
     let summary = pendingSummary?.trimmingCharacters(in: .whitespacesAndNewlines)
     let text = summary.flatMap { $0.isEmpty ? nil : $0 }
@@ -60,7 +76,7 @@ extension Chat {
     case "file-change": return text.map { said("Needs approval: %1$@", $0) } ?? NativeStrings.text("Wants to change files")
     case "file-read": return text.map { said("Needs approval: %1$@", $0) } ?? NativeStrings.text("Wants to read a file")
     case "auth_refresh": return nil
-    case nil: return nil
+    case nil: return needDetail
     default: return text.map { said("Needs approval: %1$@", $0) } ?? NativeStrings.text("Needs approval")
     }
   }
@@ -391,7 +407,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       case .working: return !snoozed && chat.status == .working
       case .attention: return !snoozed && chat.needsYou
       case .snoozed: return snoozed
-      case .settled: return !snoozed && chat.settledOverride == "settled"
+      case .settled: return !snoozed && chat.settledOverride == "settled" && chat.need?.asks != true
       }
     }
   }

@@ -27,7 +27,7 @@ struct CheckFailure: Error, CustomStringConvertible {
     menu.update()
   }
   var menus = [
-    workspace.sidebarAttentionMenu(), workspace.chatDetailMenu(), workspace.sidebarHistoryMenu(),
+    workspace.chatDetailMenu(), workspace.sidebarHistoryMenu(),
     workspace.sidebarFilterMenu(), workspace.sidebarViewMenu(), workspace.tabLaunchMenu(), workspace.splitMenu(), workspace.workspaceLaunchMenu(),
     workspace.workspaceSplitMenu(), workspace.paneSelectionMenu(), workspace.compactTabMenu(),
   ]

@@ -123,6 +123,7 @@ public struct Chat: Codable, Sendable, Identifiable, Equatable {
   package var limit: ChatLimit?
   package var handoff: ChatHandoff?
   package var guestMessages: Int?
+  package var need: Need?
   public var needsYou: Bool { status == .needsYou }
 }
 

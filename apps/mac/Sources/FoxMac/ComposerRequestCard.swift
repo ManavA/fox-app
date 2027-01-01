@@ -626,7 +626,7 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
       || (onOpen == nil && !offered.contains { ![.accept, .decline].contains($0.decision) })
     more.isEnabled = enabled || onOpen != nil
     open.isHidden = !standalone || !expanded || onOpen == nil
-      || question.map { !$0.allowsText && !$0.choices.isEmpty } ?? true
+      || message?.proposedPlan != true && question.map { !$0.allowsText && !$0.choices.isEmpty } ?? true
     dismiss.isHidden = !questionActive || !canDismiss
     dismiss.isEnabled = enabled
     choices.forEach { $0.isEnabled = enabled }
@@ -725,6 +725,7 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
     }
     put(reasonLabel, 20, bounds.height - 30, max(0, right - 28), 17)
     let width = max(76, implement.intrinsicContentSize.width)
+    if !implement.isHidden, !open.isHidden { put(open, 12, foot, open.intrinsicContentSize.width, 28) }
     put(implement, w - width - 12, foot, width, 28)
   }
 }

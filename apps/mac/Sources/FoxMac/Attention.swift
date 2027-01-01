@@ -107,6 +107,16 @@ extension Preferences {
     hotKey.set(shortcut, attention: self)
   }
 
+  /// The place for everything that waits for the person. The anchor is in the coordinates of the screen.
+  lazy var showNeeds: (NSRect) -> Void = { [weak self] anchor in
+    guard let self, let app else { return }
+    let panel = alertsPanel ?? AlertsPanel(app: app)
+    alertsPanel = panel
+    if panel.isVisible { panel.orderOut(nil); return }
+    guard panel.closedAt.timeIntervalSinceNow < -0.3 else { return }
+    panel.presentNeeds(at: anchor, on: app.main.screen)
+  }
+
   @objc func revealPanel() {
     guard let app, app.workspace.p.attentionPanelEnabled != false else { return }
     let panel = alertsPanel ?? AlertsPanel(app: app)

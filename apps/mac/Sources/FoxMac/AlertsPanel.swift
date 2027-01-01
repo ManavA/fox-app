@@ -27,8 +27,23 @@ final class AlertsPanel: NSPanel, NSWindowDelegate {
   override var canBecomeKey: Bool { true }
 
   func present(under button: NSStatusBarButton?) {
+    onlyNeeds = false
+    present(button.flatMap { view in view.window.map { $0.convertToScreen(view.convert(view.bounds, to: nil)) } },
+      on: button?.window?.screen)
+  }
+
+  /// The same list with only what waits for the person, at the control in the Fox window.
+  func presentNeeds(at anchor: NSRect, on screen: NSScreen?) {
+    onlyNeeds = true
+    present(anchor, on: screen)
+  }
+
+  private var onlyNeeds = false
+
+  private func present(_ anchor: NSRect?, on place: NSScreen?) {
     guard let app else { return }
-    let list = AlertsList(app.workspace) { [weak self, weak app] id in
+    title = NativeStrings.text(onlyNeeds ? "Needs you" : "Alerts")
+    let list = AlertsList(app.workspace, onlyNeeds: onlyNeeds) { [weak self, weak app] id in
       self?.orderOut(nil)
       app?.attention.open(id)
     }
@@ -37,9 +52,8 @@ final class AlertsPanel: NSPanel, NSWindowDelegate {
     contentView = list
     list.resized = { [weak self] in self?.fit() }
     list.refresh()
-    let screen = button?.window?.screen ?? NSScreen.main
+    let screen = place ?? NSScreen.main
     let room = screen?.visibleFrame ?? .zero
-    let anchor = button.flatMap { view in view.window.map { $0.convertToScreen(view.convert(view.bounds, to: nil)) } }
     let x = min(max(room.minX + 8, (anchor?.midX ?? room.maxX) - AlertsList.width / 2), room.maxX - AlertsList.width - 8)
     setFrameTopLeftPoint(NSPoint(x: x, y: (anchor?.minY ?? room.maxY) - 5))
     makeKeyAndOrderFront(nil)
@@ -78,6 +92,7 @@ final class AlertsList: Surface {
   private let scroller = OverlayScroll()
   private let document = Surface()
   private let empty: NSTextField
+  var emptyText: String { empty.stringValue }
   private var titles = [String: NSTextField]()
   private(set) var rows = [String: AlertRow]()
   private(set) var order = [String]()
@@ -87,16 +102,20 @@ final class AlertsList: Surface {
   private(set) var focused: String?
   private var stream: Task<Void, Never>?
   private var requests = [ChatMessage]()
+  private var plan: ChatMessage?
   private(set) var card: ComposerRequestCard
   private(set) var fullHeight: CGFloat = 60
   var resized: (() -> Void)?
 
-  init(_ workspace: Workspace, open: @escaping (String) -> Void) {
+  let onlyNeeds: Bool
+
+  init(_ workspace: Workspace, onlyNeeds: Bool = false, open: @escaping (String) -> Void) {
     self.workspace = workspace
     self.open = open
+    self.onlyNeeds = onlyNeeds
     style = workspace.s
     card = ComposerRequestCard(style, standalone: true)
-    empty = style.label(NativeStrings.text("No agent updates"), -1, style.overlayMuted)
+    empty = style.label(NativeStrings.text(onlyNeeds ? "No agent needs you" : "No agent updates"), -1, style.overlayMuted)
     empty.alignment = .center
     super.init(frame: NSRect(x: 0, y: 0, width: Self.width, height: 60))
     paintChrome(style.overlaySurface, radius: style.corner(Overlay.corner), edge: style.overlayEdge)
@@ -109,6 +128,8 @@ final class AlertsList: Surface {
     setAccessibilityLabel(NativeStrings.text("Alerts"))
     card.changed = { [weak self] in self?.arrange() }
     card.onOpen = { [weak self] in if let self, let expanded { self.open(expanded) } }
+    card.mayImplement = { true }
+    card.onImplement = { [weak self] in self?.start($0) }
     card.agentName = { [weak self] in self?.agent ?? "Agent" }
     card.answers({ [weak self] in self.flatMap { list in list.expanded.map { (list.workspace.server(for: $0), $0) } } },
       sent: { [weak self] row in self?.answer(row) },
@@ -142,20 +163,21 @@ final class AlertsList: Surface {
     let chats = workspace.shell.chats.filter { chat in
       chat.archivedAt == nil && !workspace.isTabMuted(.chat(chat.id))
     }
-    answered = answered.filter { id, request in chats.contains { $0.id == id && $0.needsYou && ($0.requestID ?? "") == request } }
+    answered = answered.filter { id, request in chats.contains { $0.id == id && $0.needsYou && $0.waitKey == request } }
     order = []
     var shown = [(title: String, ids: [String])]()
-    for group in Self.groups {
+    for group in Self.groups where !onlyNeeds || group.title == "Needs you" {
       let waits = group.title == "Needs you"
       let list = chats.filter { group.has($0) && answered[$0.id] == nil }
-        .sorted { waits ? since($0) < since($1) : $0.updatedAt > $1.updatedAt }
+        .sorted { waits ? $0.waitingSince < $1.waitingSince : $0.updatedAt > $1.updatedAt }
       guard !list.isEmpty else { continue }
       shown.append((group.title, list.map(\.id)))
       order += list.map(\.id)
       for chat in list {
         let row = rows[chat.id] ?? make(chat.id)
         rows[chat.id] = row
-        row.show(chat, place: workspace.markStyle(for: chat.id)?.name, since: since(chat))
+        let lead = chat.parentID.flatMap { id in self.chat(id)?.title }
+        row.show(chat, lead: lead, place: workspace.markStyle(for: chat.id)?.name, since: since(chat))
       }
     }
     for (id, row) in rows where !order.contains(id) {
@@ -165,13 +187,23 @@ final class AlertsList: Surface {
     sections = shown
     if let focused, !order.contains(focused) { self.focused = nil }
     if let expanded, chat(expanded)?.needsYou != true || rows[expanded] == nil { expand(nil) }
-    if expanded == nil, !closedByHand, let first = order.first(where: { chat($0)?.needsYou == true }) { expand(first) }
+    if expanded == nil, !closedByHand, let first = order.first(where: { chat($0).map(answersHere) == true }) { expand(first) }
     arrange()
   }
 
   private var sections = [(title: String, ids: [String])]()
 
-  private func since(_ chat: Chat) -> Date { chat.requestAt ?? chat.updatedAt }
+  /// A wait says when it began, and nothing when nobody knows.
+  private func since(_ chat: Chat) -> Date? {
+    if let need = chat.need { return need.since }
+    return chat.requestAt ?? chat.updatedAt
+  }
+
+  /// A request or a plan is answered here. Everything else has its answer in the chat.
+  private func answersHere(_ chat: Chat) -> Bool {
+    guard chat.needsYou else { return false }
+    return chat.need.map { $0.reason == .plan || chat.requestID != nil } ?? true
+  }
 
   private func make(_ id: String) -> AlertRow {
     let row = AlertRow(style)
@@ -184,7 +216,7 @@ final class AlertsList: Surface {
   }
 
   func activate(_ id: String) {
-    guard chat(id)?.needsYou == true else { open(id); return }
+    guard chat(id).map(answersHere) == true else { open(id); return }
     closedByHand = expanded == id
     expand(expanded == id ? nil : id)
     focus(id)
@@ -210,6 +242,7 @@ final class AlertsList: Surface {
     stream?.cancel()
     stream = nil
     requests = []
+    plan = nil
     card.show(nil)
     if let expanded { rows[expanded]?.open = false }
     expanded = id
@@ -235,20 +268,41 @@ final class AlertsList: Surface {
 
   private func accept(_ change: ChatUpdate) {
     switch change {
-    case .snapshot(let all): requests = all.filter(\.isOpenRequest)
+    case .snapshot(let all):
+      requests = all.filter(\.isOpenRequest)
+      plan = all.last { $0.proposedPlan == true || $0.role == .user }.flatMap { $0.proposedPlan == true && !$0.streaming ? $0 : nil }
     case .upsert(let row):
       if let index = requests.firstIndex(where: { $0.id == row.id }) {
         if row.isOpenRequest { requests[index] = row } else { requests.remove(at: index) }
       } else if row.isOpenRequest { requests.append(row) }
     case .remove(let id): requests.removeAll { $0.id == id }
     }
-    card.show(requests.first)
+    if case .upsert(let row) = change, row.proposedPlan == true, !row.streaming { plan = row }
+    card.show(requests.first ?? (expanded.flatMap(chat)?.need?.reason == .plan ? plan : nil))
     arrange()
+  }
+
+  private func start(_ row: ChatMessage) {
+    guard let id = expanded, let plan = row.planID else { return }
+    let server = workspace.server(for: id)
+    answer(row)
+    Task { [weak self] in
+      do {
+        try await (server as? RemoteServer)?.configureChat(id, interaction: "default")
+        try await server.send(.implementPlan(id, planID: plan, markdown: row.planMarkdown))
+      } catch {
+        guard let self else { return }
+        answered[id] = nil
+        refresh()
+        rows[id]?.problem = error.localizedDescription
+        arrange()
+      }
+    }
   }
 
   private func answer(_ row: ChatMessage) {
     guard let id = expanded, let chat = chat(id) else { return }
-    answered[id] = chat.requestID ?? ""
+    answered[id] = chat.waitKey
     refresh()
   }
 
@@ -351,19 +405,20 @@ final class AlertRow: Surface {
 
   required init?(coder: NSCoder) { fatalError() }
 
-  func show(_ chat: Chat, place: String?, since: Date) {
-    let kind: (String, NSColor) = chat.needsYou ? ("exclamationmark.circle", style.amber)
-      : chat.failed == true ? ("xmark.circle", style.red)
+  func show(_ chat: Chat, lead: String? = nil, place: String?, since: Date?) {
+    let kind: (String, NSColor) = chat.failed == true ? ("xmark.circle", style.red)
+      : chat.needsYou ? ("exclamationmark.circle", style.amber)
       : chat.status == .done ? ("checkmark.circle", style.green) : ("circle.dotted", style.blue)
     mark.image = style.symbol(kind.0, size: 15)
     hue = kind.1
     paintRow()
-    name.stringValue = chat.title
+    // The chat that a worker works for comes first, because that is the one the person knows.
+    name.stringValue = [lead, chat.title].compactMap { $0 }.joined(separator: " · ")
     line = [place, chat.sidebarRequestDetail ?? chat.pendingSummary].compactMap { $0 }.joined(separator: " · ")
       .replacingOccurrences(of: "\n", with: " ")
-    time.stringValue = SourceList.age(since)
+    time.stringValue = since.map { SourceList.age($0) } ?? ""
     showDetail()
-    setAccessibilityLabel([chat.title, line, time.stringValue].filter { !$0.isEmpty }.joined(separator: ", "))
+    setAccessibilityLabel([name.stringValue, line, time.stringValue].filter { !$0.isEmpty }.joined(separator: ", "))
     needsLayout = true
   }
 

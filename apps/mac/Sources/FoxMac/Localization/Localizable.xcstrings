@@ -1,6 +1,102 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "A guest sent a message": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Ein Gast hat eine Nachricht gesendet"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Un invitado envió un mensaje"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Un invité a envoyé un message"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "ゲストがメッセージを送信しました"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "게스트가 메시지를 보냄"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Gość wysłał wiadomość"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Um convidado enviou uma mensagem"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Гость отправил сообщение"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "En gäst skickade ett meddelande"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "访客发来了消息"}}
+    }},
+    "Needs your approval on %1$@": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Braucht deine Freigabe auf %1$@"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Necesita tu aprobación en %1$@"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "A besoin de votre approbation sur %1$@"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%1$@ で承認が必要です"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "%1$@에서 승인이 필요합니다"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Potrzebuje Twojej zgody na %1$@"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Precisa da sua aprovação em %1$@"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Нужно ваше разрешение на %1$@"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Behöver ditt godkännande på %1$@"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "需要你在 %1$@ 上批准"}}
+    }},
+    "Plan ready. Start or change it": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Plan fertig. Starten oder ändern"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Plan listo. Inícialo o cámbialo"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Plan prêt. Lancez-le ou modifiez-le"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "プランができました。開始するか変更してください"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "계획이 준비되었습니다. 시작하거나 변경하세요"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Plan gotowy. Uruchom go lub zmień"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Plano pronto. Inicie ou altere"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "План готов. Запустите или измените его"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Planen är klar. Starta eller ändra den"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "计划已就绪。开始或修改"}}
+    }},
+    "Stopped with an error": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Mit einem Fehler beendet"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Se detuvo con un error"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Arrêté sur une erreur"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "エラーで停止しました"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "오류로 중지됨"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Zatrzymano z błędem"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Parou com um erro"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Остановлен с ошибкой"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Stoppades med ett fel"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "因错误而停止"}}
+    }},
+    "Stopped: %1$@": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Angehalten: %1$@"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Detenido: %1$@"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Arrêté : %1$@"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "停止しました: %1$@"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "중지됨: %1$@"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Zatrzymano: %1$@"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Parou: %1$@"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Остановлено: %1$@"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Stoppades: %1$@"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "已停止：%1$@"}}
+    }},
+    "Usage limit reached": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Nutzungslimit erreicht"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Límite de uso alcanzado"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Limite d’utilisation atteinte"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "使用量の上限に達しました"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "사용량 한도에 도달함"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Osiągnięto limit użycia"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Limite de uso atingido"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Достигнут лимит использования"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Användningsgränsen har nåtts"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "已达到用量上限"}}
+    }},
+    "Waits for something only you can do": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Wartet auf etwas, das nur du tun kannst"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Espera algo que solo tú puedes hacer"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Attend une action que vous seul pouvez faire"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "あなたにしかできない操作を待っています"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "직접 해야 하는 작업을 기다림"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Czeka na coś, co możesz zrobić tylko Ty"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Aguarda algo que só você pode fazer"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Ждёт действия, доступного только вам"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Väntar på något som bara du kan göra"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "等待只有你能完成的操作"}}
+    }},
+    "Waits for you · %1$@": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Wartet auf dich · %1$@"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Te espera · %1$@"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Vous attend · %1$@"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "あなたを待っています · %1$@"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "사용자를 기다리는 중 · %1$@"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Czeka na ciebie · %1$@"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Aguarda você · %1$@"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Ждёт вас · %1$@"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Väntar på dig · %1$@"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "正在等你 · %1$@"}}
+    }},
     "Press the marked button and choose what opens beside the chat, for example “%1$@”. Drag the line between the two to change their size. A chat that has begun also offers its files and its changes.": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Drücke auf die markierte Schaltfläche und wähle, was neben dem Chat aufgeht, zum Beispiel „%1$@“. Ziehe die Linie dazwischen, um die Größe zu ändern. Ein begonnener Chat bietet auch seine Dateien und Änderungen an."}},
       "es": {"stringUnit": {"state": "translated", "value": "Pulsa el botón marcado y elige qué se abre junto al chat, por ejemplo «%1$@». Arrastra la línea entre ambos para cambiar su tamaño. Un chat ya empezado ofrece también sus archivos y sus cambios."}},

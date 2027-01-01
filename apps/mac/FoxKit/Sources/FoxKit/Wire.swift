@@ -165,7 +165,12 @@ struct WirePending: Codable, Sendable {
 }
 
 struct WireBackgroundTask: Codable, Sendable {
+  struct Place: Codable, Sendable { let label: String }
   let kind: String
+  let description: String?
+  let needsUserAction: Bool?
+  let needsUserActionAt: String?
+  let asksThere: Place?
 }
 
 struct WireThread: Codable, Sendable {
@@ -208,6 +213,12 @@ struct WireThread: Codable, Sendable {
   let limitRecovery: LimitRecovery?
   let handoff: ChatHandoff?
   let pendingGuestMessageCount: Int?
+  let pendingGuestMessageAt: String?
+  let interactionMode: String?
+  let hasActionableProposedPlan: Bool?
+  let latestRunPermissionDenied: Bool?
+  let latestRunStopRequested: Bool?
+  let lastError: String?
 }
 
 struct WireSnapshot: Codable, Sendable {

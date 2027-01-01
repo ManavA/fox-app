@@ -169,26 +169,12 @@ final class Workspace: Surface {
     }
   }
 
-  func sidebarAttentionMenu() -> NSMenu {
-    let menu = NSMenu()
-    menu.appearance = appearance
-    for chat in sidebar.attentionChats {
-      menu.chatAction(chat.title) { [weak self] in self?.open(chat.id) }
-      if let item = menu.items.last as? ChatMenuItem {
-        let project = shell.projects.first { $0.id == chat.projectID && !isScratch($0) }
-        item.detail = [markStyle(for: chat.id)?.name, project?.name, chat.sidebarAttentionReason ?? chat.pendingSummary ?? "Needs you"].compactMap { $0 }.joined(separator: " · ")
-      }
-    }
-    return menu
-  }
-
-  private func showSidebarAttention() {
-    let menu = sidebarAttentionMenu()
-    if menu.items.count == 1 {
-      (menu.items.first as? ChatMenuItem)?.invokeChatAction()
-    } else if !menu.items.isEmpty, needsAttention.window != nil {
-      showSidebarPopup(menu, anchor: needsAttention, width: 280)
-    }
+  /// Opens the list at the button that counts, or at the sidebar while the button is away.
+  func showSidebarAttention() {
+    guard let app = owner else { return }
+    let button = needsAttention.isHidden ? sidebarFilter : needsAttention
+    let local = button.convert(button.bounds, to: nil)
+    app.root.attention.showNeeds(window?.convertToScreen(local) ?? local)
   }
 
   lazy var sidebarFilter = s.button("Filter chats", "line.3.horizontal.decrease") { [weak self] in

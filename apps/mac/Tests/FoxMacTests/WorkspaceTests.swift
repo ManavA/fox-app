@@ -577,7 +577,7 @@ import Testing
     ],"threads":[
       {"id":"done","projectId":"p","title":"Done chat","status":"completed","settledOverride":"settled","updatedAt":"2026-04-01T10:00:04Z","lineage":{}},
       {"id":"pin","projectId":"p","title":"Pinned chat","status":"completed","updatedAt":"2026-04-01T10:00:03Z","lineage":{}},
-      {"id":"wait","projectId":"p","title":"Waiting chat","status":"waiting","updatedAt":"2026-04-01T10:00:02Z","lineage":{}},
+      {"id":"wait","projectId":"p","title":"Waiting chat","status":"waiting","updatedAt":"2026-04-01T10:00:02Z","lineage":{},"pendingRuntimeRequest":{"id":"q","createdAt":"2026-04-01T10:00:02Z","kind":"command"}},
       {"id":"worker","projectId":"p","title":"Worker","status":"completed","updatedAt":"2026-04-01T10:00:01Z","lineage":{"parentThreadId":"done","relationshipToParent":"subagent"}}
     ],"archivedThreads":[
       {"id":"archived","projectId":"p","title":"Archived chat","status":"completed","updatedAt":"2026-04-01T10:00:00Z","lineage":{}}
