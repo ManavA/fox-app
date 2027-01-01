@@ -15,6 +15,7 @@ import { RELEASED_COMPLETION_GRACE_MS } from "./ThreadNotificationCoordinator.lo
 const state = vi.hoisted(() => ({
   mode: "notifications",
   inApp: false,
+  broadcast: false,
   onlyWhenNeeded: false,
   toast: vi.fn(),
   closeToast: vi.fn(),
@@ -124,6 +125,7 @@ vi.mock(import("../hooks/useSettings"), async (original) => ({
     doneAlert: state.onlyWhenNeeded ? "off" : state.mode.endsWith("sound") ? "sound" : "quiet",
     failedAlert: "quiet",
     inAppNotificationsEnabled: state.inApp,
+    broadcastMode: state.broadcast,
     notificationsOnlyWhenNeeded: state.onlyWhenNeeded,
     sidebarProjectGroupingMode: "repository",
     sidebarProjectGroupingOverrides: {},
@@ -280,6 +282,7 @@ function setup() {
   state.mode = "notifications";
   state.approval = null;
   state.inApp = false;
+  state.broadcast = false;
   state.onlyWhenNeeded = false;
   state.settingsListeners.clear();
   useUiStateStore.setState({ sidebarProjectScopeKeys: [] });
@@ -1034,4 +1037,33 @@ it("says on which computer a worker needs an approval, and opens its card beside
   expect(
     selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, ref),
   ).toMatchObject({ kind: "linked-thread", ...asksThere, viaEnvironmentId: "one" });
+});
+
+it("hides private details in a banner, and asks in the app about a command it must hide", async () => {
+  await using app = setup();
+  app.setEnvironmentIds(["one"]);
+  const showApprovalNotification = vi.fn(async () => "closed" as const);
+  using _bridge = stubGlobal("desktopBridge", {
+    getClientPlatform: () => "linux",
+    showApprovalNotification,
+    closeApprovalNotification: vi.fn(async () => {}),
+    setAttentionCount: vi.fn(async () => {}),
+  });
+  state.broadcast = true;
+  state.approval = {
+    requestId: RuntimeRequestId.make("request-1"),
+    requestKind: "command",
+    createdAt: "2026-09-13T07:00:00.000Z",
+    detail: "curl https://kim:abc@example.org",
+    command: { text: "curl https://kim:abc@example.org", cwd: "/repo" },
+    responseCapability: "live",
+  };
+  app.start();
+  state.shells.set("one", shell({ title: "Mail kim@example.org", hasPendingApprovals: true }));
+  await flushAlerts();
+  expect(showApprovalNotification).not.toHaveBeenCalled();
+  expect(TestNotification.sent).toHaveLength(1);
+  const [banner] = TestNotification.sent;
+  expect(banner?.title).toBe("Mail ••• asks for permission");
+  expect(banner?.options.body ?? "").not.toMatch(/kim/);
 });

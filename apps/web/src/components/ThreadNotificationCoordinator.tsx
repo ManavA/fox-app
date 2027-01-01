@@ -51,6 +51,7 @@ import {
 
 import { threadIsFocusedInPeek } from "../agentPeekStore";
 import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings";
+import { notificationText } from "../lib/broadcastNotification";
 import { isWindowsPlatform } from "../lib/utils";
 import { selectActiveRightPanelSurface, useRightPanelStore } from "../rightPanelStore";
 import { environmentSummaries } from "../state/presentation";
@@ -498,8 +499,8 @@ export function startThreadNotifications(
       const windows = isWindowsPlatform(navigator.platform);
       const tag = threadNotificationTag(environmentId, thread.id);
       try {
-        const notification = new Notification(title, {
-          body: description,
+        const notification = new Notification(notificationText(title), {
+          body: description && notificationText(description),
           // Closing the previous banner must not withdraw its replacement with the same native ID.
           tag: windows || macDesktop ? `${tag}-${(notificationSequence += 1)}` : tag,
           silent: true,
@@ -545,6 +546,8 @@ export function startThreadNotifications(
       approval.appName ||
       approval.pushHooks ||
       !isApprovalCommand(command.text) ||
+      // Nobody approves a command with a hidden part. The chat shows that one.
+      notificationText(command.text) !== command.text ||
       !isApprovalDirectory(command.cwd) ||
       (approval.options &&
         !["accept", "decline"].every((decision) =>
@@ -593,10 +596,10 @@ export function startThreadNotifications(
     void desktop
       .showApprovalNotification({
         id,
-        title: computer ? `${title} · ${computer}` : title,
+        title: notificationText(computer ? `${title} · ${computer}` : title),
         body: command.text,
-        ...(project ? { project: project.title } : {}),
-        directory: command.cwd,
+        ...(project ? { project: notificationText(project.title) } : {}),
+        directory: notificationText(command.cwd),
         approveLabel: m(msg({ context: "verb, response to an approval request" })`Approve`),
         denyLabel: m(msg("Deny")),
       })

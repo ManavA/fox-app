@@ -148,7 +148,7 @@ function BroadcastModeRow() {
     <SettingsRow
       {...searchableSetting("broadcast-mode")}
       devicePreference
-      description={gt`Hide detected emails, IP addresses and API keys on screen. Some details may still be visible. Sent and copied text stays unchanged.`}
+      description={gt`Hide emails, IP addresses, amounts, keys and passwords that Fox recognizes, also in notifications, tooltips and window titles. Fox can miss some. Terminals, web pages and earlier notifications still show everything. Sent and copied text stays unchanged.`}
       control={
         <Switch
           checked={settings.broadcastMode}

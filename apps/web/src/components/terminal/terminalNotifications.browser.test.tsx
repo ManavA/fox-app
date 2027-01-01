@@ -86,6 +86,39 @@ function setup(windowLayout: typeof DEFAULT_CLIENT_SETTINGS.windowLayout = "clas
   };
 }
 
+it("hides private details in a banner", async () => {
+  const sent: Array<{ title: string; body: string | undefined }> = [];
+  class Banner extends EventTarget {
+    static permission = "granted";
+    constructor(title: string, options?: NotificationOptions) {
+      super();
+      sent.push({ title, body: options?.body });
+    }
+  }
+  vi.stubGlobal("Notification", Banner);
+  vi.spyOn(document, "hasFocus").mockReturnValue(false);
+  using terminals = setup();
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    inAppNotificationsEnabled: false,
+    broadcastMode: true,
+  });
+  terminals.emit([summary()]);
+  terminals.emit([
+    summary({
+      text: "login --password=CorrectHorse",
+      exitCode: 1,
+      durationMs: 75_000,
+      finishedAt: 5,
+    }),
+  ]);
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  expect(sent[0]?.body).toBe("login ••• · 1m 15s");
+  expect(JSON.stringify(sent)).not.toContain("CorrectHorse");
+});
+
 it("tells of a failed long command and opens its terminal", async () => {
   using terminals = setup();
   await using _screen = await render(<ToastProvider>{null}</ToastProvider>);

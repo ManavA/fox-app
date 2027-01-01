@@ -6,6 +6,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { getClientSettings } from "~/hooks/useSettings";
+import { notificationText } from "~/lib/broadcastNotification";
 import { observedPullRequestTitle, pullRequestEnvironment } from "~/state/pullRequests";
 import {
   hasDesktopNotifications,
@@ -150,7 +151,11 @@ function watchGuideRun(
     )
       return;
     try {
-      const notification = new Notification(title, { body, tag: `guide:${runKey}`, silent: true });
+      const notification = new Notification(notificationText(title), {
+        body: body && notificationText(body),
+        tag: `guide:${runKey}`,
+        silent: true,
+      });
       notification.addEventListener("click", () => {
         notification.close();
         window.focus();
