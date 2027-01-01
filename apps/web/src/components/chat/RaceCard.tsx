@@ -126,8 +126,8 @@ export function RaceCard({
             worker.lastActivity?.text ??
             worker.lastLine
           )?.replaceAll(/\s+/g, " ");
-          const active =
-            worker.state === "queued" || worker.state === "working" || worker.state === "blocked";
+          const working = worker.state === "working" || worker.state === "blocked";
+          const active = working || worker.state === "queued";
           const showChanges =
             worker.threadId !== null &&
             (canSelect || selected) &&
@@ -171,7 +171,7 @@ export function RaceCard({
                 ) : null}
                 {seconds !== null ? (
                   <span className="text-muted-foreground">{gt`${{ seconds }} s`}</span>
-                ) : active && worker.startedAt !== null ? (
+                ) : working && worker.startedAt !== null ? (
                   <WorkingAgentTime startedAt={worker.startedAt} />
                 ) : null}
                 {fastestId === worker.workerId ? (
