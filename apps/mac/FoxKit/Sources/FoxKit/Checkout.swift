@@ -145,8 +145,8 @@ package struct SourceGitAction: Encodable, Sendable {
 
 package struct Branch: Decodable, Sendable {
   package let name: String
-  package let current: Bool
-  package let worktreePath: String?
+  package var current: Bool
+  package var worktreePath: String?
   package var isDefault: Bool? = nil
   package var isRemote: Bool? = nil
   package var remoteName: String? = nil

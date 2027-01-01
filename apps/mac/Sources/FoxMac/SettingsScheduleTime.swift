@@ -5,7 +5,7 @@ import FoxKit
 @MainActor
 final class ScheduleTime: Surface, NSTextFieldDelegate {
   static let height: CGFloat = 52
-  private static let kinds = [("At a time", "fixed_time"), ("Every", "interval"), ("Once", "once")]
+  private static let kinds = [("At a time", "fixed_time"), ("Every", "interval"), ("Once", "once"), ("On webhook", "webhook")]
   private static let units = [("minutes", 1), ("hours", 60), ("days", 1440)]
   private static let sets: [[Int]] = [[], [1, 2, 3, 4, 5], [0, 6]] + (0...6).map { [$0] }
 
@@ -18,8 +18,10 @@ final class ScheduleTime: Surface, NSTextFieldDelegate {
   private let style: Style
   private let sets: [[Int]]
   private let now: () -> Date
+  private let webhook: String?
 
-  init(_ schedule: JSONValue, style: Style, now: @escaping () -> Date = { .now }) {
+  init(_ schedule: JSONValue, webhook: String? = nil, style: Style, now: @escaping () -> Date = { .now }) {
+    self.webhook = webhook
     self.style = style
     self.now = now
     let type = schedule["type"]?.string
@@ -29,7 +31,8 @@ final class ScheduleTime: Surface, NSTextFieldDelegate {
       + (sets.count > Self.sets.count ? [ScheduleText.short(chosen)] : [])
     let minutes = max(1, Int((schedule["everyMs"]?.number ?? 3_600_000) / 60_000))
     let step = Self.units.last { minutes.isMultiple(of: $0.1) } ?? Self.units[0]
-    kind = Choice("Schedule", Self.kinds.map(\.0), Self.kinds.first { $0.1 == type }?.0 ?? Self.kinds[0].0) { _ in }
+    let kinds = webhook == nil ? Self.kinds.dropLast() : Self.kinds[...]
+    kind = Choice("Schedule", kinds.map(\.0), kinds.first { $0.1 == type }?.0 ?? Self.kinds[0].0) { _ in }
     unit = Choice("Unit", Self.units.map(\.0), step.0) { _ in }
     days = Choice("Days to run", names, names[sets.firstIndex(of: chosen) ?? 0]) { _ in }
     next = style.label("", -2, style.muted)
@@ -79,12 +82,14 @@ final class ScheduleTime: Surface, NSTextFieldDelegate {
   required init?(coder: NSCoder) { fatalError() }
 
   var isDaily: Bool { type == "fixed_time" }
+  var isWebhook: Bool { type == "webhook" }
   var switched: () -> Void = {}
 
   private var type: String { Self.kinds[max(0, kind.indexOfSelectedItem)].1 }
 
   var value: JSONValue? {
     switch type {
+    case "webhook": return .object(["type": .string(type)])
     case "interval":
       guard let number = Int(count.stringValue.trimmingCharacters(in: .whitespaces)), number > 0 else { return nil }
       let minutes = number.multipliedReportingOverflow(by: Self.units[unit.indexOfSelectedItem].1)
@@ -110,6 +115,13 @@ final class ScheduleTime: Surface, NSTextFieldDelegate {
   func controlTextDidChange(_ notification: Notification) { changed() }
 
   @objc private func changed() {
+    if isWebhook {
+      next.stringValue = webhook.map(NativeStrings.text) ?? ""
+      next.textColor = style.muted
+      needsLayout = true
+      switched()
+      return
+    }
     let date = value.flatMap { ScheduleText.next($0, after: now()) }
     next.stringValue = date.map { NativeStrings.format("Next run %@", ScheduleText.day($0)) } ?? NativeStrings.text(problem)
     next.textColor = date == nil ? style.red : style.muted
@@ -127,7 +139,7 @@ final class ScheduleTime: Surface, NSTextFieldDelegate {
       put(view, x, 0, min(width, bounds.width - x), 28)
       x += width + 8
     }
-    well.isHidden = type == "interval"
+    well.isHidden = type == "interval" || type == "webhook"
     place(kind, kind.titleWidth)
     for (picker, name) in [(time, "fixed_time"), (moment, "once")] {
       let size = picker.intrinsicContentSize

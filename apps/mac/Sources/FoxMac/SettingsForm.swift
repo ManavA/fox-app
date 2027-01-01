@@ -34,10 +34,15 @@ final class SettingsForm {
     dialog.add(row, height: height + 22)
   }
 
-  func block(_ control: NSView, height: CGFloat) { dialog.add(control, height: height) }
+  /// An empty block takes no room, its distance to the next one included.
+  func block(_ control: NSView, height: CGFloat) {
+    dialog.add(control, height: height)
+    control.isHidden = height == 0
+  }
 
   func resize(_ control: NSView, to height: CGFloat) {
     control.constraints.first { $0.firstAttribute == .height && $0.secondItem == nil }?.constant = height
+    control.isHidden = height == 0
     dialog.layout()
   }
 
