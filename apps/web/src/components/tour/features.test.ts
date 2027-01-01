@@ -60,6 +60,7 @@ describe("the cards of the walkthrough", () => {
     const here: Here = {
       hasSample: true,
       hasMemory: true,
+      hasBots: true,
       hasTabs: true,
       settings: new Set(
         FEATURES.flatMap(({ steps }) => steps.map(({ place }) => place)).flatMap((place) =>
@@ -82,6 +83,7 @@ describe("the cards of the walkthrough", () => {
       "browser",
     ]);
     expect(Object.keys(without({ hasMemory: false }))).toEqual(["memory"]);
+    expect(Object.keys(without({ hasBots: false }))).toEqual(["bots"]);
     expect(without({ hasSample: false })).toMatchObject({
       commander: "computer",
       terminals: "computer",

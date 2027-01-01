@@ -4,6 +4,7 @@ import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { EXAMPLE_AGENT_INSTANCE_ID } from "@t3tools/contracts/sampleProject";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -19,6 +20,7 @@ import {
   PROJECT_ID,
   threadWithHistory,
 } from "../../../test/fakeEnvironment";
+import { sampleBot } from "../../../test/sampleBot";
 import { openApp } from "../../../test/openApp";
 import { startMainAppLocationTracking } from "../sidebar/mainAppLocation";
 import { searchableSettingPlace } from "../settings/settingsSearch";
@@ -64,7 +66,11 @@ async function open(
   const environment = installFakeEnvironment([shown], {
     providers: [CODEX_PROVIDER, EXAMPLE],
     sampleProject,
+    bots: true,
   });
+  const bots = answerRpc(WS_METHODS.botSubscribe, () =>
+    Stream.make({ bots: [sampleBot()], mayDecide: true }).pipe(Stream.concat(Stream.never)),
+  );
   const app = await openApp(path, () =>
     __setClientSettingsForTests({
       ...DEFAULT_CLIENT_SETTINGS,
@@ -78,6 +84,7 @@ async function open(
       localStorage.removeItem("fox:walkthrough:v1");
       showFeature(null);
       forgetSample();
+      bots[Symbol.dispose]();
       await app[Symbol.asyncDispose]();
       environment[Symbol.dispose]();
     },
@@ -100,7 +107,7 @@ const addressOf = (place: FeaturePlace) =>
   place.kind === "setting"
     ? searchableSettingPlace(place.id)
     : place.kind === "page"
-      ? { to: place.to }
+      ? { to: place.to, ...(place.search === undefined ? {} : { search: place.search }) }
       : place.kind === "chat" || (place.kind === "answer" && place.hasChanges === undefined)
         ? { to: `/${ENVIRONMENT_ID}/${chat.id}` }
         : null;
@@ -342,4 +349,41 @@ it("goes on as soon as the answer is there", async () => {
     sampleProject: true,
   });
   await expect.element(card.getByText(/^Press the marked button/u)).toBeVisible();
+});
+
+it("speaks of what stands on the page while a Bot is made", async () => {
+  await page.viewport(1280, 900);
+  await using _app = await open("/walkthrough");
+  await page.getByRole("button", { name: "Show me: Bots" }).click();
+  await expect.element(card.getByText(/^Your Bots are here/u)).toBeVisible();
+  await card.getByRole("button", { name: "Next" }).click();
+  await expect.element(card.getByText(/^Write what it should do/u)).toBeVisible();
+  await vi.waitFor(() => {
+    // The mark and the card get their places together.
+    const form = document.querySelector('[data-tour="bot-sentence"]')!.getBoundingClientRect();
+    const mark = document.querySelector('[class*="bg-primary/15"][aria-hidden]');
+    expect(mark?.getBoundingClientRect().top).toBe(form.top);
+    const box = card.element().getBoundingClientRect();
+    for (const name of ["Pull request reviewer", "Dependency keeper", "Researcher"]) {
+      const start = page.getByText(name, { exact: true }).element().closest("button")!;
+      const other = start.getBoundingClientRect();
+      const apart =
+        box.top >= other.bottom ||
+        box.bottom <= other.top ||
+        box.left >= other.right ||
+        box.right <= other.left;
+      expect(apart, name).toBe(true);
+    }
+  });
+  await page.getByLabelText("What should it do?").fill("Every weekday at 9, tell me what changed");
+  await page
+    .elementLocator(document.querySelector('[data-tour="bot-sentence"]')!)
+    .getByRole("button", { name: "Next" })
+    .click();
+  await expect.element(card.getByText(/^Fox filled in the Bot/u)).toBeVisible();
+  await card.getByRole("button", { name: "Next" }).click();
+  await expect.element(card.getByText(/^Check the role/u)).toBeVisible();
+  expect(
+    document.querySelector('[data-tour="bot-routine"]')!.hasAttribute("data-tour-target"),
+  ).toBe(true);
 });

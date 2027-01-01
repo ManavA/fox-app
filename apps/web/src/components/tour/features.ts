@@ -9,7 +9,12 @@ type Text = string | Msg;
 /** Where a step is shown. `anchor` is the control that the step marks. */
 export type FeaturePlace =
   | { readonly kind: "setting"; readonly id: SettingsSearchItemId }
-  | { readonly kind: "page"; readonly to: keyof FileRoutesByTo; readonly anchor?: string }
+  | {
+      readonly kind: "page";
+      readonly to: keyof FileRoutesByTo;
+      readonly search?: { readonly make: true };
+      readonly anchor?: string;
+    }
   /** The chat of the sample, or a new one. */
   | { readonly kind: "chat"; readonly anchor?: string }
   /**
@@ -182,6 +187,64 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
             ),
             place: { kind: "plan", anchor: tourMark("plan") },
             action: "change-prices",
+          },
+        ],
+      },
+      {
+        id: "bots",
+        title: msg("Bots"),
+        text: msg("A saved helper with its own role, permission and routines."),
+        needs: msg("For your own work: a project, and an agent that is set up."),
+        help: "bots",
+        since: 7,
+        steps: [
+          {
+            text: msg(
+              'Your Bots are here, and the marked button makes a new one. "Next" shows how.',
+            ),
+            instead: {
+              mark: "bot-sentence",
+              text: msg('This is where you make a Bot. "Next" says how.'),
+            },
+            place: {
+              kind: "page",
+              to: "/bots",
+              anchor: `${tourMark("bot-make")}, ${tourMark("bot-sentence")}`,
+            },
+          },
+          {
+            text: msg(
+              'Write what it should do, such as "Every weekday at 9, tell me what changed in Shop", and press "Next" below it. Or take one of the four.',
+            ),
+            instead: {
+              mark: "bot-routine",
+              text: msg(
+                'Fox filled in the Bot from what you chose. Nothing is made until you press "Make".',
+              ),
+            },
+            place: {
+              kind: "page",
+              to: "/bots",
+              search: { make: true },
+              anchor: `${tourMark("bot-sentence")}, ${tourMark("bot-routine")}`,
+            },
+          },
+          {
+            text: msg(
+              "Check the role, the permission and the routine. A new Bot asks before each command, and its routine is off until you turn it on.",
+            ),
+            instead: {
+              mark: "bot-sentence",
+              text: msg(
+                "After your sentence you check the role, the permission and the routine. A new Bot asks before each command, and its routine is off until you turn it on.",
+              ),
+            },
+            place: {
+              kind: "page",
+              to: "/bots",
+              search: { make: true },
+              anchor: `${tourMark("bot-routine")}, ${tourMark("bot-sentence")}`,
+            },
           },
         ],
       },
@@ -537,6 +600,7 @@ export const needsSample = ({ place }: FeatureStep) =>
 export interface Here {
   readonly hasSample: boolean;
   readonly hasMemory: boolean;
+  readonly hasBots: boolean;
   readonly hasTabs: boolean;
   readonly settings: ReadonlySet<string>;
 }
@@ -544,13 +608,13 @@ export interface Here {
 /** Why a card cannot show its place now, or null when every place is there. */
 export const missingFor = (
   { onlyTabs, steps }: Pick<Feature, "onlyTabs" | "steps">,
-  { hasSample, hasMemory, hasTabs, settings }: Here,
+  { hasSample, hasMemory, hasBots, hasTabs, settings }: Here,
 ): "computer" | "tabs" | null => {
   const isThere = (step: FeatureStep) =>
     step.place.kind === "setting"
       ? settings.has(step.place.id)
       : step.place.kind === "page"
-        ? step.place.to !== "/memory" || hasMemory
+        ? (step.place.to !== "/memory" || hasMemory) && (step.place.to !== "/bots" || hasBots)
         : hasSample;
   if (!steps.every(isThere)) return "computer";
   return onlyTabs && !hasTabs ? "tabs" : null;

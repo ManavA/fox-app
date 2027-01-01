@@ -135,6 +135,7 @@ export function BotsPage({ env, bot: botId, make }: BotsSearch) {
                     ))}
                   </ul>
                   <Button
+                    data-tour="bot-make"
                     size="sm"
                     variant="outline"
                     onClick={() => go({ env: host.environmentId, make: true })}

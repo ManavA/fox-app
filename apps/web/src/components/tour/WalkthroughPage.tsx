@@ -7,6 +7,7 @@ import { usePrimaryEnvironmentId } from "../../state/environments";
 import { useSampleOffered } from "../../state/sample";
 import { AppPageWindow } from "../AppPageWindow";
 import { Badge } from "../ui/badge";
+import { useBotHosts } from "../bots/useBots";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { useClientSettings } from "../../hooks/useSettings";
@@ -34,6 +35,7 @@ export default function WalkthroughPage() {
   const here: Here = {
     hasSample: environmentId !== null && isSampleOffered,
     hasMemory: useMemoryOffered(environmentId),
+    hasBots: useBotHosts().length > 0,
     hasTabs: useClientSettings((settings) => settings.windowLayout === "tabs"),
     settings: new Set(useAvailableSettingsSearchItems().map(({ id }) => id)),
   };

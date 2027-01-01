@@ -93,7 +93,10 @@ export function useWalkthroughActions() {
         return;
       }
       case "page":
-        await router.navigate({ to: place.to });
+        await router.navigate({
+          to: place.to,
+          ...(place.search === undefined ? {} : { search: place.search }),
+        });
         return;
       case "plan": {
         const planId = shown.planId ?? (await askForPlan(shown, false));

@@ -138,7 +138,7 @@ export function MakeBot({
           </Button>
           {missing === null ? null : <p className="text-sm text-muted-foreground">{missing}</p>}
         </form>
-        <section className="space-y-2">
+        <section data-tour-free className="space-y-2">
           <h2 className="text-sm font-medium">
             <T>Or start from one of these</T>
           </h2>

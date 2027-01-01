@@ -67,6 +67,7 @@ const PICTURES: Readonly<Record<string, Picture>> = {
     width: 640,
     from: "start",
   },
+  bots: { step: 1, of: `${mark("bot-sentence")}, ${mark("bot-routine")}`, width: 720, from: "top" },
   models: {
     prepare: (page) => page.locator('[data-chat-provider-model-picker="true"]').first().click(),
     of: '[data-slot="popover-popup"], [data-slot="menu-popup"]',
