@@ -350,7 +350,9 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
         text: msg(
           "FoxDB helps agents find code and read notes saved for a project. Ask in chat as usual.",
         ),
-        needs: msg("FoxDB comes with the desktop app. Turn it on in Settings → Providers."),
+        needs: msg(
+          "FoxDB comes with the desktop app. Turn it on in Settings → Agents & accounts → Fox in your agents.",
+        ),
         help: "memory",
         since: 6,
         steps: [
@@ -359,7 +361,7 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
               'Press "New note" and save one, such as on which day invoices are sent. Next, ask a question about it in chat.',
             ),
             withoutNotes: msg(
-              'Check FoxDB in Settings → Providers. "Next" shows a recorded example.',
+              'Check FoxDB in Settings → Agents & accounts → Fox in your agents. "Next" shows a recorded example.',
             ),
             place: {
               kind: "page",

@@ -65,9 +65,13 @@ it.layer(authLayer)("Control Fox dashboard", (it) => {
           };
         }),
       ).pipe(
-        Layer.provideMerge(Layer.succeed(EnvironmentAuth.EnvironmentAuth, auth)),
-        Layer.provideMerge(Layer.succeed(Clock.Clock, clock)),
-        Layer.provideMerge(Layer.succeed(DashboardHandoff, handoff)),
+        HttpRouter.provideRequest(
+          Layer.mergeAll(
+            Layer.succeed(EnvironmentAuth.EnvironmentAuth, auth),
+            Layer.succeed(Clock.Clock, clock),
+            Layer.succeed(DashboardHandoff, handoff),
+          ),
+        ),
       );
       const { handler } = yield* Effect.acquireRelease(
         Effect.sync(() => HttpRouter.toWebHandler(route, { disableLogger: true })),

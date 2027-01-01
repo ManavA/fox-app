@@ -2,7 +2,7 @@
 
 FoxDB comes with the desktop app. It helps agents find code in the project and read notes saved for it. Ask in chat as usual, for example, “Where does this project start?”
 
-Use **Settings → Providers → FoxDB for agents** to turn it on or off. Open **Project settings → FoxDB diagnostics** to see whether FoxDB has indexed the project and the current folder copy.
+Use **Settings → Agents & accounts → Fox in your agents → FoxDB for agents** to turn it on or off. Open **Project settings → FoxDB diagnostics** to see whether FoxDB has indexed the project and the current folder copy.
 
 ## Save a note
 

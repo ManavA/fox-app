@@ -187,8 +187,8 @@ restarts.
 
 ## Recursive learning and self-improvement
 
-Turn on learning in **Settings → Learning**. On a phone it is in **Settings → Providers**. Fox works on
-it while the host is idle and plugged in.
+On desktop, turn on learning in **Settings → Learning**. On a phone, use **Settings → Providers**.
+Fox works on it while the host is idle and plugged in.
 
 **Rules.** When a check fails in a project, Fox can suggest a short rule under **Suggested rules**.
 

@@ -71,11 +71,12 @@ const dashboard = dashboardRoute(() =>
 it.effect("issues a short-lived handoff for the selected desktop and redeems it once", () =>
   Effect.gen(function* () {
     const services = yield* Layer.build(
-      HttpRouter.serve(Layer.merge(dashboardHandoffRoutes, dashboard), {
-        disableListenLog: true,
-        disableLogger: true,
-      }).pipe(
-        Layer.provide(dashboardHandoffLayer),
+      HttpRouter.serve(
+        Layer.merge(dashboardHandoffRoutes, dashboard).pipe(
+          HttpRouter.provideRequest(dashboardHandoffLayer),
+        ),
+        { disableListenLog: true, disableLogger: true },
+      ).pipe(
         Layer.provideMerge(authLayer),
         Layer.provide(config),
         Layer.provide(

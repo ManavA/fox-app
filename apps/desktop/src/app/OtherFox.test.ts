@@ -133,17 +133,19 @@ it.layer(NodeServices.layer)("other Fox apps on macOS", (it) => {
   it.effect("keeps the notice pending until the permission card closes and delivers it once", () =>
     Effect.gen(function* () {
       const mac = yield* makeMac({ signed: {} });
-      const cardOpen = yield* Ref.make(true);
+      const cardOpen = yield* Ref.make(false);
       const marks = yield* Ref.make(0);
       const revealed: string[] = [];
       yield* Effect.gen(function* () {
         const state = yield* DesktopState.DesktopState;
+        const permissions = yield* MacPermissions.MacPermissions;
         const places = [mac.place("Older.app"), mac.place("Another.app")];
         yield* Ref.set(state.olderFoxNotice, {
           status: "available",
           places,
           markTold: Ref.update(marks, (count) => count + 1),
         });
+        yield* permissions.openCard(null);
         expect(yield* readNotice()).toEqual({ status: "pending" });
         expect(yield* Ref.get(marks)).toBe(0);
         yield* revealCopies();
@@ -166,8 +168,16 @@ it.layer(NodeServices.layer)("other Fox apps on macOS", (it) => {
           Layer.mergeAll(
             mac.layer,
             DesktopState.layer,
-            Layer.mock(MacPermissions.MacPermissions, { isCardOpen: Ref.get(cardOpen) }),
-            Layer.mock(ElectronShell.ElectronShell, {
+            Layer.succeed(MacPermissions.MacPermissions, {
+              read: Effect.succeed(null),
+              openCard: () => Ref.set(cardOpen, true).pipe(Effect.as(true)),
+              isCardOpen: Ref.get(cardOpen),
+              resumeCard: Effect.void,
+            }),
+            Layer.succeed(ElectronShell.ElectronShell, {
+              openExternal: () => Effect.succeed(false),
+              openSystemSettings: () => Effect.succeed(false),
+              copyText: () => Effect.void,
               showItemInFolder: (place) =>
                 Effect.sync(() => {
                   revealed.push(place);

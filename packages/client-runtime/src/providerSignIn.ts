@@ -114,6 +114,14 @@ export function providerAccountStatus(
   );
 }
 
+export const providerSignOutNote = (
+  provider: Pick<ServerProvider, "driver">,
+  environment: string,
+): Msg | string | null =>
+  provider.driver === "githubCopilot"
+    ? msg`This also signs out Copilot in the terminal and every other GitHub Copilot provider that uses this login on ${{ environment }}.`
+    : null;
+
 /** What the person can do when this agent shares credentials the app cannot remove. */
 export const providerSignOutBlocked = ({
   driver,

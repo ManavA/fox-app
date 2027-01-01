@@ -290,16 +290,17 @@ Use a [managed policy](./docs/user/managed-policy.md) to set defaults, lock sett
 
 ![Illustration of a desktop-only policy on three Macs](./docs/images/scene-policy-poster.webp)
 
-## New in beta 7
+## New in beta 8
 
-- **Commander.** Describe work in a chat and get a plan you can read, approve and run again, also across projects.
-- **Bots.** Save a helper with a role, a permission and routines of its own. New bots start supervised.
-- **Needs your attention.** Questions and requests from all chats stand in one place.
-- **Stop and continue.** Stop the work in your chats and continue it later.
-- **Saved prompts and scheduled checks.** Reuse a message with blanks. Run a task only when its check finds something new.
-- **Linux.** The desktop app is here as an AppImage and a Debian package.
+- **Project folders.** Make a new folder while adding a project, starting a chat, setting up a Bot, or making a scheduled task.
+- **Clearer output.** Shell command colours follow your theme. Collapse long output and open files from its links.
+- **Chat progress.** See what is running and what is waiting. Fox shows the next step while a workflow follows its planned order.
+- **Outside agents.** Give another agent access to run and watch chats. Open the dashboard to see what needs you.
+- **Queue edits.** Keep waiting messages and their attachments with the right chat, even when a save fails.
+- **Relay access.** Supported hosts can turn on **Connect from anywhere** without an invite word.
+- **Agent accounts and programs.** See your accounts in one place, sign out where supported, and check which copy of an agent's program Fox runs.
 
-[Everything new in beta 7](./docs/releases/2.0.0-beta.7.md)
+[Everything new in beta 8](./docs/releases/2.0.0-beta.8.md)
 
 ## Install beta 7
 

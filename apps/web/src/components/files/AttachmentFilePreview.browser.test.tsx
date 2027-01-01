@@ -1119,9 +1119,15 @@ it("copies selected CSV cells as rows and columns", async () => {
     "-1 item,-1:30,-5%",
     ...Array.from({ length: 300 }, (_, i) => `n${i + 5},c,d`),
   ];
+  const indexed = Promise.withResolvers<void>();
   await using screen = await render(
     <div className="flex h-96 w-[700px]">
-      <LargeTextViewer name="people.csv" text={lines.join("\n")} delimiter="," />
+      <LargeTextViewer
+        name="people.csv"
+        text={lines.join("\n")}
+        delimiter=","
+        onLoad={indexed.resolve}
+      />
       <div className="invisible">another open file</div>
       <p>after</p>
     </div>,
@@ -1159,17 +1165,24 @@ it("copies selected CSV cells as rows and columns", async () => {
   expect(copy([cell(2, 1), 0], [cell(2, 1), 2])).toBeNull();
   expect(copy([cell(2, 1), 0], [cell(2, 2), 0])).toBeNull();
 
-  const scroller = screen.container.querySelector<HTMLElement>("[aria-keyshortcuts]")!;
+  await indexed.promise;
   await vi.waitFor(() => {
-    scroller.scrollTop = 100 * 29;
-    expect(cell(101, 1).textContent).toBe("n101");
+    expect(screen.container.querySelector('[role="table"]')?.getAttribute("aria-rowcount")).toBe(
+      String(lines.length),
+    );
   });
+  const scroller = screen.container.querySelector<HTMLElement>("[aria-keyshortcuts]")!;
+  scroller.scrollTop = scroller.scrollHeight / 3;
   // The rows between the header and the first one on the page are gone, so the header goes too.
-  const mounted = [...screen.container.querySelectorAll<HTMLElement>("[data-preview-row]")];
-  const first = Number(mounted[0]!.dataset.previewRow);
-  expect(first).toBeLessThan(102);
-  expect(copy([cell(0, 1), 0], [cell(102, 3), 1])).toBe(
-    Array.from({ length: 103 - first }, (_, i) => `n${first + i}\tc\td`).join("\r\n"),
+  const first = await vi.waitFor(() => {
+    const mounted = screen.container.querySelector<HTMLElement>("[data-preview-row]");
+    const row = Number(mounted?.dataset.previewRow);
+    expect(row).toBeGreaterThan(4);
+    expect(cell(row + 2, 1).textContent).toBe(`n${row + 2}`);
+    return row;
+  });
+  expect(copy([cell(0, 1), 0], [cell(first + 2, 3), 1])).toBe(
+    Array.from({ length: 3 }, (_, i) => `n${first + i}\tc\td`).join("\r\n"),
   );
 
   const row = (r: number, from = 1, to = 10) =>

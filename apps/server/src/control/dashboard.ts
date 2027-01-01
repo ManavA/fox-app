@@ -135,5 +135,5 @@ const dashboard = dashboardRoute(
 );
 
 export const layer = Layer.merge(dashboard, dashboardHandoffRoutes).pipe(
-  Layer.provide(dashboardHandoffLayer),
+  HttpRouter.provideRequest(dashboardHandoffLayer),
 );

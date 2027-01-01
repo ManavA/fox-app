@@ -1301,9 +1301,9 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
         expectedAttachments: [first.id],
         text: message.text,
       };
-      const decodeCommand = Schema.decodeUnknownSync(OrchestrationV2Command);
+      const decodeCommand = Schema.decodeUnknownEffect(OrchestrationV2Command);
       yield* orchestrator.dispatch(
-        decodeCommand({
+        yield* decodeCommand({
           ...edit,
           commandId: CommandId.make("queued-edit-conflict:first"),
           attachments: [first, second],
@@ -1311,7 +1311,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       );
       const error = yield* orchestrator
         .dispatch(
-          decodeCommand({
+          yield* decodeCommand({
             ...edit,
             commandId: CommandId.make("queued-edit-conflict:second"),
             attachments: [first, file("third")],

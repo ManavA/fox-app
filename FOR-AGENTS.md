@@ -145,12 +145,23 @@ Offer one of these that fits the person's project:
 - **Can I use local models?** Yes, for chat titles, commit messages and pull request text through Ollama or LM Studio, and for speech.
 - **How do I update?** Beta 6 updates itself under **Settings → About**. From an older beta, let agents and terminals finish, quit Fox, and replace the app in **Applications** using the beta 7 DMG. Fox keeps chats, settings, and memory. Beta 6 cannot open data that beta 7 has used: see [going back](./docs/releases/2.0.0-beta.7.md#going-back-to-beta-6).
 
+## New in beta 8
+
+- Choose **New folder** from the project picker when adding a project, starting a chat, setting up a Bot, or making a scheduled task.
+- Shell commands use theme colours. Long command output can fold, file links open from the output, and Files and Changes show diagnostics.
+- Chat progress shows checklists, waiting messages, and workers. Fox shows the next step while a workflow follows its planned order. Editing a queued message keeps its attachments with its chat.
+- In **Settings → Sharing & access**, use **Let another agent control Fox** to connect an outside agent. Check active work with `t3_control_overview`, `fox-app thread overview` on the host, or **Open dashboard** in Settings. Starting, messaging, or stopping chats requires the right access. [Outside agents](./docs/user/outside-agents.md)
+- A supported host can use the hosted relay without an invite word after the person turns on **Connect from anywhere**. [Remote access](./docs/user/remote-access.md)
+- **Settings → Agents & accounts** lists agent accounts and offers sign-out where supported. In an agent's settings, **Program in use** shows its path and version when known. **Use this program** selects another copy when Fox finds one and settings permit the change.
+
+[Beta 8 release notes](./docs/releases/2.0.0-beta.8.md)
+
 ## Check the installed version
 
 Use `fox-app --version`. For beta 7, see the [release notes](./docs/releases/2.0.0-beta.7.md) and the [README beta limits](./README.md#beta-limits). The beta DMG requires Apple silicon and macOS 13 or later. Computer control needs macOS 14 or later.
 
 - **Restarts and updates.** Fox downloads updates in the background and installs them while the person is away, at quit, or after at most 24 hours with a ten-minute countdown. It never ends a running turn. After a day, open terminals and dev servers no longer hold it back. **Settings → Maintenance → Continue chats after restarts** resumes supported chats. **Keep terminals running when Fox restarts** is off by default and applies to new shells. Other terminals reopen with scrollback, and agent tabs can resume if their program saved the conversation. Computer control stops when the person quits Fox.
-- **Paired computers.** Pair only computers the person owns. A swarm can use both once the person allows workers and **My work may go there**. Fox compares the share of worker slots in use, then free memory. The computers need the same Git repository. With permission from the paired computer, the person can answer a worker from the computer that started it. Turn on FoxDB memory sync for the chosen projects on both computers. Off-network access through the encrypted relay at `relay.foxapp.us` is by invitation.
+- **Paired computers.** Pair only computers the person owns. A swarm can use both once the person allows workers and **My work may go there**. Fox compares the share of worker slots in use, then free memory. The computers need the same Git repository. With permission from the paired computer, the person can answer a worker from the computer that started it. Turn on FoxDB memory sync for the chosen projects on both computers. Supported hosts can turn on off-network access through the encrypted relay at `relay.foxapp.us` without an invite word.
 - **Recursive learning.** A suggested rule waits for **Use it** in **Settings → Learning**. Fox shows later check results with and without the approved rule. **Undo** removes the rule and its FoxDB copy. `fox-app learning try` tests a rule with Codex without enabling it. A local model can suggest edits to saved skills. If skill testing is on, Fox shows what changed and what the trials measured on past work or faults it added. **Undo** restores the previous skill. Skill tests need enough suitable project tasks and tests that run offline.
 - **Setup and terminals.** Setup walks through connecting an agent and opening a project. Less common settings are under **Advanced**. Saved skills appear in the project’s skill list. Fox uses readable colours in light terminals and reports them to Codex. The Mac fix stops Fox’s shell check from closing a terminal during startup.
 - **`fox-app terminal`.** Open terminals, read output, send input, and wait for a program to finish or need input. Check your access before opening a pane.
