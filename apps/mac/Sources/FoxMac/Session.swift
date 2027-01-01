@@ -19,6 +19,7 @@ struct Destination: Codable, Equatable {
     guard let url = parts.url else { throw FoxClientError.invalidEndpoint }
     return url
   }
+  /// Without encryption only this device, private networks and the address range of Tailscale. A person allows each one once.
   static func allows(_ parts: URLComponents) -> Bool {
     guard let host = parts.host?.lowercased(), !host.isEmpty,
       parts.user == nil, parts.password == nil
@@ -26,29 +27,25 @@ struct Destination: Codable, Equatable {
     if parts.scheme == "https" { return true }
     guard parts.scheme == "http" else { return false }
     if ["127.0.0.1", "localhost", "::1", "[::1]"].contains(host) { return true }
-    #if FOX_STORE
-      if host.hasSuffix(".local") {
-        return host.utf8.count <= 253 && host.split(separator: ".", omittingEmptySubsequences: false)
-          .allSatisfy { label in
-            (1...63).contains(label.utf8.count) && label.first != "-" && label.last != "-"
-              && label.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
-          }
-      }
-      if host.first == "[", host.last == "]" {
-        var address = in6_addr()
-        return inet_pton(AF_INET6, String(host.dropFirst().dropLast()), &address) == 1
-          && address.__u6_addr.__u6_addr8.0 == 0xfd
-      }
-      let bytes = host.split(separator: ".").compactMap { UInt8($0) }
-      guard bytes.count == 4, bytes.map(String.init).joined(separator: ".") == host else {
-        return false
-      }
-      let a = bytes[0], b = bytes[1]
-      return a == 10 || (a == 192 && b == 168) || (a == 172 && (16...31).contains(b))
-        || (a == 100 && (64...127).contains(b))
-    #else
+    if host.hasSuffix(".local") {
+      return host.utf8.count <= 253 && host.split(separator: ".", omittingEmptySubsequences: false)
+        .allSatisfy { label in
+          (1...63).contains(label.utf8.count) && label.first != "-" && label.last != "-"
+            && label.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+        }
+    }
+    if host.first == "[", host.last == "]" {
+      var address = in6_addr()
+      return inet_pton(AF_INET6, String(host.dropFirst().dropLast()), &address) == 1
+        && address.__u6_addr.__u6_addr8.0 == 0xfd
+    }
+    let bytes = host.split(separator: ".").compactMap { UInt8($0) }
+    guard bytes.count == 4, bytes.map(String.init).joined(separator: ".") == host else {
       return false
-    #endif
+    }
+    let a = bytes[0], b = bytes[1]
+    return a == 10 || (a == 192 && b == 168) || (a == 172 && (16...31).contains(b))
+      || (a == 100 && (64...127).contains(b))
   }
 
   // The server on this Mac can take another port at each start.

@@ -56,14 +56,14 @@ extension Settings {
       label: current == nil ? (workspace.live ? "Connected computer" : "Studio Mac") : computerName(id, owner?.machine == "Server" ? current?.base.host : owner?.machine),
       shell: workspace.ownShell, host: workspace.connected ? workspace.server as? any ProjectSettingsHost : nil,
       server: workspace.connected ? workspace.server : nil, permissions: workspace.permissions,
-      address: current?.base.absoluteString)
+      address: (root?.address(of: id) ?? current?.base)?.absoluteString)
     var known = [local]
     if let root, let destination = root.destination, destination.environmentID != id {
       let workspace = root.workspace
       known.append(.init(id: destination.environmentID, label: computerName(destination.environmentID, root.machine == "Server" ? destination.base.host : root.machine), shell: workspace.ownShell,
         host: workspace.connected ? workspace.server as? any ProjectSettingsHost : nil,
         server: workspace.connected ? workspace.server : nil, permissions: workspace.permissions,
-        address: destination.base.absoluteString))
+        address: (root.address(of: destination.environmentID) ?? destination.base).absoluteString))
     }
     let included = Set(known.map(\.id))
     return known + (root?.pairedEnvironments ?? []).filter { !included.contains($0.environmentID) }.map { peer in
@@ -72,7 +72,7 @@ extension Settings {
       let server = permissions == nil ? nil : root?.pairedServers[id]
       return .init(id: id, label: computerName(id, peer.base.host),
         shell: root?.workspace.pairedProjectShells[id]?.1 ?? ShellState(),
-        host: server, server: server, permissions: permissions ?? [], address: peer.base.absoluteString)
+        host: server, server: server, permissions: permissions ?? [], address: (root?.address(of: id) ?? peer.base).absoluteString)
     }
   }
 

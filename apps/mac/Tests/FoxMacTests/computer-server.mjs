@@ -134,6 +134,8 @@ const device = (id, name) => ({
 });
 let revoked = false;
 let quiet = false;
+// What goes wrong at this address.
+const trouble = new Set();
 let index = "ready";
 let indexing = null;
 let sequence = 1;
@@ -159,6 +161,10 @@ const http = NodeHttp.createServer((incoming, response) => {
     for (const connection of connections) connection.terminate();
     return reply(200, {});
   }
+  if (path.startsWith("/test/trouble/")) {
+    trouble.add(path.split("/").pop());
+    return reply(200, {});
+  }
   if (path === "/test/return") {
     quiet = false;
     return reply(200, {});
@@ -173,14 +179,16 @@ const http = NodeHttp.createServer((incoming, response) => {
     return reply(200, {});
   }
   if (quiet) return incoming.socket.destroy();
-  if (path === "/.well-known/t3/environment")
-    return reply(200, {
+  if (path === "/.well-known/t3/environment") {
+    const answer = () => reply(200, {
       environmentId: environment,
       label,
       serverVersion: "fixture",
       orchestrationProtocolVersion: 2,
       capabilities: {},
     });
+    return trouble.has("slow-answer") ? setTimeout(answer, 1000) : answer();
+  }
   if (revoked) return reply(401, {});
   if (path === "/api/auth/session")
     return reply(200, {
@@ -189,7 +197,10 @@ const http = NodeHttp.createServer((incoming, response) => {
       scopes: permissions,
       sessionId: "session-1",
     });
-  if (path.startsWith("/api/auth/websocket-ticket")) return reply(200, { ticket: "fixture" });
+  if (path.startsWith("/api/auth/websocket-ticket")) {
+    const answer = () => reply(200, { ticket: "fixture" });
+    return trouble.has("slow-ticket") ? setTimeout(answer, 1500) : answer();
+  }
   if (path === "/api/auth/clients/revoke") {
     let text = "";
     incoming.on("data", (part) => (text += part));
@@ -203,11 +214,14 @@ const http = NodeHttp.createServer((incoming, response) => {
     });
     return;
   }
-  if (path === "/oauth/token")
+  if (path === "/oauth/token") {
+    log.push({ tag: "oauth.token", payload: {} });
+    if (trouble.has("used-code")) return reply(400, {});
     return reply(200, { access_token: "fixture", token_type: "DPoP", expires_in: 3600 });
+  }
   return reply(404, {});
 });
-const sockets = new WebSocketServer({ server: http });
+const sockets = new WebSocketServer({ server: http, verifyClient: () => !trouble.has("no-socket") });
 const shells = new Set();
 const chats = new Set();
 const terminals = new Set();

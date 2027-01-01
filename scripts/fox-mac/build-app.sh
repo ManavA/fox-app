@@ -67,7 +67,8 @@ cat >"$contents/Info.plist" <<PLIST
 <key>NSSpeechRecognitionUsageDescription</key><string>Fox uses on-device speech recognition to turn dictation into draft chat text.</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSPrincipalClass</key><string>NSApplication</string>
-<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
+<key>NSLocalNetworkUsageDescription</key><string>Fox connects to the computers you choose on your local network.</string>
+<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/><key>NSExceptionDomains</key><dict><key>100.64.0.0/10</key><dict><key>NSExceptionAllowsInsecureHTTPLoads</key><true/></dict></dict></dict>
 </dict></plist>
 PLIST
 if [[ -n ${T3CODE_CLERK_PUBLISHABLE_KEY:-} && -n ${T3CODE_CLERK_CLI_OAUTH_CLIENT_ID:-} && -n ${T3CODE_RELAY_URL:-} ]]; then

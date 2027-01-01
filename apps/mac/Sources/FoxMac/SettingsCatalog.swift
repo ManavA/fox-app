@@ -276,6 +276,8 @@ extension Settings {
       SearchResult(.computers, "Phones, tablets and browsers", "devices clients sessions revoke sign out phone iphone ipad pair connected sharing & access",
         row: "Phones, tablets and browsers"),
       SearchResult(.computers, "Computers", "paired pair link machine workers memory computer connect", row: "Computers"),
+      .row(.computers, "Routes", "route address add another lan tailscale network"),
+      .row(.computers, "Reach my computers from anywhere", "relay remote invite word network"),
       .row(.computers, "Shared memory", "notes foxdb projects"),
       SearchResult(.access, "Sharing & access", "links invite sign out others shared chats"),
       .row(.access, "MCP URL", "another app"),

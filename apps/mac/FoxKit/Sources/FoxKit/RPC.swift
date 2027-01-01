@@ -32,6 +32,9 @@ package func issueTrackerFailureDetail(_ data: Data) -> String? {
   }
   // These two send their words as `detail`. `message` is only a getter in the contracts.
   if detail?["_tag"] == .string("ProviderSetupError") || detail?["_tag"] == .string("PlanError") { return detail?["detail"]?.string }
+  if detail?["_tag"] == .string("PairingError"), detail?["reason"] == .string("relay_address") {
+    return "Enter an address that starts with https://."
+  }
   // Its words name a permission by its code. The general text says where to look.
   if detail?["_tag"] == .string("EnvironmentAuthorizationError") { return nil }
   return detail?["message"]?.string.flatMap { $0.isEmpty ? nil : $0 }
@@ -192,7 +195,13 @@ private final class Subscription {
 
 actor Link {
   let model: FoxModel
-  private let auth: SignIn
+  private var auth: SignIn
+  /// Every address of this computer, preferred first. Empty when it has only the one in `auth`.
+  private(set) var routes: [SignIn]
+  private(set) var refused = Set<URL>()
+  private var failed: [URL: ContinuousClock.Instant] = [:]
+  private var generation = 0
+  private var telemetry: DeviceTelemetry?
   private var shell = ShellProjection()
   private var pagedSettledChats = false
   private let shellKey = UUID()
@@ -244,8 +253,9 @@ actor Link {
   private var pending: [String: CheckedContinuation<Data, Error>] = [:]
   private var awaitingPong = false
 
-  init(auth: SignIn, model: FoxModel) {
+  init(auth: SignIn, model: FoxModel, routes: [SignIn] = []) {
     self.auth = auth
+    self.routes = routes
     self.model = model
   }
   private func next() -> String {
@@ -433,6 +443,7 @@ actor Link {
     case .foreground: background = false
     case .networkChanged: break
     }
+    failed = [:]
     retry?.cancel()
     if asleep || background {
       state = .waiting(retryAt: .distantFuture)
@@ -467,7 +478,7 @@ actor Link {
       state = .connecting
       let began = ContinuousClock.now
       do {
-        let (ws, info) = try await auth.open()
+        let (ws, info) = try await open()
         guard stopped == nil else {
           ws.cancel()
           return
@@ -514,7 +525,7 @@ actor Link {
       while !Task.isCancelled {
         try await Task.sleep(for: .seconds(15))
         do { try await auth.renewIfNeeded() } catch FoxClientError.needsPairing {
-          try? await signOut()
+          if routes.count > 1 { ws.cancel() } else { try? await signOut() }
           return
         } catch {
           ws.cancel()
@@ -590,7 +601,58 @@ actor Link {
   func signOut() async throws {
     state = .needsPairing
     close(.needsPairing)
+    for route in routes where route !== auth { try await route.forget() }
     try await auth.forget()
+  }
+
+  var routeState: RouteState {
+    if case .ready = state { return .init(active: auth.base, refused: refused) }
+    return .init(refused: refused)
+  }
+  /// True for a route that failed a short while ago. It waits while the others are tried.
+  func rests(_ route: SignIn) -> Bool { failed[route.base].map { $0.duration(to: .now) < .seconds(60) } == true }
+
+  private func open() async throws -> (URLSessionWebSocketTask, ServerInfo) {
+    let turn = generation
+    do {
+      let route: SignIn, ws: URLSessionWebSocketTask, info: ServerInfo
+      if routes.count > 1 { (route, ws, info) = try await openFirstRoute(turn) }
+      else {
+        route = routes.first ?? auth
+        (ws, info) = try await route.open()
+      }
+      guard turn == generation else {
+        ws.cancel()
+        throw FoxClientError.disconnected
+      }
+      auth = route
+      refused.remove(route.base)
+      failed[route.base] = nil
+      return (ws, info)
+    } catch {
+      // The addresses changed meanwhile, so this answer says nothing about the ones that remain.
+      throw turn == generation ? error : FoxClientError.disconnected
+    }
+  }
+
+  func refuse(_ route: SignIn, _ turn: Int) { if turn == generation { refused.insert(route.base) } }
+  func fail(_ route: SignIn, _ turn: Int) { if turn == generation { failed[route.base] = .now } }
+
+  func changeRoutes(_ fresh: [SignIn], renewed: URL?) async -> Bool {
+    guard stopped == nil, let preferred = fresh.first else { return false }
+    generation += 1
+    failed = [:]
+    let old = routes.isEmpty ? [auth] : routes
+    routes = fresh.map { route in old.first { $0.base == route.base && route.base != renewed } ?? route }
+    refused = refused.filter { base in base != renewed && routes.contains { $0.base == base } }
+    if !routes.contains(where: { $0 === auth }) || old.first?.base != preferred.base && auth.base != preferred.base {
+      auth = routes[0]
+      cut()
+    }
+    retry?.cancel()
+    if let telemetry { for route in routes { await route.setDeviceTelemetry(telemetry) } }
+    for route in old where !fresh.contains(where: { $0.base == route.base }) { try? await route.forget() }
+    return true
   }
   #if os(macOS) && !FOX_STORE
     func desktopActivity(_ method: String, handoff: UUID?) async throws -> Bool {
@@ -599,14 +661,18 @@ actor Link {
   #endif
 
   func pairingToken() async throws -> String { try await auth.pairingToken() }
-  func setDeviceTelemetry(_ choice: DeviceTelemetry) async { await auth.setDeviceTelemetry(choice) }
+  func setDeviceTelemetry(_ choice: DeviceTelemetry) async {
+    telemetry = choice
+    for route in routes where route !== auth { await route.setDeviceTelemetry(choice) }
+    await auth.setDeviceTelemetry(choice)
+  }
   func phoneCredential(scopes: [String]? = nil) async throws -> SignIn.PhoneCredential { try await auth.phoneCredential(scopes: scopes) }
   func revokePhoneCredential(_ id: String) async throws { try await auth.revokePhoneCredential(id) }
   func revoke(_ id: String) async throws { try await auth.revoke(id) }
   func revokeDevice(_ key: String) async throws { try await auth.revokeDevice(key) }
   func refresh() async throws {
     do { _ = try await auth.refresh() } catch FoxClientError.needsPairing {
-      try await signOut()
+      if routes.count > 1 { cut() } else { try await signOut() }
       throw FoxClientError.needsPairing
     }
   }

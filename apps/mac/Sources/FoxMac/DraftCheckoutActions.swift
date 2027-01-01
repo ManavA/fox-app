@@ -122,11 +122,7 @@ extension Conversation {
           let pairing = try await remote.pairComposerMachine(id)
           guard pairing.type == "credential", pairing.environmentId == id,
             let credential = pairing.credential, let store = root.pairedSessionStore,
-            let base = pairing.urls.first(where: { url in
-              guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-                parts.query == nil, parts.fragment == nil else { return false }
-              return Destination.allows(parts)
-            }) else {
+            let base = PlainAddress.usable(pairing.urls, in: root.workspaceDefaults) else {
             throw FoxClientError.rejected(NativeStrings.text("Add this computer before running a chat there."))
           }
           let linked = try RemoteServer(base: base, credential: .pairing(credential),

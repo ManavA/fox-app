@@ -218,7 +218,7 @@ import Testing
     }
     #expect(!fixture.views(NSButton.self).contains { $0.accessibilityLabel()?.hasPrefix("Remove") == true })
     try fixture.press("Details Studio Mac")
-    #expect(!fixture.views(NSButton.self).contains { $0.accessibilityLabel() == "Remove Studio Mac" })
+    #expect(!fixture.views(NSButton.self).contains { $0.accessibilityLabel() == "Remove computer Studio Mac" })
   }
 
   @Test func removingAsksOnceAndEndsTheDevice() async throws {
@@ -421,8 +421,18 @@ extension JSONValue {
     contentView = view
   }
   override var attachedSheet: NSWindow? { held }
-  override func beginSheet(_ sheet: NSWindow, completionHandler: ((NSApplication.ModalResponse) -> Void)? = nil) { held = sheet }
+  private var ended: ((NSApplication.ModalResponse) -> Void)?
+  override func beginSheet(_ sheet: NSWindow, completionHandler: ((NSApplication.ModalResponse) -> Void)? = nil) {
+    held = sheet
+    ended = completionHandler
+  }
   override func endSheet(_ sheet: NSWindow) { held = nil }
+  override func endSheet(_ sheet: NSWindow, returnCode: NSApplication.ModalResponse) {
+    held = nil
+    let run = ended
+    ended = nil
+    run?(returnCode)
+  }
 
   private func all(_ view: NSView?) -> [NSView] { view.map { [$0] + $0.subviews.flatMap(all) } ?? [] }
   var texts: [String] { all(held?.contentView).compactMap { ($0 as? NSTextField)?.stringValue } }

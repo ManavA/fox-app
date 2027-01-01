@@ -36,14 +36,15 @@ extension Application {
   func startComputers() {
     guard let store = pairedSessionStore else { return }
     for peer in pairedEnvironments where peer.environmentID != destination?.environmentID {
-      let asks = record(for: peer.environmentID)?.paused != true && !PlainAddress.accepted(peer.base, in: workspaceDefaults)
-      addComputer(peer, paused: asks ? true : nil) { try Self.connectComputer(peer, store) }?.asks = asks
+      let routes = Self.usableRoutes(of: peer, record(for: peer.environmentID), in: workspaceDefaults)
+      let asks = record(for: peer.environmentID)?.paused != true && routes.isEmpty
+      addComputer(peer, paused: asks ? true : nil) { try Self.connectComputer(peer, routes, store) }?.asks = asks
       if asks { refreshComputerMarks() }
     }
   }
 
-  private static func connectComputer(_ peer: Destination, _ store: any WorkspaceKeyStore) throws -> RemoteServer {
-    try RemoteServer(base: peer.base, credential: .stored,
+  private static func connectComputer(_ peer: Destination, _ routes: [URL], _ store: any WorkspaceKeyStore) throws -> RemoteServer {
+    try RemoteServer(routes: routes,
       model: FoxModel(instanceId: "codex", model: "default"),
       expectedEnvironmentID: peer.environmentID, store: store)
   }
@@ -154,6 +155,7 @@ extension Application {
   func connection(_ state: ConnectionState, of computer: Computer, _ marked: RemoteServer) {
     let wasConnected = computer.facts.connected
     computer.state = state
+    followRoutes(of: computer.id, marked)
     if case .ready(let info) = state {
       computer.facts.connected = true
       activityReport.report()
@@ -372,15 +374,21 @@ extension Application {
   }
 
   func join(_ peer: Destination, _ server: RemoteServer, name: String) {
+    let known = pairedEnvironments.contains { $0.environmentID == peer.environmentID }
+    let routes = known ? RouteKind.adding(peer.base, to: routes(of: peer.environmentID)) : []
     pairedEnvironments.removeAll { $0.environmentID == peer.environmentID }
     pairedEnvironments.append(peer)
     changeRecord(peer.environmentID) {
       $0.name = name
       $0.paused = nil
+      $0.routes = routes.count > 1 ? routes : nil
     }
     computersPaired?(pairedEnvironments)
     if runsInTheAppSandbox { refreshCommands() }
     addComputer(peer, paused: false) { server }
+    guard routes.count > 1, let store = pairedSessionStore else { return }
+    let usable = Self.usableRoutes(of: peer, record(for: peer.environmentID), in: workspaceDefaults)
+    Task { _ = try? await server.changeRoutes(usable, environmentID: peer.environmentID, store: store) }
   }
 
   nonisolated static func waitUntilReady(_ server: RemoteServer) async throws -> ServerInfo {
@@ -438,8 +446,9 @@ extension Application {
 
   func resumeComputer(_ id: String) {
     guard let computer = computers.first(where: { $0.id == id }) else { return }
-    guard PlainAddress.accepted(computer.destination.base, in: workspaceDefaults) else {
-      let base = computer.destination.base
+    let routes = Self.usableRoutes(of: computer.destination, record(for: id), in: workspaceDefaults)
+    guard !routes.isEmpty else {
+      let base = self.routes(of: id).first ?? computer.destination.base
       askPlain(base, main) { [weak self] in
         guard let self else { return }
         PlainAddress.accept(base, in: workspaceDefaults)
@@ -448,7 +457,7 @@ extension Application {
       return
     }
     let peer = computer.destination, store = pairedSessionStore
-    guard let connect = store.map({ store in { try Self.connectComputer(peer, store) } }) ?? computer.connect else { return }
+    guard let connect = store.map({ store in { try Self.connectComputer(peer, routes, store) } }) ?? computer.connect else { return }
     changeRecord(id) { $0.paused = nil }
     addComputer(peer, paused: false, connect: connect)
   }
@@ -475,7 +484,8 @@ extension Application {
         if let tree { w.tabs.replace(tab, with: tree) } else { w.tabs.close(tab) }
       }
     }
-    let raw = computer.raw
+    let raw = computer.raw, addresses = Set(routes(of: id) + [computer.destination.savedBase])
+    routeStates[id] = nil
     stopComputer(computer)
     computers.removeAll { $0 === computer }
     pairedEnvironments.removeAll { $0.environmentID == id }
@@ -488,10 +498,10 @@ extension Application {
     if destination != nil { computerRecords = savedRecords }
     computersPaired?(pairedEnvironments)
     if runsInTheAppSandbox { refreshCommands() }
-    let store = pairedSessionStore, peer = computer.destination
+    let store = pairedSessionStore
     Task {
       try? await raw?.signOut()
-      try? await store?.save(nil, base: peer.savedBase, environmentID: peer.environmentID)
+      for base in addresses { try? await store?.save(nil, base: base, environmentID: id) }
     }
     refreshSettingsComputers()
     refreshComputerMarks()
@@ -506,7 +516,10 @@ extension Application {
       let next = computers.first(where: { $0.facts.connected }) ?? computers.first else { return }
     var saved = snapshot()
     saved = saved.opening(on: next.id, instead: homeID, keepingPrevious: !forgetting)
-    changeRecord(homeID) { $0.paused = forgetting ? nil : true }
+    changeRecord(homeID) {
+      $0.paused = forgetting ? nil : true
+      if forgetting { $0.routes = nil }
+    }
     if forgetting {
       pairedEnvironments.removeAll { $0.environmentID == homeID }
       LastScreen.forget(destination)

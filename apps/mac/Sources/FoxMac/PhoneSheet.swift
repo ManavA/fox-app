@@ -513,14 +513,17 @@ extension Workspace {
   /// `peer` is another computer of this window; nil is the one it opened with.
   func phoneRoutes(_ peer: Computer?) -> PhoneRoutes {
     let app = owner?.root
-    let base = peer?.facts.destination?.base ?? app?.destination?.base
-    let outside = base.flatMap { ["127.0.0.1", "localhost", "::1", "[::1]"].contains($0.host ?? "") ? nil : $0 }
-    guard peer == nil else { return PhoneRoutes(local: { outside }) }
+    let outside = { [weak app, weak peer] in
+      (peer?.facts.destination ?? app?.homeDestination).flatMap {
+        ["127.0.0.1", "localhost", "::1", "[::1]"].contains($0.base.host ?? "") ? nil : $0.base
+      }
+    }
+    guard peer == nil else { return PhoneRoutes(local: outside) }
     #if FOX_STORE
-      return PhoneRoutes(local: { outside })
+      return PhoneRoutes(local: outside)
     #else
       let here = app?.allowPhoneNetwork != nil
-      return PhoneRoutes(local: { [weak app] in app?.phoneNetworkURL?() ?? outside }, network: { here ? PhoneNetwork(Engine.networkAddresses()) : .open },
+      return PhoneRoutes(local: { [weak app] in app?.phoneNetworkURL?() ?? outside() }, network: { here ? PhoneNetwork(Engine.networkAddresses()) : .open },
         openLocal: app?.allowPhoneNetwork, openTailscale: app?.allowPhoneTailscale, paired: { [weak app] _ in app?.phonePaired?() })
     #endif
   }

@@ -104,6 +104,9 @@ final class Welcome: Surface {
   let main: NSWindow
   let welcome = Welcome(Style(Preferences()))
   let store: PatientKeys
+  lazy var ask: (URL, @escaping () -> Void) -> Void = { [weak self] base, allow in
+    if let self { PlainAddress.ask(base, main, allow) }
+  }
   private var noteBeforeKeychain: String?
   private var waitsForKeychain = false
   var app: Application?
@@ -350,8 +353,21 @@ final class Welcome: Surface {
     welcome.layoutSubtreeIfNeeded()
     main.makeFirstResponder(welcome.field)
   }
+  private func plainBase(previous: Destination?, link: URL?) -> URL? {
+    let base = link.map { try? Destination.origin($0) } ?? previous.flatMap { Application.startRoutes(of: $0).first }
+    return base.flatMap { PlainAddress.accepted($0, in: .standard) ? nil : $0 }
+  }
+
   func connect(local: Bool, previous: Destination? = nil, link: URL? = nil, delay: Int = 0,
     replacing: Bool = false) {
+    if !local, let base = plainBase(previous: previous, link: link) {
+      if link == nil { showWelcome() }
+      ask(base) { [weak self] in
+        PlainAddress.accept(base, in: .standard)
+        self?.connect(local: false, previous: previous, link: link)
+      }
+      return
+    }
     task?.cancel()
     self.replacing = replacing
     welcome.showLog = false
@@ -382,7 +398,7 @@ final class Welcome: Surface {
         } else if let previous {
           base = previous.base
           server = try RemoteServer(
-            base: base, credential: .stored, model: model,
+            routes: Application.startRoutes(of: previous), model: model,
             expectedEnvironmentID: previous.environmentID, store: store)
         } else {
           throw FoxClientError.invalidEndpoint
@@ -395,6 +411,10 @@ final class Welcome: Surface {
             return
           }
           if app == nil || self.replacing, let destination = opening(state, base: base, previous: known, local: local) {
+            if link != nil {
+              await Application.keepPairing(base, of: destination.environmentID, known: paired, store: store)
+              _ = try? await server.changeRoutes(Application.startRoutes(of: destination), environmentID: destination.environmentID, store: store)
+            }
             let key = await keyForStart(destination)
             try Task.checkCancellation()
             UserDefaults.standard.set(try JSONEncoder().encode(destination), forKey: "destination")

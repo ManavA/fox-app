@@ -3,15 +3,15 @@
   import FoxKit
 
   @MainActor final class Launcher: NSObject, NSApplicationDelegate {
-    let main = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 680, height: 640),
-      styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
-    )
+    let main: NSWindow
     let welcome = StoreWelcome()
     let store: PatientKeys
     private let defaults: UserDefaults
 
-    init(store: any WorkspaceKeyStore = NativeKeychain(), defaults: UserDefaults = .standard) {
+    init(store: any WorkspaceKeyStore = NativeKeychain(), defaults: UserDefaults = .standard, window: NSWindow? = nil) {
+      main = window ?? NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 680, height: 640),
+        styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
       self.store = PatientKeys(store)
       self.defaults = defaults
       super.init()
@@ -224,7 +224,7 @@
       return previous
     }
 
-    private func connect(local: Bool = false, previous: Destination? = nil, link: URL? = nil, delay: Int = 0) {
+    func connect(local: Bool = false, previous: Destination? = nil, link: URL? = nil, delay: Int = 0) {
       task?.cancel()
       #if FOX_STORE_ENGINE
         if local { welcome.showStarting() }
@@ -255,7 +255,7 @@
           } else if let previous {
             base = previous.base
             server = try RemoteServer(
-              base: base, credential: .stored, model: model,
+              routes: Application.startRoutes(of: previous), model: model,
               expectedEnvironmentID: previous.environmentID, store: store)
           } else {
             return
@@ -263,6 +263,10 @@
           for await state in server.connection() {
             try Task.checkCancellation()
             if app == nil, let destination = opening(state, base: base, previous: previous, local: local) {
+              if link != nil {
+                await Application.keepPairing(base, of: destination.environmentID, known: recent, store: store)
+                _ = try? await server.changeRoutes(Application.startRoutes(of: destination), environmentID: destination.environmentID, store: store)
+              }
               let key = try? await store.workspaceKey(destination)
               try Task.checkCancellation()
               recent = [destination] + recent.filter { $0.base != base && !(local && $0.local) && $0.environmentID != destination.environmentID }.prefix(15)

@@ -20,6 +20,7 @@ extension Settings {
   }
 
   func environmentsPage(_ host: HostPage) {
+    openDetailsForSearch(host)
     let (access, live) = access(host, on: host.target)
     let online = live?.online ?? true
     let pairing = live?.paired ?? host.answer("pairing.subscribe")
@@ -163,7 +164,7 @@ extension Settings {
     }
     var leave: [NSView] = []
     if mayLeave {
-      leave.append(host.button("Remove", for: name, destructive: true) { [weak self] in
+      leave.append(host.button("Remove computer", for: name, destructive: true) { [weak self] in
         guard let pair, host.can("access:write") else {
           self?.workspace.confirmForget(target.id, name: name, over: self?.window)
           return
@@ -178,7 +179,9 @@ extension Settings {
     }
     let version = environment?["serverVersion"]?.string.map { "Fox " + $0 }
     rows.item("Address", [target.address, version].compactMap { $0 }.joined(separator: " · "), controls: leave)
+    if app?.keepsRoutes(target.id) == true { routeRows(host, target.id, name: name) }
     if let pair { sharedWork(host, pair, name: name, removes: !mayLeave) }
+    if target.id == host.target?.id { relayRows(host, access(host, on: target).live?.paired ?? host.answer("pairing.subscribe")) }
   }
 
   private func pairedComputer(_ host: HostPage, _ pair: JSONValue) {

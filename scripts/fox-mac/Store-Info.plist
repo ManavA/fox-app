@@ -25,5 +25,15 @@
   <key>NSHumanReadableCopyright</key><string>© 2026 Fox-App</string>
   <key>ITSAppUsesNonExemptEncryption</key><false/>
   <key>NSLocalNetworkUsageDescription</key><string>Connect to the Fox server you choose on your local network to view chats, projects and terminals.</string>
-  <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsLocalNetworking</key><true/>
+    <key>NSExceptionDomains</key>
+    <dict>
+      <key>100.64.0.0/10</key>
+      <dict>
+        <key>NSExceptionAllowsInsecureHTTPLoads</key><true/>
+      </dict>
+    </dict>
+  </dict>
 </dict></plist>
