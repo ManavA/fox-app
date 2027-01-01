@@ -67,7 +67,7 @@ fn pixels(image: &CGImage, rect: Rect) -> Result<Frame> {
     })
 }
 
-fn content() -> Result<Retained<SCShareableContent>> {
+fn content(limit: Duration) -> Result<Retained<SCShareableContent>> {
     struct Shared(Retained<SCShareableContent>);
     // SAFETY: the content is immutable and handed over whole.
     unsafe impl Send for Shared {}
@@ -85,7 +85,7 @@ fn content() -> Result<Retained<SCShareableContent>> {
             false, false, &handler,
         );
     }
-    match receive.recv_timeout(LIMIT) {
+    match receive.recv_timeout(limit) {
         Ok(Ok(content)) => Ok(content.0),
         Ok(Err(reason)) => Err(fail(
             "failed",
@@ -96,11 +96,16 @@ fn content() -> Result<Retained<SCShareableContent>> {
 }
 
 pub fn capture(subject: &Subject, full: bool) -> Result<Frame> {
+    capture_within(subject, full, LIMIT)
+}
+
+/// `limit` is for each answer of macOS.
+pub fn capture_within(subject: &Subject, full: bool, limit: Duration) -> Result<Frame> {
     let _turn = turn::take(
         &std::env::temp_dir().join("t3-computer-control-capture.lock"),
         TURN_LIMIT,
     );
-    let content = content()?;
+    let content = content(limit)?;
     // SAFETY: plain property reads and initializers with matching argument types.
     let (filter, rect) = unsafe {
         match subject {
@@ -182,6 +187,6 @@ pub fn capture(subject: &Subject, full: bool) -> Result<Frame> {
         );
     }
     receive
-        .recv_timeout(LIMIT)
+        .recv_timeout(limit)
         .map_err(|_| fail("timeout", "macOS did not return a screenshot."))?
 }

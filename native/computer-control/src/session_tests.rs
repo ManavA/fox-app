@@ -1615,7 +1615,10 @@ fn an_open_step_starts_the_app_that_the_call_names() {
         .unwrap(),
     );
     assert!(!closed.is_empty());
-    assert!(world.borrow().log.contains(&"open Notes".to_owned()), "{out:?}");
+    assert!(
+        world.borrow().log.contains(&"open Notes".to_owned()),
+        "{out:?}"
+    );
     let refused = session.act(
         &serde_json::from_value(
             json!({"app": "Notes", "steps": [{"do": "click", "on": "New note"}]}),

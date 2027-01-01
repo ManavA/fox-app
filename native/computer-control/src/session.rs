@@ -619,7 +619,10 @@ impl<B: Backend> Session<B> {
         let opens = input.steps[0].action == Do::Open;
         let closed = opens
             && match input.app.as_deref() {
-                Some(app) => self.backend.windows_where(&|known| is_app(known, app))?.is_empty(),
+                Some(app) => self
+                    .backend
+                    .windows_where(&|known| is_app(known, app))?
+                    .is_empty(),
                 None => true,
             };
         if input.window.is_some() || !closed {

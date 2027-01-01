@@ -56,7 +56,9 @@
           page: privacy + "Microphone"),
         .init(id: "screen-recording", source: "screen",
           name: system.majorVersion >= 15 ? "Screen & System Audio Recording" : "Screen Recording",
-          purpose: "Agents can see the app they work in. If macOS asks to quit Fox, choose Later.",
+          purpose: system.majorVersion >= 15
+            ? "Agents can see the app they work in. If macOS asks to quit Fox, choose Later. It asks once more about the screen: choose Allow."
+            : "Agents can see the app they work in. If macOS asks to quit Fox, choose Later.",
           symbol: "rectangle.dashed.badge.record", page: privacy + "ScreenCapture"),
       ]
     }
@@ -77,9 +79,26 @@
       var askMicrophone: () async -> Void = { _ = await AVCaptureDevice.requestAccess(for: .audio) }
       /// Asks for a permission of a list, so that macOS knows Fox there. This can show a question.
       var ask: (_ id: String, _ part: Bool) -> Void = { _, _ in }
+      /// The first real picture of the screen, at which macOS asks its second question. Whether macOS was asked.
+      var firstCapture: (_ helper: URL) async -> Bool = { _ in false }
 
       static var live: Self {
         var system = Self()
+        system.firstCapture = { helper in
+          let child = Process()
+          child.executableURL = helper
+          child.arguments = ["--first-capture"]
+          child.standardOutput = FileHandle.nullDevice
+          child.standardError = FileHandle.nullDevice
+          let ended = AsyncStream<Int32>.makeStream()
+          child.terminationHandler = {
+            ended.continuation.yield($0.terminationStatus)
+            ended.continuation.finish()
+          }
+          guard (try? child.run()) != nil else { return false }
+          for await status in ended.stream { return status != 2 }
+          return false
+        }
         system.ask = { id, part in
           switch id {
           case "accessibility":
@@ -116,6 +135,8 @@
     }
 
     private static let marker = "permission-card-open"
+    /// macOS repeats its second question by itself after some weeks. Fox brings it once.
+    private static let captured = "screen-question-came"
     /// A later start of Fox must not open the card by itself.
     private static let resumes: TimeInterval = 10 * 60
     private let helper: URL?
@@ -128,6 +149,7 @@
     /// Fox asked about it when the person came back.
     private var offered = false
     private var asking = false
+    private var capturing = false
     /// System Settings has to quit for it, so the person says yes first.
     var askAnew: ((_ answer: @escaping (Bool) -> Void) -> Void)?
     private var card: Card?
@@ -288,6 +310,7 @@
       ask(walk.focus, in: card)
       send(setup, to: card)
       focus(walk.focus)
+      if states["screen-recording"] == "Granted", walk.plan.contains("screen-recording") { bringSecondQuestion() }
       // The grant can arrive while the card opens.
       if states[walk.focus] == "Granted" { advance(after: walk.focus, in: card) }
       Task { [weak self] in
@@ -339,6 +362,18 @@
       }
     }
 
+    /// `then` runs after the answer, or at once where no question comes.
+    private func bringSecondQuestion(_ then: @escaping () -> Void = {}) {
+      guard let helper, version.majorVersion >= 15, !defaults.bool(forKey: Self.captured), !capturing else { return then() }
+      capturing = true
+      Task { [weak self, system] in
+        let came = await system.firstCapture(helper)
+        self?.capturing = false
+        if came { self?.defaults.set(true, forKey: Self.captured) }
+        then()
+      }
+    }
+
     private func focus(_ id: String) {
       onFocus?(id)
       onWalk?(id)
@@ -378,6 +413,13 @@
       case ("read", let id?):
         card.states[id] = event.granted == true ? "Granted" : event.part == true ? "Some apps" : "Not granted"
         change()
+        if id == "screen-recording", event.granted == true {
+          bringSecondQuestion { [weak self, weak card] in
+            guard let self, let card, self.card === card, card.states[id] == "Granted" else { return }
+            advance(after: id, in: card)
+          }
+          return
+        }
         if event.granted == true { advance(after: id, in: card) }
       case ("missing", let id):
         missing = id
@@ -458,7 +500,8 @@
           "confirm": two("Read each point, press OK, then turn it on", "Choose “Bypass System Protections” first."),
         ]
       case "screen-recording":
-        ["drag": window, "switch": two("Turn on the switch for Fox", "Fox is not there? Press + and choose it.")]
+        ["drag": window, "switch": two("Turn on the switch for Fox", "Fox is not there? Press + and choose it.")
+          + " " + NativeStrings.text("macOS then asks once more about the screen. Choose Allow.")]
       default: [:]
       }
     }

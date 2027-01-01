@@ -1052,9 +1052,16 @@ extension Settings {
         let granted = state == "Granted"
         host.rows.item(row.name, row.purpose, controls: state == nil || granted || setup == nil ? [] : [
           host.button(state == "Not in the list" ? "Show again" : "Allow", for: row.name) { setup?.permissions.walk([row.id]) },
-        ], status: state == "Unknown" ? "Could not check" : granted ? "Allowed" : state == "Refused" ? state
-          : EnginePermissions.hint(row, state: state, waits: false, plus: false))
+        ], status: granted ? nil : state == "Unknown" ? "Could not check" : state == "Refused" ? state
+          : EnginePermissions.hint(row, state: state, waits: false, plus: false), liveStatus: granted ? allowedMark() : nil)
       }
+    }
+
+    private func allowedMark() -> NSTextField {
+      let words = NativeStrings.text("Allowed")
+      let label = workspace.s.label("✓ " + words, -3, workspace.s.green, .medium)
+      label.setAccessibilityLabel(words)
+      return label
     }
 
     private func refreshPermissions(again: Bool = false) {

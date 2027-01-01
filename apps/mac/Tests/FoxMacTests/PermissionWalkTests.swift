@@ -298,6 +298,31 @@
       #expect(await permissions.states()["accessibility"] == "Not granted")
     }
 
+    @Test func theSecondScreenQuestionComesRightAfterTheGrantAndOnce() async throws {
+      for (granted, version) in [("", Self.new), ("screen-recording", Self.new), ("", .init(majorVersion: 14, minorVersion: 6, patchVersion: 0))] {
+        let helper = try StandInHelper(granted: granted)
+        defer { helper.remove() }
+        var before = [[String]]()
+        var system = EnginePermissions.System(notifications: { (true, false) }, microphone: { (true, false) })
+        system.firstCapture = { _ in
+          before.append(helper.log)
+          return true
+        }
+        let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
+        for round in 1...2 {
+          let permissions = EnginePermissions(helper: helper.program, defaults: defaults, system: system, again: .milliseconds(40), version: version)
+          #expect(before.count == (round == 1 || version.majorVersion == 14 ? 0 : 1), "a start of Fox asks nothing")
+          var ended = false
+          permissions.onEnd = { ended = true }
+          permissions.walk(["screen-recording", "full-disk-access"], superAgent: true)
+          await until { ended }
+          #expect(before.count == (version.majorVersion == 14 ? 0 : 1), "round \(round)")
+        }
+        if granted.isEmpty { #expect(before.allSatisfy { !$0.contains("full-disk-access") }) }
+      }
+      #expect(EnginePermissions.steps("screen-recording")["switch"]?.contains(NativeStrings.text("macOS then asks once more about the screen. Choose Allow.")) == true)
+    }
+
     @Test func systemSettingsQuitsOnlyAfterAYesInFox() async throws {
       let helper = try talkingHelper(#"{"event":"missing","id":"accessibility"}"#)
       defer { helper.remove() }
