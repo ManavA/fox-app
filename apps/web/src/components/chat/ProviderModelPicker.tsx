@@ -59,7 +59,7 @@ function lockBackgroundScroll(popup: HTMLElement | null) {
     return (
       isElementOfAnyWindow(target) &&
       target.closest(
-        "[data-model-picker-content], [data-model-picker-effort], [data-model-picker-option-menu]",
+        "[data-model-picker-content], [data-model-picker-bots], [data-model-picker-effort], [data-model-picker-option-menu]",
       )
     );
   };
@@ -149,6 +149,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
    * until Escape or an outside press, and picking a model moves focus to its levels.
    */
   effortColumn?: ReactNode;
+  header?: ReactNode;
   footer?: ReactNode;
 }) {
   const composerFloatingLayerProps = useComposerMenuProps();
@@ -580,6 +581,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         {props.effortColumn ? (
           <DockedPickerContext value={{ modelLabel: triggerTitle }}>
             <div className="flex max-h-[min(480px,var(--available-height))] w-95 max-w-[calc(100dvw-16px)] flex-col max-sm:w-full">
+              {props.header}
               {picker}
               <div
                 data-model-picker-effort

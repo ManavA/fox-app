@@ -242,6 +242,7 @@ import {
 import { BackgroundThreadContext } from "./chat/backgroundThread";
 import { ThreadRaces } from "./chat/ThreadRaces";
 import { ThreadGoal } from "./goal/ThreadGoal";
+import { BotChatBar } from "./bots/BotChatBar";
 import { ThreadPlans } from "./commander/ThreadPlans";
 import { useCopyStart } from "./home/useCopyStart";
 import { buildThreadRouteParams } from "../threadRoutes";
@@ -5242,6 +5243,12 @@ export default function ChatView(props: ChatViewProps) {
                     {isServerThread && activeThreadRef !== null ? (
                       <ThreadPlans
                         key={`plans:${routeThreadKey}`}
+                        environmentId={activeThreadRef.environmentId}
+                        threadId={activeThreadRef.threadId}
+                      />
+                    ) : null}
+                    {isServerThread && activeThreadRef !== null ? (
+                      <BotChatBar
                         environmentId={activeThreadRef.environmentId}
                         threadId={activeThreadRef.threadId}
                       />

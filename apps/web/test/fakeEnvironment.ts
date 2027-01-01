@@ -741,6 +741,7 @@ export function installFakeEnvironment(
     readonly nativeTerminalAgents?: ReadonlyArray<NativeTerminalAgent>;
     readonly goals?: boolean;
     readonly plans?: boolean;
+    readonly bots?: boolean;
     readonly savedPrompts?: boolean;
     readonly resultHome?: boolean;
     readonly dshInstalled?: boolean;
@@ -793,6 +794,7 @@ export function installFakeEnvironment(
         dshInstalled: options?.dshInstalled === true,
         ...(options?.goals === true ? { goals: true } : {}),
         ...(options?.plans === true ? { plans: true } : {}),
+        ...(options?.bots === true ? { bots: true } : {}),
         reviewOrder: options?.reviewOrder === true,
         ...(options?.taughtTasks === true ? { taughtTasks: true } : {}),
         ...(options?.runSteps === undefined ? {} : { runSteps: options.runSteps }),

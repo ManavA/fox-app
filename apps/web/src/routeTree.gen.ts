@@ -29,6 +29,7 @@ import { Route as ChatNewRouteImport } from './routes/_chat.new'
 import { Route as ChatMemoryRouteImport } from './routes/_chat.memory'
 import { Route as ChatIssuesRouteImport } from './routes/_chat.issues'
 import { Route as ChatHelpRouteImport } from './routes/_chat.help'
+import { Route as ChatBotsRouteImport } from './routes/_chat.bots'
 import { Route as ThreadsEnvironmentIdThreadIdRouteImport } from './routes/threads.$environmentId.$threadId'
 import { Route as ChatSettingsWorktreesRouteImport } from './routes/_chat.settings.worktrees'
 import { Route as ChatSettingsVoiceRouteImport } from './routes/_chat.settings.voice'
@@ -163,6 +164,11 @@ const ChatIssuesRoute = ChatIssuesRouteImport.update({
 const ChatHelpRoute = ChatHelpRouteImport.update({
   id: '/help',
   path: '/help',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatBotsRoute = ChatBotsRouteImport.update({
+  id: '/bots',
+  path: '/bots',
   getParentRoute: () => ChatRoute,
 } as any)
 const ThreadsEnvironmentIdThreadIdRoute =
@@ -366,6 +372,7 @@ export interface FileRoutesByFullPath {
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/wrapped': typeof WrappedRoute
+  '/bots': typeof ChatBotsRoute
   '/help': typeof ChatHelpRoute
   '/issues': typeof ChatIssuesRoute
   '/memory': typeof ChatMemoryRoute
@@ -422,6 +429,7 @@ export interface FileRoutesByTo {
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/wrapped': typeof WrappedRoute
+  '/bots': typeof ChatBotsRoute
   '/help': typeof ChatHelpRoute
   '/issues': typeof ChatIssuesRoute
   '/memory': typeof ChatMemoryRoute
@@ -481,6 +489,7 @@ export interface FileRoutesById {
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/wrapped': typeof WrappedRoute
+  '/_chat/bots': typeof ChatBotsRoute
   '/_chat/help': typeof ChatHelpRoute
   '/_chat/issues': typeof ChatIssuesRoute
   '/_chat/memory': typeof ChatMemoryRoute
@@ -541,6 +550,7 @@ export interface FileRouteTypes {
     | '/pair'
     | '/welcome'
     | '/wrapped'
+    | '/bots'
     | '/help'
     | '/issues'
     | '/memory'
@@ -597,6 +607,7 @@ export interface FileRouteTypes {
     | '/pair'
     | '/welcome'
     | '/wrapped'
+    | '/bots'
     | '/help'
     | '/issues'
     | '/memory'
@@ -655,6 +666,7 @@ export interface FileRouteTypes {
     | '/pair'
     | '/welcome'
     | '/wrapped'
+    | '/_chat/bots'
     | '/_chat/help'
     | '/_chat/issues'
     | '/_chat/memory'
@@ -859,6 +871,13 @@ declare module '@tanstack/react-router' {
       path: '/help'
       fullPath: '/help'
       preLoaderRoute: typeof ChatHelpRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/bots': {
+      id: '/_chat/bots'
+      path: '/bots'
+      fullPath: '/bots'
+      preLoaderRoute: typeof ChatBotsRouteImport
       parentRoute: typeof ChatRoute
     }
     '/threads/$environmentId/$threadId': {
@@ -1191,6 +1210,7 @@ const ChatSettingsRouteWithChildren = ChatSettingsRoute._addFileChildren(
 )
 
 interface ChatRouteChildren {
+  ChatBotsRoute: typeof ChatBotsRoute
   ChatHelpRoute: typeof ChatHelpRoute
   ChatIssuesRoute: typeof ChatIssuesRoute
   ChatMemoryRoute: typeof ChatMemoryRoute
@@ -1207,6 +1227,7 @@ interface ChatRouteChildren {
 }
 
 const ChatRouteChildren: ChatRouteChildren = {
+  ChatBotsRoute: ChatBotsRoute,
   ChatHelpRoute: ChatHelpRoute,
   ChatIssuesRoute: ChatIssuesRoute,
   ChatMemoryRoute: ChatMemoryRoute,

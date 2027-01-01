@@ -672,9 +672,11 @@ function ScheduledTaskEnvironmentList({
       connected: index >= 0,
       pending: isServerConfigPending(environment),
       timeZone: data?.timeZone,
-      hasAnyTask: (data?.tasks.length ?? 0) > 0,
-      tasks: data?.tasks.filter((task) =>
-        matchesScheduledTaskScope(scope, environment.environmentId, task.projectId),
+      hasAnyTask: data?.tasks.some((task) => task.botId == null) === true,
+      tasks: data?.tasks.filter(
+        (task) =>
+          task.botId == null &&
+          matchesScheduledTaskScope(scope, environment.environmentId, task.projectId),
       ),
       error: query?._tag === "Failure" ? formatEnvironmentQueryError(query.cause, messages) : null,
     };
@@ -836,10 +838,12 @@ function ScheduledTaskEnvironmentSection({
       : null,
     useMessages(),
   );
-  const tasks = tasksQuery.data?.tasks.filter((task) =>
+  // A Bot's routines stand on its own page, and only there can they be changed.
+  const allTasks = tasksQuery.data?.tasks.filter((task) => task.botId == null);
+  const tasks = allTasks?.filter((task) =>
     matchesScheduledTaskScope(scope, environment.environmentId, task.projectId),
   );
-  const hasAnyTask = (tasksQuery.data?.tasks.length ?? 0) > 0;
+  const hasAnyTask = (allTasks?.length ?? 0) > 0;
   const linkedTask = tasks?.find((task) => task.id === taskId);
   return (
     <>

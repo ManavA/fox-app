@@ -45,6 +45,7 @@ const UTILITY_PATHS = [
   "/issues",
   "/pull-requests",
   "/usage",
+  "/bots",
   "/scheduled-tasks",
   "/memory",
   "/help",
