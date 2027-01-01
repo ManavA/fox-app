@@ -96,7 +96,11 @@ final class PullRequestView: PageDetail {
     state.editors = [:]
     for (name, editor) in old.state.editors where !editor.text.string.isEmpty { drafts[name] = editor.text.string }
     old.tasks.forEach { $0.cancel() }
+    state.diffLoading = false
+    if state.detail == nil { state.loaded = nil }
+    showDiff()
     rebuild()
+    if state.tab == "Code" { loadDiff() }
   }
   private var drafts = [String: String]()
 
@@ -599,7 +603,7 @@ final class PullRequestView: PageDetail {
     let editor = editor("review", prompt, action: "Submit review", lines: 3, allowsEmpty: !(needs || bare)) { [weak self] value in
       try await self?.submitReview(value)
     }
-    editor.question = state.verdict == "approve" ? "Confirm approve?" : nil
+    editor.question = reviewQuestion
     editor.changed = { [weak self] in self?.drafts["review"] = $0 }
     editor.removeFromSuperview()
     reviewCard.add(editor)
@@ -1176,11 +1180,8 @@ final class PullRequestView: PageDetail {
   }
 
   func remark(_ path: String, _ old: Bool, _ lines: [ChangesInlineDiff.Line], _ words: String) -> Bool {
-    let words = words.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard let last = lines.last, !words.isEmpty else { return false }
-    let anchor = old ? "-\(last.old ?? 0)" : "+\(last.new ?? 0)"
-    state.pending.append(ReviewDraftComment(path: path, anchor: anchor, position: Self.position(last, old: old),
-      start: lines.count > 1 ? Self.position(lines[0], old: old) : nil, body: words))
+    guard let comment = ReviewDraftComment(path, old: old, lines, words) else { return false }
+    state.pending.append(comment)
     diff?.needsLayout = true
     rebuild()
     return true

@@ -1,6 +1,78 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Add to review of #%@": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Zur Prüfung von #%@ hinzufügen"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Añadir a la revisión de #%@"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Ajouter à la revue de #%@"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "#%@のレビューに追加"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "#%@ 리뷰에 추가"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Dodaj do recenzji #%@"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Adicionar à revisão de #%@"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Добавить в рецензию #%@"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Lägg till i granskningen av #%@"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "添加到 #%@ 的评审"}}
+    } },
+    "Comment on the Branch changes for a review.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Kommentiere für eine Prüfung die Änderungen des Branches."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Comenta los cambios de la rama para una revisión."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Commentez les changements de la branche pour une revue."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "レビューするにはブランチの変更にコメントしてください。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "리뷰하려면 브랜치 변경 사항에 댓글을 다세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Aby zrobić recenzję, komentuj zmiany gałęzi."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Comente as alterações do branch para uma revisão."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Для рецензии комментируйте изменения ветки."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Kommentera grenens ändringar för en granskning."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "要进行评审，请在分支更改上评论。"}}
+    } },
+    "Push the changes first, so that the lines match.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Übertrage die Änderungen zuerst, damit die Zeilen übereinstimmen."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Sube primero los cambios para que las líneas coincidan."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Envoyez d’abord les changements pour que les lignes correspondent."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "行が一致するように、先に変更をプッシュしてください。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "줄이 일치하도록 먼저 변경 사항을 푸시하세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Najpierw wypchnij zmiany, aby wiersze się zgadzały."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Envie as alterações primeiro para que as linhas coincidam."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Сначала отправьте изменения, чтобы строки совпадали."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Pusha ändringarna först så att raderna stämmer."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "请先推送更改，以便行号一致。"}}
+    } },
+    "These lines are not in the pull request.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Diese Zeilen sind nicht im Pull Request."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Estas líneas no están en la pull request."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Ces lignes ne sont pas dans la pull request."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "これらの行はプルリクエストにありません。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "이 줄은 풀 리퀘스트에 없습니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Tych wierszy nie ma w pull requeście."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Essas linhas não estão no pull request."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Этих строк нет в запросе на слияние."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "De här raderna finns inte i pull requesten."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "这些行不在拉取请求中。"}}
+    } },
+    "Submit this review?": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Diese Prüfung absenden?"}},
+      "es": {"stringUnit": {"state": "translated", "value": "¿Enviar esta revisión?"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Envoyer cette revue ?"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "このレビューを送信しますか？"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "이 리뷰를 제출할까요?"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Wysłać tę recenzję?"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Enviar esta revisão?"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Отправить эту рецензию?"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Skicka den här granskningen?"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "提交此评审？"}}
+    } },
+    "Confirm approve?": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Genehmigung bestätigen?"}},
+      "es": {"stringUnit": {"state": "translated", "value": "¿Confirmar aprobación?"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Confirmer l’approbation ?"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "承認しますか？"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "승인할까요?"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Potwierdzić zatwierdzenie?"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Confirmar aprovação?"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Подтвердить одобрение?"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Bekräfta godkännandet?"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "确认批准？"}}
+    } },
     "Jump to message: %1$@": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Zur Nachricht springen: %1$@"}},
       "es": {"stringUnit": {"state": "translated", "value": "Ir al mensaje: %1$@"}},

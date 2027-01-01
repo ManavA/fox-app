@@ -92,4 +92,35 @@ import Testing
       try shot("marks-prompt")
     }
   }
+
+  @Test(.enabled(if: folder != nil)) func commentsInTheReview() async throws {
+    let root = URL(filePath: try #require(Self.folder))
+    for name in ["light", "dark", "strong"] {
+      for width in [900, 1203, 1920] {
+        let (app, panel, _) = try await ChangesReviewTests.stage(width: CGFloat(width))
+        defer { app.main.close() }
+        let w = app.workspace
+        var preferences = w.p
+        preferences.mode = name == "light" ? .light : .dark
+        if name == "strong" { preferences.chooseTheme(try #require(Look.allCases.first { $0.id == "fox-synthwave" }), for: .dark) }
+        func shot(_ part: String) throws {
+          w.layoutSubtreeIfNeeded()
+          let rep = try #require(w.bitmapImageRepForCachingDisplay(in: w.bounds))
+          w.cacheDisplay(in: w.bounds, to: rep)
+          try #require(rep.representation(using: .png, properties: [:])).write(to: root.appending(path: "\(part)-\(name)-\(width).png"))
+        }
+        try ChangesReviewTests.comment(panel, 11...12, "Sort by name.")
+        panel.addCommentsToReview()
+        let page = try #require(w.page as? PullRequestsPage)
+        let view = try #require(page.details.first?.view as? PullRequestView)
+        try await ChangesBarTests.settle { view.state.detail != nil && view.diff != nil }
+        w.apply(preferences)
+        try await ChangesBarTests.settle {
+          let pages = w.page as? PullRequestsPage
+          return (pages?.details.first?.view as? PullRequestView)?.diff?.files.isEmpty == false
+        }
+        try shot("review")
+      }
+    }
+  }
 }

@@ -90,7 +90,7 @@ extension Inspector {
     updatePicking()
     let count = reviewComments.count
     let landing = landing
-    bar.hasMore = landing.map { !choices($0).isEmpty } ?? false
+    bar.hasMore = landing.map { !choices($0).isEmpty } ?? false || count > 0 && reviewRequest != nil
     if count > 0 {
       landingState.visible = true
       bar.present(.ready(writes: false, note: NativeStrings.text("For the agent in this chat"),
@@ -132,6 +132,7 @@ extension Inspector {
   func showLandingChoices(_ anchor: NSView) {
     guard let workspace, let landing else { return }
     let menu = NSMenu()
+    addReviewChoice(to: menu)
     let none = !changedPaths.isEmpty && inlineDiff.excluded.count == changedPaths.count
     for step in choices(landing) {
       let commits = if case .git(let git) = step { git.commits } else { false }
