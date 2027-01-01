@@ -1,6 +1,18 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Switch account": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Konto wechseln"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Cambiar de cuenta"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Changer de compte"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "アカウントを切り替える"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "계정 전환"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Zmień konto"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Trocar de conta"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Сменить аккаунт"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Byt konto"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "切换账户"}}
+    } },
     "Antigravity could not finish Google sign-in. Start sign-in again.": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Antigravity konnte die Anmeldung bei Google nicht abschließen. Starte sie erneut."}},
       "es": {"stringUnit": {"state": "translated", "value": "Antigravity no pudo terminar el inicio de sesión de Google. Empieza de nuevo."}},

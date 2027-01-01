@@ -111,7 +111,11 @@
     var provider: ((String) -> Provider?)?
     var expandMoreAgents = false
     @Published var onboardingQueue = [SetupRow]()
-    @Published var agents: [SetupRow] = []
+    @Published var agents: [SetupRow] = [] {
+      didSet {
+        if following == nil, let row = focused, let now = agents.first(where: { $0.id == row.id }), now.canAuthenticate { follow(now) }
+      }
+    }
     @Published var github: GitHubSetup?
     @Published var loaded = false
     @Published var githubLoaded = false
@@ -129,6 +133,10 @@
     @Published private(set) var openedPage: URL?
     @Published private(set) var pageProblem = false
     @Published private(set) var signInProblem: String?
+    @Published private(set) var confirmed = false
+    private var sent: String?
+    private var following: String?
+    private var stopping: Task<Void, Error>?
     private var flowTask: Task<Void, Never>?
     private var actionTask: Task<Void, Never>?
     private var actionID = UUID()
@@ -178,6 +186,13 @@
     }
 
     func select(_ row: SetupRow, signIn: Bool = false) {
+      if signIn, focused?.id == row.id, let auth, auth.running, auth.flowId != nil {
+        wantsPage = true
+        take(auth)
+        return
+      }
+      // A cancelled agent still needs a moment to stop, and refuses a new sign-in until then.
+      let ending = focused?.driver == "github" ? nil : actionTask
       clear()
       focused = row
       guard row.driver != "github" else { return }
@@ -185,8 +200,18 @@
         auth = .idle
         return
       }
-      flowTask = Task { [weak self, server] in
-        guard let server else { return }
+      follow(row, signIn: signIn, after: ending)
+    }
+
+    private func follow(_ row: SetupRow, signIn: Bool = false, after ending: Task<Void, Never>? = nil) {
+      following = row.id
+      flowTask = Task { [weak self, server, stopping] in
+        await ending?.value
+        _ = await stopping?.result
+        // The ended action can itself have cancelled a sign-in that started late.
+        _ = await self?.stopping?.result
+        guard let server, !Task.isCancelled else { return }
+        defer { if !Task.isCancelled { self?.following = nil } }
         var pressed = signIn && row.found && row.enabled && row.auth == "unauthenticated"
         do {
           for try await state in server.agentSignInStates(row.id) {
@@ -199,7 +224,9 @@
             }
             if state.phase == "succeeded", let flow = state.flowId, refreshedFlow != flow {
               refreshedFlow = flow
+              confirmed = true
               try? await server.refreshSetupAgent(row.id)
+              confirmed = false
             }
           }
         } catch  where !Task.isCancelled {
@@ -215,11 +242,15 @@
       return ["antigravity", "cursor"].contains(driver) ? true : nil
     }
 
+    /// The answer is on its way, and the agent has not moved on yet.
+    var answered: Bool { sent != nil && sent == auth?.interaction?.id }
+
     func take(_ state: AgentSignIn, answer: Bool = false) {
       // The stream can be ahead of the answer to the start.
       if answer, let flow = state.flowId, flow == auth?.flowId { return }
       if state.flowId != auth?.flowId || state.phase != auth?.phase { signInProblem = nil }
       if state.flowId != auth?.flowId { forgetPage() }
+      if state.flowId != auth?.flowId || state.interaction?.id != auth?.interaction?.id { sent = nil }
       auth = state
       guard wantsPage, state.phase == "waiting", state.interaction?.requiresConsent != true,
         state.interaction?.type != "deviceCode", page != nil else { return }
@@ -234,7 +265,10 @@
 
     var page: URL? { Self.webPage(auth?.page) }
 
-    func openPage() {
+    func openPage() { open(page: page) }
+    func openGitHubPage() { open(page: Self.webPage(device?.verificationUri)) }
+
+    private func open(page: URL?) {
       guard let page else { return }
       pageProblem = !openURL(page)
       openedPage = pageProblem ? nil : page
@@ -244,9 +278,16 @@
       guard let row = focused, let flow = auth?.flowId else { return }
       stopAction()
       wantsPage = false
-      perform("Couldn’t cancel the sign-in. Try again.") { server in
-        try await server.cancelAgentSignIn(row.id, flow: flow)
-      }
+      let task = stop(row, flow)
+      perform("Couldn’t cancel the sign-in. Try again.") { _ in try await task?.value }
+    }
+
+    /// Not tied to the page: leaving it must not leave the old sign-in running.
+    @discardableResult private func stop(_ row: SetupRow, _ flow: String) -> Task<Void, Error>? {
+      guard let server else { return nil }
+      let task = Task { try await server.cancelAgentSignIn(row.id, flow: flow) }
+      stopping = task
+      return task
     }
 
     func cancelGitHub() {
@@ -267,6 +308,9 @@
       let cancelGitHub = row?.driver == "github" && (busy || device != nil)
       stopAction()
       flowTask?.cancel()
+      following = nil
+      confirmed = false
+      sent = nil
       wantsPage = false
       forgetPage()
       signInProblem = nil
@@ -276,21 +320,18 @@
       auth = nil
       device = nil
       failure = nil
-      if let server {
-        Task {
-          if let row, let flow { try? await server.cancelAgentSignIn(row.id, flow: flow) }
-          if cancelGitHub { try? await server.cancelGitHubSignIn() }
-        }
-      }
+      if let row, let flow { stop(row, flow) }
+      if cancelGitHub { Task { [server] in try? await server?.cancelGitHubSignIn() } }
     }
 
     func start(_ row: SetupRow, method: String?) {
       guard !busy else { return }
+      if following == nil { follow(row) }
       wantsPage = true
       perform("Couldn’t start sign-in.", explained: true) { [weak self, local] server in
         let state = try await server.startAgentSignIn(row.id, method: method, here: local)
         guard !Task.isCancelled, self?.focused?.id == row.id else {
-          if let flow = state.flowId { try? await server.cancelAgentSignIn(row.id, flow: flow) }
+          if let flow = state.flowId { _ = await self?.stop(row, flow)?.result }
           return
         }
         self?.take(state, answer: true)
@@ -305,6 +346,7 @@
       perform("GitHub sign-in didn’t finish. Try again.") { [weak self] server in
         let prompt = try await server.startGitHubSignIn()
         try Task.checkCancellation()
+        self?.forgetPage()
         self?.device = prompt
         defer { if !Task.isCancelled { self?.device = nil } }
         let remaining = max(0, min(900, prompt.expiresAt / 1000 - Date().timeIntervalSince1970))
@@ -329,19 +371,27 @@
       guard let row = focused, let flow = auth?.flowId, let interaction = auth?.interaction else {
         return
       }
-      perform("Couldn’t send the sign-in response.", inForm: true) { server in
+      perform("Couldn’t send the sign-in response.", inForm: true) { [weak self] server in
         try await server.respondToAgentSignIn(
           row.id, flow: flow, interaction: interaction.id, reply: reply)
         try Task.checkCancellation()
+        if ["credentials", "plaintextStorage"].contains(interaction.type) { self?.markSent(flow, interaction.id) }
         then?()
       }
     }
 
     func complete(_ callback: String) {
-      guard let row = focused, let flow = auth?.flowId else { return }
-      perform("Couldn’t verify the sign-in response.", inForm: true) { server in
+      guard let row = focused, let flow = auth?.flowId, let interaction = auth?.interaction?.id else { return }
+      perform("Couldn’t verify the sign-in response.", inForm: true) { [weak self] server in
         try await server.completeAgentSignIn(row.id, flow: flow, callback: callback)
+        self?.markSent(flow, interaction)
       }
+    }
+
+    private func markSent(_ flow: String, _ interaction: String) {
+      guard auth?.flowId == flow, auth?.interaction?.id == interaction else { return }
+      objectWillChange.send()
+      sent = interaction
     }
 
     func saveKey(_ value: String) {
@@ -711,7 +761,7 @@
               busy: model.busy, save: model.saveKey, cancel: { model.showingKey = false })
           } else if current.driver == "github", let device = model.device {
             let page = AgentSetupModel.webPage(device.verificationUri)
-            DeviceCodeForm(code: device.userCode, page: page, style: model.style, embedded: embedded) { model.open(device.verificationUri) }
+            DeviceCodeForm(code: device.userCode, page: page, problem: model.pageProblem, style: model.style, embedded: embedded) { model.openGitHubPage() }
             Button(NativeStrings.text("Cancel")) { model.cancelGitHub() }
           } else if current.driver == "github" {
             if model.github?.appSignIn == true || (model.local && current.found) {
@@ -733,13 +783,15 @@
                 SignInProblem(text: auth.message ?? "Sign-in failed. Start again.")
               }
               if auth.phase == "cancelled" { Text(NativeStrings.text("Sign-in stopped.")).foregroundStyle(.secondary) }
-              if auth.phase == "succeeded" { Label(NativeStrings.text("Signed in"), systemImage: "checkmark.circle") }
-              if methods.count > 1 { Text(NativeStrings.text("How do you want to sign in?")) }
+              let signedIn = current.auth == "authenticated" || model.confirmed
+              if auth.phase == "succeeded", signedIn || current.auth != "unauthenticated" { Label(NativeStrings.text("Signed in"), systemImage: "checkmark.circle") }
+              if signedIn, !methods.isEmpty { Text(NativeStrings.text("Switch account")) }
+              else if methods.count > 1 { Text(NativeStrings.text("How do you want to sign in?")) }
               ForEach(methods) { method in
                 Button(NativeStrings.text(method.name)) { model.start(current, method: method.id) }.disabled(model.busy)
               }
               if methods.isEmpty, current.canAuthenticate {
-                Button(NativeStrings.text("Sign in")) { model.start(current, method: nil) }.disabled(model.busy)
+                Button(NativeStrings.text(signedIn ? "Switch account" : "Sign in")) { model.start(current, method: nil) }.disabled(model.busy)
               } else if methods.isEmpty, let login {
                 if model.local {
                   Button(NativeStrings.text("Open Sign-in Terminal…")) { model.review = login }

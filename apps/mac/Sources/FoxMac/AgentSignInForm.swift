@@ -19,7 +19,7 @@
     static let steps = [
       "Starting the sign-in…", "Checking your sign-in…", "Another window or device is signing in right now.",
       "Complete the sign-in in the terminal below.", "How do you want to sign in?", "Sign-in stopped.", "Copy code and open page", "Copied",
-      "Couldn’t cancel the sign-in. Try again.",
+      "Couldn’t cancel the sign-in. Try again.", "Switch account",
     ]
     /// What the server answers when a sign-in did not work.
     static let answers = [
@@ -56,15 +56,15 @@
     @State private var input = ""
 
     private var interaction: AgentSignIn.Interaction? { auth.interaction }
-    private var asked: [AgentSignIn.Interaction.Field] { interaction?.type == "credentials" ? interaction?.fields ?? [] : [] }
-    private var takesAddress: Bool { interaction?.acceptsCallback == true && interaction?.callbackKind != "code" }
-    private var takesCode: Bool { !asked.isEmpty || interaction?.acceptsCallback == true && !takesAddress }
+    private var asked: [AgentSignIn.Interaction.Field] { !model.answered && interaction?.type == "credentials" ? interaction?.fields ?? [] : [] }
+    private var takesAddress: Bool { !model.answered && interaction?.acceptsCallback == true && interaction?.callbackKind != "code" }
+    private var takesCode: Bool { !asked.isEmpty || !model.answered && interaction?.acceptsCallback == true && !takesAddress }
 
     var body: some View {
       VStack(alignment: .leading, spacing: 12) {
-        switch interaction?.type {
+        switch model.answered ? nil : interaction?.type {
         case "deviceCode":
-          DeviceCodeForm(code: interaction?.userCode ?? "", page: model.page, style: model.style, embedded: embedded) { model.openPage() }
+          DeviceCodeForm(code: interaction?.userCode ?? "", page: model.page, problem: model.pageProblem, style: model.style, embedded: embedded) { model.openPage() }
           if model.focused?.driver == "codex" { note(AgentSignInWords.deviceSetting) }
         case "terminal":
           Text(NativeStrings.text("Complete the sign-in in the terminal below."))
@@ -76,7 +76,7 @@
             Button(NativeStrings.text("Decline")) { model.reply(.plaintext(false)) }
           }.disabled(model.busy)
         default:
-          if auth.page != nil { page } else if asked.isEmpty { progress }
+          if model.answered { progress } else if auth.page != nil { page } else if asked.isEmpty { progress }
         }
         answer
         if let problem = model.signInProblem { SignInProblem(text: problem) }
@@ -113,8 +113,8 @@
         entry(field.label, secret: field.secret, text: SwiftUI.Binding(
           get: { fields[field.name, default: ""] }, set: { fields[field.name] = $0 }))
       }
-      if interaction?.acceptsCallback == true {
-        entry(takesAddress ? "Address of the last page" : "Code from the sign-in page", secret: !takesAddress, text: $input)
+      if takesAddress || takesCode, asked.isEmpty {
+        entry(takesAddress ? "Address of the last page" : "Code from the sign-in page", secret: true, text: $input)
       }
     }
 
@@ -163,20 +163,26 @@
   struct DeviceCodeForm: View {
     let code: String
     let page: URL?
+    let problem: Bool
     let style: Style?
     let embedded: Bool
     let open: () -> Void
 
     var body: some View {
-      Text(said(AgentSignInWords.device, page?.host() ?? "")).fixedSize(horizontal: false, vertical: true)
-      Text(verbatim: code).font(.system(.title2, design: .monospaced)).textSelection(.enabled)
-      HStack {
-        SignInMainButton(title: "Copy code and open page", style: style, embedded: embedded) {
-          NSPasteboard.general.clearContents()
-          NSPasteboard.general.setString(code, forType: .string)
-          open()
+      if let page {
+        Text(said(AgentSignInWords.device, page.host() ?? "")).fixedSize(horizontal: false, vertical: true)
+        Text(verbatim: code).font(.system(.title2, design: .monospaced)).textSelection(.enabled)
+        if problem { SignInProblem(text: AgentSignInWords.notOpened) }
+        HStack {
+          SignInMainButton(title: "Copy code and open page", style: style, embedded: embedded) {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(code, forType: .string)
+            open()
+          }
+          CopyLinkButton(page: page)
         }
-        if let page { CopyLinkButton(page: page) }
+      } else {
+        SignInProblem(text: AgentSignInWords.unsafe)
       }
     }
   }

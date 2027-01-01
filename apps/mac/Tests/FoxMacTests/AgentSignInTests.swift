@@ -127,7 +127,7 @@
         model.start(try Self.row("antigravity"), method: nil)
         try await wait("The second sign-in did not open its page.") { opened.count == 2 && !model.busy }
         model.cancelSignIn()
-        try await wait("Cancel did not stop it.") { model.auth?.phase == "cancelled" }
+        try await wait("Cancel did not stop it.") { model.auth?.phase == "cancelled" && !model.busy }
         #expect(model.focused != nil && opened.count == 2)
 
         model.start(try Self.row("antigravity"), method: nil)
@@ -135,6 +135,130 @@
         model.reply(.credentials(["code": "right"]))
         try await wait("The right code did not sign in.") { model.auth?.phase == "succeeded" }
       }
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_SETUP_TEST_NODE"] != nil))
+    func anAgentThatCanSignInLaterStillShowsItsPage() async throws {
+      try await withServer { server in
+        let model = AgentSetupModel(server: server)
+        var opened = 0
+        model.openURL = { _ in opened += 1; return true }
+        model.select(try Self.row("antigravity", canAuthenticate: false))
+        let ready = try Self.row("antigravity")
+        model.agents = [ready]
+        model.start(ready, method: nil)
+        try await wait("The page did not open.") { opened == 1 }
+        #expect(model.auth?.phase == "waiting")
+      }
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_SETUP_TEST_NODE"] != nil), arguments: [true, false])
+    func signInAgainWaitsUntilTheOldOneStopped(_ cancelFirst: Bool) async throws {
+      try await withServer { server in
+        let model = AgentSetupModel(server: server)
+        var opened = 0
+        model.openURL = { _ in opened += 1; return true }
+        let row = try Self.row("antigravity")
+        model.select(row, signIn: true)
+        try await wait("The page did not open.") { opened == 1 && !model.busy }
+        if cancelFirst {
+          model.cancelSignIn()
+          try await wait("Cancel did not stop it.") { model.auth?.phase == "cancelled" }
+        }
+        model.clear()
+        model.select(row, signIn: true)
+        try await wait("No new page.") { opened == 2 && !model.busy }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(model.auth?.phase == "waiting" && model.auth?.flowId == "flow-2" && model.failure == nil)
+        #expect(opened == 2)
+      }
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_SETUP_TEST_NODE"] != nil))
+    func signInAgainDuringASignInKeepsIt() async throws {
+      try await withServer { server in
+        let model = AgentSetupModel(server: server)
+        var opened = 0
+        model.openURL = { _ in opened += 1; return true }
+        let row = try Self.row("antigravity")
+        model.select(row, signIn: true)
+        try await wait("The page did not open.") { opened == 1 && !model.busy }
+        model.select(row, signIn: true)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(opened == 2 && model.auth?.phase == "waiting" && model.auth?.flowId == "flow-1")
+      }
+    }
+
+    @Test func aDeviceCodePageSaysWhenItsAddressDoesNotOpen() async throws {
+      let codex = AgentSetupModel(server: nil)
+      codex.openURL = { _ in false }
+      codex.focused = try Self.row("codex")
+      codex.take(try Self.waiting("device"))
+      codex.openPage()
+      #expect(try await page(codex).contains { $0.contains("Could not open the page") })
+
+      let github = AgentSetupModel(server: nil)
+      github.openURL = { _ in false }
+      github.focused = SetupRow(github: nil)
+      github.device = try JSONDecoder().decode(GitHubSignIn.self, from: Data(#"{"userCode":"ABCD","verificationUri":"https://github.com/login/device","expiresAt":1}"#.utf8))
+      github.openGitHubPage()
+      #expect(try await page(github).contains { $0.contains("Could not open the page") })
+
+      let refused = AgentSetupModel(server: nil)
+      refused.focused = try Self.row("codex")
+      refused.take(try Self.state("waiting", interaction: #"{"type":"deviceCode","id":"d","url":"http://host.example/device","userCode":"ABCD-EFGH"}"#))
+      let shown = try await page(refused)
+      #expect(shown.contains { $0.contains("not a secure web address") }, "\(shown)")
+      #expect(!shown.contains { $0.contains("Copy code and open page") })
+    }
+
+    @Test(arguments: [("authenticated", "idle"), ("authenticated", "succeeded")])
+    func aSignedInAgentIsNotAskedHowToSignIn(_ auth: String, _ phase: String) async throws {
+      let model = AgentSetupModel(server: nil)
+      model.focused = try Self.row("codex", auth: auth)
+      model.take(try Self.state(phase, methods: #"[{"id":"chatgpt","name":"ChatGPT account"},{"id":"apiKey","name":"API key"}]"#))
+      let shown = try await page(model)
+      #expect(!shown.contains { $0.contains("How do you want to sign in") }, "\(shown)")
+      #expect(shown.contains { $0.contains("Switch account") }, "\(shown)")
+    }
+
+    @Test func aLaterSignOutIsNotShownAsSignedIn() async throws {
+      let model = AgentSetupModel(server: nil)
+      model.focused = try Self.row("codex")
+      model.take(try Self.state("succeeded"))
+      #expect(try await !page(model).contains { $0.hasSuffix("Signed in") })
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_SETUP_TEST_NODE"] != nil))
+    func aSentAnswerLeavesTheForm() async throws {
+      try await withServer { server in
+        let model = AgentSetupModel(server: server)
+        model.openURL = { _ in true }
+        model.select(try Self.row("antigravity"), signIn: true)
+        try await wait("The page did not open.") { model.openedPage != nil && !model.busy }
+        model.reply(.credentials(["code": "slow"]))
+        try await wait("No answer.") { !model.busy }
+        #expect(model.auth?.phase == "waiting")
+        let shown = try await page(model)
+        #expect(shown.contains { $0.contains("Checking your sign-in") } && shown.contains("Cancel"), "\(shown)")
+        #expect(!shown.contains { $0.contains("Code from") })
+      }
+    }
+
+    @Test func theReturnAddressIsHidden() throws {
+      let model = AgentSetupModel(server: nil)
+      model.focused = try Self.row("codex")
+      model.take(try Self.waiting("antigravity-browser"))
+      let view = NSHostingView(rootView: AgentSetupPage(model: model, focusedOnly: true, done: {}))
+      view.frame = NSRect(x: 0, y: 0, width: 560, height: 460)
+      let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+      window.isReleasedWhenClosed = false
+      defer { window.close() }
+      window.contentView = view
+      view.layoutSubtreeIfNeeded()
+      func fields(_ view: NSView) -> [NSTextField] { (view as? NSTextField).map { $0.isEditable ? [$0] : [] } ?? view.subviews.flatMap(fields) }
+      let entries = fields(view)
+      #expect(entries.count == 1 && entries.allSatisfy { $0 is NSSecureTextField })
     }
 
     @Test(arguments: [
