@@ -472,6 +472,14 @@
       #expect(String(decoding: bytes, as: UTF8.self).components(separatedBy: "# Added by Fox").count == 2)
     }
 
+    @Test func anIsolatedHomeCannotWriteTheAccountLauncher() throws {
+      let home = try scratch()
+      defer { try? FileManager.default.removeItem(at: home) }
+      let resources = URL(filePath: "/Applications/FoxLauncherFixture.app/Contents/Resources")
+      let engine = Engine(resources: resources, environment: ["HOME": home.path])
+      #expect(engine.command == nil)
+    }
+
     @Test func testCopyDoesNotOfferToWriteTheInstalledLauncher() throws {
       let home = try scratch()
       defer { try? FileManager.default.removeItem(at: home) }

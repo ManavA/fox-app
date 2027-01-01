@@ -169,10 +169,11 @@
     private var entry: URL { resources.appending(path: "engine/server/bin.mjs") }
     #if !FOX_STORE
       var command: ShellCommand? {
-        guard override == nil, environment["FOX_ENGINE_TEST"] != "1" else { return nil }
+        let accountHome = URL(filePath: NSHomeDirectory(), directoryHint: .isDirectory).resolvingSymlinksInPath()
+        guard override == nil, home.path == accountHome.path, environment["FOX_ENGINE_TEST"] != "1" else { return nil }
         let bundle = resources.resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent()
         let parent = bundle.deletingLastPathComponent()
-        let applications = ["/Applications", NSHomeDirectory() + "/Applications"].map {
+        let applications = ["/Applications", accountHome.appending(path: "Applications").path].map {
           URL(filePath: $0).resolvingSymlinksInPath().path
         }
         guard bundle.pathExtension == "app", applications.contains(parent.path), let data = try? data else { return nil }
