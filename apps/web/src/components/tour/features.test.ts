@@ -1,0 +1,50 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import { searchableSettingPlace } from "../settings/settingsSearch";
+import { FEATURES } from "./features";
+import { THIS_BETA } from "./walkthroughStore";
+
+const PAGES = import.meta.glob("../../../../../docs/user/*.md");
+const PICTURES = import.meta.glob("./pictures/*.webp");
+const SOURCES = Object.values(
+  import.meta.glob<string>(["../../**/*.tsx", "!../../**/*.test.tsx"], {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  }),
+).join("\n");
+
+const ROUTES = import.meta.glob<string>("../../routeTree.gen.ts", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+})["../../routeTree.gen.ts"]!;
+
+/** The attributes that a selector asks for, as they stand in the source. */
+const marksOf = (anchor: string) =>
+  [...anchor.matchAll(/\[([\w-]+)(?:="([^"]+)")?\]/gu)].map(([, name, value]) =>
+    value === undefined ? name! : `${name}="${value}"`,
+  );
+
+describe("the cards of the walkthrough", () => {
+  it("have one id each", () => {
+    expect(new Set(FEATURES.map(({ id }) => id)).size).toBe(FEATURES.length);
+  });
+
+  it.each(FEATURES)("$id points to what is there", ({ id, help, since, steps }) => {
+    expect(since).toBeLessThanOrEqual(THIS_BETA);
+    expect(PAGES).toHaveProperty([`../../../../../docs/user/${help}.md`]);
+    for (const mode of ["light", "dark"]) {
+      expect(PICTURES).toHaveProperty([`./pictures/${id}-${mode}.webp`]);
+    }
+    for (const { place } of steps) {
+      if (place.kind === "setting") {
+        expect(searchableSettingPlace(place.id).to).toMatch(/^\/settings\//u);
+        expect(SOURCES).toContain(`"${place.id}"`);
+        continue;
+      }
+      if (place.kind === "page") expect(ROUTES).toContain(`'${place.to}': typeof`);
+      for (const mark of marksOf(place.anchor ?? "")) expect(SOURCES).toContain(mark);
+    }
+  });
+});

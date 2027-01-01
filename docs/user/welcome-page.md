@@ -16,12 +16,22 @@ The Welcome page sets up Fox in four short screens on a fresh local installation
 
 ## Sample project
 
-**Try the sample project** makes a small web page with one error in `~/projects/fox-sample`, or in the folder you choose with **Change**. Fox downloads nothing. A small card then shows you the real buttons: ask an agent, see what it does, look at a change and undo it, put a terminal beside the chat, give one task to two agents, save a note, and find everything. In a chat the card is a bar at the bottom edge, so it covers nothing. When there is something to look at, it waits until you press **Next**. The last card offers **New project** and **Open a folder**, and **Connect an agent** when none is ready.
+**Try the sample project** makes a small web page with one error in `~/projects/fox-sample`, or in the folder you choose with **Change**. Fox downloads nothing. A short walkthrough of about one minute then shows you the real buttons: ask an agent, look at its change, and find everything. In a chat the card is a bar at the bottom edge, so it covers nothing.
 
-- **Your agent account**: The tour sends nothing by itself. When a step uses your agent, the card says so before you press send. Without a ready agent, a recorded run answers. It is marked "Example" and costs nothing. It cannot answer your own questions. If you ask one, the chat says so and offers **Connect an agent**.
-- **Stop and go on**: **Skip this** leaves out a step and **End** closes the card. Go on later from **Help** or the command palette with **Try the sample project**. On the keyboard, **F6** moves to the card.
-- **Steps that cannot work here**: The step with two agents needs two ready agents, and the note needs FoxDB. Without Git, the step about changes is left out. In the Classic layout, that step and the terminal beside the chat are left out, and a narrow window leaves out the terminal.
-- **Remove it**: **Remove the sample**, on the last card, in **Help**, in the menu of the sample project or in the command palette, deletes the project, its chats and the files that Fox made. Files that you added stay. Notes that you saved stay in **Memory**.
+- **Your agent account**: The walkthrough sends nothing by itself. When a step uses your agent, the card says so before you press send. Without a ready agent, a recorded run answers. It is marked "Example" and costs nothing. It cannot answer your own questions. If you ask one, the chat says so and offers **Connect an agent**.
+- **Skip**: **Skip** is on every step, and **Escape** does the same. A skipped walkthrough does not come back by itself. Open it again with **Show the walkthrough** in **Help**, in the command palette, or in **Settings → About**. On the keyboard, **F6** moves to the card.
+- **Steps that cannot work here**: Without Git, and in the Classic layout, the step about changes is left out.
+- **Remove it**: **Remove the sample**, on the last card, in **Help**, in the menu of the sample project or in the command palette, deletes the sample projects, their chats, the sample plan and the files that Fox made. Files that you added stay. Notes that you saved stay in **Memory**.
+
+## See what else Fox can do
+
+This page has one card for each part of Fox, with a picture. Open it from the last card of the walkthrough, **Help**, the command palette or **Settings → About**.
+
+- **Show me** opens the real place in Fox, marks the button and says what it does. **Back to the list** or **Escape** leaves it. Take the cards in any order. A check mark shows what you have seen to the end.
+- **Without an agent, a phone or a permission** you can still look. The card uses a recorded example or only explains, and says what your own work needs.
+- **Commander** makes two more small projects, `fox-sample-prices` and `fox-sample-shop`, and a plan between them. Turn on Workflows if they are off, try the plan once, turn it on and change the prices. A recorded agent does the work in a copy of the shop. Fox runs the check itself. Only you can turn a plan on. See [Plans](./plans.md).
+- **Super agent mode** is only explained. The walkthrough never turns it on.
+- **After an update**, cards for new parts say **New**. No window opens by itself.
 
 ## Agents
 

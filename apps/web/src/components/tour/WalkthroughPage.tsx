@@ -45,7 +45,7 @@ export default function WalkthroughPage() {
             <p className="min-w-60 flex-1 text-sm text-pretty text-muted-foreground">
               <T>
                 Look at these in any order, and come back when you like. Each takes about half a
-                minute. The sample sends nothing anywhere.
+                minute. The recorded examples send nothing anywhere.
               </T>{" "}
               {doneCount === 0 ? null : (
                 <span className="tabular-nums">

@@ -6,9 +6,7 @@ import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import "~/components/ChatView";
-import { setChatDetail } from "~/chatDetailStore";
 import "~/index.css";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import {
@@ -22,6 +20,7 @@ import {
 } from "../../../test/fakeEnvironment";
 import { openApp } from "../../../test/openApp";
 import { openSampleTour } from "../../../test/sampleTour";
+import { TOUR_STEPS } from "./tour.logic";
 import { readTour, saveTour, tellTour } from "./tourStore";
 
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- Stands in for the server connection.
@@ -38,7 +37,7 @@ vi.mock(
 );
 
 const chat = threadWithHistory("sample-chat", 1);
-const card = page.getByRole("region", { name: "Sample project tour" });
+const card = page.getByRole("region", { name: "Walkthrough" });
 const inCard = (name: string) => card.getByRole("button", { name, exact: true });
 
 async function open(
@@ -72,19 +71,27 @@ async function open(
   };
 }
 
-it("goes on when the person did the step, and stays away after End", async () => {
+it.each(["Skip", "Escape"])("stays away after %s, and says where it is", async (way) => {
   await page.viewport(1280, 800);
   await using _app = await open();
-  openSampleTour({ step: "detail", chat: chat.id });
-  await expect.element(card.getByText("See what it does")).toBeVisible();
-  setChatDetail(scopeThreadRef(ENVIRONMENT_ID, chat.id), "everything");
-  await expect.element(card.getByText(/The chat now shows: Full output\./)).toBeVisible();
-  await inCard("Next").click();
+  openSampleTour({ step: "changes", chat: chat.id });
   await expect.element(card.getByText("Look at the change")).toBeVisible();
-  await inCard("End").click();
+  if (way === "Skip") await inCard("Skip").click();
+  else await userEvent.keyboard("{Escape}");
   await expect.element(card).not.toBeInTheDocument();
+  await expect.element(page.getByText("You find it again in Help.")).toBeVisible();
   tellTour("changes-shown");
   expect(readTour()).toMatchObject({ step: "changes", part: 0, isOpen: false });
+});
+
+it("shows Skip on every step", async () => {
+  await page.viewport(1280, 800);
+  await using _app = await open();
+  for (const step of TOUR_STEPS.slice(0, -1)) {
+    openSampleTour({ step, chat: chat.id, chats: [chat.id] });
+    await expect.element(card.getByText(`${TOUR_STEPS.indexOf(step) + 1} of 3`)).toBeVisible();
+    await expect.element(inCard("Skip")).toBeVisible();
+  }
 });
 
 it("says that the sample cannot answer an own question, and leads to the agents", async () => {
@@ -150,10 +157,9 @@ it.each([390, 778, 1024, 1280, 1920])("covers nothing it is about at %i", async 
   await page.viewport(width, 800);
   await using _app = await open();
   for (const [step, title] of [
-    ["detail", "See what it does"],
-    ["beside", "A terminal beside the chat"],
-    ["two", "One task, two agents"],
-    ["more", "That is the tour"],
+    ["changes", "Look at the change"],
+    ["find", "Find everything"],
+    ["more", "That is the short walkthrough"],
   ] as const) {
     openSampleTour({ step, chat: chat.id, chats: [chat.id] });
     await expect.element(card.getByText(title)).toBeVisible();
@@ -165,7 +171,6 @@ it.each([390, 778, 1024, 1280, 1920])("covers nothing it is about at %i", async 
       const composer = document.querySelector('[data-chat-composer-stack="true"]');
       expect(composer).not.toBeNull();
       const marked = document.querySelector("[data-tour-target]");
-      if (step === "detail" || step === "beside") expect(marked).not.toBeNull();
       for (const element of [
         composer,
         marked,
@@ -199,15 +204,15 @@ it("offers the sample once to a person who already uses Fox", async () => {
 it("leaves the open side menu of a phone free", async () => {
   await page.viewport(390, 800);
   await using _app = await open("/");
-  openSampleTour({ step: "memory", chat: chat.id, chats: [chat.id] });
-  await expect.element(card.getByText("Save a note")).toBeVisible();
+  openSampleTour({ step: "find", chat: chat.id, chats: [chat.id] });
+  await expect.element(card.getByText("Find everything")).toBeVisible();
   await page
     .getByRole("button", { name: /sidebar/i })
     .first()
     .click();
   await vi.waitFor(() =>
     expect(
-      getComputedStyle(document.querySelector('[aria-label="Sample project tour"]')!).visibility,
+      getComputedStyle(document.querySelector('section[aria-label="Walkthrough"]')!).visibility,
     ).toBe("hidden"),
   );
 });

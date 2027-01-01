@@ -8,13 +8,7 @@ export const openSampleTour = (place: Partial<Tour>) =>
   saveTour({
     environmentId: ENVIRONMENT_ID,
     projectId: PROJECT_ID,
-    steps: tourSteps({
-      hasGit: true,
-      hasPanes: true,
-      hasRoom: true,
-      hasTwoAgents: true,
-      hasNotes: true,
-    }),
+    steps: tourSteps({ hasGit: true, hasPanes: true }),
     example: false,
     step: "ask",
     part: 0,

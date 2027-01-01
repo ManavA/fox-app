@@ -9,56 +9,24 @@ import {
   type TourFact,
 } from "./tour.logic";
 
-const everything = {
-  hasGit: true,
-  hasPanes: true,
-  hasRoom: true,
-  hasTwoAgents: true,
-  hasNotes: true,
-};
-const all = tourSteps(everything);
-
 describe("the walk", () => {
+  const steps = tourSteps({ hasGit: true, hasPanes: true });
+
   it("counts only what the present step waits for, and lets the person look before Next", () => {
     let place = { step: "ask", part: 0 } as Parameters<typeof placeAfter>[0];
     const see = (fact: TourFact) => {
-      place = placeAfter(place, fact, all);
+      place = placeAfter(place, fact, steps);
       return `${place.step} ${place.part}${isStepDone(place) ? " done" : ""}`;
     };
-    const next = () => {
-      place = nextStep(place.step, all);
-    };
-    expect(
-      ["undone", "sent", "detail-changed", "sent"].map((fact) => see(fact as TourFact)),
-    ).toEqual(["ask 0", "detail 0", "detail 1 done", "detail 1 done"]);
-    next();
-    expect(
-      ["restored", "changes-shown", "undone", "restored"].map((fact) => see(fact as TourFact)),
-    ).toEqual(["changes 0", "changes 1", "changes 2", "changes 3 done"]);
-    next();
-    expect(see("terminal-shown")).toBe("beside 1 done");
-    next();
-    expect(see("sent")).toBe("two 1 done");
-    next();
-    expect([see("sent"), see("note-saved"), see("sent")]).toEqual([
-      "memory 0",
-      "memory 1",
-      "memory 2 done",
-    ]);
-    next();
+    expect([see("changes-shown"), see("sent")]).toEqual(["ask 0", "changes 0"]);
+    expect([see("sent"), see("changes-shown")]).toEqual(["changes 0", "changes 1 done"]);
+    place = nextStep(place.step, steps);
     expect(see("search-opened")).toBe("more 0");
   });
 
-  it.each([
-    ["hasGit", ["changes"]],
-    ["hasPanes", ["changes", "beside"]],
-    ["hasRoom", ["beside"]],
-    ["hasTwoAgents", ["two"]],
-    ["hasNotes", ["memory"]],
-  ] as const)("leaves out and does not count what cannot work without %s", (missing, left) => {
-    const steps = tourSteps({ ...everything, [missing]: false });
-    expect(all.filter((step) => !steps.includes(step))).toEqual(left);
-    expect(steps).toHaveLength(all.length - left.length);
+  it("leaves out the changes where they cannot be shown", () => {
+    expect(tourSteps({ hasGit: false, hasPanes: true })).toEqual(["ask", "find"]);
+    expect(tourSteps({ hasGit: true, hasPanes: false })).toEqual(["ask", "find"]);
   });
 });
 

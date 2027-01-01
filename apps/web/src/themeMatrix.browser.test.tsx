@@ -555,14 +555,15 @@ const SCENES: Record<string, Scene> = {
     },
   },
   tour: {
-    front: '[aria-label="Sample project tour"]',
+    front: 'section[aria-label="Walkthrough"]',
     path: chatPath,
     ready: "Build complete",
     open: async () => {
-      openSampleTour({ step: "detail", chat: chat.id });
-      await expect.element(page.getByText("See what it does")).toBeVisible();
+      openSampleTour({ step: "find", chat: chat.id });
+      await expect.element(page.getByText("Find everything")).toBeVisible();
     },
   },
+  walkthrough: { front: "[data-app-modal]", path: "/walkthrough", ready: "Commander" },
   "goal-panel": {
     front: '[role="dialog"]',
     path: chatPath,

@@ -100,13 +100,29 @@ export function useSampleTour() {
     run: ExampleRun,
     prompt: string,
   ) => {
-    if (tour.draft !== null) {
-      const draftId = DraftId.make(tour.draft);
-      const { getComposerDraft, getDraftSession } = useComposerDraftStore.getState();
-      if (getDraftSession(draftId) && getComposerDraft(draftId)?.prompt.trim()) {
-        await router.navigate({ to: "/draft/$draftId", params: { draftId } });
-        return tour.draft;
-      }
+    const { getComposerDraft, draftThreadsByThreadKey } = useComposerDraftStore.getState();
+    const isReady = (key: string) =>
+      draftThreadsByThreadKey[key]?.projectId === tour.projectId &&
+      getComposerDraft(DraftId.make(key))?.prompt.trim();
+    const present =
+      tour.draft !== null && isReady(tour.draft)
+        ? tour.draft
+        : tour.example
+          ? Object.keys(draftThreadsByThreadKey).find((key) => {
+              const draft = getComposerDraft(DraftId.make(key));
+              return (
+                isReady(key) &&
+                draft?.prompt === prompt &&
+                draft.modelSelectionByProvider[EXAMPLE_AGENT_INSTANCE_ID]?.model === run
+              );
+            })
+          : undefined;
+    if (present !== undefined) {
+      await router.navigate({
+        to: "/draft/$draftId",
+        params: { draftId: DraftId.make(present) },
+      });
+      return present;
     }
     const opened = await openThread(scopeProjectRef(tour.environmentId, tour.projectId), {
       prompt,
