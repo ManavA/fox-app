@@ -40,6 +40,20 @@ extension Settings {
     #endif
     memoryRows(host, computers: paired)
     host.rows.section("")
+    host.rows.item("Let another agent control Fox", controls: [
+      host.button("Open", for: "Let another agent control Fox", enabled: host.target?.host != nil) { [weak self] in
+        guard let self, let window, window.attachedSheet == nil, let server = host.target?.host else { return }
+        let address = workspace.p.broadcastMode == true ? nil : host.target?.address
+        let sheet = ControlFoxSheet(workspace.s, width: min(500, window.frame.width - 20),
+          server: server, address: address, mayChange: host.can("access:write"),
+          enabled: host.settings["enableOutsideAgents"]?.bool, privateDetails: workspace.p.broadcastMode == true)
+        sheet.present(on: window) { [weak self] in
+          guard let self, self.page == .computers,
+            let rows = subviews.compactMap({ $0 as? SettingsRows }).first else { return }
+          loadHostPage(rows, forced: true)
+        }
+      },
+    ])
     host.rows.item("Sharing & access", "Links, shared chats and other apps.", controls: [
       host.button("Open", for: "Sharing & access") { [weak self] in
         self?.sourceControl.environment = host.target?.id

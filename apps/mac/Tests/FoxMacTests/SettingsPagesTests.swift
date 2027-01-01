@@ -114,6 +114,12 @@ struct SettingsPagesTests {
     #expect(sent?["baseUrl"]?.string == "http://localhost:11434/v1")
   }
 
+  @Test func connectionsOffersControlFox() async throws {
+    let fixture = try SettingsPagesFixture()
+    await fixture.open(.computers)
+    #expect(fixture.texts.contains("Let another agent control Fox"))
+  }
+
   @Test func thisComputerHasItsNameInPlaceOfAnAddress() async throws {
     let fixture = try SettingsPagesFixture()
     await fixture.open(.computers)

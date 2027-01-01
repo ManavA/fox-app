@@ -221,7 +221,7 @@ import AppKit
     let picture = SoftPicture.app(M.appTile, style: style)
     let heading = title("That is the short walkthrough")
     self.heading = heading
-    let line = words(NativeStrings.text("Next: your own work, or a look at the rest."))
+    let line = words(NativeStrings.text("Choose what comes next. You find this walkthrough again in Help."))
     for label in [heading, line] { label.alignment = .center }
     let more = button("See what else Fox can do", .primary) { [weak self] in
       self?.tour.seeTheRest()

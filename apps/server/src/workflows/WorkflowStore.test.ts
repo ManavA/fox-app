@@ -256,6 +256,11 @@ it.effect("counts what waits on a person, and finds the run's latest agent threa
         },
       );
       assert.isFalse(progress.has("r1"));
+      const overviewProgress = (yield* store.progress(["r1", "r2"], {
+        includeActiveQueue: true,
+      })).get("r1");
+      assert.equal(overviewProgress?.step?.kind, "queue");
+      assert.equal(overviewProgress?.done, 0);
 
       // A parallel step that started later and already finished is not the current one.
       yield* store.stepStarted("r2", "tags/verify", "step");

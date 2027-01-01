@@ -864,6 +864,7 @@ const unreadableSettings = (
   deleteOldToolCalls: false,
   requireConnectDeviceApproval: true,
   enablePreviewTunnel: false,
+  enableOutsideAgents: true,
   enableAgentBrowserAccess: false,
   defaultRuntimeMode: "approval-required",
   sidebarAutoSettleAfterDays: null,

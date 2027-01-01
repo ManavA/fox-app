@@ -1,3 +1,4 @@
+import type { ControlOverviewResult } from "@t3tools/contracts/controlOverview";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -291,6 +292,44 @@ const usersOwnThread = Effect.gen(function* () {
 });
 
 it.layer(makeTestLayer())("work a link starts", (it) => {
+  it.effect("shows Control Fox work only within the calling link's fence", () =>
+    Effect.gen(function* () {
+      const own = yield* launch(laptop, "Laptop work");
+      const other = yield* launch(desk, "Desk work");
+      const orchestration = yield* Orchestrator.OrchestratorV2;
+      for (const threadId of [own, other]) {
+        yield* orchestration.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(`overview:${threadId}`),
+          threadId,
+          messageId: MessageId.make(`overview:${threadId}`),
+          text: "Review the work.",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        });
+      }
+      const result = yield* call(laptop, "t3_control_overview", {});
+      assert.isFalse(result.isError, JSON.stringify(result.content));
+      const overview = result.structuredContent as ControlOverviewResult;
+      const ids = Object.values(overview.sections).flatMap(({ items }) =>
+        items.map(({ threadId }) => threadId),
+      );
+      assert.include(ids, own);
+      assert.notInclude(ids, other);
+      const poll = yield* call(laptop, "t3_control_overview", { cursor: overview.cursor });
+      assert.isFalse(poll.isError, JSON.stringify(poll.content));
+      assert.isFalse((poll.structuredContent as ControlOverviewResult).changed);
+      const blocked = yield* call(
+        { ...laptop, capabilities: new Set() },
+        "t3_control_overview",
+        {},
+      );
+      assert.equal(failureCode(blocked), "capability_denied");
+    }),
+  );
+
   it.effect("finds only the caller's accepted launch without starting or replaying work", () =>
     Effect.gen(function* () {
       const events = yield* EventStore.EventStoreV2;

@@ -405,6 +405,10 @@ const mismatchedProvider = {
 const supervisedClient = clientCaller("approval-required");
 const fullAccessClient = clientCaller("full-access");
 const readOnlyClient = clientCaller("read-only");
+const localTerminalClient: McpInvocationContext.McpInvocationScope = {
+  ...fullAccessClient,
+  client: { ...fullAccessClient.client!, localTerminal: true },
+};
 const linkedClient: McpInvocationContext.McpInvocationScope = {
   ...supervisedClient,
   client: { ...supervisedClient.client!, linked: true },
@@ -503,6 +507,8 @@ it.layer(probeServer())("local tool access", (it) => {
     ["writes_owner_work", readOnlyClient, {}, "capability_denied"],
     ["writes_owner_work", linkedClient, {}, "capability_denied"],
     ["writes_owner_work", atCeilingClient, {}, "ran"],
+    ["writes_owner_work", fullAccessClient, {}, "ran"],
+    ["writes_owner_work", localTerminalClient, {}, "ran"],
     ["writes_environment", atCeilingClient, {}, "capability_denied"],
   ] as const)("%s from %o with %o: %s", ([tool, scope, args, expected]) =>
     call(tool, scope, args).pipe(Effect.map((outcome) => expect(outcome).toBe(expected))),

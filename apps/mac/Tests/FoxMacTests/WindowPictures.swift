@@ -319,6 +319,34 @@ private struct WorkTerminal: TerminalSession {
           try await Task.sleep(for: .milliseconds(300))
         }
 
+        if wants("tour-look") {
+          let (app, window) = try stage()
+          defer { window.close() }
+          let fixture = try SettingsPagesFixture(preferences)
+          let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
+          let tour = Tour(app, defaults)
+          window.contentView = fixture.settings
+          fixture.settings.frame = NSRect(origin: .zero, size: window.contentLayoutRect.size)
+          tour.settings = { page, row in
+            fixture.settings.select(page, target: row)
+            return fixture.settings
+          }
+          let card = try #require(tour.cards.first { $0.id == "look" })
+          for i in card.steps.indices {
+            await fixture.open(.appearance)
+            tour.open(card, at: i)
+            for _ in 0..<3 { tour.guide?.tick(); fixture.settings.layoutSubtreeIfNeeded() }
+            try await shot("tour-look-\(i + 1)", fixture.settings)
+          }
+          tour.escape()
+        }
+        if wants("control-fox") {
+          let fixture = try SettingsPagesFixture(preferences)
+          let sheet = ControlFoxSheet(fixture.workspace.s, width: min(500, CGFloat(width) - 20),
+            server: fixture.host, address: "https://fox.example", mayChange: true, enabled: true, privateDetails: false)
+          sheet.show(try controlFoxSampleAccess())
+          try await shot("control-fox", try #require(sheet.dialog.panel.contentView))
+        }
         if wants("start") {
           let (app, window) = try stage(empty: true)
           #if FOX_STORE

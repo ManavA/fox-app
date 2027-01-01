@@ -253,6 +253,10 @@ const T3_MCP_TOOL_DEFINITIONS = {
   request_secret: tool(["Ask for", "Asking for", "Asked for", "a secret"], "secret-request"),
   create_threads: tool(["Create", "Creating", "Created", "Fox chats"], "thread-create"),
   t3_thread_start: tool(["Start", "Starting", "Started", "a Fox chat"], "thread-create"),
+  t3_control_overview: tool(
+    ["Check", "Checking", "Checked", "Control Fox overview"],
+    "thread-list",
+  ),
   t3_thread_list: tool(["List", "Listing", "Listed", "Fox chats"], "thread-list"),
   t3_thread_read: tool(["Read", "Reading", "Read", "a Fox chat"], "thread-read"),
   t3_thread_send: tool(["Send", "Sending", "Sent", "to a Fox chat"], "thread-send"),

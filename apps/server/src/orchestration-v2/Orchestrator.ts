@@ -806,6 +806,12 @@ export interface OrchestratorV2Shape {
   readonly getShellSnapshot: (
     options?: ShellSnapshotOptions,
   ) => Effect.Effect<OrchestrationV2ThreadShellSnapshot, OrchestratorV2Error>;
+  readonly listQueuedRuns: (
+    threadIds: ReadonlyArray<ThreadId>,
+  ) => Effect.Effect<
+    Effect.Success<ReturnType<ProjectionStoreV2["Service"]["listQueuedRuns"]>>,
+    OrchestratorV2Error
+  >;
   readonly listActiveSubagentThreadIds: () => Effect.Effect<
     ReadonlyArray<ThreadId>,
     OrchestratorV2Error
@@ -23156,6 +23162,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     getShellSnapshot: Effect.fn("OrchestratorV2.getShellSnapshot")(function (options) {
       return projectionStore.getShellSnapshot(options).pipe(Effect.mapError(shellProjectionError));
     }),
+    listQueuedRuns: Effect.fn("OrchestratorV2.listQueuedRuns")(
+      (threadIds: ReadonlyArray<ThreadId>) =>
+        projectionStore.listQueuedRuns(threadIds).pipe(Effect.mapError(shellProjectionError)),
+    ),
     listActiveSubagentThreadIds: Effect.fn("OrchestratorV2.listActiveSubagentThreadIds")(
       function () {
         return projectionStore

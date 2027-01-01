@@ -72,6 +72,17 @@ package struct AccessList: Equatable, Sendable {
     }
   }
 
+  package var outsideAgents: [ConnectedDevice] {
+    var agents = [ConnectedDevice]()
+    for session in sessions.values {
+      guard session.fields["subject"]?.string == "mcp-client",
+        session.fields["pairedComputer"]?.bool != true,
+        let id = session.fields["sessionId"]?.string else { continue }
+      agents.append(Self.device(id, [session], trusted: false))
+    }
+    return agents.sorted { ($0.label ?? "", $0.id) < ($1.label ?? "", $1.id) }
+  }
+
   /// Without paired computers. Connected devices first, then the one seen last.
   package var devices: [ConnectedDevice] {
     let groups = Dictionary(grouping: sessions.values.filter { $0.fields["pairedComputer"]?.bool != true }) {

@@ -91183,6 +91183,1734 @@
           }
         }
       }
+    },
+    "Let another agent control Fox": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einen anderen Agenten Fox steuern lassen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dejar que otro agente controle Fox"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laisser un autre agent contrôler Fox"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "別のエージェントに Fox の操作を許可"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 에이전트가 Fox를 제어하도록 허용"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pozwól innemu agentowi sterować Fox"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitir que outro agente controle o Fox"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разрешить другому агенту управлять Fox"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Låt en annan agent styra Fox"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允许其他代理控制 Fox"
+          }
+        }
+      }
+    },
+    "Run in a project that uses .mcp.json. Sign in from your agent.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Führe den Befehl in einem Projekt mit .mcp.json aus. Melde dich im Agenten an."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ejecuta el comando en un proyecto que use .mcp.json. Inicia sesión desde el agente."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exécute la commande dans un projet qui utilise .mcp.json. Connecte-toi depuis ton agent."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ".mcp.json を使うプロジェクトで実行し、エージェントからサインインしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ".mcp.json을 사용하는 프로젝트에서 실행하고 에이전트에서 로그인하세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uruchom polecenie w projekcie używającym pliku .mcp.json. Zaloguj się w agencie."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Execute em um projeto que usa .mcp.json. Entre na sua conta pelo agente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выполните команду в проекте с .mcp.json. Войдите через агента."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kör i ett projekt som använder .mcp.json. Logga in från agenten."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在使用 .mcp.json 的项目中运行命令，然后从代理中登录。"
+          }
+        }
+      }
+    },
+    "Run the command where your agent runs. Sign in when asked.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Führe den Befehl dort aus, wo dein Agent läuft. Melde dich an, wenn du dazu aufgefordert wirst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ejecuta el comando donde se ejecuta tu agente. Inicia sesión cuando se te pida."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exécute la commande là où tourne ton agent. Connecte-toi à l’invite."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "エージェントを使う場所でコマンドを実行し、求められたらサインインしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "에이전트가 실행되는 곳에서 명령을 실행하세요. 메시지가 표시되면 로그인하세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uruchom polecenie tam, gdzie działa agent. Zaloguj się, gdy pojawi się prośba."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Execute o comando onde seu agente roda. Entre na sua conta quando solicitado."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выполните команду там, где работает ваш агент. Войдите по запросу."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kör kommandot där agenten körs. Logga in när du blir ombedd."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在运行代理的地方执行命令，按提示登录。"
+          }
+        }
+      }
+    },
+    "No linked agents": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine verknüpften Agenten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay agentes vinculados"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun agent lié"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "連携済みのエージェントはありません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "연결된 에이전트 없음"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Brak połączonych agentów"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum agente vinculado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет подключённых агентов"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inga anslutna agenter"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有已连接的代理"
+          }
+        }
+      }
+    },
+    "Outside agent": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Externer Agent"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agente externo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent externe"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外部エージェント"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "외부 에이전트"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent zewnętrzny"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agente externo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Внешний агент"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extern agent"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外部代理"
+          }
+        }
+      }
+    },
+    "Find anything": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alles finden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Encuentra lo que quieras"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tout trouver"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "何でも見つける"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "무엇이든 찾기"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Znajdź wszystko"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Encontre qualquer coisa"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Найдите что угодно"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hitta vad som helst"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查找任何内容"
+          }
+        }
+      }
+    },
+    "Choose what comes next. You find this walkthrough again in Help.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle, wie es weitergeht. Diesen Rundgang findest du in der Hilfe wieder."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige qué sigue. Encontrarás este recorrido de nuevo en la ayuda."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez la suite. Vous retrouverez cette visite dans l’aide."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "次にすることを選んでください。この案内はヘルプからもう一度開けます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다음에 할 일을 고르세요. 이 둘러보기는 도움말에서 다시 찾을 수 있습니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wybierz, co dalej. Ten przewodnik znajdziesz ponownie w Pomocy."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha o que vem a seguir. Você encontra este passeio de novo na Ajuda."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите, что дальше. Этот обзор можно снова найти в справке."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Välj vad som kommer härnäst. Du hittar rundturen igen i Hjälp."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择接下来做什么。你可以在“帮助”中再次找到此导览。"
+          }
+        }
+      }
+    },
+    "Press \"Search\" and type what you want, for example \"text size\". It finds chats, settings and pages of the guide.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drücke auf „Suchen“ und tippe, was du willst, zum Beispiel „Textgröße“. Du findest dort Chats, Einstellungen und Seiten der Anleitung."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pulsa «Buscar» y escribe lo que quieras, por ejemplo «tamaño del texto». Encuentra chats, ajustes y páginas de la guía."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appuyez sur « Rechercher » et tapez ce que vous voulez, par exemple « taille du texte ». Vous y trouvez les chats, les réglages et les pages du guide."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「検索」を押して、「文字サイズ」のように探したいものを入力します。チャット、設定、ガイドのページが見つかります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"검색\" 항목을 누르고 \"글자 크기\"처럼 원하는 것을 입력하세요. 채팅, 설정, 안내서 페이지를 찾아 줍니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Naciśnij „Szukaj” i wpisz, czego szukasz, na przykład „rozmiar tekstu”. Znajdziesz tam czaty, ustawienia i strony przewodnika."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pressione \"Pesquisar\" e digite o que quiser, por exemplo \"tamanho do texto\". A busca encontra conversas, configurações e páginas do guia."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нажмите «Поиск» и введите, что вам нужно, например «размер текста». Найдутся чаты, настройки и страницы руководства."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tryck på ”Sök” och skriv vad du vill ha, till exempel ”textstorlek”. Där hittar du chattar, inställningar och sidor i guiden."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按“搜索”并输入你想要的内容，例如“文字大小”。它能找到聊天、设置和指南页面。"
+          }
+        }
+      }
+    },
+    "Point at a theme to see all of Fox in it. Click to keep it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeige auf ein Design, um ganz Fox darin zu sehen. Klicke, um es zu behalten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apunta a un tema para ver todo Fox con él. Haz clic para conservarlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pointez un thème pour voir tout Fox avec. Cliquez pour le garder."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "テーマにポインターを合わせると、Fox 全体に反映されます。クリックすると決定します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "테마를 가리키면 Fox 전체가 그 모습으로 보입니다. 클릭하면 유지됩니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wskaż motyw, aby zobaczyć w nim cały Fox. Kliknij, aby go zachować."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aponte para um tema para ver todo o Fox nele. Clique para mantê-lo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Наведите указатель на тему, чтобы увидеть в ней весь Fox. Щёлкните, чтобы оставить её."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Peka på ett tema för att se hela Fox i det. Klicka för att behålla det."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "指向某个主题可预览整个 Fox 的效果。单击即可保留。"
+          }
+        }
+      }
+    },
+    "Choose here how the steps of an agent are drawn. One choice looks like a terminal.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle hier, wie die Schritte eines Agenten gezeichnet werden. Eine Auswahl sieht aus wie ein Terminal."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige aquí cómo se dibujan los pasos de un agente. Una opción parece un terminal."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez ici comment les étapes d’un agent sont dessinées. L’un des choix ressemble à un terminal."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "エージェントのステップの見せ方をここで選びます。ターミナル風の表示もあります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "에이전트의 단계를 어떻게 그릴지 여기서 고르세요. 터미널처럼 보이는 선택도 있습니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wybierz tutaj, jak rysowane są kroki agenta. Jedna z opcji wygląda jak terminal."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha aqui como os passos de um agente são desenhados. Uma das opções parece um terminal."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите здесь, как рисуются шаги агента. Один из вариантов похож на терминал."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Välj här hur en agents steg ritas. Ett av valen ser ut som en terminal."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在这里选择智能体步骤的显示方式。其中一种看起来像终端。"
+          }
+        }
+      }
+    },
+    "Save a note once. Later chats can read it, whichever agent answers.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speichere eine Notiz einmal. Spätere Chats können sie lesen, egal welcher Agent antwortet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guarda una nota una vez. Los chats posteriores pueden leerla, responda el agente que responda."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrez une note une fois. Les chats suivants peuvent la lire, quel que soit l’agent qui répond."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メモは一度保存すれば十分です。どのエージェントが答えても、あとのチャットで読めます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "메모를 한 번 저장하세요. 어떤 에이전트가 답하든 이후 채팅에서 읽을 수 있습니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zapisz notatkę raz. Późniejsze czaty mogą ją przeczytać, niezależnie od tego, który agent odpowiada."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salve uma nota uma vez. As próximas conversas podem lê-la, qualquer que seja o agente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохраните заметку один раз. Следующие чаты смогут её прочитать, какой бы агент ни отвечал."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spara en anteckning en gång. Senare chattar kan läsa den, oavsett vilken agent som svarar."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "笔记只需保存一次。之后的聊天都能读取，无论由哪个智能体回答。"
+          }
+        }
+      }
+    },
+    "Choose here which skills of Fox your agents get. A skill tells them how to do one kind of work well.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle hier, welche Skills von Fox deine Agenten bekommen. Ein Skill sagt ihnen, wie sie eine Art Arbeit gut machen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige aquí qué skills de Fox reciben tus agentes. Una skill les dice cómo hacer bien un tipo de trabajo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez ici quels skills de Fox vos agents reçoivent. Un skill leur dit comment bien faire un type de travail."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "エージェントに渡す Fox のスキルをここで選びます。スキルは、ある種類の作業をうまく行う方法を伝えます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "에이전트가 받을 Fox의 스킬을 여기서 고르세요. 스킬은 한 가지 일을 잘하는 방법을 알려 줍니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wybierz tutaj, które umiejętności Foxa dostaną twoi agenci. Umiejętność mówi im, jak dobrze wykonać dany rodzaj pracy."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha aqui quais skills do Fox seus agentes recebem. Uma skill diz a eles como fazer bem um tipo de trabalho."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите здесь, какие навыки Fox получат ваши агенты. Навык говорит им, как хорошо делать один вид работы."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Välj här vilka av Fox färdigheter dina agenter får. En färdighet säger hur de gör en sorts arbete bra."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在这里选择你的智能体获得哪些 Fox 技能。技能告诉它们如何做好某一类工作。"
+          }
+        }
+      }
+    },
+    "Add your own skills here. In a chat, type $ to use one.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Füge hier deine eigenen Skills hinzu. Tippe in einem Chat $, um einen zu verwenden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añade aquí tus propias skills. En un chat, escribe $ para usar una."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajoutez ici vos propres skills. Dans un chat, tapez $ pour en utiliser un."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自分のスキルをここで追加します。チャットで $ と入力すると使えます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "여기에 내 스킬을 추가하세요. 채팅에서 $를 입력해 사용하세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dodaj tutaj własne umiejętności. Na czacie wpisz $, aby użyć jednej z nich."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicione aqui suas próprias skills. Em uma conversa, digite $ para usar uma."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавьте здесь свои навыки. В чате введите $, чтобы использовать один из них."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lägg till dina egna färdigheter här. Skriv $ i en chatt för att använda en."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在这里添加你自己的技能。在聊天中输入 $ 即可使用。"
+          }
+        }
+      }
+    },
+    "Turn learning on here. Fox then suggests rules after a failed check, and you decide on each one.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schalte das Lernen hier ein. Fox schlägt dann nach einer fehlgeschlagenen Prüfung Regeln vor, und du entscheidest über jede."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activa aquí el aprendizaje. Fox sugiere entonces reglas tras una comprobación fallida, y tú decides sobre cada una."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activez l’apprentissage ici. Fox suggère alors des règles après une vérification échouée, et vous décidez pour chacune."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ここで学習をオンにします。チェックが失敗すると Fox がルールを提案し、採用はあなたが 1 つずつ決めます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "여기서 학습을 켜세요. 그러면 검사가 실패한 뒤 Fox가 규칙을 제안하고, 하나하나 직접 결정합니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Włącz tutaj uczenie się. Po nieudanej kontroli Fox proponuje reguły, a ty decydujesz o każdej z nich."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ative o aprendizado aqui. O Fox então sugere regras depois de uma verificação com falha, e você decide sobre cada uma."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включите обучение здесь. После неудачной проверки Fox предложит правила, а вы решите по каждому."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slå på lärande här. Fox föreslår sedan regler efter en misslyckad kontroll, och du bestämmer om var och en."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在这里开启学习。检查失败后，Fox 会建议规则，由你逐条决定。"
+          }
+        }
+      }
+    },
+    "Turn each small choice of Fox on or off here. Rules decide first, and a local model helps when they have no answer.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schalte hier jede kleine Entscheidung von Fox ein oder aus. Zuerst entscheiden Regeln, und ein lokales Modell hilft, wenn sie keine Antwort haben."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activa o desactiva aquí cada pequeña decisión de Fox. Primero deciden las reglas, y un modelo local ayuda cuando no tienen respuesta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activez ou désactivez ici chaque petit choix de Fox. Les règles décident d’abord, et un modèle local aide quand elles n’ont pas de réponse."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox の小さな判断をここで 1 つずつオンまたはオフにします。まずルールが決め、答えがないときはローカルモデルが助けます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox의 작은 선택을 여기서 하나씩 켜거나 끄세요. 규칙이 먼저 정하고, 답이 없을 때 로컬 모델이 돕습니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Włączaj i wyłączaj tutaj każdą małą decyzję Foxa. Najpierw decydują reguły, a gdy nie mają odpowiedzi, pomaga model lokalny."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ative ou desative aqui cada pequena escolha do Fox. As regras decidem primeiro, e um modelo local ajuda quando elas não têm resposta."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включайте и выключайте здесь каждое маленькое решение Fox. Сначала решают правила, а если у них нет ответа, помогает локальная модель."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slå på eller av varje litet val i Fox här. Regler bestämmer först, och en lokal modell hjälper när de saknar svar."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在这里开启或关闭 Fox 的每项小决定。规则先决定，没有答案时由本地模型帮忙。"
+          }
+        }
+      }
+    },
+    "Read here which models this computer can run. Nothing is downloaded until you choose a model.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lies hier, welche Modelle auf diesem Computer laufen. Es wird nichts geladen, bis du ein Modell wählst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lee aquí qué modelos puede ejecutar este ordenador. No se descarga nada hasta que elijas un modelo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lisez ici quels modèles cet ordinateur peut faire tourner. Rien n’est téléchargé tant que vous n’avez pas choisi un modèle."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このコンピュータで動くモデルをここで確認します。モデルを選ぶまで何もダウンロードされません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 컴퓨터에서 실행할 수 있는 모델을 여기서 확인하세요. 모델을 고르기 전에는 아무것도 내려받지 않습니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprawdź tutaj, które modele mogą działać na tym komputerze. Nic się nie pobierze, dopóki nie wybierzesz modelu."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veja aqui quais modelos este computador consegue rodar. Nada é baixado até você escolher um modelo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Узнайте здесь, какие модели могут работать на этом компьютере. Ничего не загружается, пока вы не выберете модель."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se här vilka modeller den här datorn kan köra. Inget laddas ner förrän du väljer en modell."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在这里查看这台电脑能运行哪些模型。在你选择模型之前不会下载任何内容。"
+          }
+        }
+      }
+    },
+    "Choose here what every new chat may do. Each chat can still have its own choice.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle hier, was jeder neue Chat darf. Jeder Chat kann trotzdem seine eigene Einstellung haben."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige aquí qué puede hacer cada chat nuevo. Cada chat puede tener además su propia opción."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez ici ce que chaque nouveau chat peut faire. Chaque chat peut garder son propre choix."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新しいチャットすべてに許すことをここで選びます。チャットごとに変えることもできます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모든 새 채팅이 할 수 있는 일을 여기서 고르세요. 채팅마다 따로 정할 수도 있습니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wybierz tutaj, co wolno każdemu nowemu czatowi. Każdy czat może mieć też własny wybór."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha aqui o que cada conversa nova pode fazer. Cada conversa ainda pode ter a própria opção."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите здесь, что разрешено каждому новому чату. У каждого чата может быть и свой выбор."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Välj här vad varje ny chatt får göra. Varje chatt kan ändå ha sitt eget val."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在这里选择每个新聊天可以做什么。每个聊天仍可单独设置。"
+          }
+        }
+      }
+    },
+    "Pair your phone here. It opens Fox in its browser, with nothing to install.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopple hier dein Telefon. Es öffnet Fox in seinem Browser, ohne Installation."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vincula aquí tu teléfono. Abre Fox en su navegador, sin instalar nada."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Associez votre téléphone ici. Il ouvre Fox dans son navigateur, sans rien installer."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ここでスマートフォンをペアリングします。ブラウザで Fox が開き、インストールは不要です。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "여기서 휴대전화를 연결하세요. 설치 없이 브라우저에서 Fox가 열립니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sparuj tutaj swój telefon. Otworzy Foxa w przeglądarce, bez instalowania czegokolwiek."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pareie seu telefone aqui. Ele abre o Fox no navegador, sem instalar nada."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключите здесь свой телефон. Он откроет Fox в браузере, ничего устанавливать не нужно."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parkoppla din telefon här. Den öppnar Fox i webbläsaren, utan att något installeras."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在这里配对你的手机。它会在浏览器中打开 Fox，无需安装。"
+          }
+        }
+      }
+    },
+    "Add another computer that runs Fox here. Then you see its chats beside your own.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Füge hier einen weiteren Computer mit Fox hinzu. Dann siehst du seine Chats neben deinen eigenen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añade aquí otro ordenador con Fox. Así ves sus chats junto a los tuyos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajoutez ici un autre ordinateur qui utilise Fox. Vous voyez alors ses chats à côté des vôtres."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox が動く別のコンピュータをここで追加します。そのチャットが自分のチャットと並んで見えます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox가 실행되는 다른 컴퓨터를 여기서 추가하세요. 그러면 그 채팅이 내 채팅 옆에 보입니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dodaj tutaj inny komputer z Foxem. Zobaczysz wtedy jego czaty obok swoich."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicione aqui outro computador com o Fox. Assim você vê as conversas dele ao lado das suas."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавьте здесь другой компьютер с Fox. Тогда вы увидите его чаты рядом со своими."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lägg till en annan dator som kör Fox här. Då ser du dess chattar bredvid dina egna."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在这里添加另一台运行 Fox 的电脑。这样你就能在自己的聊天旁看到它的聊天。"
+          }
+        }
+      }
+    },
+    "Choose here where your speech becomes text. Then press the microphone below a message and speak.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle hier, wo aus deiner Sprache Text wird. Drücke dann auf das Mikrofon unter einer Nachricht und sprich."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige aquí dónde tu voz se convierte en texto. Luego pulsa el micrófono debajo de un mensaje y habla."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez ici où votre voix devient du texte. Appuyez ensuite sur le micro sous un message et parlez."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声を文字にする場所をここで選びます。次にメッセージの下のマイクを押して話します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "말이 글로 바뀌는 곳을 여기서 고르세요. 그런 다음 메시지 아래의 마이크를 누르고 말하세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wybierz tutaj, gdzie twoja mowa zamienia się w tekst. Potem naciśnij mikrofon pod wiadomością i mów."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha aqui onde sua fala vira texto. Depois pressione o microfone abaixo de uma mensagem e fale."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите здесь, где ваша речь становится текстом. Затем нажмите микрофон под сообщением и говорите."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Välj här var ditt tal blir text. Tryck sedan på mikrofonen under ett meddelande och tala."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在这里选择语音在哪里转成文字。然后按消息下方的麦克风并说话。"
+          }
+        }
+      }
+    },
+    "Look here for the pull requests of your projects. You can ask an agent to review one before you do.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hier stehen die Pull Requests deiner Projekte. Du kannst einen Agenten bitten, einen vor dir zu prüfen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aquí están las pull requests de tus proyectos. Puedes pedir a un agente que revise una antes que tú."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retrouvez ici les pull requests de vos projets. Vous pouvez demander à un agent d’en relire une avant vous."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プロジェクトのプルリクエストはここで見られます。自分が見る前に、エージェントにレビューを頼めます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "프로젝트의 풀 리퀘스트를 여기서 보세요. 직접 보기 전에 에이전트에게 검토를 부탁할 수 있습니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tutaj są pull requesty twoich projektów. Możesz poprosić agenta, aby sprawdził któryś przed tobą."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veja aqui os pull requests dos seus projetos. Você pode pedir a um agente que revise um antes de você."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Здесь находятся пул-реквесты ваших проектов. Можно попросить агента проверить один из них до вас."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Här finns pull requests från dina projekt. Du kan be en agent granska en innan du gör det."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在这里查看你项目的拉取请求。你可以先让智能体审查一个，再自己看。"
+          }
+        }
+      }
+    },
+    "See here how much your agents used, and what is left of your plan.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sieh hier, wie viel deine Agenten verbraucht haben und was von deinem Tarif übrig ist."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mira aquí cuánto usaron tus agentes y qué queda de tu plan."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voyez ici ce que vos agents ont utilisé et ce qu’il reste de votre forfait."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "エージェントの使用量と、プランの残りをここで確認します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "에이전트가 얼마나 썼고 요금제가 얼마나 남았는지 여기서 보세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zobacz tutaj, ile zużyli twoi agenci i ile zostało z twojego planu."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veja aqui quanto seus agentes usaram e o que resta do seu plano."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Посмотрите здесь, сколько использовали ваши агенты и что осталось от вашего тарифа."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se här hur mycket dina agenter har använt och vad som är kvar av ditt abonnemang."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在这里查看你的智能体用了多少，以及你的套餐还剩多少。"
+          }
+        }
+      }
+    },
+    "You choose what each agent may do when it signs in.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du legst bei der Anmeldung fest, was jeder Agent darf."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al iniciar sesión, tú eliges qué puede hacer cada agente."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous choisissez ce que chaque agent peut faire à sa connexion."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サインイン時に、各エージェントに許可する操作を選びます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "로그인할 때 각 에이전트가 할 수 있는 일을 선택합니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przy logowaniu wybierasz, co może robić każdy agent."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você escolhe o que cada agente pode fazer ao entrar."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "При входе вы выбираете, что может делать каждый агент."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du väljer vad varje agent får göra när den loggar in."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每个代理登录时，由你选择它可以做什么。"
+          }
+        }
+      }
+    },
+    "Read only lets it see chats and work. More access lets it start work and reply.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit Lesezugriff sieht der Agent Chats und Aufgaben. Mit mehr Zugriff kann er Aufgaben starten und antworten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Con acceso de lectura puede ver chats y tareas. Con más acceso puede iniciar tareas y responder."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En lecture seule, il peut voir les chats et les tâches. Avec plus de droits, il peut lancer des tâches et répondre."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "読み取り専用ではチャットや作業を確認できます。権限を追加すると、作業を始めたり返信したりできます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "읽기 전용으로 채팅과 작업을 볼 수 있습니다. 더 많은 권한을 주면 작업을 시작하고 답장할 수 있습니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dostęp do odczytu pozwala przeglądać czaty i zadania. Szerszy dostęp pozwala zaczynać zadania i odpowiadać."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Com acesso de leitura, ele pode ver conversas e tarefas. Com mais acesso, pode iniciar tarefas e responder."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "С правом чтения агент видит чаты и задачи. С дополнительными правами он может запускать задачи и отвечать."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Med läsåtkomst kan agenten se chattar och uppgifter. Med mer åtkomst kan den starta arbete och svara."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只读权限可以查看聊天和任务。更多权限可以开始工作和回复。"
+          }
+        }
+      }
+    },
+    "Outside agents": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Externe Agenten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agentes externos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agents externes"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外部エージェント"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "외부 에이전트"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zewnętrzni agenci"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agentes externos"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Внешние агенты"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Externa agenter"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外部代理"
+          }
+        }
+      }
+    },
+    "Start and answer chats": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chats starten und beantworten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iniciar chats y responder"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Démarrer des chats et répondre"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "チャットを始める・返信する"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "채팅 시작 및 답장"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zaczynanie czatów i odpowiadanie"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iniciar conversas e responder"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Начинать чаты и отвечать"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starta chattar och svara"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发起聊天和回复"
+          }
+        }
+      }
+    },
+    "Read chats": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chats lesen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leer chats"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lire les chats"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "チャットを読む"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "채팅 읽기"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Czytanie czatów"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ler conversas"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Читать чаты"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Läsa chattar"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取聊天"
+          }
+        }
+      }
     }
 
   },

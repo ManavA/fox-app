@@ -1,7 +1,7 @@
 import Foundation
 
 extension Tour {
-  static let find = TourStep("Press ⌘K and type what you want, for example “%1$@”.", .search, names: ["Theme"])
+  static let find = TourStep("Press \"Search\" and type what you want, for example \"text size\". It finds chats, settings and pages of the guide.", .search)
   static let end = TourStep("Write your own task here. Or press “%1$@” to look at the rest.", .end, names: ["See what else Fox can do"])
   private static let agent = "For your own work: an agent that is set up."
   private static let connected = "For your own work: a computer with Fox that is connected."
@@ -53,17 +53,17 @@ extension Tour {
     .init(id: "permissions", group: .work, symbol: "checkmark.shield", hue: .teal, title: "What an agent may do",
       text: "Decide for each chat whether an agent asks before it acts.", offer: .chat, steps: [
         .init("Press “%1$@”. You choose what the agent may do without asking you.", .permission, names: ["Permissions"]),
-        .init("Choose what every new chat may do. You can still change it in each chat.", .setting(.threads, "Permissions")),
+        .init("Choose here what every new chat may do. Each chat can still have its own choice.", .setting(.threads, "Permissions")),
       ]),
     .init(id: "memory", group: .know, symbol: "tray.full", hue: .purple, title: "Shared memory",
-      text: "Decisions from earlier chats stay with the project, whichever agent answers.",
+      text: "Save a note once. Later chats can read it, whichever agent answers.",
       needs: "For your own work: FoxDB, which setup installs with one button.", offer: .memory, steps: [
         .init("Read what earlier chats decided. Every agent in this project can use it.", .memory),
       ]),
     .init(id: "skills", group: .know, symbol: "wand.and.stars", hue: .pink, title: "Skills",
       text: "Short instructions that agents follow for a kind of work, such as a review.", offer: .skills, steps: [
-        .init("Choose who gets the skills of Fox. A skill tells an agent how to do a kind of work.", .setting(.agents, "Fox skills")),
-        .init("Find your own skills here. Type $ in a chat to use one.", .setting(.agents, "Saved skills")),
+        .init("Choose here which skills of Fox your agents get. A skill tells them how to do one kind of work well.", .setting(.agents, "Fox skills")),
+        .init("Add your own skills here. In a chat, type $ to use one.", .setting(.agents, "Saved skills")),
       ]),
     .init(id: "tasks", group: .know, symbol: "calendar.badge.clock", hue: .red, title: "Scheduled tasks",
       text: "An agent does a task at the times you choose, such as every morning.",
@@ -73,16 +73,16 @@ extension Tour {
     .init(id: "learning", group: .know, symbol: "graduationcap", hue: .orange, title: "Learning",
       text: "When a check fails, Fox can suggest a short rule for the next chats.",
       needs: "For your own work: a project with checks.", offer: .learning, steps: [
-        .init("Turn this on to get suggestions. A rule is used only after you choose it.", .setting(.learning, "Learning and getting better")),
+        .init("Turn learning on here. Fox then suggests rules after a failed check, and you decide on each one.", .setting(.learning, "Learning and getting better")),
       ]),
     .init(id: "decisions", group: .know, symbol: "point.3.connected.trianglepath.dotted", hue: .blue, title: "Decision engine",
       text: "Small choices that Fox makes on your computer, such as which worker needs you.", offer: .decisions, steps: [
-        .init("Turn this on to let a local model help. Fox asks it only when its own rules have no answer.", .setting(.decisionEngine, "Use local model decisions")),
+        .init("Turn each small choice of Fox on or off here. Rules decide first, and a local model helps when they have no answer.", .setting(.decisionEngine, "Use local model decisions")),
       ]),
     .init(id: "local-models", group: .know, symbol: "memorychip", hue: .graphite, title: "Local models",
       text: "Models that run on your own computer, for small choices, titles and messages.",
       needs: "For your own work: free space and memory. The page shows how much.", offer: .decisions, steps: [
-        .init("See what this computer can run. Nothing is downloaded until you choose a model.", .setting(.localModels, "This computer")),
+        .init("Read here which models this computer can run. Nothing is downloaded until you choose a model.", .setting(.localModels, "This computer")),
       ]),
     .init(id: "terminals", group: .computer, symbol: "terminal", hue: .graphite, title: "Terminals",
       text: "A terminal beside your chat, on the same computer and in the same folder.", offer: .terminal, steps: [
@@ -105,13 +105,13 @@ extension Tour {
     .init(id: "phone", group: .computer, symbol: "iphone", hue: .green, title: "Phone and other computers",
       text: "Read and answer your chats from a phone, or work on another computer.",
       needs: "For your own work: a phone in the same network, or Tailscale.", offer: .phone, steps: [
-        .init("Press “%1$@”. The phone opens Fox in its browser, with nothing to install.", .setting(.computers, "Connect a phone"), names: ["Connect a phone"]),
-        .init("Press “%1$@”. The chats of that computer then stand in this window too.", .setting(.computers, "Add a computer"), names: ["Add a computer"]),
+        .init("Pair your phone here. It opens Fox in its browser, with nothing to install.", .setting(.computers, "Connect a phone")),
+        .init("Add another computer that runs Fox here. Then you see its chats beside your own.", .setting(.computers, "Add a computer")),
       ]),
     .init(id: "voice", group: .computer, symbol: "mic", hue: .pink, title: "Speak instead of typing",
       text: "Dictate a message. The text waits for you to read it before you send it.",
       needs: "For your own work: a microphone.", steps: [
-        .init("Choose your microphone. Fox turns what you say into text.", .setting(.voice, "Microphone")),
+        .init("Choose here where your speech becomes text. Then press the microphone below a message and speak.", .setting(.voice, "Microphone")),
       ]),
     .init(id: "detail", group: .look, symbol: "text.alignleft", hue: .indigo, title: "How much you see",
       text: "Show only the answers, every step, or the full output.", steps: [
@@ -119,18 +119,18 @@ extension Tour {
       ]),
     .init(id: "look", group: .look, symbol: "paintpalette", hue: .purple, title: "Colors and style",
       text: "Choose colors, light or dark, and how the steps of an agent are drawn.", steps: [
-        .init("Point at a theme to see it in all of Fox. Click it to keep it.", .setting(.appearance, "Theme")),
-        .init("Choose how the steps of an agent look. One choice looks like a terminal.", .setting(.appearance, "Style")),
+        .init("Point at a theme to see all of Fox in it. Click to keep it.", .setting(.appearance, "Theme")),
+        .init("Choose here how the steps of an agent are drawn. One choice looks like a terminal.", .setting(.appearance, "Style")),
       ]),
     .init(id: "pull-requests", group: .look, symbol: "arrow.triangle.branch", hue: .green, title: "Pull requests",
       text: "Read, comment on and merge the pull requests of your projects.",
       needs: "For your own work: a project on GitHub, GitLab or a similar service.", steps: [
-        .init("Press a pull request to read it. You can comment, merge, or let an agent review it.", .pulls),
+        .init("Look here for the pull requests of your projects. You can ask an agent to review one before you do.", .pulls),
       ]),
     .init(id: "usage", group: .look, symbol: "chart.bar.xaxis", hue: .orange, title: "Usage and limits",
       text: "See what your agents used, and how much of your plan is left.",
       needs: "For your own work: agents that you used before.", steps: [
-        .init("See what your agents used. You also see what is left of your plans.", .usage),
+        .init("See here how much your agents used, and what is left of your plan.", .usage),
       ]),
   ]
 }

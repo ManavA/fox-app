@@ -418,6 +418,14 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     { error: "linked_environments_off", message: linksDisabled },
     { status: 403, headers: { "cache-control": "no-store" } },
   );
+  const outsideAgentsOn = serverSettings.getSettings.pipe(
+    Effect.map((settings) => settings.enableOutsideAgents),
+    Effect.orElseSucceed(() => false),
+  );
+  const outsideAgentsOff = HttpServerResponse.jsonUnsafe(
+    { error: "outside_agents_off", message: "Outside agents are off." },
+    { status: 403, headers: { "cache-control": "no-store" } },
+  );
   const superAgent = yield* SuperAgentMode.SuperAgentMode;
   const superAgentCovers = Effect.fnUntraced(function* (threadId: ThreadId) {
     if (Option.isNone(projections) || !(yield* superAgent.active)) return false;
@@ -601,6 +609,14 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
         presentedToken: token.length > 0,
         offerOAuth: Option.isSome(clients) && !looksLikeProviderToken(token),
       });
+    }
+    if (
+      invocation.client &&
+      !invocation.client.linked &&
+      !invocation.client.localTerminal &&
+      !(yield* outsideAgentsOn)
+    ) {
+      return outsideAgentsOff;
     }
     const asked = withModeLimit(
       withLinkLabel(yield* withReceiverLabel(withSenderThread(invocation, request)), request),

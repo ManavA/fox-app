@@ -5,6 +5,15 @@ import Testing
 @testable import FoxMac
 
 @Suite(.serialized) @MainActor struct TourTests {
+  @Test func appearanceWalkthroughPointsToThemeThenTerminalStyle() throws {
+    let card = try #require(Tour.cards(.direct, offers: everything).first { $0.id == "look" })
+    #expect(card.steps.map(\.place) == [.setting(.appearance, "Theme"), .setting(.appearance, "Style")])
+    #expect(card.steps.map(\.text) == [
+      "Point at a theme to see all of Fox in it. Click to keep it.",
+      "Choose here how the steps of an agent are drawn. One choice looks like a terminal.",
+    ])
+  }
+
   private let everything = Set(TourCard.Offer.allCases)
   private func defaults() throws -> UserDefaults { try #require(UserDefaults(suiteName: "tour-" + UUID().uuidString)) }
   private func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }

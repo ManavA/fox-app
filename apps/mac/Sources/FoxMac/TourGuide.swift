@@ -22,7 +22,7 @@ import AppKit
     let end = step.place == .end
     again = SoftButton(NativeStrings.text("Show the place again"), style: style, height: 24) {}
     extra = step.button.map { SoftButton(NativeStrings.text($0), style: style) {} }
-    super.init(style, title: NativeStrings.text(card?.title ?? (end ? "That is the short walkthrough" : "Find everything")),
+    super.init(style, title: NativeStrings.text(card?.title ?? (end ? "That is the short walkthrough" : "Find anything")),
       words: step.words, count: count, onward: end ? "See what else Fox can do" : last ? "Done" : "Next",
       leave: end ? "Close" : "Skip", back: card == nil ? !end : index > 0)
     again.isHidden = true

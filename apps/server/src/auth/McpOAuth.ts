@@ -277,6 +277,10 @@ const make = Effect.gen(function* () {
   const digester = yield* Digest.Digest;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const linksDisabled = managedCapabilityDenial(serverSettings.managedPolicy, "linkedEnvironments");
+  const outsideAgentsOn = serverSettings.getSettings.pipe(
+    Effect.map((settings) => settings.enableOutsideAgents),
+    Effect.orElseSucceed(() => false),
+  );
   const signer = yield* PayloadSigner.fromSecret(
     yield* secretStore.getOrCreateRandom(SIGNING_SECRET_NAME, 32).pipe(Effect.orDie),
   );
@@ -395,6 +399,9 @@ const make = Effect.gen(function* () {
     if (client.peerLink && linksDisabled !== undefined) {
       return yield* new McpOAuthPageError({ description: linksDisabled });
     }
+    if (!client.peerLink && !(yield* outsideAgentsOn)) {
+      return yield* new McpOAuthPageError({ description: "Outside agents are off." });
+    }
     const redirectUri = request.redirect_uri;
     if (
       redirectUri === undefined ||
@@ -489,6 +496,9 @@ const make = Effect.gen(function* () {
   const approve: McpOAuth["Service"]["approve"] = Effect.fn("McpOAuth.approve")(function* (input) {
     if (input.authorization.client.peerLink && linksDisabled !== undefined) {
       return yield* new McpOAuthPageError({ description: linksDisabled });
+    }
+    if (!input.authorization.client.peerLink && !(yield* outsideAgentsOn)) {
+      return yield* new McpOAuthPageError({ description: "Outside agents are off." });
     }
     const { decision } = input;
     // Read before the approver is checked: "revoke all others" then ends this sign-in whether
@@ -591,7 +601,7 @@ const make = Effect.gen(function* () {
         pending.resource !== urls.resource ||
         !sameResource(urls, token.resource) ||
         !(yield* pkceVerifies(verifier, pending.codeChallenge)) ||
-        (pending.peerLink && linksDisabled !== undefined)
+        (pending.peerLink ? linksDisabled !== undefined : !(yield* outsideAgentsOn))
       ) {
         return yield* fail("invalid_grant", "The authorization code is invalid or expired.");
       }

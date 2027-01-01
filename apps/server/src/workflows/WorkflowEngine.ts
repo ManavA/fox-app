@@ -28,6 +28,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as DurableDeferred from "effect/workflow/DurableDeferred";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { PullRequestListCursors } from "@t3tools/contracts/pullRequest";
 import { DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT } from "@t3tools/contracts/settings";
 import {
@@ -89,6 +90,8 @@ import {
 import * as WorkflowPages from "./WorkflowPages.ts";
 import * as WorkflowStore from "./WorkflowStore.ts";
 import { routineSpan, withoutRoutineSpans } from "@t3tools/shared/observability";
+
+const isProjectId = Schema.is(ProjectId);
 
 const SWEEP_EVERY = Duration.seconds(15);
 const STOP_RETRY_EVERY = Duration.seconds(30);
@@ -1734,6 +1737,34 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
       }
     }, Effect.scoped),
     questions,
+    overview: Effect.gen(function* () {
+      const rows = yield* store.runs(undefined, "omit");
+      const ids = rows.map(({ run_id }) => run_id);
+      const progress = yield* store.progress(ids, { includeActiveQueue: true });
+      const requests = yield* store.requestsOf(ids);
+      return {
+        runs: rows.map((row) => {
+          const { runId, title, workflow, status, resumesAt, updatedAt, subject } = toRun(row);
+          const address = subject?.address;
+          const projectId =
+            typeof address === "object" && address !== null && "projectId" in address
+              ? address.projectId
+              : undefined;
+          const stepProgress = progress.get(runId);
+          return {
+            runId,
+            title,
+            workflow,
+            status,
+            resumesAt,
+            updatedAt,
+            ...(isProjectId(projectId) ? { projectId } : {}),
+            ...(stepProgress === undefined ? {} : { progress: stepProgress }),
+          };
+        }),
+        waitingOn: new Set(requests.map(({ run_id }) => run_id)),
+      };
+    }),
     counts,
     stored: Effect.fn("Workflows.stored")(function* (prefix) {
       return (yield* keyValues.list(prefix)).map((row) => ({

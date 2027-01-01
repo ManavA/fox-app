@@ -102,6 +102,7 @@ export const THREAD_SHELL_WIRE_POLICY = {
   latestUserAuthoredMessageAt: "null",
   hasActionableProposedPlan: { default: false },
   pendingBackgroundTasks: "empty-array",
+  todoProgress: "keep",
   runningSubagentCount: "keep",
   providerInstanceHistory: "empty-array",
   goal: "null",

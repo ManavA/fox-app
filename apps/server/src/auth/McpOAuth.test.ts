@@ -54,6 +54,7 @@ const notLinked: McpOAuthHttp.McpOAuthCloudLinkState = {
 const makeLayerRoutes = (
   capture: (auth: EnvironmentAuth.EnvironmentAuth["Service"]) => void,
   linkState: McpOAuthHttp.McpOAuthCloudLinkState,
+  settings = ServerSettings.layerTest(),
 ) =>
   Layer.mergeAll(
     Layer.effectDiscard(
@@ -64,7 +65,7 @@ const makeLayerRoutes = (
       Layer.provide(
         McpOAuthHttp.layerWithLinkState(() => Effect.succeed(linkState)).pipe(
           Layer.provide(McpOAuth.layer),
-          Layer.provide(ServerSettings.layerTest()),
+          Layer.provide(settings),
         ),
       ),
       Layer.provide(AuthHttp.layerAuthenticatedAuth),
@@ -103,13 +104,18 @@ type Handler = (request: Request) => Effect.Effect<Response>;
 const withRoutes = <A, E>(
   use: (handler: Handler, auth: EnvironmentAuth.EnvironmentAuth["Service"]) => Effect.Effect<A, E>,
   linkState = notLinked,
+  settings = ServerSettings.layerTest(),
 ) =>
   Effect.gen(function* () {
     const clock = yield* Clock.Clock;
     let routerAuth: EnvironmentAuth.EnvironmentAuth["Service"] | undefined;
-    const layerRoutes = makeLayerRoutes((auth) => {
-      routerAuth = auth;
-    }, linkState).pipe(Layer.provideMerge(Layer.succeed(Clock.Clock, clock)));
+    const layerRoutes = makeLayerRoutes(
+      (auth) => {
+        routerAuth = auth;
+      },
+      linkState,
+      settings,
+    ).pipe(Layer.provideMerge(Layer.succeed(Clock.Clock, clock)));
     return yield* Effect.acquireUseRelease(
       Effect.sync(() => HttpRouter.toWebHandler(layerRoutes, { disableLogger: true })),
       (web) =>
@@ -335,6 +341,22 @@ it.effect("registers loopback and https clients and never redirects for an unver
       expect(forgedDetails.status).toBe(400);
       expect(yield* json<Record<string, unknown>>(forgedDetails)).not.toHaveProperty("redirectTo");
     }),
+  ),
+);
+
+it.effect("blocks outside agent sign-in when control is off", () =>
+  withRoutes(
+    (handler) =>
+      Effect.gen(function* () {
+        const clientId = yield* registeredClientId(handler);
+        const response = yield* handler(
+          at("/oauth/mcp/authorize?" + new URLSearchParams(authorizeParams(clientId))),
+        );
+        expect(response.status).toBe(400);
+        expect(yield* Effect.promise(() => response.text())).toContain("Outside agents are off.");
+      }),
+    notLinked,
+    ServerSettings.layerTest({ enableOutsideAgents: false }),
   ),
 );
 
