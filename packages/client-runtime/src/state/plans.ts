@@ -28,6 +28,21 @@ const CHECKED: ReadonlySet<PlanAppStatus> = new Set(["passed", "unchanged"]);
 export const planPassed = (apps: ReadonlyArray<PlanAppResult>) =>
   apps.filter(({ status }) => CHECKED.has(status)).length;
 
+/**
+ * The results of the newest change. A project that was away gets a later run of its own, which
+ * must not hide how the others ended.
+ */
+export function planResults({ runs }: Plan): ReadonlyArray<PlanAppResult> {
+  const newest = runs[0];
+  if (newest === undefined || newest.kind === "try") return newest?.apps ?? [];
+  const results = new Map<string, PlanAppResult>();
+  const same = runs.filter(
+    ({ kind, to, version }) => kind === "run" && to === newest.to && version === newest.version,
+  );
+  for (const run of same.reverse()) for (const app of run.apps) results.set(app.project, app);
+  return [...results.values()];
+}
+
 /** What the newest version still waits for. */
 export const planNeedsApproval = (plan: Plan) =>
   plan.state === "draft" || (plan.approved !== null && plan.approved.version !== plan.version);

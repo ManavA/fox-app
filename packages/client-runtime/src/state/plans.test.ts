@@ -2,7 +2,7 @@ import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { Plan, PlanAppResult, PlanRun } from "@t3tools/contracts/commander";
 import { expect, it } from "vite-plus/test";
 
-import { planNeedsApproval, planPassed, planProblem, planView } from "./plans.ts";
+import { planNeedsApproval, planPassed, planProblem, planResults, planView } from "./plans.ts";
 
 const plan = (fields: Partial<Plan>): Plan => ({
   planId: "plan",
@@ -58,4 +58,20 @@ it("asks again for a version that nobody turned on", () => {
   expect(planNeedsApproval(plan({}))).toBe(false);
   expect(planNeedsApproval(plan({ version: 2 }))).toBe(true);
   expect(planNeedsApproval(plan({ state: "draft", approved: null }))).toBe(true);
+});
+
+it("keeps the other results of a change when one project is done later", () => {
+  const app = (name: string, status: PlanAppResult["status"]) =>
+    ({ project: ProjectId.make(name), status }) as PlanAppResult;
+  const older = { ...run("run", "ended"), to: "a", apps: [app("gone", "passed")] };
+  const first = {
+    ...run("run", "ended"),
+    apps: [app("shop", "failed"), app("reports", "unreachable"), app("billing", "passed")],
+  };
+  const later = { ...run("run", "ended"), apps: [app("reports", "passed")] };
+  const shown = (runs: PlanRun[]) =>
+    planResults(plan({ runs })).map(({ project, status }) => `${project} ${status}`);
+  expect(shown([later, first, older])).toEqual(["shop failed", "reports passed", "billing passed"]);
+  expect(shown([{ ...later, kind: "try" }, first])).toEqual(["reports passed"]);
+  expect(shown([])).toEqual([]);
 });

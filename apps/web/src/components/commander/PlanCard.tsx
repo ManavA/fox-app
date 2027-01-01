@@ -10,6 +10,7 @@ import { goalCheckName } from "@t3tools/client-runtime/state/goals";
 import {
   planNeedsApproval,
   planPassed,
+  planResults,
   planProblem,
   planView,
   type PlanView,
@@ -75,6 +76,7 @@ export function PlanCard({
   const labels = usePlanLabels();
   const view = planView(plan, workflows);
   const run = plan.runs[0];
+  const results = planResults(plan);
   const [open, setOpen] = useState(view === "draft");
   const panelId = useId();
   const going = view === "trying" || view === "running";
@@ -101,7 +103,7 @@ export function PlanCard({
         </span>
         {run === undefined ? null : (
           <span className="shrink-0 tabular-nums max-sm:sr-only">
-            {gt`${{ passed: planPassed(run.apps) }} of ${{ projects: run.apps.length }} passed`}
+            {gt`${{ passed: planPassed(results) }} of ${{ projects: results.length }} passed`}
           </span>
         )}
         <ChevronRightIcon
@@ -123,7 +125,9 @@ export function PlanCard({
           <>
             <PlanNotes plan={plan} />
             <PlanText environmentId={environmentId} plan={plan} />
-            {run === undefined ? null : <PlanRunResults run={run} onOpenThread={onOpenThread} />}
+            {run === undefined ? null : (
+              <PlanRunResults run={run} results={results} onOpenThread={onOpenThread} />
+            )}
             {canAct ? (
               <div className="space-y-2">
                 {mayApprove ? null : (
@@ -327,16 +331,18 @@ function Line({ term, children }: { readonly term: string; readonly children: Re
 
 function PlanRunResults({
   run,
+  results,
   onOpenThread,
 }: {
   readonly run: PlanRun;
+  readonly results: ReadonlyArray<PlanAppResult>;
   readonly onOpenThread: (threadId: ThreadId) => void;
 }) {
   const gt = useGT();
   const onlyChecks =
     run.kind === "try" &&
     run.state === "ended" &&
-    run.apps.every(({ status }) => status === "unchanged");
+    results.every(({ status }) => status === "unchanged");
   return (
     <div className="space-y-2">
       <h3 className="font-medium text-foreground">
@@ -350,7 +356,7 @@ function PlanRunResults({
         </p>
       ) : null}
       <ul className="space-y-1">
-        {run.apps.map((app) => (
+        {results.map((app) => (
           <li key={app.project}>
             <AppResult app={app} onOpenThread={onOpenThread} />
           </li>
