@@ -11,7 +11,11 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { queuedRunMoves } from "@t3tools/client-runtime/state/thread-workflows";
+import {
+  joinableRunIds,
+  queuedRunDrop,
+  queuedRunMoves,
+} from "@t3tools/client-runtime/state/thread-workflows";
 import {
   resolveUserMessagePresentation,
   withoutVoiceReferences,
@@ -59,6 +63,7 @@ import {
 } from "../../state/queued-run-edit";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { QueueDragRow } from "./QueueDragRow";
 import {
   REMOVE_QUEUED_MESSAGE_ACCESSIBILITY_LABEL,
   buildCancelQueuedRunCommand,
@@ -72,7 +77,7 @@ const EMPTY_QUEUED_COUNT_ATOM = Atom.make(0).pipe(
 );
 
 type QueueTarget = { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
-type QueueAction = "steer" | "edit" | "moveUp" | "moveDown" | "remove";
+type QueueAction = "steer" | "edit" | "moveUp" | "moveDown" | "remove" | "undo";
 
 function useThreadQueueWorkflow(target: QueueTarget) {
   return useAtomValue(environmentThreadDetails.queueWorkflowAtom(target));
@@ -166,6 +171,11 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
   const promote = useAtomCommand(threadEnvironment.promoteQueuedRun, "promote queued message");
   const cancel = useAtomCommand(threadEnvironment.cancelQueuedRun, "remove queued message");
   const reorder = useAtomCommand(threadEnvironment.reorderQueuedRun, "reorder queued message");
+  const join = useAtomCommand(threadEnvironment.joinQueuedRuns, "send all as one");
+  const split = useAtomCommand(threadEnvironment.splitQueuedRun, "undo send all");
+  const offersJoin =
+    useAtomValue(environmentServerConfigsAtom).get(target.environmentId)?.environment.capabilities
+      .queueJoin === true;
   const resume = useAtomCommand(threadEnvironment.resumeThreadQueue, "resume queue");
   const resumeHeldQueue = useAtomCommand(threadEnvironment.resumeThreadQueue, {
     label: "resume queue",
@@ -193,7 +203,7 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
     if (hadQueuedRuns.current) navigation.goBack();
   }, [navigation, queuedRuns.length]);
 
-  const act = async (runId: RunId, action: QueueAction) => {
+  const act = async (runId: RunId, action: QueueAction, dropAt?: number) => {
     if (busyRef.current) return;
     const index = queuedRuns.findIndex(({ run }) => run.id === runId);
     if (index < 0) return;
@@ -227,8 +237,12 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
       navigation.goBack();
       return;
     }
-    const beforeRunId = movesFor(index).find(({ id }) => id === action)?.beforeRunId;
-    if (action !== "steer" && action !== "remove" && beforeRunId === undefined) return;
+    const beforeRunId =
+      dropAt === undefined
+        ? movesFor(index).find(({ id }) => id === action)?.beforeRunId
+        : queuedRunDrop(queuedRuns, index, dropAt);
+    if (action !== "steer" && action !== "remove" && action !== "undo" && beforeRunId === undefined)
+      return;
     if (action === "steer" && workspaceMissing) return;
     busyRef.current = true;
     setBusyRunId(runId);
@@ -241,18 +255,20 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
           })
         : action === "remove"
           ? await cancel(buildCancelQueuedRunCommand({ ...target, runId }))
-          : workflow?.canSendNow
-            ? await resume({ ...target, input: { threadId: target.threadId, runId } })
-            : workflow?.activeRun && workflow.canPromoteToSteer
-              ? await promote({
-                  ...target,
-                  input: {
-                    threadId: target.threadId,
-                    queuedRunId: runId,
-                    targetRunId: workflow.activeRun.id,
-                  },
-                })
-              : null;
+          : action === "undo"
+            ? await split({ ...target, input: { threadId: target.threadId, runId } })
+            : workflow?.canSendNow
+              ? await resume({ ...target, input: { threadId: target.threadId, runId } })
+              : workflow?.activeRun && workflow.canPromoteToSteer
+                ? await promote({
+                    ...target,
+                    input: {
+                      threadId: target.threadId,
+                      queuedRunId: runId,
+                      targetRunId: workflow.activeRun.id,
+                    },
+                  })
+                : null;
     busyRef.current = false;
     setBusyRunId(null);
     if (action !== "remove" && result?._tag === "Failure" && !isAtomCommandInterrupted(result)) {
@@ -262,6 +278,27 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
           ? m(msg("Could not save the queued message"))
           : m(msg("Could not send queued message")),
         errorDisplayMessage(error, m) ?? m(msg("Try again.")),
+      );
+    }
+  };
+
+  const joinable = joinableRunIds(workflow);
+  const sendAll = async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setResuming(true);
+    const input = { threadId: target.threadId };
+    const joined = await join({ ...target, input: { ...input, runIds: joinable } });
+    const result =
+      joined._tag === "Success" && workflow?.canSendNow === true
+        ? await resume({ ...target, input })
+        : joined;
+    busyRef.current = false;
+    setResuming(false);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      Dialog.alert(
+        m(msg("Could not send queued message")),
+        errorDisplayMessage(squashAtomCommandFailure(result), m) ?? m(msg("Try again.")),
       );
     }
   };
@@ -277,9 +314,7 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
     >
       {workflow?.isHeld && queuedRuns.length > 0 ? (
         <View className="gap-2 px-5 py-3">
-          <Text className="text-sm text-foreground-muted">
-            <T>Queue paused</T>
-          </Text>
+          <Text className="text-sm text-foreground-muted">{workflow.heldReason}</Text>
           <Button
             label={gt`Resume queue`}
             disabled={workspaceMissing || resuming || busyRunId !== null}
@@ -315,6 +350,16 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
           />
         </View>
       ) : null}
+      {offersJoin && canOperate && editing === null && joinable.length > 1 ? (
+        <View className="px-5 py-2">
+          <Button
+            label={gt`Send all as one`}
+            tone="secondary"
+            disabled={workspaceMissing || resuming || busyRunId !== null}
+            onPress={() => void sendAll()}
+          />
+        </View>
+      ) : null}
       {editBlockedReason !== null && queuedRuns.length > 0 ? (
         <Text className="px-5 py-3 text-sm text-foreground-muted">{editBlockedReason}</Text>
       ) : null}
@@ -344,7 +389,13 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
             (source) => mentionedModels.find((model) => model.source === source)?.label,
           ) || (attachments.length > 0 ? gt`Attachments` : gt`Queued message`);
         return (
-          <View key={run.id} className="flex-row items-center bg-sheet">
+          <QueueDragRow
+            key={run.id}
+            index={index}
+            count={queuedRuns.length}
+            enabled={canOperate && !resuming && busyRunId === null}
+            onDrop={(to) => void act(run.id, "moveDown", to)}
+          >
             <QueueRowSwipeable
               enabled={busyRunId === null && controls.canDismiss}
               background={theme["--color-sheet"]}
@@ -374,6 +425,16 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
                         disabled: resuming || busyRunId !== null || beforeRunId === undefined,
                       },
                     })),
+                    ...(offersJoin && run.joinedFrom !== undefined
+                      ? [
+                          {
+                            id: "undo",
+                            title: gt`Undo send all`,
+                            image: "arrow.uturn.backward",
+                            attributes: { disabled: resuming || busyRunId !== null },
+                          },
+                        ]
+                      : []),
                     {
                       id: "edit",
                       title: gt({ context: "verb, menu action" })`Edit`,
@@ -459,7 +520,7 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
                 ) : null}
               </View>
             </QueueRowSwipeable>
-          </View>
+          </QueueDragRow>
         );
       })}
     </ScrollView>

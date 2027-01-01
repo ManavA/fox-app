@@ -166,6 +166,10 @@ Queued messages appear at the end of the chat (web/desktop) or above the compose
 - **Send now**: Injects it immediately into a running turn (or moves a slash command to the front of the queue).
 - **Edit**: Opens the message and its attachments in the composer without losing your existing draft.
 - **Remove**: Cancels the queued message.
+- **Change the order**: Drag the handle, or focus it and press the arrow keys. On a phone, drag the handle or use the message's menu.
+- **Send all as one**: With two or more waiting messages, joins them into one in order, with all files and references. Commands, messages for another model and messages from others stay on their own. A joined message that would be too long or hold too many files continues in the next one. **Undo** brings the messages back until the agent starts or you edit the joined message.
+
+Above a paused queue you see why it waits, such as **Paused because you stopped the agent**, with **Resume**.
 
 If you stop the agent, the server restarts, or you use **Edit from here** on a turn that hit a usage limit, queued messages pause in order. Click **Resume** in an empty composer (or send a new message) to continue. When the provider supports native continuation, **Resume** continues without sending a new prompt.
 

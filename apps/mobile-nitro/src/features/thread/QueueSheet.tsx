@@ -5,7 +5,7 @@ import {
 } from "@t3tools/client-runtime/composer-model-mentions";
 import { queuedRunEditBlockedReason } from "@t3tools/client-runtime/queued-run-edit";
 import { atomCommandFailureMessage } from "@t3tools/client-runtime/state/runtime";
-import { queuedRunMoves } from "@t3tools/client-runtime/state/thread-workflows";
+import { joinableRunIds, queuedRunMoves } from "@t3tools/client-runtime/state/thread-workflows";
 import {
   resolveUserMessagePresentation,
   withoutVoiceReferences,
@@ -43,11 +43,14 @@ import {
   isQueuedRunEditSaving,
   removeQueuedRun,
   reorderQueuedRun,
+  sendQueueAsOne,
+  splitQueuedRun,
   resumeQueue,
   sendQueuedRunNow,
   useQueuedRunEdit,
   useQueuedRunEditSaving,
 } from "../../state/threadRun.ts";
+import { serverEnvironment } from "../../state/server.ts";
 import { environmentThreadDetails, environmentThreadShells } from "../../state/threads.ts";
 import { Button } from "../../ui/Button.tsx";
 import { GlassSurface } from "../../ui/GlassSurface.tsx";
@@ -61,7 +64,7 @@ import { useMissingWorkspace } from "./useThreadWorkspace.ts";
 
 type QueueTarget = { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
 
-type QueueAction = "steer" | "edit" | "moveUp" | "moveDown" | "remove";
+type QueueAction = "steer" | "edit" | "moveUp" | "moveDown" | "remove" | "undo";
 
 const targetAtom = Atom.make<QueueTarget | null>(null).pipe(Atom.keepAlive);
 
@@ -130,6 +133,10 @@ function ThreadQueue(props: { readonly target: QueueTarget }) {
     { openQuestionCount: pendingRequests?.userInputs.length ?? 0 },
     m,
   );
+  const joinable = joinableRunIds(workflow);
+  const offersJoin =
+    useAtomValue(serverEnvironment.configValueAtom(target.environmentId))?.environment.capabilities
+      .queueJoin === true;
   const offersSend = workflow?.canPromoteToSteer === true || workflow?.canSendNow === true;
 
   const hadQueuedRuns = useRef(queuedRuns.length > 0);
@@ -176,7 +183,8 @@ function ThreadQueue(props: { readonly target: QueueTarget }) {
       return;
     }
     const beforeRunId = movesFor(index).find(({ id }) => id === action)?.beforeRunId;
-    if (action !== "steer" && action !== "remove" && beforeRunId === undefined) return;
+    if (action !== "steer" && action !== "remove" && action !== "undo" && beforeRunId === undefined)
+      return;
     if (action === "steer" && workspaceMissing) return;
     setBusyRunId(runId);
     setFailure(null);
@@ -185,7 +193,9 @@ function ThreadQueue(props: { readonly target: QueueTarget }) {
         ? await reorderQueuedRun(target, runId, beforeRunId)
         : action === "remove"
           ? await removeQueuedRun(target, runId)
-          : await sendQueuedRunNow(target, runId);
+          : action === "undo"
+            ? await splitQueuedRun(target, runId)
+            : await sendQueuedRunNow(target, runId);
     setBusyRunId(null);
     if (action !== "remove" && result?._tag === "Failure") {
       const reason = atomCommandFailureMessage(result, mNow);
@@ -198,7 +208,7 @@ function ThreadQueue(props: { readonly target: QueueTarget }) {
       {workflow?.isHeld && queuedRuns.length > 0 ? (
         <View key="held" layout={{ gap: 8, paddingTop: 12, paddingBottom: 12 }}>
           <Text fontSize={14} color={theme.muted}>
-            {m(msg("Queue paused"))}
+            {workflow.heldReason ?? ""}
           </Text>
           <Button
             label={m(msg("Resume queue"))}
@@ -216,6 +226,23 @@ function ThreadQueue(props: { readonly target: QueueTarget }) {
             }}
           />
         </View>
+      ) : null}
+      {offersJoin && canOperate && editing === null && joinable.length > 1 ? (
+        <Button
+          key="all"
+          label={m(msg("Send all as one"))}
+          tone="secondary"
+          disabled={workspaceMissing || resuming || busyRunId !== null}
+          onPress={() => {
+            setResuming(true);
+            setFailure(null);
+            void sendQueueAsOne(target, joinable).then((result) => {
+              setResuming(false);
+              if (result._tag === "Failure")
+                setFailure({ reason: atomCommandFailureMessage(result, mNow) });
+            });
+          }}
+        />
       ) : null}
       {failure === null ? null : (
         <Text key="failure" fontSize={14} color={theme.danger} layout={{ paddingTop: 12 }}>
@@ -336,6 +363,18 @@ function ThreadQueue(props: { readonly target: QueueTarget }) {
                       group: "",
                       on: false,
                     })),
+                    ...(offersJoin && run.joinedFrom !== undefined
+                      ? [
+                          {
+                            id: "undo",
+                            title: m(msg("Undo send all")),
+                            systemImage: "arrow.uturn.backward",
+                            disabled: busy,
+                            group: "",
+                            on: false,
+                          },
+                        ]
+                      : []),
                     {
                       id: "edit",
                       title: m(msg({ context: "verb, menu action" })`Edit`),

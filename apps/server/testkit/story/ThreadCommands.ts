@@ -423,6 +423,43 @@ export const Thread = {
     }),
   }),
 
+  /** Every waiting message, or the ones with these texts. */
+  joinQueued: (threadId: ThreadId, texts?: ReadonlyArray<string>): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: "queued-runs.join",
+    threadId,
+    build: Effect.fn("Story.Thread.joinQueued")(function* (ctx, tid) {
+      const { runs, messages } = yield* projectionOf(ctx.orchestrator, tid);
+      return {
+        type: "queued-runs.join" as const,
+        commandId: ctx.nextCommandId("join-queued"),
+        threadId: tid,
+        runIds: runs.flatMap((run) => {
+          const text = messages.find(({ id }) => id === run.userMessageId)?.text ?? "";
+          return run.status === "queued" && (texts?.includes(text) ?? true) ? [run.id] : [];
+        }),
+      };
+    }),
+  }),
+
+  splitQueued: (threadId: ThreadId, indexOrRunId: number | RunId = 0): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: `queued-run.split (${String(indexOrRunId)})`,
+    threadId,
+    build: Effect.fn("Story.Thread.splitQueued")(function* (ctx, tid) {
+      const runId = yield* orFail(
+        queuedRunId(yield* projectionOf(ctx.orchestrator, tid), indexOrRunId),
+        `Thread.splitQueued: no queued run ${String(indexOrRunId)} on ${tid}`,
+      );
+      return {
+        type: "queued-run.split" as const,
+        commandId: ctx.nextCommandId("split-queued"),
+        threadId: tid,
+        runId,
+      };
+    }),
+  }),
+
   cancelQueued: (threadId: ThreadId, indexOrRunId: number | RunId = 0): CommandBuilder => ({
     _tag: "CommandBuilder",
     label: `queued-run.cancel (${String(indexOrRunId)})`,

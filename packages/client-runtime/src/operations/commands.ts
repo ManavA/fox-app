@@ -321,6 +321,14 @@ export interface ReorderQueuedRunInput extends ThreadCommandInput {
   readonly beforeRunId: RunId | null;
 }
 
+export interface JoinQueuedRunsInput extends ThreadCommandInput {
+  readonly runIds: ReadonlyArray<RunId>;
+}
+
+export interface SplitQueuedRunInput extends ThreadCommandInput {
+  readonly runId: RunId;
+}
+
 export interface RetryWorkspacePreparationInput extends ThreadCommandInput {
   readonly runId: RunId;
   /** Starts from the copy of the base branch on that computer, without a fetch. */
@@ -1400,6 +1408,28 @@ export const reorderQueuedRun = Effect.fn("EnvironmentCommands.reorderQueuedRun"
     threadId: input.threadId,
     runId: input.runId,
     beforeRunId: input.beforeRunId,
+  });
+});
+
+export const joinQueuedRuns = Effect.fn("EnvironmentCommands.joinQueuedRuns")(function* (
+  input: JoinQueuedRunsInput,
+) {
+  return yield* dispatch({
+    type: "queued-runs.join",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    runIds: input.runIds,
+  });
+});
+
+export const splitQueuedRun = Effect.fn("EnvironmentCommands.splitQueuedRun")(function* (
+  input: SplitQueuedRunInput,
+) {
+  return yield* dispatch({
+    type: "queued-run.split",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    runId: input.runId,
   });
 });
 

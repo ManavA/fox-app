@@ -262,6 +262,24 @@ export function reorderQueuedRun(ref: ThreadRef, runId: RunId, beforeRunId: RunI
   });
 }
 
+/** One message with everything that waits. Starts it when the agent is idle. */
+export async function sendQueueAsOne(ref: ThreadRef, runIds: ReadonlyArray<RunId>) {
+  const idle =
+    appAtomRegistry.get(environmentThreadDetails.queueWorkflowAtom(ref))?.canSendNow === true;
+  const joined = await runAtomCommand(appAtomRegistry, threadEnvironment.joinQueuedRuns, {
+    environmentId: ref.environmentId,
+    input: { threadId: ref.threadId, runIds },
+  });
+  return joined._tag === "Success" && idle ? resumeQueue(ref) : joined;
+}
+
+export function splitQueuedRun(ref: ThreadRef, runId: RunId) {
+  return runAtomCommand(appAtomRegistry, threadEnvironment.splitQueuedRun, {
+    environmentId: ref.environmentId,
+    input: { threadId: ref.threadId, runId },
+  });
+}
+
 export interface QueuedRunEdit {
   readonly runId: RunId;
   readonly messageId: MessageId;
