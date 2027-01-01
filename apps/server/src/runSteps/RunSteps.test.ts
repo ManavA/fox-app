@@ -4,6 +4,7 @@ import * as NodePath from "node:path";
 
 import { assert, it } from "@effect/vitest";
 import type { RunStepsTarget } from "@t3tools/contracts/runSteps";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Stream from "effect/Stream";
@@ -134,23 +135,23 @@ describe("steps of a run", () => {
     }).pipe(Effect.scoped, Effect.provide(layerRunSteps())),
   );
 
-  it.live("a prompt takes the folder from a snapshot at once, and the step says so", () =>
-    Effect.gen(function* () {
+  it.live("a prompt takes the folder from a snapshot at once, and the step says so", () => {
+    const capturing = Deferred.makeUnsafe<void>();
+    const holdCapture = Deferred.succeed(capturing, undefined).pipe(Effect.andThen(Effect.never));
+    return Effect.gen(function* () {
       const { cwd, write } = yield* makeRepository;
-      for (let index = 0; index < 3_000; index += 1) write(`many-${index}.txt`, `${index}\n`);
       const recorder = yield* RunStepRecorder.RunStepRecorder;
       const checkpoints = yield* CheckpointService.CheckpointServiceV2;
       const chat = yield* startRun("yield", cwd);
-      for (let index = 0; index < 3_000; index += 1) write(`many-${index}.txt`, `${index}!\n`);
-      yield* chat.finish("sed -i s/$/!/ many-*");
-      // oxlint-disable-next-line t3code/no-real-time-wait-in-tests -- lets the real Git process of the snapshot start
-      yield* Effect.sleep("20 millis");
+      write("a.txt", "changed\n");
+      yield* chat.finish("echo changed > a.txt");
+      yield* Deferred.await(capturing);
       yield* checkpoints.captureBaseline({ scope: chat.scope, ordinalWithinScope: 1 });
       yield* recorder.settled(chat.threadId);
       const { steps } = yield* (yield* RunSteps.RunSteps).list(chat);
       assert.deepInclude(steps[0], { files: "unsaved", unsavedReason: "busy" });
-    }).pipe(Effect.scoped, Effect.provide(layerRunSteps())),
-  );
+    }).pipe(Effect.scoped, Effect.provide(layerRunSteps(undefined, holdCapture)));
+  });
 
   it.live("a prompt stops the running snapshot also when another chat's waits behind it", () =>
     Effect.gen(function* () {

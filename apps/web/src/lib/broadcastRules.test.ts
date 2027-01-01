@@ -64,6 +64,7 @@ describe("broadcast rules", () => {
     "if password == other",
     "use crate::db;",
     "std::add(a)",
+    "::: note",
     "Version 1.2.3.4",
     "v1.2.3.4",
     "Chrome/120.0.0.0",

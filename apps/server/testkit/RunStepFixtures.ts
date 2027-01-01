@@ -104,7 +104,10 @@ const layerGit = CheckpointStore.layer.pipe(
   ),
 );
 
-export const layerRunSteps = (options?: Parameters<typeof RunStepRecorder.make>[0]) =>
+export const layerRunSteps = (
+  options?: Parameters<typeof RunStepRecorder.make>[0],
+  beforeStepCapture?: Effect.Effect<void>,
+) =>
   StepSearch.layer.pipe(
     Layer.provideMerge(RunSteps.layer),
     Layer.provideMerge(
@@ -118,7 +121,18 @@ export const layerRunSteps = (options?: Parameters<typeof RunStepRecorder.make>[
     Layer.provideMerge(
       Layer.mergeAll(
         SqlitePersistence.layerMemory,
-        layerGit,
+        beforeStepCapture === undefined
+          ? layerGit
+          : Layer.effect(
+              CheckpointStore.CheckpointStore,
+              Effect.map(CheckpointStore.CheckpointStore, (store) => ({
+                ...store,
+                captureCheckpoint: (input) =>
+                  input.checkpointRef.includes("-step-")
+                    ? Effect.andThen(beforeStepCapture, store.captureCheckpoint(input))
+                    : store.captureCheckpoint(input),
+              })),
+            ).pipe(Layer.provideMerge(layerGit)),
         IdAllocator.layer,
         ProcessRunner.layer,
         workspaceFoldersTestLayer(),
