@@ -29,6 +29,7 @@ const sockets = new WebSocketServer({ server: http });
 sockets.on("connection", (connection) => {
   let auth;
   let flow = 0;
+  let stopping = false;
   const empty = {
     instanceId: "antigravity",
     phase: "idle",
@@ -86,6 +87,7 @@ sockets.on("connection", (connection) => {
         auth = id;
         return publish({});
       case "provider.auth.start": {
+        if (stopping) return refuse(id, "Antigravity setup is already in progress.");
         flow += 1;
         const starting = {
           ...empty,
@@ -101,6 +103,8 @@ sockets.on("connection", (connection) => {
       }
       case "provider.auth.respond": {
         const code = payload.response.values.code;
+        // Some agents take an answer and stay in the same question while they check it.
+        if (code === "slow") return exit(id, state);
         if (code === "two words")
           return refuse(id, "Paste the code from the Antigravity page, or that page's full URL.");
         publish({
@@ -126,7 +130,11 @@ sockets.on("connection", (connection) => {
           interaction: null,
           message: "Google sign-in was cancelled.",
         });
-        return exit(id, state);
+        stopping = true;
+        return setTimeout(() => {
+          stopping = false;
+          exit(id, state);
+        }, 200);
       default:
         return exit(id, {});
     }
