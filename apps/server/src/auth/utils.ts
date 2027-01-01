@@ -1,4 +1,5 @@
 import type {
+  AuthConnectionRoute,
   AuthClientMetadata,
   AuthClientMetadataDeviceType,
   AuthClientPresentationMetadata,
@@ -215,6 +216,23 @@ export function isTailscalePeerRequest(request: HttpServerRequest.HttpServerRequ
     (isTailnetHost(peer) || isSharedAddressSpaceHost(peer)) &&
     !isForwarded(request)
   );
+}
+
+/** How the request reached this computer. Headers count only from a proxy on this computer. */
+export function resolveConnectionRoute(
+  request: HttpServerRequest.HttpServerRequest,
+): AuthConnectionRoute | undefined {
+  const peer = readRemoteAddressFromSource(request.source);
+  if (peer === undefined || NodeNet.isIP(peer) === 0) return undefined;
+  const local = isLoopbackIpAddress(peer);
+  if (request.headers["cf-ray"] !== undefined) return local ? "relay" : undefined;
+  const forwarded = isForwarded(request);
+  if (forwarded && !local) return undefined;
+  const address = resolveClientIpAddress(request) ?? peer;
+  if (isTailnetHost(address) || isSharedAddressSpaceHost(address)) return "tailscale";
+  if (forwarded) return undefined;
+  if (local) return "this-computer";
+  return isPrivateNetworkHost(address) ? "network" : undefined;
 }
 
 export function deriveAuthClientMetadata(input: {

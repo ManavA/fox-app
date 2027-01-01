@@ -388,6 +388,15 @@ export const AuthConnectDevice = Schema.Struct({
 });
 export type AuthConnectDevice = typeof AuthConnectDevice.Type;
 
+/** How a device reaches this computer now. */
+export const AuthConnectionRoute = Schema.Literals([
+  "this-computer",
+  "network",
+  "tailscale",
+  "relay",
+]);
+export type AuthConnectionRoute = typeof AuthConnectionRoute.Type;
+
 export const AuthClientSession = Schema.Struct({
   sessionId: AuthSessionId,
   subject: TrimmedNonEmptyString,
@@ -398,6 +407,8 @@ export const AuthClientSession = Schema.Struct({
   expiresAt: Schema.DateTimeUtc,
   lastConnectedAt: Schema.NullOr(Schema.DateTimeUtc),
   connected: Schema.Boolean,
+  /** Absent while away, when the way is not known, and from older servers. */
+  route: Schema.optionalKey(AuthConnectionRoute),
   current: Schema.Boolean,
   /**
    * The device key the session is bound to, which `AuthConnectDevice` names too. Revoking a session

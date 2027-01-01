@@ -8,6 +8,7 @@ import {
   type AuthClientSession,
   type AuthEnvironmentScope,
   type ServerAuthSessionMethod,
+  type AuthConnectionRoute,
 } from "@t3tools/contracts/auth";
 import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
@@ -521,7 +522,10 @@ export class SessionStore extends Context.Service<
     readonly revokeByProofKey: (
       proofKeyThumbprint: string,
     ) => Effect.Effect<number, SessionCredentialInternalError>;
-    readonly markConnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
+    readonly markConnected: (
+      sessionId: AuthSessionId,
+      route?: AuthConnectionRoute,
+    ) => Effect.Effect<void, never>;
     readonly markDisconnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
   }
 >()("t3/auth/SessionStore") {}
@@ -605,6 +609,8 @@ const make = Effect.gen(function* () {
     yield* secretStore.getOrCreateRandom(SIGNING_SECRET_NAME, 32),
   );
   const connectedSessionsRef = yield* Ref.make(new Map<AuthSessionId, number>());
+  /** The way of the newest socket of each connected session. */
+  const routes = new Map<AuthSessionId, AuthConnectionRoute>();
   const changesPubSub = yield* PubSub.unbounded<SessionCredentialChange>();
   // Newest session per DPoP key. A live socket moves to it at expiry, so a
   // client that renews its short-lived token keeps its socket.
@@ -657,6 +663,18 @@ const make = Effect.gen(function* () {
       sessionId,
     }).pipe(Effect.asVoid);
 
+  const connectionRoute = (sessionId: AuthSessionId, connected: boolean) => {
+    const route = connected ? routes.get(sessionId) : undefined;
+    return route ? { route } : {};
+  };
+
+  const setLastConnectedNow = (sessionId: AuthSessionId) =>
+    DateTime.now.pipe(
+      Effect.flatMap((lastConnectedAt) =>
+        authSessions.setLastConnectedAt({ sessionId, lastConnectedAt }),
+      ),
+    );
+
   const loadActiveSession = Effect.fn("SessionStore.loadActiveSession")(function* (
     sessionId: AuthSessionId,
   ) {
@@ -682,31 +700,26 @@ const make = Effect.gen(function* () {
         expiresAt: row.value.expiresAt,
         lastConnectedAt: row.value.lastConnectedAt,
         connected,
+        ...connectionRoute(row.value.sessionId, connected),
         ...(row.value.proofKeyThumbprint
           ? { proofKeyThumbprint: row.value.proofKeyThumbprint }
           : {}),
+        ...(row.value.pairedSessionId === row.value.sessionId ? { pairedComputer: true } : {}),
       }),
     );
   });
 
-  const markConnected: SessionStore["Service"]["markConnected"] = (sessionId) =>
+  const markConnected: SessionStore["Service"]["markConnected"] = (sessionId, route) =>
     Ref.modify(connectedSessionsRef, (current) => {
+      if (route) routes.set(sessionId, route);
+      else routes.delete(sessionId);
       const next = new Map(current);
       const wasDisconnected = !next.has(sessionId);
       next.set(sessionId, (next.get(sessionId) ?? 0) + 1);
       return [wasDisconnected, next] as const;
     }).pipe(
       Effect.flatMap((wasDisconnected) =>
-        wasDisconnected
-          ? DateTime.now.pipe(
-              Effect.flatMap((lastConnectedAt) =>
-                authSessions.setLastConnectedAt({
-                  sessionId,
-                  lastConnectedAt,
-                }),
-              ),
-            )
-          : Effect.void,
+        wasDisconnected ? setLastConnectedNow(sessionId) : Effect.void,
       ),
       Effect.flatMap(() => loadActiveSession(sessionId)),
       Effect.flatMap((session) =>
@@ -724,16 +737,18 @@ const make = Effect.gen(function* () {
     );
 
   const markDisconnected: SessionStore["Service"]["markDisconnected"] = (sessionId) =>
-    Ref.update(connectedSessionsRef, (current) => {
+    Ref.modify(connectedSessionsRef, (current) => {
       const next = new Map(current);
       const remaining = (next.get(sessionId) ?? 0) - 1;
       if (remaining > 0) {
         next.set(sessionId, remaining);
       } else {
         next.delete(sessionId);
+        routes.delete(sessionId);
       }
-      return next;
+      return [remaining <= 0, next] as const;
     }).pipe(
+      Effect.flatMap((gone) => (gone ? setLastConnectedNow(sessionId) : Effect.void)),
       Effect.flatMap(() => loadActiveSession(sessionId)),
       Effect.flatMap((session) =>
         Option.isSome(session) ? emitUpsert(session.value) : emitRemoved(sessionId),
@@ -1337,6 +1352,7 @@ const make = Effect.gen(function* () {
           expiresAt: row.expiresAt,
           lastConnectedAt: row.lastConnectedAt,
           connected: connectedSessions.has(row.sessionId),
+          ...connectionRoute(row.sessionId, connectedSessions.has(row.sessionId)),
           ...(row.proofKeyThumbprint ? { proofKeyThumbprint: row.proofKeyThumbprint } : {}),
           ...(row.pairedSessionId === row.sessionId ? { pairedComputer: true } : {}),
         }),

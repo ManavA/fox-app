@@ -4,6 +4,7 @@ import {
   deriveAuthClientMetadata,
   isDirectRouteRequest,
   isTailscalePeerRequest,
+  resolveConnectionRoute,
   resolveSessionCookieName,
 } from "./utils.ts";
 
@@ -100,6 +101,38 @@ describe("isDirectRouteRequest", () => {
     expect(isDirectRouteRequest(request)).toBe(direct);
     // Only a peer the server sees on Tailscale itself vouches for a name the client dialed.
     expect(isTailscalePeerRequest(request)).toBe(tailscalePeer);
+  });
+});
+
+describe("resolveConnectionRoute", () => {
+  it.each([
+    { from: "this computer", peer: "127.0.0.1", headers: {}, route: "this-computer" },
+    { from: "the local network", peer: "192.168.1.20", headers: {}, route: "network" },
+    { from: "a tailnet peer", peer: "100.101.102.103", headers: {}, route: "tailscale" },
+    {
+      from: "Tailscale Serve",
+      peer: "127.0.0.1",
+      headers: { "x-forwarded-for": "100.101.102.103" },
+      route: "tailscale",
+    },
+    { from: "a tunnel", peer: "127.0.0.1", headers: { "cf-ray": "1" }, route: "relay" },
+    {
+      from: "another proxy on this computer",
+      peer: "127.0.0.1",
+      headers: { "x-forwarded-for": "192.168.1.20" },
+      route: undefined,
+    },
+    {
+      from: "a network device that claims to be a tunnel",
+      peer: "192.168.1.20",
+      headers: { "cf-ray": "1", "x-forwarded-for": "100.101.102.103" },
+      route: undefined,
+    },
+    { from: "the internet", peer: "203.0.113.7", headers: {}, route: undefined },
+    { from: "no address", peer: undefined, headers: {}, route: undefined },
+  ])("names the way of a connection from $from", ({ peer, headers, route }) => {
+    const request = { headers, source: { remoteAddress: peer } } as never;
+    expect(resolveConnectionRoute(request)).toBe(route);
   });
 });
 

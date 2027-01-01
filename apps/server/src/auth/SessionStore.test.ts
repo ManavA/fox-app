@@ -11,6 +11,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -114,6 +115,49 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
         expect(yield* Deferred.isDone(ownerInvalidated)).toBe(false);
         yield* sessions.awaitInvalidation(client.sessionId);
       }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerSessionStore(), TestClock.layer()))),
+  );
+
+  it.effect("says how a device is connected and when it was last connected", () =>
+    Effect.gen(function* () {
+      const sessions = yield* SessionStore.SessionStore;
+      const client = yield* sessions.issue(relaySessionInput);
+      const read = Effect.map(sessions.listActive(), (list) =>
+        list.find((entry) => entry.sessionId === client.sessionId),
+      );
+      yield* sessions.markConnected(client.sessionId, "network");
+      const connected = yield* read;
+      expect(connected?.route).toBe("network");
+      yield* sessions.markConnected(client.sessionId, "tailscale");
+      expect((yield* read)?.route).toBe("tailscale");
+      yield* TestClock.adjust(Duration.minutes(30));
+      yield* sessions.markDisconnected(client.sessionId);
+      const still = yield* read;
+      expect(still?.connected).toBe(true);
+      expect(still?.lastConnectedAt).toEqual(connected?.lastConnectedAt);
+      yield* sessions.markDisconnected(client.sessionId);
+      const gone = yield* read;
+      expect(gone?.connected).toBe(false);
+      expect(gone?.route).toBeUndefined();
+      expect(
+        (gone?.lastConnectedAt?.epochMilliseconds ?? 0) -
+          (connected?.lastConnectedAt?.epochMilliseconds ?? 0),
+      ).toBe(30 * 60_000);
+    }).pipe(Effect.provide(Layer.merge(layerSessionStore(), TestClock.layer()))),
+  );
+
+  it.effect("keeps the mark of a paired computer when it connects", () =>
+    Effect.gen(function* () {
+      const sessions = yield* SessionStore.SessionStore;
+      const change = yield* sessions.streamChanges.pipe(
+        Stream.filter((entry) => entry.type === "clientUpserted" && entry.clientSession.connected),
+        Stream.runHead,
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      const computer = yield* sessions.issue({ subject: "computer", paired: true });
+      yield* sessions.markConnected(computer.sessionId);
+      const entry = Option.getOrThrow(yield* Fiber.join(change));
+      expect(entry.type === "clientUpserted" && entry.clientSession.pairedComputer).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(layerSessionStore())),
   );
 
   it.effect("expires a connected session at its credential deadline", () =>
