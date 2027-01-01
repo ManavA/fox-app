@@ -4,10 +4,11 @@
 
   /// Signs in the Codex that comes with the App Store edition.
   @MainActor final class StoreSignIn: NSStackView, Fitted {
-    enum Status: Equatable { case checking, signedOut, waiting(String?), ready, failed(String) }
+    enum Status: Equatable { case checking, signedOut, waiting(String?), ready, unavailable(String), failed(String) }
 
     private let style: Style
     private(set) weak var server: RemoteServer?
+    private let program: NSTextField
     private let state: NSTextField
     private let detail: NSTextField
     private let actions = NSStackView()
@@ -39,6 +40,7 @@
       self.server = server
       self.hidePrivateDetails = hidePrivateDetails
       self.canEdit = canEdit
+      program = style.softLabel("Codex", 13, .medium)
       state = style.softLabel("", 12, .medium, muted: true)
       detail = style.softLabel("", 12, muted: true, wraps: true)
       super.init(frame: .zero)
@@ -48,7 +50,7 @@
       edgeInsets = NSEdgeInsets(top: 12, left: 0, bottom: 12, right: 0)
       let space = Surface()
       space.setContentHuggingPriority(.init(1), for: .horizontal)
-      let row = NSStackView(views: [style.softLabel("Codex", 13, .medium), space, state, button])
+      let row = NSStackView(views: [program, space, state, button])
       row.spacing = 12
       actions.spacing = 8
       for action in [change, leave, confirm, cancel] { actions.addArrangedSubview(action) }
@@ -68,11 +70,23 @@
         do {
           for try await agents in server.setupAgents() {
             guard let codex = agents.first(where: { $0.id == "codex" }) else { continue }
-            self?.found(codex.auth.status, email: codex.auth.email, key: codex.auth.usesAPIKey,
-              logout: codex.auth.canLogout ?? (codex.setup?.canAuthenticate == true && !codex.auth.usesAPIKey))
+            self?.found(codex)
           }
         } catch { if !Task.isCancelled { self?.status = .failed(error.localizedDescription) } }
       }
+    }
+
+    func found(_ agent: SetupAgent) {
+      program.stringValue = (agent.installedVersion ?? agent.version).map { "Codex " + $0 } ?? "Codex"
+      if agent.auth.status == "unknown" {
+        if agent.status == "error" {
+          status = .unavailable(agent.message ?? NativeStrings.text("Fox could not start its bundled Codex."))
+        }
+        return
+      }
+      if case .unavailable = status { status = .checking }
+      found(agent.auth.status, email: agent.auth.email, key: agent.auth.usesAPIKey,
+        logout: agent.auth.canLogout ?? (agent.setup?.canAuthenticate == true && !agent.auth.usesAPIKey))
     }
 
     func found(_ auth: String, email: String? = nil, key: Bool = false, logout: Bool? = nil) {
@@ -110,6 +124,15 @@
       guard canEdit, !signingOut else { return }
       if case .waiting = status, let page { open(page); return }
       guard let server else { return }
+      if case .unavailable = status {
+        status = .checking
+        flow?.cancel()
+        flow = Task { [weak self] in
+          do { try await server.refreshSetupAgent("codex") }
+          catch { if !Task.isCancelled { self?.status = .unavailable(error.localizedDescription) } }
+        }
+        return
+      }
       page = nil
       problem = nil
       status = .waiting(nil)
@@ -177,7 +200,7 @@
         let help = canLogout ? nil : NativeStrings.text(keyAccount ? "Remove or replace the API key to switch accounts."
           : "Manage this sign-in in the agent’s command line.")
         detail.stringValue = [hidePrivateDetails ? nil : account, help, limits].compactMap { $0 }.joined(separator: "\n")
-      case .failed(let reason): (state.stringValue, detail.stringValue) = ("", reason)
+      case .unavailable(let reason), .failed(let reason): (state.stringValue, detail.stringValue) = ("", reason)
       }
       if confirmation != nil {
         detail.stringValue = [
@@ -188,6 +211,7 @@
       }
       if let problem { detail.stringValue = [detail.stringValue, problem].joined(separator: "\n") }
       if case .waiting = status { button.title = NativeStrings.text("Open the page again") }
+      else if case .unavailable = status { button.title = NativeStrings.text("Try again") }
       else { button.title = NativeStrings.text("Sign in with ChatGPT") }
       changed?(status == .ready)
     }

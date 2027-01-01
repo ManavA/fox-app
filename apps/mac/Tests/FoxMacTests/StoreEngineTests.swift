@@ -89,6 +89,30 @@
     #expect(!Engine.outlivesTheApp)
   }
 
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_ENGINE20_PICTURES"] != nil))
+  @MainActor func storeEngineAgentPictures() throws {
+    NSApplication.shared.setActivationPolicy(.prohibited)
+    let folder = URL(filePath: try #require(ProcessInfo.processInfo.environment["FOX_ENGINE20_PICTURES"]))
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let agent = try JSONDecoder().decode(SetupAgent.self, from: Data(
+      #"{"instanceId":"codex","driver":"codex","enabled":true,"installed":true,"version":"0.180.0","status":"error","auth":{"status":"unknown"},"message":"Fox could not start its bundled Codex."}"#.utf8))
+    for (look, mode) in [("dark", Mode.dark), ("light", .light)] {
+      var preferences = Preferences()
+      preferences.mode = mode
+      for width in [420, 620] {
+        let style = Style(preferences)
+        let card = StoreSignIn(style, server: nil)
+        card.found(agent)
+        card.frame = NSRect(x: 0, y: 0, width: CGFloat(width), height: 96)
+        let background = NSView(frame: card.frame)
+        background.wantsLayer = true
+        background.layer?.backgroundColor = style.panel.cgColor
+        background.addSubview(card)
+        try OverlayPictures.save(OverlayPictures.picture(background), to: folder.appending(path: "sign-in-\(width)-\(look).png"))
+      }
+    }
+  }
+
   @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_STORE_ENGINE_PICTURES"] != nil))
   @MainActor func storeEnginePictures() throws {
     let folder = URL(filePath: try #require(ProcessInfo.processInfo.environment["FOX_STORE_ENGINE_PICTURES"]))

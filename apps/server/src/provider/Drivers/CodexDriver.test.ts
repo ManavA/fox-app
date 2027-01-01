@@ -429,6 +429,10 @@ it.layer(layerTest)("CodexDriver", (it) => {
 
       const snapshot = yield* instance.snapshot.refresh;
       expect(snapshot.version).toBe("0.166.0");
+      expect(snapshot.executable).toMatchObject({
+        path: executable.executablePath,
+        source: "local",
+      });
       expect(snapshot.versionAdvisory).toMatchObject({
         status: "behind_latest",
         currentVersion: "0.166.0",

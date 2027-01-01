@@ -345,6 +345,20 @@ export const ServerProvider = Schema.Struct({
   ),
   enabled: Schema.Boolean,
   installed: Schema.Boolean,
+  executable: Schema.optionalKey(
+    Schema.Struct({
+      path: TrimmedNonEmptyString,
+      source: Schema.Literals(["local", "bundled"]),
+      alternatives: Schema.optionalKey(
+        Schema.Array(
+          Schema.Struct({
+            path: TrimmedNonEmptyString,
+            version: Schema.NullOr(TrimmedNonEmptyString),
+          }),
+        ),
+      ),
+    }),
+  ),
   version: Schema.NullOr(TrimmedNonEmptyString),
   // Version reported by the installed CLI for a local provider with a separate
   // server. Null means unknown; absence keeps legacy snapshots on `version`.
@@ -354,6 +368,7 @@ export const ServerProvider = Schema.Struct({
   checkedAt: IsoDateTime,
   message: Schema.optional(TrimmedNonEmptyString),
   availability: Schema.optional(ServerProviderAvailability),
+  limitedByAppEdition: Schema.optionalKey(Schema.Boolean),
   unavailableReason: Schema.optional(TrimmedNonEmptyString),
   models: Schema.Array(ServerProviderModel),
   // Pickers group `models` under these, in order, by `subProvider`.

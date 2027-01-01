@@ -73,7 +73,14 @@ struct SettingsPagesPictures {
       if NativeStrings.languages.contains(theme) { preferences.language = theme }
       NativeStrings.choice = preferences.language
       defer { NativeStrings.choice = nil }
-      let fixture = try SettingsPagesFixture(preferences)
+      var changes: [String: JSONValue] = [:]
+      if environment["FOX_SETTINGS_ENGINE20"] == "1" {
+        changes["providers"] = try JSONDecoder().decode(JSONValue.self, from: Data(
+          #"[{"instanceId":"codex","driver":"codex","displayName":"Codex","enabled":true,"installed":true,"version":"0.180.0","status":"error","auth":{"status":"unknown"},"models":[],"message":"Fox could not start its bundled Codex.","executable":{"path":"/Fox/engine/bin/codex","source":"bundled"}}]"#.utf8))
+        changes["foxdb.status"] = try JSONDecoder().decode(JSONValue.self, from: Data(
+          #"{"fox":false,"foxd":false,"selection":{"source":"bundled","store":"separate","repairable":true}}"#.utf8))
+      }
+      let fixture = try SettingsPagesFixture(preferences, changes: changes)
       let settings = fixture.settings
       let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1080, height: 760), styleMask: .borderless,
         backing: .buffered, defer: false)

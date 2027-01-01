@@ -669,6 +669,7 @@ export function EnvironmentProviderSettings({
   });
   const actions: ProviderInstanceRowActions = {
     acceptUrlAuthentication,
+    refreshProviders,
     runProviderUpdate,
     updateInstance,
     removeInstance,
@@ -981,6 +982,7 @@ export function EnvironmentProviderSettings({
 }
 
 interface ProviderInstanceRowActions {
+  readonly refreshProviders: () => void;
   readonly acceptUrlAuthentication: (
     instanceId: ProviderInstanceId,
     action: AcpRegistryUrlAuthAction,
@@ -1314,6 +1316,7 @@ function ProviderInstanceEntry({
       }
       programActions={programActions}
       onRunUpdate={onRunUpdate}
+      onRetry={actions.refreshProviders}
       onAcceptUrlAuth={
         readOnly ? undefined : (action) => actions.acceptUrlAuthentication(instanceId, action)
       }

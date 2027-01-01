@@ -1,6 +1,6 @@
 # Memory
 
-Fox keeps short notes that agents in later chats can read. You need FoxDB on the computer. Setup and the **Agents** settings install it with one button.
+FoxDB comes with Fox. When it is on in **Providers** settings, it searches the project's indexed files and saved decisions. Ask your agent as usual. Try “Where is project setup handled?”
 
 ## Save a note
 

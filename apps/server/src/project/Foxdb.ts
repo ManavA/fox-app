@@ -12,6 +12,25 @@ import * as Schema from "effect/Schema";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProcessRunner from "../processRunner.ts";
 
+export const FOXDB_MCP_TOOL_REQUEST = [
+  {
+    id: 1,
+    method: "initialize",
+    params: {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "fox", version: "1" },
+    },
+  },
+  { method: "notifications/initialized" },
+  { id: 2, method: "tools/list" },
+]
+  .map((message) => `${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`)
+  .join("");
+
+export const foxdbMcpAnswers = (stdout: string | undefined) =>
+  stdout?.includes('"fox_find"') === true;
+
 export class FoxdbIndexError extends Schema.TaggedError<FoxdbIndexError>()("FoxdbIndexError", {
   reason: Schema.Literals(["missing-executables", "project-not-found", "project-lookup", "index"]),
   /** What fox itself said, for the person who asked for the index. */

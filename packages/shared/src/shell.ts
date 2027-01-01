@@ -345,19 +345,30 @@ function isDirectory(dirPath: string): boolean {
   }
 }
 
-// Last resort when no PATH probe answers: a slow profile trips the login-shell
-// timeout, and `launchctl getenv PATH` is unset on recent macOS, which leaves a
-// Finder launch on the bare `/usr/bin:/bin:/usr/sbin:/sbin` PATH. Callers append
-// these after the inherited PATH so a caller-chosen nvm/mise/fnm binary still wins.
+// A desktop launch may have only the system PATH, even when a login shell answers.
+// Append these directories so a binary chosen by the shell or caller still wins.
 export function listExistingPosixCliDirs(
   env: NodeJS.ProcessEnv,
   platform: NodeJS.Platform,
+  includeUsrLocalBin = true,
 ): ReadonlyArray<string> {
   const home = trimNonEmpty(env.HOME);
+  const binIn = (root: string | undefined, directory = "bin") =>
+    root && NodePath.posix.isAbsolute(root) ? [NodePath.posix.join(root, directory)] : [];
   return [
     platform === "darwin" ? "/opt/homebrew/bin" : "/home/linuxbrew/.linuxbrew/bin",
-    "/usr/local/bin",
-    ...(home ? [`${home}/.local/bin`] : []),
+    ...(includeUsrLocalBin ? ["/usr/local/bin"] : []),
+    ...binIn(env.HOMEBREW_PREFIX),
+    ...binIn(home, ".local/bin"),
+    ...binIn(env.NPM_CONFIG_PREFIX ?? env.npm_config_prefix),
+    ...binIn(home, ".npm-global/bin"),
+    ...binIn(env.BUN_INSTALL),
+    ...binIn(home, ".bun/bin"),
+    ...binIn(env.MISE_DATA_DIR, "shims"),
+    ...binIn(env.XDG_DATA_HOME, "mise/shims"),
+    ...binIn(home, ".local/share/mise/shims"),
+    ...binIn(env.VOLTA_HOME),
+    ...binIn(home, ".volta/bin"),
   ].filter(isDirectory);
 }
 

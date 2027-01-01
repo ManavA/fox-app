@@ -28,6 +28,31 @@ struct SettingsPagesTests {
     #expect(old.headline == "Too old" && old.detail == "Update it to use it in new chats." && !old.ready)
   }
 
+  @Test func bundledCodexShowsItsCheckAndWhereItComesFrom() throws {
+    let pending = ProviderSummary(try value(#"{"instanceId":"codex","driver":"codex","installed":true,"status":"warning","executable":{"path":"/Fox/engine/bin/codex","source":"bundled"}}"#))
+    #expect(pending.headline == "Checking…")
+    #expect(pending.executablePath == "/Fox/engine/bin/codex")
+    #expect(pending.origin == "Comes with Fox")
+    let failed = ProviderSummary(try value(#"{"instanceId":"codex","driver":"codex","installed":true,"status":"error","message":"Codex could not start.","executable":{"path":"/Fox/engine/bin/codex","source":"bundled"}}"#))
+    #expect(failed.headline == "Unavailable")
+    #expect(failed.detail == "Codex could not start.")
+  }
+
+  @Test func failedBundledCodexCanBeCheckedAgainWithoutChangingTheFoxDBSetting() async throws {
+    let provider = try value(#"[{"instanceId":"codex","driver":"codex","displayName":"Codex","enabled":true,"installed":true,"version":"0.180.0","status":"error","auth":{"status":"unknown"},"models":[],"executable":{"path":"/Fox/engine/bin/codex","source":"bundled"}}]"#)
+    let fixture = try SettingsPagesFixture(changes: ["providers": provider])
+    await fixture.open(.agents)
+    let retry = try #require(fixture.views(NSButton.self).first { $0.title == "Try again" })
+    let foxdb = try #require(fixture.views(SettingsSwitch.self).first { $0.accessibilityLabel() == "Use FoxDB" })
+    #expect(foxdb.state == .on && foxdb.isEnabled)
+    retry.performClick(nil)
+    await fixture.settings.hostState.write?.value
+    #expect(await fixture.host.requests("server.refreshProviders").last?["instanceId"] == .string("codex"))
+    #expect(await fixture.host.requests("server.updateSettings").isEmpty)
+    #expect(ProviderSummary.isNewer("0.10.0", than: "v0.9.0"))
+    #expect(!ProviderSummary.isNewer("0.9.0-preview", than: "v0.9.0"))
+  }
+
   @Test func pagesTheServerDoesNotOfferStayHidden() async throws {
     func names(_ fixture: SettingsPagesFixture) -> [String] {
       fixture.settings.selection.subviews.compactMap { $0.accessibilityLabel() }

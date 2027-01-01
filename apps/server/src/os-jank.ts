@@ -151,14 +151,12 @@ const hydratePosixPath = Effect.fn("hydratePosixPath")(function* (
       ? yield* readPathFromLaunchctl(probe)
       : undefined;
   applyLoginShellEnvironment(env, platform, shellEnvironment, launchctlPath);
-  if (!shellEnvironment.PATH && !launchctlPath) {
-    const withCliDirs = mergePathEntries(
-      env.PATH,
-      listExistingPosixCliDirs(env, platform).join(":"),
-      platform,
-    );
-    if (withCliDirs) env.PATH = withCliDirs;
-  }
+  const withCliDirs = mergePathEntries(
+    env.PATH,
+    listExistingPosixCliDirs(env, platform, !shellEnvironment.PATH && !launchctlPath).join(":"),
+    platform,
+  );
+  if (withCliDirs) env.PATH = withCliDirs;
 });
 
 function hydratePosixHome(

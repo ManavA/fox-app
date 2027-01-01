@@ -271,7 +271,9 @@ const resolveEntryEnabled = (entry: ProviderInstanceConfig, typedConfig: unknown
   return entry.enabled ?? providerInstanceConfigEnabledFlag(typedConfig) ?? true;
 };
 
-type BlockedReason = (driver: ProviderDriverKind) => string | undefined;
+type BlockedReason = (
+  driver: ProviderDriverKind,
+) => string | { readonly reason: string; readonly limitedByAppEdition: true } | undefined;
 
 // The enabled state `buildEntry` decodes, so a disabled instance never reads its secrets.
 const isEntryEnabled = Effect.fn("ProviderInstanceRegistry.isEntryEnabled")(function* <R>(
@@ -321,9 +323,9 @@ const buildEntry = Effect.fn("ProviderInstanceRegistry.buildEntry")(function* <R
       snapshot: yield* buildUnavailableProviderSnapshot({
         driverKind: entry.driver,
         instanceId,
-        displayName: entry.displayName,
+        displayName: entry.displayName ?? PROVIDER_DISPLAY_NAMES[entry.driver],
         accentColor: entry.accentColor,
-        reason: blocked,
+        ...(typeof blocked === "string" ? { reason: blocked } : blocked),
       }),
     };
   }

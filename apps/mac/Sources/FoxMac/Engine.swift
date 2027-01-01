@@ -153,10 +153,16 @@
 
     init(
       resources: URL = Bundle.main.resourceURL!,
-      environment: [String: String] = ProcessInfo.processInfo.environment
+      environment: [String: String]? = nil
     ) {
       self.resources = resources
-      self.environment = environment
+      #if FOX_STORE
+        var launchEnvironment = environment ?? ProcessInfo.processInfo.environment
+        if environment == nil { launchEnvironment["HOME"] = NSHomeDirectory() }
+        self.environment = launchEnvironment
+      #else
+        self.environment = environment ?? ProcessInfo.processInfo.environment
+      #endif
     }
 
     private var node: URL { resources.appending(path: "engine/bin/node") }
@@ -425,6 +431,8 @@
       #if FOX_STORE
         env["PATH"] = Self.sandboxPath(resources.appending(path: "engine/bin").path)
         env["FOX_APP_SANDBOX"] = "1"
+        env["T3CODE_BUNDLED_CODEX_PATH"] = resources.appending(path: "engine/bin/codex").path
+        env["HOME"] = home.path
       #endif
       env["T3CODE_HOME"] = directory.deletingLastPathComponent().path
       env["T3CODE_NO_BROWSER"] = "1"
@@ -474,7 +482,7 @@
         "desktopBootstrapToken": Self.token(secret), "desktopBootstrapSecret": secret,
         "desktopReadinessSecret": readiness, "tailscaleServeEnabled": tailscalePort != nil,
         "desktopKeepWorking": Self.outlivesTheApp,
-        "shellEnvironmentPrepared": environment["FOX_ENGINE_TEST"] == "1",
+        "shellEnvironmentPrepared": !Self.outlivesTheApp || environment["FOX_ENGINE_TEST"] == "1",
         "tailscaleServePort": tailscalePort ?? closing ?? port, "tailscaleServeClose": closing != nil,
         "resourceMonitorPath": resources.appending(path: "resource-monitor/t3-resource-monitor")
           .path,

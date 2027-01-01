@@ -45,6 +45,7 @@ import {
   requireVendorClaudeVersion,
 } from "../ClaudeProvider.ts";
 import { makeManagedServerProvider } from "@t3tools/provider-core/server/managedProvider";
+import { resolveProviderExecutable } from "../providerExecutable.ts";
 import * as ModelCatalog from "@t3tools/provider-core/server/ModelCatalog";
 import {
   resolveClaudeModelCatalog,
@@ -429,6 +430,15 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       Effect.provideService(Path.Path, path),
     );
 
+    const providerExecutable = resolveProviderExecutable({
+      command: effectiveConfig.binaryPath,
+      defaultCommand: "claude",
+      env: processEnv,
+      bundledPath: (yield* HostProcess.Environment).T3CODE_BUNDLED_CLAUDE_PATH,
+    }).pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+    );
     const snapshotSettings = yield* makeProviderSnapshotSettingsSource(effectiveConfig);
     const snapshot = yield* makeManagedServerProvider<ProviderSnapshotSettings<ClaudeSettings>>({
       resolveMaintenance,
@@ -458,6 +468,12 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           ),
           Effect.provideService(HttpClient.HttpClient, httpClient),
           Effect.provideService(ProviderLatestVersions.ProviderLatestVersions, latestVersions),
+          Effect.zipWith(
+            providerExecutable,
+            (enrichedSnapshot, executable) =>
+              executable ? { ...enrichedSnapshot, executable } : enrichedSnapshot,
+            { concurrent: true },
+          ),
           Effect.flatMap((enrichedSnapshot) => publishSnapshot(enrichedSnapshot)),
         ),
     }).pipe(

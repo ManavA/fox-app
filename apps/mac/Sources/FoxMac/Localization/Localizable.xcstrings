@@ -93813,6 +93813,258 @@
           }
         }
       }
+    },
+    "Comes with Fox": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "In Fox enthalten"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Incluido con Fox"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Fourni avec Fox"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "Fox に付属"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "Fox에 포함됨"}},
+        "pl": {"stringUnit": {"state": "translated", "value": "Dołączono do Fox"}},
+        "pt-BR": {"stringUnit": {"state": "translated", "value": "Incluído no Fox"}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Входит в Fox"}},
+        "sv": {"stringUnit": {"state": "translated", "value": "Ingår i Fox"}},
+        "zh": {"stringUnit": {"state": "translated", "value": "Fox 自带"}}
+      }
+    },
+    "From this computer": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "Von diesem Computer"}},
+        "es": {"stringUnit": {"state": "translated", "value": "De este ordenador"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Depuis cet ordinateur"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "このコンピュータから"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "이 컴퓨터에서"}},
+        "pl": {"stringUnit": {"state": "translated", "value": "Z tego komputera"}},
+        "pt-BR": {"stringUnit": {"state": "translated", "value": "Deste computador"}},
+        "ru": {"stringUnit": {"state": "translated", "value": "С этого компьютера"}},
+        "sv": {"stringUnit": {"state": "translated", "value": "Från den här datorn"}},
+        "zh": {"stringUnit": {"state": "translated", "value": "来自此电脑"}}
+      }
+    },
+    "Program in use": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "Verwendetes Programm"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Programa en uso"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Programme utilisé"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "使用中のプログラム"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "사용 중인 프로그램"}},
+        "pl": {"stringUnit": {"state": "translated", "value": "Używany program"}},
+        "pt-BR": {"stringUnit": {"state": "translated", "value": "Programa em uso"}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Используемая программа"}},
+        "sv": {"stringUnit": {"state": "translated", "value": "Program som används"}},
+        "zh": {"stringUnit": {"state": "translated", "value": "正在使用的程序"}}
+      }
+    },
+    "Another installation": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "Andere Installation"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Otra instalación"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Autre installation"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "別のインストール"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "다른 설치"}},
+        "pl": {"stringUnit": {"state": "translated", "value": "Inna instalacja"}},
+        "pt-BR": {"stringUnit": {"state": "translated", "value": "Outra instalação"}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Другая установка"}},
+        "sv": {"stringUnit": {"state": "translated", "value": "En annan installation"}},
+        "zh": {"stringUnit": {"state": "translated", "value": "另一份安装"}}
+      }
+    },
+    "Use this program": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "Dieses Programm verwenden"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Usar este programa"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Utiliser ce programme"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "このプログラムを使う"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "이 프로그램 사용"}},
+        "pl": {"stringUnit": {"state": "translated", "value": "Użyj tego programu"}},
+        "pt-BR": {"stringUnit": {"state": "translated", "value": "Usar este programa"}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Использовать эту программу"}},
+        "sv": {"stringUnit": {"state": "translated", "value": "Använd det här programmet"}},
+        "zh": {"stringUnit": {"state": "translated", "value": "使用此程序"}}
+      }
+    },
+    "Unavailable on this Mac": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "Auf diesem Mac nicht verfügbar"}},
+        "es": {"stringUnit": {"state": "translated", "value": "No disponible en este Mac"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Indisponible sur ce Mac"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "この Mac では利用できません"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "이 Mac에서 사용할 수 없음"}},
+        "pl": {"stringUnit": {"state": "translated", "value": "Niedostępne na tym Macu"}},
+        "pt-BR": {"stringUnit": {"state": "translated", "value": "Indisponível neste Mac"}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Недоступно на этом Mac"}},
+        "sv": {"stringUnit": {"state": "translated", "value": "Inte tillgängligt på denna Mac"}},
+        "zh": {"stringUnit": {"state": "translated", "value": "在此 Mac 上不可用"}}
+      }
+    },
+    "This edition of Fox can run Codex. Connect another computer to use this agent.": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "Diese Fox-Version kann Codex ausführen. Verbinde einen anderen Computer, um diesen Agenten zu nutzen."}},
+        "es": {"stringUnit": {"state": "translated", "value": "Esta edición de Fox puede ejecutar Codex. Conecta otro ordenador para usar este agente."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Cette édition de Fox peut exécuter Codex. Connectez un autre ordinateur pour utiliser cet agent."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "このエディションの Fox では Codex を実行できます。このエージェントを使うには別のコンピュータを接続してください。"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "이 버전의 Fox에서는 Codex를 실행할 수 있습니다. 이 에이전트를 사용하려면 다른 컴퓨터를 연결하세요."}},
+        "pl": {"stringUnit": {"state": "translated", "value": "Ta wersja Fox obsługuje Codex. Podłącz inny komputer, aby używać tego agenta."}},
+        "pt-BR": {"stringUnit": {"state": "translated", "value": "Esta edição do Fox pode executar o Codex. Conecte outro computador para usar este agente."}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Эта версия Fox поддерживает Codex. Подключите другой компьютер, чтобы использовать этого агента."}},
+        "sv": {"stringUnit": {"state": "translated", "value": "Den här utgåvan av Fox kan köra Codex. Anslut en annan dator för att använda den här agenten."}},
+        "zh": {"stringUnit": {"state": "translated", "value": "此版本的 Fox 可以运行 Codex。连接另一台电脑即可使用此智能体。"}}
+      }
+    },
+    "Check the bundled Codex again": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "Mitgeliefertes Codex erneut prüfen"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Volver a comprobar el Codex incluido"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Vérifier à nouveau le Codex fourni"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "付属の Codex をもう一度確認"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "포함된 Codex 다시 확인"}},
+        "pl": {"stringUnit": {"state": "translated", "value": "Sprawdź ponownie dołączony Codex"}},
+        "pt-BR": {"stringUnit": {"state": "translated", "value": "Verificar novamente o Codex incluído"}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Проверить встроенный Codex снова"}},
+        "sv": {"stringUnit": {"state": "translated", "value": "Kontrollera medföljande Codex igen"}},
+        "zh": {"stringUnit": {"state": "translated", "value": "重新检查内置的 Codex"}}
+      }
+    },
+    "Fox could not start its bundled Codex.": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "Fox konnte das mitgelieferte Codex nicht starten."}},
+        "es": {"stringUnit": {"state": "translated", "value": "Fox no pudo iniciar el Codex incluido."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Fox n’a pas pu démarrer le Codex fourni."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "Fox は付属の Codex を起動できませんでした。"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "Fox에서 포함된 Codex를 시작할 수 없습니다."}},
+        "pl": {"stringUnit": {"state": "translated", "value": "Fox nie mógł uruchomić dołączonego Codex."}},
+        "pt-BR": {"stringUnit": {"state": "translated", "value": "O Fox não conseguiu iniciar o Codex incluído."}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Fox не удалось запустить встроенный Codex."}},
+        "sv": {"stringUnit": {"state": "translated", "value": "Fox kunde inte starta medföljande Codex."}},
+        "zh": {"stringUnit": {"state": "translated", "value": "Fox 无法启动内置的 Codex。"}}
+      }
+    },
+    "Fox could not start this program.": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "Fox konnte dieses Programm nicht starten."}},
+        "es": {"stringUnit": {"state": "translated", "value": "Fox no pudo iniciar este programa."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Fox n’a pas pu démarrer ce programme."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "Fox はこのプログラムを起動できませんでした。"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "Fox에서 이 프로그램을 시작할 수 없습니다."}},
+        "pl": {"stringUnit": {"state": "translated", "value": "Fox nie mógł uruchomić tego programu."}},
+        "pt-BR": {"stringUnit": {"state": "translated", "value": "O Fox não conseguiu iniciar este programa."}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Fox не удалось запустить эту программу."}},
+        "sv": {"stringUnit": {"state": "translated", "value": "Fox kunde inte starta det här programmet."}},
+        "zh": {"stringUnit": {"state": "translated", "value": "Fox 无法启动此程序。"}}
+      }
+    },
+    "Use FoxDB": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "FoxDB verwenden"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Usar FoxDB"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Utiliser FoxDB"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "FoxDB を使う"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "FoxDB 사용"}},
+        "pl": {"stringUnit": {"state": "translated", "value": "Używaj FoxDB"}},
+        "pt-BR": {"stringUnit": {"state": "translated", "value": "Usar FoxDB"}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Использовать FoxDB"}},
+        "sv": {"stringUnit": {"state": "translated", "value": "Använd FoxDB"}},
+        "zh": {"stringUnit": {"state": "translated", "value": "使用 FoxDB"}}
+      }
+    },
+    "FoxDB searches indexed project files and saved decisions. Ask your agent as usual.": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "FoxDB durchsucht indizierte Projektdateien und gespeicherte Entscheidungen. Frag deinen Agenten wie gewohnt."}},
+        "es": {"stringUnit": {"state": "translated", "value": "FoxDB busca en los archivos indexados del proyecto y en las decisiones guardadas. Pregunta a tu agente como siempre."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "FoxDB recherche dans les fichiers indexés du projet et les décisions enregistrées. Posez vos questions à votre agent comme d’habitude."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "FoxDB は索引済みのプロジェクトファイルや保存した決定を検索します。いつもどおりエージェントに質問してください。"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "FoxDB는 색인된 프로젝트 파일과 저장된 결정을 검색합니다. 평소처럼 에이전트에게 질문하세요."}},
+        "pl": {"stringUnit": {"state": "translated", "value": "FoxDB przeszukuje zindeksowane pliki projektu i zapisane decyzje. Zadawaj pytania agentowi jak zwykle."}},
+        "pt-BR": {"stringUnit": {"state": "translated", "value": "O FoxDB pesquisa nos arquivos indexados do projeto e nas decisões salvas. Pergunte ao seu agente como de costume."}},
+        "ru": {"stringUnit": {"state": "translated", "value": "FoxDB ищет по проиндексированным файлам проекта и сохранённым решениям. Задавайте агенту вопросы как обычно."}},
+        "sv": {"stringUnit": {"state": "translated", "value": "FoxDB söker i indexerade projektfiler och sparade beslut. Fråga din agent som vanligt."}},
+        "zh": {"stringUnit": {"state": "translated", "value": "FoxDB 会搜索已索引的项目文件和已保存的决定。照常向智能体提问即可。"}}
+      }
+    },
+    "Fox could not start its bundled FoxDB.": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "Fox konnte das mitgelieferte FoxDB nicht starten."}},
+        "es": {"stringUnit": {"state": "translated", "value": "Fox no pudo iniciar el FoxDB incluido."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Fox n’a pas pu démarrer le FoxDB fourni."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "Fox は付属の FoxDB を起動できませんでした。"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "Fox에서 포함된 FoxDB를 시작할 수 없습니다."}},
+        "pl": {"stringUnit": {"state": "translated", "value": "Fox nie mógł uruchomić dołączonego FoxDB."}},
+        "pt-BR": {"stringUnit": {"state": "translated", "value": "O Fox não conseguiu iniciar o FoxDB incluído."}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Fox не удалось запустить встроенный FoxDB."}},
+        "sv": {"stringUnit": {"state": "translated", "value": "Fox kunde inte starta medföljande FoxDB."}},
+        "zh": {"stringUnit": {"state": "translated", "value": "Fox 无法启动内置的 FoxDB。"}}
+      }
+    },
+    "Try a question": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "Eine Frage ausprobieren"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Prueba una pregunta"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Essayez une question"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "質問してみる"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "질문해 보기"}},
+        "pl": {"stringUnit": {"state": "translated", "value": "Wypróbuj pytanie"}},
+        "pt-BR": {"stringUnit": {"state": "translated", "value": "Experimente uma pergunta"}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Попробуйте задать вопрос"}},
+        "sv": {"stringUnit": {"state": "translated", "value": "Prova en fråga"}},
+        "zh": {"stringUnit": {"state": "translated", "value": "试着问个问题"}}
+      }
+    },
+    "Where is project setup handled?": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "Wo wird das Projekt eingerichtet?"}},
+        "es": {"stringUnit": {"state": "translated", "value": "¿Dónde se configura el proyecto?"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Où le projet est-il configuré ?"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "プロジェクトのセットアップはどこで行われていますか？"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "프로젝트 설정은 어디에서 처리하나요?"}},
+        "pl": {"stringUnit": {"state": "translated", "value": "Gdzie jest konfigurowany projekt?"}},
+        "pt-BR": {"stringUnit": {"state": "translated", "value": "Onde a configuração do projeto é feita?"}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Где настраивается проект?"}},
+        "sv": {"stringUnit": {"state": "translated", "value": "Var hanteras projektets konfiguration?"}},
+        "zh": {"stringUnit": {"state": "translated", "value": "项目配置在哪里处理？"}}
+      }
+    },
+    "Version %@": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "Version %@"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Versión %@"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Version %@"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "バージョン %@"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "버전 %@"}},
+        "pl": {"stringUnit": {"state": "translated", "value": "Wersja %@"}},
+        "pt-BR": {"stringUnit": {"state": "translated", "value": "Versão %@"}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Версия %@"}},
+        "sv": {"stringUnit": {"state": "translated", "value": "Version %@"}},
+        "zh": {"stringUnit": {"state": "translated", "value": "版本 %@"}}
+      }
+    },
+    "Repair": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "Reparieren"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Reparar"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Réparer"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "修復"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "복구"}},
+        "pl": {"stringUnit": {"state": "translated", "value": "Napraw"}},
+        "pt-BR": {"stringUnit": {"state": "translated", "value": "Reparar"}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Восстановить"}},
+        "sv": {"stringUnit": {"state": "translated", "value": "Reparera"}},
+        "zh": {"stringUnit": {"state": "translated", "value": "修复"}}
+      }
+    },
+    "Newer version %@": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "Neuere Version %@"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Versión más reciente %@"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Version plus récente %@"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "新しいバージョン %@"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "더 최신 버전 %@"}},
+        "pl": {"stringUnit": {"state": "translated", "value": "Nowsza wersja %@"}},
+        "pt-BR": {"stringUnit": {"state": "translated", "value": "Versão mais recente %@"}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Более новая версия %@"}},
+        "sv": {"stringUnit": {"state": "translated", "value": "Nyare version %@"}},
+        "zh": {"stringUnit": {"state": "translated", "value": "较新版本 %@"}}
+      }
     }
 
   },
