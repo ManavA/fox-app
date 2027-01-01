@@ -284,7 +284,7 @@ final class ProjectNotice: Surface {
   private let label: NSTextField
 
   init(_ style: Style, text: String) {
-    label = NSTextField(wrappingLabelWithString: text)
+    label = MaskingLabel(wrappingLabelWithString: text)
     label.font = style.font(-1)
     label.textColor = style.muted
     icon = NSImageView(image: NSImage(systemSymbolName: "info.circle", accessibilityDescription: nil) ?? NSImage())
@@ -426,7 +426,7 @@ final class ProjectDiagnosticEntry: Surface {
     self.title = style.label(title, -1, style.text)
     self.value = style.label(value, -1, style.muted)
     self.hint = hint.map { text in
-      let field = NSTextField(wrappingLabelWithString: text)
+      let field = MaskingLabel(wrappingLabelWithString: text)
       field.textColor = style.muted
       field.font = style.font(-1)
       return field

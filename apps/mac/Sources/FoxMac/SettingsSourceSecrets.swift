@@ -208,7 +208,7 @@ final class SourceHostTokenEditor: Surface, NSTextFieldDelegate {
     let initial = initialHost ?? login.domain
     address = initial
     token = SourceSecretEditor(style: style, label: "Token", saved: tokens[initial], secrets: secrets, writable: writable, check: check)
-    descriptionLabel = NSTextField(wrappingLabelWithString: instructions)
+    descriptionLabel = MaskingLabel(wrappingLabelWithString: instructions)
     descriptionLabel.font = style.font(-2)
     descriptionLabel.textColor = style.muted
     self.summary = style.label(summary, -2, style.muted)

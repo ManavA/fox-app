@@ -1,5 +1,6 @@
 import AppKit
 import Testing
+import UserNotifications
 
 @testable import FoxKit
 @testable import FoxMac
@@ -44,12 +45,84 @@ import Testing
     #expect(found("Version 1.2.3 of Trail.swift:42 at 12:30") == [])
   }
 
-  @Test(arguments: ["label", "soft", "text", "editor"]) func aViewCoversThemAndKeepsItsText(_ kind: String) throws {
+  private func found(_ text: String) -> [String] { ScreenMask.ranges(in: text).map { (text as NSString).substring(with: $0) } }
+
+  @Test(arguments: [
+    "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG+bPxRfiCY", "SECRET_KEY=abcdef123456", "SECRET_KEY_BASE=abcdef123456",
+    "CLIENT_SECRET=abcdef123456", "PRIVATE_KEY=abcdef123456", "secretKey: abcdef123456", "PASSWD=longpassword", "DB_PASSWORD=p@ss&w0rd!",
+    "password=p@ssw0rd99", "password: hunter!2long-tail", "password\": \"two words, really\"", "password = 'it is #1!'",
+    "PASSWORD=CorrectHorse", "password: correcthorse", "token := abcdef123456",
+  ]) func aNamedSecretIsCoveredWhole(_ text: String) { #expect(found("before " + text + " after") == [text]) }
+
+  @Test(arguments: [
+    ("DATABASE_URL=postgres://u:longpassword@db/x", "://u:longpassword@"), ("redis://:p!ss:w0rd@cache:6379", "://:p!ss:w0rd@"),
+    ("git clone https://kim:abc@code.example.org/a.git", "://kim:abc@"),
+  ]) func aPasswordInsideAnAddressIsCovered(_ text: String, _ part: String) {
+    #expect(found(text).first?.hasPrefix(part) == true && found(text).count == 1)
+  }
+
+  @Test(arguments: [
+    "src/Foo.swift:10:5: error: bad", "12:34:56: started", "at 12:34:56 done", "echo \"$1\" $2", "echo 1 $2", "map { $0 + $1 }", "f($1, $2)",
+    "func f(token: String) {}", "let token: String?", "password = passwordField.stringValue", "token: string;", "token = getToken(1234567)",
+    "export TOKEN=$OTHER_TOKEN", "token=${{ secrets.VALUE }}", "use crate::db;", "std::add(a)", "Version 1.2.3.4", "v1.2.3.4", "Chrome/120.0.0.0",
+    "999.1.1.1", "maxTokens: 200000", "http://localhost:3000/a@b",
+  ]) func ordinaryCodeStaysReadable(_ text: String) { #expect(found(text) == []) }
+
+  @Test func theOtherFormsStillCount() {
+    #expect(found("it costs $5 a month, $12, US$7 or $3.20") == ["$5", "$12", "US$7", "$3.20"])
+    #expect(found("a4:83:e7:12:34:56") == ["a4:83:e7:12:34:56"])
+    #expect(found("ping ::1 and host/192.0.2.1:80") == ["::1", "192.0.2.1"])
+  }
+
+  @Test func plainTextHidesTheSamePartsOnlyWhileTheSwitchIsOn() {
+    masked(false) { #expect(ScreenMask.plain(secret) == secret) }
+    masked(true) {
+      #expect(ScreenMask.plain(secret) == "Write to ••• at ••• with •••")
+      #expect(ScreenMask.plain("Nothing here") == "Nothing here")
+    }
+  }
+
+  @Test func aNotificationFollowsTheSwitch() {
+    let content = UNMutableNotificationContent()
+    content.title = "Mail kim@example.org"
+    content.subtitle = "host 192.0.2.1"
+    content.body = secret
+    masked(false) { #expect(Attention.masked(content).body == secret) }
+    masked(true) {
+      let out = Attention.masked(content)
+      #expect([out.title, out.subtitle, out.body] == ["Mail •••", "host •••", "Write to ••• at ••• with •••"])
+    }
+  }
+
+  @Test func aWindowTitleFollowsTheSwitch() {
+    masked(false) { #expect(Application.windowTitle("Mail kim@example.org", status: "Working") == "Working · Mail kim@example.org") }
+    masked(true) { #expect(Application.windowTitle("Mail kim@example.org", status: nil) == "Mail •••") }
+  }
+
+  @Test func aTooltipFollowsTheSwitchBothWays() {
+    ScreenMask.on = false
+    let before = NSView(), during = NSView(), clean = NSView()
+    before.toolTip = secret
+    clean.toolTip = "Close"
+    ScreenMask.on = true
+    defer { ScreenMask.on = false }
+    during.toolTip = secret
+    #expect(before.toolTip == "Write to ••• at ••• with •••" && during.toolTip == before.toolTip && clean.toolTip == "Close")
+    during.toolTip = "Done"
+    before.toolTip = "To lee@example.org"
+    #expect(before.toolTip == "To •••")
+    ScreenMask.on = false
+    #expect(before.toolTip == "To lee@example.org" && during.toolTip == "Done")
+  }
+
+  @Test(arguments: ["label", "soft", "note", "answer", "text", "editor"]) func aViewCoversThemAndKeepsItsText(_ kind: String) throws {
     let style = Style(Preferences())
     let view: NSView
     switch kind {
     case "label": view = style.label(secret, 0, .black)
     case "soft": view = style.softLabel(secret, 13, wraps: true)
+    case "note": view = PageNote.make(secret, style.font(), .black)
+    case "answer": view = AnswerRow(Question.Choice(label: secret, value: "a", description: nil), badge: "1", style) {}
     case "text":
       let text = try #require(OverlayScroll.forText().documentView as? NSTextView)
       text.string = secret
@@ -62,6 +135,7 @@ import Testing
     view.frame = NSRect(x: 0, y: 0, width: 640, height: 40)
     try masked(false) { let found = try covered(view); #expect(found == 0, "\(found)") }
     try masked(true) { let found = try covered(view); #expect(found > 1500, "\(found)") }
+    guard kind != "answer" else { return }
     #expect((view as? NSTextField)?.stringValue ?? (view as? NSTextView)?.string == secret)
   }
 
@@ -146,6 +220,9 @@ import Testing
         permissions: ["access:write"])
       await sheet.step(0, now: PhoneSheetTests.start)
       try save("mask-\(name)-phone", try #require(sheet.dialog.panel.contentView), style)
+      let closed = PhoneSheet(style, language: nil, host: PhoneSheetHost(), routes: PhoneRoutes(network: { .closed }), permissions: ["access:write"])
+      await closed.step(0, now: PhoneSheetTests.start)
+      try save("mask-\(name)-phone-closed", try #require(closed.dialog.panel.contentView), style)
       ScreenMask.on = false
       let fixture = try SettingsPagesFixture(preferences)
       fixture.settings.frame.size = NSSize(width: 900, height: 900)

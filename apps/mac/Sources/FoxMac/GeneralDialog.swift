@@ -257,7 +257,7 @@ private final class GeneralDialogSurface: Surface {
   }
 }
 
-private final class GeneralOptionDetail: NSTextField {
+private final class GeneralOptionDetail: MaskingLabel {
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 

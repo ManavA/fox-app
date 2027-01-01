@@ -171,7 +171,7 @@ extension Settings {
     rows.section("Privacy & telemetry")
     generalTelemetryRows(rows)
     generalToggle(rows, "Hide private details",
-      "Hides detected emails, IP addresses, amounts and keys on screen. Some may still show. Sent and copied text stays unchanged.",
+      "Hides emails, IP addresses, amounts, keys and passwords that Fox recognizes, also in notifications and window titles. Some can still show, and terminals, web pages, buttons, menus and single-line fields show everything. Sent and copied text stays unchanged.",
       value: workspace.p.broadcastMode == true, key: \.broadcastMode, defaultValue: false)
 
     superAgentRow(rows)

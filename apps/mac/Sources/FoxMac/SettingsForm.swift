@@ -18,7 +18,7 @@ final class SettingsForm {
     self.verb = verb
     dialog = GeneralDialog(style, language: language)
     dialog.note(title, heading: true)
-    problem = NSTextField(wrappingLabelWithString: "")
+    problem = MaskingLabel(wrappingLabelWithString: "")
     problem.font = style.font(-1)
     problem.textColor = style.red
   }

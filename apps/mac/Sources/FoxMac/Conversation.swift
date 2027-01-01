@@ -191,7 +191,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   }()
   lazy var draftFeedbackHeading = s.label("", -1, s.text, .semibold)
   lazy var draftFeedbackDetail: NSTextField = {
-    let label = NSTextField(wrappingLabelWithString: "")
+    let label = MaskingLabel(wrappingLabelWithString: "")
     label.font = s.font(-2)
     label.textColor = s.muted
     return label

@@ -1,6 +1,102 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Hides emails, IP addresses, amounts, keys and passwords that Fox recognizes, also in notifications and window titles. Some can still show, and terminals, web pages, buttons, menus and single-line fields show everything. Sent and copied text stays unchanged.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Verbirgt E-Mail-Adressen, IP-Adressen, Beträge, Schlüssel und Passwörter, die Fox erkennt, auch in Mitteilungen und Fenstertiteln. Einige können sichtbar bleiben, und Terminals, Webseiten, Tasten, Menüs und einzeilige Felder zeigen alles. Gesendeter und kopierter Text bleibt unverändert."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Oculta los correos, direcciones IP, importes, claves y contraseñas que Fox reconoce, también en notificaciones y títulos de ventana. Algunos pueden seguir visibles, y los terminales, páginas web, botones, menús y campos de una línea lo muestran todo. El texto enviado y copiado no cambia."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Masque les e-mails, adresses IP, montants, clés et mots de passe que Fox reconnaît, aussi dans les notifications et les titres de fenêtre. Certains peuvent rester visibles, et les terminaux, pages web, boutons, menus et champs d’une ligne montrent tout. Le texte envoyé et copié reste inchangé."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "Foxが認識したメールアドレス、IPアドレス、金額、キー、パスワードを、通知やウインドウのタイトルでも隠します。一部は表示されることがあり、ターミナル、Webページ、ボタン、メニュー、1行の入力欄ではすべて表示されます。送信やコピーする文章は変わりません。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "Fox가 알아본 이메일, IP 주소, 금액, 키, 암호를 알림과 윈도우 제목에서도 가립니다. 일부는 계속 보일 수 있으며 터미널, 웹페이지, 버튼, 메뉴, 한 줄 입력란에는 모두 보입니다. 보내거나 복사한 텍스트는 바뀌지 않습니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Ukrywa adresy e-mail, adresy IP, kwoty, klucze i hasła, które Fox rozpozna, także w powiadomieniach i tytułach okien. Niektóre mogą pozostać widoczne, a terminale, strony internetowe, przyciski, menu i pola jednowierszowe pokazują wszystko. Wysłany i skopiowany tekst się nie zmienia."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Oculta e-mails, endereços IP, valores, chaves e senhas que o Fox reconhece, também em notificações e títulos de janela. Alguns ainda podem aparecer, e terminais, páginas da web, botões, menus e campos de uma linha mostram tudo. O texto enviado e copiado não muda."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Скрывает адреса почты, IP-адреса, суммы, ключи и пароли, которые Fox распознал, также в уведомлениях и заголовках окон. Некоторые могут остаться видны, а терминалы, веб-страницы, кнопки, меню и однострочные поля показывают всё. Отправленный и скопированный текст не меняется."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Döljer e-postadresser, IP-adresser, belopp, nycklar och lösenord som Fox känner igen, även i notiser och fönstertitlar. Vissa kan fortfarande synas, och terminaler, webbsidor, knappar, menyer och enradiga fält visar allt. Skickad och kopierad text ändras inte."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "隐藏 Fox 识别出的邮箱、IP 地址、金额、密钥和密码，通知和窗口标题中也会隐藏。部分内容仍可能显示，终端、网页、按钮、菜单和单行输入框会显示全部内容。发送和复制的文字保持不变。"}}
+    } },
+    "If agents are working, Fox asks before it stops them.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Wenn Agenten arbeiten, fragt Fox, bevor es sie stoppt."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Si hay agentes trabajando, Fox pregunta antes de detenerlos."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Si des agents travaillent, Fox demande avant de les arrêter."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "エージェントが作業中の場合、Foxは停止する前に確認します。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "에이전트가 작업 중이면 Fox가 중지하기 전에 묻습니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Jeśli agenci pracują, Fox zapyta, zanim ich zatrzyma."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Se houver agentes trabalhando, o Fox pergunta antes de pará-los."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Если агенты работают, Fox спросит, прежде чем остановить их."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Om agenter arbetar frågar Fox innan det stoppar dem."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "如果有智能体正在工作，Fox 会在停止它们之前询问你。"}}
+    } },
+    "The Fox in Downloads goes to the Trash once the moved one has started.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Das Fox in „Downloads“ kommt in den Papierkorb, sobald das bewegte gestartet ist."}},
+      "es": {"stringUnit": {"state": "translated", "value": "El Fox de Descargas va a la Papelera cuando el nuevo haya arrancado."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Le Fox dans Téléchargements va à la corbeille une fois que celui déplacé a démarré."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "移動したFoxが起動すると、「ダウンロード」のFoxはゴミ箱に入ります。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "옮긴 Fox가 시작되면 다운로드의 Fox는 휴지통으로 이동합니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Fox z Pobranych trafi do Kosza, gdy przeniesiony się uruchomi."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "O Fox em Downloads vai para o Lixo quando o que foi movido iniciar."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Fox из «Загрузок» отправится в Корзину, когда запустится перемещённый."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Fox i Hämtade filer hamnar i papperskorgen när det flyttade har startat."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "移动后的 Fox 启动后，“下载”中的 Fox 会移到废纸篓。"}}
+    } },
+    "Fox %@ in Applications still works in the background. Choose “Quit and Stop Everything…” in the Fox menu, then open this Fox again.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Fox %@ in „Programme“ arbeitet noch im Hintergrund. Wähle im Menü „Fox“ „Beenden und alles stoppen …“ und öffne dann dieses Fox wieder."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Fox %@ de Aplicaciones sigue trabajando en segundo plano. Elige «Salir y detener todo…» en el menú Fox y vuelve a abrir este Fox."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Fox %@ dans Applications travaille encore en arrière-plan. Choisissez « Quitter et tout arrêter… » dans le menu Fox, puis rouvrez ce Fox."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "「アプリケーション」のFox %@がバックグラウンドで動作中です。Foxメニューで「すべて停止して終了…」を選び、このFoxをもう一度開いてください。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "응용 프로그램의 Fox %@이(가) 아직 백그라운드에서 작업 중입니다. Fox 메뉴에서 ‘모두 중지하고 종료…’를 선택한 뒤 이 Fox를 다시 여세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Fox %@ z Aplikacji nadal działa w tle. Wybierz „Zakończ i zatrzymaj wszystko…” w menu Fox, a potem otwórz tego Foxa ponownie."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "O Fox %@ em Aplicativos ainda trabalha em segundo plano. Escolha “Encerrar e parar tudo…” no menu Fox e abra este Fox de novo."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Fox %@ из «Программ» ещё работает в фоне. Выберите «Выйти и остановить всё…» в меню Fox, затем снова откройте этот Fox."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Fox %@ i Program arbetar fortfarande i bakgrunden. Välj ”Avsluta och stoppa allt…” i Fox-menyn och öppna sedan det här Fox igen."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "“应用程序”中的 Fox %@ 仍在后台工作。请在 Fox 菜单中选择“退出并停止全部…”，然后重新打开这个 Fox。"}}
+    } },
+    "Applications has more than one Fox. Keep only the newest one there, then come back here.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "In „Programme“ gibt es mehr als ein Fox. Behalte dort nur das neueste und komm dann hierher zurück."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Hay más de un Fox en Aplicaciones. Deja solo el más nuevo y vuelve aquí."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Applications contient plus d’un Fox. N’y gardez que le plus récent, puis revenez ici."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "「アプリケーション」に複数のFoxがあります。最新のものだけを残してからここに戻ってください。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "응용 프로그램에 Fox가 두 개 이상 있습니다. 가장 최신 것만 남긴 뒤 여기로 돌아오세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "W Aplikacjach jest więcej niż jeden Fox. Zostaw tam tylko najnowszy i wróć tutaj."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Há mais de um Fox em Aplicativos. Deixe só o mais novo e volte aqui."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "В «Программах» больше одного Fox. Оставьте там только самый новый и вернитесь сюда."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Det finns mer än ett Fox i Program. Behåll bara det nyaste där och kom sedan tillbaka hit."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "“应用程序”中有多个 Fox。请只保留最新的一个，然后回到这里。"}}
+    } },
+    "Fox opens only on private networks, and this Mac is on a public one or a VPN. Turn off the VPN, join a private Wi-Fi, or choose From anywhere.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Fox öffnet sich nur in privaten Netzen, und dieser Mac ist in einem öffentlichen oder einem VPN. Schalte das VPN aus, nutze ein privates WLAN oder wähle „Von überall“."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Fox solo se abre en redes privadas, y este Mac está en una pública o en una VPN. Desactiva la VPN, únete a una wifi privada o elige «Desde cualquier lugar»."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Fox ne s’ouvre que sur les réseaux privés, et ce Mac est sur un réseau public ou un VPN. Coupez le VPN, rejoignez un Wi-Fi privé ou choisissez « De partout »."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "Foxはプライベートネットワークでのみ開きます。このMacは公共のネットワークかVPNに接続されています。VPNをオフにするか、プライベートなWi-Fiに接続するか、「どこからでも」を選んでください。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "Fox는 사설 네트워크에서만 열리는데 이 Mac은 공용 네트워크나 VPN에 연결되어 있습니다. VPN을 끄거나 사설 Wi-Fi에 연결하거나 ‘어디서나’를 선택하세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Fox otwiera się tylko w sieciach prywatnych, a ten Mac jest w publicznej lub w VPN. Wyłącz VPN, połącz się z prywatnym Wi-Fi albo wybierz „Z dowolnego miejsca”."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "O Fox só abre em redes privadas, e este Mac está em uma pública ou em uma VPN. Desative a VPN, entre em um Wi-Fi privado ou escolha “De qualquer lugar”."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Fox открывается только в частных сетях, а этот Mac в общедоступной сети или VPN. Отключите VPN, подключитесь к частному Wi-Fi или выберите «Отовсюду»."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Fox öppnas bara på privata nätverk, och den här datorn är på ett offentligt eller ett VPN. Stäng av VPN, anslut till ett privat wifi eller välj ”Var som helst”."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "Fox 只在专用网络上开放，而此 Mac 处于公共网络或 VPN 中。请关闭 VPN、加入专用 Wi-Fi，或选择“任何地方”。"}}
+    } },
+    "Too old": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Zu alt"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Demasiado antiguo"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Trop ancien"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "古すぎます"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "너무 오래됨"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Za stara wersja"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Antigo demais"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Слишком старая версия"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "För gammal"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "版本太旧"}}
+    } },
+    "Update it to use it in new chats.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Aktualisiere ihn, um ihn in neuen Chats zu nutzen."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Actualízalo para usarlo en chats nuevos."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Mettez-le à jour pour l’utiliser dans de nouveaux chats."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "新しいチャットで使うには更新してください。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "새 채팅에서 사용하려면 업데이트하세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Zaktualizuj go, aby używać go w nowych czatach."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Atualize-o para usar em novos chats."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Обновите его, чтобы использовать в новых чатах."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Uppdatera den för att använda den i nya chattar."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "更新后才能在新聊天中使用。"}}
+    } },
     "You said no before.": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Du hast vorher abgelehnt."}},
       "es": {"stringUnit": {"state": "translated", "value": "Antes dijiste que no."}},
@@ -540,18 +636,6 @@
       "ru": {"stringUnit": {"state": "translated", "value": "Скрывать личные данные"}},
       "sv": {"stringUnit": {"state": "translated", "value": "Dölj privata uppgifter"}},
       "zh": {"stringUnit": {"state": "translated", "value": "隐藏私人信息"}}
-    } },
-    "Hides detected emails, IP addresses, amounts and keys on screen. Some may still show. Sent and copied text stays unchanged.": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Verbirgt erkannte E-Mail-Adressen, IP-Adressen, Beträge und Schlüssel auf dem Bildschirm. Einige können sichtbar bleiben. Gesendeter und kopierter Text bleibt unverändert."}},
-      "es": {"stringUnit": {"state": "translated", "value": "Oculta en pantalla los correos, direcciones IP, importes y claves detectados. Algunos pueden seguir visibles. El texto enviado y copiado no cambia."}},
-      "fr": {"stringUnit": {"state": "translated", "value": "Masque à l’écran les e-mails, adresses IP, montants et clés détectés. Certains peuvent rester visibles. Le texte envoyé et copié reste inchangé."}},
-      "ja": {"stringUnit": {"state": "translated", "value": "検出したメールアドレス、IPアドレス、金額、キーを画面上で隠します。一部は表示されることがあります。送信やコピーする文章は変わりません。"}},
-      "ko": {"stringUnit": {"state": "translated", "value": "감지된 이메일, IP 주소, 금액, 키를 화면에서 가립니다. 일부는 계속 보일 수 있습니다. 보내거나 복사한 텍스트는 바뀌지 않습니다."}},
-      "pl": {"stringUnit": {"state": "translated", "value": "Ukrywa na ekranie wykryte adresy e-mail, adresy IP, kwoty i klucze. Niektóre mogą pozostać widoczne. Wysłany i skopiowany tekst się nie zmienia."}},
-      "pt-BR": {"stringUnit": {"state": "translated", "value": "Oculta na tela e-mails, endereços IP, valores e chaves detectados. Alguns ainda podem aparecer. O texto enviado e copiado não muda."}},
-      "ru": {"stringUnit": {"state": "translated", "value": "Скрывает на экране найденные адреса почты, IP-адреса, суммы и ключи. Некоторые могут остаться видны. Отправленный и скопированный текст не меняется."}},
-      "sv": {"stringUnit": {"state": "translated", "value": "Döljer upptäckta e-postadresser, IP-adresser, belopp och nycklar på skärmen. Vissa kan fortfarande synas. Skickad och kopierad text ändras inte."}},
-      "zh": {"stringUnit": {"state": "translated", "value": "在屏幕上隐藏检测到的邮箱、IP 地址、金额和密钥。部分内容仍可能显示。发送和复制的文字保持不变。"}}
     } },
     "The code is hidden. Turn off “Hide private details” in Settings to scan it.": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Der Code ist verborgen. Schalte „Private Angaben verbergen“ in den Einstellungen aus, um ihn zu scannen."}},

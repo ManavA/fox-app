@@ -94,7 +94,7 @@ extension Workspace {
 }
 
 
-final class TerminalDockTitle: NSTextField {
+final class TerminalDockTitle: MaskingLabel {
   var rename: (() -> Void)?
   var hoverChanged: ((Bool) -> Void)?
 
