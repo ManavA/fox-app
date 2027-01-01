@@ -39,6 +39,13 @@ import Testing
     #expect(chat.heroProject.frame.minX > chat.heroHeading.frame.minX && chat.heroProject.frame.minY == chat.heroHeading.frame.minY)
   }
 
+  @Test func theTabOfADraftFollowsTheLanguage() throws {
+    NativeStrings.choice = "de"
+    defer { NativeStrings.choice = nil }
+    let (workspace, chat) = try draft()
+    #expect(workspace.paneTitle(.chat(chat.id)) == "Neuer Chat")
+  }
+
   @Test func aDraftWithoutAProjectAsksForOne() throws {
     let (_, chat) = try draft(projects: [], project: nil)
     #expect(chat.heroHeading.isHidden && !chat.draftStart.isHidden)
