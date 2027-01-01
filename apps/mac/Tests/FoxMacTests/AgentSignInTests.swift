@@ -704,6 +704,31 @@
       }
     }
 
+    @Test(.enabled(if: fixture)) func anOldAccountCheckDoesNotChangeANewerSignIn() async throws {
+      try await withServer { server in
+        let model = AgentSetupModel(server: server)
+        let row = try Self.row("antigravity", auth: "unknown")
+        let _: [String: String] = try await server.read("fixture.slowRefresh", [String: String]())
+        model.checkAccount(row)
+        try await answerAndLeave(model, row, code: "hold", wait: "verifying")
+        for _ in 0..<30 {
+          try await Task.sleep(for: .milliseconds(50))
+          #expect(model.checks["antigravity"] == .running)
+        }
+      }
+    }
+
+    @Test(.enabled(if: fixture)) func anotherAgentDoesNotWaitForTheAnswerOfTheFirst() async throws {
+      try await withServer { server in
+        let model = AgentSetupModel(server: server)
+        try await answerAndLeave(model, try Self.row("antigravity"), code: "late no", wait: "")
+        let start = ContinuousClock.now
+        model.select(try Self.row("codex"))
+        try await wait("No methods.") { model.auth != nil }
+        #expect(ContinuousClock.now - start < .milliseconds(150))
+      }
+    }
+
     @Test(.enabled(if: fixture)) func anUncheckedAccountIsCheckedWithoutANewLogin() async throws {
       try await withServer { server in
         let model = AgentSetupModel(server: server)
