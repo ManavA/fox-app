@@ -104,8 +104,8 @@ extension Tour {
     .init(id: "phone", group: .computer, symbol: "iphone", hue: .green, title: "Phone and other computers",
       text: "Read and answer your chats from a phone, or work on another computer.",
       needs: "For your own work: a phone in the same network, or Tailscale.", offer: .phone, steps: [
-        .init("Pair a phone here. It opens Fox in its browser, with nothing to install.", .setting(.access, "Phone or tablet")),
-        .init("Other computers that run Fox are here.", .setting(.computers, "Computers in this window")),
+        .init("Pair a phone here. It opens Fox in its browser, with nothing to install.", .setting(.computers, "Connect a phone")),
+        .init("Other computers that run Fox are here.", .setting(.computers, "Computers")),
       ]),
     .init(id: "voice", group: .computer, symbol: "mic", hue: .pink, title: "Speak instead of typing",
       text: "Dictate a message. The text waits for you to read it before you send it.",

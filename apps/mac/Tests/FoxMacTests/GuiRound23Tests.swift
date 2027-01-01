@@ -148,7 +148,7 @@ private func command(_ id: String, _ text: String, _ exit: Int) -> ChatMessage {
       browser.loadPage()
       for _ in 0..<300 where browser.empty.isHidden { try await Task.sleep(for: .milliseconds(20)) }
       browser.layoutSubtreeIfNeeded()
-      #expect(browser.empty.stringValue == NativeStrings.text("127.0.0.1:8789 does not answer. Is its server running?"))
+      #expect(browser.empty.stringValue == "The server at 127.0.0.1:8789 is off")
       #expect(browser.tryAgain.isHidden == false && browser.bounds.contains(browser.tryAgain.frame))
       #expect(browser.page?.isHidden == true)
       browser.tryAgain.invoke()

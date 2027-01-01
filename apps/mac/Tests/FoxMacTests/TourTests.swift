@@ -84,11 +84,11 @@ import Testing
       for step in card.steps {
         guard case .setting(let page, let row) = step.place else { continue }
         #expect(fixture.settings.pageIsAvailable(page), "\(card.id)")
-        if ["Super agent mode", "Phone or tablet"].contains(row) {
-          // The fixture has no such computer. The row is in the code of its page.
+        if ["Super agent mode", "Connect a phone"].contains(row) {
+          // The fixture has no such computer. The row or button is in the code of its page.
           let code = ["SettingsGeneralHost", "SettingsHostPlaces"].compactMap {
             try? String(contentsOf: folder.appending(path: $0 + ".swift"), encoding: .utf8) }.joined()
-          #expect(code.contains("rows.item(\"\(row)\""))
+          #expect(code.contains("rows.item(\"\(row)\"") || code.contains("host.button(\"\(row)\""))
           continue
         }
         await fixture.open(page)
