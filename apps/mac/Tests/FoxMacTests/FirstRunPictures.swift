@@ -216,10 +216,14 @@ import Testing
           try await shot("5-work", work)
           work.showImportPreview(try projects())
           try await shot("5-work-list", work)
+          try press("Select none", work)
+          try press("Close list", work)
+          try press("Choose", work)
+          try await shot("5-work-none", work)
           work.showImportPreview(try projects(), truncated: true)
           work.bringProject = { project in
             if project.path == (try? projects().first?.path) { throw FoxClientError.rejected("The folder is gone.") }
-            return 2
+            return (2, 1)
           }
           work.importWork()
           try await shot("5-work-failed", work)

@@ -976,6 +976,9 @@ func messageCopyFitsTheReservedFooter(_ role: ChatMessage.Role) throws {
   #expect(canImport())
   try pressSetup("Select none", on: page)
   #expect(!canImport())
+  try pressSetup("Close list", on: page)
+  try pressSetup("Choose", on: page)
+  #expect(!canImport())
   try pressSetup("Select all", on: page)
   #expect(canImport())
 }

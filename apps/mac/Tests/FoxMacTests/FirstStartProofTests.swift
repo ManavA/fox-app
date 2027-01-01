@@ -458,7 +458,7 @@
       var go: CheckedContinuation<Void, Never>?
       page.bringProject = { project in
         if project.title == "trail" { await withCheckedContinuation { go = $0 } }
-        return project.title == "trail" ? 3 : 1
+        return project.title == "trail" ? (3, 1) : (1, 2)
       }
       try pressSetup("Bring them in", on: page)
       try await wait("started") { go != nil }
@@ -467,7 +467,7 @@
       page.move(to: .done)
       #expect(page.step == .work)
       go?.resume()
-      try await wait("the total") { shown("4 chats are in the sidebar now.", on: page) }
+      try await wait("the total") { shown("4 chats are in the sidebar now. 3 chats were skipped.", on: page) }
       #expect(button("Continue", on: page)?.isEnabled == true)
     }
 

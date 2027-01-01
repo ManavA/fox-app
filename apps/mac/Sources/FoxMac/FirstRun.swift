@@ -115,6 +115,7 @@ enum FirstRunMeasures {
   }
   private var terminalHeight: NSLayoutConstraint?
   private var importSelection = Set<String>()
+  private var choseImportProjects = false
   private var importBusy = false
   private var importNote = ""
   private let preview: Bool
@@ -185,7 +186,7 @@ enum FirstRunMeasures {
     private var importFailures = [(title: String, reason: String)]()
     private var importTruncated = false
     /// Replaces the import of one project in a test.
-    var bringProject: ((AgentImportCandidate) async throws -> Int)?
+    var bringProject: ((AgentImportCandidate) async throws -> (imported: Int, skipped: Int))?
     private var permissionSystem = ProcessInfo.processInfo.operatingSystemVersion
 
     private var permissionRows: [EnginePermissions.Row] {
@@ -627,6 +628,7 @@ enum FirstRunMeasures {
       importCandidates = candidates
       importTruncated = truncated
       workOpen = open
+      choseImportProjects = open
       importSelection = open ? Set(candidates.filter { !$0.alreadyImported }.map(\.path)) : []
       importNote = note
       render()
@@ -1071,7 +1073,8 @@ enum FirstRunMeasures {
         importFailed = false
         if importCandidates != nil {
           workOpen.toggle()
-          if workOpen, importSelection.isEmpty {
+          if workOpen, !choseImportProjects {
+            choseImportProjects = true
             importSelection = Set(candidates.filter { !$0.alreadyImported }.map(\.path))
           }
         }
@@ -1216,15 +1219,22 @@ enum FirstRunMeasures {
       task = Task { [weak self] in
         guard let self else { return }
         var count = 0
+        var skipped = 0
         for candidate in chosen {
           do {
-            count += try await bring(candidate)
+            let result = try await bring(candidate)
+            count += result.imported
+            skipped += result.skipped
             importSelection.remove(candidate.path)
           } catch { importFailures.append((candidate.title, error.localizedDescription)) }
         }
         let failed = importFailures.count
         var words = failed < chosen.count ? [text(count == 1 ? "1 chat is in the sidebar now." : "%d chats are in the sidebar now.")
           .replacingOccurrences(of: "%d", with: "\(count)")] : []
+        if skipped > 0 {
+          words.append(text(skipped == 1 ? "1 chat was skipped." : "%d chats were skipped.")
+            .replacingOccurrences(of: "%d", with: "\(skipped)"))
+        }
         if failed > 0 {
           words.append(text(failed == 1 ? "1 project did not come in." : "%d projects did not come in.").replacingOccurrences(of: "%d", with: "\(failed)"))
         } else if left > 0 {
@@ -1244,19 +1254,19 @@ enum FirstRunMeasures {
   }
 
   #if !FOX_STORE
-    private func liveImport() -> ((AgentImportCandidate) async throws -> Int)? {
+    private func liveImport() -> ((AgentImportCandidate) async throws -> (imported: Int, skipped: Int))? {
       guard let app, let server = app.workspace.server as? RemoteServer else { return nil }
       return { [weak self] candidate in
         let existing = candidate.projectId ?? app.workspace.ownShell.projects.first { $0.path == candidate.path }?.id
         let id = existing ?? UUID().uuidString
         if existing == nil { try await server.send(.newProject(id: id, title: candidate.title, path: candidate.path)) }
-        let count = try await server.importAgentChats(project: id, root: candidate.path).importedCount
+        let result = try await server.importAgentChats(project: id, root: candidate.path)
         try await app.workspace.bringBack(id)
         if let self, importedProject == nil {
           importedProject = id
           progress.project = id
         }
-        return count
+        return (result.importedCount, result.skippedCount)
       }
     }
   #endif
