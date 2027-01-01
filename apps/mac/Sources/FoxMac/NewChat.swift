@@ -470,11 +470,7 @@ extension Conversation {
     #endif
     permission.setAccessibilityValue(permission.title)
     hint.font = s.hintFont()
-    hint.stringValue = if new && !canLaunchDraft {
-      NativeStrings.text("Choose a project above to start a chat")
-    } else {
-      NativeStrings.text("Ask anything. @ files, $ skills, / commands")
-    }
+    hint.stringValue = NativeStrings.text("Ask anything. @ files, $ skills, / commands")
     #if !FOX_STORE
       chatActions.isHidden = new
     #endif

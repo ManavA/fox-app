@@ -1377,16 +1377,25 @@ final class Conversation: Surface, NSTextViewDelegate {
     let noticeHeight = notice.height(for: w)
     let noticeSpace = noticeHeight == 0 ? 0 : noticeHeight + 6
     let statusHeight: CGFloat = isHero || left ? 0 : Measures.composerStatusHeight
-    let awayHeight = isHero && bounds.height >= 470 ? awayRows.height : 0
-    let heroTop = max(118 + awayHeight, floor(bounds.midY - 80 + awayHeight / 2))
-    let base = isHero ? min(heroTop, max(118 + awayHeight, bounds.height - h - 70)) : bounds.height - h - Measures.composerBottomInset - statusHeight
+    let shortHero = isHero && bounds.height < 470 && draft.newChat?.triage == nil
+    let awayHeight = !isHero ? 0 : shortHero ? min(50, awayRows.height) : awayRows.height
+    let groupHeight: CGFloat = draftGroupLabel.isHidden ? 0 : 24
+    let checkoutHeight: CGFloat = checkoutExplanation.isHidden ? 0 : 24
+    let feedbackHeight: CGFloat = draftFeedback == nil ? 0 : 72
+    let footer = max(70, 34 + checkoutHeight + feedbackHeight + noticeSpace)
+    let shortHeading = 36 + groupHeight
+    let heroMinimum = (shortHero ? shortHeading + 12 : 118) + awayHeight
+    let heroTop = max(heroMinimum, floor(bounds.midY - 80 + awayHeight / 2))
+    var base = isHero ? min(heroTop, max(heroMinimum, bounds.height - h - footer))
+      : bounds.height - h - Measures.composerBottomInset - statusHeight
     transcript.isHidden = isHero
     var raised = false
     if isHero {
       let triage = draft.newChat?.triage != nil
-      let inline = !triage && !isScratchChat && hasDraftProject && bounds.width >= 650
+      heroHeading.isHidden = shortHero || !draftStart.isHidden
+      let inline = !shortHero && !triage && !isScratchChat && hasDraftProject && bounds.width >= 650
       let chooseProject = !triage && draft.newChat != nil && !hasDraftProject && !isScratchChat
-      let inlineChoice = chooseProject && bounds.width >= 650
+      let inlineChoice = !shortHero && chooseProject && bounds.width >= 650
       heroHeading.stringValue = NativeStrings.text(triage ? "What went wrong?" : inline ? "What should we build in"
         : hasDraftProject ? "What should we build?" : inlineChoice ? "to start"
         : chooseProject ? (hasPickableDraftProject ? "Choose a project to start" : "Add a project to start")
@@ -1417,7 +1426,13 @@ final class Conversation: Surface, NSTextViewDelegate {
         .size(withAttributes: [.font: titleFont]).width)
       let availableProjectWidth = max(0, w - 16 - (inline || inlineChoice ? headingWidth + 12 : 0))
       let projectWidth = min(availableProjectWidth, ceil(projectText.size().width))
-      if inline || inlineChoice {
+      if shortHero {
+        let scratchWidth = scratchLink.isHidden ? 0 : min(166, ceil(scratchLink.intrinsicContentSize.width) + 12)
+        let width = min(max(0, w - scratchWidth - 12), projectWidth + 18)
+        let leading = floor(bounds.midX - (width + scratchWidth) / 2)
+        put(heroProject, leading, base - shortHeading, width, 27)
+        put(scratchLink, leading + width, base - shortHeading + 2, scratchWidth, 22)
+      } else if inline || inlineChoice {
         let start = floor(bounds.midX - (headingWidth + projectWidth + 8) / 2)
         heroHeading.alignment = .left
         heroProject.alignment = .left
@@ -1439,34 +1454,41 @@ final class Conversation: Surface, NSTextViewDelegate {
         put(triageMachine, x, base - 35, machine, 23)
         put(triageCommand, x + machine + 10, base - 36, command, 23)
       }
-      put(scratchLink, bounds.midX - 116, base - 39, 232, 22)
-      raised = !inline && !scratchLink.isHidden
+      if !shortHero { put(scratchLink, bounds.midX - 116, base - 39, 232, 22) }
+      raised = !shortHero && !inline && !scratchLink.isHidden
       if raised {
         heroHeading.frame.origin.y -= 33
         heroProject.frame.origin.y -= 33
       }
     }
     let composerX = lane.minX
-    var startEnd: CGFloat = 0
     if !draftStart.isHidden {
-      let feedback: CGFloat = draftFeedback == nil ? 0 : 82
-      let room = bounds.height - 24 - feedback - (awayHeight == 0 ? 0 : awayHeight + 24)
-      let height = draftStart.arrange(width: w, room: room)
-      let top = max(12 + (awayHeight == 0 ? 0 : awayHeight + 24), floor((bounds.height - height + awayHeight) / 2))
+      let earliest = 12 + (awayHeight == 0 ? 0 : awayHeight + 10)
+      let gap = 12 + groupHeight
+      let room = bounds.height - earliest - h - footer - gap
+      let height = draftStart.arrange(width: w, room: room, compact: shortHero)
+      let latest = max(earliest, bounds.height - h - footer - gap - height)
+      let centered = floor((bounds.height - height - h - footer + awayHeight) / 2)
+      let top = min(latest, max(earliest, centered))
       put(draftStart, composerX, top, w, height)
-      startEnd = top + height
+      base = top + height + gap
     }
     awayRows.isHidden = awayHeight == 0
-    if awayHeight > 0 { put(awayRows, composerX, draftStart.isHidden ? base - awayHeight - (raised ? 113 : 94) : draftStart.frame.minY - awayHeight - 24, w, awayHeight) }
+    if awayHeight > 0 {
+      let gap = shortHero ? shortHeading + 6 : raised ? 113 : 94
+      let y = draftStart.isHidden ? base - awayHeight - gap : draftStart.frame.minY - awayHeight - 10
+      put(awayRows, composerX, y, w, awayHeight)
+    }
     if isHero && !draftGroupLabel.isHidden {
       draftGroupLabel.alignment = .center
-      put(draftGroupLabel, composerX, draftStart.isHidden ? base - 24 : startEnd + 10, w, 20)
+      put(draftGroupLabel, composerX, base - 24, w, 20)
     }
+    let draftNotesY = base + h + 34
     if isHero && !checkoutExplanation.isHidden {
-      put(checkoutExplanation, composerX + 8, base + h + 34, w - 16, 22)
+      put(checkoutExplanation, composerX + 8, draftNotesY, w - 16, 22)
     }
     if isHero, draftFeedback != nil {
-      let feedbackY = draftStart.isHidden ? base + h + 35 : startEnd + (draftGroupLabel.isHidden ? 16 : 36)
+      let feedbackY = draftNotesY + checkoutHeight
       let retryWidth: CGFloat = draftRetry.isHidden ? 0 : min(w * 0.38, max(105, draftRetry.intrinsicContentSize.width + 16))
       put(draftFeedbackHeading, composerX + 12, feedbackY, w - 24 - retryWidth, 20)
       put(draftFeedbackDetail, composerX + 12, feedbackY + 22, w - 24 - retryWidth, 44)
@@ -1539,8 +1561,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     if awayBar > 0 { put(awayNotice, 0, 0, bounds.width, awayBar) }
     let requests = workerApprovals.height
     if noticeSpace > 0 {
-      let y = !isHero ? base - noticeSpace
-        : (draftStart.isHidden ? base + h + 34 : startEnd + 16) + (draftFeedback == nil ? 0 : 72) + (checkoutExplanation.isHidden ? 0 : 24)
+      let y = !isHero ? base - noticeSpace : draftNotesY + checkoutHeight + feedbackHeight
       put(notice, composerX, y, w, noticeHeight)
     }
     let hasCard = !isHero && composerRequest.message != nil
@@ -1581,7 +1602,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       if subviews.last !== findBar { addSubview(findBar, positioned: .above, relativeTo: nil) }
     }
     put(composer, composerX, base, w, h)
-    composer.isHidden = left || !draftStart.isHidden
+    composer.isHidden = left
     placeComposerLine()
     if editingQueueHeight > 0 {
       composer.put(queueList, 0, 0, w, editingQueueHeight)

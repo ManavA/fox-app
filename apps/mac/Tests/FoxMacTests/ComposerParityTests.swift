@@ -136,7 +136,7 @@ import Testing
   rows.show([try #require(AwayChat(result))]) { opened = $0 }
   rows.frame.size = NSSize(width: 700, height: 80)
   rows.layout()
-  let action = try #require(rows.subviews.compactMap { $0 as? SidebarAction }.first)
+  let action = try #require(lookViews(rows).compactMap { $0 as? SidebarAction }.first)
   action.performClick(nil)
   #expect(opened == "done")
   #expect(rows.subviews.compactMap { $0 as? NSTextField }.contains { $0.stringValue == "While you were away" })

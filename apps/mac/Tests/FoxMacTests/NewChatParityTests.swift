@@ -51,6 +51,9 @@ import Testing
     #expect(chat.heroHeading.isHidden && !chat.draftStart.isHidden)
     #expect(!shown(chat.draftStart).filter { !$0.isEmpty }.isEmpty)
     #expect(!chat.send.isEnabled)
+    #expect(!chat.composer.isHidden && chat.editor.isEditable)
+    #expect(chat.hint.stringValue == NativeStrings.text("Ask anything. @ files, $ skills, / commands"))
+    #expect(chat.draftStart.frame.maxY <= chat.composer.frame.minY)
   }
 
   @Test func aNarrowWindowPutsTheProjectBelowTheHeadline() throws {
@@ -62,12 +65,35 @@ import Testing
     #expect(chat.bounds.contains(chat.heroProject.frame))
   }
 
-  @Test func aLowWindowKeepsTheHeadlineAboveTheMessage() throws {
+  @Test func aLowWindowKeepsProjectChoiceAboveTheMessage() throws {
     let (_, chat) = try draft()
     chat.frame.size = NSSize(width: 900, height: 320)
     chat.layout()
-    #expect(chat.heroHeading.frame.minY >= 0 && chat.heroHeading.frame.maxY <= chat.composer.frame.minY)
+    #expect(chat.heroHeading.isHidden)
+    #expect(!chat.heroProject.isHidden)
+    #expect(chat.heroProject.frame.minY >= 0 && chat.heroProject.frame.maxY <= chat.composer.frame.minY)
     #expect(chat.composer.frame.maxY <= chat.bounds.height)
+  }
+
+  @Test func shortDraftKeepsTheAwayRowsAndUnsentNoticeInReach() throws {
+    let (workspace, chat) = try draft(size: NSSize(width: 520, height: 360))
+    let now = Date.now
+    let at = now.addingTimeInterval(-120)
+    var result = Chat(id: "result", projectID: trail.id, title: "Review the map", status: .done, updatedAt: at)
+    result.unread = true
+    result.resultAt = at
+    workspace.update(.init(projects: [trail], chats: [result]))
+    workspace.awayLastActive = now.addingTimeInterval(-3600)
+    workspace.becameActiveForComposer(at: now)
+    chat.replaceComposerPrompt("Draw the legend.")
+    chat.draft.notSent = "The connection was lost."
+    chat.refresh()
+    chat.frame.size = NSSize(width: 520, height: 360)
+    chat.layoutSubtreeIfNeeded()
+    #expect(!chat.awayRows.isHidden && chat.bounds.contains(chat.awayRows.frame))
+    #expect(!chat.notice.isHidden && chat.bounds.contains(chat.notice.frame))
+    #expect(chat.notice.frame.minY >= chat.composer.frame.maxY)
+    #expect(chat.awayRows.frame.maxY <= chat.heroProject.frame.minY)
   }
 
   @Test func theBranchMenuSaysThatItLoadsAndMarksEachBranch() throws {
