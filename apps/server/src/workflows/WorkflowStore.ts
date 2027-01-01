@@ -462,6 +462,7 @@ export class WorkflowStore extends Context.Service<
     /** Each run's progress, by run, for the runs a list holds. One query for all of them. */
     readonly progress: (
       runIds: ReadonlyArray<string>,
+      options?: { readonly includeActiveQueue: boolean },
     ) => Effect.Effect<ReadonlyMap<string, WorkflowRunProgress>>;
     /** Keep what a step produced for a person to read. A large value is kept as its start. */
     readonly stepResult: (
@@ -1630,7 +1631,7 @@ export const make = Effect.gen(function* () {
         ]),
       );
     }),
-    progress: Effect.fn("WorkflowStore.progress")(function* (runIds) {
+    progress: Effect.fn("WorkflowStore.progress")(function* (runIds, options) {
       if (runIds.length === 0) return new Map<string, WorkflowRunProgress>();
       const rows = yield* sql<{
         run_id: string;
@@ -1645,7 +1646,7 @@ export const make = Effect.gen(function* () {
           SELECT run_id, SUM(status = 'completed') AS done, SUM(status = 'failed') AS failed
           FROM workflow_steps
           WHERE run_id IN (SELECT value FROM json_each(${jsonText([...new Set(runIds)])}))
-            AND kind != 'queue'
+            AND (kind != 'queue' OR (${options?.includeActiveQueue ? 1 : 0} AND status = 'running'))
           GROUP BY run_id
         )
         SELECT s.run_id, s.name, s.kind, s.status, s.started_at, counts.done, counts.failed
@@ -1653,8 +1654,9 @@ export const make = Effect.gen(function* () {
         WHERE s.rowid = COALESCE(
           -- With steps in parallel, one still running is the current one, not the last started.
           (SELECT rowid FROM workflow_steps
-            WHERE run_id = counts.run_id AND kind != 'queue' AND status = 'running'
-            ORDER BY started_at DESC, rowid DESC LIMIT 1),
+            WHERE run_id = counts.run_id AND status = 'running'
+              AND (kind != 'queue' OR ${options?.includeActiveQueue ? 1 : 0})
+            ORDER BY kind = 'queue', started_at DESC, rowid DESC LIMIT 1),
           (SELECT rowid FROM workflow_steps
             WHERE run_id = counts.run_id AND kind != 'queue'
             ORDER BY started_at DESC, rowid DESC LIMIT 1)

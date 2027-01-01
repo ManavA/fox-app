@@ -507,8 +507,8 @@ it.layer(probeServer())("local tool access", (it) => {
     ["writes_owner_work", ended, {}, "parent_not_active"],
     ["writes_owner_work", readOnlyClient, {}, "capability_denied"],
     ["writes_owner_work", linkedClient, {}, "capability_denied"],
-    ["writes_owner_work", atCeilingClient, {}, "capability_denied"],
-    ["writes_owner_work", fullAccessClient, {}, "capability_denied"],
+    ["writes_owner_work", atCeilingClient, {}, "ran"],
+    ["writes_owner_work", fullAccessClient, {}, "ran"],
     ["writes_owner_work", localTerminalClient, {}, "ran"],
     ["writes_environment", atCeilingClient, {}, "capability_denied"],
   ] as const)("%s from %o with %o: %s", ([tool, scope, args, expected]) =>

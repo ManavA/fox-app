@@ -1596,9 +1596,6 @@ const makeSettlementCommand = (action: "settle" | "unsettle") =>
     ),
   );
 
-export const withLocalThreadTools: typeof withThreadTools = (flags, run) =>
-  withThreadTools({ ...flags, localTerminal: true }, run);
-
 const threadOverviewCommand = Command.make("overview", {
   ...projectLocationFlags,
   project: Flag.String("project").pipe(

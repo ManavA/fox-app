@@ -294,16 +294,6 @@ export const writesOwnerWork = <P, A, E, R>(
 ) => {
   const check = orchestratingCaller.pipe(
     Effect.tap((caller) => assertNotLinked(caller, what)),
-    Effect.tap(({ scope }) =>
-      scope.client !== undefined && scope.client.localTerminal !== true
-        ? Effect.fail(
-            new OrchestratorMcpFailure({
-              code: "capability_denied",
-              message: "Ask the person to manage plans and workflows in the Fox window.",
-            }),
-          )
-        : Effect.void,
-    ),
     Effect.tap((caller) => assertBroadestAccess(caller, what)),
   );
   return declare(

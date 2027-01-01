@@ -16186,5 +16186,13 @@
   "6a0f6f840964ee65": ["Einstellungen: ", ["name"]],
   "f0783478f2650c05": "Überall suchen",
   "10de62a81746e626": "Überall suchen",
-  "8255fc321086e525": "Aktionen und Einstellungen"
+  "8255fc321086e525": "Aktionen und Einstellungen",
+  "94c88a18786b6a00": "Befehl konnte nicht kopiert werden",
+  "aa6962b6b5cae4ad": "Einen anderen Agenten Fox steuern lassen",
+  "ff9915d51e5bdd3c": "Führe den Befehl in einem Projekt mit .mcp.json aus. Melde dich im Agenten an.",
+  "98801c2943fb162e": "Führe den Befehl dort aus, wo dein Agent läuft. Melde dich an, wenn du dazu aufgefordert wirst.",
+  "d5c0526a40796e1d": "Keine verknüpften Agenten",
+  "dd92c13d8b9c27f6": "Externer Agent",
+  "73b82d29e48fd2d1": "Übersicht öffnen",
+  "066217798e6896ad": "Agent"
 }

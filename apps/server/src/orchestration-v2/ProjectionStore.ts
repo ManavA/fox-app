@@ -1049,6 +1049,12 @@ export interface ProjectionStoreV2Shape {
     { readonly threadIds: ReadonlyArray<ThreadId>; readonly snapshotSequence: number },
     ProjectionStoreV2Error
   >;
+  readonly listQueuedRuns: (
+    threadIds: ReadonlyArray<ThreadId>,
+  ) => Effect.Effect<
+    ReadonlyArray<{ readonly threadId: ThreadId; readonly runId: RunId }>,
+    ProjectionStoreReadError
+  >;
   readonly listActiveSubagentThreadIds: () => Effect.Effect<
     ReadonlyArray<ThreadId>,
     ProjectionStoreV2Error
@@ -15236,6 +15242,26 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       Effect.mapError(shellSnapshotReadError),
     );
 
+    const listQueuedRuns: ProjectionStoreV2Shape["listQueuedRuns"] = (threadIds) =>
+      threadIds.length === 0
+        ? Effect.succeed([])
+        : sql<{ readonly thread_id: string; readonly run_id: string }>`
+            SELECT thread_id, run_id
+            FROM orchestration_v2_projection_runs
+            WHERE thread_id IN (SELECT value FROM json_each(${encodeIdList(threadIds)}))
+              AND status = 'queued'
+          `.pipe(
+            Effect.map((rows) =>
+              rows.map((row) => ({
+                threadId: ThreadId.make(row.thread_id),
+                runId: RunId.make(row.run_id),
+              })),
+            ),
+            Effect.mapError(
+              (cause) => new ProjectionStoreReadError({ threadId: threadIds[0]!, cause }),
+            ),
+          );
+
     const listActiveSubagentThreadIds = Effect.fn("ProjectionStore.listActiveSubagentThreadIds")(
       function* () {
         // A shell resume can have thousands of children. Send one string from the SQLite
@@ -15772,6 +15798,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getLiveSessionCwds: readOnReader(getLiveSessionCwds),
       getPullRequestSnapshot: readOnReader(getPullRequestSnapshot),
       getPendingHandoffSnapshot: readOnReader(getPendingHandoffSnapshot),
+      listQueuedRuns: readOnReader(listQueuedRuns),
       listActiveSubagentThreadIds: readOnReader(listActiveSubagentThreadIds),
       countThreads: readOnReader(countThreads),
       findWelcomeThreadId: readOnReader(findWelcomeThreadId),

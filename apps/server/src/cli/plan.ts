@@ -14,7 +14,7 @@ import {
   reportThreadErrors,
   type ThreadTools,
   ThreadUsageError,
-  withLocalThreadTools,
+  withThreadTools,
 } from "./thread.ts";
 
 const PlanResult = Schema.Struct({ plan: Plan });
@@ -99,7 +99,7 @@ const draftCommand = Command.make("draft", {
 }).pipe(
   Command.withDescription("Write a new plan for the person to look at. It starts nothing."),
   Command.withHandler((flags) =>
-    withLocalThreadTools(flags, (tools) => write(tools, flags)).pipe(reportThreadErrors),
+    withThreadTools(flags, (tools) => write(tools, flags)).pipe(reportThreadErrors),
   ),
 );
 
@@ -113,16 +113,14 @@ const changeCommand = Command.make("change", {
     "Write the next version of a plan. A version that is turned on goes on until the person turns on the new one.",
   ),
   Command.withHandler((flags) =>
-    withLocalThreadTools(flags, (tools) => write(tools, flags, flags.plan)).pipe(
-      reportThreadErrors,
-    ),
+    withThreadTools(flags, (tools) => write(tools, flags, flags.plan)).pipe(reportThreadErrors),
   ),
 );
 
 const listCommand = Command.make("list", { ...projectLocationFlags, json: jsonFlag }).pipe(
   Command.withDescription("List plans with their last runs, newest first."),
   Command.withHandler((flags) =>
-    withLocalThreadTools(
+    withThreadTools(
       flags,
       Effect.fn("cli.plan.list")(function* (tools) {
         const { plans } = yield* tools.call("t3_plan", { action: "list" }, PlansResult);
@@ -137,7 +135,7 @@ const single = (name: "read" | "turn-off", command: string, description: string)
   Command.make(command, { ...projectLocationFlags, plan: planArgument, json: jsonFlag }).pipe(
     Command.withDescription(description),
     Command.withHandler((flags) =>
-      withLocalThreadTools(
+      withThreadTools(
         flags,
         Effect.fn(`cli.plan.${command}`)(function* (tools) {
           const { plan } = yield* tools.call(

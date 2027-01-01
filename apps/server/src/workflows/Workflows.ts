@@ -1,3 +1,4 @@
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   type WorkflowCounts,
   type WorkflowHook,
@@ -212,7 +213,7 @@ export class Workflows extends Context.Service<
         Pick<
           WorkflowStore.WorkflowRun,
           "runId" | "title" | "workflow" | "status" | "resumesAt" | "updatedAt" | "progress"
-        >
+        > & { readonly projectId?: ProjectId }
       >;
       readonly waitingOn: ReadonlySet<string>;
     }>;

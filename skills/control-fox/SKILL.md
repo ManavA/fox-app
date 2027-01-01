@@ -9,7 +9,7 @@ Use the Fox MCP server for the computer the person named. Check the live tool sc
 
 ## Connect
 
-1. Ask the person to open **Settings → Sharing & access → Use Fox in another app (MCP)** and follow the prompts for this client. Use the MCP URL they give you. It ends in `/mcp`.
+1. Ask the person to open **Settings → Sharing & access → Let another agent control Fox** and follow the prompts for this client. Use the MCP URL they give you. It ends in `/mcp`.
 2. Register it as `fox` in your MCP client using HTTP and OAuth. In Codex, use `codex mcp add fox --url <mcp-url>`. If setup did not finish signing in, use `codex mcp login fox`. In Claude Code, use `claude mcp add --transport http fox <mcp-url>` and sign in from its MCP menu. Other clients can add the URL as a remote OAuth server.
 3. The person approves this client's own link and picks its access. Use **Read only** for status and results. Ask for a work-capable link when the person requests chat operations. Use only the permissions the person granted. If a server refuses access, report the refusal and let the person handle the link in Fox.
 

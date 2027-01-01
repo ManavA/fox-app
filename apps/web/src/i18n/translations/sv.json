@@ -15724,5 +15724,13 @@
   "6a0f6f840964ee65": ["Inställningar: ", ["name"]],
   "f0783478f2650c05": "Sök överallt",
   "10de62a81746e626": "Sök överallt",
-  "8255fc321086e525": "Åtgärder och inställningar"
+  "8255fc321086e525": "Åtgärder och inställningar",
+  "94c88a18786b6a00": "Det gick inte att kopiera kommandot",
+  "aa6962b6b5cae4ad": "Låt en annan agent styra Fox",
+  "ff9915d51e5bdd3c": "Kör i ett projekt som använder .mcp.json. Logga in från agenten.",
+  "98801c2943fb162e": "Kör kommandot där agenten körs. Logga in när du blir ombedd.",
+  "d5c0526a40796e1d": "Inga anslutna agenter",
+  "dd92c13d8b9c27f6": "Extern agent",
+  "73b82d29e48fd2d1": "Öppna översikten",
+  "066217798e6896ad": "Agent"
 }

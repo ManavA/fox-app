@@ -219,6 +219,38 @@ const make = Effect.gen(function* () {
     changed,
     list: (where: { readonly threadId?: ThreadId } = {}) =>
       Effect.flatMap(recordsOf(where), Effect.forEach(planOf)),
+    overview: (projectId?: ProjectId) =>
+      sql<{
+        readonly plan_id: string;
+        readonly thread_id: string | null;
+        readonly state: PlanState;
+        readonly updated_at: string;
+        readonly title: string;
+        readonly project_id: string;
+        readonly run_state: "queued" | "running" | null;
+      }>`
+        SELECT p.plan_id, p.thread_id, p.state, p.updated_at,
+               json_extract(v.body_json, '$.title') AS title,
+               json_extract(v.body_json, '$.when.project') AS project_id, r.state AS run_state
+        FROM commander_plans p
+        JOIN commander_plan_versions v ON v.plan_id = p.plan_id AND v.version = p.version
+        LEFT JOIN commander_runs r ON r.plan_id = p.plan_id AND r.state <> 'ended'
+        WHERE p.state <> 'off'
+          ${projectId === undefined ? sql`` : sql`AND json_extract(v.body_json, '$.when.project') = ${projectId}`}
+      `.pipe(
+        Effect.orDie,
+        Effect.map((rows) =>
+          rows.map((row) => ({
+            planId: row.plan_id,
+            threadId: row.thread_id === null ? null : ThreadId.make(row.thread_id),
+            projectId: ProjectId.make(row.project_id),
+            updatedAt: row.updated_at,
+            title: row.title,
+            state: row.state,
+            runState: row.run_state,
+          })),
+        ),
+      ),
     get: Effect.fnUntraced(function* (planId: string) {
       const [row] = yield* recordsOf({ planId });
       return row === undefined ? undefined : yield* planOf(row);

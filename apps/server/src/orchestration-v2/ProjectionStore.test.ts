@@ -2155,6 +2155,7 @@ it.effect("SQL queue readiness skips held runs without bypassing active work", (
     const held = { ...run, status: "queued" as const, queueHeld: true };
     yield* store.apply(runEvent("held-queue:held", "run.updated", held, now));
     assert.isFalse(yield* store.canStartQueuedRun(threadId));
+    assert.deepEqual(yield* store.listQueuedRuns([threadId]), [{ threadId, runId: held.id }]);
     // The shell hides a held run, but a move would still be refused.
     const sqlShell = (yield* store.getShellSnapshot()).threads.find((row) => row.id === threadId)!;
     const memoryShell = ProjectionStore.threadShellFromProjection(

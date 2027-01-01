@@ -65,8 +65,8 @@ model.
   [peer links](./05_remote.md#peer-links)). Every MCP tool must statically declare its access level in
   [`McpToolAccess.ts`](../../apps/server/src/mcp/McpToolAccess.ts), and thread-only tools must still
   enforce access in their handlers. Outside MCP clients can read plans and workflow runs.
-  Plan and workflow mutations, and reading workflow hook paths, require the local CLI or an
-  eligible thread, and the broadest mode allowed here (full access or the managed ceiling).
+  Plan and workflow changes and workflow hook paths require the broadest mode allowed here
+  (full access or the managed ceiling). Below-full linked callers cannot manage owner work.
   The browser dashboard keeps the audience boundary. It requires an environment session
   with `orchestration:read`. Outside MCP sessions use `t3_control_overview` on `/mcp`.
 - **Local MCP commands belong to one provider session.** Only its current credential can use its

@@ -116,6 +116,11 @@ describe("a plan's yes", () => {
       yield* Effect.gen(function* () {
         const commander = yield* Commander.Commander;
         const { planId } = yield* commander.draft({ threadId: null, body: machine.body });
+        const overview = yield* commander.overview(machine.body.when.project);
+        assert.deepStrictEqual(
+          overview.map(({ planId, state }) => ({ planId, state })),
+          [{ planId, state: "draft" }],
+        );
         yield* commander.act({ planId, version: 1, action: "turn-on" }, person, label);
         const changed = { ...machine.body, task: "Delete everything." };
         const next = yield* commander.draft({ planId, threadId: null, body: changed });

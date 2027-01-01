@@ -16944,5 +16944,13 @@
   "6a0f6f840964ee65": ["Ustawienia: ", ["name"]],
   "f0783478f2650c05": "Szukaj wszędzie",
   "10de62a81746e626": "Szukaj wszędzie",
-  "8255fc321086e525": "Działania i ustawienia"
+  "8255fc321086e525": "Działania i ustawienia",
+  "94c88a18786b6a00": "Nie udało się skopiować polecenia",
+  "aa6962b6b5cae4ad": "Pozwól innemu agentowi sterować Fox",
+  "ff9915d51e5bdd3c": "Uruchom polecenie w projekcie używającym pliku .mcp.json. Zaloguj się w agencie.",
+  "98801c2943fb162e": "Uruchom polecenie tam, gdzie działa agent. Zaloguj się, gdy pojawi się prośba.",
+  "d5c0526a40796e1d": "Brak połączonych agentów",
+  "dd92c13d8b9c27f6": "Agent zewnętrzny",
+  "73b82d29e48fd2d1": "Otwórz panel",
+  "066217798e6896ad": "Agent"
 }

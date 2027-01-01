@@ -15992,5 +15992,13 @@
   "6a0f6f840964ee65": ["Ajustes: ", ["name"]],
   "f0783478f2650c05": "Buscar en todo",
   "10de62a81746e626": "Buscar en todo",
-  "8255fc321086e525": "Acciones y ajustes"
+  "8255fc321086e525": "Acciones y ajustes",
+  "94c88a18786b6a00": "No se pudo copiar el comando",
+  "aa6962b6b5cae4ad": "Dejar que otro agente controle Fox",
+  "ff9915d51e5bdd3c": "Ejecuta el comando en un proyecto que use .mcp.json. Inicia sesión desde el agente.",
+  "98801c2943fb162e": "Ejecuta el comando donde se ejecuta tu agente. Inicia sesión cuando se te pida.",
+  "d5c0526a40796e1d": "No hay agentes vinculados",
+  "dd92c13d8b9c27f6": "Agente externo",
+  "73b82d29e48fd2d1": "Abrir panel",
+  "066217798e6896ad": "Agente"
 }

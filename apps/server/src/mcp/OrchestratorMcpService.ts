@@ -2,7 +2,7 @@ import type {
   ControlOverviewInput,
   ControlOverviewResult,
 } from "@t3tools/contracts/controlOverview";
-import { readControlOverview } from "../orchestration-v2/ControlOverview.ts";
+import { overviewLinkScope, readControlOverview } from "../orchestration-v2/ControlOverview.ts";
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 
 import {
@@ -4513,19 +4513,11 @@ const make = Effect.gen(function* () {
         input.projectId ?? (input.allProjects ? undefined : parent?.thread.projectId);
       if (input.projectId !== undefined) yield* requireProject(input.projectId);
       const fence = fencingLinkOrigin({ scope, caller: parent?.thread });
-      const belongsToLink = (record: Pick<OrchestrationV2ThreadShell, "linkOrigin">) =>
-        record.linkOrigin?.sessionId === fence?.sessionId &&
-        record.linkOrigin?.access !== "full-access";
       return yield* readControlOverview(
         { ...input, ...(projectId === undefined ? {} : { projectId }) },
         {
-          threadLink: (threadId, title) => threadLinkFor(scope, threadId, title),
-          ...(fence === undefined
-            ? {}
-            : {
-                threadVisible: belongsToLink,
-                taskVisible: belongsToLink,
-              }),
+          threadLink: (threadId) => threadLinkFor(scope, threadId),
+          ...overviewLinkScope(fence),
         },
       ).pipe(
         Effect.provideService(ThreadManagementService.ThreadManagementService, threadManagement),

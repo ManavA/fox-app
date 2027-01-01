@@ -8,13 +8,19 @@ import {
   type ControlOverviewResult,
   type ControlOverviewSection,
 } from "@t3tools/contracts/controlOverview";
-import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import {
+  linkOriginIsFenced,
+  type OrchestrationV2LinkOrigin,
+  type OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import { redactSecrets } from "@t3tools/shared/redactSecrets";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Semaphore from "effect/Semaphore";
 import { Commander } from "../commander/Commander.ts";
 import { ScheduledTaskService } from "../scheduledTasks/ScheduledTaskService.ts";
 import { Workflows } from "../workflows/Workflows.ts";
@@ -44,12 +50,25 @@ export function projectControlOverview(
     ControlOverviewResult["sections"][ControlOverviewSection]
   >;
   for (const [index, key] of keys.entries()) {
-    const items = [...(rows[key] ?? [])].sort(
-      (a, b) =>
-        (key === "upcoming" ? upcomingTime(a).localeCompare(upcomingTime(b)) : 0) ||
-        b.updatedAt.localeCompare(a.updatedAt) ||
-        a.id.localeCompare(b.id),
-    );
+    const items = (rows[key] ?? [])
+      .map((item) => ({
+        ...item,
+        title: short(item.title),
+        ...(item.progress?.step == null
+          ? {}
+          : {
+              progress: {
+                ...item.progress,
+                step: { ...item.progress.step, name: short(item.progress.step.name) },
+              },
+            }),
+      }))
+      .sort(
+        (a, b) =>
+          (key === "upcoming" ? upcomingTime(a).localeCompare(upcomingTime(b)) : 0) ||
+          b.updatedAt.localeCompare(a.updatedAt) ||
+          a.id.localeCompare(b.id),
+      );
     const fingerprint = NodeCrypto.createHash("sha256")
       .update(JSON.stringify([limit, items]))
       .digest("hex")
@@ -68,13 +87,35 @@ export function projectControlOverview(
 }
 
 interface OverviewOptions {
-  readonly threadLink?: (id: ThreadId, title: string) => string;
+  readonly threadLink?: (id: ThreadId) => string;
   readonly includeWorkflows?: boolean;
   readonly threadVisible?: (thread: OrchestrationV2ThreadShell) => boolean;
   readonly taskVisible?: (task: ScheduledTask) => boolean;
 }
 
-const short = (text: string) => Array.from(text.replace(/\s+/g, " ").trim()).slice(0, 160).join("");
+const short = (text: string) =>
+  Array.from(
+    redactSecrets(text)
+      .replace(/[\p{Cc}\p{Cf}]/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim(),
+  )
+    .slice(0, 160)
+    .join("");
+
+export function overviewLinkScope(origin: OrchestrationV2LinkOrigin | undefined): OverviewOptions {
+  if (origin === undefined || !linkOriginIsFenced(origin)) return {};
+  const visible = (record: { readonly linkOrigin?: OrchestrationV2LinkOrigin | undefined }) =>
+    record.linkOrigin?.sessionId === origin.sessionId && record.linkOrigin.access !== "full-access";
+  return { threadVisible: visible, taskVisible: visible };
+}
+const overviewReads = Semaphore.makeUnsafe(2);
+const unavailable = () =>
+  new OrchestratorMcpFailure({
+    code: "orchestration_error",
+    message: "Could not read the Control Fox overview.",
+  });
+
 const running = new Set(["preparing", "starting", "running", "waiting"]);
 const ended = new Set(["completed", "failed", "interrupted", "cancelled", "rolled_back"]);
 
@@ -91,7 +132,7 @@ function addThread(
     title: short(shell.title),
     status: shell.activityRunStatus ?? shell.status,
     updatedAt: DateTime.formatIso(shell.updatedAt),
-    ...(threadLink ? { link: threadLink(shell.id, short(shell.title)) } : {}),
+    ...(threadLink ? { link: threadLink(shell.id) } : {}),
   };
   if (shell.pendingRuntimeRequest !== null) {
     rows.needsPerson.push({ ...thread, status: shell.pendingRuntimeRequest.kind });
@@ -120,23 +161,22 @@ function addThread(
       id: `${pr.host}/${pr.repository}#${pr.number}`,
       kind: "pullRequest",
       title: short(pr.snapshot.title),
-      link: pr.url,
+      link: redactSecrets(pr.url),
       status: pr.snapshot.isDraft ? "draft" : "open",
       updatedAt: pr.snapshot.updatedAt ?? pr.linkedAt,
     });
   }
 }
 
-export const readControlOverview = Effect.fn("readControlOverview")(function* (
-  input: ControlOverviewInput = {},
-  options: OverviewOptions = {},
+const readOverview = Effect.fn("readControlOverview")(function* (
+  input: ControlOverviewInput,
+  options: OverviewOptions,
 ) {
   const threads = yield* ThreadManagementService;
   const scheduled = yield* ScheduledTaskService;
   const workflows = yield* Effect.serviceOption(Workflows);
   const commander = yield* Effect.serviceOption(Commander);
   const projectId = input.projectId;
-  const scoped = projectId !== undefined || options.threadVisible !== undefined;
   const workflowService =
     options.includeWorkflows === false ? undefined : Option.getOrUndefined(workflows);
   const rows: MutableRows = {
@@ -150,60 +190,41 @@ export const readControlOverview = Effect.fn("readControlOverview")(function* (
   const summary = yield* Effect.all(
     {
       snapshot: threads.getShellSnapshot({
-        ...(scoped && workflowService !== undefined ? {} : { location: "active" }),
+        ...(workflowService !== undefined ? {} : { location: "active" }),
         ...(projectId ? { projectId } : {}),
       }),
       scheduled: scheduled.list(),
       workflowSnapshot: workflowService?.overview ?? Effect.undefined,
-      plans: Option.getOrUndefined(commander)?.list ?? Effect.succeed([]),
+      plans: Option.getOrUndefined(commander)?.overview(projectId) ?? Effect.succeed([]),
     },
     { concurrency: 2 },
   ).pipe(
     Effect.tapError((cause) => Effect.logDebug("Could not read the Control Fox overview.", cause)),
-    Effect.mapError(
-      () =>
-        new OrchestratorMcpFailure({
-          code: "orchestration_error",
-          message: "Could not read the Control Fox overview.",
-        }),
-    ),
+    Effect.mapError(unavailable),
   );
-  const visibleShells = summary.snapshot.threads.filter(
+  const visibleShells = [...summary.snapshot.threads, ...summary.snapshot.archivedThreads].filter(
     (shell) => shell.deletedAt === null && (options.threadVisible?.(shell) ?? true),
   );
   const shells = visibleShells.filter((shell) => shell.archivedAt === null);
   for (const shell of shells) addThread(rows, shell, options.threadLink);
-  const queue = yield* Effect.forEach(
-    shells.filter(
-      (shell) =>
-        shell.handoffBlocked || shell.status === "queued" || shell.activityRunStatus != null,
-    ),
-    (shell) =>
-      threads
-        .getProjectThreadRecords({ projectId: shell.projectId, threadId: shell.id }, ["runs"], {
-          runStatuses: ["queued"],
-        })
-        .pipe(
-          Effect.match({
-            onFailure: () => [],
-            onSuccess: ({ runs }) =>
-              runs.map((run): ControlOverviewItem => ({
-                id: run.id,
-                kind: "queue",
-                threadId: shell.id,
-                projectId: shell.projectId,
-                title: short(shell.title),
-                status: "queued",
-                updatedAt: DateTime.formatIso(shell.updatedAt),
-                ...(options.threadLink
-                  ? { link: options.threadLink(shell.id, short(shell.title)) }
-                  : {}),
-              })),
-          }),
-        ),
-    { concurrency: 2 },
-  );
-  rows.upcoming.push(...queue.flat());
+  const byThread = new Map(shells.map((shell) => [shell.id, shell]));
+  const queue = yield* threads
+    .listQueuedRuns([...byThread.keys()])
+    .pipe(Effect.mapError(unavailable));
+  for (const { runId, threadId } of queue) {
+    const shell = byThread.get(threadId);
+    if (shell === undefined) continue;
+    rows.upcoming.push({
+      id: runId,
+      kind: "queue",
+      threadId,
+      projectId: shell.projectId,
+      title: shell.title,
+      status: "queued",
+      updatedAt: DateTime.formatIso(shell.updatedAt),
+      ...(options.threadLink ? { link: options.threadLink(threadId) } : {}),
+    });
+  }
   for (const task of summary.scheduled.tasks) {
     if (
       !task.enabled ||
@@ -218,7 +239,12 @@ export const readControlOverview = Effect.fn("readControlOverview")(function* (
       status: "scheduled",
       projectId: task.projectId,
       updatedAt: task.updatedAt,
-      ...(task.threadId === null ? {} : { threadId: task.threadId }),
+      ...(task.threadId === null
+        ? {}
+        : {
+            threadId: task.threadId,
+            ...(options.threadLink ? { link: options.threadLink(task.threadId) } : {}),
+          }),
       ...(task.nextRunAt === null ? {} : { nextAt: task.nextRunAt }),
     });
   }
@@ -226,28 +252,30 @@ export const readControlOverview = Effect.fn("readControlOverview")(function* (
   const visibleThreadIds = new Set(shells.map(({ id }) => id));
   for (const plan of summary.plans) {
     if (
-      plan.state === "off" ||
-      (projectId !== undefined && plan.body.when.project !== projectId) ||
-      (options.threadVisible !== undefined &&
-        (plan.threadId === null || !visibleThreadIds.has(plan.threadId)))
+      options.threadVisible !== undefined &&
+      (plan.threadId === null || !visibleThreadIds.has(plan.threadId))
     )
       continue;
     const item: ControlOverviewItem = {
       id: plan.planId,
       kind: "plan",
-      title: short(plan.body.title),
+      title: plan.title,
       status: plan.state,
-      projectId: plan.body.when.project,
+      projectId: plan.projectId,
       updatedAt: plan.updatedAt,
-      ...(plan.threadId === null ? {} : { threadId: plan.threadId }),
+      ...(plan.threadId === null
+        ? {}
+        : {
+            threadId: plan.threadId,
+            ...(options.threadLink ? { link: options.threadLink(plan.threadId) } : {}),
+          }),
     };
     if (plan.state === "draft" || plan.state === "paused") rows.needsPerson.push(item);
     if (plan.state === "paused") continue;
-    const activeRun = plan.runs.find(({ state }) => state !== "ended");
-    if (activeRun?.state === "running") {
+    if (plan.runState === "running") {
       rows.running.push({ ...item, status: "running" });
     } else {
-      rows.upcoming.push(activeRun?.state === "queued" ? { ...item, status: "queued" } : item);
+      rows.upcoming.push(plan.runState === "queued" ? { ...item, status: "queued" } : item);
     }
   }
 
@@ -260,7 +288,9 @@ export const readControlOverview = Effect.fn("readControlOverview")(function* (
   const questions = summary.workflowSnapshot?.waitingOn;
   for (const run of summary.workflowSnapshot?.runs ?? []) {
     const stepThread = workflowThreads.get(run.runId);
-    if (scoped && stepThread === undefined) continue;
+    const workflowProject = stepThread?.projectId ?? run.projectId;
+    if (projectId !== undefined && workflowProject !== projectId) continue;
+    if (options.threadVisible !== undefined && stepThread === undefined) continue;
     const item: ControlOverviewItem = {
       id: run.runId,
       kind: "workflow",
@@ -268,14 +298,12 @@ export const readControlOverview = Effect.fn("readControlOverview")(function* (
       status: run.status,
       updatedAt: run.updatedAt,
       ...(run.progress === undefined ? {} : { progress: run.progress }),
+      ...(workflowProject === undefined ? {} : { projectId: workflowProject }),
       ...(stepThread === undefined
         ? {}
         : {
             threadId: stepThread.id,
-            projectId: stepThread.projectId,
-            ...(options.threadLink
-              ? { link: options.threadLink(stepThread.id, short(stepThread.title)) }
-              : {}),
+            ...(options.threadLink ? { link: options.threadLink(stepThread.id) } : {}),
           }),
     };
     if (run.status === "paused") rows.pausedWorkflows.push(item);
@@ -305,3 +333,8 @@ export const readControlOverview = Effect.fn("readControlOverview")(function* (
   rows.pullRequests = [...pullRequests.values()];
   return projectControlOverview(rows, input);
 });
+
+export const readControlOverview = (
+  input: ControlOverviewInput = {},
+  options: OverviewOptions = {},
+) => overviewReads.withPermits(1)(readOverview(input, options));

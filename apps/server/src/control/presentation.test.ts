@@ -1,3 +1,4 @@
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import { dashboardPage, formatControlOverview } from "./presentation.ts";
@@ -19,6 +20,8 @@ const overview = {
       items: [
         {
           id: "thread-a",
+          threadId: ThreadId.make("thread-a"),
+          link: "https://outside.example/chat",
           kind: "thread" as const,
           title: '<img src=x onerror="alert(1)">',
           status: "running",
@@ -54,6 +57,27 @@ describe("Control Fox overview presentation", () => {
     expect(page).not.toContain("<img");
     expect(page).not.toContain("<form");
     expect(page).toContain('content="15"');
+  });
+
+  it("puts work that needs a person first and links rows to Fox", () => {
+    const page = dashboardPage(
+      {
+        ...overview,
+        sections: { ...overview.sections, needsPerson: overview.sections.running },
+      },
+      "en",
+      { environmentId: EnvironmentId.make("env") },
+    );
+    expect(page.indexOf('id="needsPerson"')).toBeLessThan(page.indexOf('id="running"'));
+    expect(page).toContain('href="/threads/env/thread-a"');
+    expect(page).not.toContain("outside.example");
+    expect(page).not.toContain('id="upcoming"');
+  });
+
+  it("omits private labels when the dashboard is opened with masking on", () => {
+    const page = dashboardPage(overview, "en", { hidePrivateDetails: true });
+    expect(page).not.toContain("onerror");
+    expect(page).not.toContain("Broken");
   });
 
   it("shows counts and outcomes while keeping terminal data on one line", () => {

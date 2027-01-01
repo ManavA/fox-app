@@ -16061,5 +16061,13 @@
   "6a0f6f840964ee65": ["Réglages : ", ["name"]],
   "f0783478f2650c05": "Rechercher partout",
   "10de62a81746e626": "Rechercher partout",
-  "8255fc321086e525": "Actions et réglages"
+  "8255fc321086e525": "Actions et réglages",
+  "94c88a18786b6a00": "Impossible de copier la commande",
+  "aa6962b6b5cae4ad": "Laisser un autre agent contrôler Fox",
+  "ff9915d51e5bdd3c": "Exécute la commande dans un projet qui utilise .mcp.json. Connecte-toi depuis ton agent.",
+  "98801c2943fb162e": "Exécute la commande là où tourne ton agent. Connecte-toi à l’invite.",
+  "d5c0526a40796e1d": "Aucun agent lié",
+  "dd92c13d8b9c27f6": "Agent externe",
+  "73b82d29e48fd2d1": "Ouvrir le tableau de bord",
+  "066217798e6896ad": "Agent"
 }

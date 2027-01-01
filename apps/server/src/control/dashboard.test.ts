@@ -31,31 +31,33 @@ it.layer(authLayer)("Control Fox dashboard", (it) => {
       const clock = yield* Clock.Clock;
       let reads = 0;
       const empty = { total: 0, items: [] };
-      const route = dashboardRoute(
+      const route = dashboardRoute(() =>
         Effect.sync(() => {
           reads += 1;
           return {
-            cursor: "overview",
-            changed: true,
-            changedSections: ["running"] as const,
-            sections: {
-              running: {
-                total: 1,
-                items: [
-                  {
-                    id: "one",
-                    kind: "thread" as const,
-                    status: "running",
-                    title: "Private chat",
-                    updatedAt: "2026-12-30T10:00:00.000Z",
-                  },
-                ],
+            overview: {
+              cursor: "overview",
+              changed: true,
+              changedSections: ["running"] as const,
+              sections: {
+                running: {
+                  total: 1,
+                  items: [
+                    {
+                      id: "one",
+                      kind: "thread" as const,
+                      status: "running",
+                      title: "Private chat",
+                      updatedAt: "2026-12-30T10:00:00.000Z",
+                    },
+                  ],
+                },
+                needsPerson: empty,
+                finished: empty,
+                upcoming: empty,
+                pullRequests: empty,
+                pausedWorkflows: empty,
               },
-              needsPerson: empty,
-              finished: empty,
-              upcoming: empty,
-              pullRequests: empty,
-              pausedWorkflows: empty,
             },
           };
         }),
@@ -68,12 +70,15 @@ it.layer(authLayer)("Control Fox dashboard", (it) => {
         ({ dispose }) => Effect.promise(dispose),
       );
       const url = "https://fox.example" + DASHBOARD_PATH;
-      const request = (method: string, authorization?: string) =>
+      const request = (method: string, authorization?: string, site?: string) =>
         Effect.promise(() =>
           handler(
             new Request(url, {
               method,
-              ...(authorization === undefined ? {} : { headers: { authorization } }),
+              headers: {
+                ...(authorization === undefined ? {} : { authorization }),
+                ...(site === undefined ? {} : { "sec-fetch-site": site }),
+              },
             }),
           ),
         );
@@ -92,6 +97,9 @@ it.layer(authLayer)("Control Fox dashboard", (it) => {
       expect(read.headers.get("cache-control")).toContain("no-store");
       expect(read.headers.get("content-security-policy")).toContain("default-src 'none'");
       expect(yield* Effect.promise(() => read.text())).toContain("Private chat");
+
+      const foreign = yield* request("GET", `Bearer ${reader.token}`, "cross-site");
+      expect(foreign.status).toBe(403);
 
       const write = yield* request("POST", `Bearer ${reader.token}`);
       expect(write.ok).toBe(false);
