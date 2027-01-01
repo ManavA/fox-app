@@ -54,6 +54,7 @@ enum WorkspaceSplitSurface: String, CaseIterable, Codable {
   case preview = "Preview"
   case output = "Live output"
   case plan = "Plan and tasks"
+  case device = "Device"
 
   /// The word on the screen. The raw value stays as it is in saved layouts.
   var title: String { self == .ready ? "FoxDB" : self == .preview ? "Browser" : rawValue }
@@ -67,6 +68,7 @@ enum WorkspaceSplitSurface: String, CaseIterable, Codable {
     case .preview: "globe"
     case .output: "apple.terminal"
     case .plan: "doc.text"
+    case .device: "iphone"
     }
   }
 }
@@ -539,6 +541,9 @@ extension Workspace {
     let standalone = leaves.first?.terminalRef != nil
     let canRead = contextChat != nil && allows("filesystem:read")
     return WorkspaceSplitSurface.allCases.filter { surface in
+      if surface == .device {
+        return deviceChat.flatMap { deviceCatalog(for: $0)?.state } != nil
+      }
       if isWorkspaceSplitOpen(surface) { return surface != .terminal || !standalone }
       switch surface {
       case .terminal:
@@ -552,6 +557,7 @@ extension Workspace {
         return reachable && workspaceCommandOutput != nil
           && (capabilities?.commandOutputStreaming == true || !live)
       case .plan: return reachable && workspacePlan != nil
+      case .device: return false
       }
     }
   }
@@ -706,6 +712,8 @@ extension Workspace {
         }
       case .preview:
         if let pane = leaves.first(where: \.isBrowser) { closePane(pane) }
+      case .device:
+        if let pane = leaves.first(where: { $0.dockSurface == .device }) { closePane(pane) }
       default:
         if let pane = leaves.first(where: {
           if case .dock(let value, _) = $0 { return value == surface }
@@ -776,6 +784,7 @@ extension Workspace {
     case .files: inspectFiles()
     case .ready: inspectDatabase()
     case .preview: showBrowser()
+    case .device: showDevicePanel()
     case .terminal: break
     case .output, .plan: inspectWorkspaceItem(surface)
     }

@@ -723,6 +723,14 @@ extension Link {
     return try await auth.openPreviewTunnel(port: port)
   }
   #endif
+  func deviceMedia(hubPath: String) async throws -> DeviceMedia {
+    guard stopped == nil else { throw FoxClientError.disconnected }
+    return try await auth.deviceMedia(hubPath: hubPath)
+  }
+  func deviceScreenshot(hubPath: String, platform: String, host: String, device: String) async throws -> Data {
+    guard stopped == nil else { throw FoxClientError.disconnected }
+    return try await auth.deviceScreenshot(hubPath: hubPath, platform: platform, host: host, device: device)
+  }
   func download(_ path: String, to file: URL, progress: @Sendable (FileFetchProgress) -> Void) async throws {
     try await auth.download(path, to: file, progress: progress)
   }

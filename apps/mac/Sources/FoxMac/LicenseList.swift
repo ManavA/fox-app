@@ -24,7 +24,10 @@ enum LicenseCatalog {
     let lists = ["engine/server/client/third-party-licenses.json", "third-party-licenses.json"]
     let listed = lists.lazy.compactMap { try? Data(contentsOf: resources.appending(path: $0)) }.first
       .flatMap { try? JSONDecoder().decode(Manifest.self, from: $0).entries } ?? []
-    return own + listed.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    let viewer = AppResources.url("DeviceStream-LICENSES", "txt", folders: [resources.appending(path: "Fox_FoxMac.bundle")])
+      .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+      .map { LicenseEntry(name: "Device viewer", license: "MIT", noticeText: $0) }
+    return own + [viewer].compactMap { $0 } + listed.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
   }
 
   static func matching(_ query: String, in entries: [LicenseEntry]) -> [LicenseEntry] {

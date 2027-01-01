@@ -264,7 +264,7 @@ final class Workspace: Surface {
   }
   lazy var rightPanel = s.button("Changes") { [weak self] in self?.toggleChanges() }
   lazy var workspaceShortcuts = Dictionary(uniqueKeysWithValues: WorkspaceSplitSurface.allCases.map { surface in
-    (surface, s.button(surface.title, surface.symbol) { [weak self] in self?.toggleWorkspaceSplit(surface) })
+    (surface, s.button(surface == .device ? NativeStrings.text(surface.title) : surface.title, surface.symbol) { [weak self] in self?.toggleWorkspaceSplit(surface) })
   })
   let projectChevron = NSImageView()
   lazy var projectMenu = s.button("Project") { [weak self] in self?.openProjectMenu() }
@@ -500,6 +500,7 @@ final class Workspace: Surface {
   }
   var connectionNotice = ""
   var connectionActions = [(title: String, run: () -> Void)]()
+  var deviceCatalogs = [ObjectIdentifier: DeviceCatalog]()
   var deviceNote = ""
   var deviceNoteTimer: Task<Void, Never>?
   lazy var connectionsButton = s.button("Connections", "laptopcomputer.and.iphone") { [weak self] in self?.showConnections() }
@@ -1619,6 +1620,9 @@ final class Workspace: Surface {
     view.transcript.contentChanged = { [weak self] in
       guard let self else { return }
       if current?.id == id, p.pinnedWorkspacePane == .output { needsLayout = true }
+      for host in [panes[.dock(.device, id)], parked[.dock(.device, id)]] {
+        (host?.content as? DevicePanel)?.showActivity()
+      }
       if let panel = inspector, panel.chat == id, panel.pinnedKind == .plan || panel.pinnedKind == .output {
         panel.reload()
       }

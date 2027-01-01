@@ -214,6 +214,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
   func configure(_ s: Style, _ prefs: Preferences) {
     palette = s
     if let browser = content as? Browser { browser.apply(s) }
+    (content as? DevicePanel)?.apply(s)
     if let panel = content as? Inspector {
       panel.apply(s)
       panel.applyDiffPreferences(prefs)
@@ -1021,6 +1022,8 @@ extension Workspace {
     switch key {
     case .chat(let id):
       host = PaneView(conversation(id), "Chat", s)
+    case .dock(.device, let chat):
+      host = PaneView(DevicePanel(chat, workspace: self), NativeStrings.text("Device"), s)
     case .dock(let surface, _):
       let content: NSView = mountedInspector(key, surface: surface) ?? s.label(waitingWords(for: key.chatID), -2, s.muted)
       host = PaneView(content, surface.title, s)
@@ -1453,6 +1456,7 @@ extension Workspace {
         d.finish = { [weak self] in
           guard let self, let rightDock, let target = b.leaves.first else { return }
           if rightDock == .terminal { toggleWorkspaceSplit(.terminal) }
+          else if rightDock == .device { closePane(target) }
           else { (panes[target]?.content as? Inspector)?.dismiss() }
         }
         d.resize = { [weak self, weak d] proposed in
