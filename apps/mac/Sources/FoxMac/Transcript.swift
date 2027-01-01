@@ -1357,19 +1357,14 @@ final class Transcript: OverlayScroll {
           i += 1
           continue
         }
-        let answerGap: CGFloat
-        if items[i].isAnswer, !items[i].streaming, let next = ((i + 1)..<items.count).first(where: { heights[$0] > 0 }),
-          items[next].isTranscriptWork {
-          answerGap = Measures.stepParagraphGap
-        } else {
-          answerGap = Measures.messageGap
-        }
+        let followedByStep = items[i].role == .assistant && !items[i].isTranscriptWork
+          && ((i + 1)..<items.count).first(where: { heights[$0] > 0 }).map { items[$0].isTranscriptWork } == true
         let row: MessageRow
-        if let existing = visible[i], !changed.contains(i), existing.answerGap == answerGap {
+        if let existing = visible[i], !changed.contains(i), existing.followedByStep == followedByStep {
           row = existing
         } else {
           row = visible[i] ?? reuse.popLast() ?? MessageRow()
-          row.answerGap = answerGap
+          row.followedByStep = followedByStep
           changed.remove(i)
           visible[i] = row
           let item = displayItem(at: i)
@@ -1528,15 +1523,12 @@ final class Transcript: OverlayScroll {
           let before = (0..<i).last { heights[$0] > 0 }
           let previousItem = before.map { items[$0] }
           let previous = previousItem?.role
-          let startsSteps = item.isTranscriptWork && previous == .assistant && previousItem?.isTranscriptWork == false
           let gap: CGFloat =
             before == nil ? max(Measures.conversationTopGap, findSpace)
             : previous == .user ? 0
             : item.role == .user ? Measures.messageGap - (before.map { trailingSpace(items[$0]) } ?? 0)
             : item.proposedPlan == true ? Measures.blockGap
             : item.isAnswer && previous != .assistant ? Measures.answerRuleGap
-            : startsSteps && previousItem?.isAnswer == true ? (previousItem?.streaming == true ? Measures.stepParagraphGap : 0)
-            : startsSteps ? Measures.stepParagraphGap - Measures.messageBottomGap
             : 0
           let bound = row.bind(
             item, width: w, style: style, open: open, answer: answers[id],

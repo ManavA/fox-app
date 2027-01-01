@@ -327,5 +327,20 @@ extension LiveRepairsTests {
     chat.acceptChatUpdate(.upsert(standalone))
     transcript.flush()
     _ = try checkGap(grouped: false)
+
+    note.streaming = true
+    chat.acceptChatUpdate(.upsert(note))
+    transcript.flush()
+    _ = try checkGap(grouped: false)
+
+    note.streaming = false
+    chat.acceptChatUpdate(.upsert(note))
+    transcript.flush()
+    _ = try checkGap(grouped: false)
+
+    note.assistantPhase = "commentary"
+    chat.acceptChatUpdate(.upsert(note))
+    transcript.flush()
+    _ = try checkGap(grouped: false)
   }
 }

@@ -807,7 +807,7 @@ final class MessageRow: Surface {
   private weak var restingDetails: NSView?
   private lazy var quiet = Quiet.attach(self) { [weak self] in [self?.restingDetails].compactMap { $0 } }
   private(set) var copyMessageAction: (() -> Void)?
-  var answerGap = Measures.messageGap
+  var followedByStep = false
   var searchQuery = ""
   var selectedOccurrence: Int?
   var searchOffset = 0
@@ -1507,7 +1507,7 @@ final class MessageRow: Surface {
           }
         }
       } else {
-        y += answerGap
+        y += followedByStep ? Measures.stepParagraphGap : Measures.messageGap
       }
     }
     y += inset
@@ -1531,8 +1531,12 @@ final class MessageRow: Surface {
       tinted = false
     }
     if restingDetails != nil { quiet.settle() }
-    let bottom: CGFloat = user ? Measures.messageGap : disclosure && (!open || insideGroup) || item.isAnswer && !thinking
-      ? 0 : Measures.messageBottomGap
+    let bottom: CGFloat =
+      user ? Measures.messageGap
+      : disclosure && (!open || insideGroup) ? 0
+      : item.isAnswer && !thinking ? (item.streaming && followedByStep ? Measures.stepParagraphGap : 0)
+      : followedByStep ? Measures.stepParagraphGap
+      : Measures.messageBottomGap
     put(box, x, topGap, w, y)
     if (user || item.role == .assistant), item.proposedPlan != true, !thinking,
       !item.text.isEmpty || !item.attachments.isEmpty {
