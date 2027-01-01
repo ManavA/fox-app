@@ -12,6 +12,9 @@
     let rows: SettingsRows
     var page: Page
     private var loading: Task<Void, Never>?
+    private var source: String?
+    private var reader: RemoteServer?
+    private var helper = ""
 
     init(_ workspace: Workspace, _ page: Page) {
       self.workspace = workspace
@@ -33,7 +36,10 @@
       rows.clear()
       needsLayout = true
       guard let workspace else { return }
-      guard workspace.here.connected, let remote = workspace.hereServer as? RemoteServer else {
+      source = workspace.hereID
+      reader = workspace.linkedReaderServer(from: source)
+      helper = workspace.linkedReaderName(from: source)
+      guard let remote = reader else {
         rows.text("Connect to a computer to see server results.")
         return
       }
@@ -116,11 +122,15 @@
     }
 
     private func peerChatAction(_ thread: String, environment: String, title: String, place: String?) -> [NSView] {
-      [rows.action("Open", for: title) { [weak workspace] in
+      [rows.action("Open", for: title) { [weak workspace, source, reader, helper] in
         guard let workspace else { return }
         let id = environment == workspace.owner?.root.homeID ? thread : ComputerID.join(environment, thread)
         if ComputerID.computer(id) == nil || workspace.computer(for: id) != nil { return workspace.open(id) }
-        workspace.readLinkedChat(thread, on: environment, from: workspace.hereID, title: title, place: place)
+        guard let reader, workspace.linkedReaderServer(from: source) === reader else {
+          workspace.report("Connect to a computer first.")
+          return
+        }
+        workspace.showLinkedChat(thread, on: environment, via: reader, helper: helper, title: title, place: place)
       }]
     }
 

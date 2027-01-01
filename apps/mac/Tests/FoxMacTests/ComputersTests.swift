@@ -441,6 +441,199 @@ extension ComputersTests {
     #expect(lookViews(other).contains { ($0 as? SoftButton)?.title == "Retry" && !$0.isHidden })
   }
 
+  @MainActor @Test(.timeLimit(.minutes(1))) func aGroupCannotStopOnHomeAfterForgettingItsComputer() async throws {
+    let a = try await ComputerServer("menu", "Studio", chats: 4)
+    let b = try await ComputerServer("menu-peer", "Laptop", chats: 4)
+    defer { a.stop(); b.stop() }
+    let stage = try OneWindow(a, "menu")
+    defer { stage.close() }
+    let w = stage.app.workspace
+    let laptop = try stage.add(b, "menu-peer")
+    try await eventually("both group leads") { w.connected && laptop.current && w.shell.chats.count == 8 }
+    w.stopGroup(ComputerID.join("menu-peer", "chat-4"))
+    let sheet = try #require(w.window?.attachedSheet?.contentView)
+    let confirm = try #require(foxViews(sheet).compactMap { $0 as? ActionButton }.first { $0.title == "Stop All" })
+    stage.app.forgetComputer("menu-peer")
+    confirm.performClick(nil)
+    try await Task.sleep(for: .milliseconds(350))
+    #expect(try await a.requests("swarm.stop").isEmpty)
+  }
+
+  #if !FOX_STORE
+    @MainActor @Test(.timeLimit(.minutes(1))) func aLibraryRowKeepsTheComputerThatListedIt() async throws {
+      let a = try await ComputerServer("computer-a", "Studio"), b = try await ComputerServer("computer-b", "Laptop")
+      defer { a.stop(); b.stop() }
+      let stage = try OneWindow(a, "computer-a")
+      defer { stage.close() }
+      let w = stage.app.workspace
+      let laptop = try stage.add(b, "computer-b")
+      try await eventually("both computers") { w.connected && laptop.current && w.shell.chats.count == 6 }
+      w.open("chat-1")
+      let library = WorkLibrary(w, .paired)
+      w.open(ComputerID.join("computer-b", "chat-1"))
+      let show = LinkedChatView.show
+      LinkedChatView.show = { _ in }
+      defer { LinkedChatView.show = show; w.pairedChats.forEach { $0.close() } }
+      var open: ActionButton?
+      try await eventually("listed chat") {
+        open = lookViews(library).compactMap { $0 as? ActionButton }.first { $0.accessibilityLabel() == "Open Ferry times" }
+        return open != nil
+      }
+      try #require(open).performClick(nil)
+      let view = try #require(w.pairedChats.first?.contentView as? LinkedChatView)
+      try await eventually("linked transcript") { !view.transcript.items.isEmpty }
+      #expect(try await a.requests("peerLinks.subscribeThread").count == 1)
+      #expect(try await b.requests("peerLinks.subscribeThread").isEmpty)
+    }
+  #endif
+
+  @MainActor @Test(.timeLimit(.minutes(1))) func olderLinkedMessagesCanBeLoadedWithoutLosingNewOnes() async throws {
+    let a = try await ComputerServer("computer-a", "Studio")
+    defer { a.stop() }
+    try await a.ask("bounded-history")
+    let stage = try OneWindow(a, "computer-a")
+    defer { stage.close() }
+    let w = stage.app.workspace
+    try await eventually("connected") { w.connected && w.shell.chats.count == 3 }
+    let show = LinkedChatView.show
+    LinkedChatView.show = { _ in }
+    defer { LinkedChatView.show = show; w.pairedChats.forEach { $0.close() } }
+    w.readLinkedChat("far", on: "cabin", from: nil)
+    let window = try #require(w.pairedChats.first)
+    try await eventually("latest message") { (window.contentView as? LinkedChatView)?.transcript.items.count == 1 }
+    let view = try #require(window.contentView as? LinkedChatView)
+    let earlier = try #require(lookViews(view).compactMap { $0 as? SoftButton }.first { $0.title == "Load Earlier" && !$0.isHidden })
+    earlier.performClick(nil)
+    try await eventually("earlier message") { view.transcript.items.count == 2 }
+    try await a.ask("linked-answer")
+    try await eventually("new reply") { view.transcript.items.count == 3 }
+    #expect(view.transcript.items.map(\.displayText) == [
+      "Check the ferry schedule.", "When does the ferry leave?", "The ferry leaves at nine.",
+    ])
+  }
+
+  @MainActor @Test(.timeLimit(.minutes(1))) func anArchiveHostCanBeSlowOrFailWithoutHidingTheOther() async throws {
+    let a = try await ComputerServer("computer-a", "Studio"), b = try await ComputerServer("computer-b", "Laptop")
+    defer { a.stop(); b.stop() }
+    let stage = try OneWindow(a, "computer-a")
+    defer { stage.close() }
+    let w = stage.app.workspace
+    _ = try stage.add(b, "computer-b")
+    try await eventually("both computers") { w.shell.chats.count == 6 }
+    let far = ComputerID.join("computer-b", "chat-3")
+    w.performSidebarAction("Archive", chats: try ["chat-3", far].map { id in try #require(w.shell.chats.first { $0.id == id }) }, archiveConfirmed: true)
+    try await eventually("archived on both") { w.shell.chats.count == 4 }
+    try await b.ask("hold-archive")
+    let place = QuietWindow.main(), settings = Settings(w)
+    place.contentView = settings
+    defer { place.close() }
+    settings.select(.archived)
+    func rows() -> [ArchivedChatRow] { lookViews(settings).compactMap { $0 as? ArchivedChatRow } }
+    try await eventually("home rows arrive before laptop answers") { rows().count == 1 }
+    try await b.ask("release-archive")
+    try await eventually("both archives") { rows().count == 2 }
+    try await b.ask("fail-archive")
+    let settingsRows = try #require(settings.subviews.compactMap { $0 as? SettingsRows }.first)
+    settings.loadHostPage(settingsRows, forced: true)
+    try await eventually("failed host replaced with warning") {
+      rows().count == 1 && lookViews(settings).compactMap { ($0 as? NSTextField)?.stringValue }
+        .contains("Could not load the archived chats of Laptop")
+    }
+  }
+
+  @MainActor @Test(.timeLimit(.minutes(1))) func copiesAreNamedAndRemovedOnTheirOwnComputer() async throws {
+    let a = try await ComputerServer("computer-a", "Studio"), b = try await ComputerServer("computer-b", "Laptop")
+    defer { a.stop(); b.stop() }
+    try await a.ask("storage")
+    try await b.ask("storage")
+    let stage = try OneWindow(a, "computer-a")
+    defer { stage.close() }
+    let w = stage.app.workspace
+    _ = try stage.add(b, "computer-b")
+    try await eventually("both computers") { w.connected && w.shell.chats.count == 6 }
+    let place = QuietWindow.main(), settings = Settings(w)
+    place.contentView = settings
+    defer { place.close() }
+    settings.select(.maintenance)
+    func remove() -> [ActionButton] {
+      lookViews(settings).compactMap { $0 as? ActionButton }.filter { $0.title == "Remove old copies…" }
+    }
+    try await eventually("both computers show their copies") { remove().count == 2 }
+    let laptop = try #require(remove().first { $0.accessibilityLabel()?.contains("Laptop") == true })
+    laptop.performClick(nil)
+    let sheet = try #require(place.attachedSheet?.contentView)
+    #expect(foxViews(sheet).compactMap { ($0 as? NSTextField)?.stringValue }.contains { $0.contains("Laptop") })
+    #expect(try await b.requests("server.removeOldSafetyCopies").isEmpty)
+    try #require(foxViews(sheet).compactMap { $0 as? ActionButton }.first { $0.title == "Remove" }).performClick(nil)
+    await settings.hostState.write?.value
+    #expect(try await b.requests("server.removeOldSafetyCopies").count == 1)
+    #expect(try await a.requests("server.removeOldSafetyCopies").isEmpty)
+  }
+
+  @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_SIDE14_PICTURES"] != nil))
+  func picturesOfLinkedHistory() async throws {
+    let root = URL(filePath: try #require(ProcessInfo.processInfo.environment["FOX_SIDE14_PICTURES"]))
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let a = try await ComputerServer("computer-a", "Studio")
+    defer { a.stop() }
+    try await a.ask("bounded-history")
+    let stage = try OneWindow(a, "computer-a")
+    defer { stage.close() }
+    let w = stage.app.workspace
+    try await eventually("connected") { w.connected && w.shell.chats.count == 3 }
+    let show = LinkedChatView.show
+    LinkedChatView.show = { _ in }
+    let language = NativeStrings.choice
+    defer {
+      LinkedChatView.show = show
+      NativeStrings.choice = language
+      w.pairedChats.forEach { $0.close() }
+    }
+    for (name, width) in [("light", 760.0), ("dark", 760.0), ("small", 420.0)] {
+      var preferences = Preferences()
+      preferences.mode = name == "light" ? .light : .dark
+      preferences.language = name == "small" ? "de" : nil
+      NativeStrings.choice = preferences.language
+      w.apply(preferences)
+      w.readLinkedChat("far", on: "cabin", from: nil)
+      let window = try #require(w.pairedChats.last)
+      window.setContentSize(NSSize(width: width, height: 440))
+      let view = try #require(window.contentView as? LinkedChatView)
+      try await eventually("history button") { lookViews(view).contains {
+        ($0 as? SoftButton)?.title == NativeStrings.text("Load Earlier") && !$0.isHidden
+      } }
+      view.layoutSubtreeIfNeeded()
+      let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+      view.cacheDisplay(in: view.bounds, to: bitmap)
+      try #require(bitmap.representation(using: .png, properties: [:]))
+        .write(to: root.appending(path: "linked-history-\(name).png"))
+      window.close()
+    }
+  }
+
+  @MainActor @Test(.timeLimit(.minutes(1))) func closingLinkedChatRemovesItFromThemeUpdates() async throws {
+    let a = try await ComputerServer("computer-a", "Studio")
+    defer { a.stop() }
+    let stage = try OneWindow(a, "computer-a")
+    defer { stage.close() }
+    let w = stage.app.workspace
+    try await eventually("connected") { w.connected && w.shell.chats.count == 3 }
+    let show = LinkedChatView.show
+    LinkedChatView.show = { _ in }
+    defer { LinkedChatView.show = show }
+    w.readLinkedChat("far", on: "cabin", from: nil)
+    let window = try #require(w.pairedChats.first)
+    try await eventually("first message") { (window.contentView as? LinkedChatView)?.transcript.items.count == 1 }
+    let view = try #require(window.contentView as? LinkedChatView)
+    window.close()
+    #expect(w.pairedChats.isEmpty)
+    try await eventually("the subscription ended") { try await a.ask("linked-count") == Data("0".utf8) }
+    try await a.ask("linked-answer")
+    w.apply(Preferences(appLook: .terminal))
+    #expect(window.contentView === view)
+    #expect(view.transcript.items.count == 1)
+  }
+
   @MainActor @Test(.timeLimit(.minutes(1))) func theArchiveShowsEveryComputerAndActsOnTheRightOne() async throws {
     let a = try await ComputerServer("computer-a", "Studio"), b = try await ComputerServer("computer-b", "Laptop")
     defer { a.stop(); b.stop() }
@@ -463,23 +656,35 @@ extension ComputersTests {
     }
     try await eventually("archive of both") { rows().count == 2 }
     _ = try row("Studio")
-    settings.hostState.archiveQuery = "laptop"
-    settings.redrawHostPage()
+    let search = try #require(lookViews(settings).compactMap { $0 as? SettingsField }.first {
+      $0.accessibilityLabel() == "Search archived chats"
+    })
+    search.stringValue = "laptop"
+    search.controlTextDidEndEditing(Notification(name: NSControl.textDidEndEditingNotification, object: search))
     #expect(try rows().count == 1 && row("Laptop").isEnabled)
 
     let item = try #require(try row("Laptop").menu?.items.first { $0.title == "Delete…" })
     func sent(_ server: ComputerServer, _ type: String) async throws -> [String?] {
       try await server.requests("orchestration.dispatchCommand").filter { $0["type"] as? String == type }.map { $0["threadId"] as? String }
     }
+    w.p.confirmThreadDelete = false
     for button in ["Cancel", "Delete"] {
       _ = (item.target as? NSObject)?.perform(try #require(item.action), with: item)
       let sheet = try #require(place.attachedSheet?.contentView)
+      #expect(foxViews(sheet).compactMap { ($0 as? NSTextField)?.stringValue }.contains { $0.contains("Laptop") })
       try #require(foxViews(sheet).compactMap { $0 as? ActionButton }.first { $0.title == button }).performClick(nil)
       await settings.hostState.write?.value
       #expect(try await sent(b, "thread.delete") == (button == "Delete" ? ["chat-3"] : []))
     }
     settings.hostState.archiveQuery = ""
     try await eventually("only the home chat is left") { settings.redrawHostPage(); return rows().count == 1 }
+    let rights = w.permissions
+    w.permissions.remove("orchestration:operate")
+    settings.redrawHostPage()
+    let blocked = try #require(try row("Studio").menu?.items.first { $0.title == "Delete…" })
+    #expect(!blocked.isEnabled && blocked.toolTip == "This device may only read here.")
+    w.permissions = rights
+    settings.redrawHostPage()
     try #require(lookViews(settings).compactMap { $0 as? ActionButton }.first { $0.title == "Restore" }).performClick(nil)
     await settings.hostState.write?.value
     #expect(try await sent(a, "thread.unarchive") == ["chat-3"])

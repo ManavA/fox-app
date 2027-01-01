@@ -7,7 +7,7 @@ final class ArchivedChatRow: ActionButton {
   private let back: ActionButton
   private let more: ActionButton
 
-  init(_ style: Style, title: String, detail: String, mark: NSImage? = nil, back: ActionButton, menu: NSMenu, open: @escaping () -> Void) {
+  init(_ style: Style, title: String, detail: String, actionName: String? = nil, mark: NSImage? = nil, back: ActionButton, menu: NSMenu, open: @escaping () -> Void) {
     name = style.label(title, -2, style.text)
     self.detail = style.label(detail, -3, style.muted)
     self.back = back
@@ -21,8 +21,8 @@ final class ArchivedChatRow: ActionButton {
     self.menu = menu
     setAccessibilityLabel([title, detail].joined(separator: ", "))
     setAccessibilityHelp(NativeStrings.text("Opens the chat"))
-    more.setAccessibilityLabel(NativeStrings.text("Actions for") + " " + title)
-    more.toolTip = NativeStrings.text("Actions for") + " " + title
+    more.setAccessibilityLabel(NativeStrings.text("Actions for") + " " + (actionName ?? title))
+    more.toolTip = NativeStrings.text("Actions for") + " " + (actionName ?? title)
     more.run = { [weak more] in if let more { menu.popUp(positioning: nil, at: .zero, in: more) } }
     for label in [name, self.detail] {
       label.lineBreakMode = .byTruncatingTail

@@ -439,6 +439,7 @@ struct RowCase: Sendable, CustomTestStringConvertible {
       try answer("Finish sign-in", in: window)
       #expect(await fixture.host.requests("mcpGateway.signIn.complete").isEmpty)
       let field = try #require(try sheet(window).compactMap { $0 as? NSTextField }.first(where: \.isEditable))
+      #expect(field is NSSecureTextField)
       field.stringValue = " http://localhost:1/done?code=1 "
       await fixture.host.failNext("mcpGateway.signIn.complete")
       try answer("Finish sign-in", in: window)
@@ -450,6 +451,9 @@ struct RowCase: Sendable, CustomTestStringConvertible {
         "server": .string("documentation"), "callbackUrl": .string("http://localhost:1/done?code=1")])
       try await wait("No sign-out.") { fixture.views(NSButton.self).contains { $0.accessibilityLabel() == "Sign out documentation" } }
       try fixture.press("Sign out documentation")
+      #expect(await fixture.host.requests("mcpGateway.signOut").isEmpty)
+      #expect(try sheet(window).compactMap { ($0 as? NSTextField)?.stringValue }.contains("Sign out of documentation on Studio Mac?"))
+      try answer("Sign out", in: window)
       await fixture.settings.hostState.write?.value
       #expect(await fixture.host.requests("mcpGateway.signOut").last == ["server": .string("documentation")])
     }

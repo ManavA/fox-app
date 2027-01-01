@@ -17,10 +17,14 @@ extension Settings {
     }
     func count(_ key: String) -> String { String(Int(answer[key]?.number ?? 0)) }
     rows.item("Since the logs began", NativeStrings.format("%1$@ failed, %2$@ took longer than %3$@",
-      count("failureCount"), count("slowSpanCount"), time(answer["slowSpanThresholdMs"])),
-      details: [answer["error"]?["value"]?["message"]?.string].compactMap { $0 })
+      count("failureCount"), count("slowSpanCount"), time(answer["slowSpanThresholdMs"])))
+    if answer["partialFailure"]?["value"]?.bool == true {
+      rows.item("Some trace files could not be read.")
+    } else if answer["error"]?["value"] != nil {
+      rows.item("Could not read the traces")
+    }
     func list(_ key: String, _ title: String, _ detail: @escaping (JSONValue) -> String) {
-      let entries = answer[key]?.elements.prefix(10) ?? []
+      let entries = answer[key]?.elements ?? []
       guard !entries.isEmpty else { return }
       host.fold(title) {
         for entry in entries {

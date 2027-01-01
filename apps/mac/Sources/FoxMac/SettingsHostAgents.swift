@@ -251,15 +251,16 @@ extension Settings {
 
   func toolsPage(_ host: HostPage) {
     let rows = host.rows
-    let editable = host.can("providers:manage")
+    let access = host.writeBlock("providers:manage") ?? host.writeBlock("settings:write")
     let listed = host.answer("tools.list")
     let servers = listed?["mcpServers"]?.elements ?? []
     let own = servers.filter { $0["definedBy"]?.string == "settings" }
-    toolFailureRows(host, editable: editable)
-    projectToolRows(host, editable: editable)
+    toolFailureRows(host)
+    projectToolRows(host)
     let policy = host.target.flatMap { host.scope.configs[$0.id]?.managedPolicy }
-    let adds = editable && policy?.lockedSettings.contains("mcpServers") != true
-    rows.section("MCP servers", headerAction: host.button("Add server", for: "MCP", enabled: adds) { [weak self] in
+    let adds = access ?? (policy?.lockedSettings.contains("mcpServers") == true
+      ? policy.map { NativeStrings.format("Managed by %@.", $0.organization) } : nil)
+    rows.section("MCP servers", headerAction: host.button("Add server", for: "MCP", reason: adds) { [weak self] in
       self?.editTool(host)
     })
     if listed == nil {
@@ -271,7 +272,7 @@ extension Settings {
     let configured = host.settings["mcpServers"]?.fields ?? [:]
     for server in own {
       let name = server["name"]?.string ?? ""
-      toolRow(host, name, address: server["summary"]?.string ?? "", config: configured[name], editable: editable)
+      toolRow(host, name, address: server["summary"]?.string ?? "", config: configured[name])
     }
     let found = host.answer("tools.agentMcpServers")
     let discovered = found?["servers"]?.elements ?? found?.elements ?? []
@@ -300,7 +301,7 @@ extension Settings {
       let unsupported = server["unsupported"].map { $0 != .null } ?? false
       var controls: [NSView] = []
       if !already, !unsupported, let transport = server["transport"], transport["type"] != nil {
-        controls.append(host.button("Add", for: name + " to Fox", enabled: adds && toolLock(name, host) == nil) {
+        controls.append(host.button("Add", for: name + " to Fox", reason: adds ?? toolLock(name, host)) {
           host.patch(["mcpServers": .object([name: .object(["enabled": .bool(origins.contains { $0["disabled"]?.bool != true }), "transport": transport])])])
         })
       }

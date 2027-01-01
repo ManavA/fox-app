@@ -13,10 +13,10 @@ final class SettingsForm {
   private var saved = false
   var second: (title: String, run: () -> Void)?
 
-  init(_ style: Style, title: String, verb: String = "Save", language: String? = NativeStrings.choice) {
+  init(_ style: Style, title: String, verb: String = "Save", language: String? = NativeStrings.choice, width: CGFloat = 520) {
     self.style = style
     self.verb = verb
-    dialog = GeneralDialog(style, language: language)
+    dialog = GeneralDialog(style, language: language, width: width)
     dialog.note(title, heading: true)
     problem = NSTextField(wrappingLabelWithString: "")
     problem.font = style.font(-1)
@@ -67,6 +67,13 @@ final class SettingsForm {
   }
 
   func multiline(_ label: String, value: String = "") -> NSTextView {
+    let (frame, input) = multilineInput(label, value: value, width: dialog.contentWidth, height: 100)
+    if first == nil { first = input }
+    add(label, frame, height: 100)
+    return input
+  }
+
+  func multilineInput(_ label: String, value: String, width: CGFloat, height: CGFloat) -> (Surface, NSTextView) {
     let scroll = NSTextView.scrollableTextView()
     let input = scroll.documentView as! NSTextView
     input.isRichText = false
@@ -81,10 +88,8 @@ final class SettingsForm {
     scroll.borderType = .noBorder
     let frame = Surface()
     frame.paint(style.settingsControlFill, style.corner(8), style.settingsContrastEdge)
-    frame.put(scroll, 1, 1, dialog.contentWidth - 2, 98)
-    if first == nil { first = input }
-    add(label, frame, height: 100)
-    return input
+    frame.put(scroll, 1, 1, width - 2, height - 2)
+    return (frame, input)
   }
 
   func note(_ value: String) { dialog.note(value) }
@@ -94,25 +99,32 @@ final class SettingsForm {
   func present(on window: NSWindow, onClose: @escaping () -> Void = {}, save: @escaping () -> String?) {
     closed = onClose
     finish(save)
-    show(on: window) { [self] in if !saved { closed() } }
+    show(on: window) { [self] in
+      if !saved { closed() }
+      self.save = { nil }
+      closed = {}
+    }
   }
 
   /// Stays open while `work` runs, and says why when it fails.
   func present(on window: NSWindow, busy: String, check: @escaping () -> String?, work: @escaping () async throws -> Void,
-    done: @escaping () -> Void) {
+    onEnd: @escaping () -> Void = {}, done: @escaping () -> Void) {
     var task: Task<Void, Never>?
-    present(on: window, onClose: { task?.cancel() }) { [self] in
-      guard task == nil else { return "" }
+    present(on: window, onClose: {
+      task?.cancel()
+      onEnd()
+    }) { [weak self] in
+      guard let self, task == nil else { return "" }
       if let problem = check() { return problem }
       tell(busy, calm: true)
       task = Task {
+        defer { task = nil }
         do {
           try await work()
           guard !Task.isCancelled else { return }
           dismiss()
           done()
         } catch {
-          task = nil
           if !Task.isCancelled { tell(settingsRefusal(error)) }
         }
       }
@@ -130,16 +142,17 @@ final class SettingsForm {
     self.save = save
     dialog.add(problem, height: 0)
     if verb != "Done" {
-      dialog.button("Cancel", footer: true) { [self] in dialog.close() }.keyEquivalent = "\u{1b}"
+      dialog.button("Cancel", footer: true) { [weak self] in self?.dialog.close() }.keyEquivalent = "\u{1b}"
     }
     if let second {
-      dialog.button(second.title, footer: true) { [self] in
+      dialog.button(second.title, footer: true) { [weak self] in
+        guard let self else { return }
         saved = true
         dialog.close()
         second.run()
       }
     }
-    let done = dialog.button(verb, primary: true, footer: true) { [self] in submit() }
+    let done = dialog.button(verb, primary: true, footer: true) { [weak self] in self?.submit() }
     done.keyEquivalent = "\r"
     self.done = done
   }

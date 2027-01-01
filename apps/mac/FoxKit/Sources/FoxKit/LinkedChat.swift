@@ -2,6 +2,7 @@ import Foundation
 
 package enum LinkedChatEvent: Sendable, Equatable {
   case title(String)
+  case history(String?)
   case change(ChatUpdate)
 }
 
@@ -9,6 +10,19 @@ private struct LinkedChatTitle: Decodable {
   struct Projection: Decodable { let thread: Thread? }
   struct Thread: Decodable { let title: String? }
   let projection: Projection?
+  let historyCursor: String?
+}
+
+package struct LinkedChatHistory: Sendable {
+  package let rows: [ChatMessage]
+  package let nextCursor: String?
+}
+
+private struct LinkedChatPage: Decodable, Sendable {
+  struct Item: Decodable, Sendable { let item: WireItem }
+  let items: [Item]
+  let messages: [WireMessage]?
+  let nextCursor: String?
 }
 
 extension RemoteServer {
@@ -25,6 +39,7 @@ extension RemoteServer {
             let decoder = JSONDecoder()
             for item in try decoder.decode(Chunk<LinkedChatTitle>.self, from: frame).values {
               if let title = item.projection?.thread?.title { sink.yield(.title(title)) }
+              if item.projection != nil { sink.yield(.history(item.historyCursor)) }
             }
             for item in try decoder.decode(Chunk<WireChatPlans>.self, from: frame).values {
               cursor.changes(item.chat, planIDs: item.planIDs) { sink.yield(.change($0)) }
@@ -38,6 +53,20 @@ extension RemoteServer {
         task.cancel()
       }
     }
+  }
+
+  package func linkedChatHistory(_ chat: String, on environment: String, before cursor: String) async throws -> LinkedChatHistory {
+    let page: LinkedChatPage = try await read("peerLinks.threadHistoryPage",
+      ["environmentId": environment, "threadId": chat, "cursor": cursor], marking: false)
+    let projection = WireProjection(messages: page.messages ?? [], turnItems: page.items.map(\.item),
+      runs: nil, runtimeRequests: nil, providerTurns: nil)
+    var projector = Cursor()
+    let snapshot = WireChat(kind: "snapshot", snapshotSequence: nil, projection: projection,
+      sequence: nil, event: nil, eventLogId: nil)
+    guard case .snapshot(let rows) = projector.apply(snapshot) else {
+      return LinkedChatHistory(rows: [], nextCursor: page.nextCursor)
+    }
+    return LinkedChatHistory(rows: rows, nextCursor: page.nextCursor)
   }
 
   /// What the connected computer calls the computers it is linked to.

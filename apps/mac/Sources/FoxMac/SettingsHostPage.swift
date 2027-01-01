@@ -21,6 +21,13 @@ final class SettingsHostState {
   var askedSignIns = Set<String>()
   var showsAllProcesses = false
   var showsCleanup = false
+  struct Reclaim {
+    let previousFailure: String?
+    let until: Date
+    var accepted = false
+    var wentOffline = false
+  }
+  var reclaimingDatabase: [String: Reclaim] = [:]
 }
 
 struct HostQuery: Sendable {
@@ -72,6 +79,11 @@ struct HostPage {
     return target.host != nil && target.permissions.contains(permission)
   }
 
+  func writeBlock(_ permission: String, on environment: Settings.SourceTarget? = nil) -> String? {
+    guard let target = environment ?? target, target.host != nil else { return NativeStrings.text("Computer disconnected") }
+    return page.workspace.writeBlock(target.permissions, requiring: permission)
+  }
+
   func call(_ method: String, _ input: [String: JSONValue] = [:], on environment: Settings.SourceTarget? = nil) {
     guard let host = (environment ?? target)?.host else { return }
     page.hostMutation(rows) { _ = try await host.projectSettingsRequest(method, input) }
@@ -85,11 +97,15 @@ struct HostPage {
   func patch(_ value: [String: JSONValue]) { call("server.updateSettings", ["patch": .object(value)]) }
 
   func button(
-    _ title: String, for object: String, enabled: Bool = true, destructive: Bool = false,
+    _ title: String, for object: String, enabled: Bool = true, destructive: Bool = false, reason: String? = nil,
     _ run: @escaping () -> Void
   ) -> ActionButton {
     let button = rows.action(title, for: object, destructive: destructive, run)
-    button.isEnabled = enabled
+    button.isEnabled = enabled && reason == nil
+    if let reason {
+      button.toolTip = reason
+      button.setAccessibilityHelp(reason)
+    }
     return button
   }
 
@@ -239,6 +255,9 @@ extension Settings {
     guard isHostPage, sourceControl.targetSignature != settingsTargetSignature,
       let rows = subviews.compactMap({ $0 as? SettingsRows }).first else { return }
     sourceControl.targetSignature = settingsTargetSignature
+    for target in projectTargets where target.host == nil {
+      hostState.reclaimingDatabase[target.id]?.wentOffline = true
+    }
     drawHostPage(rows)
     loadHostPage(rows)
   }
@@ -298,8 +317,12 @@ extension Settings {
         var work: [(ProjectSettingsState.Target, HostQuery)] = []
         for target in hostScope == .none ? projectTargets.filter({ $0.host != nil }) : connected {
           work.append((target, HostQuery("server.getConfig")))
-          let details = hostScope != .projects || target.id == host.target?.id
-          if details { work += hostQueries(target).map { (target, $0) } }
+          let queries = hostQueries(target)
+          if hostScope != .projects || target.id == host.target?.id {
+            work += queries.map { (target, $0) }
+          } else if section == .maintenance, host.scope.group == nil {
+            work += queries.filter { $0.method == "server.getDatabaseStorage" }.map { (target, $0) }
+          }
         }
         var changed = first
         await withTaskGroup(of: (String, String, JSONValue?, String?).self) { group in
@@ -313,7 +336,7 @@ extension Settings {
           }
           for await (id, key, value, failure) in group {
             guard !Task.isCancelled, hostGeneration == generation, page == section else { continue }
-            if accept(id, key: key, value: value, failure: failure) { changed = true }
+            if accept(id, key: key, value: value, failure: failure) { drawHostPage(rows) }
           }
         }
         guard !Task.isCancelled, hostGeneration == generation, page == section else { return }
@@ -327,8 +350,15 @@ extension Settings {
   }
 
   private func accept(_ environment: String, key: String, value: JSONValue?, failure: String?) -> Bool {
-    let changed = hostState.answers[key] != value && value != nil || hostState.failures[key] != failure
+    var changed = hostState.answers[key] != value && value != nil || hostState.failures[key] != failure
     if let value { hostState.answers[key] = value }
+    if key == HostQuery("server.getDatabaseStorage").key(environment),
+      let pending = hostState.reclaimingDatabase[environment], pending.accepted,
+      pending.until <= .now || (value != nil && pending.wentOffline)
+        || value?["reclaimFailure"]?.string.map({ $0 != pending.previousFailure }) == true {
+      hostState.reclaimingDatabase[environment] = nil
+      changed = true
+    }
     hostState.failures[key] = failure
     if changed, key == HostQuery("server.getConfig").key(environment), let value {
       var config = value.decode(SourceConfig.self)
@@ -338,7 +368,9 @@ extension Settings {
     return changed
   }
 
-  func hostMutation(_ rows: SettingsRows, failing words: String = "Not saved: %1$@", _ run: @escaping () async throws -> Void) {
+  func hostMutation(_ rows: SettingsRows, failing words: String = "Not saved: %1$@", refreshOnSuccess: Bool = true,
+    _ run: @escaping () async throws -> Void
+  ) {
     let previous = hostState.write
     let generation = hostGeneration
     notice.stringValue = ""
@@ -357,7 +389,7 @@ extension Settings {
         ])
         needsLayout = true
       }
-      loadHostPage(rows, forced: true)
+      if refreshOnSuccess || refusal != nil { loadHostPage(rows, forced: true) }
     }
   }
 

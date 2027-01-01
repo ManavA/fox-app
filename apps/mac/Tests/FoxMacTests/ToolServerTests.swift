@@ -11,7 +11,7 @@ struct DraftCase: Sendable, CustomTestStringConvertible {
 
 extension SettingsRowTests {
   nonisolated static let drafts = [
-    DraftCase(transport: #"{"type":"http","url":"https://tiles.example/mcp?map=alps"}"#, problem: nil),
+    DraftCase(transport: #"{"type":"http","url":"https://tiles.example/mcp"}"#, problem: nil),
     DraftCase(transport: #"{"type":"http","url":"${TILES}/mcp"}"#, problem: nil),
     DraftCase(transport: #"{"type":"http","url":"https://tiles.example:${PORT}/mcp"}"#, problem: nil),
     DraftCase(transport: #"{"type":"http","url":"tiles.example"}"#, problem: "Enter an address that starts with http:// or https://."),
@@ -101,10 +101,18 @@ extension SettingsRowTests {
     try await windowed(fixture) { window in
       await fixture.open(.tools)
       try fixture.press("Edit documentation")
-      if moves { try field("URL or command", window).stringValue = "https://new.example/mcp" }
+      if moves {
+        try field("URL or command", window).stringValue = "https://new.example/mcp"
+        try answer("Save", in: window)
+        #expect(await fixture.host.requests("mcpGateway.signOut").isEmpty)
+        #expect(try sheet(window).compactMap { ($0 as? NSTextField)?.stringValue }
+          .contains("Sign out of documentation on Studio Mac?"))
+        try #require(try sheet(window).compactMap { $0 as? NSButton }
+          .first { $0.title == "Sign out" && !$0.isHiddenOrHasHiddenAncestor }).performClick(nil)
+      }
       try answer("Save", in: window)
       try await wait("The form stayed.") { window.attachedSheet == nil }
-      #expect(await fixture.host.requests("mcpGateway.signOut") == (moves ? [["server": .string("documentation")]] : []))
+      #expect(await fixture.host.requests("mcpGateway.signOut") == (moves ? [["server": .string("documentation"), "removingFrom": .null]] : []))
       let sent = await patches(fixture).last?["mcpServers"]?["documentation"]?["transport"]?["url"]?.string
       #expect(moves == (sent == "https://new.example/mcp") && sent != nil)
     }
@@ -120,6 +128,207 @@ extension SettingsRowTests {
       try answer("Save", in: window)
       try await wait("The reason did not show.") { try sheet(window).contains { ($0 as? NSTextField)?.stringValue == "This server was removed on another device." } }
       #expect(await patches(fixture).count == count)
+    }
+  }
+
+  @Test(arguments: [true, false]) func toolEditorRefusesConcurrentChanges(_ adding: Bool) async throws {
+    let fixture = try toolsFixture(Self.projectServers)
+    try await windowed(fixture) { window in
+      await fixture.open(.tools)
+      let name = adding ? "weather" : "documentation"
+      try fixture.press(adding ? "Add server MCP" : "Edit documentation")
+      if adding { try field("Name", window).stringValue = name }
+      try field("URL or command", window).stringValue = "https://mine.example/mcp"
+      let concurrent = try Self.json("""
+        {"mcpServers":{"\(name)":{"enabled":true,"transport":{"type":"http","url":"https://other.example/mcp"}}}}
+        """)
+      _ = try await fixture.host.projectSettingsRequest("server.updateSettings", ["patch": concurrent])
+      let count = await patches(fixture).count
+      try answer(adding ? "Add server" : "Save", in: window)
+      if !adding {
+        try #require(try sheet(window).compactMap { $0 as? NSButton }
+          .first { $0.title == "Sign out" && !$0.isHiddenOrHasHiddenAncestor }).performClick(nil)
+        try answer("Save", in: window)
+      }
+      try await wait("The conflict did not show.") {
+        guard window.attachedSheet != nil else { return true }
+        return try sheet(window).contains { ($0 as? NSTextField)?.stringValue ==
+          (adding ? "Fox already has a server with this name." : "This server changed. Reopen it to edit.") }
+      }
+      #expect(window.attachedSheet != nil)
+      #expect(await fixture.host.requests("mcpGateway.signOut").isEmpty)
+      #expect(await patches(fixture).count == count)
+    }
+  }
+
+  @Test(arguments: ["https://user@example.test/mcp", "https://example.test/mcp?key=sample",
+    "https://example.test/mcp#sample", "${ORIGIN}/mcp?key=sample"])
+  func toolEditorRejectsCredentialsInAddresses(_ address: String) {
+    var draft = ToolDraft("tiles")
+    draft.target = address
+    #expect(draft.problem(taken: []) == "Use an address without a user, password, query or fragment.")
+  }
+
+  @Test func toolEditorHidesPrivatePartsOfSavedAddresses() async throws {
+    let config = #"{"mcpServers":{"documentation":{"enabled":true,"transport":{"type":"http","url":"https://docs.example/mcp?key=fixture"}}}}"#
+    let fixture = try toolsFixture(config)
+    try await windowed(fixture) { window in
+      await fixture.open(.tools)
+      #expect(fixture.texts.contains("Address hidden"))
+      #expect(!fixture.texts.contains { $0.contains("key=fixture") })
+      try fixture.press("Edit documentation")
+      let target = try field("URL or command", window)
+      #expect(target.stringValue.isEmpty && target.placeholderString == "Address hidden")
+      try answer("Save", in: window)
+      #expect(await patches(fixture).isEmpty)
+    }
+  }
+
+  @Test func aToolSwitchDoesNotSendLegacyCredentialsBack() async throws {
+    let raw = #"{"mcpServers":{"documentation":{"enabled":true,"transport":{"type":"http","url":"https://docs.example/mcp?key=fixture"}}}}"#
+    let fixture = try toolsFixture(raw)
+    await fixture.open(.tools)
+    try fixture.press("documentation")
+    await fixture.settings.hostState.write?.value
+    let writes = await patches(fixture)
+    #expect(writes.isEmpty)
+    #expect(fixture.settings.notice.stringValue.contains("Use an address without a user, password, query or fragment."))
+    let safe = try toolsFixture(#"{"mcpServers":{"documentation":{"enabled":true,"transport":{"type":"http","url":"https://docs.example/mcp","headers":[{"name":"X-Key","value":"fixture","sensitive":true}]}}}}"#)
+    await safe.open(.tools)
+    try safe.press("documentation")
+    await safe.settings.hostState.write?.value
+    let header = await patches(safe).last?["mcpServers"]?["documentation"]?["transport"]?["headers"]?.elements.first
+    #expect(header?["value"]?.string == "")
+    #expect(header?["valueRedacted"]?.bool == true)
+  }
+
+  @Test func toolEditorClearsSecretFieldsWhenChangingServerType() async throws {
+    let config = #"{"mcpServers":{"documentation":{"enabled":true,"transport":{"type":"http","url":"https://docs.example/mcp","headers":[{"name":"X-Key","value":"","sensitive":true,"valueRedacted":true}]}}}}"#
+    let fixture = try toolsFixture(config)
+    try await windowed(fixture) { window in
+      await fixture.open(.tools)
+      try fixture.press("Edit documentation")
+      #expect(try field("Value 1", window).placeholderString == "Saved")
+      let kind = try #require(try sheet(window).compactMap { $0 as? Choice }.first { $0.accessibilityLabel() == "Type" })
+      kind.selectItem(at: 1)
+      kind.change()
+      #expect(try sheet(window).compactMap { $0 as? NSTextField }.first { $0.accessibilityLabel() == "Value 1" } == nil)
+      try field("URL or command", window).stringValue = "tiles"
+      try answer("Save", in: window)
+      try allowSavedSecretRemoval(in: window, naming: "X-Key")
+      #expect(await patches(fixture).isEmpty)
+      try answer("Save", in: window)
+      try await wait("The form stayed.") { window.attachedSheet == nil }
+      let sent = await patches(fixture).last?["mcpServers"]?["documentation"]?["transport"]
+      #expect(sent?["type"] == .string("stdio"))
+      #expect(sent?["env"] == .array([]) && sent?["headers"] == nil)
+    }
+  }
+
+  @Test func toolEditorReleasesCancelledSecretFields() async throws {
+    let fixture = try toolsFixture(Self.projectServers)
+    try await windowed(fixture) { window in
+      await fixture.open(.tools)
+      try fixture.press("Add server MCP")
+      try answer("Add header", in: window)
+      weak var secret = try field("Value 1", window)
+      secret?.stringValue = "fixture value"
+      try answer("Cancel", in: window)
+      try await wait("The closed editor kept a secret field.") { secret == nil || secret?.stringValue == "" }
+      #expect(secret == nil || secret?.stringValue == "")
+    }
+  }
+
+  @Test func toolEditorKeepsEachCommandArgument() async throws {
+    let command = Self.command.replacing(#""--depth","two words""#, with: #""--depth","","two\nlines""#)
+    let fixture = try toolsFixture(#"{"projectSettingsOverrides":{"trail-map":{"mcpServers":{"map-tiles":\#(command)}}}}"#)
+    try await windowed(fixture) { window in
+      await fixture.open(.tools)
+      try fixture.press("Edit map-tiles, trail-map")
+      let arguments = try sheet(window).compactMap { $0 as? NSTextView }.filter {
+        $0.accessibilityLabel()?.hasPrefix("Argument ") == true
+      }
+      #expect(arguments.map(\.string) == ["--depth", "", "two\nlines"])
+      try #require(arguments.first).string = "--height"
+      try answer("Save", in: window)
+      try await wait("The form stayed.") { window.attachedSheet == nil }
+      #expect(await patches(fixture).last?["setProjectMcpServer"]?["server"]?["transport"]?["args"]?.elements ==
+        [.string("--height"), .string(""), .string("two\nlines")])
+    }
+  }
+
+  @Test func toolEditorCanReturnToAutomaticSignIn() async throws {
+    let config = #"{"mcpServers":{"documentation":{"enabled":true,"transport":{"type":"http","url":"https://docs.example/mcp","oauth":{"clientId":"sample","clientSecret":{"value":"","sensitive":true,"valueRedacted":true}}}}}}"#
+    let fixture = try toolsFixture(config)
+    try await windowed(fixture) { window in
+      await fixture.open(.tools)
+      try fixture.press("Edit documentation")
+      #expect(try field("Client secret", window).placeholderString == "Saved")
+      let mode = try sheet(window).compactMap { $0 as? Choice }.first { $0.accessibilityLabel() == "Sign-in method" }
+      #expect(mode != nil)
+      mode?.selectItem(at: 0)
+      mode?.change()
+      try answer("Save", in: window)
+      try allowSavedSecretRemoval(in: window, naming: "Client secret")
+      #expect(await patches(fixture).isEmpty)
+      try answer("Save", in: window)
+      try await wait("The form stayed.") { window.attachedSheet == nil }
+      #expect(await patches(fixture).last?["mcpServers"]?["documentation"]?["transport"]?["oauth"] == nil)
+    }
+  }
+
+  @Test func removingASavedHeaderNeedsNamedConsent() async throws {
+    let config = #"{"mcpServers":{"documentation":{"enabled":true,"transport":{"type":"http","url":"https://docs.example/mcp","headers":[{"name":"X-Key","value":"","sensitive":true,"valueRedacted":true}]}}}}"#
+    let fixture = try toolsFixture(config)
+    try await windowed(fixture) { window in
+      await fixture.open(.tools)
+      try fixture.press("Edit documentation")
+      try #require(try sheet(window).compactMap { $0 as? NSButton }
+        .first { $0.accessibilityLabel() == "Remove X-Key" }).performClick(nil)
+      try answer("Save", in: window)
+      try allowSavedSecretRemoval(in: window, naming: "X-Key")
+      #expect(await patches(fixture).isEmpty)
+      try answer("Save", in: window)
+      try await wait("The form stayed.") { window.attachedSheet == nil }
+      #expect(await patches(fixture).last?["mcpServers"]?["documentation"]?["transport"]?["headers"] == .array([]))
+    }
+  }
+
+  private func allowSavedSecretRemoval(in window: NSWindow, naming entry: String) throws {
+    #expect(try sheet(window).compactMap { ($0 as? NSTextField)?.stringValue }
+      .contains { $0.hasPrefix("Remove saved secrets from documentation on Studio Mac?") && $0.contains(entry) })
+    try #require(try sheet(window).compactMap { $0 as? NSButton }
+      .first { $0.title == "Remove saved secrets" && !$0.isHiddenOrHasHiddenAncestor }).performClick(nil)
+  }
+
+  @Test func toolEditorSendsTheSignInSecretExactlyAsTyped() async throws {
+    let fixture = try toolsFixture(Self.projectServers)
+    try await windowed(fixture) { window in
+      await fixture.open(.tools)
+      try fixture.press("Edit documentation")
+      let mode = try #require(try sheet(window).compactMap { $0 as? Choice }.first { $0.accessibilityLabel() == "Sign-in method" })
+      mode.selectItem(at: 1)
+      mode.change()
+      try field("Client ID", window).stringValue = "sample"
+      try field("Client secret", window).stringValue = " padded "
+      try answer("Save", in: window)
+      try await wait("The form stayed.") { window.attachedSheet == nil }
+      let matches = await patches(fixture).last?["mcpServers"]?["documentation"]?["transport"]?["oauth"]?["clientSecret"]?["value"]?.string == " padded "
+      #expect(matches)
+    }
+  }
+
+  @Test func toolEditorRechecksTheLockBeforeRemoving() async throws {
+    let fixture = try toolsFixture(Self.projectServers)
+    try await windowed(fixture) { window in
+      await fixture.open(.tools)
+      try fixture.press("Remove documentation")
+      #expect(try sheet(window).contains { ($0 as? NSTextField)?.stringValue.contains("Studio Mac") == true })
+      await fixture.host.answer("managedPolicy", with: try Self.json(#"{"organization":"Trail Club","lockedSettings":["mcpServers.documentation"]}"#))
+      try answer("Remove", in: window)
+      await fixture.settings.hostState.write?.value
+      #expect(await fixture.host.requests("mcpGateway.signOut").isEmpty)
+      #expect(await patches(fixture).isEmpty)
     }
   }
 
@@ -149,6 +358,33 @@ extension SettingsRowTests {
         try answer(answers, in: window)
         await fixture.settings.hostState.write?.value
         #expect(await fixture.host.requests(request).count == (answers == verb ? 1 : 0))
+      }
+    }
+  }
+
+  @Test func aPriorReclaimFailureDoesNotEndANewRequest() async throws {
+    let fixture = try storage(Self.roomy.replacing(#""canReclaim":true"#, with: #""canReclaim":true,"reclaimFailure":"The disk was full""#))
+    try await windowed(fixture) { window in
+      await fixture.open(.maintenance)
+      let reads = await fixture.host.requests("server.getDatabaseStorage").count
+      try fixture.press("Give back… database")
+      try answer("Restart and give back", in: window)
+      await fixture.settings.hostState.write?.value
+      try await wait("There was no subsequent storage read.") {
+        await fixture.host.requests("server.getDatabaseStorage").count > reads
+      }
+      try await Task.sleep(for: .milliseconds(60))
+      let giveBack = try #require(fixture.views(NSButton.self).first { $0.accessibilityLabel() == "Give back… database" })
+      #expect(!giveBack.isEnabled)
+      #expect(fixture.texts.contains("Restarting Fox…"))
+      try await Task.sleep(for: .seconds(2))
+      #expect(await fixture.host.requests("server.getDatabaseStorage").count > reads + 1)
+      fixture.settings.hostState.reclaimingDatabase["current"] = .init(previousFailure: "The disk was full",
+        until: .distantPast, accepted: true)
+      await fixture.host.failNext("server.getDatabaseStorage")
+      fixture.settings.loadHostPage(try fixture.rows, forced: true)
+      try await wait("A failed read kept an expired request pending.") {
+        fixture.settings.hostState.reclaimingDatabase["current"] == nil
       }
     }
   }
@@ -187,14 +423,14 @@ extension SettingsRowTests {
 
   @Test func aFailureShowsItsCauseAndCopiesItsID() async throws {
     let fixture = try SettingsPagesFixture(changes: ["server.getTraceDiagnostics": try Self.json("""
-      {"failureCount":3,"slowSpanCount":1,"slowSpanThresholdMs":1000,"error":{"_tag":"Some","value":{"message":"One file was skipped"}},
+      {"failureCount":3,"slowSpanCount":1,"slowSpanThresholdMs":1000,"partialFailure":{"_tag":"Some","value":true},"error":{"_tag":"Some","value":{"message":"One file was skipped"}},
       "latestFailures":[{"name":"git.fetch","cause":"The remote did not answer","durationMs":250,"endedAt":"2026-12-30T04:00:00Z","traceId":"trace-7","spanId":"s"}],
       "slowestSpans":[{"name":"index.build","durationMs":4500,"endedAt":"2026-12-30T04:00:00Z","traceId":"trace-9","spanId":"s"}]}
       """)])
     SourceList.board = .withUniqueName()
     defer { SourceList.board = .general }
     await fixture.open(.diagnostics)
-    #expect(fixture.texts.contains { $0.hasPrefix("3 failed, 1 took longer than") } && fixture.texts.contains("One file was skipped"))
+    #expect(fixture.texts.contains { $0.hasPrefix("3 failed, 1 took longer than") } && fixture.texts.contains("Some trace files could not be read."))
     #expect(!fixture.texts.contains("git.fetch"))
     fixture.settings.hostState.open.formUnion(["Latest failures", "Slowest steps"].map { Settings.Page.diagnostics.rawValue + "|" + $0 })
     fixture.settings.redrawHostPage()
@@ -299,8 +535,9 @@ extension SettingsRowTests {
 
   @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_SIDE_PICTURES"] != nil)) func picturesOfTheForms() async throws {
     let root = URL(filePath: try #require(ProcessInfo.processInfo.environment["FOX_SIDE_PICTURES"]), directoryHint: .isDirectory)
+    let toolsOnly = ProcessInfo.processInfo.environment["FOX_SIDE_TOOLS_ONLY"] != nil
     defer { NativeStrings.choice = nil }
-    for look in ["light", "dark", "terminal", "de"] {
+    for look in toolsOnly ? ["light", "dark", "de"] : ["light", "dark", "terminal", "de"] {
       var preferences = Preferences()
       preferences.mode = look == "light" ? .light : .dark
       if look == "terminal" { preferences.appLook = .terminal }
@@ -330,6 +567,7 @@ extension SettingsRowTests {
           let start = NativeStrings.text(prefix) + " ", buttons = fixture.views(NSButton.self)
           try #require(buttons.first { $0.accessibilityLabel()?.hasPrefix(start) == true }, Comment(rawValue: prefix)).performClick(nil)
         }
+        if look == "de" { window.setContentSize(NSSize(width: 500, height: 580)) }
         await fixture.open(.tools)
         try press("Add server")
         try shoot("server-add")
@@ -337,6 +575,15 @@ extension SettingsRowTests {
           try fixture.press(NativeStrings.text("Edit") + " " + name)
           try shoot(file)
         }
+        try fixture.press(NativeStrings.text("Edit") + " documentation")
+        let kind = try #require(try sheet(window).compactMap { $0 as? Choice }
+          .first { $0.accessibilityLabel() == NativeStrings.text("Type") })
+        kind.selectItem(at: 1)
+        kind.change()
+        try field(NativeStrings.text("URL or command"), window).stringValue = "tiles"
+        try answer(NativeStrings.text("Save"), in: window)
+        try shoot("server-secret-removal")
+        if toolsOnly { return }
         fixture.workspace.permissions.insert("environment:maintain")
         await fixture.open(.maintenance)
         try press("Give back…")
@@ -347,6 +594,7 @@ extension SettingsRowTests {
         try press("End…")
         try shoot("end")
       }
+      if toolsOnly { continue }
       let server = try await ComputerServer("computer-a", "Studio")
       defer { server.stop() }
       let client = try server.client()

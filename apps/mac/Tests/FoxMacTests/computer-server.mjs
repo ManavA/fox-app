@@ -51,7 +51,7 @@ const request = {
   kind: "command",
 };
 threads.get("chat-2").pendingRuntimeRequest = request;
-const menu = environment === "menu";
+const menu = environment === "menu" || environment === "menu-peer";
 if (menu) {
   projects.push({ ...projects[0], id: "scratch", title: "Chats", workspaceRoot: "/sample/scratch" });
   delete threads.get("chat-2").pendingRuntimeRequest;
@@ -132,7 +132,10 @@ const config = () => ({
   environment: {
     environmentId: environment,
     label,
-    capabilities: menu ? { threadWorkspaceMoves: true, peerLinks: true } : {},
+    capabilities: {
+      ...(menu ? { threadWorkspaceMoves: true, peerLinks: true } : {}),
+      ...(storage ? { databaseStorage: true } : {}),
+    },
   },
   providers: [provider],
   settings: {
@@ -157,6 +160,11 @@ const device = (id, name) => ({
 });
 let revoked = false;
 let quiet = false;
+let holdArchive = false;
+let failArchive = false;
+let history = false;
+let storage = false;
+const delayedArchive = [];
 let index = "ready";
 let indexing = null;
 let sequence = 1;
@@ -168,6 +176,7 @@ const http = NodeHttp.createServer((incoming, response) => {
     response.end(JSON.stringify(body));
   };
   if (path === "/test/log") return reply(200, log);
+  if (path === "/test/linked-count") return reply(200, linked.size);
   if (path === "/test/unindexed") {
     index = "missing";
     return reply(200, {});
@@ -175,6 +184,24 @@ const http = NodeHttp.createServer((incoming, response) => {
   if (path === "/test/indexed") {
     index = "ready";
     indexing?.();
+    return reply(200, {});
+  }
+  if (path === "/test/hold-archive") {
+    holdArchive = true;
+    return reply(200, {});
+  }
+  if (path === "/test/release-archive" || path === "/test/fail-archive") {
+    holdArchive = false;
+    failArchive = path === "/test/fail-archive";
+    for (const finish of delayedArchive.splice(0)) finish();
+    return reply(200, {});
+  }
+  if (path === "/test/storage") {
+    storage = true;
+    return reply(200, {});
+  }
+  if (path === "/test/bounded-history") {
+    history = true;
     return reply(200, {});
   }
   if (path === "/test/linked-answer") {
@@ -260,8 +287,12 @@ sockets.on("connection", (connection) => {
     for (const [set, entry] of mine) set.delete(entry);
   });
   connection.on("message", (data) => {
-    const { _tag, id, tag, payload } = JSON.parse(data);
+    const { _tag, id, tag, payload, requestId } = JSON.parse(data);
     if (_tag === "Ping") return send({ _tag: "Pong" });
+    if (_tag === "Interrupt") {
+      for (const [set, entry] of mine) if (entry.id === requestId) set.delete(entry);
+      return;
+    }
     if (_tag !== "Request") return;
     if (JSON.stringify(payload ?? {}).includes("\\u001e")) {
       log.push({ tag: "marked", payload: { tag, payload } });
@@ -294,6 +325,11 @@ sockets.on("connection", (connection) => {
               : [],
           },
         });
+      case "peerLinks.attention":
+        return exit(id, { sources: [{ environmentId: "cabin", label: "Cabin", status: "ready", threads: [{ threadId: "far", title: "Ferry times" }] }] });
+      case "peerLinks.threadHistoryPage":
+        return exit(id, { snapshotSequence: sequence, items: [], nextCursor: null, hasMoreHistory: false,
+          messages: [{ id: "far-0", role: "user", text: "Check the ferry schedule.", streaming: false, createdAt: time(4) }] });
       case "peerLinks.names":
         return exit(id, { links: [{ environmentId: "cabin", label: "Cabin" }] });
       case "peerLinks.subscribeThread":
@@ -320,6 +356,7 @@ sockets.on("connection", (connection) => {
         return chunk(id, {
           kind: "snapshot",
           snapshotSequence: sequence,
+          ...(history ? { hasMoreHistory: true, historyCursor: "earlier" } : {}),
           projection: {
             thread: { id: "far", title: "Ferry times" },
             messages: [{ id: "far-1", role: "user", text: "When does the ferry leave?", streaming: false, createdAt: time(1) }],
@@ -337,7 +374,10 @@ sockets.on("connection", (connection) => {
       case "server.getStorageCleanupReport":
         return chunk(id, { counts: { removed: 2, kept: 1, failed: 0 } });
       case "server.getDatabaseStorage":
-        return chunk(id, { databaseBytes: 2048, reclaimableBytes: 0 });
+        return chunk(id, { databaseBytes: 2048, reclaimableBytes: 0,
+          ...(storage ? { safetyCopies: { count: 4, oldCount: 1, bytes: 1024, oldBytes: 256 } } : {}) });
+      case "server.removeOldSafetyCopies":
+        return exit(id, { removedCount: 1, bytesFreed: 256 });
       case "subscribeServerConfig":
         return chunk(id, { type: "snapshot", config: config() });
       case "server.getConfig":
@@ -403,12 +443,15 @@ sockets.on("connection", (connection) => {
         });
       case "terminal.returnThread":
         return exit(id, null);
-      case "orchestration.getArchivedShellSnapshot":
-        return exit(id, {
-          snapshotSequence: sequence,
-          projects: [],
-          threads: [...archived.values()],
-        });
+      case "orchestration.getArchivedShellSnapshot": {
+        const finish = () => failArchive
+          ? send({ _tag: "Exit", requestId: id, exit: { _tag: "Failure",
+              cause: [{ _tag: "Fail", error: { message: "Archive is unavailable." } }] } })
+          : exit(id, { snapshotSequence: sequence, projects: [], threads: [...archived.values()] });
+        if (holdArchive) delayedArchive.push(finish);
+        else finish();
+        return;
+      }
       case "orchestration.searchThreads":
         return exit(id, {
           matches: [...threads.values()]

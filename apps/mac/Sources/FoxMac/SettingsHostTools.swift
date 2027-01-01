@@ -28,18 +28,47 @@ extension Settings {
     }
   }
 
+  func requireToolAccess(_ computer: SourceTarget) throws {
+    guard let current = projectTargets.first(where: { $0.id == computer.id }), current.host != nil else {
+      throw FoxClientError.rejected("Computer disconnected")
+    }
+    guard current.permissions.contains("settings:write"), current.permissions.contains("providers:manage") else {
+      throw FoxClientError.rejected("This device may only read here.")
+    }
+  }
+
+  static func checkToolLock(_ name: String, on server: any ProjectSettingsHost) async throws {
+    let config = try await server.projectSettingsRequest("server.getConfig", [:])
+    if let policy = config["managedPolicy"]?.decode(AppearanceTerminalPolicy.self), policy.locks("mcpServers." + name) {
+      throw FoxClientError.rejected(NativeStrings.format("Managed by %@.", policy.organization))
+    }
+  }
+
+  static func toolConfigs(_ settings: [String: JSONValue], _ project: String?) -> [String: JSONValue] {
+    if let project { return settings["projectSettingsOverrides"]?[project]?["mcpServers"]?.fields ?? [:] }
+    return settings["mcpServers"]?.fields ?? [:]
+  }
+
+  static func signOutTool(_ name: String, project: String?, on server: any ProjectSettingsHost) async throws {
+    do {
+      _ = try await server.projectSettingsRequest("mcpGateway.signOut",
+        ["server": .string(name), "removingFrom": project.map(JSONValue.string) ?? .null])
+    } catch FoxClientError.unknownRequest {}
+  }
+
   /// A server at an address is signed out first. When that fails, the server stays.
-  static func removeTool(_ name: String, _ transport: JSONValue?, project: String?, on host: HostPage) {
-    let signsOut = transport?["type"]?.string == "http"
+  func removeTool(_ name: String, _ transport: JSONValue?, project: String?, on host: HostPage, computer: SourceTarget) {
     let patch: [String: JSONValue] = project.map { ["removeProjectMcpServer": .object(["projectId": .string($0), "name": .string(name)])] }
       ?? ["mcpServers": .object([name: .null])]
-    host.mutate { server in
-      if signsOut {
-        do {
-          _ = try await server.projectSettingsRequest("mcpGateway.signOut",
-            ["server": .string(name), "removingFrom": project.map(JSONValue.string) ?? .null])
-        } catch FoxClientError.unknownRequest {}
-      }
+    host.mutate(on: computer) { [weak self] server in
+      guard let self else { return }
+      try self.requireToolAccess(computer)
+      try await Self.checkToolLock(name, on: server)
+      let current = try await Self.storedTool(name, project: project, on: server)
+      guard current["transport"] == transport else { throw FoxClientError.rejected("This server changed. Reopen it to edit.") }
+      try self.requireToolAccess(computer)
+      try Task.checkCancellation()
+      if transport?["type"]?.string == "http" { try await Self.signOutTool(name, project: project, on: server) }
       _ = try await server.projectSettingsRequest("server.updateSettings", ["patch": .object(patch)])
     }
   }
@@ -52,19 +81,52 @@ extension Settings {
   /// The server as the computer holds it now. It fails when another device removed it.
   static func storedTool(_ name: String, project: String?, on server: any ProjectSettingsHost) async throws -> [String: JSONValue] {
     let settings = try await server.projectSettingsRequest("server.getSettings", [:])
-    let configs = project.map { settings["projectSettingsOverrides"]?[$0]?["mcpServers"] } ?? settings["mcpServers"]
-    guard let config = configs?[name]?.fields, config["transport"] != nil else {
+    guard let config = toolConfigs(settings.fields, project)[name]?.fields, config["transport"] != nil else {
       throw FoxClientError.rejected("This server was removed on another device.")
     }
     return config
   }
 
-  static func switchTool(_ name: String, project: String?, on value: Bool, host: HostPage) {
-    host.mutate { server in
-      var config = try await storedTool(name, project: project, on: server)
+  private static func keepingStoredSecrets(_ transport: JSONValue) throws -> JSONValue {
+    var fields = transport.fields
+    func keep(_ value: JSONValue) -> JSONValue {
+      var fields = value.fields
+      fields["value"] = .string("")
+      fields["sensitive"] = .bool(true)
+      fields["valueRedacted"] = .bool(true)
+      return .object(fields)
+    }
+    let oauth = transport["oauth"]
+    let addresses = [transport["url"], oauth?["issuer"], oauth?["tokenEndpoint"]].compactMap { $0?.string }
+    guard !addresses.contains(where: ToolDraft.hasPrivateURLParts) else {
+      throw FoxClientError.rejected("Use an address without a user, password, query or fragment.")
+    }
+    for key in ["env", "headers"] {
+      if let entries = fields[key]?.elements {
+        fields[key] = .array(entries.map {
+          $0["sensitive"]?.bool == true || $0["valueRedacted"]?.bool == true ? keep($0) : $0
+        })
+      }
+    }
+    if let oauth, let secret = oauth["clientSecret"], secret != .null {
+      var signIn = oauth.fields
+      signIn["clientSecret"] = keep(secret)
+      fields["oauth"] = .object(signIn)
+    }
+    return .object(fields)
+  }
+
+  func switchTool(_ name: String, project: String?, on value: Bool, host: HostPage, computer: SourceTarget) {
+    host.mutate(on: computer) { [weak self] server in
+      guard let self else { return }
+      try self.requireToolAccess(computer)
+      try await Self.checkToolLock(name, on: server)
+      var config = try await Self.storedTool(name, project: project, on: server)
+      if let transport = config["transport"] { config["transport"] = try Self.keepingStoredSecrets(transport) }
       config["enabled"] = .bool(value)
+      try self.requireToolAccess(computer)
       _ = try await server.projectSettingsRequest("server.updateSettings",
-        ["patch": .object(toolPatch(name, .object(config), project: project))])
+        ["patch": .object(Self.toolPatch(name, .object(config), project: project))])
     }
   }
 
@@ -80,17 +142,23 @@ extension Settings {
   }
 
   /// One server of Fox with its sign-in, its switch and Remove.
-  func toolRow(_ host: HostPage, _ name: String, address: String, config: JSONValue?, project: Project? = nil, editable: Bool) {
+  func toolRow(_ host: HostPage, _ name: String, address: String, config: JSONValue?, project: Project? = nil) {
     let object = [name, project?.name].compactMap { $0 }.joined(separator: ", ")
-    let lock = toolLock(name, host), changes = editable && host.can() && lock == nil
+    let lock = toolLock(name, host)
+    let access = host.writeBlock("providers:manage")
+    let reason = lock ?? access ?? host.writeBlock("settings:write")
     let transport = config?["transport"], status = signInStatus(name, project: project?.id, host)
     let place = ["server": JSONValue.string(name)].merging(project.map { ["projectId": .string($0.id)] } ?? [:]) { $1 }
     var controls: [NSView] = [], note = lock
     switch (status?["signIn"]?.string, status?["unavailable"]?.string) {
     case ("signed-in", _):
-      controls.append(host.button("Sign out", for: object, enabled: editable) { host.call("mcpGateway.signOut", place) })
+      controls.append(host.button("Sign out", for: object, reason: access) {
+        host.confirm(NativeStrings.format("Sign out of %1$@ on %2$@?", object, host.target?.label ?? ""), "", "Sign out") {
+          host.call("mcpGateway.signOut", place)
+        }
+      })
     case ("signed-out", nil):
-      controls.append(host.button("Sign in", for: object, enabled: editable) { [weak self] in
+      controls.append(host.button("Sign in", for: object, reason: access) { [weak self] in
         self?.signInToTool(name, start: "mcpGateway.signIn.start", complete: "mcpGateway.signIn.complete", place, on: host)
       })
     case ("unreachable", nil):
@@ -99,23 +167,29 @@ extension Settings {
     case (_, "insecure-address"): note = note ?? "Not encrypted, so Fox sends it no sign-in."
     default: break
     }
-    if let config {
-      controls.append(host.button("Edit", for: object, enabled: changes) { [weak self] in
+    if let config, let computer = host.target {
+      controls.append(host.button("Edit", for: object, reason: reason) { [weak self] in
         self?.editTool(host, name, config: config, project: project?.id)
       })
-      controls.append(host.button("Remove", for: object, enabled: changes, destructive: true) {
-        host.confirm(NativeStrings.format("Remove %@?", name), [project?.name,
+      controls.append(host.button("Remove", for: object, destructive: true, reason: reason) { [weak self] in
+        host.confirm(NativeStrings.format("Remove %1$@ from %2$@?", name, computer.label), [project?.name,
           NativeStrings.text("New agent sessions will stop using this MCP server."),
           status?["signIn"]?.string == "signed-in" ? NativeStrings.text("Fox signs out of it first.") : nil,
         ].compactMap { $0 }.joined(separator: "\n"), "Remove") {
-          Self.removeTool(name, transport, project: project?.id, on: host)
+          self?.removeTool(name, transport, project: project?.id, on: host, computer: computer)
         }
       })
-      controls.append(SettingsSwitch(object, on: config["enabled"]?.bool != false, enabled: changes) { on in
-        Self.switchTool(name, project: project?.id, on: on, host: host)
-      })
+      let toggle = SettingsSwitch(object, on: config["enabled"]?.bool != false, enabled: reason == nil) { [weak self] on in
+        self?.switchTool(name, project: project?.id, on: on, host: host, computer: computer)
+      }
+      toggle.toolTip = reason
+      if let reason { toggle.setAccessibilityHelp(reason) }
+      controls.append(toggle)
     }
-    host.rows.item(name, address, controls: controls, status: note)
+    let url = transport?["url"]?.string ?? address
+    let hidden = transport?["type"]?.string != "stdio" && ToolDraft.hasPrivateURLParts(url)
+    let detail = hidden ? NativeStrings.text("Address hidden") : address
+    host.rows.item(name, detail, controls: controls, status: note)
   }
 
   /// The person approves in the browser. The page after that often does not load, so its address is pasted here.
@@ -129,15 +203,17 @@ extension Settings {
       form.note("Allow access in your browser. It then opens a page that may not load. Copy the address of that page and paste it here.")
       form.dialog.button("Open Sign-in Page") { Outside.open(url) }
       form.dialog.button("Copy link") { SourceList.copy(address) }
-      let field = form.field("Address of the page your browser opened")
+      let field = form.field("Address of the page your browser opened", secure: true)
       let pasted = { field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
       form.present(on: window, busy: "Signing in…", check: { pasted().isEmpty ? "Paste the address first." : nil }, work: {
         _ = try await server.projectSettingsRequest(complete, input.merging(["callbackUrl": .string(pasted())]) { $1 })
-      }, done: { [weak self] in self?.loadHostPage(host.rows, forced: true) })
+      }, onEnd: { field.stringValue = "" }, done: { [weak self, weak rows = host.rows] in
+        if let rows { self?.loadHostPage(rows, forced: true) }
+      })
     }
   }
 
-  func toolFailureRows(_ host: HostPage, editable: Bool) {
+  func toolFailureRows(_ host: HostPage) {
     let failures = Self.toolFailures(host.config, settings: host.settings)
     guard !failures.isEmpty else { return }
     let rows = host.rows
@@ -146,7 +222,7 @@ extension Settings {
       let object = failure.name + ", " + failure.provider
       var controls: [NSView] = []
       if failure.source == "agent", failure.canDisable {
-        controls.append(host.button("Turn off", for: object, enabled: editable && host.can()) {
+        controls.append(host.button("Turn off", for: object, reason: host.writeBlock("providers:manage") ?? host.writeBlock("settings:write")) {
           host.patch(["setAgentMcpServerOff": .object(["name": .string(failure.name), "off": .bool(true)])])
         })
       }
@@ -157,7 +233,7 @@ extension Settings {
           window?.close()
         })
         if let session = failure.providerThread {
-          controls.append(host.button("Sign in", for: object, enabled: host.can("orchestration:operate")) { [weak self] in
+          controls.append(host.button("Sign in", for: object, reason: host.writeBlock("orchestration:operate")) { [weak self] in
             self?.signInToTool(failure.name, start: "provider.mcpSignIn.start", complete: "provider.mcpSignIn.complete",
               ["threadId": .string(thread), "providerThreadId": .string(session), "server": .string(failure.name)], on: host)
           })
@@ -174,7 +250,7 @@ extension Settings {
       .filter { $0.value["transport"] != nil }.sorted { $0.key < $1.key }
   }
 
-  func projectToolRows(_ host: HostPage, editable: Bool) {
+  func projectToolRows(_ host: HostPage) {
     let edits = host.config["environment"]?["capabilities"]?["projectMcpServerEdits"]?.bool == true
     var unasked = false
     for project in host.target?.shell.projects ?? [] {
@@ -187,7 +263,7 @@ extension Settings {
         let transport = server["transport"]
         let address = transport?["url"]?.string
           ?? ([transport?["command"]?.string].compactMap { $0 } + (transport?["args"]?.elements.compactMap(\.string) ?? [])).joined(separator: " ")
-        toolRow(host, name, address: address, config: edits ? server : nil, project: project, editable: editable)
+        toolRow(host, name, address: address, config: edits ? server : nil, project: project)
       }
     }
     guard unasked, let target = host.target?.id, hostState.askedSignIns.insert(target).inserted else { return }

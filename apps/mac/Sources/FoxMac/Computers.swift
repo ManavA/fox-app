@@ -186,6 +186,16 @@ extension Workspace {
     ComputerID.computer(id) ?? owner?.root.homeID ?? serverInfo?.environmentID ?? ""
   }
 
+  func chatWriteBlock(_ id: String) -> String? {
+    guard live else { return nil }
+    let rights = facts(for: id).permissions
+    return rights.isEmpty ? nil : writeBlock(rights, requiring: "orchestration:operate")
+  }
+
+  func writeBlock(_ rights: Set<String>, requiring permission: String) -> String? {
+    rights.contains(permission) ? nil : NativeStrings.text("This device may only read here.")
+  }
+
   func mayOperate(_ id: String?) -> Bool {
     if ComputerID.computer(id) == nil {
       return connected && (!live || permissions.contains("orchestration:operate"))

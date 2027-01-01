@@ -1042,6 +1042,7 @@ final class Workspace: Surface {
     sidebar.isRegeneratingTitle = { [weak self] in self?.sidebarRegenerating.contains($0.id) == true }
     sidebar.hasCopyLink = serverInfo?.environmentID.isEmpty == false
     sidebar.confirmDelete = p.confirmThreadDelete != false
+    sidebar.chatWriteReason = { [weak self] in self?.chatWriteBlock($0) }
     sidebar.mayWrite = { [weak self] in self?.mayOperate($0) == true }
     sidebar.isScratch = { [weak self] in self?.isScratch($0) == true }
     sidebar.computerMark = { [weak self] in self?.markStyle(for: $0) }
@@ -1222,7 +1223,10 @@ final class Workspace: Surface {
       }
     #endif
     for window in pairedChats {
-      if let old = window.contentView as? LinkedChatView { window.contentView = old.again(s) }
+      if let old = window.contentView as? LinkedChatView {
+        old.stop()
+        window.contentView = old.again(s)
+      }
     }
     for host in Array(panes.values) + Array(parked.values) { host.configure(s, appearancePreview ?? p) }
     for host in Array(panes.values) + Array(parked.values) {

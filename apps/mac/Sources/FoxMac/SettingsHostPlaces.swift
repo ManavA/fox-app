@@ -446,10 +446,12 @@ extension Settings {
     let online = host.environments.filter { $0.host != nil }
     var chats: [(chat: JSONValue, place: SourceTarget, project: Project?)] = [], answers = 0
     for target in online {
+      if let reason = host.failure(method, input, on: target.id) {
+        host.unavailable(several ? NativeStrings.format("Could not load the archived chats of %@", target.label) : "Could not load archived chats", reason)
+        continue
+      }
       guard let answer = host.answer(method, input, on: target.id) else {
-        if let reason = host.failure(method, input, on: target.id) {
-          host.unavailable(several ? NativeStrings.format("Could not load the archived chats of %@", target.label) : "Could not load archived chats", reason)
-        } else { rows.item("Loading archived chats", several ? target.label : "") }
+        rows.item("Loading archived chats", several ? target.label : "")
         continue
       }
       answers += 1
@@ -465,16 +467,14 @@ extension Settings {
     }
     chats.sort { ($0.chat["archivedAt"]?.string ?? "") > ($1.chat["archivedAt"]?.string ?? "") }
     let query = hostState.archiveQuery.split(whereSeparator: \.isWhitespace)
-    if chats.count > 8 || !query.isEmpty {
-      rows.item("Search archived chats", controls: [
-        host.field("Search archived chats", value: hostState.archiveQuery,
-          placeholder: several ? "Title, project or computer" : "Title or project") { [weak self] text in
-          self?.hostState.archiveQuery = text
-          self?.hostState.archivedLimit = 100
-          self?.redrawHostPage()
-        },
-      ])
-    }
+    rows.item("Search archived chats", controls: [
+      host.field("Search archived chats", value: hostState.archiveQuery,
+        placeholder: several ? "Title, project or computer" : "Title or project") { [weak self] text in
+        self?.hostState.archiveQuery = text
+        self?.hostState.archivedLimit = 100
+        self?.redrawHostPage()
+      },
+    ])
     let found = chats.filter { entry in
       let text = [entry.chat["title"]?.string, entry.project?.name, several ? entry.place.label : nil].compactMap { $0 }.joined(separator: " ")
       return query.allSatisfy { text.localizedStandardContains(String($0)) }
@@ -483,13 +483,14 @@ extension Settings {
     for (chat, place, project) in found.prefix(hostState.archivedLimit) {
       guard let id = chat["id"]?.string else { continue }
       let title = chat["title"]?.string ?? "Untitled chat"
-      let editable = host.can("orchestration:operate", on: place), server = place.server
+      let reason = host.writeBlock("orchestration:operate", on: place), server = place.server
       func send(_ action: FoxCommand) {
         guard let server else { return }
         hostMutation(rows) { try await server.send(action) }
       }
       let when = settingsRelativeDate(chat["archivedAt"]?.string).map { NativeStrings.format("Archived %@", $0) }
-      let detail = [project?.name, several ? place.label : nil, when].compactMap { $0 }.joined(separator: " · ")
+      let detail = [several ? place.label : nil, project?.name, when].compactMap { $0 }.joined(separator: " · ")
+      let named = several ? [title, place.label].joined(separator: ", ") : title
       let window = windowID(id, on: place)
       let open = { [weak self] in
         guard let self else { return }
@@ -499,14 +500,13 @@ extension Settings {
       let menu = NSMenu()
       menu.appearance = workspace.appearance
       menu.chatAction(NativeStrings.text("Open"), run: open)
-      menu.chatAction(NativeStrings.text("Restore"), enabled: editable) { send(.unarchive(id)) }
+      menu.chatAction("Restore", reason: reason) { send(.unarchive(id)) }
       menu.addItem(.separator())
-      menu.chatAction(NativeStrings.text("Delete…"), enabled: editable) { [weak self] in
-        if self?.workspace.p.confirmThreadDelete == false { send(.delete(id)) }
-        else { host.confirm("Delete chat?", title, "Delete") { send(.delete(id)) } }
+      menu.chatAction("Delete…", reason: reason) {
+        host.confirm("Delete chat?", [title, place.label].joined(separator: "\n"), "Delete") { send(.delete(id)) }
       }
-      let back = host.button("Restore", for: title, enabled: editable) { send(.unarchive(id)) }
-      rows.block(ArchivedChatRow(workspace.s, title: title, detail: detail,
+      let back = host.button("Restore", for: named, reason: reason) { send(.unarchive(id)) }
+      rows.block(ArchivedChatRow(workspace.s, title: title, detail: detail, actionName: named,
         mark: project.flatMap { workspace.isScratch($0) ? nil : ProjectMark.image($0, style: workspace.s) }, back: back, menu: menu, open: open),
         height: SettingsMeasures.tallRow, target: title)
     }
@@ -986,14 +986,14 @@ extension Settings {
     let active = rules.contains { $0.value == .bool(true) || $0.value.number != nil }
     rows.item("Delete now", active ? NativeStrings.format("Apply the cleanup rules on %@ now.", host.target?.label ?? "")
       : "Turn on a cleanup rule to use this.", controls: [
-      host.button("Delete now", for: "old files", enabled: active && host.can(), destructive: true) {
-        host.confirm("Delete old files now?", "Fox applies the cleanup rules of this computer, including folder copies.", "Delete now") {
+      host.button("Delete now", for: "old files", enabled: active, destructive: true, reason: host.writeBlock("settings:write")) {
+        host.confirm("Delete old files now?", [host.target?.label, NativeStrings.text("Fox applies the cleanup rules of this computer, including folder copies.")].compactMap { $0 }.joined(separator: "\n"), "Delete now") {
           host.call("server.runStorageCleanup")
         }
       },
     ])
     cleanupReportRows(host)
-    databaseRows(host)
+    for target in scope.targets { databaseRows(host, on: target) }
     rows.section("Diagnostics")
     scope.choice("agentFeedback", "Agent feedback",
       "Reports about problems. You read them before they are saved on this computer.",
@@ -1063,7 +1063,8 @@ extension Settings {
       let parent = process["ppid"]?.number.flatMap { names[$0] }.map { NativeStrings.format("started by %@", $0) }
       rows.item(title, [use(process, "cpuPercent", "rssBytes"), NativeStrings.format("number %@", String(Int(number))), parent]
         .compactMap { $0 }.joined(separator: " · "), controls: process["startTimeMs"] == nil ? [] : [
-          host.button("End…", for: title + " " + String(Int(number)), enabled: host.can("environment:maintain"), destructive: true) { [weak self] in
+          host.button("End…", for: title + " " + String(Int(number)), destructive: true,
+            reason: host.writeBlock("environment:maintain")) { [weak self] in
             self?.askToEnd(process, title, host)
           },
         ])
@@ -1082,7 +1083,9 @@ extension Settings {
   private func askToEnd(_ process: JSONValue, _ title: String, _ host: HostPage) {
     guard let window, window.attachedSheet == nil else { return }
     GeneralDialog.ask(workspace.s, title: NativeStrings.format("End “%@”?", title),
-      message: "An agent that uses it may stop working. End now does not let it save first.", symbol: "xmark.octagon", hue: .red,
+      message: [host.target?.label, process["pid"]?.number.map { NativeStrings.format("number %@", String(Int($0))) },
+        NativeStrings.text("An agent that uses it may stop working. End now does not let it save first.")]
+        .compactMap { $0 }.joined(separator: "\n"), symbol: "xmark.octagon", hue: .red,
       buttons: [("Cancel", .cancel), ("End now", .danger), ("End", .primary)]) { pressed in
       guard let pressed, pressed > 0 else { return }
       host.mutate(failing: "%1$@") { server in

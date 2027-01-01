@@ -200,10 +200,31 @@ struct SettingsPagesTests {
     let fixture = try SettingsPagesFixture()
     await fixture.open(.archived)
     #expect(fixture.texts.contains("Compare tile servers"))
-    fixture.settings.hostState.archiveQuery = "region"
-    fixture.settings.redrawHostPage()
+    let search = try #require(fixture.views(SettingsField.self).first { $0.accessibilityLabel() == "Search archived chats" })
+    search.stringValue = "region"
+    search.controlTextDidEndEditing(Notification(name: NSControl.textDidEndEditingNotification, object: search))
     #expect(!fixture.texts.contains("Compare tile servers"))
     #expect(fixture.texts.contains("Sort notes by region"))
+  }
+
+  @Test func traceListsShowAllReturnedStepsAndSayWhenIncomplete() async throws {
+    func entries(_ name: String) -> JSONValue {
+      .array((1...11).map { i in
+        .object(["name": .string("\(name) \(i)"), "durationMs": .number(450),
+          "traceId": .string("trace-\(i)"), "cause": .string("Read failed")])
+      })
+    }
+    let fixture = try SettingsPagesFixture(changes: ["server.getTraceDiagnostics": .object([
+      "failureCount": .number(11), "slowSpanCount": .number(11), "slowSpanThresholdMs": .number(400),
+      "partialFailure": .object(["_tag": .string("Some"), "value": .bool(true)]),
+      "latestFailures": entries("Failed step"), "slowestSpans": entries("Slow step"),
+    ])])
+    await fixture.open(.diagnostics)
+    try fixture.press("Latest failures")
+    try fixture.press("Slowest steps")
+    #expect(fixture.texts.contains("Failed step 11"))
+    #expect(fixture.texts.contains("Slow step 11"))
+    #expect(fixture.texts.contains("Some trace files could not be read."))
   }
 
   @Test func anArchivedChatOpensWithAClickAndIsDeletedOnlyFromTheMenu() async throws {

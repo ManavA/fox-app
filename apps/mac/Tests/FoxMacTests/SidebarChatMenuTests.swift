@@ -210,14 +210,20 @@ import Testing
     }
   }
 
-  @Test(.timeLimit(.minutes(1))) func anAgentGroupStopsFromTheMenuOfItsLeadAndItsWorker() async throws {
+  @Test(.timeLimit(.minutes(1)), arguments: ["chat-1", "chat-4"])
+  func anAgentGroupStopsFromTheMenuOfItsLeadAndItsWorker(_ chat: String) async throws {
     try await stage { s in
       #expect(try s.item("Stop agent group…", of: "chat-2") == nil)
-      try s.choose("Stop agent group…", of: "chat-1")
+      let permissions = s.w.permissions
+      s.w.permissions.remove("orchestration:operate")
+      let blocked = try #require(try s.item("Stop agent group…", of: chat))
+      #expect(!blocked.isEnabled && blocked.toolTip == "This device may only read here.")
+      s.w.permissions = permissions
+      try s.choose("Stop agent group…", of: chat)
       #expect(try s.words().contains { $0.contains("Plan the river route") })
       try s.answer("Cancel")
       #expect(try await s.server.requests("swarm.stop").isEmpty)
-      try s.choose("Stop agent group…", of: "chat-4")
+      try s.choose("Stop agent group…", of: chat)
       try s.answer("Stop All")
       try await s.until("The group still runs.") { try await !s.server.requests("swarm.stop").isEmpty }
       #expect(try await s.server.requests("swarm.stop").first?["swarmId"] as? String == "group-1")

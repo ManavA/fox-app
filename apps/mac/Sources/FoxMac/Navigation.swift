@@ -785,6 +785,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   var popOut: ((Chat) -> Void)?
   var isPoppedOut: ((Chat) -> Bool)?
   var returnToMainWindow: ((Chat) -> Void)?
+  var chatWriteReason: (String) -> String? = { _ in nil }
   var mayWrite: (String?) -> Bool = { _ in true }
   var isScratch: ((Project) -> Bool)?
   var computerMark: ((String) -> SidebarComputerMark?)?
@@ -2288,12 +2289,13 @@ extension SourceList: NSMenuDelegate {
     return menu
   }
   private func populate(_ menu: NSMenu, _ entry: Entry) {
-    func add(_ title: String, to menu: NSMenu, enabled: Bool = true) {
+    func add(_ title: String, to menu: NSMenu, enabled: Bool = true, reason: String? = nil) {
       let item = menu.addItem(withTitle: NativeStrings.text(title), action: #selector(contextAction), keyEquivalent: "")
       item.identifier = .init(title)
       item.target = self
       item.representedObject = entry
-      item.isEnabled = enabled
+      item.isEnabled = enabled && reason == nil
+      item.toolTip = reason
     }
 
     func addSubmenu(_ title: String, _ commands: [String], to menu: NSMenu) {
@@ -2360,8 +2362,9 @@ extension SourceList: NSMenuDelegate {
       } else if popOut != nil {
         add("Pop out into window", to: more)
       }
-      if stopGroup != nil, shell.team(chat.id).contains(where: { $0.status == .working || $0.activeRunID != nil }) {
-        add("Stop agent group…", to: more, enabled: canWrite)
+      let team = shell.team(chat.id)
+      if stopGroup != nil, let lead = team.first, team.contains(where: { $0.status == .working || $0.activeRunID != nil }) {
+        add("Stop agent group…", to: more, enabled: mayWrite(lead.id), reason: chatWriteReason(lead.id))
       }
       if can.handOff { add("Continue on another computer…", to: more, enabled: canWrite && !running) }
       if let isInProgram { add(isInProgram(chat) ? "Continue in Fox view" : "Open in program", to: more, enabled: canWrite) }

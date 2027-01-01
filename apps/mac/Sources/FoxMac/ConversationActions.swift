@@ -10,13 +10,14 @@ final class ChatMenuItem: NSMenuItem {
 }
 
 extension NSMenu {
-  @MainActor func chatAction(_ title: String, enabled: Bool = true, run: @escaping () -> Void) {
+  @MainActor func chatAction(_ title: String, enabled: Bool = true, reason: String? = nil, run: @escaping () -> Void) {
     let item = ChatMenuItem(
       title: NativeStrings.text(title), action: #selector(ChatMenuItem.invokeChatAction), keyEquivalent: "")
     autoenablesItems = false
     item.target = item
     item.run = run
-    item.isEnabled = enabled
+    item.isEnabled = enabled && reason == nil
+    item.toolTip = reason
     addItem(item)
   }
 }
