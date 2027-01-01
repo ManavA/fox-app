@@ -477,7 +477,7 @@ struct Cursor {
   private var replies: [String: ChatMessage] = [:]
   private var replyItems: [String: WireItem] = [:]
   private var runRows: [String: WireRun] = [:]
-  private var queueMarks: [String: (mayJoin: Bool, records: Int)] = [:]
+  private var queueMarks: [String: (mayJoin: Bool, records: Int, automatic: Bool)] = [:]
   private var compactPrompts: Set<String> = []
   private var compactions: Set<String> = []
   private var compactStops: [String: String] = [:]
@@ -783,7 +783,7 @@ extension Cursor {
       {
         compactPrompts.insert(run)
       }
-      queueMarks[row.id] = (message.mayJoin, message.context?.records?.count ?? 0)
+      queueMarks[row.id] = (message.mayJoin, message.context?.records?.count ?? 0, message.automaticQueueDelivery)
       if queued.contains(row.id) { row.state = .queued }
       if let id = row.runID, let run = runRows[id] { applyRun(run, to: &row) }
       if let item = inputItems[row.id] { applyInput(item, to: &row) }
@@ -803,6 +803,6 @@ extension Cursor {
     row.runStartedAt = run.startedAt.map(date)
     row.runCompletedAt = run.completedAt.map(date)
     let mark = queueMarks[row.id]
-    row.queue = run.queued(row, mayJoin: mark?.mayJoin == true, records: mark?.records ?? 0)
+    row.queue = run.queued(row, mayJoin: mark?.mayJoin == true, records: mark?.records ?? 0, automatic: mark?.automatic)
   }
 }

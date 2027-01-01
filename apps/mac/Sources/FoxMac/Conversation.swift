@@ -365,6 +365,15 @@ final class Conversation: Surface, NSTextViewDelegate {
   lazy var sendingStatus = s.label("", -2, s.muted)
   lazy var runStatus = s.label("", -3, s.muted)
   lazy var taskProgressLine = TaskProgressLine(s) { [weak self] in self?.needsLayout = true }
+  private let workerProgressRows = Surface()
+  private lazy var workerProgressScroll: NSScrollView = {
+    let scroll = NSScrollView()
+    scroll.drawsBackground = false
+    scroll.hasVerticalScroller = true
+    scroll.autohidesScrollers = true
+    scroll.documentView = workerProgressRows
+    return scroll
+  }()
   private var latestTaskList: ChatMessage?
   var composerTaskList: ChatMessage? {
     guard !isHero, working, let activeRunID,
@@ -1401,11 +1410,32 @@ final class Conversation: Surface, NSTextViewDelegate {
       && (working && !transcript.hasWorkingHeader) ? 24 : 0
     let taskList = composerTaskList
     taskProgressLine.show(taskList)
-    let progressHeight = taskProgressLine.height(for: w)
+    let groups = isHero ? [] : transcript.raceCards.values
+      .filter(\.showsProgress)
+      .sorted { ($0.group.createdAt ?? "") < ($1.group.createdAt ?? "") }
+    for case let card as RaceCard in workerProgressRows.subviews where !groups.contains(where: { $0 === card }) {
+      card.removeFromSuperview()
+    }
+    let workerRowsHeight = groups.reduce(CGFloat(0)) { $0 + $1.height }
+    let workerHeight = min(workerRowsHeight, max(26, min(220, base / 3)))
+    let taskProgressHeight = taskProgressLine.height(for: w)
+    let progressHeight = taskProgressHeight + workerHeight
     let cardStart = base - noticeSpace - cardHeight - cardGap - activityHeight - progressHeight
     taskProgressLine.isHidden = taskList == nil
-    if progressHeight > 0 {
-      put(taskProgressLine, composerX, cardStart + cardHeight + cardGap + activityHeight, w, progressHeight)
+    let progressY = cardStart + cardHeight + cardGap + activityHeight
+    workerProgressScroll.isHidden = groups.isEmpty
+    if workerHeight > 0 {
+      put(workerProgressScroll, composerX, progressY, w, workerHeight)
+      let contentWidth = workerProgressScroll.contentView.bounds.width
+      workerProgressRows.frame.size = NSSize(width: contentWidth, height: workerRowsHeight)
+      var y: CGFloat = 0
+      for group in groups {
+        workerProgressRows.put(group, 0, y, contentWidth, group.height)
+        y += group.height
+      }
+    }
+    if taskProgressHeight > 0 {
+      put(taskProgressLine, composerX, progressY + workerHeight, w, taskProgressHeight)
     }
     runStatus.isHidden = activityHeight == 0
     if activityHeight > 0 {

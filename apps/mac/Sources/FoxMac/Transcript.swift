@@ -96,6 +96,7 @@ final class Transcript: OverlayScroll {
   func placeRaces() {
     var next = [String: [String]]()
     for card in raceCards.values.sorted(by: { ($0.group.createdAt ?? "") < ($1.group.createdAt ?? "") }) {
+      if card.showsProgress { continue }
       let asked = card.group.raceMessageIDs.first { indices[$0] != nil }
       guard let row = asked ?? items.last(where: { $0.role == .user })?.id ?? items.last?.id else { continue }
       next[row, default: []].append(card.group.swarmId)

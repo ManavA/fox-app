@@ -62,6 +62,46 @@ import Testing
     #expect(try RaceFixture.group("running").raceMessageIDs == ["prompt", "message:race:trail-map:prompt"])
   }
 
+  @Test func anActiveRaceStartsWithOneLineAboveTheWorkerRows() throws {
+    let card = try RaceFixture.card("running")
+    #expect(card.height < AgentRow.height)
+    #expect(card.subviews.compactMap { $0 as? NSButton }.contains { $0.title.contains("0 of 3") })
+  }
+
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_PROGRESS_PICTURES"] != nil))
+  func captureActiveRaceProgress() throws {
+    NSApplication.shared.setActivationPolicy(.prohibited)
+    let path = try #require(ProcessInfo.processInfo.environment["FOX_PROGRESS_PICTURES"])
+    let folder = URL(filePath: path)
+    let group = try RaceFixture.group("running")
+    for (theme, mode) in [("light", Mode.light), ("dark", Mode.dark)] {
+      for width in [CGFloat(620), 360] {
+        var preferences = Preferences()
+        preferences.mode = mode
+        let style = Style(preferences)
+        let rect = NSRect(x: 0, y: 0, width: width, height: 220)
+        let window = LookFixture.Window(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let panel = Surface(frame: rect)
+        panel.paint(style.canvas)
+        window.contentView = panel
+        let card = RaceCard(group, style: style)
+        card.update(group, mayKeep: false)
+        let disclosure = try #require(card.subviews.compactMap { $0 as? ActionButton }.first)
+        for expanded in [false, true] {
+          panel.put(card, 10, 10, width - 20, card.height)
+          panel.layoutSubtreeIfNeeded()
+          let rep = try #require(panel.bitmapImageRepForCachingDisplay(in: rect))
+          panel.cacheDisplay(in: rect, to: rep)
+          let file = folder.appending(path: "\(theme)-\(Int(width))-race\(expanded ? "-open" : "").png")
+          try #require(rep.representation(using: .png, properties: [:])).write(to: file)
+          disclosure.performClick(nil)
+        }
+        window.contentView = nil
+      }
+    }
+  }
+
   @Test func resultsSayWhatIsNeededToChoose() throws {
     let board = RaceBoard(try RaceFixture.group("finished"), mayKeep: true)
     #expect(board.finished)
@@ -165,7 +205,7 @@ import Testing
     #expect(rows.map { $0.extra?.alphaValue } == [0, 1, nil])
   }
 
-  @Test func theCardSitsUnderTheMessageThatStartedTheRace() throws {
+  @Test func theActiveCardSitsByTheComposerAndTheResultReturnsToItsMessage() throws {
     let window = LookFixture.Window(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 800),
       styleMask: [.titled], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
@@ -176,11 +216,13 @@ import Testing
       LookFixture.user("later", "And now?", at: 9)]))
     let without = chat.transcript.sheet.subviews.compactMap { $0 as? MessageRow }.map(\.frame.height).reduce(0, +)
     chat.showRaces([try RaceFixture.group("running")])
-    let card = try #require(lookViews(chat.transcript).compactMap { $0 as? RaceCard }.first)
+    chat.layoutSubtreeIfNeeded()
+    let card = try #require(lookViews(chat).compactMap { $0 as? RaceCard }.first)
+    #expect(lookViews(chat.transcript).allSatisfy { !($0 is RaceCard) })
     let rows = chat.transcript.sheet.subviews.compactMap { $0 as? MessageRow }.sorted { $0.frame.minY < $1.frame.minY }
-    #expect(card.superview === rows[1])
-    #expect(rows.map(\.frame.height).reduce(0, +) == without + card.height + Measures.messageGap)
+    #expect(rows.map(\.frame.height).reduce(0, +) == without)
     chat.showRaces([try RaceFixture.group("kept")])
+    #expect(card.superview === rows[1])
     #expect(rows.map(\.frame.height).reduce(0, +) == without + 40 + Measures.messageGap)
     chat.showRaces([])
     #expect(lookViews(chat.transcript).allSatisfy { !($0 is RaceCard) })

@@ -52,7 +52,7 @@ import Testing
   }
   private func row(_ id: String, _ place: Int, held: String? = nil, joined: Bool = false, key: String? = "m") -> ChatMessage {
     var row = ChatMessage(id: id, role: .user, text: "Message " + id, createdAt: .now, runID: "r" + id, state: .queued)
-    row.queue = QueuedTurn(place: place, held: held != nil, heldReason: held, joined: joined, joinKey: key)
+    row.queue = QueuedTurn(place: place, held: held != nil, heldReason: held, joined: joined, joinKey: key, position: place, automatic: false)
     return row
   }
   private func lines(_ chat: Conversation) -> [QueueRow] { chat.queueList.subviews.compactMap { $0 as? QueueRow } }
@@ -60,28 +60,84 @@ import Testing
     lookViews(chat.queueList).compactMap { $0 as? ActionButton }.first { $0.title == title || $0.accessibilityLabel() == title }
   }
 
+  @Test func theQueueShowsItsNextMessageUntilOpened() throws {
+    let (app, _, chat) = try stage([row("b", 6_000_000), row("a", 4_000_000)])
+    defer { app.main.close() }
+    #expect(lines(chat).compactMap { $0.label?.stringValue } == ["2 queued · Next: Message a"])
+    #expect(button(chat, "Send now") == nil)
+    try #require(button(chat, "Show queued messages")).performClick(nil)
+    #expect(lines(chat).filter(\.quiet).compactMap { $0.label?.stringValue } == ["Message a", "Message b"])
+    #expect(button(chat, "Send now") != nil)
+    try #require(button(chat, "Hide queued messages")).performClick(nil)
+    #expect(lines(chat).compactMap { $0.label?.stringValue } == ["2 queued · Next: Message a"])
+  }
+  @Test func theQueueDoesNotPredictAnUnconfirmedStart() throws {
+    let cases: [([String: Any], String)] = [
+      (["ordinal": 1], "1 queued"),
+      (["queuePosition": 2_000_000], "1 queued · Next: Check the map"),
+      (["queuePosition": 1, "waitsForUpdate": true], "1 queued"),
+      (["queuePosition": 1, "queueHeld": true, "queueHeldReason": "stopped"],
+        "1 queued · Paused because you stopped the agent"),
+      (["queuePosition": 1], "1 queued · Next: Check the map"),
+    ]
+    let (app, _, chat) = try stage([])
+    defer { app.main.close() }
+    for (fields, expected) in cases {
+      let run = fields.merging(["id": "ra", "userMessageId": "a"]) { $1 }
+      let rows = try snapshot([run], [["id": "a", "runId": "ra", "text": "Check the map"]])
+      chat.acceptChatUpdate(.snapshot(rows))
+      #expect(lines(chat).compactMap { $0.label?.stringValue } == [expected])
+    }
+    let mixed = try snapshot(
+      [["id": "ra", "userMessageId": "a", "queuePosition": 2_000_000],
+       ["id": "rb", "userMessageId": "b", "queuePosition": 4_000_000]],
+      [["id": "a", "runId": "ra", "text": "Check the map"],
+       ["id": "b", "runId": "rb", "text": "Task done", "delegatedCompletion": ["x": 1]]]
+    )
+    let automatic = try snapshot(
+      [["id": "rb", "userMessageId": "b", "queuePosition": 4_000_000]],
+      [["id": "b", "runId": "rb", "text": "Task done", "delegatedCompletion": ["x": 1]]]
+    )
+    chat.acceptChatUpdate(.snapshot(automatic))
+    #expect(lines(chat).compactMap { $0.label?.stringValue } == ["1 queued"])
+    chat.acceptChatUpdate(.snapshot(mixed))
+    #expect(lines(chat).compactMap { $0.label?.stringValue } == ["2 queued"])
+    chat.acceptChatUpdate(.snapshot([row("a", 4_000_000)]))
+    chat.online = false
+    chat.refresh()
+    #expect(lines(chat).compactMap { $0.label?.stringValue } == ["1 queued"])
+  }
+
+  private func showQueue(_ chat: Conversation) throws {
+    try #require(button(chat, "Show queued messages")).performClick(nil)
+    chat.layoutSubtreeIfNeeded()
+  }
+
   @Test func aPausedQueueSaysWhyAndGoesOn() async throws {
     let (app, server, chat) = try stage([row("b", 2), row("a", 1, held: "stopped")])
     defer { app.main.close() }
-    #expect(lines(chat).first?.label?.stringValue == "Paused because you stopped the agent")
-    #expect(lines(chat).dropFirst().compactMap { $0.label?.stringValue } == ["Message a", "Message b"])
+    #expect(lines(chat).first?.label?.stringValue == "2 queued · Paused because you stopped the agent")
+    try showQueue(chat)
+    #expect(lines(chat).dropFirst().compactMap { $0.label?.stringValue }
+      == ["Paused because you stopped the agent", "Message a", "Message b"])
     try #require(button(chat, "Resume")).performClick(nil)
     try await soon("resumed") { await server.sent.contains { if case .resumeQueue("a") = $0 { true } else { false } } }
     let words = ["failed", "limit", "restarted", "provider_off", "folder_missing", "background_work", "later kind"].map { reason in
       chat.acceptChatUpdate(.snapshot([row("a", 1, held: reason)]))
-      return lines(chat).first?.label?.stringValue ?? ""
+      return lines(chat).dropFirst().first?.label?.stringValue ?? ""
     }
     #expect(words == ["Paused because the last turn failed", "Paused because the usage limit is reached", "Paused because Fox restarted",
       "Paused because this agent is turned off", "Paused because the folder copy is not ready",
       "Paused because the agent still has work in the background", "Paused"])
     chat.acceptChatUpdate(.snapshot([row("a", 1)]))
-    #expect(lines(chat).count == 1 && button(chat, "Resume") == nil)
+    #expect(lines(chat).count == 2 && button(chat, "Resume") == nil)
   }
 
   @Test(arguments: [true, false]) func allWaitingMessagesGoAsOne(_ busy: Bool) async throws {
     let (app, server, chat) = try stage([row("a", 1), row("b", 2), row("c", 3, key: nil)])
     defer { app.main.close() }
     if busy { chat.activeRunID = "now" }
+    try showQueue(chat)
     try #require(button(chat, "Send all as one")).performClick(nil)
     try await soon("joined") { await server.sent.contains { if case .joinQueued("a", ["ra", "rb"]) = $0 { true } else { false } } }
     try await Task.sleep(for: .milliseconds(60))
@@ -92,6 +148,7 @@ import Testing
   @Test func oneMessageOfferIsOnlyThereWhenItWorks() throws {
     let (app, _, chat) = try stage([row("a", 1), row("b", 2)])
     defer { app.main.close() }
+    try showQueue(chat)
     #expect(button(chat, "Send all as one") != nil)
     chat.beginQueueEdit(row("a", 1))
     #expect(chat.draft.queueEdit != nil && button(chat, "Send all as one") == nil)
@@ -100,12 +157,14 @@ import Testing
     #expect(button(chat, "Send all as one") == nil)
     let (old, _, before) = try stage([row("a", 1, joined: true), row("b", 2)], joins: false)
     defer { old.main.close() }
+    try showQueue(before)
     #expect(button(before, "Send all as one") == nil && button(before, "Undo") == nil)
   }
 
   @Test func joinedMessagesCanBeTakenApart() async throws {
     let (app, server, chat) = try stage([row("a", 1, joined: true)])
     defer { app.main.close() }
+    try showQueue(chat)
     #expect(button(chat, "Undo")?.alphaValue == 1 && (button(chat, "Undo")?.frame.width ?? 0) > 20)
     try #require(button(chat, "Undo")).performClick(nil)
     try await soon("taken apart") { await server.sent.contains { if case .splitQueued("a", "ra") = $0 { true } else { false } } }
@@ -114,6 +173,7 @@ import Testing
   @Test func aDraggedMessageFollowsThePointer() async throws {
     let (app, server, chat) = try stage([row("a", 1), row("b", 2)])
     defer { app.main.close() }
+    try showQueue(chat)
     let line = try #require(lines(chat).first { $0.quiet })
     func mouse(_ type: NSEvent.EventType, _ y: CGFloat) throws -> NSEvent {
       try #require(NSEvent.mouseEvent(with: type, location: NSPoint(x: 50, y: y), modifierFlags: [], timestamp: 0, windowNumber: 0,
@@ -136,6 +196,7 @@ import Testing
   @Test func theOrderChangesByMenuKeysAndPointer() async throws {
     let (app, server, chat) = try stage([row("a", 1), row("b", 2), row("c", 3)])
     defer { app.main.close() }
+    try showQueue(chat)
     func waiting() -> [QueueRow] { lines(chat).filter(\.quiet) }
     let menu = try #require(waiting().last?.menu)
     #expect(menu.items.map(\.title).suffix(2) == ["Move up", "Move down"] && menu.items.last?.isEnabled == false)

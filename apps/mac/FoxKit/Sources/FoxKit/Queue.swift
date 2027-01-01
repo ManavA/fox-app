@@ -11,6 +11,10 @@ struct WireMessageContext: Codable, Sendable {
 /// Where a waiting message stands, and what can happen to it.
 package struct QueuedTurn: Codable, Sendable, Equatable {
   package var place = 0
+  /// The server's sort key, when it sent one.
+  package var position: Int?
+  package var automatic: Bool?
+  package var waitsForUpdate: Bool?
   package var held = false
   package var heldReason: String?
   /// Several messages that go as one. They can be taken apart until it starts.
@@ -20,9 +24,13 @@ package struct QueuedTurn: Codable, Sendable, Equatable {
   package var records = 0
 
   package init(place: Int = 0, held: Bool = false, heldReason: String? = nil, joined: Bool = false,
-    joinKey: String? = nil, records: Int = 0)
+    joinKey: String? = nil, records: Int = 0, position: Int? = nil,
+    automatic: Bool? = nil, waitsForUpdate: Bool? = nil)
   {
     self.place = place
+    self.position = position
+    self.automatic = automatic
+    self.waitsForUpdate = waitsForUpdate
     self.held = held
     self.heldReason = heldReason
     self.joined = joined
@@ -32,6 +40,8 @@ package struct QueuedTurn: Codable, Sendable, Equatable {
 }
 
 extension WireMessage {
+  var automaticQueueDelivery: Bool { delegatedCompletion != nil || notification != nil }
+
   /// A message from the person that says the same thing inside a longer one.
   var mayJoin: Bool {
     createdBy == "user" && delegatedCompletion == nil && notification == nil && scheduledTaskId == nil
@@ -40,7 +50,7 @@ extension WireMessage {
 }
 
 extension WireRun {
-  func queued(_ row: ChatMessage, mayJoin: Bool, records: Int) -> QueuedTurn? {
+  func queued(_ row: ChatMessage, mayJoin: Bool, records: Int, automatic: Bool?) -> QueuedTurn? {
     guard status == "queued" else { return nil }
     let text = row.text.trimmingCharacters(in: .whitespacesAndNewlines)
     let command = row.attachments.isEmpty && text.range(of: #"^/[\w:-]+(\s|$)"#, options: .regularExpression) != nil
@@ -50,7 +60,8 @@ extension WireRun {
     let model = modelSelection.flatMap { try? encoder.encode($0) }.map { String(decoding: $0, as: UTF8.self) } ?? ""
     return QueuedTurn(place: queuePosition ?? ordinal ?? 0, held: queueHeld == true,
       heldReason: queueHeld == true ? queueHeldReason : nil, joined: joinedFrom != nil,
-      joinKey: alone ? nil : (providerInstanceId ?? "") + "\n" + model, records: records)
+      joinKey: alone ? nil : (providerInstanceId ?? "") + "\n" + model, records: records,
+      position: queuePosition, automatic: automatic, waitsForUpdate: waitsForUpdate)
   }
 }
 

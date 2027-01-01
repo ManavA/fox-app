@@ -48,7 +48,10 @@ import Testing
       chat.acceptChatUpdate(.snapshot([row("a", "Update the labels in the legend. Then add a test for it.", 1, held: "stopped", joined: true),
         row("b", "Write down which label is used where.", 2), row("c", "Run the checks.", 3)]))
       app.workspace.layoutSubtreeIfNeeded()
-      chat.queueList.subviews.compactMap { $0 as? QueueRow }[2].point(true)
+      try Self.save(app.workspace, "queue-summary-" + tone)
+      try #require(lookViews(chat.queueList).compactMap { $0 as? ActionButton }
+        .first { $0.accessibilityLabel() == NativeStrings.text("Show queued messages") }).performClick(nil)
+      try #require(chat.queueList.subviews.compactMap { $0 as? QueueRow }.first { $0.quiet }).point(true)
       app.workspace.layoutSubtreeIfNeeded()
       try Self.save(app.workspace, "queue-" + tone)
     }

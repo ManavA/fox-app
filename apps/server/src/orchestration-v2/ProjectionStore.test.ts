@@ -9316,7 +9316,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         );
       });
       yield* update("active", "active");
-      assert.deepEqual(yield* progress, Array(3).fill({ current: 2, total: 2 }));
+      assert.deepEqual(yield* progress, Array.from({ length: 3 }, () => ({ current: 2, total: 2 })));
       yield* update("completed", "completed");
       assert.deepEqual(yield* progress, [null, null, null]);
       yield* update("active-after-completion", "active");
