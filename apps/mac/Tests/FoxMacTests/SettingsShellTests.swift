@@ -150,6 +150,8 @@ struct SettingsShellTests {
       window.firstResponder?.keyDown(with: event)
     }
     try press(125)
+    #expect(settings.page == .agents)
+    try press(125)
     #expect(settings.page == .appearance)
     try press(125)
     #expect(settings.page == .chat)

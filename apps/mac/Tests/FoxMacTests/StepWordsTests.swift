@@ -46,6 +46,46 @@ import Testing
     #expect(edit("Sources/Map.swift").presentActivity == "Editing Map.swift")
   }
 
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_TERMINAL_STEP_PICTURES"] != nil))
+  func drawTerminalAndEditSteps() throws {
+    let root = URL(filePath: try #require(ProcessInfo.processInfo.environment["FOX_TERMINAL_STEP_PICTURES"]))
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    NSApplication.shared.setActivationPolicy(.prohibited)
+    defer { NativeStrings.choice = nil }
+    for (mode, width, language) in [(Mode.light, 900.0, "en"), (.dark, 900.0, "en"), (.dark, 500.0, "de")] {
+      NativeStrings.choice = language
+      var preferences = Preferences()
+      preferences.mode = mode
+      let window = LookFixture.Window(contentRect: NSRect(x: 0, y: 0, width: width, height: 640),
+        styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+      window.isReleasedWhenClosed = false
+      defer { window.close() }
+      let workspace = try LookFixture.workspace(window, preferences)
+      let chat = try #require(workspace.focused)
+      chat.working = true
+      let transcript = chat.transcript
+      transcript.setChatDetail(.normal)
+      let prompt = LookFixture.user("prompt", "Check Git and update the map.", run: "turn")
+      let began = LookFixture.start
+      var type = ChatMessage(id: "type", role: .tool, text: "", createdAt: began.addingTimeInterval(1),
+        runID: "turn", state: .completed, detail: .tool(input: "git status --short", output: "sent", exitCode: nil))
+      type.stepLine = .fox(tool: "t3_terminal_type", about: "git status --short")
+      var wait = ChatMessage(id: "wait", role: .tool, text: "", createdAt: began.addingTimeInterval(2),
+        runID: "turn", state: .completed, detail: .tool(input: nil, output: " M Map.swift", exitCode: nil))
+      wait.stepLine = .fox(tool: "t3_terminal_wait", about: "git status --short")
+      let edit = ChatMessage(id: "edit", role: .diff, text: "", createdAt: began.addingTimeInterval(3),
+        runID: "turn", state: .running, detail: .diff(path: "Map.swift", patch: nil))
+      chat.acceptChatUpdate(.snapshot([prompt, type, wait, edit]))
+      chat.refresh()
+      workspace.layoutSubtreeIfNeeded()
+      transcript.scrollToEnd()
+      let bitmap = try #require(workspace.bitmapImageRepForCachingDisplay(in: workspace.bounds))
+      workspace.cacheDisplay(in: workspace.bounds, to: bitmap)
+      let file = root.appending(path: "steps-\(language)-\(mode.rawValue)-\(Int(width)).png")
+      try #require(bitmap.representation(using: .png, properties: [:])).write(to: file)
+    }
+  }
+
   @Test func stepsSayTheSameWordsAsTheOtherClients() {
     for (index, chat) in Self.examples.chats.enumerated() {
       for (name, words) in chat.words {
