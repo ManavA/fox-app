@@ -7,13 +7,15 @@ struct StashedPrompt: Codable, Equatable, Identifiable {
   let files: [Attachment]
   let fresh: Bool
   var date: Date?
+  var referenceEnvironment: String?
 
-  init(text: String, files: [Attachment], fresh: Bool) {
+  init(text: String, files: [Attachment], fresh: Bool, referenceEnvironment: String? = nil) {
     id = UUID()
     self.text = text
     self.files = files
     self.fresh = fresh
     date = .now
+    self.referenceEnvironment = referenceEnvironment
   }
 
   @MainActor var title: String {
@@ -39,8 +41,10 @@ struct QueuedPromptEdit: Codable, Equatable {
   var original: String? = nil
   /// The files of the message when the edit began.
   var files: [FoxKit.Attachment]? = nil
-  /// Files that the edit added and nobody has sent.
+  /// Additions in edits saved by older versions.
   var added: [Attachment]? = nil
+  /// The exact file list in a saved edit, including removals and order.
+  var contents: [Attachment]? = nil
 }
 
 enum ComposerAvailability: Equatable {
@@ -58,6 +62,21 @@ enum ComposerAvailability: Equatable {
 }
 
 extension Conversation {
+  var replyBlock: String? { workspace?.chatWriteBlock(id) }
+  var mayReply: Bool { replyBlock == nil }
+  var workspaceWriteBlock: String? { workspace?.chatWriteBlock(id, permission: "filesystem:write") }
+
+  func chatWriteAction(in menu: NSMenu, _ title: String, enabled: Bool = true, run: @escaping () -> Void) {
+    menu.chatAction(title, enabled: enabled && mayReply) { [weak self] in
+      guard self?.mayReply == true else { return }
+      run()
+    }
+    if let replyBlock {
+      menu.items.last?.subtitle(replyBlock)
+      menu.items.last?.toolTip = replyBlock
+    }
+  }
+
   var composerAvailability: ComposerAvailability? {
     if !online { return .disconnected }
     if stoppingRun { return .stopping }
@@ -68,6 +87,7 @@ extension Conversation {
   }
 
   var composerStatus: String? {
+    if online, let replyBlock { return replyBlock }
     guard let availability = composerAvailability else { return nil }
     guard availability == .disconnected, let name = workspace?.markStyle(for: id)?.name else { return availability.title }
     return awayNotice.isHidden ? name + " is not connected" : nil
@@ -77,7 +97,7 @@ extension Conversation {
     let menu = NSMenu()
     menu.appearance = appearance
     if draft.newChat != nil {
-      menu.chatAction("Plan first", enabled: online && !draft.sending && !draft.pendingLaunch) { [weak self] in
+      chatWriteAction(in: menu, "Plan first", enabled: online && !draft.sending && !draft.pendingLaunch) { [weak self] in
         self?.selectComposerMode(self?.draft.newChat?.interactionMode == "plan" ? "default" : "plan")
       }
       menu.items.last?.state = draft.newChat?.interactionMode == "plan" ? .on : .off
@@ -92,7 +112,7 @@ extension Conversation {
     }
     let mode = draft.newChat?.interactionMode ?? existingCheckout?.interactionMode ?? "default"
     for (title, value) in [("Normal mode", "default"), ("Plan mode", "plan")] {
-      menu.chatAction(title, enabled: online && !working && !draft.sending) { [weak self] in
+      chatWriteAction(in: menu, title, enabled: online && !working && !draft.sending) { [weak self] in
         self?.selectComposerMode(value)
       }
       menu.items.last?.state = value == mode ? .on : .off
@@ -102,7 +122,7 @@ extension Conversation {
       self?.draft.freshContext = true
       self?.refresh()
     }
-    menu.chatAction("Compact and send", enabled: draft.newChat == nil && !working && send.isEnabled
+    chatWriteAction(in: menu, "Compact and send", enabled: draft.newChat == nil && !working && send.isEnabled
       && !draft.freshContext && draft.queueEdit == nil) { [weak self] in
         self?.compactAndSend()
       }
@@ -153,7 +173,7 @@ extension Conversation {
   }
 
   func selectComposerMode(_ mode: String) {
-    guard ["default", "plan"].contains(mode), online, !working, !draft.sending else { return }
+    guard mayReply, ["default", "plan"].contains(mode), online, !working, !draft.sending else { return }
     if draft.newChat != nil {
       draft.newChat?.interactionMode = mode
       refresh()
@@ -228,7 +248,10 @@ extension Conversation {
     if pending != nil { draft.heldAttachmentSend = nil }
     guard let view = draft.visible else { return }
     view.refresh()
-    if let pending { view.submit(queue: pending.queue, delivery: pending.delivery) }
+    if let pending, view.id == pending.chat, view.composerRequest.message?.id == pending.request,
+      !view.composerRequest.questionActive, !view.composerRequest.canDecline, draft.queueEdit == nil {
+      view.submit(delivery: pending.delivery, afterSend: pending.afterSend)
+    }
   }
 
   var canStashPrompt: Bool {
@@ -241,9 +264,26 @@ extension Conversation {
     refresh()
   }
 
+  private var referenceEnvironment: String? { place.destination?.environmentID ?? place.serverInfo?.environmentID }
+
+  func stashedPrompt(text: String, files: [Attachment], fresh: Bool) -> StashedPrompt {
+    StashedPrompt(text: text, files: files, fresh: fresh,
+      referenceEnvironment: Editor.hasSecretReference(text) ? referenceEnvironment : nil)
+  }
+
+  private func stashRestoreBlock(_ item: StashedPrompt) -> String? {
+    guard Editor.hasSecretReference(item.text),
+      item.referenceEnvironment == nil || item.referenceEnvironment != referenceEnvironment else { return nil }
+    return NativeStrings.text("Restore this prompt on the computer where you attached its secret.")
+  }
+
   func stashPrompt() {
     guard canStashPrompt, let workspace else { return }
-    workspace.composerStash.insert(.init(text: draft.text, files: draft.files, fresh: draft.freshContext), at: 0)
+    #if !FOX_STORE
+      if speech.active { discardDictation() }
+    #endif
+    guard canStashPrompt else { return }
+    workspace.composerStash.insert(stashedPrompt(text: draft.text, files: draft.files, fresh: draft.freshContext), at: 0)
     draft.freshContext = false
     clearFiles()
     replaceComposerPrompt("")
@@ -264,13 +304,15 @@ extension Conversation {
     stashButton.isHidden = items.isEmpty || isMovedAway
     guard !stashButton.isHidden else { return }
     stashButton.title = said("Stash %1$@", String(items.count))
-    stashButton.isEnabled = canRestoreStash
-    stashButton.toolTip = items.count == 1 ? said("Bring back “%1$@”", items[0].title) : NativeStrings.text("Show stash")
+    let reason = items.count == 1 ? items.first.flatMap(stashRestoreBlock) : nil
+    stashButton.isEnabled = canRestoreStash && reason == nil
+    stashButton.toolTip = reason ?? (items.count == 1 ? said("Bring back “%1$@”", items[0].title) : NativeStrings.text("Show stash"))
     stashButton.setAccessibilityLabel(stashButton.title + ", " + (stashButton.toolTip ?? ""))
   }
 
   func restoreStash(_ id: UUID) {
     guard let workspace, canRestoreStash, let index = workspace.composerStash.firstIndex(where: { $0.id == id }) else { return }
+    if let reason = stashRestoreBlock(workspace.composerStash[index]) { report?(reason); return }
     let recovered = workspace.composerStash.remove(at: index)
     if canStashPrompt { stashPrompt() }
     draft.files = recovered.files
@@ -291,8 +333,9 @@ extension Conversation {
     let items = workspace?.composerStash ?? []
     if items.isEmpty { menu.chatAction("No stashed prompts", enabled: false) {} }
     for item in items {
-      menu.chatAction(item.title, enabled: canRestoreStash) { [weak self] in self?.restoreStash(item.id) }
-      if let detail = item.detail { menu.items.last?.subtitle(detail) }
+      let reason = stashRestoreBlock(item)
+      menu.chatAction(item.title, enabled: canRestoreStash && reason == nil) { [weak self] in self?.restoreStash(item.id) }
+      if let detail = reason ?? item.detail { menu.items.last?.subtitle(detail) }
     }
     guard !items.isEmpty else { return menu }
     menu.addItem(.separator())
@@ -307,13 +350,19 @@ extension Conversation {
   }
 
   func replaceComposerPrompt(_ text: String) {
+    #if !FOX_STORE
+      if speech.active { discardDictation() }
+    #endif
     editor.setPrompt(text, style: s)
     editor.edits.removeAllActions()
     textDidChange(Notification(name: NSText.didChangeNotification))
   }
 
   func beginQueueEdit(_ entry: ChatMessage) {
-    guard online, !draft.sending, !draft.sendHeld, let run = entry.runID, entry.state == .queued else { return }
+    guard mayReply, online, !draft.sending, !draft.sendHeld, let run = entry.runID, entry.state == .queued else { return }
+    #if !FOX_STORE
+      if speech.active { discardDictation() }
+    #endif
     guard draft.queueEdit?.run != run else { return }
     cancelQueueEdit(preserveChanges: true)
     openQueueEdit(entry)
@@ -336,9 +385,11 @@ extension Conversation {
 
   func cancelQueueEdit(preserveChanges: Bool = false) {
     guard let edit = draft.queueEdit else { return }
-    let added = draft.queueFiles?.files.filter { $0.legacyFile == nil } ?? []
-    if preserveChanges, !draft.text.isEmpty && draft.text != edit.text || !added.isEmpty, let workspace {
-      workspace.composerStash.insert(.init(text: draft.text, files: added, fresh: false), at: 0)
+    let files = draft.queueFiles?.files ?? []
+    let added = files.filter { $0.legacyFile == nil }
+    let removed = files.compactMap { $0.legacyFile?.upload?.id } != (edit.files ?? []).map(\.id)
+    if preserveChanges, draft.text != edit.text || !added.isEmpty || removed, let workspace {
+      workspace.composerStash.insert(stashedPrompt(text: draft.text, files: removed ? files : added, fresh: false), at: 0)
     }
     draft.queueEdit = nil
     draft.queueFiles = nil
@@ -347,7 +398,7 @@ extension Conversation {
 
   func submitQueueEdit(_ edit: QueuedPromptEdit) {
     let holder = draft.queueFiles, files = holder?.files ?? []
-    guard !draft.sending, holder?.loadingFiles ?? 0 == 0,
+    guard mayReply, !draft.sending, holder?.loadingFiles ?? 0 == 0,
       !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty else { return }
     let text = draft.text
     let changed = holder != nil && files.map { $0.legacyFile?.upload } != (edit.files ?? []).map(Optional.some)
@@ -366,8 +417,9 @@ extension Conversation {
             })
           }
         }
-        try await server.send(.editQueued(id, runID: edit.run, text: text, expected: edit.text, attachments: sent))
-        if draft.queueEdit?.run == edit.run, draft.text == text {
+        try await server.send(.editQueued(id, runID: edit.run, text: text, expected: edit.text,
+          attachments: sent, expectedAttachments: edit.files?.map(\.id)))
+        if draft.queueFiles === holder, draft.queueEdit?.run == edit.run, draft.text == text {
           draft.queueEdit = nil
           draft.queueFiles = nil
           draft.text = edit.previousText
@@ -429,13 +481,13 @@ extension Conversation {
     let menu = NSMenu()
     menu.appearance = appearance
     guard let run = item.runID else { return menu }
-    menu.chatAction("Send now", enabled: online) { [weak self] in self?.changeQueuedRun(run, action: .start) }
-    menu.chatAction("Edit queued message", enabled: online) { [weak self] in self?.beginQueueEdit(item) }
-    menu.chatAction("Remove queued message", enabled: online) { [weak self] in self?.changeQueuedRun(run, action: .remove) }
+    chatWriteAction(in: menu, "Send now", enabled: online) { [weak self] in self?.changeQueuedRun(run, action: .start) }
+    chatWriteAction(in: menu, "Edit queued message", enabled: online) { [weak self] in self?.beginQueueEdit(item) }
+    chatWriteAction(in: menu, "Remove queued message", enabled: online) { [weak self] in self?.changeQueuedRun(run, action: .remove) }
     guard queuedComposerItems.count > 1, let index = queuedComposerItems.firstIndex(where: { $0.runID == run }) else { return menu }
     menu.addItem(.separator())
-    menu.chatAction(NativeStrings.text("Move up"), enabled: online && index > 0) { [weak self] in self?.stepQueued(run, by: -1) }
-    menu.chatAction(NativeStrings.text("Move down"), enabled: online && index + 1 < queuedComposerItems.count) { [weak self] in
+    chatWriteAction(in: menu, "Move up", enabled: online && index > 0) { [weak self] in self?.stepQueued(run, by: -1) }
+    chatWriteAction(in: menu, "Move down", enabled: online && index + 1 < queuedComposerItems.count) { [weak self] in
       self?.stepQueued(run, by: 1)
     }
     return menu
@@ -466,7 +518,7 @@ extension Conversation {
   }
 
   private func sendQueue(_ command: FoxCommand, then next: FoxCommand? = nil) {
-    guard online, !draft.changesQueue else { return }
+    guard mayReply, online, !draft.changesQueue else { return }
     draft.changesQueue = true
     queueList.update()
     Task {
@@ -479,7 +531,7 @@ extension Conversation {
   }
 
   func changeQueuedRun(_ run: String, action: QueuedRunAction) {
-    guard online else { return }
+    guard mayReply, online else { return }
     Task {
       do {
         try await server.send(.changeQueued(id, runID: run, action: action))

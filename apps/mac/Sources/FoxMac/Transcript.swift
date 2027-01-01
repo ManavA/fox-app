@@ -1339,6 +1339,7 @@ final class Transcript: OverlayScroll {
           }
           row.outputState = outputStates[id]
           row.resizeOutput = { [weak self] in self?.invalidate(id) }
+          row.savePlanBlock = conversation?.workspaceWriteBlock
           row.savePlan = conversation?.server is RemoteServer
             ? { [weak self] path, markdown in self?.savePlan(path: path, markdown: markdown) } : nil
           row.codeWrapState = codeWrap

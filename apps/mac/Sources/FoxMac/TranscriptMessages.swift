@@ -156,7 +156,8 @@ extension Transcript {
   }
 
   func savePlan(path: String, markdown: String) {
-    guard let conversation, let remote = conversation.server as? RemoteServer else { return }
+    guard let conversation, let remote = conversation.server as? RemoteServer,
+      conversation.workspaceWriteBlock == nil else { return }
     let chat = conversation.id
     Task { [weak conversation] in
       do {

@@ -282,11 +282,14 @@ public actor FixtureServer: FoxServer {
       row.state = action == .start ? .running : .cancelled
       history[id]?[i] = row
       emit(id, row)
-    case .editQueued(let id, let run, _, _, _), .steerQueued(let id, let run, _):
+    case .editQueued(let id, let run, _, _, _, _), .steerQueued(let id, let run, _):
       guard let i = history[id]?.firstIndex(where: { $0.runID == run && $0.state == .queued }),
         var row = history[id]?[i]
       else { throw FoxClientError.rejected("Queue") }
-      if case .editQueued(_, _, let text, _, let files) = command {
+      if case .editQueued(_, _, let text, let expected, let files, let baseline) = command {
+        guard expected.map({ $0 == row.text }) ?? true,
+          baseline.map({ $0 == row.attachments.map(\.id) }) ?? true
+        else { throw FoxClientError.rejected("The queued message changed.") }
         row.text = text
         if let files { row.attachments = files }
       } else {

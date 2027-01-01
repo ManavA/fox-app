@@ -325,6 +325,11 @@ extension WireItem {
         options: list.first?.choices.map(\.label) ?? [], requestID: requestId, runID: runId,
         state: row.state, detail: .questions(list))
       row.dismissible = responseMode == "message" ? true : nil
+      if let files = questionAnswer?.attachmentsByQuestionId {
+        let ids = list.map(\.id)
+        let order = ids + files.keys.filter { !ids.contains($0) }.sorted()
+        row.attachments = order.flatMap { files[$0] ?? [] }
+      }
     default: return nil
     }
     row.requestKind = requestKind

@@ -33,3 +33,17 @@ import Testing
   let files = try fields(WireQueuedEdit(threadId: "t", commandId: "c", runId: "run", text: "New", expectedText: nil, attachments: [file]))
   #expect((files["attachments"] as? [[String: Any]])?.count == 1)
 }
+
+@Test func aCompletedQuestionKeepsItsAnswerFilesWhenReloaded() throws {
+  var cursor = Cursor(sequence: 0, log: "fixture")
+  let wire = try JSONDecoder().decode(WireChat.self, from: Data("""
+    {"kind":"snapshot","snapshotSequence":3,"projection":{"runtimeRequests":[],"runs":[],"providerTurns":[],"messages":[],
+      "turnItems":[{"id":"ask","type":"user_input_request","requestId":"r","status":"completed","startedAt":"2026-04-01T10:00:02Z",
+        "questions":[{"id":"one","question":"Which one?","options":[{"label":"A"}]}],
+        "questionAnswer":{"requestId":"r","answers":{"one":"A"},"attachmentsByQuestionId":{
+          "one":[{"type":"file","id":"saved","name":"notes.txt","mimeType":"text/plain","sizeBytes":4}]}}}]}}
+    """.utf8))
+  guard case .snapshot(let rows) = cursor.apply(wire) else { Issue.record("No question"); return }
+  let row = try #require(rows.first { $0.id == "ask" })
+  #expect(row.attachments.map(\.id) == ["saved"])
+}

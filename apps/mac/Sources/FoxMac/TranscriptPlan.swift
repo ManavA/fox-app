@@ -62,9 +62,13 @@ extension MessageRow {
       Handover.board.setString(markdown, forType: .string)
     }
     menu.chatAction("Download as markdown") { [weak self] in self?.downloadPlan(markdown) }
-    menu.chatAction("Save to workspace…", enabled: savePlan != nil && !item.streaming) {
+    menu.chatAction("Save to workspace…", enabled: savePlan != nil && savePlanBlock == nil && !item.streaming) {
       [weak self] in
       self?.showPlanPath(markdown)
+    }
+    if let savePlanBlock {
+      menu.items.last?.subtitle(savePlanBlock)
+      menu.items.last?.toolTip = savePlanBlock
     }
     return menu
   }

@@ -180,6 +180,7 @@ extension Conversation {
     find(findBar.field.stringValue)
     window?.makeFirstResponder(findBar.field)
     findBar.field.selectText(nil)
+    updateStopHint()
   }
 
   func hideFind() {
@@ -189,5 +190,6 @@ extension Conversation {
     find("")
     needsLayout = true
     window?.makeFirstResponder(program?.terminal ?? editor)
+    updateStopHint()
   }
 }

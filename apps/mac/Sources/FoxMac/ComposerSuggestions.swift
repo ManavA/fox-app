@@ -328,12 +328,18 @@ extension Conversation {
           let query = String(token.dropFirst())
           let slow = Task { [weak self] in
             try await Task.sleep(for: .milliseconds(200))
-            self?.suggestions.explain(NativeStrings.text("Searching files…"))
+            guard let self, !Task.isCancelled, editor.string == snapshot,
+              editor.selectedRange() == selection else { return }
+            suggestions.explain(NativeStrings.text("Searching files…"))
           }
           defer { slow.cancel() }
-          async let crew = self?.loadTeam() ?? []
-          let paths = try await names?(query) ?? []
-          let choices = Self.teamChoices(await crew, query: query)
+          let (paths, choices) = try await withTaskCancellationHandler {
+            async let crew = self?.loadTeam() ?? []
+            let paths = try await names?(query) ?? []
+            return (paths, Self.teamChoices(await crew, query: query))
+          } onCancel: {
+            slow.cancel()
+          }
           guard let self, !Task.isCancelled, editor.string == snapshot,
             editor.selectedRange() == selection
           else { return }
@@ -389,16 +395,18 @@ extension Conversation {
   func dismissSuggestions() {
     suggestionTask?.cancel()
     suggestions.show([])
+    updateStopHint()
   }
 
   func handleEditorKey(_ event: NSEvent) -> Bool {
     let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+    if modifiers.isEmpty, event.keyCode == 53, !suggestions.isHidden {
+      dismissSuggestions()
+      return true
+    }
     if modifiers.isEmpty, suggestions.values.isEmpty, takeNextPrompt(event) { return true }
     if modifiers.isEmpty, !suggestions.values.isEmpty {
       switch event.keyCode {
-      case 53:
-        dismissSuggestions()
-        return true
       case 126:
         suggestions.move(-1)
         return true
@@ -562,6 +570,10 @@ extension Editor {
 
   private static let secretPattern = try! NSRegularExpression(
     pattern: #"\b([A-Za-z_][A-Za-z0-9_]{0,63}) \(saved in `[^`\n]+`; read it inside commands and never print it\)"#)
+  static func hasSecretReference(_ text: String) -> Bool {
+    secretPattern.firstMatch(in: text, range: NSRange(location: 0, length: text.utf16.count)) != nil
+  }
+
   private static let skillPattern = try! NSRegularExpression(pattern: #"(?<!\S)\$([^\s$]+)(?!\S)"#)
 
   /// A skill as a chip. The agent still gets `$name`.
@@ -589,8 +601,14 @@ extension Editor {
     let plain = text as NSString
     let all = NSRange(location: 0, length: plain.length)
     let matches = [Self.fileReferencePattern, Self.secretPattern, Self.skillPattern].flatMap { $0.matches(in: text, range: all) }
-      .sorted { $0.range.location < $1.range.location }
-    for match in matches.reversed() {
+      .sorted {
+        if $0.range.location == $1.range.location { return $0.range.length > $1.range.length }
+        return $0.range.location < $1.range.location
+      }
+    var chips = [(NSRange, NSAttributedString)]()
+    var end = 0
+    for match in matches {
+      guard match.range.location >= end else { continue }
       let reference = plain.substring(with: match.range)
       let path: String
       if match.regularExpression === Self.fileReferencePattern {
@@ -603,8 +621,10 @@ extension Editor {
       }
       let attachment = NSAttributedString(attachment: FileMention(
         path: path, reference: reference, style: style))
-      value.replaceCharacters(in: match.range, with: attachment)
+      chips.append((match.range, attachment))
+      end = NSMaxRange(match.range)
     }
+    for (range, attachment) in chips.reversed() { value.replaceCharacters(in: range, with: attachment) }
     textStorage?.setAttributedString(value)
     styleMarkdown(style)
   }

@@ -126,6 +126,7 @@ struct WireQueuedEdit: Encodable, Sendable {
   let threadId, commandId, runId, text: String
   let expectedText: String?
   let attachments: [Attachment]?
+  var expectedAttachments: [String]? = nil
 }
 
 struct WireRename: Codable, Sendable {
@@ -368,6 +369,11 @@ struct WireFileChange: Codable, Sendable {
 }
 
 struct WireItem: Codable, Sendable {
+  struct QuestionAnswer: Codable, Sendable {
+    let attachmentsByQuestionId: [String: [Attachment]]?
+  }
+
+  let questionAnswer: QuestionAnswer?
   let id: String?
   let type: String?
   let title: String?

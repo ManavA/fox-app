@@ -676,13 +676,19 @@ extension Conversation {
     }
     #if !FOX_STORE
       guard let remote = server as? RemoteServer else { return }
-      changeChat {
-        try await remote.configureChat(self.id, permissions: mode)
-        self.existingCheckout = try await remote.composerCheckout(self.id)
-        self.refresh()
-      }
+      changeChatPermission(mode, on: remote)
     #endif
   }
+
+  #if !FOX_STORE
+  func changeChatPermission(_ mode: String, on remote: RemoteServer) {
+    changeChat {
+      try await remote.configureChat(self.id, permissions: mode)
+      self.existingCheckout = try await remote.composerCheckout(self.id)
+      self.refresh()
+    }
+  }
+  #endif
 }
 
 final class DraftFloatingMenu: Surface {

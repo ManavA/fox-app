@@ -443,9 +443,9 @@ extension ComputerRouter {
           answers: nil, decision: decision, feedback: feedback))
     case .changeQueued(let id, let run, let action):
       try await call(Wire.dispatch, ["type": "queued-run." + action.rawValue, "commandId": key, "threadId": id, "runId": run])
-    case .editQueued(let id, let run, let text, let expected, let files):
+    case .editQueued(let id, let run, let text, let expected, let files, let baseline):
       try await call(Wire.dispatch, WireQueuedEdit(threadId: id, commandId: key, runId: run, text: text,
-        expectedText: expected, attachments: files))
+        expectedText: expected, attachments: files, expectedAttachments: baseline))
     case .resumeQueue(let id):
       try await call(Wire.dispatch, ["type": "queue.resume", "commandId": key, "threadId": id])
     case .moveQueued(let id, let run, let before):

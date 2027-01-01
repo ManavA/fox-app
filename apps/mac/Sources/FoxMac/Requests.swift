@@ -161,7 +161,7 @@ extension ChatMessage {
 extension Conversation {
   func answer(_ key: String, _ label: String) {
     transcript.flush()
-    guard online, draft.answers[key] == nil,
+    guard mayReply, online, draft.answers[key] == nil,
       let row = transcript.items.first(where: { $0.id == key }),
       let request = row.requestID
     else { return }
@@ -301,13 +301,23 @@ extension Conversation {
       return question.multiple ? .choices(selected) : .text(selected[0])
     }
   #endif
+  func recoverUnsentAnswer(_ key: String) {
+    guard let workspace, let answer = draft.answerDrafts[key] else { return }
+    let text = answer.recoveryText, files = answer.recoveryFiles
+    draft.answerDrafts[key] = nil
+    guard !text.isEmpty || !files.isEmpty else { return }
+    workspace.composerStash.insert(stashedPrompt(text: text, files: files, fresh: false), at: 0)
+    workspace.changed?()
+    report?(NativeStrings.text("Your answer is in the stash."))
+  }
+
   func respond(_ row: ChatMessage, _ label: String, _ command: FoxCommand) {
     respond(row, label) { [server] in try await server.send(command) }
   }
 
   func respond(_ row: ChatMessage, _ label: String, operation: @escaping () async throws -> Void) {
     let key = row.id
-    guard online, draft.answers[key] == nil,
+    guard mayReply, online, draft.answers[key] == nil,
       pendingComposerRequests.contains(where: isCurrent) || transcript.items.contains(where: isCurrent)
     else { return }
     func isCurrent(_ item: ChatMessage) -> Bool {
@@ -319,12 +329,15 @@ extension Conversation {
     Task {
       do {
         try await operation()
+        draft.answerDrafts[key] = nil
         report?("")
         workspace?.answerAccepted(in: self)
       } catch {
         draft.answers[key] = nil
-        transcript.answered(key, nil)
-        refresh()
+        let shown = draft.visible ?? self
+        shown.transcript.answered(key, nil)
+        if !shown.pendingComposerRequests.contains(where: isCurrent) { shown.recoverUnsentAnswer(key) }
+        shown.refresh()
         report?(error.localizedDescription)
       }
     }

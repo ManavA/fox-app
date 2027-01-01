@@ -7,6 +7,45 @@ import FoxKit
   var selected = [String: Set<String>]()
   var written = [String: String]()
   private(set) var files = [String: Draft]()
+  var questions: [Question] = []
+
+  struct Saved: Codable {
+    let index: Int
+    let selected: [String: Set<String>]
+    let written: [String: String]
+    let files: [String: [Attachment]]
+    let questions: [Question]
+  }
+
+  var saved: Saved? {
+    let attachments = files.mapValues(\.files).filter { !$0.value.isEmpty }
+    guard !selected.values.allSatisfy(\.isEmpty) || !written.values.allSatisfy(\.isEmpty) || !attachments.isEmpty else { return nil }
+    return Saved(index: index, selected: selected, written: written, files: attachments, questions: questions)
+  }
+
+  init() {}
+
+  init(saved: Saved, preferences: Preferences) {
+    index = saved.index
+    selected = saved.selected
+    written = saved.written
+    questions = saved.questions
+    files = saved.files.mapValues { files in
+      let draft = Draft(preferences)
+      draft.files = files
+      return draft
+    }
+  }
+
+  var recoveryText: String {
+    questions.compactMap { question in
+      let choices = question.choices.filter { selected[question.id]?.contains($0.value) == true }.map(\.label)
+      let words = (choices + [written[question.id] ?? ""]).filter { !$0.isEmpty }
+      return words.isEmpty ? nil : ([question.text] + words).joined(separator: "\n")
+    }.joined(separator: "\n\n")
+  }
+
+  var recoveryFiles: [Attachment] { questions.flatMap { files[$0.id]?.files ?? [] } }
 
   func files(_ question: String) -> Draft {
     if let known = files[question] { return known }

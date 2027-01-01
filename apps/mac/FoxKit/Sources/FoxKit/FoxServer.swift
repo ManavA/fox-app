@@ -414,7 +414,8 @@ public enum FoxCommand: Sendable {
   case resume(ChatID, runID: String)
   /// `expected` is the text when the edit began. The server refuses the edit when it has changed since.
   /// Without `attachments` the message keeps its files.
-  case editQueued(ChatID, runID: String, text: String, expected: String? = nil, attachments: [Attachment]? = nil)
+  case editQueued(ChatID, runID: String, text: String, expected: String? = nil,
+    attachments: [Attachment]? = nil, expectedAttachments: [String]? = nil)
   case resumeQueue(ChatID)
   case moveQueued(ChatID, runID: String, before: String?)
   case joinQueued(ChatID, runIDs: [String])

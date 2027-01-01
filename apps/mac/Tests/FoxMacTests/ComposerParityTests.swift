@@ -1105,7 +1105,7 @@ private enum StringOrBool: Decodable, Equatable {
   #expect(chat.draftSendArrow.isHidden)
   #expect(!chat.draftSendSpinner.isHidden)
   chat.draft.sending = false
-  chat.draft.heldAttachmentSend = (false, nil)
+  chat.draft.heldAttachmentSend = (chat.id, nil, .immediate, nil)
   chat.refresh()
   #expect(chat.draftSendArrow.isHidden)
   chat.draft.heldAttachmentSend = nil

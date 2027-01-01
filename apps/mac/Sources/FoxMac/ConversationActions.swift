@@ -34,47 +34,45 @@ extension NSMenu {
     func chatActionsMenu() -> NSMenu {
       transcript.flush()
       let menu = NSMenu()
-      menu.chatAction("Mark as Unread", enabled: online) { [weak self] in self?.markUnread?() }
+      chatWriteAction(in: menu, "Mark as Unread", enabled: online) { [weak self] in self?.markUnread?() }
       menu.chatAction("Export chat…") { [weak self] in self?.exportChat() }
       if let workspace {
-        menu.addItem(withTitle: NativeStrings.text("Chat detail"), action: nil, keyEquivalent: "").submenu = workspace.chatDetailMenu()
+        menu.addItem(withTitle: NativeStrings.text("Chat detail"), action: nil, keyEquivalent: "").submenu = workspace.chatDetailMenu(for: id)
       }
       menu.chatAction("Insert file, command or skill…") { [weak self] in self?.chooseContext() }
       if let server = server as? RemoteServer {
         let permissions = NSMenu()
         for index in availableDraftPermissions {
           let value = NewChatChoices.permissions[index], reason = draftPermissionDenial(index)
-          permissions.chatAction(NewChatChoices.permissionNames[index], enabled: online && reason == nil) { [weak self] in
+          chatWriteAction(in: permissions, NewChatChoices.permissionNames[index], enabled: online && reason == nil) { [weak self] in
             guard let self else { return }
-            changeChat { try await server.configureChat(self.id, permissions: value) }
+            changeChatPermission(value, on: server)
           }
           permissions.items.last?.state = existingCheckout?.runtimeMode == value ? .on : .off
-          if let reason { permissions.items.last?.subtitle(reason) }
+          if let reason, mayReply { permissions.items.last?.subtitle(reason) }
         }
         menu.addItem(withTitle: "Permissions", action: nil, keyEquivalent: "").submenu = permissions
-        menu.chatAction("Plan mode", enabled: online) { [weak self] in
+        chatWriteAction(in: menu, "Plan mode", enabled: online) { [weak self] in
           guard let self else { return }
           changeChat { try await server.configureChat(self.id, interaction: "plan") }
         }
-        menu.chatAction("Normal mode", enabled: online) { [weak self] in
+        chatWriteAction(in: menu, "Normal mode", enabled: online) { [weak self] in
           guard let self else { return }
           changeChat { try await server.configureChat(self.id, interaction: "default") }
         }
-        let queue = transcript.items.filter {
-          $0.state == .queued && $0.role == .user && $0.runID != nil
-        }
+        let queue = queuedComposerItems
         if !queue.isEmpty {
           let queued = NSMenu()
           for entry in queue {
             guard let run = entry.runID else { continue }
             let summary = String(entry.text.prefix(55)).replacingOccurrences(of: "\n", with: " ")
             let actions = NSMenu()
-            actions.chatAction("Edit…", enabled: online) { [weak self] in self?.editQueued(entry) }
-            actions.chatAction("Run now", enabled: online) { [weak self] in
+            chatWriteAction(in: actions, "Edit…", enabled: online) { [weak self] in self?.editQueued(entry) }
+            chatWriteAction(in: actions, "Run now", enabled: online) { [weak self] in
               guard let self else { return }
               changeChat { try await server.queuedChatAction("start", chat: self.id, run: run) }
             }
-            actions.chatAction("Remove", enabled: online) { [weak self] in
+            chatWriteAction(in: actions, "Remove", enabled: online) { [weak self] in
               guard let self else { return }
               confirmChat("Remove queued message?", summary, action: "Remove") {
                 self.changeChat {
@@ -90,13 +88,13 @@ extension NSMenu {
           menu.addItem(withTitle: "Queue", action: nil, keyEquivalent: "").submenu = queued
         }
         if let plan = transcript.items.last(where: { $0.proposedPlan == true && !$0.streaming }) {
-          menu.chatAction("Implement proposed plan…", enabled: online && !working) { [weak self] in
+          chatWriteAction(in: menu, "Implement proposed plan…", enabled: online && !working) { [weak self] in
             self?.implement(plan)
           }
         }
         if let lastPrompt = transcript.items.last(where: { $0.role == .user && $0.state != .queued }
         ) {
-          menu.chatAction("Undo last turn…", enabled: online && !working && !draft.sending) {
+          chatWriteAction(in: menu, "Undo last turn…", enabled: online && !working && !draft.sending) {
             [weak self] in self?.rewind(lastPrompt)
           }
         }
@@ -105,13 +103,10 @@ extension NSMenu {
     }
 
     func editQueued(_ item: ChatMessage) {
-      guard online, let run = item.runID else { return }
-      prompt("Edit queued message", "The current turn continues while you edit.", item.text) {
-        [weak self] text in
-        guard let self, transcript.items.contains(where: { $0.runID == run && $0.state == .queued })
-        else { return }
-        changeChat { try await self.server.send(.editQueued(self.id, runID: run, text: text, expected: item.text)) }
-      }
+      guard mayReply, online, let run = item.runID,
+        queuedComposerItems.contains(where: { $0.runID == run }) else { return }
+      workspace?.open(id)
+      (draft.visible ?? self).beginQueueEdit(item)
     }
 
     func confirmChat(_ title: String, _ detail: String, action: String, _ run: @escaping () -> Void)
@@ -328,7 +323,7 @@ extension Conversation {
   }
 
   func changeChat(_ action: @escaping () async throws -> Void) {
-    guard online, !chatActionPending else { return }
+    guard mayReply, online, !chatActionPending else { return }
     chatActionPending = true
     Task {
       defer { chatActionPending = false }

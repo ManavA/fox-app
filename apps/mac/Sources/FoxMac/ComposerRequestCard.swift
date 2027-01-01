@@ -203,7 +203,8 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
     guard let message else { return 0 }
     if !expanded { return 36 }
     if question != nil {
-      return questionTop(width) + min(Self.optionMaximum, optionHeight(width)) + 8 + (hasFooter ? Self.footer : 0)
+      return 36 + min(130, questionBodyHeight(width)) + min(Self.optionMaximum, optionHeight(width))
+        + 8 + (hasFooter ? Self.footer : 0)
     }
     if message.proposedPlan == true {
       return planRow ? 40 : 36 + min(120, wrapped(body, width - 40)) + 12 + 36
@@ -219,8 +220,8 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
     standalone && question != nil && (!open.isHidden || !next.isHidden || !previous.isHidden)
   }
 
-  private func questionTop(_ width: CGFloat) -> CGFloat {
-    46 + min(120, wrapped(body, width - 40))
+  private func questionBodyHeight(_ width: CGFloat) -> CGFloat {
+    wrapped(body, width - 40) + 10
   }
 
   private func commandHeight(_ width: CGFloat) -> CGFloat {
@@ -322,6 +323,7 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
     optionScroll.documentView = optionDocument
     optionScroll.drawsBackground = false
     optionScroll.hasVerticalScroller = true
+    optionScroll.autohidesScrollers = false
     answerField.delegate = self
     answerField.isBordered = false
     answerField.drawsBackground = false
@@ -385,6 +387,7 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
     }
     refreshChoiceMarks()
     updateButtons()
+    changed?()
   }
 
   private func stopAdvancing() {
@@ -404,6 +407,7 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
     stopAdvancing()
     if let question { state.written[question.id] = answerField.stringValue }
     updateButtons()
+    changed?()
   }
 
   private func typed(_ question: Question) -> String {
@@ -548,7 +552,10 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
       folder.toolTip = path
     }
     guard let message else { updateButtons(); return }
+    body.removeFromSuperview()
+    if question == nil { addSubview(body) } else { optionDocument.addSubview(body) }
     if let question {
+      body.cell?.truncatesLastVisibleLine = false
       let count = questions.count > 1 ? NativeStrings.text("Question %1 of %2")
         .replacingOccurrences(of: "%1", with: String(questionIndex + 1))
         .replacingOccurrences(of: "%2", with: String(questions.count)) : nil
@@ -720,16 +727,18 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
       put(body, 20, top, w - 40, min(60, wrapped(body, w - 44)))
       if !body.isHidden { top = body.frame.maxY + 6 }
       put(warning, 20, top, w - 40, min(60, wrapped(warning, w - 44)))
-    } else {
-      put(body, 20, 36, w - 40, questionActive ? questionTop(w) - 46 : min(120, wrapped(body, w - 40)))
+    } else if !questionActive {
+      put(body, 20, 36, w - 40, min(120, wrapped(body, w - 40)))
     }
     let bottom = hasFooter ? Self.footer : 0
-    let full = optionHeight(w)
-    let shown = max(0, min(full, bounds.height - questionTop(w) - 8 - bottom))
-    optionScroll.isHidden = !questionActive || choices.isEmpty || shown == 0
-    put(optionScroll, 0, questionTop(w), w, shown)
+    let bodyHeight = questionActive ? questionBodyHeight(w) : 0
+    let full = bodyHeight + optionHeight(w)
+    let shown = max(0, min(full, bounds.height - 36 - 8 - bottom))
+    optionScroll.isHidden = !questionActive || !expanded || shown == 0
+    put(optionScroll, 0, 36, w, shown)
     optionDocument.frame.size = NSSize(width: w, height: full)
-    var y: CGFloat = 0
+    if questionActive { optionDocument.put(body, 20, 0, w - 40, bodyHeight - 10) }
+    var y = bodyHeight
     for row in choices {
       let height = row.height(for: w - 24)
       optionDocument.put(row, 12, y, w - 24, height)
@@ -791,7 +800,7 @@ extension Conversation {
 
   func implementComposerPlan(_ row: ChatMessage) {
     guard let remote = server as? RemoteServer,
-      online, !working, !draft.sending, row.proposedPlan == true, !row.streaming,
+      mayReply, online, !working, !draft.sending, row.proposedPlan == true, !row.streaming,
       let plan = row.planID else { return }
     draft.sending = true
     refresh()
@@ -853,7 +862,8 @@ extension Conversation {
     card.agentName = { [weak self] in self?.transcript.agent ?? "Agent" }
     card.draft = { [draft] row in
       let known = draft.answerDrafts[row.id] ?? AnswerDraft()
-      draft.answerDrafts = [row.id: known]
+      if case .questions(let questions) = row.detail { known.questions = questions }
+      draft.answerDrafts[row.id] = known
       return known
     }
     card.planShown = { [weak self] plan in self?.transcript.items.contains { $0.id == plan.id } == true }
@@ -862,6 +872,7 @@ extension Conversation {
       self?.draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true
     }
     card.changed = { [weak self] in
+      self?.edited?()
       self?.previews()
       self?.needsLayout = true
     }

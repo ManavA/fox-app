@@ -13,11 +13,11 @@ struct TranscriptRun {
   var activity: String?
   var steps = 0
 
-  var title: String {
-    if waiting && !finished { return "Waiting for you" }
+  @MainActor var title: String {
+    if waiting && !finished { return NativeStrings.text("Waiting for you") }
     let seconds = Int(finished ? elapsed : max(elapsed, Date().timeIntervalSince(started)))
     let time = seconds < 60 ? "\(seconds)s" : "\(seconds / 60)m \(seconds % 60)s"
-    return (stopped ? "You stopped after " : finished ? "Worked for " : "Working for ") + time
+    return said(stopped ? "You stopped after %1$@" : finished ? "Worked for %1$@" : "Working for %1$@", time)
       + (finished ? "" : activity.map { " · " + $0 } ?? "")
       + (steps > 0 ? ", \(steps) step\(steps == 1 ? "" : "s")" : "")
   }

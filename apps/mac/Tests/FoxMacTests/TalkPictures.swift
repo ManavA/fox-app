@@ -96,3 +96,47 @@ import Testing
     }
   }
 }
+
+@Suite(.serialized) struct TalkFixPictures {
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_TALK_FIX_PICTURES"] != nil))
+  @MainActor func captureLongQuestion() async throws {
+    let root = URL(filePath: try #require(ProcessInfo.processInfo.environment["FOX_TALK_FIX_PICTURES"]))
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    for (name, width, height, dark) in [("light", 900.0, 690.0, false), ("dark", 900, 690, true), ("small", 520, 480, false)] {
+      var preferences = Preferences()
+      preferences.mode = dark ? .dark : .light
+      let talk = try TalkOpenTests.Talk(preferences, width: width)
+      defer { talk.window.close() }
+      talk.window.setContentSize(NSSize(width: width, height: height))
+      let lines = (1...26).map { "route.checkpoint(\($0))" }.joined(separator: "\n")
+      let text = "Which **route** should we check?\n\n```swift\n\(lines)\n```\n\nPick a route or write your own."
+      let row = TalkOpenTests.question([Question(id: "route", text: text, choices: [
+        .init(label: "North ridge", value: "ridge", description: nil), .init(label: "River path", value: "river", description: nil),
+      ], allowsText: true, multiple: false)])
+      talk.chat.acceptChatUpdate(.snapshot(LookFixture.full() + [row]))
+      talk.settle()
+      func shot(_ part: String) throws {
+        let room = try #require(talk.window.contentView)
+        let bitmap = try #require(room.bitmapImageRepForCachingDisplay(in: room.bounds))
+        room.cacheDisplay(in: room.bounds, to: bitmap)
+        try #require(bitmap.representation(using: .png, properties: [:])).write(to: root.appending(path: "\(name)-\(part).png"))
+      }
+      try shot("question")
+      let body = try #require(lookViews(talk.chat.composerRequest).compactMap { $0 as? NSTextField }
+        .first { $0.stringValue.contains("Pick a route") })
+      let scroll = try #require(body.enclosingScrollView)
+      let document = try #require(scroll.documentView)
+      document.scrollToVisible(NSRect(x: 0, y: document.bounds.maxY - 10, width: 10, height: 10))
+      scroll.reflectScrolledClipView(scroll.contentView)
+      try shot("question-end")
+      var answered = TalkOpenTests.question([Question(id: "route", text: "Which route should we check?",
+        choices: [], allowsText: true, multiple: false)])
+      answered.state = .completed
+      answered.attachments = [.init(type: .file, id: "route", name: "route-notes.txt", mimeType: "text/plain", sizeBytes: 12)]
+      talk.chat.acceptChatUpdate(.snapshot(LookFixture.full() + [answered]))
+      talk.settle()
+      talk.chat.transcript.scrollToEnd()
+      try shot("answer-file")
+    }
+  }
+}

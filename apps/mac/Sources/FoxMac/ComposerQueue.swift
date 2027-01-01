@@ -11,7 +11,7 @@ final class ComposerQueue: Surface {
   private struct State: Equatable {
     let items: [ChatMessage]
     let edit: QueuedPromptEdit?
-    let expanded, online, sending, changing, joins: Bool
+    let expanded, online, sending, changing, joins, canWrite: Bool
   }
 
   init(_ chat: Conversation) {
@@ -30,7 +30,7 @@ final class ComposerQueue: Surface {
     var items = chat.queuedComposerItems
     let edit = chat.draft.queueEdit
     let next = State(items: items, edit: edit, expanded: expanded, online: chat.online, sending: chat.draft.sending,
-      changing: chat.draft.changesQueue, joins: chat.queueJoins)
+      changing: chat.draft.changesQueue, joins: chat.queueJoins, canWrite: chat.mayReply)
     guard next != state else { return }
     state = next
     if let edit, !items.contains(where: { $0.runID == edit.run }) {
@@ -85,7 +85,8 @@ final class ComposerQueue: Surface {
   private func word(_ title: String, _ symbol: String? = nil, _ run: @escaping () -> Void) -> (NSView, CGFloat) {
     guard let chat else { return (NSView(), 0) }
     let button = chat.s.button(NativeStrings.text(title)) { run() }
-    button.isEnabled = chat.online && !chat.draft.sending && !chat.draft.changesQueue
+    button.isEnabled = chat.mayReply && chat.online && !chat.draft.sending && !chat.draft.changesQueue
+    if let reason = chat.replyBlock { button.toolTip = reason }
     button.setInteraction(hover: chat.s.hover, pressed: chat.s.pressed)
     button.contentTintColor = chat.s.muted
     return (button, ceil(button.intrinsicContentSize.width) + 12)
@@ -122,7 +123,7 @@ final class ComposerQueue: Surface {
     line.label = label
     line.icon = NSImageView(image: s.symbol("text.append", size: Measures.compactSymbol) ?? NSImage())
     line.icon?.contentTintColor = s.muted
-    var spoken = "Queued message \(position) of \(total), not sent"
+    var spoken = said("Queued message %1$@ of %2$@, not sent", String(position), String(total))
     if !item.attachments.isEmpty, !editing {
       let names = item.attachments.map(\.name).joined(separator: ", ")
       let words = item.attachments.count == 1 ? names : said("%1$@ files", String(item.attachments.count))
@@ -145,7 +146,8 @@ final class ComposerQueue: Surface {
     line.setAccessibilityLabel(spoken)
     func control(_ title: String, _ symbol: String, _ action: @escaping () -> Void) -> (NSView, CGFloat) {
       let button = s.button(title, symbol, action)
-      button.isEnabled = chat.online && !chat.draft.sending
+      button.isEnabled = chat.mayReply && chat.online && !chat.draft.sending
+      if let reason = chat.replyBlock { button.toolTip = reason }
       button.setInteraction(hover: s.hover, pressed: s.pressed)
       return (button, 24)
     }
@@ -161,7 +163,7 @@ final class ComposerQueue: Surface {
         line.lasting = word("Undo") { [weak chat] in chat?.splitQueued(run) }
       }
       line.menu = chat.queueControlMenu(for: item)
-      if total > 1, chat.online {
+      if total > 1, chat.mayReply, chat.online {
         line.step = { [weak chat] in chat?.stepQueued(run, by: $0) }
         line.drop = { [weak self] in self?.drop(run: run, by: $0) }
         line.setAccessibilityCustomActions([("Move up", -1), ("Move down", 1)].map { name, by in

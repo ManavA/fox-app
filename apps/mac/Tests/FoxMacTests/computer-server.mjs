@@ -334,6 +334,8 @@ sockets.on("connection", (connection) => {
         });
       case "terminal.returnThread":
         return exit(id, null);
+      case "orchestration.getThreadProjection":
+        return exit(id, { thread: { runtimeMode: threads.get(payload.threadId)?.runtimeMode ?? "approval-required" } });
       case "orchestration.searchThreads":
         return exit(id, {
           matches: [...threads.values()]
@@ -382,6 +384,7 @@ sockets.on("connection", (connection) => {
                 event: { type: "message.updated", payload: message },
               });
         }
+        if (payload.type === "thread.runtime-mode.set" && row) row.runtimeMode = payload.runtimeMode;
         if (payload.type === "runtime-request.respond" && row) delete row.pendingRuntimeRequest;
         if (payload.type === "thread.metadata.update" && row && payload.title)
           row.title = payload.title;

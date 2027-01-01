@@ -208,8 +208,11 @@
       let place = voicePlace
       speech.cancel()
       voicePlace = nil
-      guard let place, place.range.length > 0, NSMaxRange(place.range) <= (editor.string as NSString).length else { return }
-      editor.insertText("", replacementRange: place.range)
+      guard let place, let original = place.original, let storage = editor.textStorage,
+        NSMaxRange(place.range) <= storage.length else { return }
+      storage.replaceCharacters(in: place.range, with: original)
+      editor.setSelectedRange(NSRange(location: place.range.location, length: original.length))
+      textDidChange(Notification(name: NSText.didChangeNotification))
     }
 
     /// Writes the words at their own place, so that typing elsewhere goes on.
@@ -220,6 +223,7 @@
       var caret = editor.selectedRange()
       let follows = NSLocationInRange(caret.location, place.range) || caret.location == NSMaxRange(place.range)
       let old = place.range
+      if place.original == nil { place.original = storage.attributedSubstring(from: old) }
       editor.undoManager?.disableUndoRegistration()
       storage.replaceCharacters(in: old, with: NSAttributedString(string: words, attributes: editor.typingAttributes))
       editor.undoManager?.enableUndoRegistration()
@@ -235,6 +239,7 @@
   /// Where dictated words go. The place moves when text before it changes.
   struct VoicePlace {
     var range: NSRange
+    var original: NSAttributedString?
     private var heard = 0
     private var settled = 0
 

@@ -757,6 +757,7 @@ final class MessageRow: Surface {
   var outputState: TranscriptOutputState?
   var resizeOutput: (() -> Void)?
   var savePlan: ((String, String) -> Void)?
+  var savePlanBlock: String?
   var openFileLink: ((TranscriptFileLink) -> Void)?
   var runCode: ((String) -> Void)?
   var fileLinkActions: ((TranscriptFileLink) -> NSMenu?)?
@@ -1048,6 +1049,7 @@ final class MessageRow: Surface {
     let interrupted = item.role == .tool && item.isCommand != true && item.text == "Run interrupted"
     if disclosure && !summaryOnly {
       var (verb, subject) = item.rowTitle
+      verb = NativeStrings.text(verb)
       if insideGroup && item.isCommand == true { verb = "$" }
       if interrupted {
         verb = item.text
@@ -1378,7 +1380,7 @@ final class MessageRow: Surface {
       }
       var controlX = actionInset
       for (title, icon, action) in activityActions {
-        let button = s.button(title, icon, action)
+        let button = s.button(NativeStrings.text(title), icon, action)
         button.imagePosition = .imageLeading
         button.imageHugsTitle = true
         button.paint(s.panel, s.corner(8), s.line)

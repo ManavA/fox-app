@@ -34,8 +34,8 @@ extension Conversation {
     if fileDraft !== draft { startUploads(of: fileDraft) }
   }
 
-  private func startUploads(of target: Draft) {
-    guard online, let remote = server as? any TeamServer else { return }
+  func startUploads(of target: Draft) {
+    guard mayReply, online, let remote = server as? any TeamServer else { return }
     for (index, file) in target.files.enumerated()
     where file.terminalContext == nil && file.legacyFile == nil && target.currentUpload(index) == nil
       && !target.failedUploads.contains(index) && !target.isUploading(file) {

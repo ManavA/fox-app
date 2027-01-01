@@ -49,6 +49,10 @@ import Testing
     box.chat.replaceComposerPrompt(text)
     #expect(box.chat.editor.string == "Use \u{FFFC} and \u{FFFC} but not $other")
     #expect(box.chat.draft.text == text)
+    let nested = "📎 " + Conversation.fileReference("a $trail-map b.md")
+    box.chat.replaceComposerPrompt(nested)
+    #expect(box.chat.editor.string == "📎 \u{FFFC}")
+    #expect(box.chat.draft.text == nested)
   }
 
   @Test func theAttachMenuOffersWhatTheComputerAllows() throws {
@@ -181,6 +185,26 @@ import Testing
   }
 
   #if !FOX_STORE
+    @Test func cancellingDictationRestoresSelectedWords() throws {
+      let talk = try Talk()
+      defer { talk.window.close() }
+      let text = "Keep these words here"
+      let selection = NSRange(location: 5, length: 11)
+      talk.chat.replaceComposerPrompt(text)
+      talk.chat.editor.setSelectedRange(selection)
+      talk.chat.voicePlace = VoicePlace(range: selection)
+      talk.chat.discardDictation()
+      #expect(talk.chat.draft.text == text)
+
+      talk.chat.replaceComposerPrompt(text)
+      talk.chat.editor.setSelectedRange(selection)
+      talk.chat.voicePlace = VoicePlace(range: selection)
+      talk.chat.placeSpeech("other words")
+      #expect(talk.chat.draft.text == "Keep other words here")
+      talk.chat.discardDictation()
+      #expect(talk.chat.draft.text == text)
+    }
+
     @Test func discardingARecordingTakesItsWordsBack() throws {
       let talk = try Talk()
       defer { talk.window.close() }
