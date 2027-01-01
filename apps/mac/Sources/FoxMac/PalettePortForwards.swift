@@ -82,7 +82,8 @@
 
     func stopAll() { forwards.removeAll() }
 
-    func level(start: @escaping () -> Void) -> Palette.Level {
+    func level(servers: [TerminalDiscoveredServer] = [], forward: @escaping (UInt16) -> Void = { _ in },
+      start: @escaping () -> Void) -> Palette.Level {
       var actions = forwards.keys.sorted().compactMap { remote -> Command? in
         guard let local = forwards[remote]?.local,
           let url = URL(string: "http://127.0.0.1:\(local)/")
@@ -94,22 +95,27 @@
           next: { [weak self] in
             Palette.Level(
               prompt: "Port \(remote) · " + address,
-              commands: [
-                Command(address, "Open in browser", icon: "arrow.up.right.square") {
-                  Outside.open(url)
-                },
-                Command(address, "Copy address", icon: "doc.on.doc") { () -> Void in
-                  NSPasteboard.general.clearContents()
-                  NSPasteboard.general.setString(url.absoluteString, forType: .string)
-                },
-                Command(address, "Stop forwarding", icon: "stop.circle") { [weak self] in
-                  self?.forwards[remote] = nil
-                },
-              ])
+              commands: Self.actions(address, url) { self?.forwards[remote] = nil })
           })
+      }
+      var offered = Set(forwards.keys)
+      for server in servers.sorted(by: { $0.port < $1.port }) where offered.insert(server.port).inserted {
+        actions.append(Command("Forward a port", said("Forward localhost:%1$@", String(server.port)), icon: "server.rack",
+          subtitle: server.processName ?? "") { forward(server.port) })
       }
       actions.append(Command("Forward a port", "Forward a port…", icon: "plus", start))
       return Palette.Level(prompt: "Search forwarded ports…", commands: actions)
+    }
+
+    static func actions(_ address: String, _ url: URL, stop: @escaping () -> Void) -> [Command] {
+      [
+        Command(address, "Open in browser", icon: "arrow.up.right.square") { Outside.open(url) },
+        Command(address, "Copy address", icon: "doc.on.doc") { () -> Void in
+          NSPasteboard.general.clearContents()
+          NSPasteboard.general.setString(url.absoluteString, forType: .string)
+        },
+        Command(address, "Stop forwarding", icon: "stop.circle", stop),
+      ]
     }
 
     private func finish(remote: UInt16, connection: UUID) {
@@ -197,6 +203,27 @@
           data, _, _, error in
           if let error { done.resume(throwing: error) } else { done.resume(returning: data) }
         }
+      }
+    }
+  }
+
+  extension Workspace {
+    func forward(_ port: UInt16, from remote: RemoteServer) {
+      Task { [weak self] in
+        guard let self, here.connected, (try? await remote.previewTunnelAllowed()) == true else {
+          self?.report("The preview tunnel is unavailable on this computer.")
+          return
+        }
+        hereForwards?.start(port, server: remote) { [weak self] message in self?.report(message) }
+      }
+    }
+
+    /// The servers that run on the other computer, so that one of them is forwarded with a click.
+    func watchPaletteServers(_ view: Palette) {
+      guard live, here.destination?.local == false, let chat = contextChat?.id, facts(for: chat).connected,
+        let reader = server(for: chat) as? any TerminalDetailReader else { return }
+      view.serverTask = Task { [weak view] in
+        do { for try await list in reader.terminalDiscoveredServers(chat: chat) { view?.servers = list } } catch {}
       }
     }
   }

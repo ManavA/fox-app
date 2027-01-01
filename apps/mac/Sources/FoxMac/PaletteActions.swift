@@ -9,7 +9,7 @@ extension Workspace {
     overlay = false
     palette?.searchTask?.cancel()
     palette?.removeFromSuperview()
-    let actions = commandPaletteActions()
+    let actions = commandPaletteActions().map(Self.withMenuNames)
     let view = Palette(s, actions, "Search commands, projects, and chats…")
     view.appearance = appearance
     view.centered = true
@@ -31,7 +31,11 @@ extension Workspace {
     }
     view.changeShortcut = { [weak self] item, key in await self?.changePaletteShortcut(item, key: key) ?? (nil, nil) }
     palette = view
+    view.more = paletteCommands(beside: actions)
     view.showResults(paletteHome(actions))
+    #if !FOX_STORE
+      watchPaletteServers(view)
+    #endif
     addSubview(view)
     needsLayout = true
     window?.makeFirstResponder(view.field)
@@ -50,12 +54,13 @@ extension Workspace {
       }
     } + actions.filter { $0.group == "Recent chats" && !shown.contains($0.chatID ?? "") }.prefix(6)
     let commands = actions.filter { $0.group == "Actions" }
+    let every = commands + paletteCommands(beside: actions)
     let usual = ["Add project", "Open settings", "Change theme"]
     let newChat = commands.first { $0.icon == "square.and.pencil" && $0.next == nil && $0.title != "New chat without a project" }
       ?? commands.first { $0.title == "New chat without a project" }
     var titles = Set([newChat?.title].compactMap { $0 })
     let recent = (Self.recentPaletteCommands + usual).filter { titles.insert($0).inserted }
-      .compactMap { title in commands.first { $0.title == title } }.prefix(4)
+      .compactMap { title in every.first { $0.title == title } }.prefix(4)
     return chats + [newChat].compactMap { $0 } + recent
   }
 
@@ -200,11 +205,7 @@ extension Workspace {
     }
     if !terminals.isEmpty {
       items.append(Command(group, "Terminals", icon: "terminal", next: { [weak self] in
-        let items = self?.terminals.map { info in
-          Command("Terminals", info.label, icon: "terminal") { [weak self] in
-            self?.resumeWorkspaceTerminal(chat: info.threadId, terminal: info.terminalId)
-          }
-        } ?? []
+        let items = self.map { $0.terminals.map($0.terminalRow) } ?? []
         return Palette.Level(prompt: "Search terminals…", commands: items)
       }))
     }
@@ -225,25 +226,19 @@ extension Workspace {
     }
     #if !FOX_STORE
       if here.connected, let remote = hereServer as? RemoteServer, here.permissions.contains("terminal:operate"),
-        let app = owner?.root, let host = here.destination?.base.host,
+        let host = here.destination?.base.host,
         !["localhost", "127.0.0.1", "::1", "[::1]"].contains(host)
       {
         items.append(Command(group, "Forwarded ports", icon: "point.2.connected.trianglepath.dotted",
-          searchTerms: "port forwarding tunnel localhost", next: { [weak self, weak app] in
-            self?.hereForwards?.level {
+          searchTerms: "port forwarding tunnel localhost", next: { [weak self] in
+            self?.hereForwards?.level(servers: self?.palette?.servers ?? [], forward: { [weak self] port in self?.forward(port, from: remote) }) {
               self?.prompt("Forward a port", "Enter a loopback port on the connected computer.",
-                submit: "Forward") { [weak self, weak app] input in
+                submit: "Forward") { [weak self] input in
                 guard let port = UInt16(input), port > 0 else {
                   self?.report("Enter a port from 1 to 65535.")
                   return
                 }
-                Task { [weak self, weak app] in
-                  guard let self, here.connected, (try? await remote.previewTunnelAllowed()) == true else {
-                    self?.report("The preview tunnel is unavailable on this computer.")
-                    return
-                  }
-                  self.hereForwards?.start(port, server: remote) { [weak self] message in self?.report(message) }
-                }
+                self?.forward(port, from: remote)
               }
             } ?? Palette.Level(prompt: "Forwarded ports", commands: [])
           }))
@@ -255,6 +250,7 @@ extension Workspace {
         })
       }
     #endif
+    items += linkCommands
     items += paletteAppearanceActions
     items.append(Command(group, "Next agent that needs you", icon: "bell",
       searchTerms: "next agent waiting approval question needs you") { [weak self] in
@@ -425,7 +421,9 @@ extension Workspace {
         let items = themes.filter {
           slot == .system || (slot == .light ? $0.light != nil : $0.dark != nil)
         }.map { look in
-          Command(look.group, look.label, icon: "paintpalette") { [weak self] in
+          let chosen = slot == .system ? self?.p.look == look : self?.p.theme(for: slot) == look
+          return Command(look.group, look.label, icon: "paintpalette", subtitle: chosen ? "Current" : "", checked: chosen,
+            image: look.swatch(dark: slot == .dark || slot == .system && self?.s.dark == true)) { [weak self] in
             self?.changePaletteAppearance { $0.chooseTheme(look, for: slot) }
           }
         }
@@ -438,7 +436,7 @@ extension Workspace {
       themeAction("Change dark theme", slot: .dark),
       Command("Actions", "Change appearance", icon: "circle.lefthalf.filled", valueName: "Appearance", next: { [weak self] in
         Palette.Level(prompt: "Search appearance…", commands: Mode.allCases.map { mode in
-          Command("Change appearance", mode.rawValue, icon: "circle.lefthalf.filled") { [weak self] in
+          Command("Change appearance", mode.rawValue, icon: "circle.lefthalf.filled", checked: self?.p.mode == mode) { [weak self] in
             self?.changePaletteAppearance { $0.mode = mode }
           }
         })
@@ -446,9 +444,7 @@ extension Workspace {
     ]
     if !p.look.hasModes, p.lightTheme == nil, p.darkTheme == nil { actions.removeLast() }
     actions.append(Command("Actions", "Theme editor", icon: "paintbrush") { [weak self] in
-      guard let app = self?.owner?.root else { return }
-      app.openSettings(.appearance)
-      (app.preferences?.contentView as? Settings)?.editNativeTheme()
+      _ = self?.runKeyboardCommand("themeEditor.toggle")
     })
     return actions
   }
@@ -546,9 +542,11 @@ extension Workspace {
       }
     }
     let projectTitles = Set(projects.map(\.title))
-    let results = Palette.ranked(
-      local.filter { !projectTitles.contains($0.title) } + Palette.values(view.values, matching: phrase) + modelValues(phrase)
-        + titleResults + projects + settings, for: phrase)
+    let results = (Palette.ranked(
+      local.filter { !projectTitles.contains($0.title) } + view.further(phrase) + Palette.values(view.values, matching: phrase) + modelValues(phrase)
+        + terminalResults(phrase) + titleResults + projects + settings, for: phrase) + helpResults(phrase)).reduce(into: [Command]()) { rows, item in
+      if item.group != "Actions" || !rows.contains(where: { $0.group == "Actions" && $0.title == item.title }) { rows.append(item) }
+    }
     guard phrase.count >= 2, let search = historySearch(older: false) else {
       view.showResults(results, empty: "No matching results.")
       return

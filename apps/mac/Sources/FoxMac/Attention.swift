@@ -100,6 +100,9 @@ extension Preferences {
   private var observations = [String: Chat]()
   private var lastFrontChat: String?
   var center: UNUserNotificationCenter?
+  /// Tests stand in for macOS here.
+  var deliver: (@MainActor (UNNotificationRequest) async throws -> Void)?
+  var play: (String) -> Void = { NSSound(named: NSSound.Name($0))?.play() }
   private let hotKey = AttentionHotKey()
   private var alertsPanel: AlertsPanel?
 
@@ -145,7 +148,10 @@ extension Preferences {
     }
   }
 
+  var inFront: (() -> String?)?
+
   private var frontChat: String? {
+    if let inFront { return inFront() }
     guard let app, NSApp.isActive, let key = NSApp.keyWindow else { return nil }
     guard case .chat(let id) = ([app] + app.children).first(where: { $0.main === key })?.workspace.selected
     else { return nil }
@@ -198,8 +204,29 @@ extension Preferences {
     _ = await center.notificationCategories()
   }
 
+  private func maySpeak() async -> Bool {
+    guard let center else { return deliver != nil }
+    return await center.notificationSettings().authorizationStatus == .authorized
+  }
+
+  private func add(_ request: sending UNNotificationRequest) async throws {
+    if let deliver { try await deliver(request) } else { try await center?.add(request) }
+  }
+
+  private func mayPlay() async -> Bool {
+    guard let center else { return true }
+    return await center.notificationSettings().soundSetting == .enabled
+  }
+
+  /// Project and computer, as the person knows them.
+  static func place(_ chat: Chat, in workspace: Workspace) -> String {
+    [workspace.shell.projects.first { $0.id == chat.projectID }?.name, workspace.markStyle(for: chat.id)?.name]
+      .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+  }
+
   private func remove(_ id: String) {
     pending[id] = nil
+    for window in app.map({ [$0] + $0.children }) ?? [] { window.workspace.dropAlert(id) }
     center?.removeDeliveredNotifications(withIdentifiers: [id])
     center?.removePendingNotificationRequests(withIdentifiers: [id])
   }
@@ -222,6 +249,7 @@ extension Preferences {
     let muted = Set(chats.filter { workspace.isTabMuted(.chat($0.id)) }.map(\.id))
     let waiting = workspace.sidebar.attentionChats.filter { $0.id != front && current[$0.id] != nil }
     setWaiting(waiting, showPanel: workspace.p.attentionPanelEnabled != false)
+    if NSApp.isActive { for window in [app] + app.children { window.workspace.startAlertTimer() } }
     if alertsPanel?.isVisible == true { alertsPanel?.refresh() }
     for (id, notice) in pending where reachable.contains(ComputerID.computer(notice.chat.id) ?? "") {
       let row = current[notice.chat.id]
@@ -347,7 +375,6 @@ extension Preferences {
   }
 
   private func post(_ chat: Chat, kind: AttentionKind, workspace: Workspace, body: String? = nil) {
-    guard let center else { return }
     for (id, notice) in pending where notice.chat.id == chat.id && notice.kind == kind { remove(id) }
     let id = UUID().uuidString
     pending[id] = Notice(chat: chat, kind: kind)
@@ -357,9 +384,15 @@ extension Preferences {
       guard let self, pending[id] != nil, frontChat != chat.id else { return }
       let agent = workspace.facts(for: chat.id).providers.first { $0.instanceId == chat.model?.instanceId }?.title
       let notice = Self.words(chat, kind: kind, rows: rows, agent: agent, clock: workspace.s.timestampFormat)
+      guard await maySpeak() else {
+        guard pending[id] != nil, frontChat != chat.id, let app else { return }
+        let window = ([app] + app.children).first { $0.main.isKeyWindow } ?? app
+        window.workspace.showAlert(.init(id: id, chat: chat.id, title: chat.title, text: body ?? notice.body))
+        return
+      }
       let content = UNMutableNotificationContent()
       content.title = chat.title
-      if let name = workspace.markStyle(for: chat.id)?.name { content.subtitle = name }
+      content.subtitle = Self.place(chat, in: workspace)
       content.categoryIdentifier = notice.category
       content.body = body ?? notice.body
       pending[id]?.request = notice.request?.requestID
@@ -376,10 +409,10 @@ extension Preferences {
       let sound = workspace.p.alertSound ?? "Default"
       if mode == .sound && !["Glass", "Pop"].contains(sound) { content.sound = .default }
       do {
-        try await center.add(.init(identifier: id, content: content, trigger: nil))
+        try await add(.init(identifier: id, content: content, trigger: nil))
         guard pending[id] != nil, frontChat != chat.id else { remove(id); return }
-        if mode == .sound, ["Glass", "Pop"].contains(sound), await center.notificationSettings().soundSetting == .enabled {
-          NSSound(named: NSSound.Name(sound))?.play()
+        if mode == .sound, ["Glass", "Pop"].contains(sound), await mayPlay() {
+          play(sound)
         }
       } catch { remove(id) }
     }

@@ -37,7 +37,7 @@ final class WorkspaceNotice: Surface {
     actions.forEach { addSubview($0) }
   }
 
-  func place(_ text: String, in room: NSRect) {
+  func place(_ text: String, in room: NSRect, low: Bool = false) {
     isHidden = text.isEmpty
     guard !isHidden else { return }
     if label.stringValue != text { label.stringValue = text }
@@ -48,7 +48,7 @@ final class WorkspaceNotice: Surface {
     let text = label.cell?.cellSize(forBounds: NSRect(origin: .zero, size: full)) ?? .zero
     let width = min(widest, ceil(text.width) + trailing + 2)
     let height = max(40, ceil(text.height) + 18)
-    frame = NSRect(x: floor(room.midX - width / 2), y: room.minY + 8, width: width, height: height)
+    frame = NSRect(x: floor(room.midX - width / 2), y: low ? room.maxY - height - 16 : room.minY + 8, width: width, height: height)
     put(label, 14, floor((height - text.height) / 2), width - trailing, ceil(text.height))
     var x = width - 36
     for (action, slot) in zip(actions, widths).reversed() {
@@ -62,20 +62,32 @@ final class WorkspaceNotice: Surface {
 
 extension Workspace {
   var noticeChat: String { focused?.id ?? contextChat?.id ?? "" }
-  var warning: String { NativeStrings.text([connectionNotice, deviceNote, chatNotices[noticeChat] ?? ""].first { !$0.isEmpty } ?? "") }
+  var warning: String { NativeStrings.text([connectionNotice, showsAlert ? WindowAlert.words(alerts) : "", deviceNote, chatNotices[noticeChat] ?? ""].first { !$0.isEmpty } ?? "") }
+
+  /// What this chat has to say comes before news of other chats.
+  var showsAlert: Bool { connectionNotice.isEmpty && !alerts.isEmpty && chatNotices[noticeChat] == nil }
 
   func report(_ value: String) { report(value, in: noticeChat) }
 
   func report(_ value: String, in chat: String) {
     noticeTimers.removeValue(forKey: chat)?.cancel()
-    chatNotices[chat] = value.isEmpty ? nil : value
+    chatNotices[chat] = value.isEmpty ? nil : Self.joined(chatNotices[chat], value, after: noticeTimes[chat].map { -$0.timeIntervalSinceNow })
+    noticeTimes[chat] = value.isEmpty ? nil : .now
     if !value.isEmpty {
       noticeTimers[chat] = Task { [weak self, noticeLifetime] in
         do { try await Task.sleep(for: noticeLifetime) } catch { return }
         self?.report("", in: chat)
       }
     }
+    if !alerts.isEmpty { offerNoticeActions() }
     needsLayout = true
+  }
+
+  /// A message that came a moment ago has not been read yet, so the next one stands below it. What only said that work goes on makes room.
+  static func joined(_ old: String?, _ new: String, after seconds: TimeInterval?) -> String {
+    guard let old, let seconds, seconds < 1.5 else { return new }
+    let lines = old.components(separatedBy: "\n").filter { $0 != new && !$0.hasSuffix("…") }.suffix(2).map { NativeStrings.text($0) }
+    return (lines + [new]).joined(separator: "\n")
   }
 
   func reportConnection(_ value: String, actions: [(title: String, run: () -> Void)] = []) {
@@ -87,6 +99,7 @@ extension Workspace {
 
   func dismissNotice() {
     if !connectionNotice.isEmpty { reportConnection("") }
+    else if showsAlert { dropAlerts() }
     else if !deviceNote.isEmpty { showDeviceNote("") }
     else { report("", in: noticeChat) }
   }

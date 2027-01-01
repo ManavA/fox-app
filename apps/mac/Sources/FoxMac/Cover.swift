@@ -21,7 +21,7 @@ extension Application {
       case "Chat": return Self.chatCommandsOnPages.contains(title)
       case "Tab": return title.hasPrefix("Select Tab ") || ["Next Tab", "Previous Tab"].contains(title)
       case "Pane": return ["Quick Terminal", "New Terminal Tab", "Codex Terminal", "Claude Code Terminal",
-        "Confirm Terminal Close", "Confirm Terminal Paste"].contains(title)
+        "Confirm Terminal Close", "Confirm Terminal Paste", "Next Pane", "Previous Pane"].contains(title)
       case "Terminal": return false
       default: return !["Find Next", "Find Previous"].contains(title)
       }

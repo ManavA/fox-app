@@ -781,15 +781,26 @@ final class Transcript: OverlayScroll {
     }
   }
 
+  /// The message that has the focus, or else the last answer.
   func copyFocusedMessage() {
-    guard var view = window?.firstResponder as? NSView else { return }
+    if copyMessageInFocus() { return }
+    guard let text = lastAnswer else { return }
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(text, forType: .string)
+  }
+
+  var lastAnswer: String? { items.last { $0.role == .assistant && !$0.text.isEmpty }?.text }
+
+  private func copyMessageInFocus() -> Bool {
+    guard var view = window?.firstResponder as? NSView else { return false }
     if let editor = view as? NSTextView, editor.isFieldEditor,
       let control = editor.delegate as? NSView { view = control }
     while view !== self {
-      if let row = view as? MessageRow { row.copyMessage(); return }
-      guard let parent = view.superview else { return }
+      if let row = view as? MessageRow { row.copyMessage(); return true }
+      guard let parent = view.superview else { return false }
       view = parent
     }
+    return false
   }
 
   var answers = [String: String]()

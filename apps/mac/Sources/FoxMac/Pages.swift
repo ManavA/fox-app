@@ -597,6 +597,7 @@ extension Workspace {
     let view = pages[kind] ?? makePage(kind)
     pages[kind] = view
     addSubview(view, positioned: .below, relativeTo: shade)
+    addSubview(notice, positioned: .above, relativeTo: view)
     needsLayout = true
     layoutSubtreeIfNeeded()
     view.shownAgain()

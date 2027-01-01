@@ -126,7 +126,7 @@ import Testing
     let optional: Set = ["Recovered Drafts…", "Fox Connect…", "Close", "Access Settings…", "Privacy Policy…", "Split with Browser",
       "Terminal Layouts…", "Diagnostics…", "Dictate or Stop Dictation", "Allow Computer Control…", "Turn Off Computer Control",
       "Stop Computer Control", "Focus Web Address", "Reload Preview", "Back in Browser", "Forward in Browser", "Sign Out",
-      "Move to main window"]
+      "Move to main window", "Check for Updates…"]
     func names(_ entries: [MenuEntry]) -> [String] {
       entries.flatMap { entry -> [String] in
         switch entry {

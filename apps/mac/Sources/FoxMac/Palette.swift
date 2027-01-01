@@ -4,7 +4,8 @@ import FoxKit
 @MainActor struct Command {
   let group, title, key: String
   let flags: NSEvent.ModifierFlags
-  let icon, subtitle, searchTerms: String
+  let icon, subtitle: String
+  var searchTerms: String
   let chatID: String?
   let next: (() -> Palette.Level)?
   var image: NSImage?
@@ -87,6 +88,7 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
   private var levels: [(view: Level, query: String, selection: Int)] = []
   private let back = ActionButton()
   private let footer = OverlayFooter()
+  private(set) var hints = [OverlayFooter.Hint]()
   private let well = Surface()
   private let glass = NSImageView()
   private var backdrop: PaletteBackdrop?
@@ -98,6 +100,11 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
   var choices: [Command]
   var dismiss: (() -> Void)?
   var search: ((String) -> Void)?
+  /// Commands that only a search shows.
+  var more = [Command]()
+  var servers = [TerminalDiscoveredServer]()
+  var serverTask: Task<Void, Never>?
+  func further(_ query: String) -> [Command] { Self.matching(more, query) }
   var used: ((Command) -> Void)?
   var changeShortcut: ((Command, String) async -> (keys: String?, problem: String?))?
   private(set) var recording: Int?
@@ -242,8 +249,11 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
       hints.append(.init(label: "Change shortcut", keys: "⌘↩") { [weak self] in self?.editShortcut() })
     }
     if !choices.isEmpty {
+      hints.append(.init(label: "Navigate", keys: "↑↓"))
       hints.append(.init(label: "Open", keys: "↩") { [weak self] in self?.performSelection() })
     }
+    hints.append(.init(label: showsBack ? "Back" : "Close", keys: "esc") { [weak self] in self?.escape() })
+    self.hints = hints
     footer.show(hints, style: s)
   }
   private var selectedCommand: Command? {
@@ -308,6 +318,7 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
   }
   deinit {
     searchTask?.cancel()
+    serverTask?.cancel()
     archive?.cancel()
   }
   func controlTextDidChange(_ obj: Notification) {
@@ -338,7 +349,10 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
   }
   var values: [Command] { root.commands.filter { !$0.valueName.isEmpty } }
   func matching(_ query: String) -> [Command] {
-    level.commands.filter { item in
+    Self.matching(level.commands, query)
+  }
+  private static func matching(_ commands: [Command], _ query: String) -> [Command] {
+    commands.filter { item in
       PaletteMatch.rank(item.title, query, also: [item.group, item.subtitle, item.searchTerms, NativeStrings.text(item.title), NativeStrings.text(item.group)]) != nil
     }
   }
@@ -360,7 +374,9 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     guard !query.allSatisfy(\.isWhitespace) else { return commands }
     var groups = [(name: String, best: Int, rows: [(rank: Int, item: Command)])]()
     for item in commands {
-      let rank = PaletteMatch.rank(item.title, query, also: [item.group, item.subtitle, item.searchTerms]) ?? PaletteMatch.last
+      let also = [item.group, item.subtitle, item.searchTerms]
+      let rank = min(PaletteMatch.rank(item.title, query, also: also) ?? PaletteMatch.last,
+        PaletteMatch.rank(NativeStrings.text(item.title), query, also: also) ?? PaletteMatch.last)
       if let index = groups.firstIndex(where: { $0.name == item.group }) {
         groups[index].best = min(groups[index].best, rank)
         groups[index].rows.append((rank, item))

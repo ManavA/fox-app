@@ -310,7 +310,7 @@ import FoxKit
     workspace.owner = self
     main.delegate = self
     main.isReleasedWhenClosed = false
-    main.contentMinSize = NSSize(width: 500, height: 530)
+    main.contentMinSize = NSSize(width: 400, height: 360)
     if let lastScreen {
       Motion.starting = true
       workspace.recall(lastScreen)
@@ -346,6 +346,7 @@ import FoxKit
   }
   private var watchingAppearance = false
   private var shelfFilled = false
+  var help: HelpWindow?
   func applyChromeAppearance(refreshSettings: Bool = true) {
     let appearance = workspace.appearance
     main.appearance = appearance
@@ -363,6 +364,8 @@ import FoxKit
     #endif
     firstRun?.updateAppearance(workspace.s)
     tour.updateAppearance(workspace.s)
+    help?.appearanceSource = main
+    help?.guide.apply(workspace.s)
     if refreshSettings { settings?.render() }
   }
   private var quickEntry: QuickEntry?
@@ -701,7 +704,10 @@ import FoxKit
       case .connecting: if w.connectionNotice.isEmpty, computers.isEmpty { w.reportConnection("Connecting…") }
       case .waiting where !computers.isEmpty: w.reportConnection("")
       case .waiting: w.reportConnection("Connection lost. Retrying… Your drafts are saved.")
-      case .needsPairing: w.reportConnection("Pair again from File → Connect to Server…")
+      case .needsPairing:
+        w.reportConnection("This computer no longer knows this app. Connect again.", actions: [
+          (NativeStrings.text("Connect…"), { [weak self] in self?.disconnect?() }),
+        ])
       case .failed(let message): w.reportConnection(message)
       case .ready: break
       }
@@ -1263,7 +1269,7 @@ import FoxKit
       add(
         "Pane", step == 1 ? "Next Pane" : "Previous Pane", String(UnicodeScalar(NSF6FunctionKey)!),
         step == 1 ? [] : [.shift]
-      ) { _, w in w.cycle(step) }
+      ) { _, w in w.cycleAreas(step) }
     }
     #if !FOX_STORE
       add("Pane", "Focus Web Address", "l", [.command, .option]) { _, w in
@@ -1283,6 +1289,7 @@ import FoxKit
       add(clientName, "Privacy Policy…") { _, w in StoreWelcome.privacy(w.s) }
       if root.destination == nil { items.removeAll { $0.title == "Sign Out" } }
     #endif
+    add("Help", "Fox Help") { a, _ in a.root.openHelp() }
     add("Help", "Set Up Fox…") { a, _ in a.root.showFirstRun() }
     add("Help", "Show the walkthrough") { a, _ in a.root.tour.startWalk() }
     add("Help", "See what else Fox can do") { a, _ in a.root.tour.openFromMenu() }

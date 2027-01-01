@@ -686,6 +686,7 @@ extension Workspace {
       needsLayout = true
       updateSidebar()
       rebuildStrip()
+      if !alerts.isEmpty { offerNoticeActions() }
       changed?()
     }
     if markRead, case .chat(let chat) = pane, live && facts(for: chat).connected,
@@ -719,10 +720,6 @@ extension Workspace {
     else { return }
     readResults[id] = result
     if chat.unread { sendRead(id) }
-  }
-  func cycle(_ step: Int) {
-    guard let target = selected, let i = leaves.firstIndex(of: target) else { return }
-    focus(leaves[(i + step + leaves.count) % leaves.count])
   }
   var effectiveZoom: Pane? {
     zoomed ?? (zoomedTerminalTab != nil && zoomedTerminalTab == tabs.active ? selected : nil)
