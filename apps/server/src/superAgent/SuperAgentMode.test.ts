@@ -145,7 +145,10 @@ it.effect("stays off after every restart when it was turned off without the desk
   Effect.gen(function* () {
     // A background server that the app only joined has no pipe to it.
     const first = yield* setup({ available: false });
+    for (const app of ["", "native-"]) first.files.add(`/state/${app}super-agent-approval.bin`);
     expect((yield* first.mode.turnOff).on).toBe(false);
+    // So that nothing comes back when only the note is deleted.
+    expect([...first.files]).toEqual(["/state/super-agent-off"]);
     for (let start = 0; start < 2; start++) {
       const next = yield* setup({ kept: true, files: first.files });
       expect(yield* next.mode.active).toBe(false);

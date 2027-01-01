@@ -25,6 +25,8 @@ import * as ServerSettings from "../serverSettings.ts";
 const READ_WAIT = "5 seconds";
 /** Written by this server and by the desktop app. While it exists, no kept yes counts. */
 const OFF_NOTE = "super-agent-off";
+/** What the desktop apps keep. Only they can end its secret, which they do when they see the note. */
+const KEPT_YES = ["super-agent-approval.bin", "native-super-agent-approval.bin"];
 
 export interface SuperAgentModeShape {
   readonly active: Effect.Effect<boolean>;
@@ -98,7 +100,8 @@ export const make = Effect.gen(function* () {
   const known = yield* Deferred.make<void>();
   let untilQuit = false;
   const fileSystem = yield* FileSystem.FileSystem;
-  const offNote = `${(yield* ServerConfig).stateDir}/${OFF_NOTE}`;
+  const { stateDir } = yield* ServerConfig;
+  const offNote = `${stateDir}/${OFF_NOTE}`;
   let turnedOff = yield* fileSystem.exists(offNote).pipe(Effect.orElseSucceed(() => false));
   /** Counts the turn offs. A yes counts only for the question that came after the last one. */
   let turn = 0;
@@ -118,6 +121,11 @@ export const make = Effect.gen(function* () {
     yield* fileSystem.writeFileString(offNote, "").pipe(
       Effect.catch((error) =>
         Effect.logWarning("Super agent mode may be on again after a restart", error),
+      ),
+      Effect.andThen(
+        Effect.forEach(KEPT_YES, (name) =>
+          fileSystem.remove(`${stateDir}/${name}`, { force: true }).pipe(Effect.ignore),
+        ),
       ),
       saving.withPermit,
     );
