@@ -84,6 +84,19 @@ struct Endpoint: Sendable {
 }
 
 final class NoRedirect: NSObject, URLSessionTaskDelegate {
+  private let uploadProgress: (@Sendable (Double) -> Void)?
+
+  init(uploadProgress: (@Sendable (Double) -> Void)? = nil) {
+    self.uploadProgress = uploadProgress
+  }
+
+  func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
+    totalBytesSent: Int64, totalBytesExpectedToSend: Int64
+  ) {
+    guard totalBytesExpectedToSend > 0 else { return }
+    uploadProgress?(min(1, Double(totalBytesSent) / Double(totalBytesExpectedToSend)))
+  }
+
   func urlSession(
     _ session: URLSession, task: URLSessionTask,
     willPerformHTTPRedirection response: HTTPURLResponse,
@@ -474,7 +487,9 @@ extension SignIn {
       to: file, progress: progress)
   }
 
-  func transfer(_ path: String, bytes: Data?, mime: String?) async throws -> Data {
+  func transfer(_ path: String, bytes: Data?, mime: String?,
+    uploadProgress: (@Sendable (Double) -> Void)? = nil
+  ) async throws -> Data {
     let prefix = bytes == nil ? "/api/assets/" : "/api/attachments/upload/"
     guard path.hasPrefix(prefix), !path.contains("\\"), !path.contains(".."),
       let url = URL(string: path, relativeTo: endpoint.base)?.absoluteURL,
@@ -487,7 +502,8 @@ extension SignIn {
       request.setValue(mime, forHTTPHeaderField: "Content-Type")
       request.httpBody = bytes
     }
-    let (stream, response) = try await session.bytes(for: request)
+    let delegate = uploadProgress.map { NoRedirect(uploadProgress: $0) }
+    let (stream, response) = try await session.bytes(for: request, delegate: delegate)
     guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
       response.expectedContentLength <= 52_428_800
     else { throw FoxClientError.rejected("Attachment transfer") }

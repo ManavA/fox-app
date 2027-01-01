@@ -153,6 +153,8 @@ final class PaneView: Surface, NSSearchFieldDelegate {
   private var interruptedOffer: InterruptedTerminalOffer?
   private let dropLabel = MaskingLabel(labelWithString: "")
   private let dropProgress = WorkingSign()
+  private let dropPercent = NSTextField(labelWithString: "")
+  private var dropRunning = false
   private var dropAction: ActionButton?
   private var copyDroppedPath: ActionButton?
   private var gridConflict = false
@@ -263,6 +265,9 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     dropLabel.textColor = s.text
     dropLabel.font = s.font(-2)
     dropLabel.lineBreakMode = .byTruncatingTail
+    dropPercent.textColor = s.muted
+    dropPercent.font = s.font(-2)
+    dropPercent.alignment = .right
     dropBanner.paint(s.panel, s.corner(6), s.line)
     term.onFindStatus = { [weak self] selected, total in
       guard let self else { return }
@@ -299,8 +304,17 @@ final class PaneView: Surface, NSSearchFieldDelegate {
       }
       dropAction = status == "Drop to insert the path" ? nil : action
       copyDroppedPath = copy
-      dropProgress.isHidden = !running
-      dropBanner.subviews = [dropLabel, dropProgress] + [dropAction, copy].compactMap { $0 }
+      dropRunning = running
+      dropProgress.isHidden = !running || !dropPercent.stringValue.isEmpty
+      dropPercent.isHidden = !running || dropPercent.stringValue.isEmpty
+      dropBanner.subviews = [dropLabel, dropProgress, dropPercent] + [dropAction, copy].compactMap { $0 }
+      needsLayout = true
+    }
+    term.onDropProgress = { [weak self] fraction in
+      guard let self else { return }
+      dropPercent.stringValue = fraction.map { $0.formatted(.percent.precision(.fractionLength(0)).locale(NativeStrings.locale)) } ?? ""
+      dropPercent.isHidden = !dropRunning || fraction == nil
+      dropProgress.isHidden = !dropRunning || fraction != nil
       needsLayout = true
     }
     findControls = [
@@ -583,8 +597,9 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     if !dropBanner.isHidden {
       let width = max(0, w - 16)
       put(dropBanner, 8, max(start, bounds.height - 38), width, 30)
-      dropBanner.put(dropLabel, 8, 6, max(0, width - (copyDroppedPath == nil ? 94 : 156)), 18)
+      dropBanner.put(dropLabel, 8, 6, max(0, width - (copyDroppedPath == nil ? (dropPercent.isHidden ? 94 : 123) : 156)), 18)
       dropBanner.put(dropProgress, width - 88, 6, 18, 18)
+      dropBanner.put(dropPercent, width - 113, 6, 43, 18)
       if let dropAction { dropBanner.put(dropAction, width - 62, 2, 58, 26) }
       if let copyDroppedPath { dropBanner.put(copyDroppedPath, width - 146, 2, 82, 26) }
     }
@@ -1172,7 +1187,7 @@ extension Workspace {
   func linkTerminalFiles(_ view: TerminalView, _ ref: TerminalRef) {
     if let remote = server(for: ref.chatID) as? RemoteServer {
       view.usesLocalDropPaths = facts(for: ref.chatID).destination?.local == true
-      view.resolveDroppedURL = { url in try await remote.uploadTerminalFile(url, threadID: ref.chatID) }
+      view.resolveDroppedUpload = { url, progress in try await remote.uploadTerminalFile(url, threadID: ref.chatID, progress: progress) }
       view.openFileLink = { [weak self, weak view] candidates in
         guard let workspace = view?.terminalWorkspace ?? self,
           workspace.allowsWorkspaceOperation("orchestration:operate"),

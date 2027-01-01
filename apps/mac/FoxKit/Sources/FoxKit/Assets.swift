@@ -28,7 +28,9 @@ extension RemoteServer {
     return Attachment(
       type: type, id: slot.attachmentId, name: name, mimeType: mime, sizeBytes: data.count)
   }
-  package func uploadTerminalFile(_ url: URL, threadID: ChatID) async throws -> String {
+  package func uploadTerminalFile(_ url: URL, threadID: ChatID,
+    progress: (@Sendable (Double) -> Void)? = nil
+  ) async throws -> String {
     struct Input: Encodable {
       let type = "file"
       let terminalThreadId, name, mimeType: String
@@ -55,7 +57,7 @@ extension RemoteServer {
       guard let path = slot.terminalPath else {
         throw FoxClientError.rejected("Update the terminal server to upload files.")
       }
-      _ = try await link.transfer(slot.relativeUrl, bytes: data, mime: mime)
+      _ = try await link.transfer(slot.relativeUrl, bytes: data, mime: mime, uploadProgress: progress)
       try Task.checkCancellation()
       return path
     } catch {
