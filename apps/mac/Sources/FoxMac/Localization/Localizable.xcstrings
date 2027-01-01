@@ -1,6 +1,30 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Copy %1$@ into this copy": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "%1$@ in diesen Worktree kopieren"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Copiar %1$@ a este worktree"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Copier %1$@ dans ce worktree"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%1$@ をこのワークツリーにコピー"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "%1$@을(를) 이 워크트리에 복사"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Kopiuj %1$@ do tego worktree"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Copiar %1$@ para este worktree"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Скопировать %1$@ в это рабочее дерево"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Kopiera %1$@ till det här worktree"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "将 %1$@ 复制到此工作树"}}
+    }},
+    "Copy these files into new copies": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Diese Dateien in neue Worktrees kopieren"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Copiar estos archivos en los worktrees nuevos"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Copier ces fichiers dans les nouveaux worktrees"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "これらのファイルを新しいワークツリーにコピー"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "이 파일을 새 워크트리에 복사"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Kopiuj te pliki do nowych worktree"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Copiar estes arquivos para novos worktrees"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Копировать эти файлы в новые рабочие деревья"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Kopiera de här filerna till nya worktrees"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "将这些文件复制到新工作树"}}
+    }},
     "%1$@ asks to try plans and turn them on. Allow it only if you asked for it there yourself.": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "%1$@ möchte Pläne ausprobieren und einschalten. Erlaube es nur, wenn du dort selbst darum gebeten hast."}},
       "es": {"stringUnit": {"state": "translated", "value": "%1$@ pide probar planes y activarlos. Permítelo solo si lo pediste tú allí."}},

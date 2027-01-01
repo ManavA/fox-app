@@ -35,12 +35,15 @@ extension ChatLimit {
 
 /// What the one line above the message box says.
 struct ChatNotice {
-  enum Kind: String { case unsent, group, signIn, limit, handoff, guest, clash, shared, plan }
+  enum Kind: String { case unsent, group, signIn, limit, handoff, guest, copy, clash, shared, plan }
   enum Tone { case calm, clash, failed }
   struct Action {
     let title: String
     var primary = false
     var menu: [(String, () -> Void)] = []
+    /// The entries of the menu that are chosen.
+    var marks = Set<String>()
+    var spoken: String?
     var run: () -> Void = {}
   }
   let kind: Kind
@@ -51,7 +54,7 @@ struct ChatNotice {
   var open: (() -> Void)?
 
   var face: String {
-    ([kind.rawValue, text] + actions.map { $0.title + "\($0.primary)\($0.menu.map(\.0))" }).joined(separator: "\n")
+    ([kind.rawValue, text] + actions.map { $0.title + "\($0.primary)\($0.menu.map(\.0))\($0.marks.sorted())" }).joined(separator: "\n")
   }
 }
 
@@ -111,7 +114,9 @@ final class ComposerNotice: Surface {
         }
         button.keyEquivalent = ""
         button.lineBreakMode = .byTruncatingTail
-        if !action.menu.isEmpty { button.setAccessibilityLabel(NativeStrings.text("More agents")) }
+        if let name = action.spoken ?? (action.menu.isEmpty ? nil : NativeStrings.text("More agents")) {
+          button.setAccessibilityLabel(name)
+        }
         addSubview(button)
         return button
       }
@@ -135,7 +140,11 @@ final class ComposerNotice: Surface {
     guard !action.menu.isEmpty else { action.run(); return }
     let menu = NSMenu()
     menu.appearance = effectiveAppearance
-    for (title, run) in action.menu { menu.addItem(NoticeMenuItem(title, run)) }
+    for (title, run) in action.menu {
+      let item = NoticeMenuItem(title, run)
+      item.state = action.marks.contains(title) ? .on : .off
+      menu.addItem(item)
+    }
     menu.popUp(positioning: nil, at: NSPoint(x: 0, y: buttons[index].bounds.maxY + 4), in: buttons[index])
   }
 
@@ -197,6 +206,11 @@ private final class NoticeMenuItem: NSMenuItem {
   var shareKey: String?
   var shareTask: Task<Void, Never>?
   var answeredGuests = Set<String>()
+  var copyQuestion: CopyQuestion?
+  /// Files the person does not want along, and folders they answered.
+  var leftFiles = Set<String>(), answeredFolders = Set<String>()
+  var answeredOffer = false
+  var copyTask: Task<Void, Never>?
   var clashes: ClashWatch?
   var clashObserver: (any NSObjectProtocol)?
   var clock: Task<Void, Never>?
@@ -205,6 +219,8 @@ private final class NoticeMenuItem: NSMenuItem {
 
   func stop() {
     shareTask?.cancel()
+    copyTask?.cancel()
+    copyTask = nil
     clock?.cancel()
     clock = nil
     clockDate = nil
@@ -325,6 +341,7 @@ extension Conversation {
     if let share, let message = share.pending.first(where: { !noticeState.answeredGuests.contains($0.id) }) {
       return guestNotice(message)
     }
+    if let notice = copyNotice(row) { return notice }
     if let clash = noticeState.clashes?.clash(id), let other = clash.other(than: id) {
       return ChatNotice(kind: .clash, text: said("Also changed by “%1$@”: %2$@", other.title, clash.symbol),
         symbol: "exclamationmark.triangle", tone: .clash, open: { [weak self] in self?.showClash(clash) })
@@ -337,6 +354,63 @@ extension Conversation {
         noticeState.share = nil
         ask({ try await server.stopGuestShare(self.id, share: share.id) }) { $0.noticeState.share = share }
       }])
+  }
+
+  func acceptCopyQuestion(_ question: CopyQuestion?) {
+    guard question != noticeState.copyQuestion else { return }
+    noticeState.copyQuestion = question
+    refreshNotice()
+  }
+
+  private func watchCopyQuestions(_ row: Chat) {
+    guard noticeState.copyTask == nil, live, window != nil, row.worktreePath != nil,
+      let host = server as? any CopyFilesHost else { return }
+    noticeState.copyTask = Task { [weak self, id] in
+      do {
+        for try await question in host.copyQuestions(id) {
+          guard !Task.isCancelled, let self else { return }
+          acceptCopyQuestion(question)
+        }
+      } catch {}
+    }
+  }
+
+  private func copyNotice(_ row: Chat) -> ChatNotice? {
+    watchCopyQuestions(row)
+    guard let question = noticeState.copyQuestion, let host = server as? any CopyFilesHost else { return nil }
+    let state = noticeState, files = question.offered
+    if !files.isEmpty, !state.answeredOffer {
+      let chosen = files.filter { !state.leftFiles.contains($0) }
+      func answer(_ files: [String]) {
+        state.answeredOffer = true
+        ask({ try await host.copyFiles(self.id, files: files, folders: []) }) { $0.noticeState.answeredOffer = false }
+      }
+      let words = NativeStrings.text("Copy these files into new copies")
+      var actions = [ChatNotice.Action(title: NativeStrings.text("Not now")) { answer([]) }]
+      if !chosen.isEmpty { actions.insert(.init(title: NativeStrings.text("Copy"), primary: true) { answer(chosen) }, at: 0) }
+      if files.count > 1 {
+        actions.append(.init(title: "…", menu: files.map { file in (file, { [weak self] in
+          self?.noticeState.leftFiles.formSymmetricDifference([file])
+          self?.refreshNotice()
+        }) }, marks: Set(chosen), spoken: words))
+      }
+      return ChatNotice(kind: .copy, text: chosen.isEmpty ? words : words + ": " + chosen.joined(separator: ", "),
+        symbol: "doc.on.doc", actions: actions)
+    }
+    guard let folder = question.large.first(where: { !state.answeredFolders.contains($0.path) }), let bytes = folder.bytes else { return nil }
+    return ChatNotice(kind: .copy, text: folder.path + "  " + ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file),
+      symbol: "folder.badge.plus", actions: [
+        .init(title: NativeStrings.text("Copy"), primary: true, spoken: said("Copy %1$@ into this copy", folder.path)) { [weak self] in
+          state.answeredFolders.insert(folder.path)
+          self?.ask({ [weak self] in
+            if let self { try await host.copyFiles(self.id, files: [], folders: [folder.path]) }
+          }) { $0.noticeState.answeredFolders.remove(folder.path) }
+        },
+        .init(title: NativeStrings.text("Not now")) { [weak self] in
+          state.answeredFolders.insert(folder.path)
+          self?.refreshNotice()
+        },
+      ])
   }
 
   private func planNotice() -> ChatNotice? {
