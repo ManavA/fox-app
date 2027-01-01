@@ -106,7 +106,7 @@
       NativeStrings.text("Codex comes with this edition of Fox. Use the ChatGPT account you already have.")
     }
     static var limits: String {
-      NativeStrings.text("Codex asks before each step, because it cannot limit itself in the App Store edition.")
+      NativeStrings.text("Codex works only in the folders you choose. Unless you give it full access, it asks before each step.")
     }
 
     static func present(_ style: Style, server: RemoteServer?, on window: NSWindow) {

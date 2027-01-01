@@ -109,17 +109,17 @@
       "sv": {"stringUnit": {"state": "translated", "value": "Codex ingår i den här utgåvan av Fox. Använd det ChatGPT-konto du redan har."}},
       "zh": {"stringUnit": {"state": "translated", "value": "此版本的 Fox 自带 Codex。使用你现有的 ChatGPT 账户即可。"}}
     } },
-    "Codex asks before each step, because it cannot limit itself in the App Store edition.": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Codex fragt vor jedem Schritt, weil es sich in der App-Store-Ausgabe nicht selbst einschränken kann."}},
-      "es": {"stringUnit": {"state": "translated", "value": "Codex pregunta antes de cada paso, porque no puede limitarse en la edición de la App Store."}},
-      "fr": {"stringUnit": {"state": "translated", "value": "Codex demande avant chaque étape, car il ne peut pas se limiter lui-même dans l’édition App Store."}},
-      "ja": {"stringUnit": {"state": "translated", "value": "App Store版ではCodexが自身を制限できないため、各手順の前に確認します。"}},
-      "ko": {"stringUnit": {"state": "translated", "value": "App Store 에디션에서는 Codex가 스스로를 제한할 수 없어 각 단계 전에 묻습니다."}},
-      "pl": {"stringUnit": {"state": "translated", "value": "Codex pyta przed każdym krokiem, bo w wersji z App Store nie może sam się ograniczać."}},
-      "pt-BR": {"stringUnit": {"state": "translated", "value": "O Codex pergunta antes de cada etapa, pois não pode se limitar na edição da App Store."}},
-      "ru": {"stringUnit": {"state": "translated", "value": "Codex спрашивает перед каждым шагом, так как в версии из App Store не может ограничивать себя сам."}},
-      "sv": {"stringUnit": {"state": "translated", "value": "Codex frågar före varje steg, eftersom det inte kan begränsa sig självt i App Store-utgåvan."}},
-      "zh": {"stringUnit": {"state": "translated", "value": "在 App Store 版本中，Codex 无法自我限制，因此每一步之前都会询问。"}}
+    "Codex works only in the folders you choose. Unless you give it full access, it asks before each step.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Codex arbeitet nur in den Ordnern, die du auswählst. Ohne Vollzugriff fragt es vor jedem Schritt."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Codex trabaja solo en las carpetas que elijas. Si no le das acceso completo, pregunta antes de cada paso."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Codex travaille uniquement dans les dossiers que vous choisissez. Sans accès complet, il demande avant chaque étape."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "Codexは選んだフォルダでのみ動作します。フルアクセスを与えない限り、各手順の前に確認します。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "Codex는 선택한 폴더에서만 작업합니다. 전체 접근을 허용하지 않으면 각 단계 전에 묻습니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Codex działa tylko w wybranych folderach. Bez pełnego dostępu pyta przed każdym krokiem."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "O Codex trabalha só nas pastas escolhidas. Sem acesso total, ele pergunta antes de cada etapa."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Codex работает только в выбранных папках. Без полного доступа он спрашивает перед каждым шагом."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Codex arbetar bara i mapparna du väljer. Utan full åtkomst frågar det före varje steg."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "Codex 只在你选择的文件夹中工作。除非你授予完全访问权限，否则每一步之前都会询问。"}}
     } },
     "On this Mac": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Auf diesem Mac"}},
