@@ -54,3 +54,81 @@ import Testing
     }
   }
 }
+
+extension DailyPictures {
+  private static func dialog(_ form: SettingsForm, _ name: String) throws {
+    form.dialog.layout()
+    let view = try #require(form.dialog.panel.contentView)
+    view.layoutSubtreeIfNeeded()
+    try save(view, name)
+  }
+
+  @Test func schedule() async throws {
+    NativeStrings.choice = Self.language
+    defer { NativeStrings.choice = nil }
+    for (mode, tone) in [(Mode.light, "light"), (.dark, "dark")] {
+      var look = Preferences()
+      look.mode = mode
+      look.language = Self.language
+      let offers: JSONValue = .object(["capabilities": .object(["scheduledTaskGateScripts": .bool(true), "scheduledTaskCheckChoice": .bool(true), "scheduledTaskWhenAsleep": .bool(true)])])
+      let fixture = try SettingsPagesFixture(look, changes: ["environment": offers])
+      await fixture.open(.scheduling)
+      try Self.save(fixture.settings, "tasks-" + tone)
+      let host = try fixture.settings.hostPage(fixture.rows)
+      let task = try JSONDecoder().decode(JSONValue.self, from: Data(#"{"id":"n","title":"News of the day","prompt":"Write down what is new.","gateScript":"git fetch && git log HEAD..@{u} --oneline","gateWhen":"changed","schedule":{"type":"fixed_time","timeOfDay":"09:00"},"whenAsleep":"run_once"}"#.utf8))
+      let (form, save) = try #require(fixture.settings.scheduleForm(host, task: task, draft: nil))
+      form.finish(save)
+      let options = try #require((form.dialog.panel.contentView.map(lookViews) ?? []).compactMap { $0 as? ScheduleOptions }.first)
+      options.run = { _ in .object(["outcome": .string("passed"), "output": .string("3f2a Add the legend\n91bc Correct the scale")]) }
+      await options.tryNow(project: "p", thread: nil, strategy: nil)
+      try Self.dialog(form, "task-" + tone)
+      let rows = [("started", 1, nil, "c"), ("nothing_to_do", 4, nil, nil), ("check_failed", 1, "git: not found", nil), ("ran_late", 3, nil, nil)] as [(String, Int, String?, String?)]
+      let entries = rows.enumerated().map { index, row in
+        JSONValue.object(["kind": .string(row.0), "count": .number(Double(row.1)), "detail": row.2.map(JSONValue.string) ?? .null, "threadId": row.3.map(JSONValue.string) ?? .null,
+          "lastAt": .string(ISO8601DateFormatter().string(from: .now.addingTimeInterval(Double(-3600 * (index + 1)))))])
+      }
+      let history = SettingsForm(fixture.workspace.s, title: NativeStrings.text("History") + " · News of the day", verb: "Done", language: Self.language)
+      let list = ScheduleHistoryList(ScheduleHistory.lines(entries), style: fixture.workspace.s) { _ in }
+      history.block(list, height: list.tall(history.dialog.contentWidth))
+      history.finish { nil }
+      try Self.dialog(history, "history-" + tone)
+    }
+  }
+
+  @Test func prompts() async throws {
+    NativeStrings.choice = Self.language
+    defer { NativeStrings.choice = nil }
+    for (mode, tone, width) in [(Mode.light, "light", 1100.0), (.dark, "dark", 1100), (.light, "small", 700)] {
+      let server = PromptServer([SavedPrompt(place: .project, name: "review-file", text: "Review {file} for {what to look for}."),
+        SavedPrompt(place: .shared, name: "pull-request", text: "Write the text of the pull request. Name each change once, and say how you checked it."),
+        SavedPrompt(place: .all, name: "release-notes", text: "Write the notes of this release.")])
+      let app = try Self.stage(mode, NSSize(width: width, height: 560), server)
+      app.workspace.permissions = ["orchestration:operate"]
+      let chat = try #require(app.workspace.focused)
+      chat.editor.string = "/"
+      chat.editor.setSelectedRange(NSRange(location: 1, length: 0))
+      chat.editor.didChangeText()
+      try await soon("prompts") { chat.suggestions.values.contains { $0.hasPrefix("prompt:") } }
+      app.workspace.layoutSubtreeIfNeeded()
+      try Self.save(app.workspace, "slash-" + tone)
+      guard width > 800 else { continue }
+      let prompts = try #require(chat.savedPrompts)
+      let save = SavePromptForm(chat.s, prompts, text: "Write all of it again, with {tone}.", project: "trail-map") { _ in }
+      save.name.stringValue = "Release notes"
+      save.place?.selectItem(at: 1)
+      save.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+      await save.save()
+      try Self.dialog(save.form, "save-" + tone)
+      let fill = PromptBlanksForm(chat.s, (await server.prompts)[0]) { _ in }
+      fill.form.finish { nil }
+      try Self.dialog(fill.form, "fill-" + tone)
+      let form = SettingsForm(chat.s, title: "Saved prompts", verb: "Done")
+      form.second = ("Save this message", {})
+      let list = PromptList(chat.s, prompts, use: { _ in }, edit: { _ in })
+      await list.load()
+      form.block(list, height: list.wanted)
+      form.finish { nil }
+      try Self.dialog(form, "list-" + tone)
+    }
+  }
+}

@@ -313,6 +313,9 @@ extension Conversation {
     if place.canStoreComposerSecret && place.permissions.contains("orchestration:operate") {
       menu.chatAction("Secret…") { [weak self] in self?.askForComposerSecret() }
     }
+    if savedPrompts != nil {
+      menu.chatAction(NativeStrings.text("Saved prompts")) { [weak self] in self?.showSavedPrompts() }
+    }
     addTeamItems(to: menu)
     if menu.items.count == 1 { pick() }
     else { menu.popUp(positioning: nil, at: .zero, in: attach) }

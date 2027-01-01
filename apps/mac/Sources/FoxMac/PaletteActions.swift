@@ -283,6 +283,10 @@ extension Workspace {
             self?.changePaletteAppearance { $0.appLook = style }
           })
       }
+      if focused?.savedPrompts != nil {
+        items.append(Command(group, NativeStrings.text("Saved prompts"), icon: "text.bubble",
+          searchTerms: "saved prompts save as prompt template snippet") { [weak self] in self?.focused?.showSavedPrompts() })
+      }
       let muted = isTabMuted(.chat(chat.id))
       items.append(Command(group, muted ? "Unmute" : "Mute", icon: muted ? "bell" : "bell.slash") { [weak self] in
         self?.toggleTabMute(.chat(chat.id))

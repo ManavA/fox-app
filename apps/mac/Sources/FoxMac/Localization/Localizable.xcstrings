@@ -1,6 +1,54 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "/%1$@ is there already.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "/%1$@ ist schon vorhanden."}},
+      "es": {"stringUnit": {"state": "translated", "value": "/%1$@ ya existe."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "/%1$@ existe déjà."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "/%1$@ はすでにあります。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "/%1$@이(가) 이미 있습니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "/%1$@ już istnieje."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "/%1$@ já existe."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "/%1$@ уже есть."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "/%1$@ finns redan."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "/%1$@ 已存在。"}}
+    }},
+    "Give the prompt a name and a text.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Gib dem Prompt einen Namen und einen Text."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Pon un nombre y un texto al prompt."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Donnez un nom et un texte au prompt."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "プロンプトに名前と本文を入力してください。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "프롬프트에 이름과 내용을 입력하세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Podaj nazwę i treść promptu."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Dê um nome e um texto ao prompt."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Укажите название и текст промпта."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Ge prompten ett namn och en text."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "请为提示词填写名称和内容。"}}
+    }},
+    "This text is too long for a prompt.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Dieser Text ist zu lang für einen Prompt."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Este texto es demasiado largo para un prompt."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Ce texte est trop long pour un prompt."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "このテキストはプロンプトには長すぎます。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "이 내용은 프롬프트로 쓰기에 너무 깁니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Ten tekst jest za długi na prompt."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Este texto é longo demais para um prompt."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Этот текст слишком длинный для промпта."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Texten är för lång för en prompt."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "此内容过长，无法作为提示词。"}}
+    }},
+    "Write a name in braces, such as {file}, to be asked for it.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Schreibe einen Namen in geschweifte Klammern, etwa {file}, um danach gefragt zu werden."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Escribe un nombre entre llaves, como {file}, para que se te pregunte por él."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Écrivez un nom entre accolades, comme {file}, pour qu’il vous soit demandé."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "{file} のように名前を波かっこで囲むと、使うときに入力を求められます。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "{file}처럼 이름을 중괄호로 묶으면 사용할 때 물어봅니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Wpisz nazwę w nawiasach klamrowych, np. {file}, aby o nią pytano."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Escreva um nome entre chaves, como {file}, para que ele seja perguntado."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Напишите имя в фигурных скобках, например {file}, и оно будет запрошено."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Skriv ett namn inom klamrar, till exempel {file}, för att få frågan om det."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "用花括号写一个名称，例如 {file}，使用时会询问。"}}
+    }},
     "Could not load the history.": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Der Verlauf konnte nicht geladen werden."}},
       "es": {"stringUnit": {"state": "translated", "value": "No se pudo cargar el historial."}},

@@ -299,6 +299,8 @@ final class Conversation: Surface, NSTextViewDelegate {
   }
   var resizeImageAttachments = true
   var showSkillsInSlashMenu = true
+  var knownPrompts = [SavedPrompt]()
+  var promptsFresh = false
   var screenReaderAnnouncements = ScreenReaderAnnouncements.status
   let scroll = OverlayScroll()
   let hint: NSTextField

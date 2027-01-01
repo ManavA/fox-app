@@ -611,7 +611,12 @@ extension Settings {
   }
 
   private func editSchedule(_ host: HostPage, task: JSONValue?, draft: ScheduleText.Example?) {
-    guard let window, let target = host.target else { return }
+    guard let window, let (form, save) = scheduleForm(host, task: task, draft: draft) else { return }
+    form.present(on: window, save: save)
+  }
+
+  func scheduleForm(_ host: HostPage, task: JSONValue?, draft: ScheduleText.Example?) -> (SettingsForm, () -> String?)? {
+    guard let target = host.target else { return nil }
     let projects = target.shell.projects
     let models = ProjectSettingsValues.models(
       providers: hostState.configs[target.id]?.providers ?? [], settings: host.settings)
@@ -619,7 +624,7 @@ extension Settings {
       host.confirm("No agent is ready", "Set up an agent under Providers, then add a task.", "Open Providers", destructive: false) {
         [weak self] in self?.select(.agents)
       }
-      return
+      return nil
     }
     let schedule = task?["schedule"] ?? draft?.schedule ?? .object(["type": .string("fixed_time"), "timeOfDay": .string("09:00")])
     let form = SettingsForm(workspace.s, title: task == nil ? "New task" : "Edit task",
@@ -656,7 +661,7 @@ extension Settings {
       Task { await options?.tryNow(project: projects[project.indexOfSelectedItem].id, thread: task?["threadId"],
         strategy: place.indexOfSelectedItem == 2 ? strategy : nil) }
     }
-    form.present(on: window) {
+    return (form, {
       let title = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
       let text = prompt.string.trimmingCharacters(in: .whitespacesAndNewlines)
       guard !title.isEmpty, !text.isEmpty else { return "Add a title, prompt, project, and model." }
@@ -692,7 +697,7 @@ extension Settings {
         _ = try await server.projectSettingsRequest("scheduledTasks.upsert", task)
       }
       return nil
-    }
+    })
   }
 
   // MARK: Worktrees

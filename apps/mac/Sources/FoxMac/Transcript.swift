@@ -1375,6 +1375,13 @@ final class Transcript: OverlayScroll {
               self?.conversation?.workspace?.openSideThread(target)
             }))
           }
+          if item.role == .user, item.state != .queued, conversation?.savedPrompts != nil,
+            !item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let text = item.text
+            let save = { [weak self] in _ = self?.conversation?.savePrompt(text) }
+            menu.chatAction(NativeStrings.text("Save as prompt")) { save() }
+            row.extraActions.append((NativeStrings.text("Save as prompt"), "text.badge.plus", save))
+          }
           if item.role == .user, item.state != .queued, let rewind {
             let source = item
             if let edit {
