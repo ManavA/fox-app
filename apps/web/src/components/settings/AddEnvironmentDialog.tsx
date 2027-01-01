@@ -46,7 +46,11 @@ import {
   connectSshEnvironment as connectSshEnvironmentAtom,
 } from "~/connection/onboarding";
 import { useEnvironmentQuery } from "~/state/query";
-import { desktopSshHostsStateAtom, filterDiscoveredSshHosts } from "~/state/desktopSshHosts";
+import {
+  desktopSshHostsStateAtom,
+  desktopSshSetupAtom,
+  filterDiscoveredSshHosts,
+} from "~/state/desktopSshHosts";
 import { type EnvironmentPresentation, useRelayEnvironmentDiscovery } from "~/state/environments";
 import type { AddEnvironmentPrefill } from "~/state/linkedThreadView";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -96,6 +100,7 @@ export function AddEnvironmentDialog({
   const m = useMessages();
   const gt = useGT();
   const desktopBridge = window.desktopBridge;
+  const offersSsh = useAtomValue(desktopSshSetupAtom);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const connectPairing = useAtomCommand(connectPairingAtom, { reportFailure: false });
   const connectSshEnvironment = useAtomCommand(connectSshEnvironmentAtom, {
@@ -708,24 +713,24 @@ export function AddEnvironmentDialog({
         </DialogHeader>
         <DialogPanel>
           <div className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2">
-              {renderConnectionModeCard({
-                mode: "remote",
-                title: gt`Remote link`,
-                description: gt`Enter a backend host and pairing code.`,
-                icon: <ChevronsLeftRightEllipsisIcon aria-hidden className="size-4" />,
-              })}
-              {desktopBridge
-                ? renderConnectionModeCard({
-                    mode: "ssh",
-                    title: SSH_PROTOCOL_NAME,
-                    description: gt`Use local SSH config, agent, and tunnels for the backend.`,
-                    icon: <TerminalIcon aria-hidden className="size-4" />,
-                  })
-                : null}
-            </div>
+            {offersSsh ? (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {renderConnectionModeCard({
+                  mode: "remote",
+                  title: gt`Remote link`,
+                  description: gt`Enter a backend host and pairing code.`,
+                  icon: <ChevronsLeftRightEllipsisIcon aria-hidden className="size-4" />,
+                })}
+                {renderConnectionModeCard({
+                  mode: "ssh",
+                  title: SSH_PROTOCOL_NAME,
+                  description: gt`Use local SSH config, agent, and tunnels for the backend.`,
+                  icon: <TerminalIcon aria-hidden className="size-4" />,
+                })}
+              </div>
+            ) : null}
             <AnimatedHeight>
-              {savedBackendMode === "ssh" ? renderSshFields() : renderRemoteModeBody()}
+              {offersSsh && savedBackendMode === "ssh" ? renderSshFields() : renderRemoteModeBody()}
             </AnimatedHeight>
           </div>
         </DialogPanel>
