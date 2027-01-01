@@ -14,8 +14,9 @@ Use a plan when one change must reach two or more projects, again and again. For
 1. Find the projects with the `t3_project_list` tool: a plan names each by its folder or id. Read how each one is installed and tested: its scripts, its docs, its CI file. Run nothing that changes them.
 2. Ask only what you cannot find out: which branch starts it, which projects take part, which agent and model work. The person names the agent. "Automatic" is refused.
 3. Write the plan as a JSON file outside the projects. `fox-app plan draft --help` shows every field.
+   - `commits`: `local` when the person commits in the folder, `pushed` when the change arrives at `origin`.
    - `task`: what to do, and what to leave alone. The agent in each project sees only this, the project's `note` and the new commits.
-   - `checks`: commands that fail when the project is broken. They run in a clean copy with few environment variables, so give `prepare` the install, and name needed variables in `env`. Names only, never values.
+   - `checks`: commands that fail when the project is broken. They run in a clean copy with few environment variables, so give `prepare` the install when there is something to install, and name needed variables in `env`. Names only, never values.
    - `limits`: start small. One project at a time and a few runs a day show enough.
 4. Run `fox-app plan draft <file>`. When it refuses, fix what it names. Fox puts in the name and folder of each project itself.
 5. Tell the person in two or three sentences when it starts, what it does and what it costs: one agent run per project for each change. Then suggest **Try once** on the card.
