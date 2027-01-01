@@ -111,6 +111,8 @@ import Testing
     let list = AlertsList(app.workspace, onlyNeeds: true) { opened.append($0) }
     list.refresh()
     try await soon("plan shown") { list.card.message?.id == "m" }
+    list.frame.size = NSSize(width: AlertsList.width, height: list.fullHeight)
+    list.layoutSubtreeIfNeeded()
     let change = list.card.subviews.compactMap { $0 as? NSButton }.first { $0.title == "Open chat" }
     #expect(change?.isHidden == false && (change?.frame.width ?? 0) > 1)
     list.card.implementPlan()

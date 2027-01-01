@@ -64,6 +64,18 @@ import Testing
     #expect(tour.progress.walk == .done && tour.guide == nil)
   }
 
+  @Test(arguments: [Person.project, .chat], [NSSize(width: 1280, height: 800), NSSize(width: 1100, height: 760), NSSize(width: 700, height: 560)])
+  func theMemoryCardLeavesTheMessageFree(_ person: Person, _ size: NSSize) throws {
+    let (app, tour) = try stage(person)
+    app.main.setContentSize(size)
+    tour.openList()
+    tour.open(try card(tour, "memory"))
+    let guide = try #require(ticked(tour))
+    let composer = try #require((app.workspace.focused ?? app.workspace.primary)?.composer)
+    let message = composer.isHiddenOrHasHiddenAncestor ? .zero : guide.convert(composer.bounds, from: composer)
+    #expect(!guide.panelFrame.intersects(message), Comment(rawValue: "\(guide.panelFrame) over \(message)"))
+  }
+
   // 2, 14 and 18
   @Test(arguments: [Person.project, .chat], [true, false]) func theMemoryCardShowsTheMemory(_ person: Person, _ tabs: Bool) throws {
     let (app, tour) = try stage(person, tabs: tabs)
