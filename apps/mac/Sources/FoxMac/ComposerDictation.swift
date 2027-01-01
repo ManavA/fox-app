@@ -202,6 +202,16 @@
       refreshVoiceDownloads()
     }
 
+    /// Escape takes back what this recording wrote. Words that the person typed stay.
+    func discardDictation() {
+      sendAfterSpeech = nil
+      let place = voicePlace
+      speech.cancel()
+      voicePlace = nil
+      guard let place, place.range.length > 0, NSMaxRange(place.range) <= (editor.string as NSString).length else { return }
+      editor.insertText("", replacementRange: place.range)
+    }
+
     /// Writes the words at their own place, so that typing elsewhere goes on.
     func placeSpeech(_ text: String) {
       guard !draft.sending, let storage = editor.textStorage, var place = voicePlace,

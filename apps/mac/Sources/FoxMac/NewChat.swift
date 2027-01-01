@@ -422,7 +422,8 @@ extension Conversation {
       checkout.isEnabled = false
       branch.title = existingCheckout?.branch ?? NativeStrings.text("Current branch")
       branch.isEnabled = false
-      draftPermissionIndex = NewChatChoices.permissions.firstIndex(of: existingCheckout?.runtimeMode ?? "") ?? 0
+      let savedIndex = NewChatChoices.permissions.firstIndex(of: existingCheckout?.runtimeMode ?? "") ?? 0
+      draftPermissionIndex = availableDraftPermissions.contains(savedIndex) ? savedIndex : availableDraftPermissions[0]
       #if FOX_STORE
         permission.isEnabled = false
       #else

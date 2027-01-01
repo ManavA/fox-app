@@ -24,7 +24,7 @@ private final class AnswerButton: ActionButton {
 final class AnswerRow: ActionButton {
   static let textX = SidebarAction.labelX
   private let icon = NSImageView()
-  private let words, detail, badge: NSTextField
+  private let words, detail, sample, badge: NSTextField
   private(set) var sign: NSTextField?
   private let style: Style
 
@@ -33,6 +33,7 @@ final class AnswerRow: ActionButton {
     words = NSTextField(wrappingLabelWithString: choice.label)
     detail = NSTextField(wrappingLabelWithString: choice.description ?? "")
     badge = style.label(key, -3, style.muted)
+    sample = NSTextField(wrappingLabelWithString: "")
     super.init(frame: .zero)
     title = ""
     isBordered = false
@@ -46,6 +47,13 @@ final class AnswerRow: ActionButton {
       field.maximumNumberOfLines = 2
       field.cell?.truncatesLastVisibleLine = true
       addSubview(field)
+    }
+    words.attributedStringValue = style.cardText(choice.label, step: -1, ink: style.text)
+    if let text = choice.description { detail.attributedStringValue = style.cardText(text, step: -3, ink: style.muted) }
+    if let text = choice.preview, !text.isEmpty {
+      sample.attributedStringValue = style.cardText(text, step: -2, ink: style.text)
+      sample.isSelectable = false
+      addSubview(sample)
     }
     icon.contentTintColor = style.muted
     addSubview(icon)
@@ -62,8 +70,8 @@ final class AnswerRow: ActionButton {
     badge.isHidden = key.isEmpty
     addSubview(badge)
     toolTip = [choice.label, choice.description].compactMap { $0 }.joined(separator: "\n")
-    setAccessibilityLabel(choice.label)
-    setAccessibilityHelp(choice.description)
+    setAccessibilityLabel(words.spokenWords)
+    setAccessibilityHelp([detail, sample].map(\.spokenWords).filter { !$0.isEmpty }.joined(separator: "\n"))
     setInteraction(hover: style.hover, pressed: style.pressed)
   }
 
@@ -81,24 +89,30 @@ final class AnswerRow: ActionButton {
   private func lines(_ field: NSTextField, _ width: CGFloat) -> CGFloat {
     guard !field.stringValue.isEmpty, let font = field.font else { return 0 }
     let line = ceil(font.ascender - font.descender + font.leading)
-    let full = ceil(field.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 10_000)).height ?? line)
-    return min(full, line * 2 + 2)
+    return min(full(field, width), line * 2 + 2)
+  }
+
+  private func full(_ field: NSTextField, _ width: CGFloat) -> CGFloat {
+    field.stringValue.isEmpty ? 0
+      : ceil(field.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 100_000)).height ?? 0)
   }
 
   private func room(_ width: CGFloat) -> CGFloat { max(40, width - Self.textX - (badge.isHidden ? 12 : 48)) }
 
   func height(for width: CGFloat) -> CGFloat {
     let text = lines(words, room(width)) + lines(detail, room(width))
-    return max(detail.stringValue.isEmpty ? 34 : 45, text + 13)
+    let extra = full(sample, room(width))
+    return max(detail.stringValue.isEmpty ? 34 : 45, text + 13) + (extra == 0 ? 0 : extra + 6)
   }
 
   override func layout() {
     super.layout()
     let width = room(bounds.width)
-    let first = lines(words, width), second = lines(detail, width)
-    let y = floor((bounds.height - first - second) / 2)
+    let first = lines(words, width), second = lines(detail, width), third = full(sample, width)
+    let y = floor((bounds.height - first - second - (third == 0 ? 0 : third + 6)) / 2)
     put(words, Self.textX, y, width, first)
     put(detail, Self.textX, y + first, width, second)
+    if third > 0 { put(sample, Self.textX, y + first + second + 6, width, third) }
     let line = min(first, 18)
     put(icon, SidebarAction.iconX, y + floor((line - Measures.standardSymbol) / 2), Measures.standardSymbol, Measures.standardSymbol)
     if let sign {
@@ -140,13 +154,14 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
   var mayImplement: () -> Bool = { true }
   var onShowPlan: ((ChatMessage) -> Void)?
   private(set) var message: ChatMessage?
-  private(set) var questionIndex = 0
+  var questionIndex: Int { state.index }
   private(set) var expanded = true
   private var shownAgent = ""
   private var planRow = false
   private var choices = [AnswerRow]()
-  private var selected = [String: Set<String>]()
-  private var freeAnswers = [String: String]()
+  private var state = AnswerDraft()
+  /// Where the chat keeps an answer that is not sent yet.
+  var draft: (ChatMessage) -> AnswerDraft = { _ in AnswerDraft() }
   private var advancing: Task<Void, Never>?
   private let header, body, approvalCommand, warning: NSTextField
   private let approvalBack = OverlayScroll()
@@ -228,7 +243,14 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
     message?.offersDecline == true
   }
   var showsAnswerField: Bool { !standalone && question?.allowsText == true }
-  var canDismiss = true { didSet { if canDismiss != oldValue { updateButtons() } } }
+  var canDismiss: Bool { message?.mayDismiss == true }
+  /// The agent is gone, so no answer can reach it.
+  private var tooLate: Bool { questionActive && message?.responseCapability == "not_resumable" }
+  private var mayAnswer: Bool { enabled && !tooLate }
+  var takesFiles: Bool { !standalone && mayAnswer && question?.allowsText == true }
+  /// The files for the question on screen.
+  var answerFiles: Draft? { takesFiles ? question.map { state.files($0.id) } : nil }
+  func filesChanged() { updateButtons() }
 
   init(_ style: Style, standalone: Bool = false) {
     self.style = style
@@ -328,9 +350,7 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
     guard row != message || short != planRow || agent != shownAgent else { return }
     if row != message { stopAdvancing() }
     if row?.id != message?.id {
-      questionIndex = 0
-      selected.removeAll()
-      freeAnswers.removeAll()
+      state = row.map(draft) ?? AnswerDraft()
       expanded = true
     }
     message = row
@@ -347,13 +367,13 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
   }
 
   func toggleChoice(_ value: String) {
-    guard let question, enabled else { return }
+    guard let question, mayAnswer else { return }
     stopAdvancing()
     if question.multiple {
-      selected[question.id, default: []].formSymmetricDifference([value])
+      state.selected[question.id, default: []].formSymmetricDifference([value])
     } else {
-      selected[question.id] = [value]
-      freeAnswers[question.id] = ""
+      state.selected[question.id] = [value]
+      state.written[question.id] = ""
       answerField.stringValue = ""
       advancing = Task { [weak self] in
         do { try await Task.sleep(for: Self.pause) } catch { return }
@@ -375,41 +395,42 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
   func stepBack() {
     guard questionIndex > 0 else { return }
     stopAdvancing()
-    questionIndex -= 1
+    state.index -= 1
     reload()
     changed?()
   }
 
   func controlTextDidChange(_ notification: Notification) {
     stopAdvancing()
-    if let question { freeAnswers[question.id] = answerField.stringValue }
+    if let question { state.written[question.id] = answerField.stringValue }
     updateButtons()
   }
 
   private func typed(_ question: Question) -> String {
-    (freeAnswers[question.id] ?? question.initialAnswer ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    (state.written[question.id] ?? question.initialAnswer ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
   private func values(_ question: Question) -> [String] {
     let custom = typed(question)
     if !custom.isEmpty && !question.multiple { return [custom] }
-    let checked = question.choices.filter { selected[question.id]?.contains($0.value) == true }.map(\.value)
+    let checked = question.choices.filter { state.selected[question.id]?.contains($0.value) == true }.map(\.value)
     return checked + (custom.isEmpty ? [] : [custom])
   }
 
   private func mayAdvance(_ question: Question) -> Bool {
-    values(question).count >= (question.minSelections ?? (question.required == false ? 0 : 1))
+    let chosen = values(question).count
+    return chosen >= (question.minSelections ?? (question.required == false ? 0 : 1)) || chosen == 0 && state.count(question.id) > 0
   }
 
   private func needsSubmit(_ question: Question) -> Bool {
-    question.multiple || question.required == false || (advancing == nil && !values(question).isEmpty)
+    question.multiple || question.required == false || (advancing == nil && (!values(question).isEmpty || state.count(question.id) > 0))
   }
 
   func advance() {
     stopAdvancing()
-    guard enabled, let message, let question, mayAdvance(question) else { return }
+    guard mayAnswer, !state.loading, let message, let question, mayAdvance(question) else { return }
     if questionIndex + 1 < questions.count {
-      questionIndex += 1
+      state.index += 1
       reload()
       changed?()
       return
@@ -538,12 +559,12 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
         header.stringValue = count ?? question.header ?? NativeStrings.text("Question")
       }
       body.font = style.font(-1)
-      body.stringValue = question.text
+      body.attributedStringValue = style.cardText(question.text, step: -1, ink: style.text)
       answerField.placeholderAttributedString = NSAttributedString(
         string: NativeStrings.text(question.choices.isEmpty ? "Type your answer" : "Type another answer, or choose an option"),
         attributes: [.font: style.hintFont(),
           .foregroundColor: style.muted.readable(on: [style.composerSurface], minimum: 4.55)])
-      answerField.stringValue = freeAnswers[question.id] ?? question.initialAnswer ?? ""
+      answerField.stringValue = state.written[question.id] ?? question.initialAnswer ?? ""
       if expanded {
         choices = question.choices.enumerated().map { index, choice in
           let key = index > 8 || !takesNumbers ? "" : (showsAnswerField ? "⌥" : "") + String(index + 1)
@@ -584,6 +605,10 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
     var approves = false
     if case .approval(_, _, _, nil) = message.detail { approves = true }
     reasonLabel.stringValue = approves ? reason ?? "" : ""
+    if question != nil, !expanded {
+      header.stringValue += " · " + body.spokenWords.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+    if tooLate { header.stringValue += " · " + NativeStrings.text("The agent no longer waits for this answer") }
     if !approves, let reason { header.stringValue += " · " + reason }
     updatePosition()
     updateButtons()
@@ -609,7 +634,7 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
   private func refreshChoiceMarks() {
     guard let question else { return }
     for (button, choice) in zip(choices, question.choices) {
-      let checked = selected[question.id]?.contains(choice.value) == true
+      let checked = state.selected[question.id]?.contains(choice.value) == true
       button.mark(multiple: question.multiple, chosen: checked)
     }
   }
@@ -629,7 +654,7 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
       || message?.proposedPlan != true && question.map { !$0.allowsText && !$0.choices.isEmpty } ?? true
     dismiss.isHidden = !questionActive || !canDismiss
     dismiss.isEnabled = enabled
-    choices.forEach { $0.isEnabled = enabled }
+    choices.forEach { $0.isEnabled = mayAnswer }
     let plan = message?.proposedPlan == true
     header.isHidden = plan && planRow
     planTitle.isHidden = !plan || !planRow
@@ -640,12 +665,12 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
     warning.isHidden = !expanded || warning.stringValue.isEmpty
     disclosure.isHidden = plan || message == nil
     answerField.isHidden = !showsAnswerField
-    answerField.isEnabled = enabled
+    answerField.isEnabled = mayAnswer
     previous.isHidden = !questionActive || questionIndex == 0 || (standalone && !expanded)
     previous.isEnabled = enabled
     next.isHidden = question.map { !needsSubmit($0) } ?? true || (standalone && !expanded)
     next.title = NativeStrings.text(questionIndex + 1 >= questions.count ? "Submit answer" : "Next")
-    next.isEnabled = enabled && (question.map(mayAdvance) ?? false)
+    next.isEnabled = mayAnswer && !state.loading && (question.map(mayAdvance) ?? false)
     let fill = next.isEnabled ? style.accent : style.composerSurface.mixed(toward: style.text, amount: 0.12)
     next.paint(fill, style.corner(13.5))
     let color = next.isEnabled ? style.onAccent : style.muted.readable(on: [fill], minimum: 4.55)
@@ -745,6 +770,25 @@ extension ChatMessage {
 }
 
 extension Conversation {
+  /// Uploads what the person attached to the answers and sends both together. False when there is nothing to upload.
+  private func sendAnswerFiles(_ row: ChatMessage, request: String, answers: [String: QuestionAnswer]) -> Bool {
+    guard let kept = draft.answerDrafts[row.id]?.files.filter({ !$0.value.files.isEmpty }), !kept.isEmpty,
+      let remote = server as? any TeamServer else { return false }
+    respond(row, "Answered") { [weak self, server, id] in
+      var files = [String: [FoxKit.Attachment]]()
+      for (question, holder) in kept {
+        for index in holder.files.indices {
+          guard let self else { throw CancellationError() }
+          files[question, default: []].append(try await uploadComposerFile(index, of: holder) { file in
+            try await remote.upload(name: file.name, mime: file.mime, data: file.data)
+          })
+        }
+      }
+      try await server.send(.respondWithFiles(id, requestID: request, answers: answers, files: files))
+    }
+    return true
+  }
+
   func implementComposerPlan(_ row: ChatMessage) {
     guard let remote = server as? RemoteServer,
       online, !working, !draft.sending, row.proposedPlan == true, !row.streaming,
@@ -807,14 +851,23 @@ extension Conversation {
   func makeComposerRequestCard() -> ComposerRequestCard {
     let card = ComposerRequestCard(s)
     card.agentName = { [weak self] in self?.transcript.agent ?? "Agent" }
+    card.draft = { [draft] row in
+      let known = draft.answerDrafts[row.id] ?? AnswerDraft()
+      draft.answerDrafts = [row.id: known]
+      return known
+    }
     card.planShown = { [weak self] plan in self?.transcript.items.contains { $0.id == plan.id } == true }
     card.onShowPlan = { [weak self] plan in self?.transcript.scrollToMessage(plan.id) }
     card.mayImplement = { [weak self] in
       self?.draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true
     }
-    card.changed = { [weak self] in self?.needsLayout = true }
+    card.changed = { [weak self] in
+      self?.previews()
+      self?.needsLayout = true
+    }
     card.onAnswer = { [weak self] row, answers in
       guard let self, let request = row.requestID else { return }
+      if sendAnswerFiles(row, request: request, answers: answers) { return }
       respond(row, "Answered", .respond(id, requestID: request, answers: answers))
     }
     card.onDismiss = { [weak self] row in

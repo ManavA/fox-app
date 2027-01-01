@@ -90,6 +90,10 @@ extension Workspace {
     guard window?.attachedSheet == nil, NSApp.keyWindow == nil || NSApp.keyWindow === window,
       (window?.firstResponder as? NSTextView)?.hasMarkedText() != true
     else { return false }
+    if let viewer = PictureViewer.shown(in: window) {
+      viewer.dismiss()
+      return true
+    }
     if palette != nil {
       hidePalette()
       return true
@@ -114,10 +118,10 @@ extension Workspace {
     guard terminal == nil, selected?.isBrowser != true else { return false }
     if let chat = focused {
       #if !FOX_STORE
-        if chat.speech.active { chat.sendAfterSpeech = nil; chat.speech.cancel(); return true }
+        if chat.speech.active { chat.discardDictation(); return true }
       #endif
       if chat.draft.heldAttachmentSend != nil { chat.cancelHeldAttachmentSend(); return true }
-      if chat.draft.queueEdit != nil { chat.cancelQueueEdit(); return true }
+      if chat.draft.queueEdit != nil { chat.cancelQueueEdit(preserveChanges: true); return true }
       if !chat.suggestions.values.isEmpty {
         chat.dismissSuggestions()
         return true

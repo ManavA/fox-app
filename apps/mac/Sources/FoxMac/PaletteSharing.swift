@@ -18,7 +18,7 @@ extension Workspace {
   }
 
   func palettePromptLinkActions(_ conversation: Conversation, project: Project?) -> [Command] {
-    let text = conversation.editor.string.trimmingCharacters(in: .whitespacesAndNewlines)
+    let text = conversation.editor.promptText.trimmingCharacters(in: .whitespacesAndNewlines)
     guard let link = Self.palettePromptLink(text, repositoryKey: nil, provider: nil, model: nil) else { return [] }
     var actions = [
       Command("Actions", "Copy prompt link", icon: "link") { [weak self] in self?.copyPaletteLink(link) },

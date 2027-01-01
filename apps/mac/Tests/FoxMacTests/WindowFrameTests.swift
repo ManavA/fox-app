@@ -24,7 +24,7 @@ import Testing
     == ["Add project", "All projects", "No project", "trail-map", "field-notes"])
   let tab = try #require(workspace.tabs.active)
   #expect(workspace.tabMenu(tab).items.filter { !$0.isSeparatorItem }.map(\.title)
-    == ["Rename", "Mark as unread", "Mute", "Close", "Close others"])
+    == ["Rename", "Mark as unread", "Mute", "Chat actions", "Close", "Close others"])
   workspace.perform(.mute, on: tab)
   #expect(workspace.p.mutedChats == [chat.id])
   #expect(workspace.tabMenu(tab).items.contains { $0.title == "Unmute" })

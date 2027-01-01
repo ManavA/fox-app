@@ -200,8 +200,9 @@ import Testing
     .init(label: "Miles", value: "miles", description: "Use miles."),
   ], allowsText: false, multiple: false, required: true)
   let second = Question(id: "label", text: "Which label?", choices: [], allowsText: true, multiple: false, required: true)
-  let question = ChatMessage(id: "q", role: .question, text: first.text, createdAt: .now,
+  var question = ChatMessage(id: "q", role: .question, text: first.text, createdAt: .now,
     requestID: "request", state: .waiting, detail: .questions([first, second]))
+  question.dismissible = true
   var submitted: [String: QuestionAnswer]?
   var dismissed = false
   card.onAnswer = { _, answer in submitted = answer }
@@ -252,8 +253,8 @@ import Testing
   let stash = try #require(app.catalog().first { $0.group == "Chat" && $0.title == "Stash prompt" })
   stash.run()
   let saved = try #require(workspace.composerStash.first)
-  #expect(chat.stashMenu().items.last?.title == "Close stash")
-  #expect(chat.stashMenu().items.first?.submenu?.items.map(\.title) == ["Restore stashed prompt", "Delete stashed prompt"])
+  #expect(chat.stashMenu().items.first?.title == "First prompt")
+  #expect(chat.stashMenu().items.last?.submenu?.items.map(\.title) == ["First prompt"])
   #expect(chat.draft.text.isEmpty)
   #expect(!chat.draft.freshContext)
   chat.replaceComposerPrompt("Second prompt")

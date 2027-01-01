@@ -158,6 +158,6 @@ import Testing
     chat.beginQueueEdit(row("a", 1))
     chat.draft.text = "New words"
     chat.submitQueueEdit(try #require(chat.draft.queueEdit))
-    try await soon("sent") { await server.sent.contains { if case .editQueued("a", "ra", "New words", "Message a") = $0 { true } else { false } } }
+    try await soon("sent") { await server.sent.contains { if case .editQueued("a", "ra", "New words", "Message a", nil) = $0 { true } else { false } } }
   }
 }

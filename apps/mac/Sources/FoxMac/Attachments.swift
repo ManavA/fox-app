@@ -138,7 +138,11 @@ final class PreviewButton: NSButton {
   var data: Data?
   var task: Task<Void, Never>?
   deinit { task?.cancel() }
+  let pictureName: String
+  private let style: Style
   init(_ name: String, style: Style) {
+    pictureName = name
+    self.style = style
     super.init(frame: .zero)
     title = name
     toolTip = name
@@ -208,27 +212,18 @@ final class PreviewButton: NSButton {
       return
     }
     guard let data else { return }
+    if isPicture { PictureViewer.open(self, style: style); return }
     let pop = NSPopover()
     pop.animates = Motion.enabled
     let vc = NSViewController()
-    if let image, CGImageSourceCreateWithData(data as CFData, nil) != nil {
-      let v = NSImageView(image: image)
-      v.imageScaling = .scaleProportionallyUpOrDown
-      vc.view = v
-    } else {
-      let v = NSTextView.scrollableTextView()
-      let text = v.documentView as? NSTextView
-      text?.isEditable = false
-      text?.string =
-        String(data: data.prefix(65536), encoding: .utf8) ?? title + " • " + String(data.count)
-        + " bytes"
-      vc.view = v
-    }
+    let v = NSTextView.scrollableTextView()
+    let text = v.documentView as? NSTextView
+    text?.isEditable = false
+    text?.string =
+      String(data: data.prefix(65536), encoding: .utf8) ?? title + " • " + String(data.count)
+      + " bytes"
+    vc.view = v
     vc.view.frame.size = NSSize(width: 480, height: 320)
-    if let image, vc.view is NSImageView, let room = window?.contentView?.bounds.size {
-      let scale = min(1, room.width * 0.9 / image.size.width, room.height * 0.8 / image.size.height)
-      vc.view.frame.size = NSSize(width: max(240, image.size.width * scale), height: max(120, image.size.height * scale))
-    }
     pop.contentViewController = vc
     pop.behavior = .transient
     pop.appearance = effectiveAppearance
@@ -259,16 +254,18 @@ extension Conversation {
     let folders = dropped.filter(Attachment.isFolder)
     let urls = dropped.filter { !folders.contains($0) }
     if !folders.isEmpty {
-      if place.destination?.local != false {
+      if composerRequest.questionActive { report?(NativeStrings.text("An answer can carry files, not folders.")) }
+      else if place.destination?.local != false {
         folders.forEach { appendComposerFolder($0.standardizedFileURL.path(percentEncoded: false)) }
       } else { report?(NativeStrings.text("Folders can be attached only to chats on this computer.")) }
     }
     guard !urls.isEmpty else { return }
-    guard urls.count + draft.files.count <= 100 else {
-      report?("Choose up to 100 files.")
+    let target = fileDraft
+    guard urls.count + target.files.count <= 100 else {
+      report?(NativeStrings.text("Choose up to 100 files."))
       return
     }
-    draft.loadingFiles += 1
+    target.loadingFiles += 1
     refresh()
     Task {
       do {
@@ -277,33 +274,43 @@ extension Conversation {
           let files = try Attachment.read(urls, remaining: 83_886_080)
           return files.map { $0.scaledImage(resize: resize) }
         }.value
-        finishComposerIntake(success: appendPrepared(files))
+        finishComposerIntake(success: appendPrepared(files, to: target), of: target)
       } catch {
-        finishComposerIntake(success: false)
+        finishComposerIntake(success: false, of: target)
         report?((error as? AttachmentProblem)?.words ?? said("%1$@ could not be read.", urls.map(\.lastPathComponent).joined(separator: ", ")))
       }
     }
   }
   @discardableResult
   func append(_ values: [Attachment]) -> Bool {
-    appendPrepared(values.map { $0.scaledImage(resize: resizeImageAttachments) })
+    appendPrepared(values.map { $0.scaledImage(resize: resizeImageAttachments) }, to: fileDraft)
   }
 
-  private func appendPrepared(_ values: [Attachment]) -> Bool {
+  private func appendPrepared(_ values: [Attachment], to target: Draft) -> Bool {
     guard !draft.pendingLaunch else { return false }
-    let all = draft.files + values
+    let all = target.files + values
     guard all.count <= 100, all.reduce(0, { $0 + $1.data.count }) <= 83_886_080,
       values.allSatisfy({ $0.data.count <= 10_485_760 || !$0.mime.hasPrefix("image/") })
     else {
       report?("Limit of 100 files, 10 MB per picture and 80 MB total.")
       return false
     }
-    draft.files = all
+    target.files = all
     (draft.visible ?? self).startUploads()
     draft.visible?.refresh()
     return true
   }
+  /// The files on screen belong to the answer, to the waiting message that is being edited, or to the next message.
+  var fileDraft: Draft {
+    composerRequest.answerFiles ?? (draft.queueEdit == nil ? nil : draft.queueFiles) ?? draft
+  }
+
   func showAttachmentMenu() {
+    if composerRequest.questionActive { pick(); return }
+    attachmentMenu().popUp(positioning: nil, at: .zero, in: attach)
+  }
+
+  func attachmentMenu() -> NSMenu {
     let menu = NSMenu()
     menu.appearance = appearance
     menu.chatAction("Files…") { [weak self] in self?.pick() }
@@ -317,8 +324,7 @@ extension Conversation {
       menu.chatAction(NativeStrings.text("Saved prompts")) { [weak self] in self?.showSavedPrompts() }
     }
     addTeamItems(to: menu)
-    if menu.items.count == 1 { pick() }
-    else { menu.popUp(positioning: nil, at: .zero, in: attach) }
+    return menu
   }
 
   func pickComposerFolder() {
@@ -380,9 +386,10 @@ extension Conversation {
   }
 
   func uploadComposerFile(
-    _ index: Int,
+    _ index: Int, of holder: Draft? = nil,
     using upload: (Attachment) async throws -> FoxKit.Attachment
   ) async throws -> FoxKit.Attachment {
+    let draft = holder ?? draft
     if let uploaded = draft.currentUpload(index) { return uploaded }
     guard draft.files.indices.contains(index) else { throw FoxClientError.invalidFrame }
     let file = draft.files[index]
@@ -412,20 +419,33 @@ extension Conversation {
   }
 
   func retryComposerFile(_ index: Int) {
-    guard let remote = server as? any TeamServer, draft.loadingFiles == 0, !draft.sending,
+    let target = fileDraft
+    guard let remote = server as? any TeamServer, target.loadingFiles == 0, !draft.sending,
       !draft.pendingLaunch else { return }
-    draft.loadingFiles += 1
+    target.loadingFiles += 1
     refresh()
     Task {
       do {
-        _ = try await uploadComposerFile(index) { file in
+        _ = try await uploadComposerFile(index, of: target) { file in
           try await remote.upload(name: file.name, mime: file.mime, data: file.data)
         }
-        finishComposerIntake(success: true)
+        finishComposerIntake(success: true, of: target)
       } catch {
-        finishComposerIntake(success: false)
+        finishComposerIntake(success: false, of: target)
         report?("Couldn’t upload the attachment. Try again.")
       }
+    }
+  }
+
+  /// A file of a waiting message is on the server, so its picture comes from there.
+  private func loadSent(_ file: FoxKit.Attachment, into button: PreviewButton, picture: Bool) {
+    button.image = s.symbol(picture ? "photo" : "doc", size: 14)
+    button.imageScaling = .scaleNone
+    guard let remote = server as? any ProjectReader else { return }
+    button.task = Task { [weak self, weak button] in
+      guard let data = try? await remote.asset(["_tag": "attachment", "attachmentId": file.id]), let self, let button else { return }
+      button.show(data)
+      if picture { button.image = button.image.map { self.square($0, side: Measures.composerPicture) } }
     }
   }
 
@@ -440,8 +460,9 @@ extension Conversation {
     }
   }
 
-  private func removeComposerFile(_ index: Int) {
-    guard !draft.sending, !draft.pendingLaunch, draft.loadingFiles == 0, draft.files.indices.contains(index) else { return }
+  func removeComposerFile(_ index: Int) {
+    let sending = draft.sending, draft = fileDraft
+    guard !sending, !draft.pendingLaunch, draft.loadingFiles == 0, draft.files.indices.contains(index) else { return }
     draft.files.remove(at: index)
     draft.uploadedFiles = draft.uploadedFiles.reduce(into: [:]) { result, entry in
       if entry.key != index { result[entry.key > index ? entry.key - 1 : entry.key] = entry.value }
@@ -451,6 +472,7 @@ extension Conversation {
   }
 
   func previews() {
+    let draft = fileDraft
     files.isHidden = draft.files.isEmpty
     let travelling = draft.files.map(draft.isUploading)
     guard displayed != draft.files || displayedFailedUploads != draft.failedUploads || displayedUploads != travelling else { return }
@@ -463,8 +485,9 @@ extension Conversation {
     var x: CGFloat = 0
     for (i, file) in displayed.enumerated() {
       let button = PreviewButton(file.title, style: s)
-      button.show(file.data)
       let picture = file.previewKind == .image
+      if file.bytes == nil, let sent = file.legacyFile?.upload { loadSent(sent, into: button, picture: picture) }
+      else { button.show(file.data) }
       let failed = draft.failedUploads.contains(i)
       let remove = s.button("Remove " + file.title, "xmark") { [weak self] in self?.removeComposerFile(i) }
       var width = side

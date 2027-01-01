@@ -198,7 +198,8 @@ struct SavedWorkspace: Codable {
     #endif
     drafts = w.drafts.compactMapValues { draft in
       let text = draft.queueEdit?.previousText ?? draft.text
-      let edit = draft.queueEdit.map { QueuedPromptEdit(run: $0.run, previousText: $0.previousText, text: draft.text, original: $0.text) }
+      let edit = draft.queueEdit.map { QueuedPromptEdit(run: $0.run, previousText: $0.previousText, text: draft.text, original: $0.text,
+        added: draft.queueFiles?.files.filter { $0.legacyFile == nil }) }
         ?? draft.pendingQueueEdit
       guard !text.isEmpty || !draft.files.isEmpty || draft.freshContext || draft.newChat != nil || edit != nil
       else { return nil }

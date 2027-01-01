@@ -64,7 +64,7 @@ final class DropCover: Surface {
 
 extension Conversation {
   static let droppable: [NSPasteboard.PasteboardType] = [ProjectFilesView.referenceType, .fileURL, .png, .tiff]
-  var takesFiles: Bool { !draft.sending && !draft.pendingLaunch && !isMovedAway && !composerRequest.questionActive }
+  var takesFiles: Bool { !draft.sending && !draft.pendingLaunch && !isMovedAway && (!composerRequest.questionActive || composerRequest.takesFiles) }
 
   func holdFiles(_ drag: (any NSDraggingInfo)?) {
     guard let drag, takesFiles, drag.draggingPasteboard.availableType(from: Self.droppable) != nil else {
@@ -137,7 +137,7 @@ extension Conversation {
     if let file = board.propertyList(forType: ProjectFilesView.referenceType) as? [String: String],
       let path = file["path"], let chat = file["chat"] { return editor.mention?(chat, path) == true }
     let taken = intake(board)
-    if taken { window?.makeFirstResponder(editor) }
+    if taken { window?.makeFirstResponder(composerRequest.questionActive ? composerRequest.answerField : editor) }
     return taken
   }
 }

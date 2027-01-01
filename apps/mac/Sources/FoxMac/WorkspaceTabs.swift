@@ -1294,6 +1294,13 @@ extension Workspace {
         self?.perform(action, on: id)
       }
     }
+    #if !FOX_STORE
+      if let pane, pane.isConversation, let chat = panes[pane]?.content as? Conversation, chat.draft.newChat == nil {
+        let more = NSMenuItem(title: NativeStrings.text("Chat actions"), action: nil, keyEquivalent: "")
+        more.submenu = chat.chatActionsMenu()
+        menu.insertItem(more, at: min(3, menu.items.count))
+      }
+    #endif
     return menu
   }
 

@@ -250,7 +250,7 @@ extension Conversation {
       case nil: existing = []
       }
       enum Step { case cancel, dismiss, previous, next }
-      let canDismiss = question.required == false && server is RemoteServer
+      let canDismiss = row.mayDismiss && server is RemoteServer
       let steps: [Step] = [.cancel] + (canDismiss ? [.dismiss] : []) + (index > 0 ? [.previous] : []) + [.next]
       let buttons = steps.map { step -> (title: String, kind: GeneralDialog.Kind) in
         switch step {

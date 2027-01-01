@@ -28,6 +28,10 @@ extension NSMenu {
 
   extension Conversation {
     func showChatActions() {
+      chatActionsMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: chatActions.bounds.height), in: chatActions)
+    }
+
+    func chatActionsMenu() -> NSMenu {
       transcript.flush()
       let menu = NSMenu()
       menu.chatAction("Mark as Unread", enabled: online) { [weak self] in self?.markUnread?() }
@@ -38,11 +42,14 @@ extension NSMenu {
       menu.chatAction("Insert file, command or skill…") { [weak self] in self?.chooseContext() }
       if let server = server as? RemoteServer {
         let permissions = NSMenu()
-        for (title, value) in Settings.permissionModes + [("Full access", "full-access")] {
-          permissions.chatAction(title, enabled: online) { [weak self] in
+        for index in availableDraftPermissions {
+          let value = NewChatChoices.permissions[index], reason = draftPermissionDenial(index)
+          permissions.chatAction(NewChatChoices.permissionNames[index], enabled: online && reason == nil) { [weak self] in
             guard let self else { return }
             changeChat { try await server.configureChat(self.id, permissions: value) }
           }
+          permissions.items.last?.state = existingCheckout?.runtimeMode == value ? .on : .off
+          if let reason { permissions.items.last?.subtitle(reason) }
         }
         menu.addItem(withTitle: "Permissions", action: nil, keyEquivalent: "").submenu = permissions
         menu.chatAction("Plan mode", enabled: online) { [weak self] in
@@ -94,7 +101,7 @@ extension NSMenu {
           }
         }
       }
-      menu.popUp(positioning: nil, at: NSPoint(x: 0, y: chatActions.bounds.height), in: chatActions)
+      return menu
     }
 
     func editQueued(_ item: ChatMessage) {

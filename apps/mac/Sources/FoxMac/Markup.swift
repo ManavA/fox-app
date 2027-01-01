@@ -950,7 +950,8 @@ final class MessageRow: Surface {
     let leadingPrompt = s.terminal || terminalTranscript
     if let userContent {
       let cap = leadingPrompt ? column : floor(column * 0.75)
-      let natural = ceil(userContent.size().width) + lead + inset
+      let delivery = item.deliveryLabel.map { s.label(NativeStrings.text($0), -2, s.muted).fittingSize.width } ?? 0
+      let natural = ceil(max(userContent.size().width, delivery)) + lead + inset
       let widest = item.attachments.map { file in
         file.type == .image && item.sending != true ? pictures?.frame(file.id, maximum: cap - lead - inset).width ?? 220 : 220
       }.max() ?? 0
@@ -997,7 +998,9 @@ final class MessageRow: Surface {
     }
     if user, let delivery = item.deliveryLabel {
       let ink = item.deliveryState == .failed || item.deliveryState == .cancelled ? s.red : s.muted
-      let status = s.label(delivery, -2, ink)
+      let status = s.label(NativeStrings.text(delivery), -2, ink)
+      status.toolTip = item.deliveryHelp.map(NativeStrings.text)
+      status.setAccessibilityHelp(status.toolTip)
       box.put(status, lead, y, max(1, w - lead - inset), 16)
       y += 20
     }
@@ -1055,17 +1058,20 @@ final class MessageRow: Surface {
         guard let root, name.hasPrefix(root + "/") else { return name }
         return String(name.dropFirst(root.count + 1))
       }
+      if !open, subject == nil { subject = item.thoughtLine }
+      let shown = relative ?? subject
       var metadata = item.activityMetadata
       if item.isCommand == true, let subject {
         let more = subject.split(whereSeparator: \.isNewline).count - 1
         if more > 0 { metadata.additions = "+\(more)" }
       }
       let height = disclosureButton.bind(
-        width: w - activityInset, style: s, title: verb, value: relative,
+        width: w - activityInset, style: s, title: verb, value: shown,
         trailing: metadata, running: item.activityInProgress, command: item.isCommand == true,
         failed: item.workFailed,
         open: open, step: insideGroup, approval: commandApproval, interrupted: interrupted,
         symbol: item.stepSymbol, toggle: toggle)
+      if case .thinking = item.detail { disclosureButton.subject.font = disclosureButton.verb.font }
       box.put(disclosureButton, activityInset, y, w - activityInset, height)
       let change: String? = if case .diff(let path, _) = item.detail { path } else { nil }
       disclosureButton.linkSubject(NativeStrings.text("Open diff"), style: s,
@@ -1361,6 +1367,15 @@ final class MessageRow: Surface {
     }
     if !activityActions.isEmpty {
       let actionInset = activityInset + (insideGroup ? Measures.stepTextInset : ActivityRow.iconColumn)
+      if let note = item.localCopyNote {
+        let label = NSTextField(wrappingLabelWithString: note)
+        label.font = s.font(-2)
+        label.textColor = s.muted
+        let space = max(1, w - actionInset - 20)
+        let tall = ceil(label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: space, height: 1000)).height ?? 18)
+        box.put(label, actionInset, y + 2, space, tall)
+        y += tall + 4
+      }
       var controlX = actionInset
       for (title, icon, action) in activityActions {
         let button = s.button(title, icon, action)
@@ -1506,7 +1521,7 @@ final class MessageRow: Surface {
     if (user || item.role == .assistant), item.proposedPlan != true, !thinking,
       !item.text.isEmpty || !item.attachments.isEmpty {
       clipboard = {
-        let board = NSPasteboard.general
+        let board = Handover.board
         board.clearContents()
         var content = item
         if user { content.text = item.promptText }
@@ -1517,8 +1532,8 @@ final class MessageRow: Surface {
       ]
       if user, let link = item.promptLink {
         actions.append(("Copy prompt link", "link", {
-          NSPasteboard.general.clearContents()
-          NSPasteboard.general.setString(link, forType: .string)
+          Handover.board.clearContents()
+          Handover.board.setString(link, forType: .string)
         }))
       }
       actions += extraActions

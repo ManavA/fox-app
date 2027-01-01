@@ -30,23 +30,28 @@ extension Draft {
 extension Conversation {
   /// Files travel while the person writes, so that sending waits only for the rest.
   func startUploads() {
+    startUploads(of: draft)
+    if fileDraft !== draft { startUploads(of: fileDraft) }
+  }
+
+  private func startUploads(of target: Draft) {
     guard online, let remote = server as? any TeamServer else { return }
-    for (index, file) in draft.files.enumerated()
-    where file.terminalContext == nil && file.legacyFile == nil && draft.currentUpload(index) == nil
-      && !draft.failedUploads.contains(index) && !draft.isUploading(file) {
+    for (index, file) in target.files.enumerated()
+    where file.terminalContext == nil && file.legacyFile == nil && target.currentUpload(index) == nil
+      && !target.failedUploads.contains(index) && !target.isUploading(file) {
       let task = Task { try await remote.upload(name: file.name, mime: file.mime, data: file.data) }
-      draft.runningUploads.append(.init(file: file, task: task))
+      target.runningUploads.append(.init(file: file, task: task))
       Task { [draft] in
         let result = await task.result
-        guard draft.isUploading(file) else { return }
-        draft.runningUploads.removeAll { $0.file == file }
-        for index in draft.files.indices where draft.files[index] == file {
+        guard target.isUploading(file) else { return }
+        target.runningUploads.removeAll { $0.file == file }
+        for index in target.files.indices where target.files[index] == file {
           switch result {
           case .success(let done):
-            draft.uploadedFiles[index] = done
-            draft.uploadDates[done.id] = .now
-            draft.failedUploads.remove(index)
-          case .failure: if draft.visible?.online == true { draft.failedUploads.insert(index) }
+            target.uploadedFiles[index] = done
+            target.uploadDates[done.id] = .now
+            target.failedUploads.remove(index)
+          case .failure: if draft.visible?.online == true { target.failedUploads.insert(index) }
           }
         }
         draft.visible?.refresh()
@@ -70,6 +75,19 @@ extension Conversation {
       }
     }
     return true
+  }
+}
+
+/// A copied passage can bring a picture of itself. A person who copies words wants the words.
+enum PastedKind {
+  case files, words, pictureAndWords
+
+  @MainActor init(_ board: NSPasteboard) {
+    let text = (board.string(forType: .string) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    let html = board.string(forType: .html)?.localizedCaseInsensitiveContains("<img") == true
+    let isFile = board.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+    let isAddress = URL(string: text)?.scheme != nil && !text.contains(where: \.isWhitespace)
+    self = isFile || text.isEmpty || html && isAddress ? .files : html ? .pictureAndWords : .words
   }
 }
 

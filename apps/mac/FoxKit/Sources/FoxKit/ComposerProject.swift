@@ -119,6 +119,14 @@ extension RemoteServer {
 package struct ComposerContextUsage: Decodable, Sendable, Equatable {
   package let usedTokens: Int
   package let maxTokens: Int?
+  /// When the agent last worked with this history.
+  package var updatedAt: Date?
+  private enum CodingKeys: String, CodingKey { case usedTokens, maxTokens }
+  package init(usedTokens: Int, maxTokens: Int? = nil, updatedAt: Date? = nil) {
+    self.usedTokens = usedTokens
+    self.maxTokens = maxTokens
+    self.updatedAt = updatedAt
+  }
   package var percent: Int? {
     guard let maxTokens, maxTokens > 0, usedTokens >= 0 else { return nil }
     return Int(min(100, (100 * Double(usedTokens) / Double(maxTokens)).rounded()))
@@ -139,7 +147,10 @@ extension RemoteServer {
       let providerThreads: [Thread]
     }
     let result: Result = try await read("orchestration.getThreadProjection", Input(threadId: threadId))
-    return result.providerThreads.max { $0.updatedAt < $1.updatedAt }?.contextUsage
+    guard let last = result.providerThreads.max(by: { $0.updatedAt < $1.updatedAt }) else { return nil }
+    var usage = last.contextUsage
+    usage?.updatedAt = try? Date(last.updatedAt, strategy: .iso8601.year().month().day().time(includingFractionalSeconds: last.updatedAt.contains(".")))
+    return usage
   }
 }
 

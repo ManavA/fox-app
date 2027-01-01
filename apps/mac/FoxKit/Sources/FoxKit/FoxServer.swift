@@ -194,6 +194,9 @@ public struct ChatMessage: Codable, Sendable, Identifiable, Equatable {
   package var sending: Bool?
   package var responseCapability: String?
   package var supportsFeedback = false
+  /// The question came as a message, so the agent does not wait for it.
+  package var dismissible: Bool?
+  package var mayDismiss: Bool { dismissible == true || responseCapability == "message" }
   package var failureClass: String?
   package var retryAt: Date?
   package var verificationURL: String?
@@ -221,6 +224,11 @@ extension ChatMessage {
   package func composerActivitySummary(_ verb: String, subject: String?) -> Self {
     Self(id: id, role: .tool, text: "", createdAt: createdAt, runID: runID, state: state,
       detail: .tool(input: nil, output: nil, exitCode: nil), activityVerb: verb, activitySubject: subject)
+  }
+
+  /// Words of an agent outside a chat, for the text renderer.
+  package static func words(_ text: String) -> Self {
+    Self(id: "words", role: .assistant, text: text, createdAt: .distantPast)
   }
 
   package static func outgoing(id: String, text: String, attachments: [Attachment]) -> Self {
@@ -405,7 +413,8 @@ public enum FoxCommand: Sendable {
   case deliver(ChatID, text: String, attachments: [Attachment] = [], mode: Delivery = .immediate, freshContext: Bool? = nil, context: TerminalMessageContext? = nil)
   case resume(ChatID, runID: String)
   /// `expected` is the text when the edit began. The server refuses the edit when it has changed since.
-  case editQueued(ChatID, runID: String, text: String, expected: String? = nil)
+  /// Without `attachments` the message keeps its files.
+  case editQueued(ChatID, runID: String, text: String, expected: String? = nil, attachments: [Attachment]? = nil)
   case resumeQueue(ChatID)
   case moveQueued(ChatID, runID: String, before: String?)
   case joinQueued(ChatID, runIDs: [String])
@@ -424,6 +433,7 @@ public enum FoxCommand: Sendable {
   case renameTerminal(TerminalRef, name: String?)
   case stop(ChatID)
   case respond(ChatID, requestID: String, answers: [String: QuestionAnswer])
+  case respondWithFiles(ChatID, requestID: String, answers: [String: QuestionAnswer], files: [String: [Attachment]])
   case answer(ChatID, requestID: String, answers: [String: String])
   case rename(ChatID, title: String)
   case archive(ChatID)

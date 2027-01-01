@@ -239,7 +239,7 @@ final class Transcript: OverlayScroll {
   private let codeWrap = TranscriptCodeWrap()
   let pictures = TranscriptPictures()
   private var ruledAnswers = Set<Int>()
-  private lazy var speech: TranscriptSpeech = {
+  lazy var speech: TranscriptSpeech = {
     let value = TranscriptSpeech()
     value.changed = { [weak self] id in self?.invalidate(id) }
     return value
