@@ -305,5 +305,8 @@
     ["port"],
     "). Si lo inició por SSH una app de Fox en otra máquina, esa app lo reinicia: quita o desconecta allí ese entorno SSH, o cierra esa app. Después detén el servidor y vuelve a abrir Fox. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución."
   ],
-  "75e01c0e838593e4": "Fox no vuelve a iniciarlo por sí solo. Inténtalo de nuevo o consulta la página de versiones."
+  "75e01c0e838593e4": "Fox no vuelve a iniciarlo por sí solo. Inténtalo de nuevo o consulta la página de versiones.",
+  "3d9940586203bb7d": "¿Abrir de nuevo Ajustes del Sistema?",
+  "b7e57db2558a4588": "Fox aún no está en la lista. Ajustes del Sistema debe cerrarse y abrirse de nuevo para mostrarlo.",
+  "2a5881d09a9911c8": "Cerrar y abrir de nuevo"
 }

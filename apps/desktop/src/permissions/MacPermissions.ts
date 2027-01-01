@@ -15,10 +15,14 @@ import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Electron from "electron";
+import { msg } from "gt-i18n";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { resolveHelperPath } from "../app/DesktopHelperPath.ts";
 import { appBundlePath, showTestNotification } from "../computerControl/ComputerSetup.ts";
+import * as ElectronDialog from "../electron/ElectronDialog.ts";
+import * as ElectronWindow from "../electron/ElectronWindow.ts";
+import { m } from "../i18n/messages.ts";
 import { MAC_PERMISSIONS_CHANGED_CHANNEL } from "../ipc/channels.ts";
 import {
   listsNeedPlus,
@@ -62,6 +66,7 @@ const CardEvent = Schema.Union([
   }),
   Schema.Struct({ event: Schema.Literal("restart") }),
   Schema.Struct({ event: Schema.Literal("focus"), id: MacPermissionId }),
+  Schema.Struct({ event: Schema.Literal("anew"), id: MacPermissionId }),
   Schema.Struct({ event: Schema.Literal("end"), done: Schema.Boolean }),
 ]);
 const decodeEvent = Schema.decodeUnknownEffect(Schema.fromJsonString(CardEvent));
@@ -96,6 +101,8 @@ export interface MacPermissionPorts {
   /** Remembers the window that is open now, and brings it back when the card closes. */
   readonly returnTo: () => (done: boolean) => void;
   readonly restart: () => void;
+  /** Whether System Settings may quit and open again. */
+  readonly confirmAnew: Effect.Effect<boolean>;
 }
 
 interface Card {
@@ -256,6 +263,19 @@ export const makeWith = Effect.fn("MacPermissions.makeWith")(function* (mac: Mac
                 Effect.forkIn(scope),
               );
               return;
+            case "anew":
+              if (asking.has("anew")) return;
+              asking.add("anew");
+              yield* mac.confirmAnew.pipe(
+                Effect.tap((yes) =>
+                  Effect.sync(() => {
+                    if (yes) send({ type: "start", id: event.id, anew: true });
+                  }),
+                ),
+                Effect.ensuring(Effect.sync(() => asking.delete("anew"))),
+                Effect.forkIn(scope),
+              );
+              return;
             case "focus":
               selected = event.id;
               if (
@@ -341,6 +361,8 @@ const make = Effect.gen(function* () {
   >();
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const fileSystem = yield* FileSystem.FileSystem;
+  const dialog = yield* ElectronDialog.ElectronDialog;
+  const windows = yield* ElectronWindow.ElectronWindow;
   const bundle =
     environment.platform === "darwin" && environment.isPackaged
       ? appBundlePath(Electron.app.getPath("exe"))
@@ -439,6 +461,30 @@ const make = Effect.gen(function* () {
       Electron.app.relaunch();
       Electron.app.quit();
     },
+    confirmAnew: Effect.gen(function* () {
+      const window = yield* windows.currentMainOrFirst;
+      if (Option.isSome(window)) yield* windows.reveal(window.value);
+      const { response } = yield* dialog.showMessageBox(
+        {
+          type: "question",
+          message: m(msg("Open System Settings again?")),
+          detail: m(
+            msg(
+              "Fox is not in the list yet. System Settings has to quit and open again to show it.",
+            ),
+          ),
+          buttons: [m(msg("Quit and open again")), m(msg("Cancel"))],
+          defaultId: 1,
+          cancelId: 1,
+        },
+        Option.getOrUndefined(window),
+      );
+      return response === 0;
+    }).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Could not ask about System Settings", error).pipe(Effect.as(false)),
+      ),
+    ),
   });
   // The card leads away from Fox's window, so the person sees that first.
   yield* Effect.callback<void>((resume) => {

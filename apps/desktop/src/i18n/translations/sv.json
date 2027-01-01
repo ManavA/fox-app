@@ -101,7 +101,7 @@
   "69a369f4b19909de": "Skärminspelning",
   "dd571959ae45d352": ["Agenter kan se appen de arbetar i. Om macOS ber om att avsluta ", ["app"], " väljer du ”Senare”."],
   "86c4bcbef4fc67eb": ["Tillåt ", ["app"], " på den här Mac-datorn"],
-  "47fc369e9a4a7dd4": "Full skivåtkomst",
+  "47fc369e9a4a7dd4": "Full skivtillgång",
   "ef12f05d3e016fff": "Agenter kan läsa mappar som macOS skyddar utan att fråga varje gång.",
   "09c824c2dfe2fb8c": "Aviseringar",
   "16a43297751027cd": "Fox säger till när en agent behöver dig eller är klar.",
@@ -305,5 +305,8 @@
     ["port"],
     "). Om en Fox-app på en annan dator startade den över SSH startar den appen om den: ta bort eller koppla från SSH-miljön där, eller avsluta appen. Stoppa sedan servern och öppna Fox igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
   ],
-  "75e01c0e838593e4": "Fox startar den inte igen av sig själv. Försök igen eller titta på sidan med versioner."
+  "75e01c0e838593e4": "Fox startar den inte igen av sig själv. Försök igen eller titta på sidan med versioner.",
+  "3d9940586203bb7d": "Öppna Systeminställningar igen?",
+  "b7e57db2558a4588": "Fox finns inte i listan än. Systeminställningar måste avslutas och öppnas igen för att visa Fox.",
+  "2a5881d09a9911c8": "Avsluta och öppna igen"
 }

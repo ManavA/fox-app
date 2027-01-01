@@ -2,6 +2,8 @@ import type {
   DesktopComputerCommand,
   DesktopComputerEvent,
 } from "@t3tools/contracts/computerControl";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -27,6 +29,7 @@ const setup = Effect.fnUntraced(function* (
     readonly files?: Set<string>;
     /** Holds up the removal of the off note. */
     readonly removing?: Effect.Effect<void>;
+    readonly forgetting?: Effect.Effect<void>;
   } = {},
 ) {
   const { kept = false, click = true, untilQuit, available = true, maxRuntimeMode } = options;
@@ -36,7 +39,7 @@ const setup = Effect.fnUntraced(function* (
     Effect.provide(ServerSettings.layerTest()),
   );
   const files = options.files ?? new Set<string>();
-  const mode = yield* SuperAgentMode.make.pipe(
+  const mode = yield* SuperAgentMode.makeWith(options.forgetting ?? Effect.void).pipe(
     Effect.provide(
       Layer.mergeAll(
         Layer.succeed(DesktopComputerChannel.DesktopComputerChannel, {
@@ -99,6 +102,45 @@ it.effect("is off until the person says yes, and off again at once", () =>
     expect(seen).toEqual([false, true, false]);
     expect(sent.at(-1)).toEqual({ type: "forgetSuperAgent" });
   }).pipe(Effect.scoped),
+);
+
+it.effect("ends the secret of every app with a turn off, and again at a start that is off", () =>
+  Effect.gen(function* () {
+    let ended = 0;
+    const files = new Set<string>();
+    const forgetting = Effect.sync(() => void (ended += 1));
+    const { mode } = yield* setup({ files, forgetting, available: false });
+    expect(ended).toBe(0);
+    yield* mode.turnOff;
+    expect(ended).toBe(1);
+    yield* setup({ files, forgetting });
+    yield* Effect.yieldNow;
+    expect(ended).toBe(2);
+  }).pipe(Effect.scoped),
+);
+
+it.live("has the helper of the app remove both secrets", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const folder = yield* fileSystem.makeTempDirectoryScoped();
+    const helper = `${folder}/helper`;
+    yield* fileSystem.writeFileString(
+      helper,
+      `#!/bin/sh\ncat > /dev/null\necho "$@" >> "${folder}/log"\n`,
+      { mode: 0o755 },
+    );
+    const run = (platform: NodeJS.Platform) =>
+      SuperAgentMode.forgetSecrets.pipe(
+        Effect.provideService(ServerConfig, { computerControlPath: helper } as never),
+        Effect.provideService(HostProcess.Platform, platform),
+      );
+    yield* run("linux");
+    expect(yield* fileSystem.exists(`${folder}/log`)).toBe(false);
+    yield* run("darwin");
+    expect(yield* fileSystem.readFileString(`${folder}/log`)).toBe(
+      "--approval remove super-agent\n--approval remove super-agent-native\n",
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 it.effect("stays off after Cancel, and on after a restart with a kept yes", () =>

@@ -315,5 +315,8 @@
     ["port"],
     "). Si une app Fox sur une autre machine l’a démarré via SSH, cette app le redémarre : supprimez ou déconnectez-y cet environnement SSH, ou quittez cette app. Arrêtez ensuite le serveur et rouvrez Fox. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
   ],
-  "75e01c0e838593e4": "Fox ne le redémarre plus tout seul. Réessayez ou consultez la page des versions."
+  "75e01c0e838593e4": "Fox ne le redémarre plus tout seul. Réessayez ou consultez la page des versions.",
+  "3d9940586203bb7d": "Rouvrir Réglages Système ?",
+  "b7e57db2558a4588": "Fox n’est pas encore dans la liste. Réglages Système doit quitter et se rouvrir pour l’afficher.",
+  "2a5881d09a9911c8": "Quitter et rouvrir"
 }
