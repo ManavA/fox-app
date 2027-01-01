@@ -187,6 +187,7 @@ export type PlanAction = typeof PlanAction.Type;
 
 export const PlanAccess = Schema.Union([
   Schema.Struct({ action: Schema.Literal("ask") }),
+  Schema.Struct({ action: Schema.Literal("register-commander"), threadId: ThreadId }),
   /** Only the Fox window on the computer itself can answer. */
   Schema.Struct({
     action: Schema.Literals(["allow", "refuse"]),

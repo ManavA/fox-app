@@ -724,7 +724,21 @@ extension Workspace {
   }
 
   func openCommander(on computer: String?) {
-    if let chat = commanderChat(on: computer) { open(chat.id); return }
+    if let chat = commanderChat(on: computer) {
+      guard let host = server(for: chat.id) as? any PlansHost else {
+        open(chat.id)
+        return
+      }
+      Task { [weak self] in
+        do {
+          try await host.registerCommander(ComputerID.local(chat.id))
+        } catch {
+          self?.report(pageMessage(error))
+        }
+        self?.open(chat.id)
+      }
+      return
+    }
     newChat(on: computer) { draft in
       draft.newChat?.projectID = nil
       draft.newChat?.commander = true

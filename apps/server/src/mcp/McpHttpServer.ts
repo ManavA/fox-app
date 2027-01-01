@@ -690,6 +690,13 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
             Stream.filter((changed) => changed === threadId),
           ),
         ),
+        Stream.merge(
+          Option.match(commander, {
+            onNone: () => Stream.empty,
+            onSome: ({ chatChanges }) =>
+              chatChanges.pipe(Stream.filter((registered) => registered === threadId)),
+          }),
+        ),
         Stream.map(
           () =>
             'event: message\ndata: {"jsonrpc":"2.0","method":"notifications/tools/list_changed"}\n\n',

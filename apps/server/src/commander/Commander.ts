@@ -70,6 +70,7 @@ const make = Effect.gen(function* () {
   const cancelling = yield* Semaphore.make(1);
   const scope = yield* Scope.Scope;
   const looking = new Set<string>();
+  const chatChanges = yield* PubSub.unbounded<ThreadId>();
   const askers = yield* Ref.make<
     ReadonlyMap<string, PlanAsker & { readonly proofKey: string | null }>
   >(new Map());
@@ -416,9 +417,11 @@ const make = Effect.gen(function* () {
     session: AuthenticatedSession,
   ) {
     if (!(yield* mayApprove(session))) return yield* failed("not-a-person", NOT_A_PERSON);
+    if (yield* store.isCommanderChat(threadId)) return;
     if (!(yield* store.registerCommanderChat(threadId))) {
       return yield* failed("invalid", "Commander already has a chat or this chat is unavailable.");
     }
+    yield* PubSub.publish(chatChanges, threadId);
   });
 
   const act = Effect.fn("Commander.act")(function* (
@@ -528,6 +531,7 @@ const make = Effect.gen(function* () {
     session: AuthenticatedSession,
     client: Effect.Effect<{ readonly label: string; readonly address: string | null }>,
   ) {
+    if (input.action === "register-commander") return yield* registerChat(input.threadId, session);
     if (input.action === "ask") {
       if (!mayAskToApprovePlans(session)) return yield* failed("not-a-person", NOT_A_PERSON);
       if (yield* mayApprove(session)) return;
@@ -613,6 +617,7 @@ const make = Effect.gen(function* () {
     act,
     access,
     registerChat,
+    chatChanges: Stream.fromPubSub(chatChanges),
     isChat: store.isCommanderChat,
     turnOff,
     watch,

@@ -119,14 +119,13 @@ it.live("only the registered Commander may save an inactive draft", () =>
           (${home}, 'library', 'Commander', 'codex', 'approval-required', 'default', '', '', '{}'),
           (${other}, 'library', 'Commander', 'codex', 'approval-required', 'default', '', '', '{}')
       `;
+      const register = { action: "register-commander", threadId: home } as const;
+      const client = Effect.succeed({ label: "Fox", address: null });
       const refused = yield* commander
-        .registerChat(home, {
-          ...person,
-          subject: "unknown-client",
-        })
+        .access(register, { ...person, subject: "unknown-client" }, client)
         .pipe(Effect.flip);
       expect(refused.code).toBe("not-a-person");
-      yield* commander.registerChat(home, person);
+      yield* commander.access(register, person, client);
       yield* commander.registerChat(home, person);
       expect((yield* commander.registerChat(other, person).pipe(Effect.flip)).code).toBe("invalid");
       const invoke = (input: Parameters<typeof call>[0], threadId: ThreadId) =>

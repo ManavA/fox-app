@@ -141,6 +141,9 @@ extension PlansHost {
   package func plan(_ action: String, _ plan: Plan) async throws {
     try await planAction(["planId": .string(plan.planId), "version": .number(Double(plan.version)), "action": .string(action)])
   }
+  package func registerCommander(_ chat: String) async throws {
+    try await write("plan.access", ["action": .string("register-commander"), "threadId": .string(chat)])
+  }
   package func askToApprovePlans() async throws { try await write("plan.access", ["action": .string("ask")]) }
   package func answerPlanAsker(_ session: String, allow: Bool) async throws {
     try await write("plan.access", ["action": .string(allow ? "allow" : "refuse"), "sessionId": .string(session)])
