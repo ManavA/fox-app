@@ -985,6 +985,8 @@ import FoxKit
         page.focusSearch()
       } else if let browser = w.focusedBrowser {
         browser.showFind()
+      } else if let chat = w.focused, chat.program != nil {
+        chat.showFind()
       } else if let key = w.selected, w.terminal != nil {
         w.panes[key]?.search(true)
       } else {
@@ -1061,7 +1063,7 @@ import FoxKit
     }
     add("Chat", "Focus Composer", "l") { a, w in
       if let browser = w.focusedBrowser { a.main.makeFirstResponder(browser.address) }
-      else { a.main.makeFirstResponder(w.focused?.editor) }
+      else { a.main.makeFirstResponder(w.focused?.program?.terminal ?? w.focused?.editor) }
     }
     add("Chat", "First Message", String(UnicodeScalar(NSUpArrowFunctionKey)!).lowercased()) {
       _, w in w.focused?.transcript.scrollToStart()

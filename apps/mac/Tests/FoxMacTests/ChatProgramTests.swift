@@ -227,4 +227,23 @@ import Testing
     #expect(box.chat.program?.ended == true && box.chat.program?.again.isHidden == false)
     #expect(box.chat.program?.again.isEnabled == true && !box.chat.asksBeforeReturn)
   }
+
+  @Test func findSearchesTheProgramAndLeavesItsButtonsFree() async throws {
+    let box = try MessageBox()
+    defer { box.window.close() }
+    box.chat.showFind()
+    box.chat.toggleProgram()
+    await box.until { box.chat.program != nil }
+    let view = try #require(box.chat.program)
+    #expect(!box.chat.finding && box.window.firstResponder === view.terminal)
+    box.chat.showFind()
+    box.settle()
+    #expect(box.chat.findBar.frame.minY >= ChatProgramView.bar && box.chat.findBar.field.placeholderString == "Find in terminal")
+    box.chat.find("legend")
+    #expect(view.terminal.searchText == "legend")
+    view.terminal.onFindStatus?(2, 5)
+    #expect(box.chat.findBar.count.stringValue == "2 of 5" || box.chat.findBar.field.stringValue.isEmpty)
+    box.chat.hideFind()
+    #expect(view.terminal.searchText.isEmpty && box.window.firstResponder === view.terminal)
+  }
 }

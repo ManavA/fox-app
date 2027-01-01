@@ -1393,7 +1393,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     composerRequest.isHidden = !hasCard
     if finding {
       let size = Surface.findSize(in: bounds.width)
-      put(findBar, bounds.width - size.width - Measures.findInset, awayBar + Measures.findInset, size.width, size.height)
+      put(findBar, bounds.width - size.width - Measures.findInset, awayBar + Measures.findInset + (program == nil ? 0 : ChatProgramView.bar), size.width, size.height)
       if subviews.last !== findBar { addSubview(findBar, positioned: .above, relativeTo: nil) }
     }
     put(composer, composerX, base, w, h)

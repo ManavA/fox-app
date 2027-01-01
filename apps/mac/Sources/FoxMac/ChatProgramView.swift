@@ -197,6 +197,7 @@ extension Conversation {
     let focus = window?.firstResponder as? NSView
     let takesFocus = focus == nil || focus === window?.contentView || focus?.isDescendant(of: self) == true
       || workspace?.selected == .chat(id) && focus?.isDescendant(of: workspace?.sidebar ?? self) == true
+    hideFind()
     program?.removeFromSuperview()
     program = view
     draft.showsProgram = true
@@ -218,7 +219,8 @@ extension Conversation {
     draft.showsProgram = false
     guard let view = program else { return }
     let focus = window?.firstResponder as? NSView
-    let hadFocus = focus?.isDescendant(of: view) == true
+    let hadFocus = focus?.isDescendant(of: view) == true || finding && focus?.isDescendant(of: findBar) == true
+    hideFind()
     program = nil
     view.terminal.disconnect()
     Motion.leave(view)
