@@ -46,20 +46,21 @@ const boxOf = (element: Element): Box => {
   const { left, top, width, height } = element.getBoundingClientRect();
   return { left, top, width, height };
 };
-/** A long list goes on behind the edge of its window. */
-const visibleBoxOf = (element: Element): Box => {
+/** What is left of it in the lists and windows around it, which scroll. */
+export const visibleBoxOf = (element: Element): Box => {
   const box = boxOf(element);
-  const window = element.closest("[data-app-modal]");
-  if (window === null) return box;
-  const around = boxOf(window);
-  const left = Math.max(box.left, around.left);
-  const top = Math.max(box.top, around.top);
-  return {
-    left,
-    top,
-    width: Math.min(box.left + box.width, around.left + around.width) - left,
-    height: Math.min(box.top + box.height, around.top + around.height) - top,
-  };
+  let { left, top } = box;
+  let right = left + box.width;
+  let bottom = top + box.height;
+  for (let around = element.parentElement; around !== null; around = around.parentElement) {
+    if (around === document.body || getComputedStyle(around).overflow === "visible") continue;
+    const edge = around.getBoundingClientRect();
+    left = Math.max(left, edge.left);
+    top = Math.max(top, edge.top);
+    right = Math.min(right, edge.right);
+    bottom = Math.min(bottom, edge.bottom);
+  }
+  return { left, top, width: right - left, height: bottom - top };
 };
 const isShown = ({ width, height }: Box) => width > 0 && height > 0;
 
@@ -71,6 +72,7 @@ export const findTarget = (selector: string | undefined): HTMLElement | null =>
     : null;
 
 export interface Seen {
+  /** Empty while its list has scrolled it away. */
   readonly target: Box | null;
   /** The name of the marked control. */
   readonly mark: string | null;
@@ -101,7 +103,8 @@ export function useSeen(
       if (element !== marked) {
         marked?.removeAttribute("data-tour-target");
         element?.setAttribute("data-tour-target", "");
-        if (element?.closest("[data-app-modal]")) element.scrollIntoView({ block: "center" });
+        if (element && (element.closest("[data-app-modal]") || !isShown(visibleBoxOf(element))))
+          element.scrollIntoView({ block: "center" });
         marked = element;
       }
       onLook?.();
@@ -111,7 +114,7 @@ export function useSeen(
         const free = placeCard(
           boxOf(card.current),
           { width: window.innerWidth, height: window.innerHeight },
-          target,
+          target && isShown(target) ? target : null,
           [
             ...[...document.querySelectorAll(KEEP_FREE)]
               .filter((other) => other !== element)
@@ -221,7 +224,7 @@ export function GuideFrame({
   };
   return (
     <>
-      {seen?.target && !isHidden && !seen.isTargetCovered ? (
+      {seen?.target && isShown(seen.target) && !isHidden && !seen.isTargetCovered ? (
         <div
           aria-hidden
           className="pointer-events-none fixed z-[60] rounded-lg bg-primary/15"
