@@ -656,7 +656,9 @@ extension Settings {
     let model = picker("Model", models.map { $0.provider.title + " · " + $0.model.name }, models.firstIndex {
       $0.provider.instanceId == selection?["instanceId"]?.string && $0.model.slug == selection?["model"]?.string
     })
-    let strategy = task?["workspaceStrategy"], offers = Self.scheduleOffers(host)
+    /// A new task runs while nobody looks, so it stays out of the folder that the person works in.
+    let strategy = task == nil ? .object(["type": .string("worktree"), "startFromOrigin": .bool(true)]) : task?["workspaceStrategy"]
+    let offers = Self.scheduleOffers(host)
     let place = picker("Workspace", ["Use the project folder", "Create a new folder copy", "Use another folder"],
       ScheduleFolder.place(strategy).rawValue)
     let server = target.host

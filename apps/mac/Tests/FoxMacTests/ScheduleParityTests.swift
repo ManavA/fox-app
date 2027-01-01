@@ -168,6 +168,7 @@ private let hook = #"{"id":"hook","title":"Triage","prompt":"Read {{body}}","pro
     let form = try await ScheduleFormProbe()
     try form.type("Name", "News")
     try form.type("Prompt", "Write down what is new.")
+    try form.choose("Workspace", "Use the project folder")
     #expect(form.found("Base branch") == nil)
     try form.choose("Workspace", "Create a new folder copy")
     for _ in 0..<50 where (form.found("Base branch", NSButton.self)?.title ?? "") != "main" { try await Task.sleep(for: .milliseconds(5)) }
@@ -183,6 +184,25 @@ private let hook = #"{"id":"hook","title":"Triage","prompt":"Read {{body}}","pro
     folder.startsFromRemote = false
     sent = try await form.sent()
     #expect(sent["workspaceStrategy"] == .object(["type": .string("worktree"), "baseRef": .string("legend"), "startFromOrigin": .bool(false)]))
+  }
+
+  @Test func aNewTaskStaysOutOfTheProjectFolder() async throws {
+    for draft in [nil, ScheduleText.examples[0]] {
+      let form = try await ScheduleFormProbe(ScheduleFormProbe.fixture(), draft: draft)
+      #expect(try form.view("Workspace", NSPopUpButton.self).indexOfSelectedItem == 1)
+      if draft == nil {
+        try form.type("Name", "News")
+        try form.type("Prompt", "Write down what is new.")
+      }
+      let sent = try await form.sent()
+      #expect(sent["workspaceStrategy"] == .object(["type": .string("worktree"), "baseRef": .string("main"), "startFromOrigin": .bool(true)]))
+    }
+    for place in [#","workspaceStrategy":{"type":"root"}"#, ""] {
+      let saved = try await ScheduleFormProbe(task: #"{"id":"n","title":"News","prompt":"Read","projectId":"trail-map","schedule":{"type":"fixed_time","timeOfDay":"09:00"}"# + place + "}")
+      #expect(try saved.view("Workspace", NSPopUpButton.self).indexOfSelectedItem == 0)
+      let sent = try await saved.sent()
+      #expect(sent["workspaceStrategy"] == .object(["type": .string("root")]))
+    }
   }
 
   @Test func aTaskCanUseAnotherFolder() async throws {
