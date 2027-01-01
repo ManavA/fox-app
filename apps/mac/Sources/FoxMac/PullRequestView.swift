@@ -6,6 +6,34 @@ struct PageCheckout: Decodable, Sendable { let branch: String; let worktreePath:
 /// The comments of a review that was not sent yet, with the commit they were written on.
 struct KeptReview: Codable { let head: String?; let comments: [ReviewDraftComment] }
 
+/// The unsent review of one pull request, the same in every view and window.
+@MainActor final class SharedReview {
+  static let changed = Notification.Name("fox.native.review-changed")
+  private static let open = NSMapTable<NSString, SharedReview>.strongToWeakObjects()
+  var comments = [ReviewDraftComment]()
+  /// The commit the comments were written on.
+  var head: String?
+  var sending = false
+  private var place: (cache: PageCache, name: String)?
+
+  static func of(_ cache: PageCache?, _ name: String) -> SharedReview {
+    guard let cache else { return SharedReview() }
+    let key = cache.folder.appending(path: name).path as NSString
+    if let known = open.object(forKey: key) { return known }
+    let made = SharedReview()
+    made.place = (cache, name)
+    if let kept: KeptReview = cache.load(name) { (made.comments, made.head) = (kept.comments, kept.head) }
+    open.setObject(made, forKey: key)
+    return made
+  }
+
+  func keep(_ head: String?, from view: PullRequestView) {
+    self.head = head
+    place.map { $0.cache.save(KeptReview(head: head, comments: comments), as: $0.name) }
+    NotificationCenter.default.post(name: Self.changed, object: self, userInfo: ["view": view])
+  }
+}
+
 struct ReviewDraftComment: Codable, Equatable {
   var id = UUID()
   let path: String
@@ -30,7 +58,8 @@ struct ReviewDraftComment: Codable, Equatable {
   var problem: String?
   var problems = [String: String]()
   var tab = "Summary"
-  var pending = [ReviewDraftComment]()
+  var review = SharedReview()
+  var pending: [ReviewDraftComment] { get { review.comments } set { review.comments = newValue } }
   var reviewing = false
   var verdict = "comment"
   var bots = true, resolved = false, newest = true, shown = 10
@@ -50,7 +79,6 @@ struct ReviewDraftComment: Codable, Equatable {
   var split = false
   var loaded: Date?
   var loading = false
-  var sending = false
   /// Comments from Changes that wait for the newest state of the pull request.
   var arriving: ArrivingComments?
 }
@@ -97,21 +125,34 @@ final class PullRequestView: PageDetail {
       object: body.contentView)
     if let saved: PullRequestDetail = page.cache?.load(cacheName) { state.detail = saved }
     if let saved: PullRequestActivity = page.cache?.load(cacheName + "-talk") { state.activity = saved }
-    if let kept: KeptReview = reviews?.load(reviewName), !kept.comments.isEmpty {
-      state.pending = kept.comments
+    state.review = .of(page.workspace?.pageDrafts ?? page.cache, cacheName + "-review")
+    if !state.pending.isEmpty {
       state.reviewing = true
-      if state.detail?.headSha != kept.head { state.reviewHead = kept.head }
+      if state.detail?.headSha != state.review.head { state.reviewHead = state.review.head }
     }
+    NotificationCenter.default.addObserver(self, selector: #selector(reviewChanged), name: SharedReview.changed, object: nil)
     rebuild()
   }
   required init?(coder: NSCoder) { fatalError() }
 
   private var cacheName: String { "pull-" + key.map { $0.isLetter || $0.isNumber ? String($0) : "-" }.joined() }
 
-  private var reviewName: String { cacheName + "-review" }
-  private var reviews: PageCache? { page.workspace?.pageDrafts ?? page.cache }
-  func keepReview() {
-    reviews?.save(KeptReview(head: state.reviewHead ?? state.detail?.headSha, comments: state.pending), as: reviewName)
+  func keepReview() { state.review.keep(state.reviewHead ?? state.detail?.headSha, from: self) }
+
+  /// Another view of this pull request changed or sent the review.
+  @objc private func reviewChanged(_ note: Notification) {
+    guard note.object as? SharedReview === state.review, note.userInfo?["view"] as? PullRequestView !== self, successor == nil else { return }
+    let words = state.editors["review"]?.text.string ?? drafts["review"] ?? ""
+    state.reviewing = !state.pending.isEmpty || state.reviewing && !words.isEmpty
+    let other = state.review.head != state.detail?.headSha
+    if !state.pending.isEmpty { state.reviewHead = other ? state.review.head : nil }
+    else if state.reviewHead != nil {
+      state.reviewHead = nil
+      clearDiff()
+    }
+    diff?.needsLayout = true
+    rebuild()
+    if other || state.pending.isEmpty, superview != nil { load() }
   }
 
   override func adopt(_ old: PageDetail) {
@@ -662,9 +703,10 @@ final class PullRequestView: PageDetail {
   }
 
   func submitReview(_ words: String) async throws {
-    guard !state.sending else { throw FoxClientError.rejected("This review is already being sent.") }
-    state.sending = true
-    defer { state.sending = false }
+    guard !state.review.sending else { throw FoxClientError.rejected("This review is already being sent.") }
+    let review = state.review
+    review.sending = true
+    defer { review.sending = false }
     let sent = state.pending
     var input: [String: JSONValue] = ["verdict": .string(state.verdict), "body": .string(words.trimmingCharacters(in: .whitespacesAndNewlines))]
     input["expectedHeadSha"] = (state.reviewHead ?? state.detail?.headSha).map(JSONValue.string)

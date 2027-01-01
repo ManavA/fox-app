@@ -234,6 +234,45 @@ import Testing
     #expect(after.state.detail?.headSha == "bbbbbbbb2222" && after.state.reviewHead == nil)
   }
 
+  private func second(_ stage: (Application, Inspector, SamplePages)) throws -> PullRequestView {
+    let first = try #require(view(stage.0))
+    return PullRequestView(first.page, first.key, first.ref, nil, stage.2)
+  }
+
+  @Test func twoViewsShareOneReview() async throws {
+    let stage = try await Self.stage()
+    defer { stage.0.main.close() }
+    let first = try await reviewed(stage)
+    let other = try second(stage)
+    #expect(other.state.pending.map(\.body) == ["Sort by name."])
+    #expect(other.remark("src/legend.ts", false, [.init(kind: "+", old: nil, new: 12, text: "x")], "One more"))
+    #expect(first.state.pending.map(\.body) == ["Sort by name.", "One more"])
+    try await first.submitReview("Good.")
+    #expect(first.state.pending.isEmpty && other.state.pending.isEmpty && !other.state.reviewing)
+    #expect(await stage.2.calls("pullRequests.submitReview").count == 1)
+  }
+
+  @Test func aReviewOnItsWayIsKnownInAViewOpenedAgain() async throws {
+    let stage = try await Self.stage()
+    defer { stage.0.main.close() }
+    let first = try await reviewed(stage), host = stage.2
+    await host.hold(["pullRequests.submitReview"])
+    let sending = Task { try await first.submitReview("Good.") }
+    try await Task.sleep(for: .milliseconds(50))
+    let page = first.page, key = try #require(page.current)
+    page.closeDetail(key)
+    page.open(key)
+    let after = try #require(view(stage.0))
+    #expect(after !== first)
+    let again = Task { (try? await after.submitReview("Good.")) != nil }
+    try await Task.sleep(for: .milliseconds(50))
+    await host.hold([])
+    #expect(await again.value == false)
+    try await sending.value
+    #expect(after.state.pending.isEmpty && !after.state.reviewing)
+    #expect(await host.calls("pullRequests.submitReview").count == 1)
+  }
+
   @Test func anotherBaseKeepsTheCommentsInChanges() async throws {
     let (app, panel, _) = try await Self.stage()
     defer { app.main.close() }
