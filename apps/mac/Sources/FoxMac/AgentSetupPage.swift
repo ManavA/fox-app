@@ -120,6 +120,7 @@
         default: "Sign-in status unknown"
         }
       guard found else { return NativeStrings.text("Not installed") }
+      if tooOld { return oldVersion }
       return [NativeStrings.text("Found"), version, NativeStrings.text(login), enabled ? nil : NativeStrings.text("Off")]
         .compactMap { $0 }.joined(separator: ", ")
     }

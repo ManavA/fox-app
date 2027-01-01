@@ -972,11 +972,11 @@ func messageCopyFitsTheReservedFooter(_ role: ChatMessage.Role) throws {
 #if !FOX_STORE
   @Test @MainActor func phoneNetworkUsesOnlyAPrivateIPv4Advertisement() {
     for local in ["10.0.0.1", "172.16.0.1", "172.31.255.1", "192.168.0.1"] {
-      #expect(Engine.isPrivateIPv4(local))
+      #expect(PhoneNetwork.isPrivate(local))
     }
     for other in ["127.0.0.1", "169.254.0.1", "172.15.0.1", "172.32.0.1", "100.64.0.1",
       "8.8.8.8", "192.168.0.999", "192..168.0.1", "192.168.0.1:80", "::1"] {
-      #expect(!Engine.isPrivateIPv4(other))
+      #expect(!PhoneNetwork.isPrivate(other))
     }
   }
 #endif

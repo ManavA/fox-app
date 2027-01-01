@@ -39,7 +39,7 @@ import FoxKit
   static var pending: [FileEdit] { unsaved.values.sorted { $0.path < $1.path } }
 
   /// Writes typed text before the program ends. Text that cannot be written is lost only when the person says so.
-  static func quit(_ sender: NSApplication, _ style: Style,
+  static func quit(_ sender: NSApplication, _ style: Style, stayed: @escaping @MainActor () -> Void = {},
     _ go: @escaping @MainActor () -> NSApplication.TerminateReply) -> NSApplication.TerminateReply
   {
     guard !pending.isEmpty else { return go() }
@@ -50,7 +50,7 @@ import FoxKit
         GeneralDialog.confirmation(style, title: NativeStrings.text("Quit without your changes?"),
           message: NativeStrings.text("Your text in %@ is not saved.").replacingOccurrences(of: "%@", with: left.path),
           action: NativeStrings.text("Quit Anyway"), destructive: true) { leaves = true }.runAlone()
-        guard leaves else { sender.reply(toApplicationShouldTerminate: false); return }
+        guard leaves else { stayed(); sender.reply(toApplicationShouldTerminate: false); return }
       }
       switch go() {
       case .terminateNow: sender.reply(toApplicationShouldTerminate: true)

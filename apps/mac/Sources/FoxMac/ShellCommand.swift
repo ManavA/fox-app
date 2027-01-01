@@ -31,11 +31,23 @@
       return (file, name, found.1)
     }
 
+    /// Only lines that set the path, in files that this shell reads.
     private var onPath: Bool {
-      let files = [startup?.file] + [".zshenv", ".zprofile", ".profile"].map { home.appending(path: $0) }
-      return files.compactMap { $0.flatMap { try? String(contentsOf: $0, encoding: .utf8) } }
-        .flatMap { $0.split(separator: "\n") }
-        .contains { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("#") && $0.contains(".local/bin") }
+      guard let startup else { return false }
+      let base = startup.file.deletingLastPathComponent(), fish = startup.file.lastPathComponent == "config.fish"
+      let parts = base.appending(path: "conf.d")
+      let files = fish
+        ? [startup.file] + ((try? FileManager.default.contentsOfDirectory(atPath: parts.path)) ?? [])
+          .filter { $0.hasSuffix(".fish") }.map { parts.appending(path: $0) }
+        : [home.appending(path: ".zshenv")] + [".zshenv", ".zprofile", ".zshrc", ".zlogin"].map { base.appending(path: $0) }
+      let bin = #"(?:~|\$HOME|\$\{HOME\}|\#(NSRegularExpression.escapedPattern(for: home.path(percentEncoded: false).replacing(/\/$/, with: ""))))/\.local/bin"#
+      let sets = fish ? #"(?:fish_add_path\s|set\s.*\b(?:PATH|fish_user_paths)\s)"# : #"(?:(?:export|typeset|declare)\s+(?:-\w+\s+)*)?(?:PATH|path)\+?="#
+      let pattern = #"(?:^|[;&{]|\bthen\b)\s*(?:\#(sets).*\#(bin)/?(?=$|[\s:;"')])|(?:\.|source)\s+"?\#(bin)/env\b)"#
+      return files.compactMap { try? Data(contentsOf: $0) }
+        .flatMap { String(decoding: $0, as: UTF8.self).split(whereSeparator: \.isNewline) }
+        .contains { line in
+          !line.trimmingCharacters(in: .whitespaces).hasPrefix("#") && line.range(of: pattern, options: .regularExpression) != nil
+        }
     }
 
     var addsLine: Bool { !onPath }
@@ -66,12 +78,26 @@
       """
     }
 
+    /// After Fox has moved, its own launcher starts a program that is gone. One of another Fox that is there stays.
+    func refresh() {
+      guard let text = try? String(contentsOf: launcher, encoding: .utf8), text.contains(Self.mark), text != script,
+        let found = text.firstMatch(of: /(?m)^(?:app=|if \[ ! -x )('.*')(?: \]; then)?$/) else { return }
+      let program = String(found.1.dropFirst().dropLast()).replacing(#"'"'"'"#, with: "'")
+      let bundle = node.path.range(of: ".app/").map { String(node.path[..<$0.upperBound]) }
+      guard !FileManager.default.isExecutableFile(atPath: program) || bundle.map(program.hasPrefix) == true else { return }
+      try? write()
+    }
+
+    private func write() throws {
+      try Data(script.utf8).write(to: launcher, options: .atomic)
+      try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: launcher.path)
+    }
+
     func add() throws {
       guard state == .missing, let startup else { return }
       let files = FileManager.default
       try files.createDirectory(at: folder, withIntermediateDirectories: true)
-      try Data(script.utf8).write(to: launcher, options: .atomic)
-      try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: launcher.path)
+      try write()
       guard addsLine else { return }
       try files.createDirectory(at: startup.file.deletingLastPathComponent(), withIntermediateDirectories: true)
       if !files.fileExists(atPath: startup.file.path) { try Data().write(to: startup.file, options: .withoutOverwriting) }

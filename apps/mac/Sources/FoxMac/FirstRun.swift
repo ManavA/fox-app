@@ -151,7 +151,7 @@ enum FirstRunMeasures {
     var revealFox: () -> Void = {}
     var openPage: (URL) -> Void = { Outside.open($0) }
     var appMove: AppMove?
-    var restartMoved: ((AppMove) -> Void)?
+    var restartMoved: ((AppMove.Ready, @escaping (Bool) -> Void) -> Void)?
     private weak var moveCard: AppMoveCard?
     private var moving = false
     private var importFailures = [(title: String, reason: String)]()
@@ -744,6 +744,7 @@ enum FirstRunMeasures {
     /// Nothing moves before the person says yes here.
     private func askToMove() {
       guard let move = appMove, !moving else { return }
+      guard move.canMove else { return render() }
       confirmMove(move) { [weak self] in self?.moveApp(move) }
     }
 
@@ -761,13 +762,18 @@ enum FirstRunMeasures {
       moving = true
       moveCard?.show(moving: true, failed: false)
       Task { [weak self] in
-        let done = await Task.detached { (try? move.install()) != nil }.value
-        guard let self else { return }
-        moving = false
-        moveCard?.show(moving: false, failed: !done)
-        needsLayout = true
-        if done { restartMoved?(move) }
+        let ready = await Task.detached { try? move.prepare() }.value
+        guard let self, let restartMoved else { ready?.discard(); self?.moveEnded(failed: true); return }
+        guard let ready else { return moveEnded(failed: true) }
+        restartMoved(ready) { [weak self] failed in self?.moveEnded(failed: failed) }
       }
+    }
+
+    /// Fox still runs: the person kept it open, or the move did not work.
+    private func moveEnded(failed: Bool) {
+      moving = false
+      moveCard?.show(moving: false, failed: failed)
+      needsLayout = true
     }
 
     private func tryNotification() {
@@ -826,6 +832,7 @@ enum FirstRunMeasures {
     /// The person is in Fox again. A row without a grant offers its first button once macOS has answered.
     func returnedToFox() {
       cameBack = permissionWaiting != nil
+      if step == .permissions, !moving, let moveCard, let move = appMove, moveCard.outcome != move.outcome { render() }
       checkPermissions()
     }
 
@@ -908,7 +915,12 @@ enum FirstRunMeasures {
       card.add(FirstRunKeyCap.row(text(name), keys: keys, style: style), height: M.keyRow)
     }
     let note = style.softLabel(text("Fox sends no usage data."), 11, muted: true)
-    let policy = button("Privacy Policy", .plain, height: 24) { [weak self] in self?.showPrivacy() }
+    #if FOX_STORE
+      let page = "Privacy Policy"
+    #else
+      let page = "Usage data guide"
+    #endif
+    let policy = button(page, .plain, height: 24) { [weak self] in self?.showPrivacy() }
     let privacy = NSStackView(views: [note, policy])
     privacy.spacing = 8
     let stack = NSStackView(views: [card, privacy])

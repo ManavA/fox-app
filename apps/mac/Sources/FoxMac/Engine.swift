@@ -104,22 +104,16 @@
     private(set) var opened: Reach.Open?
     private(set) var portNote: String?
 
-    static func localNetworkAddress() -> String? {
+    static func localNetworkAddress() -> String? { networkAddresses()?.first(where: PhoneNetwork.isPrivate) }
+
+    /// The addresses of the network that this Mac uses first. Nil without a network.
+    static func networkAddresses() -> [String]? {
       let global = SCDynamicStoreCopyValue(nil, "State:/Network/Global/IPv4" as CFString)
         as? [String: Any]
       guard let name = global?["PrimaryInterface"] as? String else { return nil }
       let settings = SCDynamicStoreCopyValue(nil, "State:/Network/Interface/\(name)/IPv4" as CFString)
         as? [String: Any]
-      let addresses = settings?["Addresses"] as? [String] ?? []
-      return addresses.first(where: Self.isPrivateIPv4)
-    }
-
-    static func isPrivateIPv4(_ address: String) -> Bool {
-      let fields = address.split(separator: ".", omittingEmptySubsequences: false)
-      let bytes = fields.compactMap { UInt8($0) }
-      guard fields.count == 4, bytes.count == 4 else { return false }
-      return bytes[0] == 10 || (bytes[0] == 172 && (16...31).contains(bytes[1]))
-        || (bytes[0] == 192 && bytes[1] == 168)
+      return settings?["Addresses"] as? [String] ?? []
     }
 
     func localNetworkURL(for host: Host) -> URL? {

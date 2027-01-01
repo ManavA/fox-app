@@ -192,6 +192,23 @@ import Testing
           moving.moveApp(try #require(moving.appMove))
           try await Task.sleep(for: .milliseconds(400))
           try await shot("4-move-failed", moving)
+          // A Fox in Downloads, and the one in Applications that is older or still works. Both are empty stand-ins.
+          let place = FileManager.default.temporaryDirectory.appending(path: "fox-move-" + UUID().uuidString)
+          defer { try? FileManager.default.removeItem(at: place) }
+          func standIn(_ folder: String, _ version: String) throws -> URL {
+            let contents = place.appending(path: folder + "/Fox.app/Contents")
+            try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+            try NSDictionary(dictionary: ["CFBundleIdentifier": "com.example.fox", "FoxReleaseVersion": version])
+              .write(to: contents.appending(path: "Info.plist"))
+            return contents.deletingLastPathComponent()
+          }
+          let source = try standIn("AppTranslocation", "2.1.0")
+          _ = try standIn("Applications", "2.0.0")
+          for works in [false, true] {
+            moving.appMove = AppMove(app: source, applications: place.appending(path: "Applications"), running: { _ in false }, busy: { _ in works })
+            moving.render()
+            try await shot(works ? "4-move-works" : "4-move-older", moving)
+          }
         #endif
         #if !FOX_STORE
           let work = try page(.work)

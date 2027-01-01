@@ -16,7 +16,8 @@ struct ProviderSummary {
     let auth = value["auth"], login = auth?["status"]?.string
     signedIn = login == "authenticated"
     let status = value["status"]?.string
-    ready = enabled && installed && status == "ready"
+    let old = installed && value["compatibilityAdvisory"]?["status"]?.string == "broken"
+    ready = enabled && installed && !old && status == "ready"
     canInstall = value["setup"]?["canInstall"]?.bool == true
     docs = value["setup"]?["documentationUrl"]?.string.flatMap(URL.init)
     version = (value["installedVersion"]?.string ?? value["version"]?.string).map { $0.hasPrefix("v") ? $0 : "v" + $0 }
@@ -27,6 +28,7 @@ struct ProviderSummary {
       (headline, detail) = ("Unavailable", value["unavailableReason"]?.string ?? message ?? "The provider failed its startup checks.")
     } else if status == "disabled" { (headline, detail) = ("Not checked yet", nil) }
     else if !installed { (headline, detail) = ("Not installed", message ?? "This provider's command-line tool wasn't found.") }
+    else if old { (headline, detail) = ("Too old", "Update it to use it in new chats.") }
     else if login == "unauthenticated" { (headline, detail) = ("Not signed in" + method, message) }
     else if status == "warning" {
       (headline, detail) = ("Needs attention", message ?? "The provider is installed, but the server could not fully verify it.")

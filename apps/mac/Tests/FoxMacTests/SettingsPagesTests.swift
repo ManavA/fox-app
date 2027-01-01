@@ -24,6 +24,8 @@ struct SettingsPagesTests {
     #expect(summary.headline == "Unavailable")
     #expect(summary.detail == "The provider failed its startup checks.")
     #expect(ProviderSummary(try value(#"{"instanceId":"x","installed":true,"status":"ready","auth":{"status":"unauthenticated"}}"#)).headline == "Not signed in")
+    let old = ProviderSummary(try value(#"{"instanceId":"x","installed":true,"status":"ready","installedVersion":"0.1.0","auth":{"status":"authenticated"},"compatibilityAdvisory":{"status":"broken"}}"#))
+    #expect(old.headline == "Too old" && old.detail == "Update it to use it in new chats." && !old.ready)
   }
 
   @Test func pagesTheServerDoesNotOfferStayHidden() async throws {

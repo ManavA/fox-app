@@ -186,7 +186,7 @@ import FoxKit
     var mayStopHost: (() -> Bool)?
     var quitEverything: (() -> Void)?
     #if !FOX_STORE
-      var restartMoved: ((AppMove) -> Void)?
+      var restartMoved: ((AppMove.Ready, @escaping (Bool) -> Void) -> Void)?
     #endif
     var shellArrived: (() -> Void)?
     var crashNote: CrashNote?
