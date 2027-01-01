@@ -244,6 +244,7 @@ struct ModelPickerSection: Identifiable {
   let choose: (FoxModel) -> Void
   let setUp: () -> Void
   var signIn: ((Provider) -> Void)? = nil
+  var canSignIn: (Provider) -> Bool = { _ in true }
   let saveFavorites: (Set<String>, String) -> Void
   let saveDefault: (FoxModel, Provider.Model) -> Void
   let savedOptions: (String, String) -> [ModelSetting]?
@@ -575,6 +576,8 @@ struct ModelPickerSection: Identifiable {
                 close()
                 signIn?(provider)
               }
+            } else if let provider, isSignedOut(provider), !canSignIn(provider) {
+              statusRow(NativeStrings.text(AgentSignInWindow.way))
             }
             linkRow("Open agent settings", "arrow.up.right")
           }
@@ -592,8 +595,12 @@ struct ModelPickerSection: Identifiable {
     }
   }
 
-  private func signsIn(_ agent: Provider) -> Bool {
-    signIn != nil && !searching && agent.auth?.status == "unauthenticated" && agent.enabled != false && agent.installed != false
+  func signsIn(_ agent: Provider) -> Bool {
+    signIn != nil && canSignIn(agent) && isSignedOut(agent)
+  }
+
+  private func isSignedOut(_ agent: Provider) -> Bool {
+    !searching && agent.auth?.status == "unauthenticated" && agent.enabled != false && agent.installed != false
   }
 
   private func signInTitle(_ agent: Provider) -> String {

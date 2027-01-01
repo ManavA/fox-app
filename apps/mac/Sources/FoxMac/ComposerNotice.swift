@@ -23,13 +23,15 @@ extension ChatLimit {
   /// Names the agent and when it works again.
   @MainActor func words(_ agent: String, clock: TimestampFormat, now: Date = .now) -> String {
     guard let resetsAt, resetsAt > now else { return said("%1$@ limit reached", agent) }
-    let time = clock.clock(resetsAt)
-    guard !Calendar.current.isDate(resetsAt, inSameDayAs: now) else {
-      return said("%1$@ limit reached, free again at %2$@", agent, time)
-    }
-    let day = resetsAt.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)
-      .locale(Locale(identifier: NativeStrings.resolvedLanguage(for: NativeStrings.choice))))
-    return said("%1$@ limit reached, free again on %2$@", agent, day + ", " + time)
+    return clock.isToday(resetsAt, now: now) ? said("%1$@ limit reached, free again at %2$@", agent, clock.clock(resetsAt))
+      : said("%1$@ limit reached, free again on %2$@", agent, clock.dayAndClock(resetsAt))
+  }
+
+  /// Says when Fox goes on, or nothing once that time is over.
+  @MainActor func continues(clock: TimestampFormat, now: Date = .now) -> String? {
+    guard retryAt > now else { return nil }
+    return clock.isToday(retryAt, now: now) ? said("Continues at %1$@", clock.clock(retryAt))
+      : said("Continues on %1$@", clock.dayAndClock(retryAt))
   }
 }
 
@@ -318,7 +320,7 @@ extension Conversation {
   }
 
   private func currentNotice() -> ChatNotice? {
-    let now = Date.now
+    let now = noticeNow()
     let row = row
     if let reason = draft.notSent {
       return ChatNotice(kind: .unsent, text: said("Not sent: %1$@", reason), symbol: "exclamationmark.circle",
@@ -350,7 +352,8 @@ extension Conversation {
     }
     guard let share else { return planNotice() }
     wake(at: share.expires)
-    return ChatNotice(kind: .shared, text: said("Shared with a guest until %1$@", clockStyle.clock(share.expires)),
+    return ChatNotice(kind: .shared, text: said("Shared with a guest until %1$@",
+      clockStyle.isToday(share.expires, now: now) ? clockStyle.clock(share.expires) : clockStyle.dayAndClock(share.expires)),
       symbol: "person.2", actions: [.init(title: NativeStrings.text("Stop sharing")) { [weak self] in
         guard let self, let server = noticeServer else { return }
         noticeState.share = nil
@@ -455,22 +458,13 @@ extension Conversation {
     return message.contains("has not been checked") || message.hasPrefix("Checking ")
   }
 
-  /// The App Store edition can only sign in its own agent on this Mac; an agent of another computer is set up there.
-  private var setsUpAgents: Bool {
-    #if !FOX_STORE
-      true
-    #elseif FOX_STORE_ENGINE
-      provider?.instanceId == "codex" && workspace?.owner?.root.destination?.local == true && ComputerID.computer(id) == nil
-    #else
-      false
-    #endif
-  }
+  func canSignIn(_ agent: Provider) -> Bool { workspace?.canSignIn(agent.instanceId, for: id) == true }
 
   private func setupNotice() -> ChatNotice? {
     guard lacksAgent else { return nil }
     let place = workspace?.markStyle(for: id)?.name
     let text = place.map { said("%1$@ is not set up on %2$@", agentName, $0) } ?? said("%1$@ is not set up", agentName)
-    guard setsUpAgents else {
+    guard let provider, canSignIn(provider) else {
       return ChatNotice(kind: .signIn, text: text + ". " + NativeStrings.text("Set it up with Fox on that computer, or choose another agent."),
         symbol: "exclamationmark.circle")
     }
@@ -488,16 +482,18 @@ extension Conversation {
     }
     let waits = noticeState.waitsForSignIn != nil && noticeState.waitsForSignIn == draft.text
     let place = workspace?.markStyle(for: id)?.name
+    let works = provider.map(canSignIn) == true
     let text = waits ? said("Sends when %1$@ is signed in", agentName)
       : place.map { said("%1$@ is signed out on %2$@", agentName, $0) } ?? said("%1$@ is signed out", agentName)
-    var actions = [ChatNotice.Action(title: NativeStrings.text("Sign in"), primary: true) { [weak self] in self?.signIn() }]
+    var actions = works ? [ChatNotice.Action(title: NativeStrings.text("Sign in"), primary: true) { [weak self] in self?.signIn() }] : []
     if waits {
       actions.append(.init(title: NativeStrings.text("Cancel")) { [weak self] in
         self?.noticeState.waitsForSignIn = nil
         self?.refreshNotice()
       })
     }
-    return ChatNotice(kind: .signIn, text: text, symbol: "person.crop.circle.badge.exclamationmark", actions: actions)
+    return ChatNotice(kind: .signIn, text: works ? text : text + ". " + NativeStrings.text(AgentSignInWindow.way),
+      symbol: "person.crop.circle.badge.exclamationmark", actions: actions)
   }
 
   var isSignedOut: Bool {
@@ -526,8 +522,7 @@ extension Conversation {
       ask({ try await server.setLimitWait(self.id, limit: limit, waits: value) }) { $0.noticeState.limitChoice = nil }
     }
     if waits {
-      let text = limit.retryAt > now ? said("Continues at %1$@", clockStyle.clock(limit.retryAt))
-        : NativeStrings.text("Continues in a moment")
+      let text = limit.continues(clock: clockStyle, now: now) ?? NativeStrings.text("Continues in a moment")
       return ChatNotice(kind: .limit, text: text, symbol: "clock",
         actions: [.init(title: NativeStrings.text("Cancel")) { wait(false) }])
     }
@@ -680,7 +675,24 @@ extension Conversation {
 }
 
 /// Opens the sign-in page of one agent.
+extension Workspace {
+  /// The App Store edition can only sign in its own agent on this Mac; an agent of another computer is signed in there.
+  func canSignIn(_ agent: String, for id: String) -> Bool {
+    #if !FOX_STORE
+      true
+    #elseif FOX_STORE_ENGINE
+      agent == "codex" && owner?.root.destination?.local == true && ComputerID.computer(id) == nil
+    #else
+      false
+    #endif
+  }
+}
+
 @MainActor enum AgentSignInWindow {
+  static let way = "Sign in with Fox on that computer, or choose another agent."
+  #if FOX_STORE_ENGINE
+    static var present: (Conversation, NSWindow) -> Void = { StoreSignIn.present($0.s, server: $0.server as? RemoteServer, on: $1) }
+  #endif
   #if !FOX_STORE
     private static var page: EngineSetup?
     private static var task: Task<Void, Never>?
@@ -710,9 +722,8 @@ extension Conversation {
       }
     #endif
     #if FOX_STORE_ENGINE
-      if agent == "codex", let window = chat.window, chat.workspace?.owner?.root.destination?.local == true,
-        ComputerID.computer(chat.id) == nil {
-        StoreSignIn.present(chat.s, server: chat.server as? RemoteServer, on: window)
+      if let window = chat.window, chat.workspace?.canSignIn(agent, for: chat.id) == true {
+        present(chat, window)
         return
       }
     #endif

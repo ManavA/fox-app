@@ -112,8 +112,8 @@ import Testing
 }
 
 extension NewChatParityTests {
-  private func twoPlaces(_ others: [Project], server: (any FoxServer)? = nil) throws -> (Application, Conversation) {
-    let app = try twoComputers([trail], others, server: server)
+  private func twoPlaces(_ others: [Project], server: (any FoxServer)? = nil, local: Bool = false) throws -> (Application, Conversation) {
+    let app = try twoComputers([trail], others, server: server, local: local)
     app.workspace.newChat(trail.id)
     let chat = try #require(app.workspace.focused)
     chat.replaceComposerPrompt("Draw the legend.")
@@ -218,7 +218,7 @@ extension NewChatParityTests {
     chat.configureModels(try agent(false), choice)
     #expect(chat.notice.notice?.text.hasPrefix("Codex is not set up") == true)
     chat.configureModels(try agent(true), choice)
-    #expect(chat.notice.notice?.text == "Codex is signed out")
+    #expect(chat.notice.notice?.text.hasPrefix("Codex is signed out") == true)
   }
 
   @Test(arguments: ["Codex provider status has not been checked in this session yet.", "Checking Codex availability."])
@@ -251,6 +251,59 @@ extension NewChatParityTests {
     #expect(chat.notice.notice?.text == "Codex is not set up. Set it up with Fox on that computer, or choose another agent.")
     #expect(chat.notice.notice?.actions.isEmpty == true && !chat.send.isEnabled)
   }
+
+  @Test func aSignedOutAgentOfAnotherComputerNamesTheWay() throws {
+    let (workspace, chat) = try draft()
+    workspace.connected = true
+    chat.online = true
+    chat.configureModels(try agent(true), .init(instanceId: "codex", model: "gpt-5.4"))
+    chat.replaceComposerPrompt("Draw the legend.")
+    chat.refresh()
+    let way = ". Sign in with Fox on that computer, or choose another agent."
+    #expect(chat.notice.notice?.text == "Codex is signed out" + way && chat.notice.notice?.actions.isEmpty == true)
+    #expect(chat.holdForSignIn())
+    #expect(chat.notice.notice?.text == "Sends when Codex is signed in" + way)
+    #expect(chat.notice.notice?.actions.map(\.title) == ["Cancel"])
+    #expect(!chat.modelPicker().signsIn(try #require(try agent(true).first)))
+  }
+
+  @Test func theMenuOfNewTabsOffersNoSignInThatLeadsNowhere() throws {
+    let (workspace, _) = try draft()
+    workspace.connected = true
+    workspace.permissions = ["terminal:operate"]
+    workspace.providers = try agent(true)
+    let row = try #require(workspace.workspaceLaunchMenu().item(withTitle: "Codex"))
+    #expect(!row.isEnabled && row.badge?.stringValue == "Signed out")
+    #expect(row.toolTip == "Sign in with Fox on that computer, or choose another agent.")
+  }
+
+  #if FOX_STORE_ENGINE
+  @Test(arguments: [(false, "Set up"), (true, "Sign in")])
+  func codexOfThisMacIsSetUpInItsOwnPage(_ installed: Bool, _ title: String) throws {
+    let (app, chat) = try twoPlaces([trail], local: true)
+    defer { app.main.close() }
+    var shown = [String]()
+    let present = AgentSignInWindow.present
+    AgentSignInWindow.present = { chat, _ in shown.append(chat.id) }
+    defer { AgentSignInWindow.present = present }
+    chat.online = true
+    chat.configureModels(try agent(installed), .init(instanceId: "codex", model: "gpt-5.4"))
+    chat.refresh()
+    chat.openAgentSettings = { Issue.record("The first page cannot set up an agent.") }
+    #expect(chat.notice.notice?.actions.map(\.title) == [title])
+    chat.notice.notice?.actions.first?.run()
+    #expect(shown == [chat.id])
+    #expect(chat.modelPicker().signsIn(try #require(try agent(true).first)))
+
+    chat.moveComposer(to: "desk", matching: trail)
+    let desk = try #require(app.workspace.focused)
+    #expect(desk.id == ComputerID.join("desk", chat.id))
+    desk.online = true
+    desk.configureModels(try agent(installed), .init(instanceId: "codex", model: "gpt-5.4"))
+    desk.refresh()
+    #expect(desk.notice.notice?.actions.isEmpty == true && desk.notice.notice?.text.hasSuffix("with Fox on that computer, or choose another agent.") == true)
+  }
+  #endif
   #else
   @Test func aMissingAgentHasAButtonToItsSetup() throws {
     let (workspace, chat) = try draft()

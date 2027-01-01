@@ -52,6 +52,33 @@ import Testing
     #expect(await box.server.calls.suffix(2) == ["wait run false", "continue run claude-opus-4-6"])
   }
 
+  @Test(arguments: ["America/Los_Angeles", "Asia/Kolkata"])
+  func timesAroundMidnightNameTheirDay(_ zone: String) throws {
+    let own = NSTimeZone.default
+    NSTimeZone.default = try #require(TimeZone(identifier: zone))
+    defer { NSTimeZone.default = own }
+    var look = Preferences()
+    look.timestampFormat = .twentyFourHour
+    let box = try MessageBox(look)
+    defer { box.window.close() }
+    func moment(_ day: Int, _ hour: Int, _ minute: Int) throws -> Date {
+      try #require(Calendar.current.date(from: DateComponents(year: 2027, month: 1, day: day, hour: hour, minute: minute)))
+    }
+    for (now, reset, time, day) in [
+      (try moment(1, 23, 50), try moment(1, 23, 59), "23:59", nil), (try moment(1, 23, 59), try moment(2, 0, 1), "00:01", "Sat, Jan 2"),
+      (try moment(2, 0, 1), try moment(2, 0, 30), "00:30", nil), (try moment(2, 0, 1), try moment(7, 9, 0), "09:00", "Thu, Jan 7"),
+    ] as [(Date, Date, String, String?)] {
+      box.chat.noticeNow = { now }
+      let when = day.map { "on " + $0 + ", " + time } ?? "at " + time
+      for (waits, text) in [(false, "Codex limit reached, free again " + when), (true, "Continues " + when)] {
+        box.row { $0.limit = ChatLimit(runID: "run", resetsAt: reset,
+          retryTime: reset.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)), waiting: waits) }
+        #expect(box.chat.notice.notice?.text == text)
+        #expect(Attention.words(box.state.chats[0], kind: .failed, rows: [], agent: "Codex", clock: .twentyFourHour, now: now).body == text)
+      }
+    }
+  }
+
   @Test func aRefusedWaitShowsTheChoiceAgain() async throws {
     let box = try MessageBox()
     defer { box.window.close() }
@@ -75,7 +102,7 @@ import Testing
     let box = try MessageBox()
     defer { box.window.close() }
     try box.agents(codex: "unauthenticated")
-    #expect(box.chat.notice.notice?.text == "Codex is signed out")
+    #expect(box.chat.notice.notice?.text.hasPrefix("Codex is signed out") == true)
     box.type("Add the legend")
     try box.agents(codex: "authenticated")
     #expect(box.chat.notice.isHidden)
@@ -83,7 +110,7 @@ import Testing
     #expect(await box.server.calls.isEmpty)
     try box.agents(codex: "unauthenticated")
     box.chat.submit()
-    #expect(box.chat.notice.notice?.text == "Sends when Codex is signed in")
+    #expect(box.chat.notice.notice?.text.hasPrefix("Sends when Codex is signed in") == true)
     #expect(box.chat.draft.text == "Add the legend")
     try box.agents(codex: "authenticated")
     await box.until { await box.server.calls == ["send Add the legend"] }
@@ -97,7 +124,7 @@ import Testing
     box.type("Add the legend")
     box.chat.submit()
     box.type("Add the legend and")
-    #expect(box.chat.notice.notice?.text == "Codex is signed out")
+    #expect(box.chat.notice.notice?.text.hasPrefix("Codex is signed out") == true)
     try box.agents(codex: "authenticated")
     try await Task.sleep(for: .milliseconds(60))
     #expect(await box.server.calls.isEmpty)
@@ -196,7 +223,7 @@ import Testing
     fresh.editor.didChangeText()
     #expect(fresh.send.isEnabled)
     fresh.submit()
-    #expect(fresh.notice.notice?.text == "Sends when Codex is signed in")
+    #expect(fresh.notice.notice?.text.hasPrefix("Sends when Codex is signed in") == true)
     #expect(!fresh.draft.sending)
   }
 
@@ -438,7 +465,8 @@ import Testing
     defer { box.window.close() }
     box.row { $0.limit = MessageBox.limit() }
     let time = box.workspace.s.timestampFormat.clock(MessageBox.reset)
-    let words = Attention.words(box.state.chats[0], kind: .failed, rows: [], agent: "Codex", clock: box.workspace.s.timestampFormat)
+    let words = Attention.words(box.state.chats[0], kind: .failed, rows: [], agent: "Codex", clock: box.workspace.s.timestampFormat,
+      now: MessageBox.now)
     #expect(words.body == "Codex limit reached, free again at \(time)" && words.category == "limit")
     let app = Application(server: box.server, live: false)
     defer { app.main.close() }

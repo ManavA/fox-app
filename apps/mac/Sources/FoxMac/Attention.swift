@@ -369,17 +369,15 @@ extension Preferences {
   }
 
   static func words(_ chat: Chat, kind: AttentionKind, rows: [ChatMessage], agent: String? = nil,
-    clock: TimestampFormat = .locale)
+    clock: TimestampFormat = .locale, now: Date = .now)
     -> (body: String, category: String, request: ChatMessage?)
   {
     switch kind {
     case .finished: return (rows.answerPreview ?? NativeStrings.text("The run finished."), "waiting", nil)
     case .failed:
       if let limit = chat.limit {
-        if limit.waiting, limit.retryAt > .now {
-          return (said("Continues at %1$@", clock.clock(limit.retryAt)), "waiting", nil)
-        }
-        return (limit.words(agent ?? NativeStrings.text("The agent"), clock: clock), limit.waiting ? "waiting" : "limit", nil)
+        if limit.waiting, let text = limit.continues(clock: clock, now: now) { return (text, "waiting", nil) }
+        return (limit.words(agent ?? NativeStrings.text("The agent"), clock: clock, now: now), limit.waiting ? "waiting" : "limit", nil)
       }
       return (rows.failurePreview ?? NativeStrings.text("The run failed."), "waiting", nil)
     case .request:

@@ -1,6 +1,30 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Sign in with Fox on that computer, or choose another agent.": { "localizations": {
+      "de": { "stringUnit": { "state": "translated", "value": "Melde ihn mit Fox auf jenem Computer an oder wähle einen anderen Agenten." } },
+      "es": { "stringUnit": { "state": "translated", "value": "Inicia sesión con Fox en ese ordenador o elige otro agente." } },
+      "fr": { "stringUnit": { "state": "translated", "value": "Connectez-vous avec Fox sur cet ordinateur ou choisissez un autre agent." } },
+      "ja": { "stringUnit": { "state": "translated", "value": "そのコンピュータの Fox でサインインするか、別のエージェントを選んでください。" } },
+      "ko": { "stringUnit": { "state": "translated", "value": "해당 컴퓨터의 Fox에서 로그인하거나 다른 에이전트를 선택하세요." } },
+      "pl": { "stringUnit": { "state": "translated", "value": "Zaloguj się w Fox na tamtym komputerze lub wybierz innego agenta." } },
+      "pt-BR": { "stringUnit": { "state": "translated", "value": "Entre com o Fox naquele computador ou escolha outro agente." } },
+      "ru": { "stringUnit": { "state": "translated", "value": "Войдите через Fox на том компьютере или выберите другого агента." } },
+      "sv": { "stringUnit": { "state": "translated", "value": "Logga in med Fox på den datorn eller välj en annan agent." } },
+      "zh": { "stringUnit": { "state": "translated", "value": "请在那台电脑上用 Fox 登录，或选择其他代理。" } }
+    } },
+    "Continues on %1$@": { "localizations": {
+      "de": { "stringUnit": { "state": "translated", "value": "Geht am %1$@ weiter" } },
+      "es": { "stringUnit": { "state": "translated", "value": "Continúa el %1$@" } },
+      "fr": { "stringUnit": { "state": "translated", "value": "Reprend le %1$@" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "%1$@に再開します" } },
+      "ko": { "stringUnit": { "state": "translated", "value": "%1$@에 계속합니다" } },
+      "pl": { "stringUnit": { "state": "translated", "value": "Wznowi: %1$@" } },
+      "pt-BR": { "stringUnit": { "state": "translated", "value": "Continua em %1$@" } },
+      "ru": { "stringUnit": { "state": "translated", "value": "Продолжит: %1$@" } },
+      "sv": { "stringUnit": { "state": "translated", "value": "Fortsätter %1$@" } },
+      "zh": { "stringUnit": { "state": "translated", "value": "%1$@ 继续" } }
+    } },
     "Run": { "localizations": {
       "de": { "stringUnit": { "state": "translated", "value": "Ausführen" } },
       "es": { "stringUnit": { "state": "translated", "value": "Ejecutar" } },

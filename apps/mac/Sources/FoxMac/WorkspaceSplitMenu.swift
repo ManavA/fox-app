@@ -136,7 +136,7 @@ extension Workspace {
     var choices: [(key: String, title: String, agent: NativeAgent?, model: FoxModel?, image: NSImage?)] = [
       ("chat", "Chat", nil, nil, nil)
     ]
-    var signIns: [(title: String, image: NSImage?)] = []
+    var signIns: [(title: String, image: NSImage?, works: Bool)] = []
     if canLaunch {
       choices.append(("terminal", "Terminal", nil, nil, nil))
       let nativeAgents = here.workspaceCapabilities?.terminalAgents ?? []
@@ -146,7 +146,7 @@ extension Workspace {
         let title = provider?.title ?? (agent == .deepseek ? "DeepSeek" : agent.rawValue.capitalized)
         let image = ProviderLogo.image(provider?.driver ?? agent.rawValue, name: title, ink: s.text, dark: s.dark)
         if provider?.auth?.status == "unauthenticated" {
-          signIns.append((title, image))
+          signIns.append((title, image, canSignIn(provider?.instanceId ?? agent.rawValue, for: project.id)))
           continue
         }
         // An agent whose models are not known yet, or could not be read, still opens with its own default.
@@ -204,9 +204,10 @@ extension Workspace {
       }
     }
     for signIn in signIns {
-      menu.chatAction(signIn.title) { [weak self] in self?.owner?.root.showAgentOnboarding() }
+      menu.chatAction(signIn.title, enabled: signIn.works) { [weak self] in self?.owner?.root.showAgentOnboarding() }
       menu.items.last?.image = signIn.image
-      menu.items.last?.badge = NSMenuItemBadge(string: NativeStrings.text("Sign in"))
+      menu.items.last?.badge = NSMenuItemBadge(string: NativeStrings.text(signIn.works ? "Sign in" : "Signed out"))
+      if !signIn.works { menu.items.last?.toolTip = NativeStrings.text(AgentSignInWindow.way) }
     }
     if !worktreeMenu.items.isEmpty {
       let item = NSMenuItem(title: "New folder copy", action: nil, keyEquivalent: "")

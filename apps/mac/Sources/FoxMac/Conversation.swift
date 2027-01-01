@@ -427,6 +427,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   }()
   let chooseAgent: ActionButton
   var openAgentSettings: (() -> Void)?
+  var noticeNow: () -> Date = { .now }
   #if !FOX_STORE
     let speech = ComposerDictation()
     var pendingVoiceDownload: String?
