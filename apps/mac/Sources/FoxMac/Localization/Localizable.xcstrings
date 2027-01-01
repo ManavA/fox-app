@@ -92911,6 +92911,390 @@
           }
         }
       }
+    },
+    "Press the arrow to send this message. A recorded run answers, marked \"Example\", and it costs nothing.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drücke auf den Pfeil, um diese Nachricht zu senden. Eine Aufzeichnung antwortet, markiert mit „Example“, und das kostet nichts."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pulsa la flecha para enviar este mensaje. Responde una ejecución grabada, marcada con «Example», y no cuesta nada."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appuyez sur la flèche pour envoyer ce message. Une exécution enregistrée répond, marquée « Example », et cela ne coûte rien."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "矢印を押してこのメッセージを送ります。「Example」と書かれた録画が答え、費用はかかりません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "화살표를 눌러 이 메시지를 보내세요. \"Example\"로 표시된 녹화 실행이 답하며 비용은 들지 않습니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Naciśnij strzałkę, aby wysłać tę wiadomość. Odpowie nagrany przebieg, oznaczony „Example”, i nic to nie kosztuje."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pressione a seta para enviar esta mensagem. Uma execução gravada responde, marcada com \"Example\", e não custa nada."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нажмите стрелку, чтобы отправить это сообщение. Ответит записанный запуск с пометкой «Example», и это ничего не стоит."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tryck på pilen för att skicka meddelandet. En inspelad körning svarar, märkt ”Example”, och det kostar ingenting."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按箭头发送这条消息。标有“Example”的录制运行会作答，不产生费用。"
+          }
+        }
+      }
+    },
+    "Press “%1$@” and choose “%2$@”. They open beside the chat, and you can drag the line between the two.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drücke auf „%1$@“ und wähle „%2$@“. Sie öffnen sich neben dem Chat, und du kannst die Linie dazwischen ziehen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pulsa «%1$@» y elige «%2$@». Se abren junto al chat, y puedes arrastrar la línea entre los dos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appuyez sur « %1$@ » et choisissez « %2$@ ». Ils s’ouvrent à côté du chat, et vous pouvez déplacer la ligne entre les deux."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」を押して「%2$@」を選びます。チャットの横に開き、間の線をドラッグできます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%1$@\" 버튼을 누르고 \"%2$@\" 항목을 고르세요. 채팅 옆에 열리며 둘 사이의 선을 끌 수 있습니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Naciśnij „%1$@” i wybierz „%2$@”. Otworzą się obok czatu, a linię między nimi możesz przeciągać."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pressione \"%1$@\" e escolha \"%2$@\". Eles abrem ao lado da conversa, e você pode arrastar a linha entre os dois."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нажмите «%1$@» и выберите «%2$@». Они откроются рядом с чатом, а линию между ними можно перетаскивать."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tryck på ”%1$@” och välj ”%2$@”. De öppnas bredvid chatten, och du kan dra linjen mellan dem."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按“%1$@”并选择“%2$@”。它会在聊天旁打开，你可以拖动两者之间的线。"
+          }
+        }
+      }
+    },
+    "Press a tab to go to that chat or terminal. Drag it to move it, and press + for a new one.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drücke auf einen Tab, um zu diesem Chat oder Terminal zu wechseln. Ziehe ihn, um ihn zu verschieben, und drücke auf + für einen neuen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pulsa una pestaña para ir a ese chat o terminal. Arrástrala para moverla y pulsa + para abrir otra."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appuyez sur un onglet pour aller à ce chat ou à ce terminal. Faites-le glisser pour le déplacer, et appuyez sur + pour en ouvrir un autre."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タブを押すと、そのチャットやターミナルに移ります。ドラッグで移動し、+ で新しいタブを開きます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "탭을 누르면 그 채팅이나 터미널로 갑니다. 끌어서 옮기고, +를 눌러 새 탭을 여세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Naciśnij kartę, aby przejść do tego czatu lub terminala. Przeciągnij ją, aby ją przenieść, i naciśnij +, aby otworzyć nową."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pressione uma aba para ir a essa conversa ou terminal. Arraste-a para movê-la e pressione + para abrir outra."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нажмите вкладку, чтобы перейти к этому чату или терминалу. Перетащите её, чтобы переместить, и нажмите +, чтобы открыть новую."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tryck på en flik för att gå till den chatten eller terminalen. Dra den för att flytta den, och tryck på + för en ny."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按一个标签页即可转到该聊天或终端。拖动可移动它，按 + 可新建一个。"
+          }
+        }
+      }
+    },
+    "Press this button to choose the agent and the model. Thinking and speed are beside them, and you can change all of it in the middle of a chat.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drücke auf diese Schaltfläche, um den Agenten und das Modell zu wählen. Denken und Tempo stehen daneben, und du kannst alles mitten im Chat ändern."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pulsa este botón para elegir el agente y el modelo. El razonamiento y la velocidad están al lado, y puedes cambiarlo todo en medio de un chat."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appuyez sur ce bouton pour choisir l’agent et le modèle. La réflexion et la vitesse sont à côté, et vous pouvez tout changer au milieu d’un chat."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このボタンを押してエージェントとモデルを選びます。思考と速度は横にあり、チャットの途中でもすべて変えられます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 버튼을 눌러 에이전트와 모델을 고르세요. 생각과 속도는 그 옆에 있으며 채팅 중에도 모두 바꿀 수 있습니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Naciśnij ten przycisk, aby wybrać agenta i model. Myślenie i szybkość są obok, a wszystko możesz zmienić w środku czatu."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pressione este botão para escolher o agente e o modelo. Raciocínio e velocidade ficam ao lado, e você pode mudar tudo no meio de uma conversa."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нажмите эту кнопку, чтобы выбрать агента и модель. Рассуждение и скорость рядом, и всё можно изменить посреди чата."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tryck på knappen för att välja agent och modell. Tänkande och hastighet finns bredvid, och du kan ändra allt mitt i en chatt."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按此按钮选择智能体和模型。思考和速度就在旁边，聊天进行中也可以更改这一切。"
+          }
+        }
+      }
+    },
+    "Press this button to choose what this chat may do. An agent can ask you first, or work without questions.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drücke auf diese Schaltfläche, um zu wählen, was dieser Chat darf. Ein Agent kann dich zuerst fragen oder ohne Fragen arbeiten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pulsa este botón para elegir qué puede hacer este chat. Un agente puede preguntarte antes o trabajar sin preguntas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appuyez sur ce bouton pour choisir ce que ce chat peut faire. Un agent peut vous demander d’abord, ou travailler sans questions."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このボタンを押して、このチャットに許すことを選びます。エージェントは先に確認するか、確認なしで作業します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 버튼을 눌러 이 채팅이 할 수 있는 일을 고르세요. 에이전트는 먼저 묻거나 묻지 않고 일할 수 있습니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Naciśnij ten przycisk, aby wybrać, co wolno temu czatowi. Agent może najpierw pytać albo pracować bez pytań."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pressione este botão para escolher o que esta conversa pode fazer. Um agente pode perguntar antes ou trabalhar sem perguntas."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нажмите эту кнопку, чтобы выбрать, что разрешено этому чату. Агент может сначала спрашивать вас или работать без вопросов."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tryck på knappen för att välja vad den här chatten får göra. En agent kan fråga dig först eller arbeta utan frågor."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按此按钮选择此聊天可以做什么。智能体可以先询问你，也可以不询问直接工作。"
+          }
+        }
+      }
+    },
+    "Press \"New task\", write the task, and choose the days and the time. Each run is a chat that you can read later.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drücke auf „Neue Aufgabe“, schreibe die Aufgabe und wähle Tage und Uhrzeit. Jeder Lauf ist ein Chat, den du später lesen kannst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pulsa «Nueva tarea», escribe la tarea y elige los días y la hora. Cada ejecución es un chat que puedes leer después."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appuyez sur « Nouvelle tâche », écrivez la tâche et choisissez les jours et l’heure. Chaque exécution est un chat que vous pouvez lire plus tard."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「新しいタスク」を押し、タスクを書いて曜日と時刻を選びます。実行ごとにチャットが残り、あとで読めます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"새 작업\" 버튼을 누르고 작업을 쓴 다음 요일과 시간을 고르세요. 실행할 때마다 나중에 읽을 수 있는 채팅이 생깁니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Naciśnij „Nowe zadanie”, napisz zadanie i wybierz dni oraz godzinę. Każde uruchomienie to czat, który możesz później przeczytać."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pressione \"Nova tarefa\", escreva a tarefa e escolha os dias e a hora. Cada execução é uma conversa que você pode ler depois."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нажмите «Новая задача», напишите задачу и выберите дни и время. Каждый запуск это чат, который можно прочитать позже."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tryck på ”Ny uppgift”, skriv uppgiften och välj dagar och tid. Varje körning är en chatt som du kan läsa senare."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按“新建任务”，写下任务，并选择日期和时间。每次运行都是一个聊天，你可以稍后阅读。"
+          }
+        }
+      }
     }
 
   },

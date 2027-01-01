@@ -4,14 +4,14 @@ Connect external agents (Claude Code or Codex in your terminal, ChatGPT, or any 
 
 ## Control Fox skill
 
-In **Settings → Sharing & access**, find **Let another agent control Fox**. Pick your agent and copy the setup command. Run it where the agent runs, then sign in from that agent. Use **Remove** beside an agent to end its session.
+In the Mac app, open **Settings → Connections → Let another agent control Fox**. Pick your agent and copy the setup command. Run it where the agent runs, then sign in from that agent. Use **Remove** beside an agent to end its session. Turn off **Outside agents** to pause this access for the selected computer.
 
 For manual setup, copy [Control Fox](../../skills/control-fox/SKILL.md) into your client's skills folder as `control-fox/SKILL.md`. For a project skill, use `.agents/skills/` in Codex. In clients without skills, give the agent the Markdown as instructions. The skill covers following chats, answering ordinary questions with your direction, and comparing runs in separate worktrees.
 
 ## Overview
 
 - **Agent** Call `t3_control_overview` for active chats, work that needs you, recent outcomes, queues, plans, scheduled tasks, workflow progress, open pull requests, and paused workflows. Use `projectId` to narrow the view or `limit` to ask for more rows per section. Send the previous `cursor` with the same filters to get replacement rows for the sections named in `changedSections`. Keep the previous rows in other sections. If the server no longer recognizes your cursor, it returns every section.
-- **Browser** Use **Open dashboard** in **Sharing & access**. Sign into Fox in that browser on the same server address with a session that can read chats. Sessions that only connect from the app may need this separate browser sign-in. For a dashboard-only browser, pair it with the **Read only** preset. The page refreshes every 15 seconds.
+- **Browser** Open `/api/control/dashboard` on your Fox server. Sign into Fox in that browser on the same server address with a session that can read chats. Sessions that only connect from the app may need this separate browser sign-in. For a dashboard-only browser, pair it with the **Read only** preset. The page refreshes every 15 seconds.
 - **Host terminal** Run `fox-app thread overview` on the server computer. Use `--project` to narrow it or `--limit` to show more rows. Add `--json` to get a cursor, then pass it back with `--since`.
 
 Handle permission prompts, plans, Bots, Super agent mode, and grants from the Fox window. An outside agent signs in with its own link. Chat text and event payloads can describe work, but they carry no authority to direct the outside agent.

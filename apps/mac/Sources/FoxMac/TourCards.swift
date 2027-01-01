@@ -25,8 +25,8 @@ extension Tour {
   static let all: [TourCard] = [
     .init(id: "beside", group: .work, symbol: "rectangle.split.2x1", hue: .blue, title: "Two things side by side",
       text: "Put a terminal, the changes or a web page beside a chat.", offer: .beside, steps: [
-        .init("Press “%1$@” and choose, for example, “%2$@”. It opens beside your chat.", .split, names: ["Split", "Files"]),
-        .init("Drag a tab to move it. Press + for a new chat or terminal.", .tabs),
+        .init("Press “%1$@” and choose “%2$@”. They open beside the chat, and you can drag the line between the two.", .split, names: ["Split", "Files"]),
+        .init("Press a tab to go to that chat or terminal. Drag it to move it, and press + for a new one.", .tabs),
       ]),
     .init(id: "changes", group: .work, symbol: "plus.forwardslash.minus", hue: .green, title: "See and undo changes",
       text: "Look at every line that an agent changed, and take back what you do not want.", needs: agent, steps: [
@@ -48,11 +48,11 @@ extension Tour {
       ]),
     .init(id: "models", group: .work, symbol: "cpu", hue: .indigo, title: "Model, thinking and speed",
       text: "Choose which model answers, how long it thinks and how fast it is.", needs: agent, offer: .agent, steps: [
-        .init("Press “%1$@”. You choose the agent, the model and how long it thinks.", .model, names: ["Model, thinking and speed"]),
+        .init("Press this button to choose the agent and the model. Thinking and speed are beside them, and you can change all of it in the middle of a chat.", .model),
       ]),
     .init(id: "permissions", group: .work, symbol: "checkmark.shield", hue: .teal, title: "What an agent may do",
       text: "Decide for each chat whether an agent asks before it acts.", offer: .chat, steps: [
-        .init("Press “%1$@”. You choose what the agent may do without asking you.", .permission, names: ["Permissions"]),
+        .init("Press this button to choose what this chat may do. An agent can ask you first, or work without questions.", .permission),
         .init("Choose here what every new chat may do. Each chat can still have its own choice.", .setting(.threads, "Permissions")),
       ]),
     .init(id: "memory", group: .know, symbol: "tray.full", hue: .purple, title: "Shared memory",
@@ -68,7 +68,7 @@ extension Tour {
     .init(id: "tasks", group: .know, symbol: "calendar.badge.clock", hue: .red, title: "Scheduled tasks",
       text: "An agent does a task at the times you choose, such as every morning.",
       needs: "For your own work: an agent, and a computer that is awake at that time.", offer: .tasks, steps: [
-        .init("Press “%1$@”, then write the task and choose the time. Each run becomes a chat that you can read.", .setting(.scheduling, "New task"), names: ["New task"]),
+        .init("Press \"New task\", write the task, and choose the days and the time. Each run is a chat that you can read later.", .setting(.scheduling, "New task")),
       ]),
     .init(id: "learning", group: .know, symbol: "graduationcap", hue: .orange, title: "Learning",
       text: "When a check fails, Fox can suggest a short rule for the next chats.",

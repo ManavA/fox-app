@@ -72,7 +72,10 @@ import FoxKit
     override func layout() {
       super.layout()
       if general && !embedded { put(fade, 0, 0, contentSize.width, 18) }
-      let margins: CGFloat = embedded ? 4 : general || chatPage ? SettingsMeasures.pageSides * 2 : 12
+      let margins: CGFloat = if embedded { 4 }
+      else if chatPage { min(SettingsMeasures.pageSides * 2, max(8, contentSize.width - 300)) }
+      else if general { SettingsMeasures.pageSides * 2 }
+      else { 12 }
       let width = max(0, min(SettingsMeasures.column, contentSize.width - margins))
       let left = floor((contentSize.width - width) / 2)
       var y: CGFloat = embedded ? 1 : general ? SettingsMeasures.pageTop : 4
@@ -161,6 +164,9 @@ import FoxKit
     /// Where a row or a heading lies in the document.
     func place(of title: String) -> NSRect? {
       if let row = sections.lazy.flatMap(\.items).first(where: { !$0.off && $0.names.contains(title) }) {
+        if title == "Style", let card = row.block?.view as? AppearanceFront {
+          return body.convert(card.styleBounds, from: card)
+        }
         return body.convert(row.bounds, from: row)
       }
       let local = NativeStrings.text(title)

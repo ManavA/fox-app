@@ -358,7 +358,8 @@ extension Settings {
     guard open else {
       var shown = preferences
       shown.look = preferences.theme(for: style.dark ? .dark : .light)
-      let strip = FirstRunThemeStrip(shown, style: style, offset: appearanceStrip?.offset) { [weak self] look in
+      let strip = FirstRunThemeStrip(shown, style: style, offset: appearanceStrip?.offset,
+        preview: { [weak self] look in self?.previewGalleryTheme(look) }) { [weak self] look in
         self?.useGalleryTheme(look)
       }
       appearanceStrip = strip

@@ -189,7 +189,7 @@ import AppKit
     chat.changed = { [weak self, weak chat, weak coach] in
       guard let self, let chat, let coach else { return }
       let (text, names): (String, [String]) = switch chat.state {
-      case .ready: ("Press “%1$@”. A recorded agent answers, so nothing is sent and nothing is paid.", ["Send"])
+      case .ready: ("Press the arrow to send this message. A recorded run answers, marked \"Example\", and it costs nothing.", [])
       case .working: ("Wait a moment. The agent is changing a file.", [])
       case .answered where asks: ("Press “%1$@”. The agent has answered, and you see what it changed.", ["Next"])
       case .answered: ("Press “%1$@”. Green lines are new, red lines are gone.", ["Changes"])

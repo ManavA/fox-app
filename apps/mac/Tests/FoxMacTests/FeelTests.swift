@@ -631,6 +631,8 @@ import Testing
     let stage = try FeelStage()
     defer { stage.close() }
     let w = stage.w
+    w.sidebar.addComputer = nil
+    w.updateSidebar()
     w.layoutSubtreeIfNeeded()
     #expect(w.sidebarFilter.alphaValue == 0 && w.split.alphaValue == 0)
     #expect(w.split.accessibilityLabel() == "Split")
@@ -642,6 +644,8 @@ import Testing
     defer { Quiet.rests = true }
     let loud = try FeelStage()
     defer { loud.close() }
+    loud.w.sidebar.addComputer = nil
+    loud.w.updateSidebar()
     loud.w.layoutSubtreeIfNeeded()
     var before = [loud.w.visibleControlCount]
     loud.split()

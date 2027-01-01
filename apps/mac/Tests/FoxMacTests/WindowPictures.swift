@@ -319,6 +319,21 @@ private struct WorkTerminal: TerminalSession {
           try await Task.sleep(for: .milliseconds(300))
         }
 
+        if wants("tour-start") {
+          let (app, window) = try stage()
+          defer { window.close() }
+          let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
+          let tour = Tour(app, defaults)
+          tour.startWalk()
+          try await shot("tour-start", try #require(tour.page))
+          tour.escape()
+        }
+        if wants("chat-settings") {
+          let fixture = try SettingsPagesFixture(preferences)
+          fixture.settings.frame.size.width = CGFloat(width)
+          await fixture.open(.chat)
+          try await shot("chat-settings", fixture.settings)
+        }
         if wants("tour-look") {
           let (app, window) = try stage()
           defer { window.close() }

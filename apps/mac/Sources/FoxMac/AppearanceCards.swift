@@ -312,6 +312,8 @@ import AppKit
 
   required init?(coder: NSCoder) { fatalError() }
 
+  var styleBounds: NSRect { titles[1].frame.union(looks.frame) }
+
   private var caption: CGFloat { ceil(titles[0].intrinsicContentSize.height) + 5 }
   func height(for width: CGFloat) -> CGFloat {
     let one = caption + modes.intrinsicContentSize.height

@@ -418,10 +418,6 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     { error: "linked_environments_off", message: linksDisabled },
     { status: 403, headers: { "cache-control": "no-store" } },
   );
-  const outsideAgentsOn = serverSettings.getSettings.pipe(
-    Effect.map((settings) => settings.enableOutsideAgents),
-    Effect.orElseSucceed(() => false),
-  );
   const outsideAgentsOff = HttpServerResponse.jsonUnsafe(
     { error: "outside_agents_off", message: "Outside agents are off." },
     { status: 403, headers: { "cache-control": "no-store" } },
@@ -458,6 +454,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     Effect.map(([saved, active]) => SuperAgentMode.withComputerControl(saved, active)),
     Effect.map((settings) => ({
       agentFeedback: settings.agentFeedback.mode,
+      outsideAgents: settings.enableOutsideAgents,
       workflows: settings.workflowsEnabled,
       threadGroups: settings.threadGroupsEnabled,
       swarmDepthLimit: settings.swarmDepthLimit,
@@ -466,6 +463,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     })),
     Effect.orElseSucceed(() => ({
       agentFeedback: "off" as const,
+      outsideAgents: false,
       workflows: false,
       threadGroups: false,
       swarmDepthLimit: DEFAULT_SWARM_DEPTH,
@@ -610,22 +608,28 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
         offerOAuth: Option.isSome(clients) && !looksLikeProviderToken(token),
       });
     }
-    if (
-      invocation.client &&
-      !invocation.client.linked &&
-      !invocation.client.localTerminal &&
-      !(yield* outsideAgentsOn)
-    ) {
-      return outsideAgentsOff;
-    }
     const asked = withModeLimit(
       withLinkLabel(yield* withReceiverLabel(withSenderThread(invocation, request)), request),
       request,
     );
     if (asked === undefined) return invalidModeLimit;
     const limited = McpInvocationContext.withRuntimeModeCeiling(asked, runtimeModeCeiling);
-    const { agentFeedback, workflows, threadGroups, swarmDepthLimit, computerControl } =
-      yield* settingsFlags;
+    const {
+      agentFeedback,
+      outsideAgents,
+      workflows,
+      threadGroups,
+      swarmDepthLimit,
+      computerControl,
+    } = yield* settingsFlags;
+    if (
+      limited.client &&
+      !limited.client.linked &&
+      !limited.client.localTerminal &&
+      !outsideAgents
+    ) {
+      return outsideAgentsOff;
+    }
     if (limited.client?.linked === true && linksDisabled !== undefined) {
       return linkedEnvironmentsOff;
     }

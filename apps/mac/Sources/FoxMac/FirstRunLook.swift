@@ -112,6 +112,7 @@ import AppKit
   private let chosen: Bool
   private let art: (NSRect) -> Void
   private var hovered = false
+  var preview: ((Bool) -> Void)?
 
   init(
     _ name: String, selected: Bool, style: Style, size: NSSize, art: @escaping (NSRect) -> Void,
@@ -132,8 +133,10 @@ import AppKit
     setAccessibilityLabel(name)
     setAccessibilityValue(selected ? 1 : 0)
     interaction = { [weak self] hover, _ in
-      self?.hovered = hover
-      self?.needsDisplay = true
+      guard let self, hovered != hover else { return }
+      hovered = hover
+      needsDisplay = true
+      preview?(hover)
     }
     widthAnchor.constraint(equalToConstant: size.width + Self.ring * 2).isActive = true
     heightAnchor.constraint(equalToConstant: size.height + Self.ring * 2 + 20).isActive = true
@@ -234,13 +237,19 @@ import AppKit
   private let chosen: Int
   var offset: CGFloat { scroll.contentView.bounds.minX }
 
-  init(_ preferences: Preferences, style: Style, offset: CGFloat?, choose: @escaping (Look) -> Void) {
+  init(_ preferences: Preferences, style: Style, offset: CGFloat?,
+    preview: ((Look?) -> Void)? = nil, choose: @escaping (Look) -> Void)
+  {
     let built = [.fox] + Look.settingsChoices.filter { $0 != .fox }
     let looks = built.contains(preferences.look) ? built : [preferences.look] + built
     chosen = looks.firstIndex(of: preferences.look) ?? 0
     start = offset
-    row = FirstRunChoiceRow(looks.map { FirstRunLookArt.choice($0, preferences, style, choose) },
-      label: NativeStrings.text("Theme"))
+    let choices = looks.map { look in
+      let card = FirstRunLookArt.choice(look, preferences, style, choose)
+      if let preview { card.preview = { hover in preview(hover ? look : nil) } }
+      return card
+    }
+    row = FirstRunChoiceRow(choices, label: NativeStrings.text("Theme"))
     super.init(frame: .zero)
     wantsLayer = true
     scroll.drawsBackground = false

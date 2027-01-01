@@ -49,9 +49,13 @@ extension NSMenu {
 }
 
 final class PullRequestsPage: WorkspacePage {
-  private(set) var listing: PullRequestListing?
+  private(set) var listing: PullRequestListing? {
+    didSet { arrangedView = nil }
+  }
   private(set) var groups = [PullRequestGroup]()
   private var flat = [PullRequestEntry]()
+  private var arrangedView: PullRequestListPreferences?
+  private var groupRows = [PageRow]()
   private var asked = PullRequestListPreferences()
   private var viewID: String?
   private var failures = [String: String]()
@@ -346,12 +350,13 @@ final class PullRequestsPage: WorkspacePage {
     let stats: [One]
   }
 
+  override func reload() {
+    if listing == nil { listing = cache?.load("pulls") }
+    super.reload()
+  }
+
   override func fetch(more: Bool) async {
     let view = view
-    if listing == nil, !more, let saved: PullRequestListing = cache?.load("pulls") {
-      listing = saved
-      refreshRows()
-    }
     let hosts = sources().filter { view.environmentId == nil || view.environmentId == ($0.id ?? "home") }
       .filter { view.projectId == nil || ComputerID.computer(view.projectId) == $0.id }
     problem = nil
@@ -381,12 +386,13 @@ final class PullRequestsPage: WorkspacePage {
     failures = failed
     if let next, !(failed.count == hosts.count) { listing = next } else { problem = failed.values.first ?? "" }
     if failed.isEmpty, !more, view == PullRequestListPreferences(), let listing { cache?.save(listing, as: "pulls") }
-    refreshRows()
     await fillSizes(hosts)
   }
 
   private func fillSizes(_ hosts: [PageSource]) async {
     let missing = (listing?.entries ?? []).filter { $0.size == 0 }
+    guard !missing.isEmpty else { return }
+    refreshRows()
     for source in hosts {
       let own = missing.filter { ComputerID.computer($0.projectId) == source.id }
       for start in stride(from: 0, to: min(own.count, 500), by: 100) {
@@ -407,19 +413,30 @@ final class PullRequestsPage: WorkspacePage {
 
   override func arrange() -> [PageRow] {
     guard let listing else { return [] }
-    groups = view.groups(listing)
-    flat = groups.flatMap(\.entries)
-    var rows = [PageRow](), index = 0
+    let view = view
+    if arrangedView != view {
+      arrangedView = view
+      groups = view.groups(listing)
+      flat = groups.flatMap(\.entries)
+      groupRows = []
+      groupRows.reserveCapacity(flat.count + groups.count)
+      var index = 0
+      for group in groups {
+        if let title = group.title, groups.count > 1 || title != "Others" {
+          groupRows.append(.heading("\(title) (\(group.entries.count))"))
+        }
+        groupRows.append(contentsOf: (index..<(index + group.entries.count)).map(PageRow.entry))
+        index += group.entries.count
+      }
+    }
+    var rows = [PageRow]()
     if let problem, problem != "offline", !flat.isEmpty { rows.append(.note(problem + " Showing the last pull requests loaded.")) }
     else if problem == "offline", !flat.isEmpty { rows.append(.note("Not connected. Showing the last pull requests loaded.")) }
     if problem == nil {
       rows += failures.sorted { $0.key < $1.key }.map { .note("\($0.key): \($0.value)") }
       rows += listing.errors.map { .note("\($0.projectTitle): \($0.message)") }
     }
-    for group in groups where !group.entries.isEmpty {
-      if let title = group.title, groups.filter({ !$0.entries.isEmpty }).count > 1 || title != "Others" { rows.append(.heading("\(title) (\(group.entries.count))")) }
-      for _ in group.entries { rows.append(.entry(index)); index += 1 }
-    }
+    rows += groupRows
     if !flat.isEmpty, !listing.nextCursors.isEmpty { rows.append(.more) }
     else if !flat.isEmpty, listing.truncated { rows.append(.note("Narrow your search to find more pull requests.")) }
     return rows

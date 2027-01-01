@@ -14,6 +14,29 @@ import Testing
     ])
   }
 
+  @Test func styleHighlightDoesNotCoverLightAndDark() async throws {
+    NSApplication.shared.setActivationPolicy(.prohibited)
+    for width: CGFloat in [500, 1203] {
+      let fixture = try SettingsPagesFixture()
+      fixture.settings.frame.size.width = width
+      await fixture.open(.appearance)
+      let rows = try fixture.rows
+      let document = try #require(rows.documentView)
+      let styles = try #require(fixture.views(SettingsLookCards.self).first)
+      let colors = try #require(fixture.views(AppearanceModeCards.self).first)
+      let highlight = try #require(rows.place(of: "Style"))
+      #expect(highlight.contains(document.convert(styles.bounds, from: styles)))
+      #expect(!highlight.intersects(document.convert(colors.bounds, from: colors)))
+      let theme = try #require(fixture.views(FirstRunChoice.self).first { $0.title == "OLED" })
+      let original = fixture.workspace.p.look
+      theme.interaction?(true, false)
+      #expect(fixture.settings.appearancePreviewActive)
+      #expect(fixture.workspace.p.look == original)
+      theme.interaction?(false, false)
+      #expect(!fixture.settings.appearancePreviewActive)
+    }
+  }
+
   private let everything = Set(TourCard.Offer.allCases)
   private func defaults() throws -> UserDefaults { try #require(UserDefaults(suiteName: "tour-" + UUID().uuidString)) }
   private func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
