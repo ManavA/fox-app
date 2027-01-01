@@ -195,6 +195,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
       keyboardWhenPopover?.close()
     }
     page = item
+    if item == .scheduling, target?.hasPrefix("scheduled-task:") == true { hostState.scheduleProject = nil }
     if target == "Show skills in the / menu" { composerAdvancedExpanded = true }
     if item == .appearance {
       if ["Themes", "Search themes"].contains(target ?? "") { appearanceGalleryOpen = true }

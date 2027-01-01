@@ -701,14 +701,38 @@ extension Settings {
   func schedulesPage(_ host: HostPage) {
     let rows = host.rows
     let answer = host.answer("scheduledTasks.subscribe")
-    let tasks = answer?["tasks"]?.elements ?? []
     let projects = host.target?.shell.projects ?? []
+    let project = hostState.scheduleProject
+    let staleProject = project.map { id in !projects.contains { $0.id == id } } ?? false
+    let staleComputer = sourceControl.environment.map { id in !host.environments.contains { $0.id == id } } ?? false
+    let tasks = (answer?["tasks"]?.elements ?? []).filter { project == nil || $0["projectId"]?.string == project }
     let editable = host.can("orchestration:operate")
     let offered = Self.scheduleOffers(host), zone = Self.scheduleZone(host)
     let canChooseFolder = host.target?.server is RemoteServer
-    rows.section("Scheduled tasks", headerAction: host.button("New task", for: "schedule", enabled: editable && (!projects.isEmpty || canChooseFolder)) { [weak self] in
+    rows.section("Scheduled tasks", headerAction: host.button("New task", for: "schedule",
+      enabled: !staleComputer && editable && (!projects.isEmpty || canChooseFolder)) { [weak self] in
       self?.editSchedule(host, task: nil, draft: nil)
     })
+    if staleComputer {
+      rows.item("Unavailable selection")
+      return
+    }
+    if projects.count > 1 || project != nil {
+      let names = distinctDisplayNames(projects.map(\.name))
+      let titles = [ProjectScopeChoice.Option(title: "All projects")] + names.map { .init(title: $0) }
+        + (staleProject ? [.init(title: "Unavailable selection", offline: true)] : [])
+      let selection = staleProject ? titles.count - 1 : projects.firstIndex { $0.id == project }.map { $0 + 1 } ?? 0
+      let filter = ProjectScopeChoice("Project", options: titles, selected: selection, style: workspace.s) { [weak self] index in
+        guard let self, index >= 0, index <= projects.count else { return }
+        hostState.scheduleProject = index == 0 ? nil : projects[index - 1].id
+        redrawHostPage()
+      }
+      rows.item("Project", controls: [filter])
+    }
+    if staleProject {
+      rows.item("Unavailable selection")
+      return
+    }
     if answer == nil {
       if let reason = host.failure("scheduledTasks.subscribe") { host.unavailable("Could not load scheduled tasks", reason) }
       else { rows.item("Loading scheduled tasks…") }
@@ -749,6 +773,10 @@ extension Settings {
         controls: controls, target: id.string.map { "scheduled-task:" + $0 })
     }
     guard tasks.isEmpty else { return }
+    if project != nil {
+      rows.item("No tasks in this project")
+      return
+    }
     rows.item("No scheduled tasks yet",
       "A task runs a prompt on a schedule, and shows up in the sidebar as a chat when it runs.")
     rows.section("Start from an example")
@@ -780,7 +808,9 @@ extension Settings {
     form.present(on: window, save: save)
   }
 
-  func scheduleForm(_ host: HostPage, task: JSONValue?, draft: ScheduleText.Example?) -> (SettingsForm, () -> String?)? {
+  func scheduleForm(_ host: HostPage, task: JSONValue?, draft: ScheduleText.Example?,
+    reusing existing: SettingsForm? = nil, carried: JSONValue? = nil
+  ) -> (SettingsForm, () -> String?)? {
     guard let target = host.target else { return nil }
     var projects = target.shell.projects
     let remote = target.server as? RemoteServer
@@ -792,18 +822,30 @@ extension Settings {
       }
       return nil
     }
-    let schedule = task?["schedule"] ?? draft?.schedule ?? .object(["type": .string("fixed_time"), "timeOfDay": .string("09:00")])
-    let form = SettingsForm(workspace.s, title: task == nil ? "New task" : "Edit task",
+    let schedule = task?["schedule"] ?? carried?["schedule"] ?? draft?.schedule
+      ?? .object(["type": .string("fixed_time"), "timeOfDay": .string("09:00")])
+    let title = task == nil ? "New task" : "Edit task"
+    let form = existing ?? SettingsForm(workspace.s, title: title,
       verb: task == nil ? "Create task" : "Save task", language: workspace.p.language)
-    let name = form.field("Name", value: task?["title"]?.string ?? draft?.title ?? "")
-    let prompt = form.multiline("Prompt", value: task?["prompt"]?.string ?? draft?.prompt ?? "")
+    existing?.rebuild(title)
+    let name = form.field("Name", value: task?["title"]?.string ?? carried?["title"]?.string ?? draft?.title ?? "")
+    let prompt = form.multiline("Prompt", value: task?["prompt"]?.string ?? carried?["prompt"]?.string ?? draft?.prompt ?? "")
     func picker(_ title: String, _ options: [String], _ index: Int?) -> Choice {
       let titles = distinctDisplayNames(options)
       let choice = Choice(title, titles, titles.isEmpty ? "" : titles[index ?? 0]) { _ in }
       form.add(title, choice, height: 28)
       return choice
     }
-    let project = picker("Project", projects.map(\.name), projects.firstIndex { $0.id == task?["projectId"]?.string })
+    let computers = host.environments.filter { target in
+      guard host.can("orchestration:operate", on: target), !target.shell.projects.isEmpty || target.server is RemoteServer
+      else { return false }
+      let config = hostState.configs[target.id]
+      return !ProjectSettingsValues.models(providers: config?.providers ?? [], settings: config?.settings ?? [:]).isEmpty
+    }
+    let runsOn = task == nil && computers.count > 1
+      ? picker("Runs on", computers.map(\.label), computers.firstIndex { $0.id == target.id }) : nil
+    let preferredProject = task?["projectId"]?.string ?? (carried == nil ? hostState.scheduleProject : nil)
+    let project = picker("Project", projects.map(\.name), projects.firstIndex { $0.id == preferredProject })
     let selectedProject: () -> Project? = { [weak project] in
       guard let index = project?.indexOfSelectedItem, projects.indices.contains(index) else { return nil }
       return projects[index]
@@ -827,7 +869,7 @@ extension Settings {
       }
       form.block(button, height: 28)
     }
-    let selection = task?["modelSelection"] ?? host.settings["defaultModelSelection"]
+    let selection = task?["modelSelection"] ?? carried?["modelSelection"] ?? host.settings["defaultModelSelection"]
     var choices = models.map { entry in
       (name: entry.provider.title + " · " + entry.model.name, value: JSONValue.object([
         "instanceId": .string(entry.provider.instanceId), "model": .string(entry.model.slug)]))
@@ -843,7 +885,8 @@ extension Settings {
     guard !choices.isEmpty else { return nil }
     let model = picker("Model", choices.map(\.name), chosenModel)
     /// A new task runs while nobody looks, so it stays out of the folder that the person works in.
-    let strategy = task == nil ? .object(["type": .string("worktree"), "startFromOrigin": .bool(true)]) : task?["workspaceStrategy"]
+    let strategy = task == nil ? carried?["workspaceStrategy"]
+      ?? .object(["type": .string("worktree"), "startFromOrigin": .bool(true)]) : task?["workspaceStrategy"]
     let offers = Self.scheduleOffers(host)
     let place = picker("Workspace", ["Use the project folder", "Create a new folder copy", "Use another folder"],
       ScheduleFolder.place(strategy).rawValue)
@@ -879,7 +922,7 @@ extension Settings {
     let hook = FormRows(workspace.s)
     if let address { hook.nest(address) { [weak time] in time?.isWebhook == true } }
     stack(hook)
-    let options = ScheduleOptions(task, offers: offers, style: workspace.s)
+    let options = ScheduleOptions(task ?? carried, offers: offers, style: workspace.s)
     form.block(options, height: options.wanted)
     options.changed = { [weak options, weak form] in if let options { form?.resize(options, to: options.wanted) } }
     let first = selectedProject()
@@ -890,7 +933,7 @@ extension Settings {
         try await server?.projectSettingsRequest("orchestration.searchThreads", ["query": .string(query), "titlesOnly": .bool(true),
           "projectIds": .array(projects.map { .string($0.id) }), "limit": .number(30)]) ?? .null
       })
-    let advanced = ScheduleAdvanced(task, destination: destination, style: workspace.s)
+    let advanced = ScheduleAdvanced(task ?? carried, destination: destination, style: workspace.s)
     stack(advanced)
     func follow() { model.isEnabled = destination?.thread == nil }
     destination?.switched = follow
@@ -969,6 +1012,36 @@ extension Settings {
       input.merge(options.fields) { $1 }
       input.merge(destination?.fields ?? [:]) { $1 }
       return input
+    }
+    runsOn?.choose = { [weak self, weak form, weak runsOn] _ in
+      guard let self, let form, let runsOn, computers.indices.contains(runsOn.indexOfSelectedItem) else { return }
+      let next = computers[runsOn.indexOfSelectedItem]
+      guard next.id != target.id else { return }
+      let nextDeniesWebhook = host.answer("server.getConfig", on: next.id)?["managedPolicy"]?["limits"]?["webhookTasks"] == .bool(false)
+      let problem = time.isWebhook && nextDeniesWebhook ? "Webhooks are unavailable on this computer."
+        : time.value == nil && !time.isWebhook ? time.problem : nil
+      if form.isSaving || problem != nil {
+        runsOn.selectItem(at: computers.firstIndex { $0.id == target.id } ?? 0)
+        if let problem { form.tell(problem) }
+        return
+      }
+      let scope = SourceControlScope(page: self, rows: host.rows, targets: [next],
+        configs: hostState.configs, group: nil)
+      let switched = HostPage(page: self, rows: host.rows, scope: scope, target: next, environments: host.environments)
+      var preserved = options.fields
+      preserved["title"] = .string(name.stringValue)
+      preserved["prompt"] = .string(prompt.string)
+      preserved["schedule"] = time.isWebhook ? advanced.webhook.schedule(whole: true) : time.value
+      preserved["workspaceStrategy"] = folder.place == .project ? folder.strategy : nil
+      if choices.indices.contains(model.indexOfSelectedItem) {
+        preserved["modelSelection"] = choices[model.indexOfSelectedItem].value
+      }
+      guard let (_, save) = scheduleForm(switched, task: nil, draft: draft, reusing: form, carried: .object(preserved)) else {
+        runsOn.selectItem(at: computers.firstIndex { $0.id == target.id } ?? 0)
+        return
+      }
+      form.finish(save)
+      form.dialog.layout()
     }
     let opened = first.map { shown(for: $0) } ?? [:]
     return (form, { [weak form] in

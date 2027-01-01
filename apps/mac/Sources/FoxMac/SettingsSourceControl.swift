@@ -169,11 +169,13 @@ extension Settings {
       }
     let staleEnvironment = state.environment != nil && !targets.contains { $0.id == state.environment }
     if single {
-      let current = state.environment.flatMap { id in targets.firstIndex { $0.id == id } }
-        ?? targets.firstIndex { $0.host != nil } ?? 0
-      let choice = ProjectScopeChoice("Computer", options: targets.map {
-        .init(title: $0.label, detail: $0.address ?? $0.id, offline: $0.host == nil)
-      }, selected: current, style: workspace.s) { [weak self] index in
+      let stale = page == .scheduling && staleEnvironment
+      let options = targets.map {
+        ProjectScopeChoice.Option(title: $0.label, detail: $0.address ?? $0.id, offline: $0.host == nil)
+      } + (stale ? [.init(title: "Unavailable selection", offline: true)] : [])
+      let current = stale ? options.count - 1
+        : state.environment.flatMap { id in targets.firstIndex { $0.id == id } } ?? targets.firstIndex { $0.host != nil } ?? 0
+      let choice = ProjectScopeChoice("Computer", options: options, selected: current, style: workspace.s) { [weak self] index in
         guard let self, targets.indices.contains(index) else { return }
         state.environment = targets[index].id
         state.checkout = nil
