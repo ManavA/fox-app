@@ -34,26 +34,12 @@ extension Workspace {
     }
   }
   func addProject() {
-    guard here.connected else { return }
     if hereServer is RemoteServer, live { showProjectPanel() } else { addProjectFolder() }
   }
 
   func addProjectFolder() {
     guard here.connected else { return }
-    if let remote = hereServer as? RemoteServer, live {
-      Task { [weak self] in
-        let preferences = try? await remote.hostPreferences()
-        guard let self, (hereServer as? RemoteServer) === remote else { return }
-        let base = preferences?.addProjectBaseDirectory ?? ""
-        let start = base.isEmpty ? "~/" : base
-        #if !FOX_STORE
-          if let setup = owner?.root.localSetup { setup.openProject(startingAt: start); return }
-        #endif
-        let suffix = start.hasSuffix("/") || start.hasSuffix("\\") ? "" : start.contains("\\") ? "\\" : "/"
-        browseServerFolders(remote, initial: start + suffix)
-      }
-      return
-    }
+    if hereServer is RemoteServer, live { showProjectPanel(); return }
     #if !FOX_STORE
       if let setup = owner?.root.localSetup { setup.openProject(); return }
     #endif
@@ -193,24 +179,6 @@ extension Workspace {
   }
   override func cancelOperation(_ sender: Any?) {
     if !handleEscape() { super.cancelOperation(sender) }
-  }
-}
-
-extension ServerFolders {
-  func projectFolder(for query: String, allowCreation: Bool) -> (path: String, name: String, creates: Bool)? {
-    let separator = parentPath.hasPrefix("/") ? "/" : "\\"
-    let separators = separator == "/" ? "/" : "/\\"
-    let split: (String) -> [Substring] = { path in path.split { separators.contains($0) } }
-    if query == "~" || query.hasSuffix("/") || (separator == "\\" && query.hasSuffix("\\")) {
-      return (path: parentPath, name: split(parentPath).last.map(String.init) ?? parentPath, creates: false)
-    }
-    guard let name = split(query).last.map(String.init) else { return nil }
-    if let match = entries.first(where: { $0.name == name }) {
-      return (path: match.fullPath, name: match.name, creates: false)
-    }
-    guard allowCreation, name != ".", name != ".." else { return nil }
-    let base = parentPath.hasSuffix(separator) ? parentPath : parentPath + separator
-    return (path: base + name, name: name, creates: true)
   }
 }
 

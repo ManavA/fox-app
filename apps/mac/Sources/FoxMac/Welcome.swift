@@ -817,7 +817,11 @@ final class Welcome: Surface {
       app.workspace.report(NativeStrings.text("This window works on another computer. Add the folder there."))
       return
     }
-    for folder in folders { app.workspace.addFolder(folder) }
+    if let computer = app.workspace.localComputer {
+      app.workspace.showDroppedProjectFolders(folders, on: computer, inChat: false)
+    } else {
+      for folder in folders { app.workspace.addFolder(folder) }
+    }
   }
 
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool

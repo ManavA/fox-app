@@ -8,6 +8,7 @@ extension RemoteServer {
   #endif
   private struct CreatedProject: Decodable, Sendable {
     let projectId: String
+    let workspaceRoot: String?
     let commitError: String?
   }
 
@@ -28,6 +29,20 @@ extension RemoteServer {
     let input = Input(name: name, parentPath: parent, exactName: exact ? true : nil)
     let result: CreatedProject = try await read("projects.createNew", input)
     return (result.projectId, result.commitError)
+  }
+
+  package func createProjectFolder(_ name: String, in parent: String?, initializeGit: Bool) async throws -> (
+    project: Project, commitError: String?
+  ) {
+    struct Input: Encodable, Sendable {
+      let name: String
+      let parentPath: String?
+      let initializeGit: Bool
+    }
+    let result: CreatedProject = try await read("projects.createNew",
+      Input(name: name, parentPath: parent, initializeGit: initializeGit))
+    guard let path = result.workspaceRoot else { throw FoxClientError.invalidFrame }
+    return (Project(id: result.projectId, name: name, path: path), result.commitError)
   }
 
   package func clonePaletteProject(remoteURL: String, to destination: String) async throws -> String

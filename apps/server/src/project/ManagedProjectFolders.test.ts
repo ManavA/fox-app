@@ -2,6 +2,7 @@ import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { CommandId, EventId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProjectCreateNewError, ProjectCreateNewInput } from "@t3tools/contracts/project";
 import { VcsProcessSpawnError, VcsProcessTimeoutError } from "@t3tools/contracts/vcs";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
@@ -15,6 +16,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
+import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -64,10 +66,19 @@ interface HarnessOptions {
     real: ProjectService.ProjectService["Service"],
   ) => ProjectService.ProjectService["Service"];
   readonly databasePath?: string;
+  readonly fileSystem?: (real: FileSystem.FileSystem) => FileSystem.FileSystem;
 }
 
 const layer = (baseDir: string, options?: HarnessOptions) =>
   ManagedProjectFolders.layer.pipe(
+    Layer.provide(
+      options?.fileSystem === undefined
+        ? Layer.empty
+        : Layer.effect(
+            FileSystem.FileSystem,
+            FileSystem.FileSystem.pipe(Effect.map(options.fileSystem)),
+          ),
+    ),
     Layer.provide(
       options?.projects === undefined
         ? Layer.empty
@@ -629,6 +640,118 @@ it.effect("makes a project of exactly this name in the chosen folder, or says wh
         }
       }),
     ),
+  ),
+);
+
+it.effect("makes an empty project folder with the literal name when Git is off", () =>
+  withScratch(({ baseDir }) =>
+    Effect.gen(function* () {
+      const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+      const store = yield* ProjectService.ProjectService;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const parentPath = path.join(baseDir, "work");
+      yield* fileSystem.makeDirectory(parentPath);
+      const input = Schema.decodeUnknownSync(ProjectCreateNewInput)({
+        name: "Team Notes 2027",
+        parentPath,
+        initializeGit: false,
+      });
+      const made = yield* folders.createNamedProject(input);
+      assert.equal(made.workspaceRoot, path.join(parentPath, input.name));
+      assert.deepEqual(yield* fileSystem.readDirectory(made.workspaceRoot), []);
+      assert.isTrue(Option.isSome(yield* store.getById(made.projectId)));
+      const duplicate = yield* folders.createNamedProject(input).pipe(Effect.flip);
+      assert.equal(duplicate._tag === "ProjectCreateNewError" && duplicate.reason, "name-taken");
+    }),
+  ),
+);
+
+it.effect("validates the literal folder name and still scaffolds when Git is on", () =>
+  withScratch(({ baseDir }) =>
+    withGitEnv(
+      TEST_IDENTITY,
+      Effect.gen(function* () {
+        const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const parentPath = path.join(baseDir, "work");
+        yield* fileSystem.makeDirectory(parentPath);
+
+        for (const name of [
+          ".",
+          "..",
+          "a/b",
+          "a\\b",
+          "a:b",
+          "a\tb",
+          "a.",
+          "a ",
+          "a\u00a0",
+          "NUL.txt",
+          "LPT¹",
+        ]) {
+          const failure = yield* folders
+            .createNamedProject(
+              Schema.decodeUnknownSync(ProjectCreateNewInput)({
+                name,
+                parentPath,
+                initializeGit: true,
+              }),
+            )
+            .pipe(Effect.flip);
+          assert.equal(
+            failure._tag === "ProjectCreateNewError" && failure.reason,
+            "bad-name",
+            name,
+          );
+        }
+        const name = "Team Notes";
+        const made = yield* folders.createNamedProject({ name, parentPath, initializeGit: true });
+        assert.equal(made.workspaceRoot, path.join(parentPath, name));
+        assert.equal(
+          yield* gitOutput(made.workspaceRoot, ["log", "--format=%s"]),
+          "Initial commit",
+        );
+        assert.deepEqual(yield* fileSystem.readDirectory(parentPath), [name]);
+      }),
+    ),
+  ),
+);
+
+it.effect("reports a full disk or a read-only parent when claiming a project folder", () =>
+  withScratch(
+    ({ baseDir }) =>
+      Effect.gen(function* () {
+        const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+        for (const [name, reason] of [
+          ["Full", "disk-full"],
+          ["Read Only", "no-permission"],
+        ] as const) {
+          const failure = yield* folders
+            .createNamedProject({ name, parentPath: baseDir, initializeGit: false })
+            .pipe(Effect.flip);
+          if (failure._tag !== "ProjectCreateNewError") throw failure;
+          const error = Schema.encodeSync(ProjectCreateNewError)(failure);
+          assert.equal(error.folderFailure ?? error.reason, reason);
+        }
+      }),
+    {
+      fileSystem: (real) => ({
+        ...real,
+        makeDirectory: (path, options) =>
+          path.endsWith("Full") || path.endsWith("Read Only")
+            ? Effect.fail(
+                PlatformError.systemError({
+                  _tag: "Unknown",
+                  module: "FileSystem",
+                  method: "makeDirectory",
+                  cause: { code: path.endsWith("Full") ? "ENOSPC" : "EROFS" },
+                }),
+              )
+            : real.makeDirectory(path, options),
+      }),
+    },
   ),
 );
 

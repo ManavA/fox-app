@@ -176,7 +176,7 @@ actor Vault: SessionStore {
             let content = UNMutableNotificationContent()
             content.title = chat.title
             content.body = [
-              chat.pendingNotice, next.projects.first { $0.id == chat.projectID }?.name,
+              chat.pendingSummary, next.projects.first { $0.id == chat.projectID }?.name,
             ].compactMap { $0 }.joined(separator: " · ")
             content.sound = .default
             try? await UNUserNotificationCenter.current().add(
@@ -214,8 +214,8 @@ actor Vault: SessionStore {
             await fixture.sampleReply(
               chat, text: "I’ll use that zoom preference in the map camera tests.")
           }
-        case .deliver(_, _, _, .queue): break
-        case .deliver(let chat, _, _, _):
+        case .deliver(_, _, _, .queue, _, _): break
+        case .deliver(let chat, _, _, _, _, _):
           Task {
             await fixture.sampleReply(
               chat,

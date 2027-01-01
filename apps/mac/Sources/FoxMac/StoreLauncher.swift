@@ -111,11 +111,10 @@
           for _ in 0..<100 {
             guard let workspace = controller?.workspace else { return }
             if workspace.hasShell, !workspace.shell.stale {
-              do {
-                let project = try await workspace.registerFolder(folder.path, on: nil, server: workspace.server)
+              workspace.showProjectPanel(input: ProjectFolder.path(in: folder.path, named: ""), picked: { project in
                 let progress = FirstRunProgress(.standard)
                 if progress.isComplete { workspace.newChat(project.id) } else { progress.project = project.id }
-              } catch { workspace.report(error.localizedDescription) }
+              })
               return
             }
             try? await Task.sleep(for: .milliseconds(100))

@@ -175,3 +175,44 @@ private let bakery = Project(id: "bakery", name: "Bakery", path: "/sample/projec
   workspace.layoutSubtreeIfNeeded()
   #expect(chat.draft.newChat?.projectID == "bakery" && chat.draftStart.isHidden && !chat.composer.isHidden)
 }
+
+@Test @MainActor func aNewFolderRejectsNamesThatCannotBeUsedOnAConnectedComputer() {
+  for name in ["Plan: June", "a?b", "CON.txt", "a.", "a/b", "a\\b"] {
+    #expect(DraftNewProject.fault(in: name) != nil, "\(name)")
+  }
+  #expect(DraftNewProject.fault(in: "夏の計画") == nil)
+  #expect(DraftNewProject.fault(in: "June plans") == nil)
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_FOLDER_PICTURES"] != nil))
+@MainActor func projectFolderPictures() async throws {
+  let output = URL(filePath: try #require(ProcessInfo.processInfo.environment["FOX_FOLDER_PICTURES"]))
+  try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+  for (name, mode, width, height) in [
+    ("light", Mode.light, 680.0, 440.0), ("dark", Mode.dark, 680.0, 440.0), ("small", Mode.light, 370.0, 265.0),
+  ] {
+    var preferences = Preferences()
+    preferences.mode = mode
+    let style = Style(preferences)
+    let host = Surface(frame: NSRect(x: 0, y: 0, width: width, height: height))
+    host.paint(style.canvas, 0)
+    let frame = NSWindow(contentRect: host.bounds, styleMask: [.borderless], backing: .buffered, defer: true)
+    frame.contentView = host
+    let actions = DraftProjectDialogActions(root: { "/sample/Projects" }, create: { _ in (trail, nil) },
+      clone: { _, _, _ in trail }, pick: { _, _ in }, makeFolder: { _, _, _ in (trail, nil) },
+      lastFolderPlace: "/sample/Projects")
+    let dialog = DraftProjectDialog(style: style, actions: actions, root: "/sample/Projects",
+      machines: [.init(label: "This Mac", actions: actions, local: true)])
+    host.addSubview(dialog)
+    dialog.frame = host.bounds
+    for (view, step, value) in [
+      ("choose", DraftProjectDialog.Step.start, ""),
+      ("new", .newProject, "June plans"),
+      ("place", .folderPlace, "/sample/Projects/"),
+    ] {
+      dialog.open(step, input: value)
+      try OverlayPictures.save(try OverlayPictures.picture(host), to: output.appending(path: "\(view)-\(name).png"))
+    }
+    withExtendedLifetime(frame) {}
+  }
+}

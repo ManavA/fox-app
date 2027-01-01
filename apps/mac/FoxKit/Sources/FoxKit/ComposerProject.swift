@@ -53,6 +53,18 @@ extension RemoteServer {
     return (config.newProjectsRoot, config.environment?.capabilities?.newProjectPlace == true)
   }
 
+  package func projectFolderRoot() async throws -> String? {
+    struct Config: Decodable {
+      let newProjectsRoot: String?
+      let environment: Environment?
+      struct Environment: Decodable { let capabilities: Capabilities? }
+      struct Capabilities: Decodable { let projectFolderCreation: Bool? }
+    }
+    let config: Config = try await read(Wire.config, [String: String]())
+    guard config.environment?.capabilities?.projectFolderCreation == true else { throw FoxClientError.unknownRequest }
+    return config.newProjectsRoot
+  }
+
   package func cloneLinkedRepository(_ url: URL) async throws -> String {
     guard let root = try await draftProjectsRoot() else {
       throw FoxClientError.rejected("This computer cannot clone from a link.")

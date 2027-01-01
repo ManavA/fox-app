@@ -186,7 +186,7 @@ struct TerminalSheet: View {
     guard let project = app.state.projects.first(where: { $0.id == chat.projectID }) else { return }
     let ref = TerminalRef(chatID: chat.id, terminalID: UUID().uuidString)
     Task {
-      let cwd = await app.remote?.link.directory(for: chat.id) ?? project.path
+      let cwd = await app.remote?.link.directory(chat.id) ?? project.path
       if await app.send(.openTerminal(ref, cwd: cwd, size: dimensions)) {
         selected = ref
       } else {

@@ -66,8 +66,11 @@ class FileDropSurface: Surface {
     leave()
     switch next {
     case .folders:
-      guard workspace.localComputer != nil else { return false }
-      workspace.addFolders(urls.filter(Self.isFolder))
+      guard let computer = workspace.localComputer else { return false }
+      let folders = urls.filter(Self.isFolder)
+      if workspace.live {
+        workspace.showDroppedProjectFolders(folders, on: computer, inChat: view === workspace.canvas)
+      } else { workspace.addFolders(folders) }
       return true
     case .chat(let id, _):
       workspace.attach(urls, to: id)
@@ -174,6 +177,19 @@ extension Workspace {
     if current?.id != chat || focused?.id != chat { open(chat) }
     guard let focused, focused.id == chat else { return }
     focused.add(urls)
+  }
+
+  func showDroppedProjectFolders(_ folders: [URL], on computer: Place, inChat: Bool) {
+    guard let first = folders.first else { return }
+    #if FOX_STORE_ENGINE
+      do {
+        for folder in folders { try FolderAccess.shared.keep(folder) }
+      } catch { report(error.localizedDescription); return }
+    #endif
+    let chat = inChat && focused?.draft.newChat != nil ? focused : nil
+    let addAll: (() -> Void)? = folders.count > 1 ? { [weak self] in self?.addFolders(folders) } : nil
+    showProjectPanel(for: chat, input: ProjectFolder.path(in: first.path, named: ""), place: computer,
+      addDroppedFolders: addAll)
   }
 
   /// Adds one project for each folder and opens the last. A folder that is a project already only opens.

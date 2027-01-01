@@ -37,6 +37,7 @@ public enum FoxClientError: Error, Equatable {
   case environmentChanged
   case disconnected
   case rejected(String)
+  case projectFolder(reason: String, message: String)
   case unknownRequest
   case invalidFrame, unsupportedEncoding
 }
@@ -434,6 +435,7 @@ extension FoxClientError: LocalizedError {
     case .disconnected: "The connection was lost. Check the result before trying again."
     case .rejected(let words) where !words.isEmpty && !Self.requestNames.contains(words): words
     case .rejected: "The server refused this action. Open the chat again and retry. If it is refused again, check the access of this device in Settings > Sharing & access."
+    case .projectFolder(_, let message): message
     case .unknownRequest: "This server does not offer this function. Update Fox on that computer."
     case .invalidFrame: "The server sent a response Fox could not read."
     case .unsupportedEncoding: "Terminal input must be UTF-8."

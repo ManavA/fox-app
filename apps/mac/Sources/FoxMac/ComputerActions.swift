@@ -586,6 +586,10 @@ extension Workspace {
     menu.chatAction("New chat on " + name, enabled: mayOperate(peer.map { ComputerID.join($0.id, "chat") })) {
       [weak self] in self?.newChat(on: peer?.id)
     }
+    menu.chatAction("Add project") { [weak self] in
+      guard let self, let place = places.first(where: { $0.id == peer?.id }) else { return }
+      showProjectPanel(place: place)
+    }
     menu.chatAction("Rename…") { [weak self, weak app] in
       self?.prompt("Rename computer", "The name is only used on this Mac.", name) { app?.renameComputer(id, $0) }
     }

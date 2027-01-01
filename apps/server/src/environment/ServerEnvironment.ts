@@ -388,6 +388,7 @@ export const make = Effect.gen(function* () {
       memoryNotes: true,
       sampleProject: true,
       newProjectPlace: true,
+      projectFolderCreation: true,
       chatUsage: true,
       ...(published ? { npmReleaseLookup: true } : {}),
       voiceTranscription: isSpeechPlatformSupported(hostPlatform, hostArchitecture, hostLibc),

@@ -657,8 +657,9 @@ extension Settings {
     let tasks = answer?["tasks"]?.elements ?? []
     let projects = host.target?.shell.projects ?? []
     let editable = host.can("orchestration:operate")
+    let canChooseFolder = host.target?.server is RemoteServer
     let offered = Self.scheduleOffers(host)
-    rows.section("Scheduled tasks", headerAction: host.button("New task", for: "schedule", enabled: editable && !projects.isEmpty) { [weak self] in
+    rows.section("Scheduled tasks", headerAction: host.button("New task", for: "schedule", enabled: editable && (!projects.isEmpty || canChooseFolder)) { [weak self] in
       self?.editSchedule(host, task: nil, draft: nil)
     })
     if answer == nil {
@@ -707,7 +708,7 @@ extension Settings {
     rows.section("Start from an example")
     for example in ScheduleText.examples {
       rows.item(example.title, example.prompt, details: [ScheduleText.timing(example.schedule)], controls: [
-        host.button("Use template", for: example.title, enabled: editable && !projects.isEmpty) { [weak self] in
+        host.button("Use template", for: example.title, enabled: editable && (!projects.isEmpty || canChooseFolder)) { [weak self] in
           self?.editSchedule(host, task: nil, draft: example)
         },
       ])
@@ -730,10 +731,11 @@ extension Settings {
 
   func scheduleForm(_ host: HostPage, task: JSONValue?, draft: ScheduleText.Example?) -> (SettingsForm, () -> String?)? {
     guard let target = host.target else { return nil }
-    let projects = target.shell.projects
+    var projects = target.shell.projects
+    let remote = target.server as? RemoteServer
     let models = ProjectSettingsValues.models(
       providers: hostState.configs[target.id]?.providers ?? [], settings: host.settings)
-    guard !projects.isEmpty, !models.isEmpty else {
+    guard (!projects.isEmpty || remote != nil), !models.isEmpty else {
       host.confirm("No agent is ready", "Set up an agent under Providers, then add a task.", "Open Providers", destructive: false) {
         [weak self] in self?.select(.agents)
       }
@@ -746,11 +748,28 @@ extension Settings {
     let prompt = form.multiline("Prompt", value: task?["prompt"]?.string ?? draft?.prompt ?? "")
     func picker(_ title: String, _ options: [String], _ index: Int?) -> Choice {
       let titles = distinctDisplayNames(options)
-      let choice = Choice(title, titles, titles[index ?? 0]) { _ in }
+      let choice = Choice(title, titles, titles.isEmpty ? "" : titles[index ?? 0]) { _ in }
       form.add(title, choice, height: 28)
       return choice
     }
     let project = picker("Project", projects.map(\.name), projects.firstIndex { $0.id == task?["projectId"]?.string })
+    if remote != nil {
+      let button = workspace.s.button(NativeStrings.text("Choose a folder…")) { [weak self, weak form] in
+        guard let self, let form, let container = form.dialog.panel.contentView else { return }
+        guard let place = workspace.places.first(where: { workspace.environment(of: $0.id) == target.id }) else {
+          form.tell(NativeStrings.format("%@ is disconnected.", target.label))
+          return
+        }
+        workspace.showProjectPanel(place: place, in: container, failed: { [weak form] in form?.tell($0) }) { [weak form] picked in
+          if !projects.contains(where: { $0.id == picked.id }) { projects.append(picked) }
+          project.removeAllItems()
+          project.addItems(withTitles: distinctDisplayNames(projects.map(\.name)))
+          project.selectItem(at: projects.firstIndex { $0.id == picked.id } ?? 0)
+          form?.tell("")
+        }
+      }
+      form.block(button, height: 28)
+    }
     let selection = task?["modelSelection"] ?? host.settings["defaultModelSelection"]
     let model = picker("Model", models.map { $0.provider.title + " · " + $0.model.name }, models.firstIndex {
       $0.provider.instanceId == selection?["instanceId"]?.string && $0.model.slug == selection?["model"]?.string
@@ -771,13 +790,16 @@ extension Settings {
       return try await host.projectSettingsRequest("scheduledTasks.tryCheck", input)
     }
     options.tryButton.run = { [weak options] in
+      guard projects.indices.contains(project.indexOfSelectedItem) else { return }
       Task { await options?.tryNow(project: projects[project.indexOfSelectedItem].id, thread: task?["threadId"],
         strategy: place.indexOfSelectedItem == 2 ? strategy : nil) }
     }
     return (form, {
       let title = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
       let text = prompt.string.trimmingCharacters(in: .whitespacesAndNewlines)
-      guard !title.isEmpty, !text.isEmpty else { return "Add a title, prompt, project, and model." }
+      guard !title.isEmpty, !text.isEmpty, projects.indices.contains(project.indexOfSelectedItem) else {
+        return "Add a title, prompt, project, and model."
+      }
       guard let timing = time.value else { return time.problem }
       let chosen = models[model.indexOfSelectedItem]
       var input: [String: JSONValue] = [
