@@ -777,8 +777,36 @@
         model.select(row)
         #expect(model.device?.userCode == "ABCD-EFGH" && model.checks[row.id] == nil)
         model.clear()
+        try await tell(server, "failCancel")
         model.cancelWaiting(row)
-        #expect(model.checks[row.id] == nil)
+        try await wait("The failure is not shown.") { model.problems[row.id] != nil }
+        #expect(model.checks[row.id] == .browser && model.canCancel(row))
+        model.cancelWaiting(row)
+        try await wait("Cancel did not stop it.") { model.checks[row.id] == nil && model.problems[row.id] == nil }
+        #expect(!model.canCancel(row))
+      }
+    }
+
+    @Test(.enabled(if: fixture)) func aGitHubCodeLeftOnTheFirstStartCanBeCancelledInSettings() async throws {
+      try await withServer { server in
+        let fixture = try SettingsPagesFixture(), app = Application(server: FixtureServer(), live: false)
+        fixture.workspace.owner = app
+        let model = app.setup(for: server).model
+        model.github = try JSONDecoder().decode(GitHubSetup.self, from: Data(
+          #"{"kind":"github","status":"available","appSignIn":true,"auth":{"status":"unauthenticated"}}"#.utf8))
+        fixture.settings.select(.sourceControl)
+        let rows = SettingsRows(fixture.workspace.s)
+        #expect(!fixture.settings.sourceSignInLeft(rows, server, writable: true))
+        model.select(SetupRow(github: model.github))
+        model.startGitHub()
+        try await wait("No code.") { model.device != nil }
+        model.clear()
+        #expect(fixture.settings.sourceSignInLeft(rows, server, writable: true))
+        let buttons = pageViews(rows).compactMap { $0 as? ActionButton }
+        try #require(buttons.first { $0.title == "Cancel" }).run?()
+        try await wait("Cancel did not stop it.") { model.checks[AgentSetupModel.github] == nil }
+        #expect(try await sent(server, "sourceControl.signInCancel").count == 1)
+        #expect(!fixture.settings.sourceSignInLeft(rows, server, writable: true))
       }
     }
 

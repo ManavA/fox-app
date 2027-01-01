@@ -18,6 +18,9 @@ extension Settings {
       }
     }
     button.isEnabled = writable
+    #if !FOX_STORE
+      if let server = target.host as? RemoteServer, sourceSignInLeft(rows, server, writable: writable) { return }
+    #endif
     let token = fields["tokens"]?.fields["github.com"]
     let overridden = token != nil && token != .null && token != .string("")
     let revealKey = target.id + ":github-sign-in-account"
@@ -45,6 +48,20 @@ extension Settings {
       })
     }
   }
+
+  #if !FOX_STORE
+    /// A sign-in that was started on the first-start page and still waits. It ends here too.
+    func sourceSignInLeft(_ rows: SettingsRows, _ server: RemoteServer, writable: Bool) -> Bool {
+      guard let setup = agentSetup(server), setup.model.checks[AgentSetupModel.github] == .browser else { return false }
+      let row = SetupRow(github: setup.model.github)
+      let cancel = rows.action("Cancel", for: "T3 Code for GitHub") { setup.model.cancelWaiting(row) }
+      let details = rows.action("Details…", for: "T3 Code for GitHub") { setup.manage(row, github: setup.model.github) }
+      cancel.isEnabled = writable
+      details.isEnabled = writable
+      rows.item("T3 Code for GitHub", checkNote(server, row.id) ?? "", icon: "", image: sourceMark("github", ready: false), controls: [cancel, details])
+      return true
+    }
+  #endif
 
   private func startSourceGitHubSignIn(_ rows: SettingsRows, target: SourceTarget) {
     guard let host = target.host, let window, window.attachedSheet == nil else { return }

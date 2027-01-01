@@ -201,11 +201,14 @@
     }
     /// What goes on without the page, by agent.
     @Published var checks = [String: AccountCheck]() {
-      didSet { if checks != oldValue { NotificationCenter.default.post(name: .nativeAgentCheckChanged, object: nil) } }
+      didSet { if checks != oldValue { tell(github: checks[Self.github] != oldValue[Self.github]) } }
     }
     /// Why the last Cancel did not work, by agent.
     @Published private(set) var problems = [String: String]() {
-      didSet { if problems != oldValue { NotificationCenter.default.post(name: .nativeAgentCheckChanged, object: nil) } }
+      didSet { if problems != oldValue { tell(github: problems[Self.github] != oldValue[Self.github]) } }
+    }
+    private func tell(github: Bool) {
+      NotificationCenter.default.post(name: .nativeAgentCheckChanged, object: nil, userInfo: ["github": github])
     }
     /// The server owns a running sign-in, so these only repeat its newest state.
     private var follows = [String: (task: Task<Void, Never>, state: AgentSignIn?)]()
@@ -583,12 +586,24 @@
     }
 
     func cancelGitHub() {
-      stopAction()
+      guard let server, let prompt = device ?? waitingDevice else { return }
       githubWait?.cancel()
-      waitingDevice = nil
-      checks[Self.github] = nil
-      device = nil
-      Task { [server] in try? await server?.cancelGitHubSignIn() }
+      problems[Self.github] = nil
+      failure = nil
+      Task { [weak self] in
+        do {
+          try await server.cancelGitHubSignIn()
+          guard let self else { return }
+          waitingDevice = nil
+          device = nil
+          checks[Self.github] = nil
+        } catch {
+          guard let self else { return }
+          let words = "Couldn’t cancel the sign-in. Try again."
+          if device != nil { failure = words } else { problems[Self.github] = words }
+          waitForGitHub(prompt, server)
+        }
+      }
     }
 
     private func stopAction(letFinish: Bool = false) {
@@ -679,6 +694,7 @@
         let away = waitingDevice != nil
         waitingDevice = nil
         device = nil
+        problems[Self.github] = nil
         checks[Self.github] = away ? problem.map(AccountCheck.failed) : nil
         if !away { failure = problem }
       }
