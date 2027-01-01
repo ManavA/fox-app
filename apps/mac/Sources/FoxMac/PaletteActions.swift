@@ -294,6 +294,12 @@ extension Workspace {
         ) { [weak app] in app?.showFirstRun() })
       }
     #endif
+    if let app = owner?.root {
+      items.append(Command(group, "Show the walkthrough", icon: "figure.walk",
+        searchTerms: "tour guide help getting started intro features") { [weak app] in app?.tour.startWalk() })
+      items.append(Command(group, "See what else Fox can do", icon: "sparkles",
+        searchTerms: "tour walkthrough help features cards learn") { [weak app] in app?.tour.openFromMenu() })
+    }
     items.append(Command(group, "Open settings", ",", icon: "gearshape",
       searchTerms: "preferences configuration keybindings") { [weak self] in
       self?.owner?.root.showSettings()

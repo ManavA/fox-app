@@ -442,6 +442,12 @@ extension Settings {
         ])
       }
     #endif
+    if let app = workspace.owner?.root {
+      rows.item("Walkthrough", "The first steps and what else Fox can do.", controls: [
+        host.button("Show the walkthrough", for: "Fox") { [weak app] in app?.tour.startWalk() },
+        host.button("See what else Fox can do", for: "walkthrough") { [weak app] in app?.tour.openFromMenu() },
+      ])
+    }
     if let phone = phoneServer(host) {
       rows.item("Mobile app", "Connect to your server from your phone or tablet.", controls: [
         host.button("Pair a phone or tablet", for: "Fox", enabled: host.can("access:write")) { [weak self] in self?.pairPhone(phone) },

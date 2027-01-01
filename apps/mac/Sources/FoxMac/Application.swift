@@ -33,6 +33,7 @@ import FoxKit
   let main: NSWindow
   var preferences: NSWindow?
   var firstRun: FirstRunPage?
+  lazy var tour = Tour(self)
   #if !FOX_STORE
     var phoneNetworkURL: (() -> URL?)?
     var allowPhoneNetwork: (() async throws -> Void)?
@@ -92,6 +93,7 @@ import FoxKit
     let state = progress ?? FirstRunProgress(.standard)
     if progress == nil, !state.isPaused { state.project = nil; state.move(to: .welcome) }
     state.move(to: state.step)
+    tour.makeRoom()
     preferences?.close()
     let page = FirstRunPage(self, progress: state)
     firstRun = page
@@ -115,9 +117,11 @@ import FoxKit
     main.contentView = workspace
     if project != nil || !agentSetupReturns && workspace.focused?.draft.newChat == nil { workspace.newChat(project) }
     else { workspace.focus(workspace.selected) }
+    let setupEnded = !agentSetupReturns && workspace.live && FirstRunProgress(.standard).isComplete
     agentSetupReturns = false
     refreshProviders()
     save()
+    if setupEnded { tour.startAfterSetup() }
   }
   private var agentSetupReturns = false
 
@@ -338,6 +342,7 @@ import FoxKit
       settings?.remoteSetup?.applyAppearance(workspace.s)
     #endif
     firstRun?.updateAppearance(workspace.s)
+    tour.updateAppearance(workspace.s)
     if refreshSettings { settings?.render() }
   }
   private var quickEntry: QuickEntry?
@@ -1220,6 +1225,8 @@ import FoxKit
       if root.destination == nil { items.removeAll { $0.title == "Sign Out" } }
     #endif
     add("Help", "Set Up Fox…") { a, _ in a.root.showFirstRun() }
+    add("Help", "Show the walkthrough") { a, _ in a.root.tour.startWalk() }
+    add("Help", "See what else Fox can do") { a, _ in a.root.tour.openFromMenu() }
     add("Pane", "Close Split", "w", [.option, .command]) { _, w in w.showPanel(nil) }
     let shared = workspace.sharedKeybindings.map { KeyboardShortcutRows.resolved($0) } ?? []
     let byTitle = Dictionary(grouping: shared) { workspace.keybindingCommand($0.command) }

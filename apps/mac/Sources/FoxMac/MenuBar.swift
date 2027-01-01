@@ -71,7 +71,7 @@ enum MenuEntry: ExpressibleByStringLiteral, Sendable {
       "Reopen tabs and panes at launch",
     ]),
     ("Help", [
-      "Keyboard shortcuts", "Set Up Fox…", "-",
+      "Keyboard shortcuts", "Set Up Fox…", "Show the walkthrough", "See what else Fox can do", "-",
       "Source Control & Issues Settings…", "Access Settings…", "Diagnostics…", "Privacy Policy…",
     ]),
   ]

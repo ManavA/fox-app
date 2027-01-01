@@ -1671,10 +1671,11 @@ final class Workspace: Surface {
   }
   private var restingHeaderActions: [NSView] {
     let shown = [pinnedChatPane, rightPanel] + Array(workspaceShortcuts.values) + [foxMenu, details, undoClose, split]
+    let taught = owner?.root.tour.guide?.step.place == .split
     let visible = shown.filter { !$0.isHidden && $0.superview === self }
     let panel = visible.first { $0 !== details && $0 !== undoClose && $0 !== split }
     panel?.alphaValue = 1
-    return visible.filter { $0 !== panel }
+    return visible.filter { $0 !== panel && !(taught && $0 === split) }
   }
   var lastTabViewport: CGFloat = 0
   var scrollActiveTab = true
