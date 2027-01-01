@@ -186,6 +186,31 @@ private let hook = #"{"id":"hook","title":"Triage","prompt":"Read {{body}}","pro
     #expect(form.words.contains("This task is paused. Turn it on in the list."))
   }
 
+  @Test func aLongTimeLineWraps() async throws {
+    NativeStrings.choice = "de"
+    defer { NativeStrings.choice = nil }
+    let task = #"{"id":"n","title":"News","prompt":"Read","projectId":"trail-map","enabled":true,"schedule":{"type":"fixed_time","timeOfDay":"09:00"},"workspaceStrategy":{"type":"root"}}"#
+    let far = TimeZone.current.secondsFromGMT() == 50_400 ? "Pacific/Marquesas" : "Pacific/Kiritimati"
+    var look = Preferences()
+    look.appLook = .terminal
+    let fixture = try ScheduleFormProbe.fixture(look, changes: ["scheduledTasks.subscribe": .object(["tasks": .array([value(task)]), "timeZone": .string(far)])])
+    let form = try await ScheduleFormProbe(fixture, task: task)
+    let time = try #require(form.views.compactMap { $0 as? ScheduleTime }.first)
+    func check() throws {
+      form.form.dialog.layout()
+      form.form.dialog.panel.contentView?.layoutSubtreeIfNeeded()
+      let needed = ceil(time.next.sizeThatFits(NSSize(width: time.next.frame.width, height: .greatestFiniteMagnitude)).height)
+      #expect(time.next.frame.height >= needed && time.next.frame.maxY <= time.bounds.height)
+      #expect(time.bounds.height + 22 <= (time.superview?.bounds.height ?? 0) + 0.5)
+    }
+    try check()
+    #expect(time.next.frame.height > 25)
+    time.kind.selectItem(at: 1)
+    time.kind.change()
+    try check()
+    #expect(time.next.frame.height < 25)
+  }
+
   @Test func theTimeZoneOfTheComputerIsNamed() async throws {
     let task = #"{"id":"n","title":"News","prompt":"Read","projectId":"trail-map","enabled":true,"schedule":{"type":"fixed_time","timeOfDay":"09:00"},"workspaceStrategy":{"type":"root"}}"#
     let far = TimeZone.current.secondsFromGMT() == 50_400 ? "Etc/UTC" : "Pacific/Kiritimati"

@@ -730,7 +730,9 @@ extension Settings {
       options.show(daily: time.isDaily, webhook: time.isWebhook)
       advanced?.show(webhook: time.isWebhook)
       hook?.refresh()
-      if let row = time.superview { form?.resize(row, to: 22 + (time.isWebhook && saved ? 28 : ScheduleTime.height)) }
+      let height = time.isWebhook && saved ? 28 : time.wanted
+      time.setFrameSize(NSSize(width: time.frame.width, height: height))
+      if let row = time.superview { form?.resize(row, to: 22 + height) }
       if time.isWebhook, prompt?.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true {
         prompt?.string = "Handle this webhook:\n{{body}}"
       }

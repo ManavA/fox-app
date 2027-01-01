@@ -46,6 +46,9 @@ final class ScheduleTime: Surface, NSTextFieldDelegate {
     days = Choice("Days to run", names, names[sets.firstIndex(of: chosen) ?? 0]) { _ in }
     next = style.label("", -2, style.muted)
     super.init(frame: .zero)
+    next.lineBreakMode = .byWordWrapping
+    next.maximumNumberOfLines = 0
+    next.cell?.wraps = true
     well.paint(style.settingsControlFill, style.corner(8), style.settingsContrastEdge)
     addSubview(well)
     count.stringValue = (minutes / Double(step.1)).formatted(.number.grouping(.never).precision(.fractionLength(0...3)).locale(NativeStrings.locale))
@@ -91,6 +94,11 @@ final class ScheduleTime: Surface, NSTextFieldDelegate {
 
   required init?(coder: NSCoder) { fatalError() }
 
+  /// The line below wraps when its words are long.
+  var wanted: CGFloat {
+    let size = next.sizeThatFits(NSSize(width: bounds.width > 1 ? bounds.width : 468, height: .greatestFiniteMagnitude))
+    return max(Self.height, 34 + ceil(size.height))
+  }
   var isDaily: Bool { type == "fixed_time" }
   var isWebhook: Bool { type == "webhook" }
   var switched: () -> Void = {}
@@ -179,7 +187,7 @@ final class ScheduleTime: Surface, NSTextFieldDelegate {
     place(days, days.titleWidth, "fixed_time")
     place(count, 56, "interval")
     place(unit, unit.titleWidth, "interval")
-    put(next, 0, 34, bounds.width, 18)
+    put(next, 0, 34, bounds.width, max(18, bounds.height - 34))
   }
 }
 
