@@ -18,17 +18,18 @@ final class SettingsForm {
   var send: (() async throws -> Void)?
   var second: (title: String, run: () -> Void)?
 
-  init(_ style: Style, title: String, verb: String = "Save", language: String? = NativeStrings.choice) {
+  init(_ style: Style, title: String, verb: String = "Save", language: String? = NativeStrings.choice, width: CGFloat = 520) {
     self.style = style
     self.verb = verb
-    dialog = GeneralDialog(style, language: language)
+    dialog = GeneralDialog(style, language: language, width: width)
     dialog.note(title, heading: true)
     problem = MaskingLabel(wrappingLabelWithString: "")
     problem.font = style.font(-1)
     problem.textColor = style.red
   }
 
-  func add(_ label: String, _ control: NSView, height: CGFloat) {
+  @discardableResult
+  func add(_ label: String, _ control: NSView, height: CGFloat) -> NSView {
     let row = Surface()
     let title = style.label(dialog.text(label), -1, style.muted, .medium)
     title.setAccessibilityElement(false)
@@ -37,6 +38,7 @@ final class SettingsForm {
     (control as? Choice)?.useSettingsStyle(style)
     if !(control is Choice), first == nil { first = control }
     dialog.add(row, height: height + 22)
+    return row
   }
 
   /// An empty block takes no room, its distance to the next one included.
@@ -53,6 +55,12 @@ final class SettingsForm {
 
   @discardableResult
   func field(_ label: String, value: String = "", secure: Bool = false) -> NSTextField {
+    let input = input(label, value: value, secure: secure)
+    add(label, input, height: 28)
+    return input
+  }
+
+  func input(_ label: String, value: String = "", secure: Bool = false) -> NSTextField {
     let input = secure ? NSSecureTextField(string: value) : LiteralTextField(string: value)
     input.cell = secure ? SettingsSecretCell(textCell: value) : ProjectNameCell(textCell: value)
     input.isEditable = true
@@ -65,11 +73,17 @@ final class SettingsForm {
     input.textColor = style.text
     input.paint(style.settingsControlFill, style.corner(8), style.settingsContrastEdge)
     input.setAccessibilityLabel(dialog.text(label))
-    add(label, input, height: 28)
     return input
   }
 
   func multiline(_ label: String, value: String = "") -> NSTextView {
+    let (frame, input) = multilineInput(label, value: value, width: dialog.contentWidth, height: 100)
+    if first == nil { first = input }
+    add(label, frame, height: 100)
+    return input
+  }
+
+  func multilineInput(_ label: String, value: String, width: CGFloat, height: CGFloat) -> (Surface, NSTextView) {
     let scroll = NSTextView.scrollableTextView()
     let input = scroll.documentView as! NSTextView
     input.isRichText = false
@@ -84,10 +98,8 @@ final class SettingsForm {
     scroll.borderType = .noBorder
     let frame = Surface()
     frame.paint(style.settingsControlFill, style.corner(8), style.settingsContrastEdge)
-    frame.put(scroll, 1, 1, dialog.contentWidth - 2, 98)
-    if first == nil { first = input }
-    add(label, frame, height: 100)
-    return input
+    frame.put(scroll, 1, 1, width - 2, height - 2)
+    return (frame, input)
   }
 
   func note(_ value: String) { dialog.note(value) }
@@ -97,7 +109,37 @@ final class SettingsForm {
   func present(on window: NSWindow, onClose: @escaping () -> Void = {}, save: @escaping () -> String?) {
     closed = onClose
     finish(save)
-    show(on: window) { [self] in if !saved { closed() } }
+    show(on: window) { [self] in
+      if !saved { closed() }
+      self.save = { nil }
+      closed = {}
+    }
+  }
+
+  /// Stays open while `work` runs, and says why when it fails.
+  func present(on window: NSWindow, busy: String, check: @escaping () -> String?, work: @escaping () async throws -> Void,
+    onEnd: @escaping () -> Void = {}, done: @escaping () -> Void) {
+    var task: Task<Void, Never>?
+    present(on: window, onClose: {
+      task?.cancel()
+      onEnd()
+    }) { [weak self] in
+      guard let self, task == nil else { return "" }
+      if let problem = check() { return problem }
+      tell(busy, calm: true)
+      task = Task {
+        defer { task = nil }
+        do {
+          try await work()
+          guard !Task.isCancelled else { return }
+          dismiss()
+          done()
+        } catch {
+          if !Task.isCancelled { tell(settingsRefusal(error)) }
+        }
+      }
+      return ""
+    }
   }
 
   func presentAsync(on window: NSWindow, onClose: @escaping () -> Void = {}, saveAsync: @escaping () async -> String?) {
@@ -115,16 +157,17 @@ final class SettingsForm {
     self.save = save
     dialog.add(problem, height: 0)
     if verb != "Done" {
-      dialog.button("Cancel", footer: true) { [self] in dialog.close() }.keyEquivalent = "\u{1b}"
+      dialog.button("Cancel", footer: true) { [weak self] in self?.dialog.close() }.keyEquivalent = "\u{1b}"
     }
     if let second {
-      dialog.button(second.title, footer: true) { [self] in
+      dialog.button(second.title, footer: true) { [weak self] in
+        guard let self else { return }
         saved = true
         dialog.close()
         second.run()
       }
     }
-    let done = dialog.button(verb, primary: true, footer: true) { [self] in submit() }
+    let done = dialog.button(verb, primary: true, footer: true) { [weak self] in self?.submit() }
     done.keyEquivalent = "\r"
     self.done = done
   }
@@ -132,7 +175,7 @@ final class SettingsForm {
   func submit() {
     guard !sending else { return }
     if let text = save() {
-      tell(text)
+      if !text.isEmpty { tell(text) }
       return
     }
     if let saveAsync {
@@ -200,5 +243,13 @@ final class SettingsForm {
 final class SettingsSecretCell: NSSecureTextFieldCell {
   override func drawingRect(forBounds rect: NSRect) -> NSRect {
     super.drawingRect(forBounds: rect.insetBy(dx: 9, dy: 4))
+  }
+  override func edit(withFrame rect: NSRect, in view: NSView, editor: NSText, delegate: Any?, event: NSEvent?) {
+    super.edit(withFrame: rect, in: view, editor: editor, delegate: delegate, event: event)
+    editor.superview?.frame = drawingRect(forBounds: rect)
+  }
+  override func select(withFrame rect: NSRect, in view: NSView, editor: NSText, delegate: Any?, start: Int, length: Int) {
+    super.select(withFrame: rect, in: view, editor: editor, delegate: delegate, start: start, length: length)
+    editor.superview?.frame = drawingRect(forBounds: rect)
   }
 }

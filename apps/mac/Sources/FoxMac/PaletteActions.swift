@@ -722,8 +722,7 @@ extension Workspace {
   }
 
   private static func copyLink(_ url: URL) {
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(url.absoluteString, forType: .string)
+    SourceList.copy(url.absoluteString)
   }
 
   private func dropPaletteChat(_ id: String, at screenPoint: NSPoint) -> Bool {

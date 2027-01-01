@@ -886,12 +886,12 @@ extension Workspace {
     case .closeRight, .moveRight: return index < tabs.ids.count - 1
     case .unread, .mute: return (pane ?? tabSubject(id))?.chatID != nil
     case .closeUnused:
-      return terminalTab(id) != nil && allowsWorkspaceOperation("terminal:read")
+      return terminalTab(id).map { allowsWorkspaceOperation("terminal:read", for: $0.chatID) } == true
     case .rename:
       switch pane ?? renamedPane(id) {
       case .chat(let chat): return drafts[chat]?.newChat != nil
         || (mayOperate(chat) && shell.chats.contains { $0.id == chat })
-      case .terminal: return allowsWorkspaceOperation("terminal:operate")
+      case .terminal(let chat, _): return allowsWorkspaceOperation("terminal:operate", for: chat)
       default: return false
       }
     }
@@ -987,8 +987,8 @@ extension Workspace {
 
 
   func closeUnusedWorkspaceTabs() async {
-    guard allowsWorkspaceOperation("terminal:read") else { return }
     let candidates = tabs.ids.compactMap { id in unusedTerminalCandidate(id).map { (id, $0) } }
+      .filter { allowsWorkspaceOperation("terminal:read", for: $0.1.chatID) }
     var checked = Set<String>()
     for (id, ref) in candidates {
       let unused: Bool
@@ -997,9 +997,8 @@ extension Workspace {
       else { unused = !live && !shell.chats.contains { $0.id == ref.chatID } && drafts[ref.chatID] != nil }
       if unused { checked.insert(id) }
     }
-    guard here.connected else { return }
     closeTabs(candidates.compactMap { id, ref in
-      checked.contains(id) && unusedTerminalCandidate(id) == ref ? id : nil
+      facts(for: ref.chatID).connected && checked.contains(id) && unusedTerminalCandidate(id) == ref ? id : nil
     })
   }
 
@@ -1009,7 +1008,7 @@ extension Workspace {
     defer { closingOtherTabs = false }
     let project = tabProjectScope(target)
     let others = otherTabsInProject(target).compactMap { id in tabs.layouts[id].map { (id, $0) } }
-    func canOperate() -> Bool { here.connected && (!live || here.permissions.contains("terminal:operate")) }
+    func canOperate() -> Bool { allowsWorkspaceOperation("terminal:operate", for: project) }
     let operate = canOperate()
     let busy = operate ? others.compactMap { standaloneTerminal(in: $0.0) }.filter {
       terminalStatus($0) == .busy
@@ -1072,27 +1071,25 @@ extension Workspace {
       guard let ref = tabs.terminalOwner(in: tab)?.terminalRef else { return [] }
       return [ref]
     }
-    let authorized = allowsWorkspaceOperation("terminal:operate")
+    let mayEnd = { [weak self] (ref: TerminalRef) in self?.allowsWorkspaceOperation("terminal:operate", for: ref.chatID) == true }
     let candidates = others.map { tab in
       (id: tab, layout: tabs.layouts[tab], refs: sessions(in: tab))
     }
     let running = Set(terminals.filter { $0.status == "running" || $0.status == "starting" }.map(\.ref))
-    let confirmed = authorized ? busyTerminals(running.intersection(candidates.flatMap(\.refs))) : []
+      .filter(mayEnd)
+    let confirmed = busyTerminals(running.intersection(candidates.flatMap(\.refs)))
     let approved = Set(confirmed.map(\.ref))
     let confirm = { [weak self] (promptSessions: [TerminalInfo]) in
       self?.confirmTerminalClose(promptSessions) { [weak self] in
         guard let self, tabs.ids.contains(id) else { return }
-        let canEndSessions = authorized && allowsWorkspaceOperation("terminal:operate")
         let closing = candidates.filter { candidate in
           guard let layout = candidate.layout, tabs.layouts[candidate.id] == layout,
             candidate.refs == sessions(in: candidate.id)
           else { return false }
-          guard canEndSessions else { return true }
-          return busyTerminals(candidate.refs).allSatisfy { approved.contains($0.ref) }
+          return busyTerminals(candidate.refs.filter(mayEnd)).allSatisfy { approved.contains($0.ref) }
         }
         if let active = tabs.active, closing.contains(where: { $0.id == active }) { selectTab(id) }
-        let live = canEndSessions ? running.intersection(closing.flatMap(\.refs))
-          .subtracting(closingTerminals) : []
+        let live = running.intersection(closing.flatMap(\.refs)).filter(mayEnd).subtracting(closingTerminals)
         let snapshots = closing.compactMap { candidate -> (id: String, layout: Layout, index: Int, focus: Pane?, refs: Set<TerminalRef>)? in
           guard !candidate.refs.isDisjoint(with: live), let layout = candidate.layout,
             let index = tabs.ids.firstIndex(of: candidate.id) else { return nil }

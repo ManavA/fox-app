@@ -20,6 +20,7 @@ struct ComputerFacts {
   var projectDefaults: [String: JSONValue] = [:]
   var terminalAppearance = AppearanceTerminalSettings.defaults
   var scratchRoot: String?
+  var sidebar: SidebarCapabilities?
   var canStoreComposerSecret = false
 
   var canOperate: Bool { connected && permissions.contains("orchestration:operate") }
@@ -198,8 +199,12 @@ extension Workspace {
   func chatWriteBlock(_ id: String, permission: String = "orchestration:operate") -> String? {
     guard live else { return nil }
     let rights = facts(for: id).permissions
-    if rights.contains(permission) || permission == "orchestration:operate" && rights.isEmpty { return nil }
-    return NativeStrings.text("This device may only read here.")
+    if permission == "orchestration:operate" && rights.isEmpty { return nil }
+    return writeBlock(rights, requiring: permission)
+  }
+
+  func writeBlock(_ rights: Set<String>, requiring permission: String) -> String? {
+    rights.contains(permission) ? nil : NativeStrings.text("This device may only read here.")
   }
 
   func mayOperate(_ id: String?) -> Bool {

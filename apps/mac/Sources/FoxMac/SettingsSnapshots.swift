@@ -9,6 +9,11 @@
     private var local: Any?
     private var armed = true
     private var capturing = false
+    static var player: (String) -> Void = { NSSound(named: $0)?.play() }
+
+    static func play(_ sound: String?) {
+      if sound != "off" { player(sound == "click" ? "Pop" : "Funk") }
+    }
 
     deinit {
       MainActor.assumeIsolated {
@@ -74,8 +79,7 @@
             return
           }
           if preferences.snapShotPlaySound != false {
-            NSSound(named: NSSound.Name(preferences.snapShotSound == "click" ? "Pop" : "Funk"))?
-              .play()
+            Self.play(preferences.snapShotSound)
           }
           let config = SCStreamConfiguration()
           let scale = min(2, 1800 / max(focused.frame.width, focused.frame.height))

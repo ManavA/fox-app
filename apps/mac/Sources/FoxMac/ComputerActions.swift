@@ -169,6 +169,7 @@ extension Application {
     } else {
       computer.facts.connected = false
       computer.facts.permissions = []
+      computer.facts.sidebar = nil
       computer.facts.guestLinksEnabled = nil
       computer.facts.canStoreComposerSecret = false
       pairedPermissions[computer.id] = nil
@@ -206,6 +207,7 @@ extension Application {
     update { computer in
       guard let capabilities = try? await marked.sidebarCapabilities(),
         computer.facts.connected, computer.facts.serverInfo?.sessionID == session else { return }
+      computer.facts.sidebar = capabilities
       computer.facts.guestLinksEnabled = capabilities.settings?.guestSharingEnabled == true
         && capabilities.managedPolicy?.limits?.connect != false
     }

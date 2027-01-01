@@ -207,8 +207,7 @@ extension Workspace {
     let form = SettingsForm(s, title: "Write message", verb: "Write", language: p.language)
     let editor = form.multiline("Terminal message")
     let write = { [weak console, weak self] (submit: Bool) in
-      guard let console, let self, self.connected, console.window === window,
-        self.permissions.contains("terminal:operate") || !self.live else { return }
+      guard let console, let self, console.window === window, allowsWorkspaceOperation("terminal:operate") else { return }
       console.writeMessage(editor.string, submit: submit)
     }
     form.second = ("Send", { write(true) })

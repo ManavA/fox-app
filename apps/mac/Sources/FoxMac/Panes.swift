@@ -1054,7 +1054,7 @@ extension Workspace {
       close(tab)
     }
     drawerPanes = drawerPanes.filter { $0.value != pane }
-    if allowsWorkspaceOperation("terminal:operate") { dispatch(.closeTerminal(ref), for: ref.chatID) }
+    if allowsWorkspaceOperation("terminal:operate", for: ref.chatID) { dispatch(.closeTerminal(ref), for: ref.chatID) }
   }
 
   func makePane(_ key: Pane) -> PaneView {

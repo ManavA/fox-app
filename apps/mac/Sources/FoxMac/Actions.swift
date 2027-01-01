@@ -244,17 +244,24 @@ extension Workspace {
 
   func stopGroup(_ id: String) {
     let team = shell.team(id)
-    if let reason = team.lazy.compactMap({ self.chatWriteBlock($0.id) }).first { report(reason); return }
-    guard let window, let lead = team.first, mayOperate(lead.id),
-      let server = commandServer(for: lead.id) else {
+    guard let window, window.attachedSheet == nil, let lead = team.first else {
       report("Select an agent group first.")
       return
     }
+    if let reason = chatWriteBlock(lead.id) { report(reason); return }
+    guard mayOperate(lead.id), let target = commandServer(for: lead.id) else { report("Connect to a computer first."); return }
+    let computer = computer(for: lead.id)
+    let place = facts(for: lead.id).name ?? NativeStrings.text("This computer")
     GeneralDialog.ask(s, title: said("Stop “%1$@” and its workers?", lead.title),
-      message: team.dropFirst().map(\.title).joined(separator: "\n"), symbol: "stop.fill", hue: .red,
+      message: ([place] + team.dropFirst().map(\.title)).joined(separator: "\n"), symbol: "stop.fill", hue: .red,
       buttons: [("Cancel", .cancel), ("Stop All", .danger)]) { [weak self] pressed in
       guard let self, pressed == 1 else { return }
-      Task { await self.stopTeam(team, via: server) }
+      guard self.computer(for: lead.id) === computer, self.mayOperate(lead.id),
+        self.commandServer(for: lead.id) != nil else {
+        self.report(self.chatWriteBlock(lead.id) ?? "Connect to a computer first.")
+        return
+      }
+      Task { await self.stopTeam(team, via: target) }
     }.present(on: window)
   }
 }

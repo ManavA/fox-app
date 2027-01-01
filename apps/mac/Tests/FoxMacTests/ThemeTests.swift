@@ -112,6 +112,29 @@ struct NativeThemeTests {
     #expect(preferences.backgroundColor == application.workspace.s.canvas)
   }
 
+  @Test func aSheetAndTheChatMenuFollowTheTheme() throws {
+    let app = Application(server: FixtureServer(), live: false, window: QuietWindow.main())
+    defer { app.main.close() }
+    let w = app.workspace
+    w.update(ShellState(projects: [.init(id: "project", name: "Project", path: "/sample/project")],
+      chats: [.init(id: "chat", projectID: "project", title: "Chat", status: .idle, updatedAt: .distantPast)]))
+    var value = Preferences()
+    value.mode = .dark
+    w.apply(value)
+    func looks() throws -> [NSAppearance.Name?] {
+      GeneralDialog.ask(w.s, title: "Delete chat?", message: "", symbol: "trash", hue: .red, buttons: [("Cancel", .cancel)]) { _ in }.present(on: app.main)
+      let sheet = try #require(app.main.attachedSheet)
+      app.main.endSheet(sheet)
+      let row = try #require(w.sidebar.entries.firstIndex { $0.chat?.id == "chat" })
+      return [sheet.effectiveAppearance, w.sidebar.contextMenu(row).appearance].map { $0?.bestMatch(from: [.aqua, .darkAqua]) }
+    }
+    #expect(try looks() == [.darkAqua, .darkAqua])
+    value.mode = .system
+    value.look = .paper
+    w.apply(value)
+    #expect(try looks() == [.aqua, .aqua])
+  }
+
   @Test func irisSwitchRepaintsAnOpenTerminalSplit() throws {
     _ = NSApplication.shared
     let app = Application(server: FixtureServer(), live: false)

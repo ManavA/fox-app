@@ -146,11 +146,11 @@ extension Workspace {
     }
   }
 
-  /// The chat on its computer, or nil after saying why it cannot be opened.
+  /// The chat on its computer, or nil after showing it to read or saying why it cannot be opened.
   func linkedChat(_ id: String, environment: String?, from chat: String) -> String? {
     let id = joinedChat(id, environment: environment, from: chat)
-    if ComputerID.computer(id) != nil, computer(for: id) == nil {
-      report("Add the linked computer to open this chat.")
+    if let environment = ComputerID.computer(id), computer(for: id) == nil {
+      readLinkedChat(ComputerID.local(id), on: environment, from: chat)
     } else if ComputerID.computer(id) != nil, !knowsChats(of: id) {
       report("\(computer(for: id)?.name ?? "This computer") is not connected.")
     } else if shell.chats.contains(where: { $0.id == id }) {

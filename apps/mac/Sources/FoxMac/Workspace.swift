@@ -663,8 +663,8 @@ final class Workspace: Surface {
       }
     }
     var workLibrary: NSWindow?
-    var pairedChats = [NSWindow]()
   #endif
+  var pairedChats = [NSWindow]()
   var palette: Palette?
   var commands = [Command]() { didSet { sidebarShortcuts() } }
   var sharedKeybindings: SettingsKeybindings?
@@ -1029,7 +1029,8 @@ final class Workspace: Surface {
           do {
             guard let path = await reader.directory(chat.id) else { throw FoxClientError.disconnected }
             if branch {
-              guard let name = try await reader.checkout(path).refName else {
+              guard let place = self?.server(for: chat.id) as? any ProjectReader,
+                let name = try await place.checkout(path).refName else {
                 self?.report("This folder has no branch.")
                 return
               }
@@ -1251,6 +1252,12 @@ final class Workspace: Surface {
         panel.contentView = view
       }
     #endif
+    for window in pairedChats {
+      if let old = window.contentView as? LinkedChatView {
+        old.stop()
+        window.contentView = old.again(s)
+      }
+    }
     for host in Array(panes.values) + Array(parked.values) { host.configure(s, appearancePreview ?? p) }
     for host in Array(panes.values) + Array(parked.values) {
       guard let chat = host.content as? Conversation, chat.transcript.receivedInitialSnapshot else { continue }

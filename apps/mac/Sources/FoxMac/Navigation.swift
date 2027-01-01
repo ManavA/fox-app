@@ -807,15 +807,19 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   var canMoveChats = false
   var canGroupChats = true
   var canHandOffChats = false
+  struct Abilities { var group = false, move = false, handOff = false }
+  /// What the computer of a chat offers, or nil for the computer of this list.
+  var abilities: ((Chat) -> Abilities?)?
   var isInProgram: ((Chat) -> Bool)?
   var hasCopyLink = false
   var confirmDelete = true
   var guestShare: ((Chat) -> Void)?
   var copyChatLocation: ((Chat, Bool) -> Void)?
 
+  static var board = NSPasteboard.general
   static func copy(_ text: String) {
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(text, forType: .string)
+    board.clearContents()
+    board.setString(text, forType: .string)
   }
 
   var create: ((Project) -> Void)?
@@ -1722,7 +1726,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         s.button("More", "ellipsis") { [weak self, weak cell] in
           guard let self, let cell else { return }
           let menu = NSMenu()
-          menu.appearance = appearance
+          menu.appearance = s.appearance
           menu.autoenablesItems = false
           populate(menu, e)
           menu.popUp(positioning: nil, at: NSPoint(x: cell.bounds.width - 22, y: 0), in: cell)
@@ -2451,7 +2455,7 @@ extension SourceList: NSMenuDelegate {
   }
   func contextMenu(_ row: Int) -> NSMenu {
     let menu = NSMenu()
-    menu.appearance = appearance
+    menu.appearance = s.appearance
     menu.autoenablesItems = false
     guard entries.indices.contains(row) else { return menu }
     if let project = entries[row].project, let projectMenuItems { return projectMenuItems(project) }
@@ -2482,6 +2486,8 @@ extension SourceList: NSMenuDelegate {
       let canWrite = targets.allSatisfy { mayWrite($0.id) }
       let reason = targets.lazy.compactMap { self.chatWriteReason($0.id) }.first
       let running = chat.status == .working || chat.activeRunID != nil
+      let can = abilities?(chat)
+        ?? Abilities(group: canGroupChats, move: canMoveChats, handOff: canHandOffChats)
       add(isPinned(chat) ? "Unpin" : "Pin", to: menu, enabled: canWrite, reason: reason)
       if snooze != nil || sidebarAction != nil {
         if Filter.snoozed.includes(chat) { add("Wake", to: menu, enabled: canWrite, reason: reason) }
@@ -2517,11 +2523,11 @@ extension SourceList: NSMenuDelegate {
         add(regenerating ? "Regenerating…" : "Regenerate title", to: more, enabled: canWrite && !regenerating, reason: reason)
       }
       if canSaveSkills && hasResult { add("Save as skill…", to: more, enabled: canWrite, reason: reason) }
-      if canGroupChats {
+      if can.group {
         add(chat.namedGroup == nil ? "Add to group…" : "Move to group…", to: more, enabled: canWrite, reason: reason)
         if chat.namedGroup != nil { add("Remove from group", to: more, enabled: canWrite, reason: reason) }
       }
-      if canMoveChats && chat.parentID == nil {
+      if can.move && chat.parentID == nil {
         add("Move to project…", to: more, enabled: canWrite && !running, reason: reason)
         if shell.projects.contains(where: { $0.id == chat.projectID && scratch($0) }) {
           add("Turn into project", to: more, enabled: canWrite && !running, reason: reason)
@@ -2532,14 +2538,18 @@ extension SourceList: NSMenuDelegate {
       } else if popOut != nil {
         add("Pop out into window", to: more)
       }
-      if canHandOffChats { add("Continue on another computer…", to: more, enabled: canWrite && !running, reason: reason) }
+      let team = shell.team(chat.id)
+      if stopGroup != nil, let lead = team.first, team.contains(where: { $0.status == .working || $0.activeRunID != nil }) {
+        add("Stop agent group…", to: more, enabled: mayWrite(lead.id), reason: chatWriteReason(lead.id))
+      }
+      if can.handOff { add("Continue on another computer…", to: more, enabled: canWrite && !running, reason: reason) }
       if let isInProgram {
         add(isInProgram(chat) ? "Continue in Fox view" : "Open in program", to: more, enabled: canWrite, reason: reason)
       }
       if guestShare != nil, showsGuestShare(chat) {
         add("Share with guest…", to: more, enabled: mayWrite(chat.id), reason: guestWriteReason(chat.id))
       }
-      if hasCopyLink, hasLink?(chat) != false { add("Copy link", to: more) }
+      if hasLink?(chat) ?? hasCopyLink { add("Copy link", to: more) }
       addSubmenu("Copy other", copyChatLocation == nil ? ["Chat ID"] : ["Chat ID", "Branch", "Path"], to: more)
       more.addItem(.separator())
       add(confirmDelete ? "Delete…" : "Delete", to: more, enabled: canWrite, reason: reason)
@@ -2565,12 +2575,12 @@ extension SourceList: NSMenuDelegate {
     if let chat = entry.chat {
       let target = selection.contains { $0.id == chat.id } ? selection : [chat]
       switch command {
-      case "Chat ID": Self.copy(chat.id)
+      case "Chat ID": Self.copy(ComputerID.local(chat.id))
       case "Branch", "Path": copyChatLocation?(chat, command == "Branch")
       case "Pop out into window": popOut?(chat)
       case "Return to main window": returnToMainWindow?(chat)
       case "Share with guest…": guestShare?(chat)
-      case "Stop Agent Group…": stopGroup?(chat)
+      case "Stop agent group…": stopGroup?(chat)
       case "Pin", "Unpin": togglePin(chat)
       case "Mark unread": markUnread?(chat)
       case "Rename…": rename?(chat)

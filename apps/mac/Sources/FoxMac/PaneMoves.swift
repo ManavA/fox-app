@@ -132,7 +132,7 @@ extension Workspace {
   }
 
   func canSplitPane(_ pane: Pane) -> Bool {
-    leaves.count < Layout.limit && allowsWorkspaceOperation("terminal:operate")
+    leaves.count < Layout.limit && allowsWorkspaceOperation("terminal:operate", for: pane.chatID)
       && (pane.terminalRef != nil || workspaceLaunchProject != nil)
   }
 
@@ -151,7 +151,7 @@ extension Workspace {
   func terminalPlaceItems(_ pane: Pane) -> [NSMenuItem] {
     let menu = NSMenu()
     menu.chatAction(NativeStrings.text("Split right"), enabled: canSplitPane(pane)) { [weak self] in self?.splitPane(pane) }
-    menu.chatAction(NativeStrings.text("Close"), enabled: allowsWorkspaceOperation("terminal:operate")) { [weak self] in
+    menu.chatAction(NativeStrings.text("Close"), enabled: allowsWorkspaceOperation("terminal:operate", for: pane.chatID)) { [weak self] in
       self?.requestPaneClose(pane)
     }
     let items = menu.items
@@ -162,7 +162,7 @@ extension Workspace {
   func paneMenu(_ pane: Pane) -> NSMenu {
     let menu = NSMenu()
     menu.appearance = appearance
-    let operate = allowsWorkspaceOperation("terminal:operate")
+    let operate = allowsWorkspaceOperation("terminal:operate", for: pane.chatID)
     func add(_ title: String, enabled: Bool = true, _ run: @escaping () -> Void) {
       menu.chatAction(NativeStrings.text(title), enabled: enabled, run: run)
     }

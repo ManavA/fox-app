@@ -160,7 +160,7 @@ extension Workspace {
       }
       for action in projectActionsForWorkspace(project) {
         guard let name = action.fields["name"]?.string else { continue }
-        menu.chatAction(name, enabled: permissions.contains("terminal:operate")) { [weak self] in
+        menu.chatAction(name, enabled: here.permissions.contains("terminal:operate")) { [weak self] in
           self?.runProjectAction(action)
         }
       }

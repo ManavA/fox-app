@@ -45,7 +45,8 @@ extension RemoteServer: ProjectSettingsHost {
 
   package func projectSettingsRequest(_ method: String, _ input: [String: JSONValue]) async throws -> JSONValue {
     switch method {
-    case "subscribeAuthAccess", "pairing.subscribe", "pairing.memory.subscribe", "scheduledTasks.subscribe":
+    case "subscribeAuthAccess", "pairing.subscribe", "pairing.memory.subscribe", "scheduledTasks.subscribe",
+      "server.getStorageCleanupReport", "server.getDatabaseStorage":
       let data = try await link.snapshot(method, input)
       guard let value = try JSONDecoder().decode(Chunk<JSONValue>.self, from: data).values.first else {
         throw FoxClientError.invalidFrame
