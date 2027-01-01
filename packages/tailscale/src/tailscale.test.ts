@@ -17,6 +17,7 @@ import * as NetService from "@t3tools/shared/Net";
 
 import {
   ensureTailscaleServe,
+  closeTailscaleServe,
   manageTailscaleServe,
   parseOwnTailscaleComputers,
   parseTailscaleServeRootHolders,
@@ -506,6 +507,7 @@ describe("tailscale", () => {
   }) => {
     const state = {
       machineName: "desktop.tail.ts.net",
+      backendState: "Running",
       // Tailscale keeps the route under the old name when the machine is renamed.
       routeNames: ["desktop.tail.ts.net"],
       currentRoot: null as string | null,
@@ -519,7 +521,10 @@ describe("tailscale", () => {
           if (args[0] === "status") {
             return Effect.succeed(
               mockHandle({
-                stdout: JSON.stringify({ Self: { DNSName: `${state.machineName}.` } }),
+                stdout: JSON.stringify({
+                  BackendState: state.backendState,
+                  Self: { DNSName: state.machineName && `${state.machineName}.` },
+                }),
               }),
             );
           }
@@ -602,6 +607,52 @@ describe("tailscale", () => {
         assert.equal(state.serveStatusCalls, 2);
         assert.equal(state.currentRoot, "http://127.0.0.1:3773");
       }),
+  );
+
+  it.effect.each([
+    { title: "its own", root: "http://127.0.0.1:3773", left: null, gone: true },
+    { title: "nothing when no route is left", root: null, left: null, gone: true },
+    {
+      title: "no route to another program",
+      root: "http://127.0.0.1:9000",
+      left: "http://127.0.0.1:9000",
+      gone: true,
+    },
+    {
+      title: "nothing while Tailscale has no name yet",
+      root: "http://127.0.0.1:3773",
+      left: "http://127.0.0.1:3773",
+      gone: false,
+      machineName: "",
+    },
+    {
+      title: "nothing while Tailscale starts",
+      root: null,
+      left: null,
+      gone: false,
+      backendState: "Starting",
+    },
+    {
+      title: "no route of a program that took the old port",
+      root: "http://127.0.0.1:3773",
+      left: "http://127.0.0.1:3773",
+      gone: false,
+      ownPort: 3774,
+    },
+  ])("a turned off Serve takes back $title", ({ root, left, gone, ownPort, ...tailscale }) =>
+    Effect.gen(function* () {
+      const { state, layer } = layerEmptyServePort({});
+      Object.assign(state, tailscale);
+      state.currentRoot = root;
+      const closing = yield* closeTailscaleServe({
+        localPort: 3773,
+        servePort: 8443,
+        ...(ownPort === undefined ? {} : { ownPort }),
+      }).pipe(Effect.provide(layer), Effect.forkChild);
+      yield* TestClock.adjust("2 minutes");
+      assert.equal(yield* Fiber.join(closing), gone);
+      assert.equal(state.currentRoot, left);
+    }),
   );
 
   it.effect("manageTailscaleServe claims an empty Serve port after a failed startup read", () =>

@@ -94,7 +94,7 @@
   "201d23b39a70d0df": "Reprendre",
   "434e56cd74e98446": "Mettre en pause",
   "d41ca29da08b4323": "Accessibilité",
-  "b658476d6e57cd79": "System & App Protection Override",
+  "b658476d6e57cd79": "Ignorer les protections du système et des apps",
   "4c27bc7dc2c7e276": "Contrôle de l’appareil et accès aux données",
   "95aeb9f8c6fae23c": "Les agents peuvent cliquer et écrire dans vos applications.",
   "1de45e07fab1830a": "Enregistrement de l’écran et des sons du système",
@@ -115,7 +115,15 @@
   "1b5a3ea5fea7c9dd": ["Saisissez votre mot de passe si macOS le demande, puis vérifiez que l’interrupteur de ", ["app"], " est activé"],
   "2b1c17b06ff73267": ["Autorisez ", ["app"], " quand macOS vous le demande"],
   "865a32f7a359a147": ["Activez l’interrupteur de ", ["app"], " dans Réglages Système"],
-  "8337ffeab2491658": ["L’interrupteur est activé ? Redémarrez ", ["app"]],
+  "960b5b6ef71b9dd9": ["Faites glisser cette icône dans la fenêtre, ou choisissez-y ", ["app"], " et appuyez sur le bouton d’ajout"],
+  "c66fcb7e766b83d9": ["Appuyez sur + sous la liste et choisissez ", ["app"], ". Choisissez ensuite « Ignorer les protections système », lisez chaque point, appuyez sur OK et autorisez"],
+  "277790bd3279819c": "Choisissez « Ignorer les protections système », lisez chaque point, appuyez sur OK et autorisez",
+  "75d1aff5fabe57c3": ["Appuyez sur + sous la liste et choisissez ", ["app"], ". Choisissez ensuite « Contourner les protections système », lisez chaque point, appuyez sur OK, puis sur « Activer l’accès complet au disque »"],
+  "ea93249572ecf67e": "Choisissez « Contourner les protections système », lisez chaque point, appuyez sur OK, puis sur « Activer l’accès complet au disque »",
+  "d7324a1829c10116": ["Activez l’interrupteur de ", ["app"], ". Absent ? Appuyez sur + et choisissez-le"],
+  "18ad979c4f775fff": [["app"], " ne peut utiliser que certaines apps. Appuyez sur (i) à côté de ", ["app"], ", puis activez « Contrôler l’ensemble de votre Mac et toutes les apps »"],
+  "b4c25edd3623a3d3": [["app"], " n’est pas encore dans la liste. Appuyez encore sur Accorder pour rouvrir Réglages Système"],
+  "ca78086839c9225c": ["Déjà autorisé ? Redémarrez ", ["app"]],
   "fa12418f7f25dd55": "Activer le mode super agent ?",
   "44417e0e2a5f4e5f": "Chaque agent, dans chaque chat et projet, fera ceci sans vous demander, même si ses propres paramètres prévoient de demander :",
   "9d9141852305fc80": "Exécuter des commandes, et lire, modifier et supprimer n’importe lequel de vos fichiers",
@@ -309,5 +317,8 @@
     ["port"],
     "). Si une app Fox sur une autre machine l’a démarré via SSH, cette app le redémarre : supprimez ou déconnectez-y cet environnement SSH, ou quittez cette app. Arrêtez ensuite le serveur et rouvrez Fox. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
   ],
-  "75e01c0e838593e4": "Fox ne le redémarre plus tout seul. Réessayez ou consultez la page des versions."
+  "75e01c0e838593e4": "Fox ne le redémarre plus tout seul. Réessayez ou consultez la page des versions.",
+  "3d9940586203bb7d": "Rouvrir Réglages Système ?",
+  "b7e57db2558a4588": "Fox n’est pas encore dans la liste. Réglages Système doit quitter et se rouvrir pour l’afficher.",
+  "2a5881d09a9911c8": "Quitter et rouvrir"
 }

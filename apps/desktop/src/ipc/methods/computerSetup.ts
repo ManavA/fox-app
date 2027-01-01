@@ -7,6 +7,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
+import * as ComputerName from "../../app/ComputerName.ts";
 import * as ComputerSetup from "../../computerControl/ComputerSetup.ts";
 import * as DesktopComputerHost from "../../computerControl/DesktopComputerHost.ts";
 import * as MacPermissions from "../../permissions/MacPermissions.ts";
@@ -33,6 +34,23 @@ export const allowComputerControl = DesktopIpc.makeIpcMethod({
   result: Schema.Void,
   handler: () =>
     Effect.flatMap(DesktopComputerHost.DesktopComputerHost, ({ allowFromPage }) => allowFromPage),
+});
+
+export const turnOffSuperAgent = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.TURN_OFF_SUPER_AGENT_CHANNEL,
+  payload: Schema.Void,
+  result: Schema.Void,
+  handler: () =>
+    Effect.flatMap(
+      DesktopComputerHost.DesktopComputerHost,
+      ({ turnOffSuperAgent: turnOff }) => turnOff,
+    ),
+});
+
+export const getComputerName = DesktopIpc.makeSyncIpcMethod({
+  channel: IpcChannels.GET_COMPUTER_NAME_CHANNEL,
+  result: Schema.String,
+  handler: () => Effect.map(ComputerName.ComputerName, ({ current }) => current),
 });
 
 export const readMacPermissions = DesktopIpc.makeIpcMethod({

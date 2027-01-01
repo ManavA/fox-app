@@ -487,17 +487,13 @@ impl View {
     }
 
     /// Draws the state. The size that it needs may change with it.
-    pub fn draw(&self, text: &Text, flow: &Flow, look: Look, side: Side) -> CGSize {
+    pub fn draw(&self, setup: &Setup, flow: &Flow, look: Look, side: Side) -> CGSize {
         self.line.setHidden(look.line.is_none());
         if let Some(line) = look.line {
-            self.words.setStringValue(&NSString::from_str(match line {
-                Line::Drag => &text.drag,
-                Line::Plus => &text.plus,
-                Line::Add => &text.add,
-                Line::Confirm => &text.confirm,
-                Line::Answer => &text.answer,
-                Line::Switch => &text.switch,
-            }));
+            let said = setup.words(line, flow.led().map(|row| row.id.as_str()));
+            self.words.setStringValue(&NSString::from_str(said));
+            self.icon
+                .setAccessibilityLabel(Some(&NSString::from_str(said)));
             let arrow = match (line, look.follows || look.dark, side) {
                 (Line::Answer, ..) => "arrow.up",
                 (_, false, _) => "hand.draw",
@@ -540,6 +536,11 @@ impl View {
 impl super::Card {
     fn grant(&mut self, index: usize) {
         let id = self.setup.rows[index].id.clone();
-        self.event(Event::Grant(&id));
+        if self.flow.missing(self.now()) == Some(&id) {
+            // The desktop app asks the person and answers with a start.
+            super::emit(&serde_json::json!({ "event": "anew", "id": id }));
+        } else {
+            self.event(Event::Grant(&id));
+        }
     }
 }

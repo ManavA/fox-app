@@ -17,7 +17,9 @@ use objc2_app_kit::{
     NSScreen, NSWorkspace,
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
-use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGMouseButton, CGWindowListOption};
+use objc2_core_graphics::{
+    CGEventSource, CGEventSourceStateID, CGEventType, CGMouseButton, CGWindowListOption,
+};
 use objc2_foundation::{
     NSData, NSPoint, NSProcessInfo, NSRunLoop, NSRunLoopCommonModes, NSString, NSTimer, NSURL,
     ns_string,
@@ -82,6 +84,13 @@ pub struct Card {
     seen: Option<(u32, Rect, Instant)>,
     target: Option<Target>,
     needs_picker: bool,
+    /// System Settings was told to quit, and this page opens after that.
+    anew: Option<Instant>,
+    page: Option<usize>,
+    /// The fewest windows that System Settings had.
+    windows: Option<usize>,
+    /// What the desktop app knows of `Flow::missing`.
+    missing: Option<String>,
     displays: Vec<Display>,
     displays_settle: Instant,
     side: Option<Side>,
@@ -89,7 +98,7 @@ pub struct Card {
     /// Where Fox last put the card. Another place means that the person moved it.
     at: Option<Point>,
     glide: Option<Glide>,
-    drawn: Option<(Look, Option<Side>, Vec<bool>)>,
+    drawn: Option<(Look, Option<Side>, Vec<bool>, Option<String>)>,
     over_list: bool,
     /// The flight starts again only when both windows have been still for a moment.
     moved_at: Instant,
@@ -167,6 +176,19 @@ fn is_window(window: &Listed, pids: &[i32]) -> bool {
         && window.rect.height >= 200.0
 }
 
+/// The programs of macOS that ask for a password or Touch ID, or whether an app may do something.
+fn is_question(owner: &str) -> bool {
+    [
+        "SecurityAgent",
+        "coreautha",
+        "coreauthd",
+        "LocalAuthenticationRemoteService",
+        "UserNotificationCenter",
+        "universalAccessAuthWarn",
+    ]
+    .contains(&owner)
+}
+
 fn find_settings() -> Option<Listed> {
     let pids: Vec<i32> = settings_apps()
         .iter()
@@ -217,6 +239,10 @@ impl Card {
         let action = match self.flow.on(now, event) {
             None => return,
             Some(Do::OpenPage(id)) => (id.to_owned(), true),
+            Some(Do::OpenAnew(id)) => {
+                self.anew = Some(Instant::now());
+                (id.to_owned(), true)
+            }
             Some(Do::AskSystem(id)) => (id.to_owned(), false),
             Some(Do::End { close_settings }) => {
                 if close_settings {
@@ -227,17 +253,59 @@ impl Card {
                 end("end", true);
             }
         };
-        if let Event::Grant(id) = event {
+        if let Event::Grant(id) | Event::Anew(id) = event {
             emit(&json!({ "event": "focus", "id": id }));
         }
         self.signals.soon.store(true, Ordering::Relaxed);
         match action {
             (id, true) => {
                 if let Some(index) = self.setup.rows.iter().position(|row| row.id == id) {
-                    self.open_page(index);
+                    if self.anew.is_some() {
+                        self.target = None;
+                        self.page = Some(index);
+                        for app in settings_apps() {
+                            app.terminate();
+                        }
+                    } else {
+                        self.open_page(index);
+                    }
                 }
             }
             (id, false) => emit(&json!({ "event": "ask", "id": id })),
+        }
+    }
+
+    /// Whether the person does something in System Settings, or a question is open.
+    fn happens(&mut self) -> bool {
+        const JUST_NOW: f64 = 1.0;
+        const ANY_INPUT: CGEventType = CGEventType(u32::MAX);
+        let settings = settings_apps();
+        let pids: Vec<i32> = settings.iter().map(|app| app.processIdentifier()).collect();
+        let windows = on_screen();
+        let own = windows
+            .iter()
+            .filter(|window| pids.contains(&window.pid) && window.alpha > 0.05)
+            .count();
+        // System Settings may always have a second window that nobody sees.
+        let least = self.windows.map_or(own, |least| least.min(own));
+        self.windows = (own > 0).then_some(least);
+        own > least
+            || windows.iter().any(|window| is_question(&window.owner))
+            || settings.iter().any(|app| app.isActive())
+                && CGEventSource::seconds_since_last_event_type(
+                    CGEventSourceStateID::CombinedSessionState,
+                    ANY_INPUT,
+                ) < JUST_NOW
+    }
+
+    /// Opens the page once System Settings has quit, or refused to.
+    fn open_anew(&mut self) {
+        const QUITS: Duration = Duration::from_secs(3);
+        if let (Some(since), Some(index)) = (self.anew, self.page)
+            && (settings_apps().is_empty() || since.elapsed() >= QUITS)
+        {
+            (self.anew, self.page) = (None, None);
+            self.open_page(index);
         }
     }
 
@@ -252,7 +320,8 @@ impl Card {
         while let Ok(message) = self.inbox.try_recv() {
             match message {
                 In::Gone => std::process::exit(0),
-                In::Message(Message::Start { id }) => self.event(Event::Grant(&id)),
+                In::Message(Message::Start { id, anew: false }) => self.event(Event::Grant(&id)),
+                In::Message(Message::Start { id, anew: true }) => self.event(Event::Anew(&id)),
                 In::Message(Message::Focus { id }) => self.flow.focus(Some(id)),
                 In::Message(Message::State {
                     id,
@@ -276,14 +345,18 @@ impl Card {
                                 Source::Disk => answers.disk,
                                 Source::App => return None,
                             };
-                            Some((row.id.clone(), granted))
+                            let part = row.source == Source::Accessibility && answers.part;
+                            Some((row.id.clone(), granted, part))
                         })
                         .collect();
-                    for (id, granted) in rows {
+                    for (id, granted, part) in rows {
                         let was = self.flow.rows().iter().find(|row| row.id == id);
-                        if was.is_some_and(|row| row.granted != granted) {
-                            emit(&json!({ "event": "read", "id": id, "granted": granted }));
+                        if was.is_some_and(|row| (row.granted, row.part) != (granted, part)) {
+                            emit(
+                                &json!({ "event": "read", "id": id, "granted": granted, "part": part }),
+                            );
                         }
+                        self.event(Event::Part { id: &id, part });
                         self.event(Event::Read { id: &id, granted });
                     }
                 }
@@ -296,13 +369,24 @@ impl Card {
         self.ticks += 1;
         self.receive();
         self.event(Event::Tick);
+        self.open_anew();
+        if self.ticks.is_multiple_of(8) && self.happens() {
+            self.event(Event::Active);
+        }
+        let missing = self.flow.missing(self.now()).map(str::to_owned);
+        if missing != self.missing {
+            emit(&json!({ "event": "missing", "id": missing }));
+            self.missing = missing;
+        }
         let displays = displays(self.main);
         if displays != self.displays {
             self.displays = displays;
             self.displays_settle = Instant::now() + DISPLAYS_SETTLE;
         }
         self.notice_person();
-        if self.target.is_none() {
+        if self.anew.is_some() {
+            self.seen = None;
+        } else if self.target.is_none() {
             let every = if Instant::now() < self.search_until {
                 3
             } else {
@@ -445,10 +529,11 @@ impl Card {
     fn draw(&mut self) {
         let look = self.flow.look(self.now());
         let granted: Vec<bool> = self.flow.rows().iter().map(|row| row.granted).collect();
-        let drawing = Some((look, self.side, granted));
+        let led = self.flow.led().map(|row| row.id.clone());
+        let drawing = Some((look, self.side, granted, led));
         if self.drawn != drawing {
             let side = self.side.unwrap_or(Side::Right);
-            self.size = self.view.draw(&self.setup.text, &self.flow, look, side);
+            self.size = self.view.draw(&self.setup, &self.flow, look, side);
             self.drawn = drawing;
             let at = self.at.unwrap_or_else(|| self.top_left());
             self.move_to(at);
@@ -613,7 +698,7 @@ pub fn run(main: MainThreadMarker) {
         .read_line(&mut first)
         .ok()
         .and_then(|_| serde_json::from_str::<Setup>(&first).ok());
-    let Some(setup) = setup.filter(|_| crate::parent::is_fox()) else {
+    let Some(setup) = setup.filter(|_| crate::parent::is_fox_app()) else {
         eprintln!("The permission card needs its setup from the Fox app.");
         std::process::exit(2);
     };
@@ -637,11 +722,16 @@ pub fn run(main: MainThreadMarker) {
     let image = picture(&setup);
     let view = View::new(main, &handler, &setup, &image);
     let version = NSProcessInfo::processInfo().operatingSystemVersion();
+    let needs_picker = (version.majorVersion, version.minorVersion) >= (27, 3);
+    let mut flow = setup.flow();
+    if needs_picker {
+        flow.starts_with_plus();
+    }
     let start = setup.start.clone();
     let now = Instant::now();
     let mut card = Card {
         main,
-        flow: setup.flow(),
+        flow,
         setup,
         opened: now,
         view,
@@ -655,7 +745,11 @@ pub fn run(main: MainThreadMarker) {
         search_until: now + SEARCH,
         seen: None,
         target: None,
-        needs_picker: (version.majorVersion, version.minorVersion) >= (27, 3),
+        needs_picker,
+        anew: None,
+        page: None,
+        windows: None,
+        missing: None,
         displays: displays(main),
         displays_settle: now,
         side: None,
@@ -667,9 +761,7 @@ pub fn run(main: MainThreadMarker) {
         moved_at: now,
     };
     let look = card.flow.look(Duration::ZERO);
-    card.size = card
-        .view
-        .draw(&card.setup.text, &card.flow, look, Side::Right);
+    card.size = card.view.draw(&card.setup, &card.flow, look, Side::Right);
     if let Some(free) =
         NSScreen::mainScreen(main).map(|screen| from_screen(main, screen.visibleFrame()))
     {

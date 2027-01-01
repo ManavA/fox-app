@@ -158,6 +158,8 @@ const quitPrompt = (
 export const makeWith = Effect.fn("desktop.backgroundService.makeWith")(function* (ports: {
   /** How this app would run a server of its own; the service must answer in the same places. */
   readonly endpoint: Effect.Effect<DesktopServerExposure.DesktopServerExposureBackendConfig>;
+  /** The port that paired devices know, when `endpoint` has another one and it is free now. */
+  readonly freeUsualPort: Effect.Effect<number | undefined>;
   readonly hostScope: Effect.Effect<string>;
   readonly ask: (
     options: Electron.MessageBoxOptions,
@@ -252,6 +254,7 @@ export const makeWith = Effect.fn("desktop.backgroundService.makeWith")(function
 
   const reconcile = Effect.fn("desktop.backgroundService.reconcile")(function* (options: {
     readonly check: boolean;
+    readonly port?: number | undefined;
   }) {
     const exposure = yield* ports.endpoint;
     const output = yield* runCli([
@@ -259,7 +262,7 @@ export const makeWith = Effect.fn("desktop.backgroundService.makeWith")(function
       "--host",
       exposure.bindHost,
       "--port",
-      String(exposure.port),
+      String(options.port ?? exposure.port),
       "--tailscale-serve-port",
       String(exposure.tailscaleServePort),
       "--host-scope",
@@ -434,7 +437,8 @@ export const makeWith = Effect.fn("desktop.backgroundService.makeWith")(function
   const finishQuit = Effect.gen(function* () {
     const action = yield* Ref.get(quitAction);
     if (action === "keep" && Option.isNone(yield* running)) {
-      yield* reconcile({ check: false }).pipe(
+      // No window uses the old port any more.
+      yield* reconcile({ check: false, port: yield* ports.freeUsualPort }).pipe(
         Effect.catch((error) =>
           ports.showError(
             m(msg("Fox could not keep your agents working")),
@@ -485,6 +489,7 @@ export const layer = Layer.effect(
     return yield* makeWith({
       computerInUse: inUse,
       endpoint: serverExposure.backendConfig,
+      freeUsualPort: serverExposure.freeUsualPort,
       hostScope: configuration.hostScope,
       ask: Effect.fn("desktop.backgroundService.ask")(function* (options) {
         const owner = Option.getOrUndefined(yield* electronWindow.focusedMainOrFirst);

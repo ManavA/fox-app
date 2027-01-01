@@ -4,12 +4,15 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as NetService from "@t3tools/shared/Net";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
@@ -41,28 +44,29 @@ const tailnetNetworkInterfaces: DesktopNetworkInterfaces.NetworkInterfaces = {
   ],
 };
 
+const mockHandle = (stdout: string, code = 0) =>
+  ChildProcessSpawner.makeHandle({
+    pid: ChildProcessSpawner.ProcessId(1),
+    exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(code)),
+    exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(code) }),
+    isRunning: Effect.succeed(false),
+    kill: () => Effect.void,
+    unref: Effect.succeed(Effect.void),
+    stdin: Sink.drain,
+    stdout: Stream.make(encoder.encode(stdout)),
+    stderr: Stream.empty,
+    all: Stream.empty,
+    getInputFd: () => Sink.drain,
+    getOutputFd: () => Stream.empty,
+  });
+
 function layerMockSpawner(statusJson: string | (() => string) = "{}", onSpawn?: () => void) {
   return Layer.succeed(
     ChildProcessSpawner.ChildProcessSpawner,
     ChildProcessSpawner.make(() =>
       Effect.sync(() => {
         onSpawn?.();
-        return ChildProcessSpawner.makeHandle({
-          pid: ChildProcessSpawner.ProcessId(1),
-          exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
-          exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
-          isRunning: Effect.succeed(false),
-          kill: () => Effect.void,
-          unref: Effect.succeed(Effect.void),
-          stdin: Sink.drain,
-          stdout: Stream.make(
-            encoder.encode(typeof statusJson === "string" ? statusJson : statusJson()),
-          ),
-          stderr: Stream.empty,
-          all: Stream.empty,
-          getInputFd: () => Sink.drain,
-          getOutputFd: () => Stream.empty,
-        });
+        return mockHandle(typeof statusJson === "string" ? statusJson : statusJson());
       }),
     ),
   );
@@ -94,6 +98,7 @@ function layer(input: {
   readonly baseDir: string;
   readonly networkInterfaces?: DesktopNetworkInterfaces.NetworkInterfaces;
   readonly env?: Record<string, string | undefined>;
+  readonly listening?: ReadonlySet<number>;
   readonly spawnerLayer?: Layer.Layer<ChildProcessSpawner.ChildProcessSpawner>;
   readonly desktopSettingsLayer?: Layer.Layer<DesktopAppSettings.DesktopAppSettings>;
   readonly managedPolicyLayer?: Layer.Layer<DesktopManagedPolicy.DesktopManagedPolicy>;
@@ -105,6 +110,12 @@ function layer(input: {
   });
 
   return DesktopServerExposure.layer.pipe(
+    Layer.provide(
+      Layer.succeed(NetService.NetService, {
+        ...NetService.make(),
+        hasListenerOnHost: (port: number) => Effect.succeed(input.listening?.has(port) === true),
+      }),
+    ),
     Layer.provideMerge(input.desktopSettingsLayer ?? DesktopAppSettings.layer),
     Layer.provideMerge(input.managedPolicyLayer ?? DesktopManagedPolicy.layerTest()),
     Layer.provideMerge(NodeFileSystem.layer),
@@ -131,6 +142,7 @@ const withHarness = <A, E, R>(
   spawnerLayer?: Layer.Layer<ChildProcessSpawner.ChildProcessSpawner>,
   desktopSettingsLayer?: Layer.Layer<DesktopAppSettings.DesktopAppSettings>,
   managedPolicyLayer?: Layer.Layer<DesktopManagedPolicy.DesktopManagedPolicy>,
+  listening?: ReadonlySet<number>,
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -146,6 +158,7 @@ const withHarness = <A, E, R>(
           ...(spawnerLayer ? { spawnerLayer } : {}),
           ...(desktopSettingsLayer ? { desktopSettingsLayer } : {}),
           ...(managedPolicyLayer ? { managedPolicyLayer } : {}),
+          ...(listening ? { listening } : {}),
         }),
       ),
     );
@@ -170,6 +183,92 @@ describe("DesktopServerExposure", () => {
         assert.equal(state.mode, "network-accessible");
         assert.equal(state.endpointUrl, "http://192.168.1.20:4173");
       }),
+    );
+  });
+
+  it.effect("says which port devices know while another program holds it", () =>
+    withHarness(
+      lanNetworkInterfaces,
+      Effect.gen(function* () {
+        const serverExposure = yield* DesktopServerExposure.DesktopServerExposure;
+        const moved = yield* serverExposure.configureFromSettings({ port: 4174, usualPort: 4173 });
+        assert.equal(moved.usualPort, 4173);
+        const change = yield* serverExposure.setMode("network-accessible");
+        assert.equal(change.state.usualPort, 4173);
+        yield* serverExposure.configureFromSettings({ port: 4173 });
+        assert.notProperty(yield* serverExposure.getState, "usualPort");
+      }),
+    ),
+  );
+
+  it.effect("takes back a Serve route that outlived the turn off, until it is gone", () => {
+    let root: string | null = null;
+    let broken = false;
+    const commands: Array<string> = [];
+    const listening = new Set<number>();
+    return withHarness(
+      emptyNetworkInterfaces,
+      Effect.gen(function* () {
+        const serverExposure = yield* DesktopServerExposure.DesktopServerExposure;
+        const settings = yield* DesktopAppSettings.DesktopAppSettings;
+        yield* serverExposure.configureFromSettings({ port: 4173 });
+        yield* serverExposure.closeLeftoverServe;
+        assert.deepEqual(commands, []);
+
+        yield* serverExposure.setTailscaleServeEnabled({ enabled: true, port: 8443 });
+        root = "http://127.0.0.1:4173";
+        yield* serverExposure.setTailscaleServeEnabled({ enabled: false });
+        // The next start reads the file again and can have another port.
+        yield* settings.load;
+        yield* serverExposure.configureFromSettings({ port: 4180 });
+        broken = true;
+        const trying = yield* Effect.forkChild(serverExposure.closeLeftoverServe);
+        yield* TestClock.adjust("2 minutes");
+        yield* Fiber.join(trying);
+        assert.equal(root, "http://127.0.0.1:4173");
+        broken = false;
+        // Another program took the old port and can have its own route to it.
+        listening.add(4173);
+        yield* serverExposure.closeLeftoverServe;
+        assert.equal(root, "http://127.0.0.1:4173");
+        listening.clear();
+        yield* serverExposure.closeLeftoverServe;
+        assert.isNull(root);
+        commands.length = 0;
+        yield* serverExposure.closeLeftoverServe;
+        assert.deepEqual(commands, []);
+
+        // An older Fox wrote nothing down when it turned Serve off. Its chosen port shows that it used it.
+        yield* settings.setTailscaleServe({ enabled: true, port: Option.some(8443) });
+        yield* settings.setTailscaleServe({ enabled: false, port: Option.none() });
+        root = "http://127.0.0.1:4180";
+        yield* settings.setUsualPort(4180);
+        yield* settings.load;
+        yield* serverExposure.closeLeftoverServe;
+        assert.isNull(root);
+      }),
+      {},
+      Layer.succeed(
+        ChildProcessSpawner.ChildProcessSpawner,
+        ChildProcessSpawner.make((command) => {
+          const { args } = command as unknown as { readonly args: ReadonlyArray<string> };
+          commands.push(args.join(" "));
+          if (args.at(-1) === "off") root = null;
+          const answer =
+            args[0] === "status"
+              ? { Self: { DNSName: "desktop.tail.ts.net." } }
+              : args[1] === "status" && root !== null
+                ? {
+                    TCP: { "8443": { HTTPS: true } },
+                    Web: { "desktop.tail.ts.net:8443": { Handlers: { "/": { Proxy: root } } } },
+                  }
+                : {};
+          return Effect.succeed(mockHandle(JSON.stringify(answer), broken ? 1 : 0));
+        }),
+      ),
+      undefined,
+      undefined,
+      listening,
     );
   });
 

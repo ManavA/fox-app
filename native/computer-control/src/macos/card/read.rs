@@ -1,5 +1,5 @@
 //! What macOS allows Fox now. A running process keeps old answers, so each reading is a new one.
-use super::super::{CGPreflightScreenCaptureAccess, trusted};
+use super::super::{CGPreflightScreenCaptureAccess, trusted, trusted_for_all};
 use super::In;
 use serde::{Deserialize, Serialize};
 use std::ffi::{CStr, c_char, c_int, c_void};
@@ -19,6 +19,8 @@ const NORMAL: Duration = Duration::from_secs(1);
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct Answers {
     pub accessibility: bool,
+    /// Accessibility is allowed for some apps only.
+    pub part: bool,
     pub screen: bool,
     pub disk: bool,
     /// The program whose name macOS puts in the lists for this process.
@@ -58,8 +60,10 @@ fn subject() -> Option<String> {
 }
 
 pub fn print_permissions() {
+    let all = trusted_for_all();
     let answers = Answers {
-        accessibility: trusted(),
+        accessibility: all,
+        part: !all && trusted(),
         screen: CGPreflightScreenCaptureAccess(),
         disk: may_read_disk(),
         subject: subject(),

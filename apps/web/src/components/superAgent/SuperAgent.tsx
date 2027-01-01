@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ComputerControlStatus } from "@t3tools/contracts/computerControl";
 import { useNavigate } from "@tanstack/react-router";
@@ -12,8 +13,10 @@ import { useEnvironmentQuery } from "../../state/query";
 import {
   type SuperAgentControl,
   SuperAgentEnvironmentContext,
+  useRepeatSuperAgentOff,
   useSuperAgentMode,
 } from "../../state/superAgent";
+import { superAgentOffAtom } from "../../state/superAgentOff";
 import { SettingsGroup } from "../settings/SettingsGroup";
 import { SettingsRow } from "../settings/settingsLayout";
 import { useSettingsScope } from "../settings/SettingsScopeContext";
@@ -27,21 +30,20 @@ function useSuperAgentHint(mode: SuperAgentControl): string | null {
   const gt = useGT();
   if (mode.asking) return gt`Answer the question that Fox shows on this computer.`;
   if (mode.error !== null) return mode.error;
-  if (mode.on || mode.change !== null) return null;
+  if (mode.on || mode.change !== null || mode.connected === false) return null;
   if (mode.availability === "managed") return gt`Your organization does not allow Full access.`;
   return gt`You can turn it on only in the Fox desktop app, on the computer it is for.`;
 }
 
 export function SuperAgentSettings() {
   const { environment } = useSettingsScope();
-  const environmentId =
-    environment?.connection.phase === "connected" ? environment.environmentId : null;
+  const environmentId = environment?.environmentId ?? null;
   const mode = useSuperAgentMode(environmentId);
-  return environmentId === null || mode === null ? null : (
+  return environmentId === null || mode === null || !mode.inSettings ? null : (
     <SuperAgentSettingsSection
       mode={mode}
       missing={
-        mode.on ? (
+        mode.on && mode.connected ? (
           <SuperAgentPermissions environmentId={environmentId} className="px-4 py-3" />
         ) : null
       }
@@ -169,10 +171,15 @@ export function SuperAgentMenuSwitch({ mode }: { mode: SuperAgentControl }) {
 
 export function SuperAgentBanners() {
   const configs = useServerConfigs();
-  const on = [...configs].filter(([, config]) => config.superAgent?.on === true);
-  if (on.length === 0) return null;
+  const offs = useAtomValue(superAgentOffAtom);
+  const on = [...configs].filter(
+    ([id, config]) => config.superAgent?.on === true && offs.get(id) !== "here",
+  );
+  const repeats = [...offs.keys()].map((id) => <RepeatSuperAgentOff key={id} environmentId={id} />);
+  if (on.length === 0) return repeats;
   return (
     <div className="flex flex-wrap justify-end gap-1 border-t border-border bg-sidebar px-2 py-1">
+      {repeats}
       {on.map(([environmentId, config]) => (
         <SuperAgentEnvironmentBanner
           key={environmentId}
@@ -184,6 +191,11 @@ export function SuperAgentBanners() {
   );
 }
 
+function RepeatSuperAgentOff({ environmentId }: { environmentId: EnvironmentId }) {
+  useRepeatSuperAgentOff(environmentId);
+  return null;
+}
+
 function SuperAgentEnvironmentBanner({
   environmentId,
   label,
@@ -192,7 +204,7 @@ function SuperAgentEnvironmentBanner({
   label: string | null;
 }) {
   const mode = useSuperAgentMode(environmentId);
-  return mode === null ? null : <SuperAgentBanner mode={mode} label={label} />;
+  return mode?.on ? <SuperAgentBanner mode={mode} label={label} /> : null;
 }
 
 export function SuperAgentBanner({

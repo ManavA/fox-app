@@ -28,9 +28,11 @@ const run = <A, E>(
     readonly permissionCard?: boolean;
     readonly platform?: NodeJS.Platform;
     readonly opensAgain?: boolean;
+    readonly freeUsualPort?: number | undefined;
   },
   body: (seen: {
     readonly commands: string[];
+    readonly ports: string[];
     readonly questions: Ref.Ref<number>;
     readonly details: string[];
     readonly errors: string[];
@@ -52,6 +54,7 @@ const run = <A, E>(
       yield* fs.writeFileString(`${home}/userdata/permission-card-open`, "1");
     }
     const commands: string[] = [];
+    const ports: string[] = [];
     const details: string[] = [];
     const errors: string[] = [];
     const questions = yield* Ref.make(0);
@@ -65,6 +68,7 @@ const run = <A, E>(
           tailscaleServeEnabled: false,
           tailscaleServePort: 443,
         }),
+        freeUsualPort: Effect.succeed(input.freeUsualPort),
         hostScope: Effect.succeed("scope"),
         computerInUse: Effect.succeed(input.computerInUse === true),
         ask: (options) =>
@@ -121,6 +125,7 @@ const run = <A, E>(
               Effect.sync(() => {
                 if (command._tag !== "StandardCommand") throw new Error("unexpected pipeline");
                 commands.push(command.args.slice(1, 3).join(" "));
+                ports.push(String(command.args[command.args.indexOf("--port") + 1]));
                 return ChildProcessSpawner.makeHandle({
                   pid: ChildProcessSpawner.ProcessId(1),
                   stdout: Stream.make(new TextEncoder().encode('{"outcome":"installed"}\n')),
@@ -146,6 +151,7 @@ const run = <A, E>(
     );
     return yield* body({
       commands,
+      ports,
       questions,
       details,
       errors,
@@ -177,6 +183,21 @@ describe("quitting", () => {
         assert.equal(yield* Ref.get(questions), 1);
       }),
     ),
+  );
+
+  it.effect.each([undefined, 3773])(
+    "gives the service the port that paired devices know when it is free: %s",
+    (freeUsualPort) =>
+      run({ answer: KEEP, freeUsualPort }, ({ ports }) =>
+        Effect.gen(function* () {
+          const service = yield* DesktopBackgroundService.DesktopBackgroundService;
+          assert.isTrue(yield* quit);
+          assert.deepEqual(ports, [String(freeUsualPort ?? 45_123)]);
+          // While the window is open it keeps the port that the window uses.
+          yield* service.reconcile({ check: true });
+          assert.equal(ports.at(-1), "45123");
+        }),
+      ),
   );
 
   it.effect.each([true, false])(

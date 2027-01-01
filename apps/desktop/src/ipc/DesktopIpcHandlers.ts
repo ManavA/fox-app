@@ -1,10 +1,12 @@
 import { installApprovalNotification } from "./methods/approvalNotification.ts";
 import {
   allowComputerControl,
+  getComputerName,
   openMacPermissions,
   readComputerSetup,
   readMacPermissions,
   runComputerSetup,
+  turnOffSuperAgent,
 } from "./methods/computerSetup.ts";
 import { copyFile, removeStaleCopies } from "./methods/copyFile.ts";
 import { startFileDrag } from "./methods/fileDrag.ts";
@@ -219,6 +221,8 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(readMacPermissions);
   yield* ipc.handle(openMacPermissions);
   yield* ipc.handle(allowComputerControl);
+  yield* ipc.handle(turnOffSuperAgent);
+  yield* ipc.handleSync(getComputerName);
   yield* ipc.handle(readComputerSetup);
   yield* ipc.handle(runComputerSetup);
   yield* ipc.handle(appleSpeechAvailable);

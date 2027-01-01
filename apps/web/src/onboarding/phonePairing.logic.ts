@@ -92,7 +92,7 @@ export interface PairingCode {
 
 export type PairingState =
   | { readonly state: "waiting" | "expired" }
-  | { readonly state: "joined"; readonly name: string };
+  | { readonly state: "joined"; readonly name: string; readonly connected: boolean };
 
 export function pairingState(
   code: PairingCode,
@@ -103,6 +103,8 @@ export function pairingState(
   const phone = access.clientSessions.find(
     ({ sessionId, current }) => !current && !code.sessionsBefore.has(sessionId),
   );
-  if (used && phone !== undefined) return { state: "joined", name: clientSessionName(phone) };
+  if (used && phone !== undefined) {
+    return { state: "joined", name: clientSessionName(phone), connected: phone.connected };
+  }
   return { state: nowMs >= code.expiresAtMs ? "expired" : "waiting" };
 }

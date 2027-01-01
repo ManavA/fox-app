@@ -15,7 +15,9 @@ use std::sync::mpsc;
 
 pub const APPROVAL: &str = "--approval";
 const SUPER_AGENT: &str = "super-agent";
-const NAMES: [&str; 2] = [SUPER_AGENT, "computer-control"];
+/// What the native app keeps.
+const NATIVE: &str = "super-agent-native";
+const NAMES: [&str; 3] = [SUPER_AGENT, NATIVE, "computer-control"];
 
 const DONE: i32 = 0;
 const FAILED: i32 = 1;
@@ -139,6 +141,25 @@ fn is_the_person(reason: &str) -> bool {
     }
 }
 
+/// The server of Fox may do this without the app: a phone can turn the mode off while the app is
+/// closed, and a copy of the kept file must not count after that.
+fn ends_super_agent(action: &str, name: &str) -> bool {
+    action == "remove" && [SUPER_AGENT, NATIVE].contains(&name)
+}
+
+#[test]
+fn only_the_end_of_super_agent_mode_needs_no_app() {
+    assert!(ends_super_agent("remove", "super-agent"));
+    assert!(ends_super_agent("remove", "super-agent-native"));
+    for (action, name) in [
+        ("renew", "super-agent"),
+        ("matches", "super-agent-native"),
+        ("remove", "computer-control"),
+    ] {
+        assert!(!ends_super_agent(action, name));
+    }
+}
+
 /// Runs `<renew|matches|remove> <name>` and gives the exit code. Stdin holds what the person is
 /// asked for `renew`, which prints the new secret, and the secret for `matches`.
 pub fn run(mut args: impl Iterator<Item = String>) -> i32 {
@@ -147,7 +168,8 @@ pub fn run(mut args: impl Iterator<Item = String>) -> i32 {
     };
     let mut input = String::new();
     if !NAMES.contains(&name.as_str())
-        || !crate::parent::is_fox()
+        || !(ends_super_agent(&action, &name) && crate::parent::is_fox()
+            || crate::parent::is_fox_app())
         || std::io::stdin().read_to_string(&mut input).is_err()
     {
         return FAILED;
@@ -156,7 +178,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> i32 {
     // confuse. SAFETY: it has no preconditions.
     unsafe { SecKeychainSetUserInteractionAllowed(0) };
     match action.as_str() {
-        "renew" if name == SUPER_AGENT && !is_the_person(&input) => FAILED,
+        "renew" if name != "computer-control" && !is_the_person(&input) => FAILED,
         "renew" => match renew(&name) {
             Some(secret) => {
                 println!("{secret}");

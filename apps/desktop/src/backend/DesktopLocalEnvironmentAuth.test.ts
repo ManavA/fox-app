@@ -18,6 +18,7 @@ import {
 } from "@t3tools/shared/desktopBootstrapToken";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as ComputerName from "../app/ComputerName.ts";
 import * as DesktopBackendPool from "./DesktopBackendPool.ts";
 import * as DesktopLocalEnvironmentAuth from "./DesktopLocalEnvironmentAuth.ts";
 
@@ -123,11 +124,13 @@ describe("DesktopLocalEnvironmentAuth", () => {
     () =>
       Effect.gen(function* () {
         const presented = yield* Ref.make<string | null>(null);
+        let label: string | null = null;
         const httpClientLayer = Layer.succeed(
           HttpClient.HttpClient,
           HttpClient.make((request) => {
             const body =
               request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
+            label = new URLSearchParams(body).get("client_label");
             return Ref.set(presented, new URLSearchParams(body).get("subject_token")).pipe(
               Effect.as(
                 HttpClientResponse.fromWeb(
@@ -164,8 +167,10 @@ describe("DesktopLocalEnvironmentAuth", () => {
         yield* TestClock.setTime(DESKTOP_BOOTSTRAP_TOKEN_WINDOW_MS * 2 + 1);
         yield* Effect.gen(function* () {
           const auth = yield* DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth;
-          return yield* auth.getBearerToken;
+          yield* auth.getBearerToken;
+          assert.equal(label, "Fox on Kitchen Mac");
         }).pipe(
+          Effect.provideService(ComputerName.ComputerName, { current: "Kitchen Mac" }),
           Effect.provide(
             DesktopLocalEnvironmentAuth.layer.pipe(
               Layer.provide(Layer.mergeAll(poolLayer, httpClientLayer, NodeCrypto.layerMac)),

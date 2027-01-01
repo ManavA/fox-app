@@ -2,14 +2,19 @@ import type {
   DesktopComputerCommand,
   DesktopComputerEvent,
 } from "@t3tools/contracts/computerControl";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { expect, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import { ServerConfig } from "../config.ts";
 import * as DesktopComputerChannel from "../computerControl/DesktopComputerChannel.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SuperAgentMode from "./SuperAgentMode.ts";
@@ -21,6 +26,10 @@ const setup = Effect.fnUntraced(function* (
     readonly untilQuit?: true;
     readonly available?: boolean;
     readonly maxRuntimeMode?: "auto" | "full-access";
+    readonly files?: Set<string>;
+    /** Holds up the removal of the off note. */
+    readonly removing?: Effect.Effect<void>;
+    readonly forgetting?: Effect.Effect<void>;
   } = {},
 ) {
   const { kept = false, click = true, untilQuit, available = true, maxRuntimeMode } = options;
@@ -29,7 +38,8 @@ const setup = Effect.fnUntraced(function* (
   const base = yield* ServerSettings.ServerSettingsService.pipe(
     Effect.provide(ServerSettings.layerTest()),
   );
-  const mode = yield* SuperAgentMode.make.pipe(
+  const files = options.files ?? new Set<string>();
+  const mode = yield* SuperAgentMode.makeWith(options.forgetting ?? Effect.void).pipe(
     Effect.provide(
       Layer.mergeAll(
         Layer.succeed(DesktopComputerChannel.DesktopComputerChannel, {
@@ -43,10 +53,21 @@ const setup = Effect.fnUntraced(function* (
                 type: "superAgent",
                 on: command.ask ? click : kept,
                 asked: command.ask,
+                ...(command.turn === undefined ? {} : { turn: command.turn }),
                 ...(untilQuit === undefined ? {} : { untilQuit }),
               });
             }),
         }),
+        FileSystem.layerNoop({
+          exists: (path) => Effect.succeed(files.has(path)),
+          writeFileString: (path) => Effect.sync(() => void files.add(path)),
+          remove: (path) =>
+            Effect.andThen(
+              options.removing ?? Effect.void,
+              Effect.sync(() => void files.delete(path)),
+            ),
+        }),
+        Layer.succeed(ServerConfig, { stateDir: "/state" } as never),
         Layer.succeed(ServerSettings.ServerSettingsService, {
           ...base,
           ...(maxRuntimeMode === undefined
@@ -62,7 +83,7 @@ const setup = Effect.fnUntraced(function* (
       ),
     ),
   );
-  return { mode, events, sent };
+  return { mode, events, sent, files };
 });
 
 it.effect("is off until the person says yes, and off again at once", () =>
@@ -81,6 +102,41 @@ it.effect("is off until the person says yes, and off again at once", () =>
     expect(seen).toEqual([false, true, false]);
     expect(sent.at(-1)).toEqual({ type: "forgetSuperAgent" });
   }).pipe(Effect.scoped),
+);
+
+it.effect("ends the secret of every app with a turn off, also without the app", () =>
+  Effect.gen(function* () {
+    let ended = 0;
+    const forgetting = Effect.sync(() => void (ended += 1));
+    const { mode } = yield* setup({ forgetting, available: false });
+    expect(ended).toBe(0);
+    yield* mode.turnOff;
+    expect(ended).toBe(1);
+  }).pipe(Effect.scoped),
+);
+
+it.live("has the helper of the app remove both secrets", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const folder = yield* fileSystem.makeTempDirectoryScoped();
+    const helper = `${folder}/helper`;
+    yield* fileSystem.writeFileString(
+      helper,
+      `#!/bin/sh\ncat > /dev/null\necho "$@" >> "${folder}/log"\n`,
+      { mode: 0o755 },
+    );
+    const run = (platform: NodeJS.Platform) =>
+      SuperAgentMode.forgetSecrets.pipe(
+        Effect.provideService(ServerConfig, { computerControlPath: helper } as never),
+        Effect.provideService(HostProcess.Platform, platform),
+      );
+    yield* run("linux");
+    expect(yield* fileSystem.exists(`${folder}/log`)).toBe(false);
+    yield* run("darwin");
+    expect(yield* fileSystem.readFileString(`${folder}/log`)).toBe(
+      "--approval remove super-agent\n--approval remove super-agent-native\n",
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 it.effect("stays off after Cancel, and on after a restart with a kept yes", () =>
@@ -120,5 +176,129 @@ it.effect("does not hold agents up when the desktop app never answers", () =>
     const reading = yield* Effect.forkChild(mode.active, { startImmediately: true });
     yield* TestClock.adjust("5 seconds");
     expect(yield* Fiber.join(reading)).toBe(false);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("stays off after every restart when it was turned off without the desktop app", () =>
+  Effect.gen(function* () {
+    // A background server that the app only joined has no pipe to it.
+    const first = yield* setup({ available: false });
+    for (const app of ["", "native-"]) first.files.add(`/state/${app}super-agent-approval.bin`);
+    expect((yield* first.mode.turnOff).on).toBe(false);
+    // So that nothing comes back when only the note is deleted.
+    expect([...first.files]).toEqual(["/state/super-agent-off"]);
+    for (let start = 0; start < 2; start++) {
+      const next = yield* setup({ kept: true, files: first.files });
+      expect(yield* next.mode.active).toBe(false);
+      expect(next.sent).toEqual([{ type: "forgetSuperAgent" }]);
+      // The app can find its kept yes later, when it has the key.
+      yield* PubSub.publish(next.events, { type: "superAgent", on: true, asked: false });
+      yield* Effect.yieldNow;
+      expect(yield* next.mode.active).toBe(false);
+    }
+    const again = yield* setup({ files: first.files });
+    expect((yield* again.mode.turnOn).on).toBe(true);
+    const last = yield* setup({ kept: true, files: first.files });
+    expect(yield* last.mode.active).toBe(true);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a turn off wins over a question that is still open", () =>
+  Effect.gen(function* () {
+    const { mode, events, sent } = yield* setup({ kept: "silent" });
+    yield* TestClock.adjust("5 seconds");
+    const asking = yield* Effect.forkChild(mode.turnOn, { startImmediately: true });
+    yield* mode.turnOff;
+    yield* PubSub.publish(events, { type: "superAgent", on: true, asked: true, turn: 0 });
+    expect((yield* Fiber.join(asking)).on).toBe(false);
+    yield* Effect.yieldNow;
+    expect(yield* mode.active).toBe(false);
+    expect(sent.at(-1)).toEqual({ type: "forgetSuperAgent" });
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a yes counts when the page that asked is gone", () =>
+  Effect.gen(function* () {
+    const { mode, events } = yield* setup({ kept: "silent" });
+    yield* TestClock.adjust("5 seconds");
+    const asking = yield* Effect.forkChild(mode.turnOn, { startImmediately: true });
+    yield* Fiber.interrupt(asking);
+    yield* PubSub.publish(events, { type: "superAgent", on: true, asked: true, turn: 0 });
+    yield* Effect.yieldNow;
+    expect(yield* mode.active).toBe(true);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("an off of the desktop app counts at once, and its later yes counts again", () =>
+  Effect.gen(function* () {
+    const { mode, events, files } = yield* setup({ kept: true });
+    expect(yield* mode.active).toBe(true);
+    files.add("/state/super-agent-off");
+    yield* PubSub.publish(events, { type: "superAgent", on: false, asked: false, off: true });
+    yield* Effect.yieldNow;
+    expect(yield* mode.active).toBe(false);
+    expect((yield* mode.turnOn).on).toBe(true);
+    expect(files.size).toBe(0);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a turn off wins while an earlier yes is still being saved", () =>
+  Effect.gen(function* () {
+    for (const by of ["server", "app"] as const) {
+      const removing = yield* Deferred.make<void>();
+      const { mode, events, files } = yield* setup({
+        kept: "silent",
+        removing: Deferred.await(removing),
+      });
+      yield* TestClock.adjust("5 seconds");
+      const asking = yield* Effect.forkChild(mode.turnOn, { startImmediately: true });
+      yield* PubSub.publish(events, { type: "superAgent", on: true, asked: true, turn: 0 });
+      yield* Effect.yieldNow;
+      const turningOff =
+        by === "server"
+          ? yield* Effect.forkChild(mode.turnOff, { startImmediately: true })
+          : undefined;
+      if (by === "app") {
+        yield* PubSub.publish(events, { type: "superAgent", on: false, asked: false, off: true });
+      }
+      yield* Deferred.succeed(removing, undefined);
+      if (turningOff !== undefined) yield* Fiber.join(turningOff);
+      yield* Fiber.join(asking);
+      yield* TestClock.adjust("1 second");
+      expect(yield* mode.active).toBe(false);
+      expect([...files]).toEqual(["/state/super-agent-off"]);
+    }
+  }).pipe(Effect.scoped),
+);
+
+it.effect("an answer counts only for the question that came after the last turn off", () =>
+  Effect.gen(function* () {
+    const { mode, events, sent, files } = yield* setup({ kept: "silent" });
+    yield* TestClock.adjust("5 seconds");
+    const first = yield* Effect.forkChild(mode.turnOn, { startImmediately: true });
+    yield* mode.turnOff;
+    // Nobody waits for the old question any more.
+    expect((yield* Fiber.join(first)).on).toBe(false);
+    const second = yield* Effect.forkChild(mode.turnOn, { startImmediately: true });
+    yield* PubSub.publish(events, { type: "superAgent", on: true, asked: true, turn: 0 });
+    yield* Effect.yieldNow;
+    expect(yield* mode.active).toBe(false);
+    expect(files.size).toBe(1);
+    expect(sent.at(-1)).toEqual({ type: "checkSuperAgent", ask: true, turn: 1 });
+    yield* PubSub.publish(events, { type: "superAgent", on: true, asked: true, turn: 1 });
+    expect((yield* Fiber.join(second)).on).toBe(true);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("an off of the desktop app takes the open question back and holds after a restart", () =>
+  Effect.gen(function* () {
+    const { mode, events, files } = yield* setup({ kept: "silent" });
+    yield* TestClock.adjust("5 seconds");
+    const asking = yield* Effect.forkChild(mode.turnOn, { startImmediately: true });
+    yield* PubSub.publish(events, { type: "superAgent", on: false, asked: false, off: true });
+    yield* PubSub.publish(events, { type: "superAgent", on: true, asked: true, turn: 0 });
+    yield* Effect.yieldNow;
+    expect((yield* Fiber.join(asking)).on).toBe(false);
+    expect([...files]).toEqual(["/state/super-agent-off"]);
   }).pipe(Effect.scoped),
 );

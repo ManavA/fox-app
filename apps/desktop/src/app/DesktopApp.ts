@@ -3,6 +3,7 @@ import * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -10,7 +11,6 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as HttpClient from "effect/http/HttpClient";
 
-import * as NetService from "@t3tools/shared/Net";
 import * as Mac from "effect/crypto/Mac";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as ElectronApp from "../electron/ElectronApp.ts";
@@ -61,7 +61,6 @@ import { m } from "../i18n/messages.ts";
 
 const DEFAULT_DESKTOP_BACKEND_PORT = 3773;
 const MAX_TCP_PORT = 65_535;
-const DESKTOP_BACKEND_PORT_PROBE_HOSTS = ["127.0.0.1", "0.0.0.0", "::"] as const;
 
 const LinuxDesktopSessionConfig = Config.all({
   current: Config.String("XDG_CURRENT_DESKTOP").pipe(Config.option),
@@ -101,8 +100,10 @@ const { logInfo: logBootstrapInfo, logWarning: logBootstrapWarning } =
 const { logInfo: logStartupInfo, logError: logStartupError } =
   DesktopObservability.makeComponentLogger("desktop-startup");
 
-const resolveDesktopBackendPort = Effect.fn("resolveDesktopBackendPort")(function* (
+/** `usualPort` is the one that paired devices know. */
+export const resolveDesktopBackendPort = Effect.fn("resolveDesktopBackendPort")(function* (
   configuredPort: Option.Option<number>,
+  usualPort?: number,
 ) {
   if (Option.isSome(configuredPort)) {
     return {
@@ -111,18 +112,16 @@ const resolveDesktopBackendPort = Effect.fn("resolveDesktopBackendPort")(functio
     } as const;
   }
 
-  const net = yield* NetService.NetService;
-  for (let port = DEFAULT_DESKTOP_BACKEND_PORT; port <= MAX_TCP_PORT; port += 1) {
-    let availableOnEveryHost = true;
-
-    for (const host of DESKTOP_BACKEND_PORT_PROBE_HOSTS) {
-      if (!(yield* net.canListenOnHost(port, host))) {
-        availableOnEveryHost = false;
-        break;
-      }
+  if (usualPort !== undefined) {
+    // A Fox that just closed can hold it for a moment.
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      if (yield* DesktopServerExposure.isBackendPortFree(usualPort))
+        return { port: usualPort, selectedByScan: false } as const;
+      yield* Effect.sleep("250 millis");
     }
-
-    if (availableOnEveryHost) {
+  }
+  for (let port = DEFAULT_DESKTOP_BACKEND_PORT; port <= MAX_TCP_PORT; port += 1) {
+    if (yield* DesktopServerExposure.isBackendPortFree(port)) {
       return {
         port,
         selectedByScan: true,
@@ -133,8 +132,35 @@ const resolveDesktopBackendPort = Effect.fn("resolveDesktopBackendPort")(functio
   return yield* new DesktopBackendPortUnavailableError({
     startPort: DEFAULT_DESKTOP_BACKEND_PORT,
     maxPort: MAX_TCP_PORT,
-    hosts: DESKTOP_BACKEND_PORT_PROBE_HOSTS,
+    hosts: DesktopServerExposure.DESKTOP_BACKEND_PORT_PROBE_HOSTS,
   });
+});
+
+/**
+ * The port of this start. `save` makes it the one to come back to. An install that had a server
+ * before this was saved used the first port, so its phones know that one.
+ */
+export const chooseBackendPort = Effect.fn("chooseBackendPort")(function* (input: {
+  readonly configured: Option.Option<number>;
+  /** Of the background service that already runs. */
+  readonly service: Option.Option<number>;
+  readonly saved: number | undefined;
+  readonly hadServer: boolean;
+}) {
+  const usual =
+    input.saved ??
+    Option.getOrUndefined(input.service) ??
+    (input.hadServer ? DEFAULT_DESKTOP_BACKEND_PORT : undefined);
+  const selection = Option.isSome(input.service)
+    ? { port: input.service.value, selectedByScan: false }
+    : yield* resolveDesktopBackendPort(input.configured, usual);
+  const chosen = Option.isNone(input.configured);
+  const moved = chosen && usual !== undefined && selection.port !== usual;
+  return {
+    ...selection,
+    save: chosen && !moved && input.saved === undefined,
+    ...(moved ? { usualPort: usual, heldByService: Option.isSome(input.service) } : {}),
+  };
 });
 
 const handleFatalStartupError = Effect.fn("desktop.startup.handleFatalStartupError")(function* (
@@ -292,9 +318,15 @@ const startLocalBackend = Effect.gen(function* () {
     return false;
   }
 
-  const backendPortSelection = Option.isSome(runningService)
-    ? { port: runningService.value.port, selectedByScan: false }
-    : yield* resolveDesktopBackendPort(environment.configuredBackendPort);
+  const fileSystem = yield* FileSystem.FileSystem;
+  const backendPortSelection = yield* chooseBackendPort({
+    configured: environment.configuredBackendPort,
+    service: Option.map(runningService, ({ port }) => port),
+    saved: settings.usualPort,
+    hadServer: yield* fileSystem
+      .exists(`${environment.stateDir}/statev2.sqlite`)
+      .pipe(Effect.orElseSucceed(() => false)),
+  });
   const backendPort = backendPortSelection.port;
   yield* logBootstrapInfo(
     backendPortSelection.selectedByScan
@@ -311,7 +343,21 @@ const startLocalBackend = Effect.gen(function* () {
       mode: settings.serverExposureMode,
     });
   }
-  const serverExposureState = yield* serverExposure.configureFromSettings({ port: backendPort });
+  if (backendPortSelection.save) {
+    yield* desktopSettings.setUsualPort(backendPort).pipe(
+      Effect.catch((error) =>
+        logBootstrapWarning("could not keep the backend port for the next start", {
+          error: error.message,
+        }),
+      ),
+    );
+  }
+  const serverExposureState = yield* serverExposure.configureFromSettings({
+    port: backendPort,
+    usualPort: backendPortSelection.usualPort,
+    heldByService: backendPortSelection.heldByService,
+  });
+  yield* Effect.forkScoped(serverExposure.closeLeftoverServe);
   const backendConfig = yield* serverExposure.backendConfig;
   yield* logBootstrapInfo("bootstrap resolved backend endpoint", {
     baseUrl: backendConfig.httpBaseUrl.href,
