@@ -68,6 +68,7 @@ export const layer = McpToolAccess.toLayer(WorkflowToolkit, {
     ),
     McpToolAccess.writesOwnerWork("start or change workflow runs, or read hook paths", (input) =>
       Effect.gen(function* () {
+        yield* McpToolAccess.refuseBots;
         const workflows = yield* Workflows.Workflows;
         // A hook's path holds its secret, and posting to it starts a run.
         if (input.action === "hooks") {

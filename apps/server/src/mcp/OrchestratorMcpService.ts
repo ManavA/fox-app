@@ -177,6 +177,7 @@ import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingEr
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as BotChats from "../bots/BotChats.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
@@ -1858,6 +1859,7 @@ const make = Effect.gen(function* () {
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const providerAdapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
   const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
+  const bots = yield* BotChats.BotChats;
   const projects = yield* ProjectService.ProjectService;
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
@@ -1929,7 +1931,17 @@ const make = Effect.gen(function* () {
   const loadCallerRecords = <K extends "runs">(threadId: ThreadId, fields: ReadonlyArray<K>) =>
     loadThreadRecords(threadId, fields, {
       runStatuses: ThreadManagementService.ACTIVE_RUN_STATUSES,
-    });
+    }).pipe(
+      Effect.flatMap((records) =>
+        Effect.map(bots.of(records.thread), (bot) => ({
+          ...records,
+          thread: {
+            ...records.thread,
+            runtimeMode: BotChats.modeOf(bot, records.thread.runtimeMode),
+          },
+        })),
+      ),
+    );
 
   // A dispatcher thread holds thousands of tasks, each with its full prompt; read only the ones named.
   const loadTasks = (threadId: ThreadId, taskIds: ReadonlyArray<NodeId>) =>

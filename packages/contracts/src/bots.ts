@@ -167,6 +167,8 @@ export const BotAction = Schema.Union([
     version: Schema.Int,
     profile: BotProfile,
     notes: BotText,
+    /** The notes the person saw. What came and went since then stays so. */
+    notesFrom: Schema.String,
   }),
   Schema.Struct({
     action: Schema.Literal("save-routine"),

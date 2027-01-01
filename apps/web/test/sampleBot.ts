@@ -50,7 +50,7 @@ export const sampleBot = (change: Partial<Bot> = {}): Bot => ({
 
 const DRAFT = DraftId.make("new-chat");
 export const newChatPath = `/draft/${DRAFT}`;
-export const startNewChat = (prompt: string) => {
+export const startNewChat = (prompt: string, pictures: ReadonlyArray<string> = []) => {
   const drafts = useComposerDraftStore.getState();
   drafts.setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), DRAFT, {
     threadId: ThreadId.make("new-chat"),
@@ -58,7 +58,24 @@ export const startNewChat = (prompt: string) => {
     workspaceExplicit: true,
   });
   drafts.setPrompt(DRAFT, prompt);
+  for (const name of pictures) {
+    const file = new File(["picture"], name, { type: "image/png" });
+    drafts.addImage(DRAFT, {
+      type: "image",
+      id: name,
+      name,
+      mimeType: file.type,
+      sizeBytes: file.size,
+      previewUrl: URL.createObjectURL(file),
+      file,
+    } as never);
+  }
 };
-export const promptOf = (
-  target: Parameters<ReturnType<typeof useComposerDraftStore.getState>["getComposerDraft"]>[0],
-) => useComposerDraftStore.getState().getComposerDraft(target)?.prompt ?? "";
+type Target = Parameters<ReturnType<typeof useComposerDraftStore.getState>["getComposerDraft"]>[0];
+export const promptOf = (target: Target) =>
+  useComposerDraftStore.getState().getComposerDraft(target)?.prompt ?? "";
+export const picturesOf = (target: Target) =>
+  useComposerDraftStore
+    .getState()
+    .getComposerDraft(target)
+    ?.images.map(({ name }) => name);

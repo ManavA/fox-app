@@ -133,7 +133,10 @@ export const makeCommanderMachine = Effect.fn("makeCommanderMachine")(function* 
 
   const scripts = new Map<string, Script>();
   const started: Array<{ readonly app: string; readonly prompt: string }> = [];
-  const threads = new Map<string, { copy: string; work: Work; app: string }>();
+  const threads = new Map<
+    string,
+    { copy: string; work: Work; gate: Deferred.Deferred<void> | undefined }
+  >();
   /** Turns of these apps go on until they are released. */
   const held = new Map<string, Deferred.Deferred<void>>();
   const working = new Map<string, Deferred.Deferred<void>>();
@@ -160,7 +163,7 @@ export const makeCommanderMachine = Effect.fn("makeCommanderMachine")(function* 
           );
           started.push({ app, prompt });
           const script = scripts.get(app) ?? nothingToDo;
-          threads.set(threadId, { copy, app, work: script({ copy, prompt }) });
+          threads.set(threadId, { copy, gate: held.get(app), work: script({ copy, prompt }) });
           const waiting = working.get(app);
           if (waiting !== undefined) yield* Deferred.succeed(waiting, undefined);
         }
@@ -168,8 +171,7 @@ export const makeCommanderMachine = Effect.fn("makeCommanderMachine")(function* 
       }),
     result: ({ threadId }) =>
       Effect.gen(function* () {
-        const { app, work } = threads.get(threadId)!;
-        const gate = held.get(app);
+        const { gate, work } = threads.get(threadId)!;
         if (gate !== undefined) yield* Deferred.await(gate);
         return {
           ending: work.ending ?? "completed",

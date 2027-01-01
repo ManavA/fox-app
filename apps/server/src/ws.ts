@@ -6303,8 +6303,10 @@ export const layer = Layer.unwrap(
                   Layer.succeed(SamplePlan.SamplePlan, samplePlan),
                   Layer.succeed(Bots.Bots, bots),
                   Layer.succeed(
-                    BotChats.ActsWithoutPerson,
-                    Effect.map(commander.mayApprove(connection.session), (may) => !may),
+                    BotChats.ActingClient,
+                    Effect.map(commander.mayApprove(connection.session), (may) =>
+                      may ? "person" : "unknown",
+                    ),
                   ),
                   Layer.succeed(ResultHome.ResultHome, resultHome),
                   Layer.succeed(ReviewOrder.ReviewOrder, reviewOrder),

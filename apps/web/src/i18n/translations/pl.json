@@ -6206,6 +6206,7 @@
   "bf1a30adcd08efa0": "Szukasz informacji. Porównaj kilka źródeł, podaj link do każdego twierdzenia i powiedz, czego nie udało się potwierdzić. Tylko raportuj: nie zmieniaj plików.",
   "49358772a1b100fd": "Nowości tygodnia",
   "9b5e20abc21fca28": "Sprawdź, co nowego w tym tygodniu w narzędziach i bibliotekach tego projektu. Do każdego punktu podaj link.",
+  "f7b6636e5161c290": "W czacie Bota jest wiadomość, której nie wysłano. To, co teraz napisano, zostaje w nowym czacie.",
   "62d95a59cfbd7766": [
     ["count", "plural", { "few": ["Odpowiedziano na ", ["count"], " oczekujące żądania pytań"], "many": ["Odpowiedziano na ", ["count"], " oczekujących żądań pytań"], "one": ["Odpowiedziano na ", ["count"], " oczekujące żądanie pytania"], "other": ["Odpowiedziano na ", ["count"], " oczekujących żądań pytań"] }]
   ],
@@ -11863,6 +11864,7 @@
   "64b5bff3ff1d8420": "Standardowa szybkość",
   "3405455954d6cdc8": "Otwórz ustawienia agenta",
   "02d05fb70ffacf50": "Połącz agenta",
+  "f4ba42966ae76f57": "Nadaj Botowi nazwę.",
   "c07429ef849c64c3": "znacznik czasu zegar ustawienia regionalne system przeglądarka system operacyjny 12 godzinny 24 godzinny",
   "c078adba3169f37a": [
     [
@@ -15211,7 +15213,7 @@
   "a74b728f2a187284": "Tego Bota już nie ma.",
   "f37a5fbbca7097a6": "Utwórz Bota",
   "e5750cc10db844d4": "Najpierw dodaj projekt. Bot pracuje w projekcie.",
-  "efbae3dece79e873": "Najpierw skonfiguruj agenta. Bot pracuje z agentem.",
+  "c91c6cc0e6f1fc2b": "Najpierw połącz agenta lub zaloguj się do niego. Bot z nim pracuje.",
   "6d3eb3bfbd1915a8": "Co ma robić?",
   "163fdb8365a4e43d": "Na przykład: W dni robocze o 9 powiedz mi, co się zmieniło w Shop",
   "ff567f821242fb9e": "Dalej",
@@ -15219,6 +15221,10 @@
   "f7c93b1341f81b4e": "Dodaj rutynę",
   "4f6d32c458d75083": "Na początku wyłączona. Wypróbuj ją raz, potem włącz.",
   "15689c46ca7661c8": "Utwórz",
+  "65c1b9660ee2255d": "Nadaj rutynie nazwę.",
+  "9ec96a588f4c4f13": "Napisz, co ma robić rutyna.",
+  "f254dc834199dd69": "Wybierz godzinę rutyny.",
+  "62305d8c8d2edecf": "Wpisz nazwę gałęzi.",
   "39ca41c35271387c": "O stałej godzinie",
   "540dd274b2d9c14c": "Po nowym commicie",
   "e93c2c228d139917": "Wypchnięte commity",

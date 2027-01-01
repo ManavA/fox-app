@@ -60,6 +60,7 @@ export const runTaskCheck = Effect.fn("scheduledTasks.runTaskCheck")(function* (
   readonly folder: string;
   /** Storage cleanup removes a chat's folder copy but keeps its path; only the run recreates it. */
   readonly fallbackFolder: string | undefined;
+  readonly maxOutputBytes?: number | undefined;
 }) {
   const shell = (yield* HostProcess.isWindows) ? "cmd.exe" : "/bin/sh";
   const env = taskCheckEnvironment(yield* HostProcess.Environment);
@@ -78,7 +79,7 @@ export const runTaskCheck = Effect.fn("scheduledTasks.runTaskCheck")(function* (
       stdin: "",
       timeout: CHECK_TIMEOUT,
       timeoutBehavior: "timedOutResult",
-      maxOutputBytes: CHECK_OUTPUT_BYTES,
+      maxOutputBytes: input.maxOutputBytes ?? CHECK_OUTPUT_BYTES,
       outputMode: "truncate",
       onStdoutChunk: (chunk) => {
         printed.update(chunk);

@@ -11,6 +11,9 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { copySorted } from "./Array.ts";
 
+/** The entry of some agents that lets them choose the model. */
+export const isAutomaticModel = (model: string) => /^auto(?:matic)?$/iu.test(model.trim());
+
 const DEFAULT_PROVIDER_DRIVER_KIND = ProviderDriverKind.make("codex");
 
 export function modelSelectionCommandType(

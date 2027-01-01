@@ -1,7 +1,11 @@
 import type { BotWhen } from "@t3tools/contracts/bots";
+import type { CheckOutcome } from "../scheduledTasks/scheduledTaskCheck.ts";
 import type { ScheduledTaskSchedule } from "@t3tools/contracts/scheduledTask";
 
 const LOOK_EVERY_MS = 5 * 60_000;
+export const PULL_REQUESTS_SEEN = 1_000;
+/** Room for that many pull requests. */
+export const BOT_CHECK_BYTES = 256 * 1_024;
 
 /** Fixed commands that print ids and numbers, never words that somebody else wrote. */
 export const botCheck = (when: BotWhen): string | null => {
@@ -13,7 +17,7 @@ export const botCheck = (when: BotWhen): string | null => {
         ? `git ls-remote origin "refs/heads/${when.branch}" || exit 126`
         : `git rev-parse --verify "refs/heads/${when.branch}" || exit 126`;
     case "pull-request":
-      return "gh pr list --state open --limit 100 --json number,headRefOid || exit 126";
+      return `gh pr list --state open --limit ${PULL_REQUESTS_SEEN} --json number,headRefOid || exit 126`;
   }
 };
 
@@ -37,6 +41,31 @@ export const eventLines = (when: BotWhen, output: string): ReadonlyArray<string>
       return number === undefined || head === undefined ? [] : [`#${number} ${head}`];
     })
     .toSorted();
+};
+
+/** `git ls-remote` is content with a branch that is not there. */
+export const missingBranch = (when: BotWhen, check: CheckOutcome): CheckOutcome =>
+  when.type !== "commit" || check.outcome !== "passed" || eventLines(when, check.output).length > 0
+    ? check
+    : {
+        ...check,
+        outcome: "failed",
+        detail: `The branch "${when.branch}" was not found on origin.`,
+      };
+
+const numberOf = (line: string) => Number(/^#(\d+)/u.exec(line)?.[1]);
+/** The lines that were not there before. */
+export const newsOf = (
+  when: BotWhen,
+  before: ReadonlyArray<string>,
+  lines: ReadonlyArray<string>,
+): ReadonlyArray<string> => {
+  const known = new Set(before);
+  const news = lines.filter((line) => !known.has(line));
+  // An old one moves into a full list whenever another one closes.
+  if (when.type !== "pull-request" || before.length < PULL_REQUESTS_SEEN) return news;
+  const oldest = before.reduce((least, line) => Math.min(least, numberOf(line)), Infinity);
+  return news.filter((line) => numberOf(line) >= oldest);
 };
 
 const NEWS: Record<Exclude<BotWhen["type"], "time">, readonly [string, string]> = {

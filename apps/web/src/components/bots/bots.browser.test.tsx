@@ -19,8 +19,15 @@ import {
   PROJECT_ID,
   threadWithHistory,
 } from "../../../test/fakeEnvironment";
+import { useComposerDraftStore } from "~/composerDraftStore";
 import { openApp } from "../../../test/openApp";
-import { newChatPath, promptOf, sampleBot, startNewChat } from "../../../test/sampleBot";
+import {
+  newChatPath,
+  picturesOf,
+  promptOf,
+  sampleBot,
+  startNewChat,
+} from "../../../test/sampleBot";
 
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- The socket is the only fake layer.
 vi.mock(
@@ -216,4 +223,157 @@ it("an app that may not decide says so and can only pause", async () => {
   await expect.element(button("Delete").first()).toBeDisabled();
   await expect.element(page.getByLabelText("Role", { exact: true })).toBeDisabled();
   await expect.element(button("Pause")).toBeEnabled();
+});
+
+it("the page shows the new Bot before the list has it", async () => {
+  await page.viewport(1280, 900);
+  using _environment = installFakeEnvironment([threadWithHistory("home", 1)], { bots: true });
+  using computer = botComputer({ bots: [], mayDecide: true });
+  computer.answerWith(() => sampleBot());
+  await using _app = await openApp("/bots?make=true");
+  await page.getByLabelText("What should it do?").fill("Every day at 9, say what changed");
+  await button("Next").click();
+  await button("Make").click();
+  await expect.element(button("Pause")).toBeVisible();
+  expect(page.getByText("This Bot is gone.").query()).toBeNull();
+});
+
+it("a routine switched off and on again is the same, and the form says what it lacks", async () => {
+  await page.viewport(1280, 900);
+  using _environment = installFakeEnvironment([threadWithHistory("home", 1)], { bots: true });
+  using _computer = botComputer({ bots: [], mayDecide: true });
+  await using _app = await openApp("/bots?make=true");
+  await page.getByLabelText("What should it do?").fill("Every day at 9, say what changed");
+  await button("Next").click();
+  const add = page.getByRole("switch", { name: "Add a routine" });
+  await add.click();
+  await add.click();
+  const task = page.getByLabelText("What to do");
+  await expect.element(task).toHaveValue("Say what changed");
+  await task.fill("");
+  await expect.element(button("Make")).toBeDisabled();
+  await expect.element(page.getByText("Write what the routine should do.")).toBeVisible();
+});
+
+it("a note that comes or goes meanwhile leaves an open change as it is", async () => {
+  await page.viewport(390, 800);
+  using _environment = installFakeEnvironment([threadWithHistory("home", 1)], { bots: true });
+  using computer = botComputer({ bots: [sampleBot()], mayDecide: true });
+  await using _app = await openApp("/bots?bot=bot:morning");
+  await page.getByLabelText("Role", { exact: true }).fill("Be long.");
+  computer.show({
+    bots: [sampleBot({ notes: "Shop ships on Mondays.\n- New.", recentNotes: [] })],
+    mayDecide: true,
+  });
+  await expect
+    .element(page.getByText("The price list is in docs.").first())
+    .not.toBeInTheDocument();
+  await button("Save").click();
+  await vi.waitFor(() =>
+    expect(computer.actions).toMatchObject([
+      { action: "change", version: 3, notesFrom: "Shop ships on Mondays." },
+    ]),
+  );
+});
+
+it("without an agent or a project the page has the way to one", async () => {
+  await page.viewport(1280, 900);
+  using _environment = installFakeEnvironment([threadWithHistory("home", 1)], {
+    bots: true,
+    providers: [],
+  });
+  using _computer = botComputer({ bots: [], mayDecide: true });
+  await using app = await openApp("/bots?make=true");
+  await button("Connect an agent").click();
+  await vi.waitFor(() =>
+    expect(app.router.state.location).toMatchObject({
+      pathname: "/welcome",
+      search: { connect: true },
+    }),
+  );
+});
+
+it("the folded Bots still say that one needs the person, and no Bots take no room", async () => {
+  await page.viewport(1280, 900);
+  const asking = threadWithHistory("home", 1);
+  const waits = {
+    status: "waiting",
+    pendingRuntimeRequest: {
+      id: "request",
+      kind: "command",
+      createdAt: "2026-12-31T09:00:00.000Z",
+      status: "pending",
+    } as never,
+  } as const;
+  using _environment = installFakeEnvironment(
+    [{ ...asking, shell: { ...asking.shell, ...waits } }, threadWithHistory("other", 1)],
+    { bots: true },
+  );
+  using computer = botComputer({ bots: [sampleBot()], mayDecide: true });
+  await using _app = await openApp("/");
+  const group = page.getByTestId("sidebar-bots");
+  await expect.element(group.getByText("Needs you")).toBeVisible();
+  await group.getByRole("button", { name: /^Bots/u }).click();
+  await expect.element(group.getByText("Morning summary")).not.toBeInTheDocument();
+  await expect.element(group.getByText("Needs you")).toBeVisible();
+  await group.getByRole("button", { name: /^Bots/u }).click();
+  computer.show({ bots: [], mayDecide: true });
+  await expect.element(group).not.toBeInTheDocument();
+  const empty = [...document.querySelectorAll('[data-slot="sidebar-group"]')].filter(
+    (element) => element.childElementCount === 0,
+  );
+  expect(empty).toEqual([]);
+});
+
+it("the search of the model picker finds Bots, and a picked Bot gets the picture too", async () => {
+  await page.viewport(390, 800);
+  using _environment = installFakeEnvironment([threadWithHistory("home", 1)], { bots: true });
+  using _computer = botComputer({
+    bots: [sampleBot(), sampleBot({ botId: "bot:two", name: "Release watch" })],
+    mayDecide: true,
+  });
+  const home = scopeThreadRef(ENVIRONMENT_ID, ThreadId.make("home"));
+  useComposerDraftStore.getState().clearComposerContent(home);
+  await using _app = await openApp(newChatPath, () => startNewChat("", ["shot.png"]));
+  await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+  document.querySelector<HTMLElement>('[data-chat-provider-model-picker="true"]')!.click();
+  const bots = page.getByRole("region", { name: "Bots" });
+  await page.getByPlaceholder("Search models...").fill("morning");
+  await expect.element(bots.getByText("Release watch")).not.toBeInTheDocument();
+  await bots.getByRole("button", { name: "Morning summary" }).click();
+  await expect.element(page.getByTestId("bot-chat-bar")).toBeVisible();
+  expect(picturesOf(home)).toEqual(["shot.png"]);
+});
+
+it("a Bot's chat shows its agent, which only its page changes", async () => {
+  await page.viewport(1280, 900);
+  using _environment = installFakeEnvironment([threadWithHistory("home", 1)], { bots: true });
+  using _computer = botComputer({ bots: [sampleBot()], mayDecide: true });
+  await using _app = await openApp("/");
+  await page.getByTestId("sidebar-bots").getByText("Morning summary").click();
+  await expect.element(page.getByTestId("bot-chat-bar")).toBeVisible();
+  await vi.waitFor(() =>
+    expect(
+      document.querySelector<HTMLButtonElement>('[data-chat-provider-model-picker="true"]'),
+    ).toHaveProperty("disabled", true),
+  );
+});
+
+it("words that wait in the Bot's chat stay, and the person hears where theirs are", async () => {
+  await page.viewport(390, 800);
+  using _environment = installFakeEnvironment([threadWithHistory("home", 1)], { bots: true });
+  using _computer = botComputer({ bots: [sampleBot()], mayDecide: true });
+  const home = scopeThreadRef(ENVIRONMENT_ID, ThreadId.make("home"));
+  useComposerDraftStore.getState().setPrompt(home, "Older words");
+  await using _app = await openApp(newChatPath, () => startNewChat("Newer words"));
+  await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+  document.querySelector<HTMLElement>('[data-chat-provider-model-picker="true"]')!.click();
+  await page
+    .getByRole("region", { name: "Bots" })
+    .getByRole("button", { name: "Morning summary" })
+    .click();
+  await expect
+    .element(page.getByText("stays in your new chat", { exact: false }).first())
+    .toBeVisible();
+  expect(promptOf(home)).toBe("Older words");
 });

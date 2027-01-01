@@ -4380,13 +4380,11 @@ export default function Sidebar({
         }
       >
         {showThreadList ? (
-          <SidebarGroup>
-            <SidebarBots
-              shells={allThreads}
-              excludedEnvironmentIds={excludedEnvironmentIds}
-              openChatKey={routeThreadKey}
-            />
-          </SidebarGroup>
+          <SidebarBots
+            shells={allThreads}
+            excludedEnvironmentIds={excludedEnvironmentIds}
+            openChatKey={routeThreadKey}
+          />
         ) : null}
         <SidebarGroup className="flex-1" role="presentation">
           {showRecentSearches ? (

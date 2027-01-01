@@ -7,16 +7,23 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useRouter } from "@tanstack/react-router";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
-import { type DraftId, useComposerDraftStore } from "../../composerDraftStore";
+import {
+  composerDraftHasUserContent,
+  composerTargetKey,
+  type DraftId,
+  useComposerDraftStore,
+} from "../../composerDraftStore";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { environmentPresentations } from "../../state/presentation";
 import { formatEnvironmentQueryError } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
+import { movePreparingComposerImagesToThread } from "../chat/preparingComposerImages";
+import { toastManager } from "../ui/toast";
 
 export interface BotHost {
   readonly environmentId: EnvironmentId;
@@ -98,13 +105,20 @@ export const waitsForPerson = (shell: EnvironmentThreadShell) =>
 
 /** Opens a chat of a Bot and moves what a draft holds there, if nothing is written there yet. */
 export function useOpenBotChat() {
+  const gt = useGT();
   const router = useRouter();
   return (chat: ScopedThreadRef, from?: DraftId) => {
     const drafts = useComposerDraftStore.getState();
-    const written = from === undefined ? "" : (drafts.getComposerDraft(from)?.prompt ?? "");
-    if (from !== undefined && written.trim() && !drafts.getComposerDraft(chat)?.prompt.trim()) {
-      drafts.setPrompt(chat, written);
-      drafts.setPrompt(from, "");
+    if (from !== undefined) {
+      if (!composerDraftHasUserContent(drafts.getComposerDraft(chat))) {
+        drafts.moveComposerContent(from, chat);
+        movePreparingComposerImagesToThread(composerTargetKey(from), chat);
+      } else if (composerDraftHasUserContent(drafts.getComposerDraft(from))) {
+        toastManager.add({
+          type: "info",
+          title: gt`The Bot's chat holds a message that you have not sent. What you wrote now stays in your new chat.`,
+        });
+      }
     }
     return router.navigate({
       to: "/$environmentId/$threadId",

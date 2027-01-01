@@ -7,6 +7,7 @@ import {
 } from "@t3tools/client-runtime/environment";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import type { T3ProjectFile } from "@t3tools/contracts/t3ProjectFile";
@@ -119,6 +120,8 @@ export function createNewThreadHandler(router: AnyRouter) {
       /** Composer text for the draft, set before it shows. A draft with user text keeps it. */
       prompt?: string;
       modelSelection?: ModelSelection;
+      /** The permission it starts with instead of the saved one. */
+      runtimeMode?: RuntimeMode;
       /**
        * Opens the project's draft for this thread group, which joins the group when sent. It is
        * never the project's ordinary draft, and an ordinary call never opens or changes it.
@@ -212,7 +215,7 @@ export function createNewThreadHandler(router: AnyRouter) {
     const projectDefaultModelSelection = fallbackResolution.fallback
       ? fallbackResolution.selection
       : configuredDefaultModelSelection;
-    const defaultRuntimeMode = projectSettings.settings.defaultRuntimeMode;
+    const defaultRuntimeMode = options?.runtimeMode ?? projectSettings.settings.defaultRuntimeMode;
     const resolveModelSelectionOverride = (destinationDraftId: DraftId) =>
       options?.modelSelection ??
       resolveNewThreadModelSelectionOverride({
@@ -364,7 +367,9 @@ export function createNewThreadHandler(router: AnyRouter) {
         if (workspaceContext) {
           setDraftThreadContext(emptyStoredDraftThread.draftId, {
             ...workspaceContext,
-            ...(!isDraftAlreadyOpen ? { runtimeMode: defaultRuntimeMode } : {}),
+            ...(!isDraftAlreadyOpen || options?.runtimeMode !== undefined
+              ? { runtimeMode: defaultRuntimeMode }
+              : {}),
             ...(carryInteractionMode ? { interactionMode: carryInteractionMode } : {}),
           });
         }
@@ -392,7 +397,9 @@ export function createNewThreadHandler(router: AnyRouter) {
             preservePreviousDraft,
             ...workspaceContext,
             ...environmentOverride,
-            ...(!isDraftAlreadyOpen ? { runtimeMode: defaultRuntimeMode } : {}),
+            ...(!isDraftAlreadyOpen || options?.runtimeMode !== undefined
+              ? { runtimeMode: defaultRuntimeMode }
+              : {}),
             ...(carryInteractionMode ? { interactionMode: carryInteractionMode } : {}),
             // Also takes the group's current name.
             ...(group ? { group } : {}),
@@ -441,7 +448,7 @@ export function createNewThreadHandler(router: AnyRouter) {
         threadId: latestActiveDraftThread.threadId,
         preservePreviousDraft,
         createdAt: latestActiveDraftThread.createdAt,
-        runtimeMode: latestActiveDraftThread.runtimeMode,
+        runtimeMode: options?.runtimeMode ?? latestActiveDraftThread.runtimeMode,
         interactionMode: latestActiveDraftThread.interactionMode,
         ...environmentOverride,
         ...pickExplicitWorkspaceOptions(options),

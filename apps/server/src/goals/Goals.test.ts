@@ -38,6 +38,7 @@ import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAda
 import { FolderPrograms } from "../orchestration-v2/FolderPrograms.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import { BotChats } from "../bots/BotChats.ts";
 import * as DesktopHandoff from "../desktopHandoff.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -1179,3 +1180,28 @@ it.each([
 ])("the judge's answer %j is read strictly", (text, verdict) => {
   expect(readVerdict(text)).toEqual(verdict);
 });
+
+it.live("a Bot's chat takes no goal, which would send to it without its limits", () =>
+  Effect.gen(function* () {
+    const machine = yield* makeMachine({ work: () => Effect.succeed({}) });
+    const bot = {
+      botId: "bot:one",
+      kind: "own",
+      name: "Reviewer",
+      role: "",
+      notes: "",
+      mode: "approval-required",
+      taskId: null,
+      own: true,
+    } as const;
+    const refused = yield* Effect.flip(begin(machine)).pipe(
+      Effect.provide(
+        machine
+          .server()
+          .pipe(Layer.provide(Layer.succeed(BotChats, { of: () => Effect.succeed(bot) }))),
+      ),
+    );
+    expect(refused.message).toContain("belongs to a Bot");
+    expect(machine.seen).toEqual([]);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

@@ -7,7 +7,7 @@ import {
   isProviderRunnable,
   type ModelListSource,
 } from "@t3tools/shared/listedModels";
-import { normalizeSelectionOptions } from "@t3tools/shared/model";
+import { isAutomaticModel, normalizeSelectionOptions } from "@t3tools/shared/model";
 import {
   resolveProjectSettings,
   type LegacyProjectSettingsFields,
@@ -44,4 +44,23 @@ export function scheduledTaskDefaultModel(
     return normalizeSelectionOptions(selection, provider.driver, model?.capabilities);
   }
   return firstListedModel(source, projectId, hiddenDefaultInstanceId);
+}
+
+/** The same where a model must have a name: an agent's own choice of model is none. */
+export function namedDefaultModel(
+  source: ScheduledTaskModelSource | null,
+  project: Parameters<typeof scheduledTaskDefaultModel>[1],
+): ModelSelection | null {
+  if (!source) return null;
+  const named = {
+    ...source,
+    providers: source.providers.map((provider) => ({
+      ...provider,
+      models: provider.models.filter(({ slug }) => !isAutomaticModel(slug)),
+    })),
+  };
+  const configured = scheduledTaskDefaultModel(named, project);
+  return configured !== null && isAutomaticModel(configured.model)
+    ? firstListedModel(named, project?.id ?? null, configured.instanceId)
+    : configured;
 }

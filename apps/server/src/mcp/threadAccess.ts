@@ -30,6 +30,7 @@ import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as Option from "effect/Option";
 
+import { BotChats, modeOf } from "../bots/BotChats.ts";
 import type { OrchestratorV2Error } from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
@@ -230,7 +231,13 @@ export const loadCaller = Effect.fn("mcp.loadCaller")(function* () {
     scope,
     threads,
     caller,
-    limits: { runtimeMode: caller.runtimeMode, interactionMode: caller.interactionMode },
+    limits: {
+      runtimeMode: modeOf(
+        yield* Effect.flatMap(BotChats, (bots) => bots.of(caller)),
+        caller.runtimeMode,
+      ),
+      interactionMode: caller.interactionMode,
+    },
   } satisfies Caller;
 });
 

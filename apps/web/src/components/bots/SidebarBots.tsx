@@ -12,7 +12,7 @@ import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environmen
 import { Button } from "../ui/button";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { useSidebarMobile } from "../ui/sidebar";
+import { SidebarGroup, useSidebarMobile } from "../ui/sidebar";
 import { BotGlyph } from "./BotGlyph";
 import { botChats, type HostedBot, useBots, useOpenBotChat, waitsForPerson } from "./useBots";
 
@@ -43,49 +43,64 @@ export function SidebarBots({
         scopeThreadRef(shell.environmentId, shell.id),
       ]),
   );
+  const someAsks = bots.some((hosted) =>
+    botChats(hosted).some((chat) => waiting.has(scopedThreadKey(chat))),
+  );
   const leave = () => {
     if (isMobile) setOpenMobile(false);
   };
   return (
-    <section aria-label={gt`Bots`} className="group/bots mb-1" data-testid="sidebar-bots">
-      <div className="relative mx-0.5 flex h-8 items-center">
-        <div className="min-w-0 flex-1">
-          <CollapsibleSectionHeader expanded={expanded} onClick={() => setExpanded(!expanded)}>
-            {gt`Bots`}
-          </CollapsibleSectionHeader>
+    <SidebarGroup>
+      <section aria-label={gt`Bots`} className="group/bots mb-1" data-testid="sidebar-bots">
+        <div className="relative mx-0.5 flex h-8 items-center">
+          <div className="min-w-0 flex-1">
+            <CollapsibleSectionHeader
+              expanded={expanded}
+              onClick={() => setExpanded(!expanded)}
+              accessory={
+                expanded || !someAsks ? null : (
+                  <span className="shrink-0 text-warning-foreground">
+                    <T context="a Bot waits for an answer">Needs you</T>
+                  </span>
+                )
+              }
+            >
+              {gt`Bots`}
+            </CollapsibleSectionHeader>
+          </div>
+          <SharedTooltipTrigger
+            label={gt`Make a Bot`}
+            render={
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                className="shrink-0"
+                aria-label={gt`Make a Bot`}
+                onClick={() => {
+                  leave();
+                  void navigate({ to: "/bots", search: { make: true } });
+                }}
+              />
+            }
+          >
+            <PlusIcon />
+          </SharedTooltipTrigger>
         </div>
-        <SharedTooltipTrigger
-          label={gt`Make a Bot`}
-          render={
-            <Button
-              size="icon-xs"
-              variant="ghost-muted"
-              className="shrink-0"
-              aria-label={gt`Make a Bot`}
-              onClick={() => {
-                leave();
-                void navigate({ to: "/bots", search: { make: true } });
-              }}
-            />
-          }
-        >
-          <PlusIcon />
-        </SharedTooltipTrigger>
-      </div>
-      {expanded ? (
-        <ul>
-          {bots.map((hosted) => (
-            <BotRow
-              key={`${hosted.environmentId}:${hosted.bot.botId}`}
-              hosted={hosted}
-              openChatKey={openChatKey}
-              waiting={waiting}
-              onLeave={leave}
-            />
-          ))}
-        </ul>
-      ) : null}
-    </section>
+        {expanded ? (
+          <ul>
+            {bots.map((hosted) => (
+              <BotRow
+                key={`${hosted.environmentId}:${hosted.bot.botId}`}
+                hosted={hosted}
+                openChatKey={openChatKey}
+                waiting={waiting}
+                onLeave={leave}
+              />
+            ))}
+          </ul>
+        ) : null}
+      </section>
+    </SidebarGroup>
   );
 }
 

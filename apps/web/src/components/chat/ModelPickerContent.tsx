@@ -387,6 +387,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   /** Closes the list column, inside the popup's fixed height. */
   listFooter?: ReactNode;
   onAddProvider?: () => void;
+  onSearch?: ((query: string) => void) | undefined;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -410,7 +411,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     onRequestClose,
     onOpenProviderSetup,
   } = props;
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setQuery] = useState("");
+  const setSearchQuery = (query: string) => {
+    setQuery(query);
+    props.onSearch?.(query);
+  };
   // Fixed while the picker is open, so that a click never moves the rows under the pointer.
   const [recentModels] = useState(props.recentModels);
   const modelListRef = useRef<LegendListRef | null>(null);

@@ -21903,17 +21903,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       : dispatch;
   });
 
+  const chatOf = (threadId: ThreadId) =>
+    projectionStore.getThread(threadId).pipe(Effect.orElseSucceed(() => ({ id: threadId })));
   const dispatchWithReceipt: OrchestratorV2Shape["dispatch"] = (command) => {
     const bindsCheckout =
       command.type === "thread.create" ||
       command.type === "thread.workspace.move" ||
       (command.type === "thread.metadata.update" && command.worktreePath != null);
-    const accepted = bindsCheckout
-      ? threadDispatch.withDeletionLock(dispatchCommand(command))
-      : dispatchCommand(command);
-    const dispatch = BotChats.refusal(bots, command, commandThreadId(command), (threadId) =>
-      projectionStore.getThread(threadId).pipe(Effect.orElseSucceed(() => ({ id: threadId }))),
-    ).pipe(
+    const accepted = BotChats.withBotsAgent(bots, command, chatOf).pipe(
+      Effect.flatMap((admitted) =>
+        bindsCheckout
+          ? threadDispatch.withDeletionLock(dispatchCommand(admitted))
+          : dispatchCommand(admitted),
+      ),
+    );
+    const dispatch = BotChats.refusal(bots, command, commandThreadId(command), chatOf).pipe(
       Effect.flatMap((refusal) =>
         refusal === null
           ? accepted

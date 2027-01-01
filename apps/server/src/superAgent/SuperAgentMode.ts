@@ -16,7 +16,7 @@ import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
-import type { BotChatsShape } from "../bots/BotChats.ts";
+import { type BotChatsShape, modeOf } from "../bots/BotChats.ts";
 import * as DesktopComputerChannel from "../computerControl/DesktopComputerChannel.ts";
 import * as ServerSettings from "../serverSettings.ts";
 
@@ -74,7 +74,7 @@ export const effective = Effect.fnUntraced(function* <
   T extends Linked & Parameters<BotChatsShape["of"]>[0] & { readonly runtimeMode: RuntimeMode },
 >(mode: SuperAgentModeShape, bots: BotChatsShape, thread: T) {
   const bot = yield* bots.of(thread);
-  if (bot !== null) return bot.own ? { ...thread, runtimeMode: bot.mode } : thread;
+  if (bot !== null) return { ...thread, runtimeMode: modeOf(bot, thread.runtimeMode) };
   return thread.runtimeMode !== "full-access" && covers(thread) && (yield* mode.active)
     ? { ...thread, runtimeMode: "full-access" as const }
     : thread;

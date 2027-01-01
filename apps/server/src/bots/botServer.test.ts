@@ -11,9 +11,12 @@ import * as NetService from "@t3tools/shared/Net";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { connect, makeHome, startServer, until, uuid } from "../../testkit/DesktopServer.ts";
+import { mcpToolSession } from "../mcp/AcpMcpStdioBridge.ts";
+import { STARTS_NO_RUNS } from "./BotChats.ts";
 
 const projectId = ProjectId.make("project");
 const make = (prompt: string): BotAction => ({
@@ -31,6 +34,15 @@ const make = (prompt: string): BotAction => ({
   },
   routine: { title: "Report", prompt, when: { type: "time", timeOfDay: "09:00" } },
 });
+const decodeServers = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Array(
+      Schema.Struct({
+        env: Schema.Array(Schema.Struct({ name: Schema.String, value: Schema.String })),
+      }),
+    ),
+  ),
+);
 const freePort = Effect.flatMap(NetService.NetService, (net) =>
   net.reserveLoopbackPort("127.0.0.1"),
 );
@@ -124,5 +136,69 @@ it.live.runIf(unix)("a routine of a Supervised Bot asks the person", () =>
       client["orchestration.getThreadProjection"]({ threadId: tried!.routines[0]!.threadId! }),
       ({ runtimeRequests }) => runtimeRequests.some(({ status }) => status === "pending"),
     );
+  }).pipe(Effect.scoped, Effect.provide(NetService.layer)),
+);
+
+it.live.runIf(unix)("in the real server no other way leads into a Bot's chat or out of it", () =>
+  Effect.gen(function* () {
+    const { home, file } = yield* makeHome();
+    const port = yield* freePort;
+    yield* startServer(home, port);
+    const { client, createProject, send } = yield* connect(port);
+    yield* createProject(projectId, file("project"));
+    const bot = (yield* client["bot.action"](make("say-R1")))!;
+    const task = {
+      title: "From outside",
+      prompt: "say-T1",
+      enabled: true,
+      schedule: { type: "interval", everyMs: 3_600_000 },
+      projectId,
+      threadId: bot.homeThreadId,
+      workspaceStrategy: { type: "root" },
+      modelSelection: bot.agent,
+      runtimeMode: "approval-required",
+      interactionMode: "default",
+    } as const;
+    expect(yield* Effect.flip(client["scheduledTasks.upsert"](task))).toMatchObject({
+      message: expect.stringContaining("Bot"),
+    });
+    expect(
+      yield* Effect.flip(
+        client["goal.start"]({
+          threadId: bot.homeThreadId,
+          text: "say-G1",
+          checks: [],
+          limits: { turns: 3, minutes: 30 },
+          otherAgent: false,
+        }),
+      ),
+    ).toMatchObject({ message: expect.stringContaining("Bot") });
+
+    yield* send(bot.homeThreadId, "say-H1 [work]");
+    yield* until(
+      "its agent",
+      Effect.sync(() => NodeFS.existsSync(file("prompts.servers"))),
+      (found) => found,
+    );
+    const servers = decodeServers(NodeFS.readFileSync(file("prompts.servers"), "utf8"));
+    const env = new Map(servers[0]!.env.map(({ name, value }) => [name, value]));
+    const tools = yield* mcpToolSession({
+      endpoint: env.get("T3_ACP_MCP_ENDPOINT")!,
+      authorization: env.get("T3_ACP_MCP_AUTHORIZATION")!,
+      clientName: "test",
+    });
+    const refused = {
+      isError: true,
+      content: [{ text: expect.stringContaining(STARTS_NO_RUNS) }],
+    };
+    const schedule = {
+      prompt: "say-T2",
+      schedule: { type: "interval", everyMs: 3_600_000 },
+    };
+    expect(yield* tools.call("schedule_task", schedule)).toMatchObject(refused);
+    // Only the check of the tools stands before another computer.
+    expect(
+      yield* tools.call("schedule_task", { ...schedule, environmentId: "elsewhere" }),
+    ).toMatchObject(refused);
   }).pipe(Effect.scoped, Effect.provide(NetService.layer)),
 );

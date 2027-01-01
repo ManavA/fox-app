@@ -74,7 +74,14 @@ import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as ProcessRunner from "../processRunner.ts";
-import { botPrompt, eventLines } from "../bots/botEvents.ts";
+import {
+  BOT_CHECK_BYTES,
+  botPrompt,
+  eventLines,
+  missingBranch,
+  newsOf,
+} from "../bots/botEvents.ts";
+import * as BotChats from "../bots/BotChats.ts";
 import { makeBotRuns, ROUTINE_ON_BOT_PAGE } from "../bots/botRuns.ts";
 import { LinkedWork, WorkOrigin } from "../auth/WorkOrigin.ts";
 import { stopRunOf } from "../pairing/clientWork.ts";
@@ -150,6 +157,8 @@ const isThreadLaunchError = Schema.is(ThreadLaunchService.ThreadLaunchError);
 const isOrchestratorThreadMovedError = Schema.is(OrchestratorThreadMovedError);
 /** Before a stored print while its run is being sent. It matches no print, so a run that was not sent checks anew. */
 const SENDING_PRINT = "sending:";
+/** Parts what a Bot's run is about from what was there before it. */
+const BEFORE_PRINT = "\nbefore:\n";
 const PROMPT_TOO_LONG = "The filled-in prompt is too long.";
 const WEBHOOK_DELIVERY_RETENTION = 50;
 const WEBHOOK_DEDUPE_DELIVERY_RETENTION = 20;
@@ -651,15 +660,26 @@ export const layer = Layer.effect(
     const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
     const processRunner = yield* Effect.serviceOption(ProcessRunner.ProcessRunner);
     const botRuns = yield* makeBotRuns;
+    const bots = yield* BotChats.BotChats;
     const botFailure = (taskId: ScheduledTaskId) => (cause: unknown) =>
       taskError("Could not read the Bot of a routine.", { taskId, cause });
-    const requireOpen = (taskId: ScheduledTaskId) =>
-      botRuns.isClosed(taskId).pipe(
-        Effect.mapError(botFailure(taskId)),
-        Effect.flatMap((closed) =>
-          closed ? taskError(ROUTINE_ON_BOT_PAGE, { taskId }) : Effect.void,
+    const chatOf = (threadId: ThreadId) =>
+      threadManagement
+        .getThreadShell(threadId)
+        .pipe(Effect.map((shell) => shell ?? { id: threadId }));
+    const requireOpen = Effect.fnUntraced(
+      function* (taskId: ScheduledTaskId) {
+        if (yield* BotChats.ByBots) return;
+        if (yield* botRuns.isClosed(taskId))
+          return yield* taskError(ROUTINE_ON_BOT_PAGE, { taskId });
+        if ((yield* BotChats.callingBot(bots, chatOf)) !== null)
+          return yield* taskError(BotChats.STARTS_NO_RUNS, { taskId });
+      },
+      (check, taskId) =>
+        Effect.mapError(check, (cause) =>
+          isScheduledTaskError(cause) ? cause : botFailure(taskId)(cause),
         ),
-      );
+    );
     // Scratch, and a plain folder holding no repository, cannot hold a worktree; a plain
     // folder that holds repositories gets a task folder, as a hand-started thread does.
     // Checked at fire time too: rows saved before this fallback, or whose folder has
@@ -1020,7 +1040,7 @@ export const layer = Layer.effect(
       id: ScheduledTaskId,
       startedAtIso: string,
       webhookDeliveryId?: string,
-      printed?: string | null,
+      printed?: string,
     ) =>
       sql<{ task_id: string }>`
         UPDATE scheduled_tasks
@@ -1032,7 +1052,7 @@ export const layer = Layer.effect(
             last_run_queued = 0,
             pending_outcome_thread_id = NULL,
             pending_outcome_message_id = NULL
-            ${printed == null ? sql`` : sql`, gate_printed = ${SENDING_PRINT + printed}`}
+            ${printed === undefined ? sql`` : sql`, gate_printed = ${SENDING_PRINT + printed}`}
         WHERE task_id = ${id}
         RETURNING task_id
       `.pipe(
@@ -1629,6 +1649,7 @@ export const layer = Layer.effect(
     const checkTask = Effect.fn("ScheduledTaskService.checkTask")(function* (
       task: Pick<ScheduledTask, "threadId" | "projectId" | "workspaceStrategy">,
       script: string,
+      maxOutputBytes?: number,
     ) {
       if (Option.isNone(processRunner)) {
         return checkFailed("Gate scripts cannot run on this server.");
@@ -1666,6 +1687,7 @@ export const layer = Layer.effect(
         script,
         folder,
         fallbackFolder: thread === null ? undefined : root,
+        maxOutputBytes,
       });
     });
 
@@ -1676,6 +1698,12 @@ export const layer = Layer.effect(
       `.pipe(
         NodeSqliteClient.readOnly,
         Effect.map(([row]) => row?.gate_printed ?? null),
+        // A crash kept that run from starting, so what it was about is still new.
+        Effect.map((printed) =>
+          printed?.startsWith(SENDING_PRINT) && printed.includes(BEFORE_PRINT)
+            ? printed.slice(printed.indexOf(BEFORE_PRINT) + BEFORE_PRINT.length)
+            : printed,
+        ),
         Effect.orElseSucceed(() => null),
       );
 
@@ -1692,6 +1720,9 @@ export const layer = Layer.effect(
       // Read before reserving: nothing between the reservation and its release may fail.
       const startedAt = yield* localNow;
       const startedAtIso = iso(startedAt);
+      const runMessageId = MessageId.make(
+        `scheduled-task-message:${directRunFireKey(task.id, startedAt, trigger)}`,
+      );
       let persistedWebhook = false;
       const run = Effect.gen(function* () {
         // Re-read stale poll snapshots so deleted, paused or postponed tasks cannot fire.
@@ -1913,7 +1944,12 @@ export const layer = Layer.effect(
         let printedBefore: string | null = null;
         // Run now and webhook deliveries are explicit requests, so only timed runs check first.
         if (trigger === "scheduled" && active.gateScript !== undefined) {
-          const checked = yield* checkTask(active, active.gateScript);
+          const said = yield* checkTask(
+            active,
+            active.gateScript,
+            bot === null ? undefined : BOT_CHECK_BYTES,
+          );
+          const checked = bot === null ? said : missingBranch(bot.when, said);
           printedBefore = yield* lastPrinted(active.id);
           const lines =
             bot === null || checked.outcome !== "passed"
@@ -1921,8 +1957,8 @@ export const layer = Layer.effect(
               : eventLines(bot.when, checked.output);
           const ran = lines === null ? checked : { ...checked, printed: lines.join("\n") };
           if (lines !== null) {
-            const before = new Set(printedBefore?.split("\n"));
-            news = printedBefore === null ? [] : lines.filter((line) => !before.has(line));
+            news =
+              printedBefore === null ? [] : newsOf(bot!.when, printedBefore.split("\n"), lines);
             // The first look only remembers what is there, and what went away starts nothing.
             if (news.length === 0 && ran.printed !== printedBefore) {
               yield* sql`
@@ -1951,9 +1987,21 @@ export const layer = Layer.effect(
           }
         }
         if (bot !== null) {
+          // The person may have paused it during the check.
+          const now = yield* botRuns.of(active.id).pipe(Effect.mapError(botFailure(active.id)));
+          if (now === null || now.paused) {
+            return trigger === "scheduled"
+              ? yield* skipForBot("bot_paused")
+              : yield* taskError("The Bot is paused.", { taskId: active.id });
+          }
           const busy =
             active.threadId !== null &&
-            (yield* botRuns.isBusy(active.threadId).pipe(Effect.mapError(botFailure(active.id))));
+            ((yield* botRuns
+              .isBusy(active.threadId)
+              .pipe(Effect.mapError(botFailure(active.id)))) ||
+              (yield* unfinishedOccurrence(active.id, ThreadId.make(active.threadId), true).pipe(
+                Effect.orElseSucceed(() => null),
+              ))?.state === "awaiting");
           if (busy) {
             return trigger === "scheduled"
               ? yield* skipForBot("bot_busy")
@@ -1961,11 +2009,10 @@ export const layer = Layer.effect(
                   taskId: active.id,
                 });
           }
-          if (
-            trigger === "scheduled" &&
-            (yield* botRuns.isSpent(bot, startedAt).pipe(Effect.mapError(botFailure(active.id))))
-          )
-            return yield* skipForBot("bot_limit");
+          const spent = yield* botRuns
+            .reserve(now, runMessageId, startedAt)
+            .pipe(Effect.mapError(botFailure(active.id)));
+          if (trigger === "scheduled" && spent) return yield* skipForBot("bot_limit");
         }
         // A pause or edit while the checks above awaited wins; the next poll reads the saved task.
         if (
@@ -1990,7 +2037,16 @@ export const layer = Layer.effect(
         }
 
         if (webhook === undefined)
-          yield* markRunning(active.id, startedAtIso, undefined, check?.printed);
+          yield* markRunning(
+            active.id,
+            startedAtIso,
+            undefined,
+            check?.printed == null
+              ? undefined
+              : bot === null || printedBefore === null
+                ? check.printed
+                : check.printed + BEFORE_PRINT + printedBefore,
+          );
         else
           yield* sql
             .withTransaction(
@@ -2016,7 +2072,10 @@ export const layer = Layer.effect(
             ? directRunFireKey(active.id, startedAt, trigger)
             : `${active.id}:webhook:${webhook.deliveryId}`;
         const commandId = CommandId.make(`scheduled-task:${fireKey}`);
-        const messageId = MessageId.make(`scheduled-task-message:${fireKey}`);
+        const messageId =
+          webhook === undefined
+            ? runMessageId
+            : MessageId.make(`scheduled-task-message:${fireKey}`);
         const prompt =
           bot !== null
             ? botPrompt(active.prompt, bot.when, news)
@@ -2069,6 +2128,7 @@ export const layer = Layer.effect(
             );
 
         // Capture defects and interrupts too so dispatch failures still reach markCompleted.
+        const asBot = Effect.provideService(BotChats.ByBots, bot !== null);
         const dispatch =
           boundThreadId === null
             ? yield* Effect.exit(
@@ -2107,6 +2167,7 @@ export const layer = Layer.effect(
                     threadMode === "new_thread" ? Effect.void : bindThread(active, threadId),
                   ),
                   Effect.map((threadId) => ({ threadId, queued: false })),
+                  asBot,
                 ),
               )
             : yield* Effect.exit(
@@ -2117,6 +2178,7 @@ export const layer = Layer.effect(
                     threadId: boundThreadId,
                     queued: sent.delivery === "queued",
                   })),
+                  asBot,
                 ),
               );
 
@@ -2310,7 +2372,7 @@ export const layer = Layer.effect(
                 const next = new Set(active);
                 next.delete(task.id);
                 return next;
-              })
+              }).pipe(Effect.andThen(botRuns.release(runMessageId)))
             : Effect.void,
       );
     });
@@ -2610,7 +2672,7 @@ export const layer = Layer.effect(
                     last_run_error = 'Run was interrupted by a server restart.',
                     thread_id = ${recoveredThread(runCommandIds)},
                     next_run_at = ${retry ? iso(retryAt.value) : keepCadence && !unsent ? nextRunAfterRun(task, now, task.nextRunAt) : next},
-                    gate_printed = ${sending && keepCadence ? row.gate_printed!.slice(SENDING_PRINT.length) : row.gate_printed},
+                    gate_printed = ${sending && keepCadence ? row.gate_printed!.slice(SENDING_PRINT.length).split(BEFORE_PRINT)[0]! : row.gate_printed},
                     updated_at = ${iso(now)},
                     run_count = run_count + CASE WHEN ${retry ? 1 : 0} = 1 THEN 0 WHEN EXISTS (
                       SELECT 1 FROM scheduled_task_webhook_pending
@@ -2761,6 +2823,12 @@ export const layer = Layer.effect(
         }
         if (thread.projectId !== projectId) {
           return yield* taskError("That thread belongs to a different project.", { taskId });
+        }
+        if (!(yield* BotChats.ByBots) && (yield* bots.of(thread)) !== null) {
+          return yield* taskError(
+            "This chat belongs to a Bot. Add a routine on the Bot's page instead.",
+            { taskId },
+          );
         }
       },
     );
