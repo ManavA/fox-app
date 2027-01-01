@@ -39,6 +39,7 @@ package enum RouteKind: Sendable {
 package struct RouteState: Equatable, Sendable {
   package var active: URL?
   package var refused = Set<URL>()
+  package var canPairDirectly = false
   package init(active: URL? = nil, refused: Set<URL> = []) {
     self.active = active
     self.refused = refused
@@ -57,7 +58,11 @@ extension RemoteServer {
     SignIn(try Endpoint(base: base, credential: .stored), expectedID: id, store: store)
   }
 
-  package func routeState() async -> RouteState { await link.link.routeState }
+  package func routeState() async -> RouteState { await link.link.directRouteState() }
+
+  package func pairDirectly(at base: URL, environmentID: String, store: any SessionStore) async throws {
+    try await link.link.pairDirectly(at: base, environmentID: environmentID, store: store)
+  }
 
   /// False when this connection has ended and a new one is needed.
   package func changeRoutes(_ bases: [URL], renewed: URL? = nil, environmentID: String, store: any SessionStore) async throws -> Bool {

@@ -250,6 +250,32 @@ actor SignIn {
 
   struct PhoneCredential: Decodable, Sendable { let id, credential: String; let expiresAt: String? }
 
+  var canPairDirectly: Bool { opened && !signedOut && proof != nil && grant != nil }
+
+  func pairDirectly(at base: URL, environmentID: String, store: any SessionStore) async throws {
+    guard environment == environmentID, canPairDirectly, let proof else { throw FoxClientError.needsPairing }
+    try await renewIfNeeded()
+    let current = try await credential()
+    let issued: PhoneCredential = try await fetch("api/auth/pairing-token", token: current.token,
+      json: JSONEncoder().encode(["bindToSessionKey": true]))
+    do {
+      let next = SignIn(try Endpoint(base: base, credential: .pairing(issued.credential)),
+        expectedID: environmentID, store: store, proof: proof)
+      do {
+        let (socket, _) = try await next.open()
+        defer { socket.cancel() }
+        guard await socket.answers(), !signedOut else { throw FoxClientError.disconnected }
+        try Task.checkCancellation()
+      } catch {
+        try? await next.takeBack()
+        throw error
+      }
+    } catch {
+      try? await revokePhoneCredential(issued.id)
+      throw error
+    }
+  }
+
   func pairingToken() async throws -> String {
     struct Pair: Decodable { let credential: String }
     guard let grant else { throw FoxClientError.disconnected }

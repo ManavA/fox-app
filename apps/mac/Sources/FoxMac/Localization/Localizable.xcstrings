@@ -82927,6 +82927,7 @@
         }
       }
     },
+    "Pair directly": {"localizations":{"de":{"stringUnit":{"state":"translated","value":"Direkt koppeln"}},"es":{"stringUnit":{"state":"translated","value":"Emparejar directamente"}},"fr":{"stringUnit":{"state":"translated","value":"Associer directement"}},"ja":{"stringUnit":{"state":"translated","value":"直接ペアリング"}},"ko":{"stringUnit":{"state":"translated","value":"직접 페어링"}},"pl":{"stringUnit":{"state":"translated","value":"Sparuj bezpośrednio"}},"pt-BR":{"stringUnit":{"state":"translated","value":"Parear diretamente"}},"ru":{"stringUnit":{"state":"translated","value":"Связать напрямую"}},"sv":{"stringUnit":{"state":"translated","value":"Parkoppla direkt"}},"zh":{"stringUnit":{"state":"translated","value":"直接配对"}}}},
     "Add route": {
       "localizations": {
         "de": {

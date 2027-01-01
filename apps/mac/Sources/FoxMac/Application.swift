@@ -163,6 +163,7 @@ import FoxKit
   var askPlain: @MainActor (URL, NSWindow, @escaping () -> Void) -> Void = PlainAddress.ask
   var pairedServers: [String: RemoteServer] = [:]
   var routeStates: [String: RouteState] = [:]
+  var pairingRouteComputers = Set<String>()
   var pairedPermissions: [String: Set<String>] = [:]
   var disconnect: (() -> Void)?
   var shellArrived: (() -> Void)?

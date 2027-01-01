@@ -294,6 +294,17 @@ const http = NodeHttp.createServer((incoming, response) => {
     const answer = () => reply(200, { ticket: "fixture" });
     return trouble.has("slow-ticket") ? setTimeout(answer, 1500) : answer();
   }
+  if (path === "/api/auth/pairing-token") {
+    let text = "";
+    incoming.on("data", (part) => (text += part));
+    incoming.on("end", () => {
+      const bound = JSON.parse(text).bindToSessionKey === true && Boolean(incoming.headers.dpop);
+      log.push({ tag: "route.pairing", payload: { bound } });
+      if (!bound) return reply(403, {});
+      return reply(200, { id: "route-code", credential: "fixture" });
+    });
+    return;
+  }
   if (path === "/api/auth/clients/revoke") {
     let text = "";
     incoming.on("data", (part) => (text += part));

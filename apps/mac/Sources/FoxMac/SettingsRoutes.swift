@@ -57,6 +57,27 @@ extension Settings {
         if let self, let app { addRoute(to: id, app) }
       },
     ])
+    let config = host.answer("server.getConfig", on: id)
+    let capabilities = config?["environment"]?["capabilities"]
+    let reported = config?["directEndpoints"]?.elements ?? []
+    let target = host.environments.first { $0.id == id }
+    for base in Self.suggestedRoutes(reported, excluding: routes) {
+      let action: ActionButton
+      if state?.canPairDirectly == true, capabilities?["sessionKeyPairing"]?.bool == true,
+        capabilities?["accessTokenRenewal"]?.bool == true,
+        let target, host.can("access:write", on: target), PlainAddress.accepted(base, in: app.workspaceDefaults)
+      {
+        action = host.button("Pair directly", for: Self.spokenRoute(base)) { [weak app] in
+          guard let app else { return }
+          host.mutate(on: target) { _ in try await app.pairDirectRoute(base, to: id) }
+        }
+      } else {
+        action = host.button("Add route", for: Self.spokenRoute(base)) { [weak self, weak app] in
+          if let self, let app { addRoute(to: id, app, address: base.absoluteString) }
+        }
+      }
+      host.rows.item(RouteKind.name(base), base.absoluteString, controls: [action])
+    }
     guard routes.count > 1 else { return }
     for (index, base) in routes.enumerated() {
       let kind = RouteKind.name(base), address = base.absoluteString
@@ -91,6 +112,24 @@ extension Settings {
     }
   }
 
+  private static func suggestedRoutes(_ reported: [JSONValue], excluding saved: [URL]) -> [URL] {
+    var shown = saved
+    var suggestions = [URL]()
+    for entry in reported {
+      guard let raw = entry["httpBaseUrl"]?.string, var parts = URLComponents(string: raw),
+        Destination.allows(parts), parts.query == nil, parts.fragment == nil,
+        parts.path.isEmpty || parts.path == "/"
+      else { continue }
+      parts.path = ""
+      guard let base = parts.url, RouteKind(base) != .here || saved.contains(where: { RouteKind($0) == .here }),
+        !shown.contains(where: { RouteKind.same($0, base) })
+      else { continue }
+      shown.append(base)
+      suggestions.append(base)
+    }
+    return suggestions
+  }
+
   private static func spokenRoute(_ base: URL) -> String { RouteKind.name(base) + ", " + base.absoluteString }
 
   /// The button of the first address is gone after the move, so the keyboard goes on with the next one.
@@ -114,11 +153,11 @@ extension Settings {
     }
   }
 
-  private func addRoute(to id: String, _ app: Application) {
+  private func addRoute(to id: String, _ app: Application, address initialAddress: String = "") {
     guard let window, window.attachedSheet == nil else { return }
     let form = SettingsForm(workspace.s, title: "Add route", verb: "Add route", language: workspace.p.language)
     form.note("Enter another address of this computer and a pairing code from it. A pairing link needs no code.")
-    let address = form.field("Address or pairing link"), code = form.field("Pairing code")
+    let address = form.field("Address or pairing link", value: initialAddress), code = form.field("Pairing code")
     var work: Task<Void, Never>?
     form.present(on: window, onClose: { work?.cancel() }) { [weak self, weak form, weak address, weak code, weak app] in
       guard let form, let app, work == nil else { return "" }

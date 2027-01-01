@@ -61,6 +61,8 @@ extension Application {
 
   func addRoute(_ link: URL, to id: String) async throws {
     guard let store = pairedSessionStore, keepsRoutes(id) else { throw FoxClientError.rejected("Pairing is unavailable.") }
+    guard pairingRouteComputers.insert(id).inserted else { throw FoxClientError.rejected("Pairing is unavailable.") }
+    defer { pairingRouteComputers.remove(id) }
     let base: URL
     do { base = try await RemoteServer.pairRoute(link, environmentID: id, store: store) } catch FoxClientError.environmentChanged {
       throw FoxClientError.rejected("That address reaches a different computer. Add that one by itself.")
@@ -73,6 +75,23 @@ extension Application {
     }
     guard keepsRoutes(id), !Task.isCancelled else {
       await dropUnsaved(link, id)
+      throw CancellationError()
+    }
+    await saveRoutes(RouteKind.adding(base, to: routes(of: id)), of: id, renewed: base)
+  }
+
+  func pairDirectRoute(_ base: URL, to id: String) async throws {
+    guard let store = pairedSessionStore, keepsRoutes(id), PlainAddress.accepted(base, in: workspaceDefaults),
+      !routes(of: id).contains(where: { RouteKind.same($0, base) }),
+      let remote = (computers.first { $0.id == id }?.raw ?? (id == homeID ? workspace.server as? RemoteServer : nil))
+    else { throw FoxClientError.rejected("Pairing is unavailable.") }
+    guard pairingRouteComputers.insert(id).inserted else { throw FoxClientError.rejected("Pairing is unavailable.") }
+    defer { pairingRouteComputers.remove(id) }
+    try await remote.pairDirectly(at: base, environmentID: id, store: store)
+    guard keepsRoutes(id), !Task.isCancelled else {
+      if !routes(of: id).contains(where: { RouteKind.same($0, base) }) {
+        try? await store.save(nil, base: base, environmentID: id)
+      }
       throw CancellationError()
     }
     await saveRoutes(RouteKind.adding(base, to: routes(of: id)), of: id, renewed: base)
