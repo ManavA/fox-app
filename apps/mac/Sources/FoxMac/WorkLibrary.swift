@@ -55,7 +55,7 @@
       for source in sources ?? [] {
         for thread in source.threads {
           let open = peerChatAction(
-            thread.threadId, environment: source.environmentId, title: thread.title)
+            thread.threadId, environment: source.environmentId, title: thread.title, place: source.label)
           rows.item(
             thread.title,
             source.label + (thread.failed == true ? " (Failed)" : " (Waiting for a reply)"),
@@ -88,7 +88,7 @@
         let machine = groups?.computers?.first { $0.environmentId == worker.environmentId }?.label
         let open =
           worker.threadId.map {
-            peerChatAction($0, environment: worker.environmentId, title: worker.title)
+            peerChatAction($0, environment: worker.environmentId, title: worker.title, place: machine)
           } ?? []
         rows.item(
           worker.title,
@@ -115,14 +115,13 @@
       let environment, thread: String
     }
 
-    private func peerChatAction(_ thread: String, environment: String, title: String) -> [NSView] {
-      guard let workspace, let destination = workspace.here.destination else { return [] }
-      let url = destination.base.appending(component: "linked")
-        .appending(component: destination.environmentID).appending(component: environment)
-        .appending(component: thread)
-      return [
-        rows.action("Open", for: title) { [weak workspace] in workspace?.openPairedChat(url, title: title) }
-      ]
+    private func peerChatAction(_ thread: String, environment: String, title: String, place: String?) -> [NSView] {
+      [rows.action("Open", for: title) { [weak workspace] in
+        guard let workspace else { return }
+        let id = environment == workspace.owner?.root.homeID ? thread : ComputerID.join(environment, thread)
+        if ComputerID.computer(id) == nil || workspace.computer(for: id) != nil { return workspace.open(id) }
+        workspace.readLinkedChat(thread, on: environment, from: workspace.hereID, title: title, place: place)
+      }]
     }
 
     override func layout() {
@@ -154,23 +153,6 @@
       panel.contentView = view
       workLibrary = panel
       panel.makeKeyAndOrderFront(nil)
-    }
-
-    func openPairedChat(_ url: URL, title: String) {
-      let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 720),
-        styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-      window.isReleasedWhenClosed = false
-      window.appearanceSource = self.window
-      window.title = title
-      let browser = Browser(s)
-      browser.usesPreviewControls = false
-      browser.address.stringValue = url.absoluteString
-      window.contentView = browser
-      window.center()
-      window.makeKeyAndOrderFront(nil)
-      browser.loadPage()
-      pairedChats.removeAll { !$0.isVisible }
-      pairedChats.append(window)
     }
   }
 #endif

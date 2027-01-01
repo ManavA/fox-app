@@ -636,8 +636,8 @@ final class Workspace: Surface {
       }
     }
     var workLibrary: NSWindow?
-    var pairedChats = [NSWindow]()
   #endif
+  var pairedChats = [NSWindow]()
   var palette: Palette?
   var commands = [Command]() { didSet { sidebarShortcuts() } }
   var sharedKeybindings: SettingsKeybindings?
@@ -1221,6 +1221,9 @@ final class Workspace: Surface {
         panel.contentView = view
       }
     #endif
+    for window in pairedChats {
+      if let old = window.contentView as? LinkedChatView { window.contentView = old.again(s) }
+    }
     for host in Array(panes.values) + Array(parked.values) { host.configure(s, appearancePreview ?? p) }
     for host in Array(panes.values) + Array(parked.values) {
       guard let chat = host.content as? Conversation, chat.transcript.receivedInitialSnapshot else { continue }
