@@ -90,16 +90,16 @@ it.live("ten library changes end with the right answer for every app", () =>
     yield* look;
     assert.deepStrictEqual(machine.started, []);
 
+    change("Explain price", { "README.md": "price(amount)\n" });
+    script({}, () => nothingToDo);
+    yield* look;
+    yield* ended("1. Only the library's text changed");
+
     change("Rename price to format", { "price.mjs": second });
     script({}, adapts);
     yield* look;
-    const renamed = yield* ended("1. Function renamed, every app follows");
+    const renamed = yield* ended("2. Function renamed, every app follows");
     assert.isTrue(renamed.apps.every(({ changedTests }) => changedTests.length === 0));
-
-    change("Explain format", { "README.md": "format(amount)\n" });
-    script({}, () => nothingToDo);
-    yield* look;
-    yield* ended("2. Only the library's text changed");
 
     change("Note one", { "README.md": "one\n" });
     script({ billing: does({ "price.mjs": second }) }, adapts);
@@ -201,8 +201,8 @@ it.live("ten library changes end with the right answer for every app", () =>
     assert.deepStrictEqual(
       results.map(([, apps]) => apps),
       [
-        all("passed"),
         all("unchanged"),
+        all("passed"),
         { ...all("passed"), billing: "failed" },
         {
           shop: "not-finished: no-commit",

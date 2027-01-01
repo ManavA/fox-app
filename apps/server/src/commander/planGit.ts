@@ -9,11 +9,11 @@ import * as Schema from "effect/Schema";
 
 import { ServerConfig } from "../config.ts";
 import * as ProjectService from "../project/ProjectService.ts";
-import { type ExecuteGitInput, GitVcsDriver } from "../vcs/GitVcsDriver.ts";
 import { checkEnvironment } from "../checkEnvironment.ts";
+import { type ExecuteGitInput, GitVcsDriver, RepositoryHooks } from "../vcs/GitVcsDriver.ts";
 
 export class PlanGitError extends Schema.TaggedError<PlanGitError>()("PlanGitError", {
-  problem: Schema.Literals(["unreachable", "no-branch", "git"]),
+  problem: Schema.Literals(["unreachable", "no-branch", "git", "moved"]),
   detail: Schema.String,
 }) {
   override get message(): string {
@@ -24,8 +24,6 @@ const fail = (problem: NonNullable<PlanLook["problem"]>, detail: string) =>
   new PlanGitError({ problem, detail });
 
 const NETWORK_TIMEOUT_MS = 30_000;
-/** A repository's hooks can run files that an agent committed. */
-const NO_HOOKS = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"];
 const planRef = (planId: string) => `refs/fox/plans/${planId}`;
 const lines = (text: string) => text.split("\0").filter((line) => line !== "");
 
@@ -48,12 +46,16 @@ export const makePlanGit = Effect.gen(function* () {
       .execute({
         operation: "commander.git",
         cwd,
-        args: [...NO_HOOKS, ...args],
+        args: ["-c", "core.fsmonitor=false", ...args],
         timeoutMs: 120_000,
         env: withoutSecrets,
         ...options,
       })
-      .pipe(Effect.mapError((error) => fail("git", error.detail)));
+      .pipe(
+        // A hook, of the repository or of Git's settings, can run files that an agent committed.
+        Effect.provideService(RepositoryHooks, { _tag: "none" }),
+        Effect.mapError((error) => fail("git", error.detail)),
+      );
   const line = (cwd: string, args: ReadonlyArray<string>, options?: Partial<ExecuteGitInput>) =>
     execute(cwd, args, options).pipe(Effect.map(({ stdout }) => stdout.trim()));
   const optional = (cwd: string, args: ReadonlyArray<string>, options?: Partial<ExecuteGitInput>) =>
@@ -74,7 +76,7 @@ export const makePlanGit = Effect.gen(function* () {
     const folder = project.value.workspaceRoot;
     if (approved !== undefined && folder !== approved) {
       return yield* fail(
-        "git",
+        "moved",
         `${project.value.title} is now in ${folder}. The plan was made for ${approved}.`,
       );
     }
@@ -208,6 +210,11 @@ export const makePlanGit = Effect.gen(function* () {
     );
   };
 
+  const isBasedOn = (folder: string, base: string, commit: string) =>
+    execute(folder, ["merge-base", "--is-ancestor", base, commit], {
+      allowNonZeroExit: true,
+    }).pipe(Effect.map(({ exitCode }) => exitCode === 0));
+
   return {
     folderOf,
     headOf,
@@ -222,11 +229,38 @@ export const makePlanGit = Effect.gen(function* () {
       ),
     commitOf,
     inCleanCopy,
+    /** The newest commit that changed this part of the repository. */
+    lastChange: (folder: string, head: string) =>
+      optional(folder, ["rev-list", "--max-count=1", head, "--", "."]),
+    /** A commit with both, on no branch. Empty when they do not go together by themselves. */
+    joined: Effect.fn("planGit.joined")(function* (folder: string, base: string, commit: string) {
+      if (yield* isBasedOn(folder, base, commit)) return commit;
+      const tree = yield* optional(folder, ["merge-tree", "--write-tree", base, commit]);
+      if (tree === "") return "";
+      const fox = ["-c", "user.name=Fox", "-c", "user.email=fox@localhost"];
+      const parents = ["-p", base, "-p", commit];
+      return yield* optional(folder, [
+        ...fox,
+        "commit-tree",
+        "--no-gpg-sign",
+        tree,
+        ...parents,
+        "-m",
+        "Check",
+      ]);
+    }),
+    /**
+     * Whether the project has what a commit brought: merging it would change nothing. So it counts
+     * too when the person squashed or picked it.
+     */
+    contains: Effect.fn("planGit.contains")(function* (folder: string, commit: string) {
+      if (yield* isBasedOn(folder, commit, "HEAD")) return true;
+      // Git before 2.38 cannot tell, and then only a real merge counts.
+      const merged = yield* optional(folder, ["merge-tree", "--write-tree", "HEAD", commit]);
+      return merged !== "" && merged === (yield* optional(folder, ["rev-parse", "HEAD^{tree}"]));
+    }),
     parentOf: (folder: string, commit: string) => commitOf(folder, `${commit}~1`),
-    isBasedOn: (folder: string, base: string, commit: string) =>
-      execute(folder, ["merge-base", "--is-ancestor", base, commit], {
-        allowNonZeroExit: true,
-      }).pipe(Effect.map(({ exitCode }) => exitCode === 0)),
+    isBasedOn,
     isUntouched: (copy: string) =>
       line(copy, ["status", "--porcelain", "--untracked-files=normal"]).pipe(
         Effect.map((status) => status === ""),

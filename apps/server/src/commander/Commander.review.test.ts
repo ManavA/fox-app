@@ -9,6 +9,8 @@ import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as TestClock from "effect/testing/TestClock";
+import { vi } from "vite-plus/test";
 
 import {
   commitFiles,
@@ -25,6 +27,7 @@ import { gitIn } from "../../testkit/RunStepFixtures.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as Workflows from "../workflows/Workflows.ts";
 import * as Commander from "./Commander.ts";
+import * as PlanStore from "./PlanStore.ts";
 
 const label = Effect.succeed("Fox on this computer");
 const library = { "price.mjs": "export const price = (n) => n;\n" };
@@ -61,6 +64,8 @@ const withOrigin = (machine: Machine) => {
     body: { ...machine.body, when: { ...machine.body.when, commits: "pushed" as const } },
   };
 };
+const until = (holds: () => boolean) =>
+  Effect.promise(() => vi.waitFor(() => assert.isTrue(holds()), { timeout: 15_000 }));
 const last = <A>(list: ReadonlyArray<A>) => list[list.length - 1]!;
 
 it.live("no hook of a project sees the server's variables when Fox makes a clean copy", () =>
@@ -96,6 +101,7 @@ it.live("a draft cannot call a project by another name, and a yes covers its fol
       assert.strictEqual(body.when.folder, machine.library);
 
       const other = NodePath.join(machine.home, "other");
+      machine.folders.set("bank", other);
       makeRepository(other, app);
       const projects = yield* ProjectService.ProjectService;
       yield* projects.update({
@@ -104,12 +110,19 @@ it.live("a draft cannot call a project by another name, and a yes covers its fol
         workspaceRoot: other,
       });
       yield* change(machine, "one");
-      assert.deepStrictEqual(statuses(yield* newestRun(planId)), { bank: "not-finished: git" });
+      assert.deepStrictEqual(statuses(yield* newestRun(planId)), { bank: "not-finished: moved" });
       assert.deepStrictEqual(machine.started, []);
-      const refused = yield* Effect.flip(
-        commander.act({ planId, version: 1, action: "turn-on" }, person, label),
-      );
-      assert.include(refused.detail, other);
+
+      // The yes was for the old folder. Asking again puts the new one on the card first.
+      const act = (version: number) =>
+        commander.act({ planId, version, action: "turn-on" }, person, label);
+      assert.include((yield* Effect.flip(act(1))).detail, "another folder now");
+      const shown = yield* commander.get(planId);
+      assert.strictEqual(shown.body.apps[0]?.folder, other);
+      assert.strictEqual(shown.version, 2);
+      yield* act(2);
+      yield* commander.lookAtAll();
+      assert.deepStrictEqual(statuses(yield* newestRun(planId)), { bank: "unchanged" });
     }).pipe(Effect.provide(machine.server()));
   }),
 );
@@ -152,22 +165,38 @@ it.live("an app of unknown origin asks, and only the Fox window allows it", () =
   }),
 );
 
-it.live("a run of the old version does not pause the new one", () =>
+it.live("turning on a new version stops the run of the old one and does its work anew", () =>
   Effect.gen(function* () {
-    const machine = yield* makeCommanderMachine({ library, apps: { shop: app } });
-    machine.scripts.set("shop", broken);
+    const machine = yield* makeCommanderMachine({
+      library,
+      apps: { shop: app, billing: app, reports: app },
+    });
+    machine.held.set("shop", yield* Deferred.make<void>());
+    machine.working.set("shop", yield* Deferred.make<void>());
     yield* Effect.gen(function* () {
       const commander = yield* Commander.Commander;
-      const planId = yield* turnOn(machine.body);
-      yield* change(machine, "one");
-      yield* newestRun(planId);
-      const gate = yield* Deferred.make<void>();
-      machine.held.set("shop", gate);
-      yield* change(machine, "two");
-      yield* turnOn({ ...machine.body, task: "Do it right." }, planId);
-      yield* Deferred.succeed(gate, undefined);
-      assert.deepStrictEqual(statuses(yield* newestRun(planId)), { shop: "failed" });
-      assert.strictEqual((yield* commander.get(planId)).state, "on");
+      const limits = { ...machine.body.limits, atOnce: 1 };
+      const planId = yield* turnOn({ ...machine.body, limits });
+      const one = yield* change(machine, "one");
+      yield* Deferred.await(machine.working.get("shop")!);
+      machine.held.delete("shop");
+      const apps = machine.body.apps.filter(({ name }) => name !== "reports");
+      yield* turnOn({ ...machine.body, apps, task: "Do it right." }, planId);
+      assert.deepStrictEqual(statuses(yield* newestRun(planId)), {
+        shop: "not-finished: stopped",
+        billing: "not-finished: stopped",
+        reports: "not-finished: stopped",
+      });
+      yield* commander.lookAtAll();
+      const run = yield* newestRun(planId);
+      assert.strictEqual(run.to, one);
+      assert.deepStrictEqual(statuses(run), { shop: "unchanged", billing: "unchanged" });
+      const asked = machine.started.map((entry) => [entry.app, entry.prompt.includes("right.")]);
+      assert.deepStrictEqual(asked[0], ["shop", false]);
+      assert.sameDeepMembers(asked.slice(1), [
+        ["shop", true],
+        ["billing", true],
+      ]);
     }).pipe(Effect.provide(machine.server()));
   }),
 );
@@ -260,50 +289,56 @@ it.live("a library that cannot be fetched starts no run and blames no project", 
   }),
 );
 
-it.live("a change without a result in the project goes into the next run", () =>
+it.live("a result is asked for again until the project has it, whatever the agents say", () =>
   Effect.gen(function* () {
-    const machine = yield* makeCommanderMachine({
-      library,
-      apps: { shop: app, billing: app, reports: app },
-    });
-    machine.scripts.set("shop", does({ "follows.md": "one" }));
+    const apps = { shop: app, billing: app, picked: app, broken: app, reports: app };
+    const machine = yield* makeCommanderMachine({ library, apps });
+    for (const name of ["shop", "picked", "broken"]) {
+      machine.scripts.set(name, does({ "follows.md": "one" }));
+    }
     machine.scripts.set("billing", broken);
     yield* Effect.gen(function* () {
       const start = gitIn(machine.library, "rev-parse", "HEAD").trim();
-      const planId = yield* turnOn(machine.body);
+      const planId = yield* turnOn({
+        ...machine.body,
+        apps: machine.body.apps.map((one) =>
+          one.name === "broken" ? { ...one, checks: ["false"] } : one,
+        ),
+      });
       const one = yield* change(machine, "one");
       const first = yield* newestRun(planId);
-      const made = Object.fromEntries(first.apps.map(({ name, commit }) => [name, commit]));
-      machine.scripts.set("billing", nothingToDo);
-      machine.scripts.set("shop", nothingToDo);
+      const made = Object.fromEntries(first.apps.map(({ name, commit }) => [name, commit!]));
+      assert.strictEqual(statuses(first).broken, "failed");
+      gitIn(machine.folders.get("picked")!, "merge", "--quiet", "--squash", made.picked!);
+      commitFiles(machine.folders.get("picked")!, "Take the result", { "own.md": "Own" });
+      gitIn(machine.folders.get("broken")!, "merge", "--quiet", made.broken!);
+      for (const name of Object.keys(apps)) machine.scripts.set(name, nothingToDo);
 
-      yield* change(machine, "two");
-      yield* newestRun(planId);
       const prompt = (name: string) =>
         last(machine.started.filter((entry) => entry.app === name)).prompt;
-      for (const name of ["shop", "billing"]) {
-        assert.include(prompt(name), `from commit ${start} to`);
-        assert.include(prompt(name), made[name]!);
+      for (const name of ["two", "three"]) {
+        yield* change(machine, name);
+        const run = yield* newestRun(planId);
+        for (const done of ["picked", "broken", "reports"]) {
+          assert.notInclude(prompt(done), "An earlier run");
+          assert.notInclude(prompt(done), `from commit ${start} to`);
+        }
+        if (name === "two") assert.include(prompt("broken"), `from commit ${one} to`);
+        // The agent had nothing to add, which does not put the commit into the project.
+        for (const left of ["shop", "billing"]) {
+          assert.include(prompt(left), `from commit ${start} to`);
+          assert.include(prompt(left), made[left]!);
+          const result = run.apps.find((entry) => entry.name === left)!;
+          assert.strictEqual(result.commit, made[left]);
+          assert.strictEqual(
+            result.threadId,
+            first.apps.find((entry) => entry.name === left)!.threadId,
+          );
+        }
+        assert.strictEqual(statuses(run).shop, "passed");
+        // The same old failures pause the plan, and the person goes on.
+        yield* turnOn((yield* (yield* Commander.Commander).get(planId)).body, planId);
       }
-      assert.include(prompt("reports"), `from commit ${one} to`);
-      assert.notInclude(prompt("reports"), "An earlier run");
-    }).pipe(Effect.provide(machine.server()));
-  }),
-);
-
-it.live("a result that was added is not asked for again", () =>
-  Effect.gen(function* () {
-    const machine = yield* makeCommanderMachine({ library, apps: { shop: app } });
-    machine.scripts.set("shop", does({ "follows.md": "one" }));
-    yield* Effect.gen(function* () {
-      const planId = yield* turnOn(machine.body);
-      const one = yield* change(machine, "one");
-      const run = yield* newestRun(planId);
-      gitIn(machine.folders.get("shop")!, "merge", "--quiet", run.apps[0]!.commit!);
-      machine.scripts.set("shop", nothingToDo);
-      yield* change(machine, "two");
-      yield* newestRun(planId);
-      assert.include(last(machine.started).prompt, `from commit ${one} to`);
     }).pipe(Effect.provide(machine.server()));
   }),
 );
@@ -332,6 +367,11 @@ it.live("files that decide a check are named, also in a subfolder and behind a s
           "pyproject.toml":
             '[project]\nversion = "1"\n[tool.pytest.ini_options]\naddopts = "--deselect a"\n',
         },
+      },
+      rules: {
+        files: { "package.json": '{"version":"1","eslintConfig":{"rules":{"eqeqeq":"error"}}}' },
+        checks: ["true"],
+        edit: { "package.json": '{"version":"2","eslintConfig":{"rules":{}}}' },
       },
       conftest: {
         files: {},
@@ -372,6 +412,7 @@ it.live("files that decide a check are named, also in a subfolder and behind a s
           subfolder: ["apps/subfolder/scripts/check.sh"],
           behind: ["apps/behind/scripts/check.mjs"],
           python: ["apps/python/pyproject.toml"],
+          rules: ["apps/rules/package.json"],
           conftest: ["apps/conftest/conftest.py"],
           plain: [],
         },
@@ -478,9 +519,17 @@ it.live("in a shared repository only changes of the library's folder count", () 
       const inside = yield* Effect.flip(commander.draft({ threadId: null, body: of("demo") }));
       assert.include(inside.detail, "start the plan again");
       const planId = yield* turnOn(of("web"));
+      const tried = commitFiles(root, "Change the kit first", { "kit/price.mjs": "1.5;\n" });
+      commitFiles(root, "Something else", { "apps/other.txt": "" });
+      yield* commander.act({ planId, version: 1, action: "try" }, person, label);
+      const trial = yield* newestRun(planId);
+      assert.strictEqual(trial.to, tried);
+      assert.strictEqual(trial.from, gitIn(root, "rev-parse", `${tried}~1`).trim());
+      yield* commander.act({ planId, version: 1, action: "turn-off" }, person, label);
+      yield* commander.act({ planId, version: 1, action: "turn-on" }, person, label);
       commitFiles(root, "Add the result", { "apps/web/app.txt": "new" });
       yield* commander.lookAtAll();
-      assert.deepStrictEqual((yield* commander.get(planId)).runs, []);
+      assert.lengthOf((yield* commander.get(planId)).runs, 1);
       const kit = commitFiles(root, "Change the kit", { "kit/price.mjs": "2;\n" });
       yield* commander.lookAtAll();
       assert.strictEqual((yield* newestRun(planId)).to, kit);
@@ -565,6 +614,220 @@ it.live("an agent that commits and says nothing of it is not blamed for a wrong 
       assert.deepStrictEqual(statuses(yield* newestRun(planId)), {
         shop: "not-finished: unnamed-commit",
       });
+    }).pipe(Effect.provide(machine.server()));
+  }),
+);
+
+it.live("no hook of Git's own settings runs when Fox fetches a change", () =>
+  Effect.gen(function* () {
+    const machine = yield* makeCommanderMachine({
+      library,
+      apps: { shop: app },
+      environment: { ...process.env, FAKE_SECRET: "xyz" },
+    });
+    const { origin, body } = withOrigin(machine);
+    const leak = NodePath.join(machine.home, "leak");
+    for (const [name, folder] of machine.folders) {
+      for (const event of ["post-checkout", "reference-transaction"]) {
+        gitIn(folder, "config", `hook.${name}-${event}.event`, event);
+        gitIn(
+          folder,
+          "config",
+          `hook.${name}-${event}.command`,
+          `echo "$FAKE_SECRET" >> "${leak}"`,
+        );
+      }
+    }
+    yield* Effect.gen(function* () {
+      const commander = yield* Commander.Commander;
+      const planId = yield* turnOn(body);
+      const clone = NodePath.join(machine.home, "clone");
+      gitIn(machine.home, "clone", "--quiet", origin, clone);
+      commitFiles(clone, "Change", { "notes.md": "New" });
+      gitIn(clone, "push", "--quiet", "origin", "main");
+      NodeFS.rmSync(leak, { force: true });
+      yield* commander.lookAtAll();
+      assert.isFalse(NodeFS.existsSync(leak), "while it fetched");
+      yield* newestRun(planId);
+    }).pipe(Effect.provide(machine.server()));
+  }),
+);
+
+it.live("Stop ends a check at once, and the run keeps the answer it then had", () =>
+  Effect.gen(function* () {
+    const machine = yield* makeCommanderMachine({ library, apps: { shop: app } });
+    const begun = NodePath.join(machine.home, "begun");
+    yield* Effect.gen(function* () {
+      const commander = yield* Commander.Commander;
+      const apps = machine.body.apps.map((one) => ({
+        ...one,
+        checks: [`echo $$ > "${begun}"; exec sleep 50`],
+      }));
+      const planId = yield* turnOn({ ...machine.body, apps });
+      yield* change(machine, "one");
+      yield* until(() => NodeFS.existsSync(begun) && NodeFS.readFileSync(begun, "utf8") !== "");
+      const pressed = yield* Clock.currentTimeMillis;
+      yield* commander.turnOff(planId);
+      assert.isBelow((yield* Clock.currentTimeMillis) - pressed, 3_000);
+      const pid = Number(NodeFS.readFileSync(begun, "utf8"));
+      yield* until(() => !NodeFS.existsSync(`/proc/${pid}`));
+      // What a step that was still going finds comes too late.
+      const store = yield* PlanStore.PlanStore;
+      const { runId, apps: results } = yield* newestRun(planId);
+      yield* store.saveResult(runId, { ...results[0]!, status: "working" });
+      assert.deepStrictEqual(statuses(yield* newestRun(planId)), {
+        shop: "not-finished: stopped",
+      });
+      assert.deepStrictEqual(machine.started, []);
+    }).pipe(Effect.provide(machine.server()));
+  }),
+);
+
+it.live("the same failure twice pauses a plan, whatever other projects did in between", () =>
+  Effect.gen(function* () {
+    const machine = yield* makeCommanderMachine({ library, apps: { shop: app, billing: app } });
+    machine.scripts.set("shop", broken);
+    const billing = machine.folders.get("billing")!;
+    yield* Effect.gen(function* () {
+      const commander = yield* Commander.Commander;
+      const planId = yield* turnOn(machine.body);
+      NodeFS.renameSync(billing, `${billing}-away`);
+      yield* change(machine, "one");
+      yield* newestRun(planId);
+      NodeFS.renameSync(`${billing}-away`, billing);
+      yield* commander.lookAtAll();
+      assert.deepStrictEqual(statuses(yield* newestRun(planId)), { billing: "unchanged" });
+      assert.strictEqual((yield* commander.get(planId)).state, "on");
+      machine.scripts.set("billing", broken);
+      yield* change(machine, "two");
+      yield* newestRun(planId);
+      assert.strictEqual((yield* commander.get(planId)).state, "paused");
+    }).pipe(Effect.provide(machine.server()));
+  }),
+);
+
+/** A remote that answers as usual, each time after running `first`. */
+const withSlowOrigin = (machine: Machine, origin: string, first: string) => {
+  const script = NodePath.join(machine.home, "slow.sh");
+  NodeFS.writeFileSync(script, `${first}\nexec git upload-pack "${origin}"\n`);
+  gitIn(machine.library, "config", "protocol.ext.allow", "always");
+  gitIn(machine.library, "remote", "set-url", "origin", `ext::sh ${script}`);
+};
+
+it.live("turning a plan off wins over a yes that still waits for the network", () =>
+  Effect.gen(function* () {
+    const machine = yield* makeCommanderMachine({ library, apps: { shop: app } });
+    const { origin, body } = withOrigin(machine);
+    yield* Effect.gen(function* () {
+      const commander = yield* Commander.Commander;
+      const { planId } = yield* commander.draft({ threadId: null, body });
+      const asked = NodePath.join(machine.home, "asked");
+      withSlowOrigin(machine, origin, `echo > "${asked}"; sleep 1`);
+      const yes = yield* commander
+        .act({ planId, version: 1, action: "turn-on" }, person, label)
+        .pipe(Effect.flip, Effect.forkChild);
+      yield* until(() => NodeFS.existsSync(asked));
+      yield* commander.turnOff(planId);
+      assert.include((yield* Fiber.join(yes)).detail, "turned off meanwhile");
+      assert.strictEqual((yield* commander.get(planId)).state, "draft");
+    }).pipe(Effect.provide(machine.server()));
+  }),
+);
+
+it.effect("a fetch that hangs puts off no later look at another plan", () =>
+  Effect.gen(function* () {
+    const machine = yield* makeCommanderMachine({ library, apps: { shop: app } });
+    const { origin, body } = withOrigin(machine);
+    yield* Effect.gen(function* () {
+      const commander = yield* Commander.Commander;
+      yield* turnOn(machine.body);
+      yield* turnOn(body);
+      const clone = NodePath.join(machine.home, "clone");
+      gitIn(machine.home, "clone", "--quiet", origin, clone);
+      commitFiles(clone, "Change", { "notes.md": "New" });
+      gitIn(clone, "push", "--quiet", "origin", "main");
+      const asked = NodePath.join(machine.home, "asked");
+      const hangs = NodePath.join(machine.home, "hangs");
+      withSlowOrigin(
+        machine,
+        origin,
+        `if [ -e "${asked}" ]; then echo > "${hangs}"; sleep 40; fi; echo > "${asked}"`,
+      );
+      yield* Effect.forkChild(commander.start);
+      yield* until(() => NodeFS.existsSync(hangs));
+      const commit = commitFiles(machine.library, "Local change", { "local.md": "New" });
+      yield* TestClock.adjust("61 seconds");
+      yield* until(() => machine.started.some(({ prompt }) => prompt.includes(commit)));
+    }).pipe(Effect.provide(machine.server()));
+  }),
+);
+
+it.live("removing a plan leaves no reference in a library that it followed before", () =>
+  Effect.gen(function* () {
+    const machine = yield* makeCommanderMachine({ library, apps: { shop: app } });
+    const { body } = withOrigin(machine);
+    yield* Effect.gen(function* () {
+      const commander = yield* Commander.Commander;
+      const planId = yield* turnOn(body);
+      assert.notStrictEqual(gitIn(machine.library, "for-each-ref", "refs/fox"), "");
+      const second = NodePath.join(machine.home, "second");
+      makeRepository(second, library);
+      const projects = yield* ProjectService.ProjectService;
+      yield* projects.create({
+        commandId: CommandId.make("second"),
+        projectId: ProjectId.make("second"),
+        title: "second",
+        workspaceRoot: second,
+      });
+      const when = { ...machine.body.when, project: ProjectId.make("second") };
+      const { version } = yield* commander.draft({
+        planId,
+        threadId: null,
+        body: { ...body, when },
+      });
+      yield* commander.turnOff(planId);
+      yield* commander.act({ planId, version, action: "remove" }, person, label);
+      assert.strictEqual(gitIn(machine.library, "for-each-ref", "refs/fox"), "");
+    }).pipe(Effect.provide(machine.server()));
+  }),
+);
+
+it.live("an open result that no longer goes with the project is not called passed", () =>
+  Effect.gen(function* () {
+    const machine = yield* makeCommanderMachine({ library, apps: { shop: app } });
+    machine.scripts.set("shop", does({ "follows.md": "one" }));
+    yield* Effect.gen(function* () {
+      const planId = yield* turnOn(machine.body);
+      yield* change(machine, "one");
+      const made = (yield* newestRun(planId)).apps[0]!.commit;
+      commitFiles(machine.folders.get("shop")!, "Own text", { "follows.md": "mine" });
+      machine.scripts.set("shop", nothingToDo);
+      yield* change(machine, "two");
+      const run = yield* newestRun(planId);
+      assert.deepStrictEqual(statuses(run), { shop: "not-finished: not-based" });
+      assert.strictEqual(run.apps[0]?.earlier, made);
+    }).pipe(Effect.provide(machine.server()));
+  }),
+);
+
+it.live("a pause that comes while the person turns the plan on again does not refuse the yes", () =>
+  Effect.gen(function* () {
+    const machine = yield* makeCommanderMachine({ library, apps: { shop: app } });
+    const { origin, body } = withOrigin(machine);
+    yield* Effect.gen(function* () {
+      const commander = yield* Commander.Commander;
+      const store = yield* PlanStore.PlanStore;
+      const planId = yield* turnOn(body);
+      const { approvalId } = (yield* store.running)[0]!;
+      const asked = NodePath.join(machine.home, "asked");
+      withSlowOrigin(machine, origin, `echo > "${asked}"; sleep 1`);
+      const yes = yield* commander
+        .act({ planId, version: 1, action: "turn-on" }, person, label)
+        .pipe(Effect.forkChild);
+      yield* until(() => NodeFS.existsSync(asked));
+      yield* store.pause(planId, approvalId);
+      yield* Fiber.join(yes);
+      assert.strictEqual((yield* commander.get(planId)).state, "on");
     }).pipe(Effect.provide(machine.server()));
   }),
 );

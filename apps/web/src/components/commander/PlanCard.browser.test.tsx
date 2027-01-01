@@ -132,6 +132,20 @@ it("does not blame the agent for a commit that it never named", async () => {
     .toBeVisible();
 });
 
+it("says what to do when a project has another folder now", async () => {
+  const shown = plan({
+    state: "on",
+    approved: { version: 1, at, by: "Fox" },
+    look: { problem: "moved", misses: 1, held: false },
+    runs: [run([result({ status: "not-finished", problem: "moved" })])],
+  });
+  await using screen = await render(card(shown));
+  await screen.getByRole("button", { name: /Keep the apps/ }).click();
+  await expect.element(screen.getByText(/^The project whose branch starts the plan/)).toBeVisible();
+  await screen.getByText("Not finished").click();
+  await expect.element(screen.getByText(/^The project has another folder now/)).toBeVisible();
+});
+
 it("holds the actions back until workflows are on", async () => {
   const onTurnOnWorkflows = vi.fn();
   await using screen = await render(card(plan(), { workflows: false, onTurnOnWorkflows }));
