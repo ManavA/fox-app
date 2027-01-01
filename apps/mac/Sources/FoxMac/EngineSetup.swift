@@ -99,7 +99,7 @@
       guard terminal == nil else { return }
       fromSettings = true
       if row.driver == "github" { model.github = github }
-      model.select(row)
+      model.select(row, signIn: true)
       displayPage()
       window.makeKeyAndOrderFront(nil)
     }

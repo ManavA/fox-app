@@ -14,6 +14,22 @@
       case .registry: "ACP Registry"
       }
     }
+    var keyPage: String? {
+      switch self {
+      case .openrouter: "https://openrouter.ai/settings/keys"
+      case .deepseek: "https://platform.deepseek.com/api_keys"
+      case .opencode: "https://opencode.ai/docs/console/api/#personal-api-keys"
+      case .registry: nil
+      }
+    }
+    var creditPage: String? {
+      switch self {
+      case .openrouter: "https://openrouter.ai/settings/credits"
+      case .deepseek: "https://platform.deepseek.com/top_up"
+      case .opencode: "https://opencode.ai/console/billing"
+      case .registry: nil
+      }
+    }
   }
 
   struct OnboardingAgentCatalogSheet: View {
@@ -34,11 +50,11 @@
       VStack(alignment: .leading, spacing: 14) {
         Text(catalog.title).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
         if catalog == .registry { registryBody } else { vendorBody }
-        if let problem { Text(problem).foregroundStyle(.red).accessibilityLabel(problem) }
+        if let problem { SignInProblem(text: problem) }
         HStack {
           if operation != nil { ProgressView().controlSize(.small).accessibilityLabel("Working") }
           Spacer()
-          Button("Cancel", action: close).keyboardShortcut(.cancelAction)
+          Button(NativeStrings.text("Cancel"), action: close).keyboardShortcut(.cancelAction)
           if catalog == .registry, let selectedAgent {
             Button("Add \(selectedAgent.name)") {
               work("Couldn’t add this registry agent.") { server in
@@ -49,7 +65,7 @@
             .disabled(operation != nil || server == nil)
             .keyboardShortcut(.defaultAction)
           } else if catalog != .registry {
-            Button(checked == nil ? "Continue" : "Add models") {
+            Button(NativeStrings.text(checked == nil ? "Continue" : "Add models")) {
               if checked == nil { checkKey() } else { save() }
             }
             .disabled(server == nil || operation != nil || (checked == nil ? key.isEmpty : models.isEmpty))
@@ -103,7 +119,12 @@
 
     @ViewBuilder private var vendorBody: some View {
       if let checked {
-        Text("Choose the models you want to use in Fox.").foregroundStyle(.secondary)
+        if checked.status == "noCredit" {
+          Text(NativeStrings.text("The key works, but this account has no credit. Chats get no answer until you add some."))
+            .fixedSize(horizontal: false, vertical: true)
+          link("Add credit", catalog.creditPage)
+        }
+        Text(NativeStrings.text("Choose the models you want to use in Fox.")).foregroundStyle(.secondary)
         if let plans = checked.plans, plans.count > 1 {
           Picker("Plan", selection: $plan) {
             ForEach(plans, id: \.plan) { plan in
@@ -113,7 +134,7 @@
           .onChange(of: plan) { _, _ in models.removeAll() }
         }
         let available = checked.plans?.first { $0.plan == plan }?.models ?? checked.models
-        LiteralSearchBox("Search models…", text: $query)
+        LiteralSearchBox(NativeStrings.text("Search models…"), text: $query)
         ScrollView {
           VStack(alignment: .leading, spacing: 8) {
             ForEach(available.filter { query.isEmpty || $0.name.localizedStandardContains(query) }) { model in
@@ -126,11 +147,16 @@
           .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(height: 210)
-        Button("Change key") { self.checked = nil; models.removeAll(); query = "" }
+        Button(NativeStrings.text("Change key")) { self.checked = nil; models.removeAll(); query = "" }
       } else {
-        Text("Use your own API key to connect \(catalog.title) on this computer.").foregroundStyle(.secondary)
-        SecureField("API key", text: $key)
+        Text(said("Use your own API key to connect %1$@ on this computer.", catalog.title)).foregroundStyle(.secondary)
+        SecureField(NativeStrings.text("API key"), text: $key)
+        link("Get a key", catalog.keyPage)
       }
+    }
+
+    @ViewBuilder private func link(_ title: String, _ page: String?) -> some View {
+      if let page = AgentSetupModel.webPage(page) { Link(NativeStrings.text(title), destination: page) }
     }
 
     private func work(_ failure: String, run: @escaping @MainActor (RemoteServer) async throws -> Void) {

@@ -1,0 +1,137 @@
+// A loopback fixture that sends the sign-in states of the real providers. It closes with stdin.
+import * as NodeHttp from "node:http";
+import * as NodeModule from "node:module";
+import * as NodeFS from "node:fs";
+
+const store = new URL("../../../../node_modules/.pnpm/", import.meta.url);
+const ws = NodeFS.readdirSync(store).find((part) => part.startsWith("ws@8."));
+const { WebSocketServer } = NodeModule.createRequire(import.meta.url)(
+  new URL(ws + "/node_modules/ws/index.js", store).pathname,
+);
+
+const google =
+  "https://accounts.google.com/o/oauth2/auth?response_type=code&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&state=login-state";
+const http = NodeHttp.createServer((request, response) => {
+  const body = {
+    "/.well-known/t3/environment": {
+      environmentId: "sign-in-fixture",
+      label: "Fixture",
+      serverVersion: "fixture",
+      orchestrationProtocolVersion: 2,
+    },
+    "/api/auth/session": { authenticated: true },
+    "/api/auth/websocket-ticket/rpc": { ticket: "fixture" },
+  }[request.url];
+  response.writeHead(body ? 200 : 404, { "Content-Type": "application/json" });
+  response.end(JSON.stringify(body ?? {}));
+});
+const sockets = new WebSocketServer({ server: http });
+sockets.on("connection", (connection) => {
+  let auth;
+  let flow = 0;
+  const empty = {
+    instanceId: "antigravity",
+    phase: "idle",
+    flowId: null,
+    authorizationUrl: null,
+    expiresAt: null,
+    message: null,
+    interaction: null,
+  };
+  let state = empty;
+  const send = (message) => connection.send(JSON.stringify(message));
+  const publish = (next) => {
+    state = { ...state, ...next };
+    if (auth !== undefined) send({ _tag: "Chunk", requestId: auth, values: [state] });
+  };
+  const exit = (id, value) =>
+    send({ _tag: "Exit", requestId: id, exit: { _tag: "Success", value } });
+  const refuse = (id, detail) =>
+    send({
+      _tag: "Exit",
+      requestId: id,
+      exit: {
+        _tag: "Failure",
+        cause: [
+          {
+            _tag: "Fail",
+            error: {
+              _tag: "ProviderSetupError",
+              instanceId: "antigravity",
+              operation: "respond",
+              detail,
+            },
+          },
+        ],
+      },
+    });
+  const waiting = () =>
+    publish({
+      phase: "waiting",
+      authorizationUrl: google,
+      message: "Open the Google sign-in link, then paste the code from the Antigravity page here.",
+      interaction: {
+        type: "credentials",
+        id: state.flowId,
+        fields: [{ name: "code", label: "Code from the Antigravity page", secret: false }],
+      },
+    });
+
+  connection.on("message", (data) => {
+    const { _tag, id, tag, payload } = JSON.parse(data);
+    if (_tag === "Ping") return send({ _tag: "Pong" });
+    if (_tag !== "Request") return;
+    switch (tag) {
+      case "provider.auth.subscribe":
+        auth = id;
+        return publish({});
+      case "provider.auth.start": {
+        flow += 1;
+        const starting = {
+          ...empty,
+          phase: "starting",
+          flowId: `flow-${flow}`,
+          message: "Starting Google sign-in.",
+        };
+        publish(starting);
+        // The page can be known before the answer to the start arrives.
+        waiting();
+        waiting();
+        return setTimeout(() => exit(id, starting), 50);
+      }
+      case "provider.auth.respond": {
+        const code = payload.response.values.code;
+        if (code === "two words")
+          return refuse(id, "Paste the code from the Antigravity page, or that page's full URL.");
+        publish({
+          phase: "verifying",
+          authorizationUrl: null,
+          interaction: null,
+          message: "Waiting for Google to finish sign-in.",
+        });
+        exit(id, state);
+        return publish(
+          code === "right"
+            ? { phase: "succeeded", message: "Signed in with Google." }
+            : {
+                phase: "failed",
+                message: "Antigravity could not finish Google sign-in. Start sign-in again.",
+              },
+        );
+      }
+      case "provider.auth.cancel":
+        publish({
+          phase: "cancelled",
+          authorizationUrl: null,
+          interaction: null,
+          message: "Google sign-in was cancelled.",
+        });
+        return exit(id, state);
+      default:
+        return exit(id, {});
+    }
+  });
+});
+http.listen(0, "127.0.0.1", () => console.log(http.address().port));
+process.stdin.resume();
+process.stdin.on("end", () => process.exit(0));

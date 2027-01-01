@@ -581,7 +581,7 @@ enum FirstRunMeasures {
   }
 
   #if !FOX_STORE
-    func showAgentPreview(_ rows: [SetupAgent], more: Bool = false) {
+    func showAgentPreview(_ rows: [SetupAgent], more: Bool = false, prepare: (AgentSetupModel) -> Void = { _ in }) {
       guard preview else { return }
       let model = AgentSetupModel(server: nil)
       model.style = style
@@ -589,6 +589,7 @@ enum FirstRunMeasures {
       model.loaded = true
       model.expandMoreAgents = more
       readyAgentCount = model.agents.filter(\.ready).count
+      prepare(model)
       previewAgents = model
       render()
     }
@@ -1009,11 +1010,12 @@ enum FirstRunMeasures {
     if bounds.width > 0 { fitWidth() }
     if let group, bounds.height > 0 {
       // The buttons matter more than the picture when the window is low.
-      if step == .permissions, let topPicture {
+      let room = bounds.height - 2 * (step == .permissions ? M.edge : M.dotRoom)
+      if step == .permissions || step == .agents, let topPicture {
         topPicture.isHidden = false
-        topPicture.isHidden = group.fittingSize.height + (list?.hiddenHeight ?? 0) > bounds.height - 2 * M.edge
+        topPicture.isHidden = group.fittingSize.height + (list?.hiddenHeight ?? 0) > room
       }
-      func rest(_ part: CGFloat) -> CGFloat { bounds.height - 2 * (step == .permissions ? M.edge : M.dotRoom) - group.fittingSize.height + part }
+      func rest(_ part: CGFloat) -> CGFloat { room - group.fittingSize.height + part }
       if let list { list.fit(rest(list.shownHeight)) }
       if let height = terminalHeight { height.constant = min(M.terminal, max(160, rest(height.constant))) }
       dots.isHidden = group.fittingSize.height + 2 * M.dotRoom > bounds.height + 1
