@@ -996,10 +996,16 @@ extension Settings {
     rows.item("Diagnostics", "What runs on this computer and what it uses.", controls: [
       host.button("View diagnostics", for: "this computer") { [weak self] in self?.select(.diagnostics) },
     ])
+    if let logs = host.config["observability"]?["logsDirectoryPath"]?.string {
+      rows.item("Logs", logs, controls: [host.isThisMac
+        ? host.button("Open logs folder", for: "Fox") { Outside.open(URL(filePath: logs, directoryHint: .isDirectory)) }
+        : host.button("Copy path", for: "logs") { SourceList.copy(logs) }])
+    }
   }
 
   func diagnosticsPage(_ host: HostPage) {
     let rows = host.rows
+    liveProcessRows(host)
     let input: [String: JSONValue] = ["windowMs": .number(300_000), "bucketMs": .number(30_000)]
     let method = "server.getResourceTelemetryHistory"
     let answer = host.answer(method, input)
@@ -1010,8 +1016,6 @@ extension Settings {
       return
     }
     let processes = answer?["topProcesses"]?.elements ?? []
-    func memory(_ bytes: Double) -> String { ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .memory) }
-    func percent(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(1))) + "%" }
     rows.item("Current use", processes.isEmpty ? "No samples yet. Processes appear once the server collects resource data."
       : NativeStrings.format("%1$@ CPU, %2$@ memory", percent(processes.reduce(0) { $0 + ($1["avgCpuPercent"]?.number ?? 0) }),
         memory(processes.reduce(0) { $0 + ($1["currentRssBytes"]?.number ?? 0) })),
@@ -1022,6 +1026,30 @@ extension Settings {
         NativeStrings.format("%1$@ CPU on average, %2$@ memory", percent(process["avgCpuPercent"]?.number ?? 0), memory(process["currentRssBytes"]?.number ?? 0)))
     }
     measurementRows(host)
+  }
+
+  private func memory(_ bytes: Double) -> String { ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .memory) }
+  private func percent(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(1))) + "%" }
+
+  private func liveProcessRows(_ host: HostPage) {
+    let rows = host.rows, method = "server.getProcessDiagnostics"
+    rows.section("Live processes", headerAction: host.button("Refresh", for: "live processes") { [weak self] in self?.loadHostPage(rows, forced: true) })
+    guard let answer = host.answer(method) else {
+      if let reason = host.failure(method) { host.unavailable("Could not read resource use", reason) }
+      else { rows.item("Reading resource use…") }
+      return
+    }
+    func use(_ value: JSONValue, _ cpu: String, _ bytes: String) -> String {
+      NativeStrings.format("%1$@ CPU, %2$@ memory", percent(value[cpu]?.number ?? 0), memory(value[bytes]?.number ?? 0))
+    }
+    if let problem = answer["error"]?["value"]?["message"]?.string { rows.item("Could not read resource use", problem) }
+    rows.item("Programs started by Fox",
+      String(Int(answer["processCount"]?.number ?? 0)) + " · " + use(answer, "totalCpuPercent", "totalRssBytes"))
+    rows.item("Process number of Fox", answer["serverPid"]?.number.map { String(Int($0)) } ?? "")
+    for process in answer["processes"]?.elements.prefix(12) ?? [] {
+      let program = process["command"]?.string?.split(separator: " ").first.map { URL(filePath: String($0)).lastPathComponent }
+      rows.item(process["name"]?.string ?? program ?? "Process", use(process, "cpuPercent", "rssBytes"))
+    }
   }
 
   // MARK: Labs
@@ -1154,8 +1182,7 @@ extension Settings {
       if status == nil, let reason = host.failure("computerControl.status") { host.unavailable("Could not check permissions", reason) }
       if let status, status["approved"]?.bool != true, status["availability"]?.string == "ready" {
         rows.section("Not on yet")
-        let home = workspace.owner?.root.destination
-        let here = home?.local == true && host.target?.id == home?.environmentID
+        let here = host.isThisMac
         rows.item(here ? "Fox may not use this Mac yet" : "Needs your answer in the desktop app",
           "The setting is on, but nobody has allowed it on this computer. Agents cannot use it until then.",
           controls: [host.button(here ? "Allow" : "Ask in the desktop app", for: "computer control", enabled: editable) { turnOn() }])

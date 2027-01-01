@@ -61,6 +61,13 @@
         "enabled": true
       }
     },
+    "projectSettingsOverrides": {
+      "trail-map": {
+        "mcpServers": {
+          "map-tiles": { "enabled": true, "transport": { "type": "stdio", "command": "tiles", "args": ["--local"] } }
+        }
+      }
+    },
     "secretProviders": {
       "team": {
         "kind": "one_password",
@@ -75,13 +82,17 @@
     "environment": {
       "environmentId": "current",
       "label": "Studio Mac",
-      "serverVersion": "2.0.0-beta.6"
-    },
+      "serverVersion": "2.0.0-beta.6", "capabilities": { "projectMcpServerEdits": true } },
+    "observability": { "logsDirectoryPath": "/sample/fox/logs" },
     "providers": [
       {
         "instanceId": "codex",
         "driver": "codex",
         "displayName": "Codex",
+        "mcpStartupFailures": [
+          { "name": "documentation", "canDisable": false, "definedBy": "settings", "projectId": null, "signIn": { "threadId": "distance", "providerThreadId": "one" } },
+          { "name": "work-tracker", "canDisable": true, "definedBy": "agent", "projectId": null }
+        ],
         "installed": true,
         "enabled": true,
         "status": "ready",
@@ -412,6 +423,17 @@
   "server.getStorageCleanupReport": {
     "counts": { "removed": 4, "kept": 2, "failed": 0 },
     "finishedAt": "2026-12-30T04:00:00Z"
+  },
+  "foxdb.status": { "fox": true, "foxd": true },
+  "server.getProcessDiagnostics": {
+    "serverPid": 4821,
+    "processCount": 2,
+    "totalCpuPercent": 1.6,
+    "totalRssBytes": 327745536,
+    "processes": [
+      { "pid": 4900, "name": "codex", "command": "codex", "cpuPercent": 1.1, "rssBytes": 46137344, "elapsed": "01:10" },
+      { "pid": 4901, "name": "Fox server", "command": "node", "cpuPercent": 0.5, "rssBytes": 281608192, "elapsed": "02:10" }
+    ]
   },
   "server.getResourceTelemetryHistory": {
     "retainedSampleCount": 42,

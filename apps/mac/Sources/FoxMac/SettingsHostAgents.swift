@@ -37,7 +37,7 @@ extension Settings {
   func hostQueries(_ target: SourceTarget) -> [HostQuery] {
     switch page {
     case .agents: [HostQuery("fox.agents"), HostQuery("savedSkills.list")]
-    case .tools: [HostQuery("tools.list"), HostQuery("tools.agentMcpServers")]
+    case .tools: [HostQuery("tools.list"), HostQuery("tools.agentMcpServers"), HostQuery("foxdb.status")]
     case .learning: [HostQuery("skillLearning.view")]
     case .localModels, .decisionEngine: [HostQuery("decisionEngine.status")]
     case .permissions: [HostQuery("computerControl.status")]
@@ -48,7 +48,7 @@ extension Settings {
       ["compactShell": .bool(false), "compactIds": .bool(false)])]
     case .scheduling: [HostQuery("scheduledTasks.subscribe")]
     case .maintenance: [HostQuery("server.getStorageCleanupReport")]
-    case .diagnostics: [HostQuery("server.getResourceTelemetryHistory",
+    case .diagnostics: [HostQuery("server.getProcessDiagnostics"), HostQuery("server.getResourceTelemetryHistory",
       ["windowMs": .number(300_000), "bucketMs": .number(30_000)])]
     case .voice: [HostQuery("voice.models")]
     default: []
@@ -253,11 +253,8 @@ extension Settings {
     let listed = host.answer("tools.list")
     let servers = listed?["mcpServers"]?.elements ?? []
     let own = servers.filter { $0["definedBy"]?.string == "settings" }
-    let project = servers.filter { $0["definedBy"]?.string == "project" }
-    if !project.isEmpty {
-      rows.section("This project's servers")
-      for server in project { rows.item(server["name"]?.string ?? "", server["summary"]?.string ?? "") }
-    }
+    toolFailureRows(host, editable: editable)
+    projectToolRows(host, editable: editable)
     rows.section("MCP servers", headerAction: host.button("Add server", for: "MCP", enabled: editable) { [weak self] in
       self?.editTool(host)
     })
@@ -273,7 +270,7 @@ extension Settings {
       let on = server["enabled"]?.bool != false
       var controls: [NSView] = [host.button("Remove", for: name, enabled: editable, destructive: true) {
         host.confirm(NativeStrings.format("Remove %@?", name), "New agent sessions will stop using this MCP server.", "Remove") {
-          host.patch(["mcpServers": .object([name: .null])])
+          Self.removeTool(name, configured[name]?["transport"], project: nil, patch: ["mcpServers": .object([name: .null])], on: host)
         }
       }]
       if let config = configured[name] {
@@ -328,8 +325,14 @@ extension Settings {
       rows.item(name, origins.compactMap { $0["agent"]?.string }.joined(separator: ", "), controls: controls,
         status: isOff ? "Off for agents in Fox." : already ? "Already in Fox." : unsupported ? "Uses SSE, which Fox doesn't support." : nil)
     }
-    rows.section("FoxDB")
-    rows.item("Shared with the FoxDB on this computer")
+    if let status = host.answer("foxdb.status") {
+      let selection = status["selection"]
+      if selection?["source"]?.string != "none", status["fox"]?.bool == true || selection != nil {
+        rows.section("FoxDB")
+        rows.item(selection?["store"]?.string == "separate" ? "Fox keeps its own memory" : "Shared with the FoxDB on this computer",
+          status["storePath"]?.string ?? "")
+      }
+    }
     toolApprovalRows(host)
   }
 

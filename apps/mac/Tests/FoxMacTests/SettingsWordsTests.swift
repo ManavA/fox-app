@@ -22,7 +22,7 @@ struct SettingsWordsTests {
     "Studio Mac", "SF Pro", "Menlo", "Fox", "T3 Code", "Vivid", "Aa", "trail-map", "field-notes", "GitHub", "FoxDB", "Ctrl+Space", "Ctrl+B",
     "Compare tile servers", "Sort notes by region", "Build server", "Field laptop", "Linux", "macOS", "FN", "TM", "Chrome", "Electron",
     "CLIProxyAPI hub", "Antigravity", "ChatGPT Pro", "Claude", "Codex", "Cursor", "Ollama", "OpenCode", "GPT-5.4", "GPT-5.4 mini", "gpt-5.4",
-    "gpt-5.4-mini", "HTTPS_PROXY", "Team hub", "check-map-tiles", "Check the map tiles before a release.", "codex", "sam@example.com",
+    "gpt-5.4-mini", "HTTPS_PROXY", "Team hub", "map-tiles", "tiles --local", "check-map-tiles", "Check the map tiles before a release.", "codex", "sam@example.com",
     "Fix the distance function", "Robin", "documentation", "work-tracker", "t3", "DuckDuckGo", "1Password", "Trail team", "Bing", "Brave Search", "Ecosia", "Google", "Kagi", "Pierre", "CPU", "Conventional Commits", "Whoosh", "Whoosh?", "Fox server", "The project checkout is missing.", "Apple M4 Max", "Apache 2.0",
     "Whisper Large v3 Turbo", "Parakeet Unified English 0.6B", "Qwen3.5 0.8B", "Qwen3.5 4B", "Nightly dependency check", "Watch flaky tests",
     "Check the trail map", "Format field notes with two spaces.", "Run the distance tests after a change to the route parser.",

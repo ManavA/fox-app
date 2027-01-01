@@ -51,6 +51,11 @@ struct HostPage {
   var config: [String: JSONValue] { answer("server.getConfig")?.fields ?? [:] }
   var waiting: Bool { target.map { !state.loaded.contains($0.id) } ?? false }
 
+  var isThisMac: Bool {
+    let home = page.workspace.owner?.root.destination
+    return home?.local == true && target?.id == home?.environmentID
+  }
+
   func answer(_ method: String, _ input: [String: JSONValue] = [:], on environment: String? = nil) -> JSONValue? {
     (environment ?? target?.id).flatMap { state.answers[HostQuery(method, input).key($0)] }
   }
