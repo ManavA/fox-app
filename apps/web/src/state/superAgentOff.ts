@@ -7,6 +7,22 @@ export const superAgentOffAtom = Atom.make<ReadonlyMap<EnvironmentId, "here" | "
   new Map(),
 ).pipe(Atom.keepAlive, Atom.withLabel("super-agent-off"));
 
+/**
+ * What this page may do with the switch. `local`: this desktop app itself holds the yes, so it can
+ * take it back without the server.
+ */
+export const superAgentSwitch = (now: {
+  readonly on: boolean;
+  readonly ready: boolean;
+  readonly connected: boolean;
+  readonly local: boolean;
+  readonly mayTurnOn: boolean;
+  readonly mayTurnOff: boolean;
+}) => ({
+  inSettings: now.connected || now.local,
+  usable: now.on ? now.mayTurnOff || now.local : now.mayTurnOn && now.connected && now.ready,
+});
+
 export const makeSuperAgentOff = (registry: AtomRegistry.AtomRegistry) => {
   const mark = (id: EnvironmentId, state: "here" | "waiting" | null) => {
     const next = new Map(registry.get(superAgentOffAtom));

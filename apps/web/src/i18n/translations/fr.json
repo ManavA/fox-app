@@ -3175,6 +3175,7 @@
   "366db3049be070cc": "Exposé sur toutes les interfaces.",
   "fd4fa91b2d19d08d": "Seule cette machine peut se connecter, ainsi que vos propres appareils lorsque Fox Connect est activé.",
   "a37d2b952ac0681c": ["Un autre programme occupe le port ", ["port"], " de Fox. Les appareils déjà associés se reconnecteront quand il sera libre et que Fox aura redémarré."],
+  "570218c58e9bd32e": ["Fox fonctionne en arrière-plan sur un autre port que le ", ["port"], ", connu des appareils déjà associés. Pour les reconnecter, choisissez Tout arrêter en quittant Fox, puis rouvrez-le."],
   "366e6c777b0ab795": ["Afficher les détails : ", ["title"]],
   "367731ba52fe87d8": "Aucun",
   "3679cb3d5dfacae3": "Copier les options d’un modèle intégré",

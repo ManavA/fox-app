@@ -3198,6 +3198,7 @@
   "366db3049be070cc": "Auf allen Schnittstellen freigegeben.",
   "fd4fa91b2d19d08d": "Nur dieser Rechner kann sich verbinden, und deine eigenen Geräte, wenn Fox Connect aktiviert ist.",
   "a37d2b952ac0681c": ["Ein anderes Programm belegt den Port ", ["port"], " von Fox. Früher gekoppelte Geräte verbinden sich wieder, sobald er frei ist und Fox neu startet."],
+  "570218c58e9bd32e": ["Fox arbeitet im Hintergrund an einem anderen Port als ", ["port"], ", den früher gekoppelte Geräte kennen. Um sie wieder zu verbinden, wähle beim Beenden von Fox „Alles stoppen“ und öffne Fox dann erneut."],
   "366e6c777b0ab795": ["Details anzeigen: ", ["title"]],
   "367731ba52fe87d8": "Keins",
   "3679cb3d5dfacae3": "Optionen von einem integrierten Modell kopieren",

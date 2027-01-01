@@ -3133,6 +3133,7 @@
   "366db3049be070cc": "Expuesto en todas las interfaces.",
   "fd4fa91b2d19d08d": "Solo se puede conectar esta máquina, y tus propios dispositivos cuando Fox Connect está activado.",
   "a37d2b952ac0681c": ["Otro programa ocupa el puerto ", ["port"], " de Fox. Los dispositivos ya vinculados se conectarán cuando quede libre y Fox se reinicie."],
+  "570218c58e9bd32e": ["Fox trabaja en segundo plano en un puerto distinto del ", ["port"], ", que es el que conocen los dispositivos ya vinculados. Para volver a conectarlos, elige Detener todo al salir de Fox y ábrelo de nuevo."],
   "366e6c777b0ab795": ["Mostrar detalles: ", ["title"]],
   "367731ba52fe87d8": "Ninguno",
   "3679cb3d5dfacae3": "Copiar opciones de un modelo integrado",

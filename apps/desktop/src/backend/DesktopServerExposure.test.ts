@@ -11,6 +11,7 @@ import * as Option from "effect/Option";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as NetService from "@t3tools/shared/Net";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
@@ -97,6 +98,7 @@ function layer(input: {
   readonly baseDir: string;
   readonly networkInterfaces?: DesktopNetworkInterfaces.NetworkInterfaces;
   readonly env?: Record<string, string | undefined>;
+  readonly listening?: ReadonlySet<number>;
   readonly spawnerLayer?: Layer.Layer<ChildProcessSpawner.ChildProcessSpawner>;
   readonly desktopSettingsLayer?: Layer.Layer<DesktopAppSettings.DesktopAppSettings>;
   readonly managedPolicyLayer?: Layer.Layer<DesktopManagedPolicy.DesktopManagedPolicy>;
@@ -108,6 +110,12 @@ function layer(input: {
   });
 
   return DesktopServerExposure.layer.pipe(
+    Layer.provide(
+      Layer.succeed(NetService.NetService, {
+        ...NetService.make(),
+        hasListenerOnHost: (port: number) => Effect.succeed(input.listening?.has(port) === true),
+      }),
+    ),
     Layer.provideMerge(input.desktopSettingsLayer ?? DesktopAppSettings.layer),
     Layer.provideMerge(input.managedPolicyLayer ?? DesktopManagedPolicy.layerTest()),
     Layer.provideMerge(NodeFileSystem.layer),
@@ -134,6 +142,7 @@ const withHarness = <A, E, R>(
   spawnerLayer?: Layer.Layer<ChildProcessSpawner.ChildProcessSpawner>,
   desktopSettingsLayer?: Layer.Layer<DesktopAppSettings.DesktopAppSettings>,
   managedPolicyLayer?: Layer.Layer<DesktopManagedPolicy.DesktopManagedPolicy>,
+  listening?: ReadonlySet<number>,
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -149,6 +158,7 @@ const withHarness = <A, E, R>(
           ...(spawnerLayer ? { spawnerLayer } : {}),
           ...(desktopSettingsLayer ? { desktopSettingsLayer } : {}),
           ...(managedPolicyLayer ? { managedPolicyLayer } : {}),
+          ...(listening ? { listening } : {}),
         }),
       ),
     );
@@ -195,6 +205,7 @@ describe("DesktopServerExposure", () => {
     let root: string | null = null;
     let broken = false;
     const commands: Array<string> = [];
+    const listening = new Set<number>();
     return withHarness(
       emptyNetworkInterfaces,
       Effect.gen(function* () {
@@ -216,11 +227,25 @@ describe("DesktopServerExposure", () => {
         yield* Fiber.join(trying);
         assert.equal(root, "http://127.0.0.1:4173");
         broken = false;
+        // Another program took the old port and can have its own route to it.
+        listening.add(4173);
+        yield* serverExposure.closeLeftoverServe;
+        assert.equal(root, "http://127.0.0.1:4173");
+        listening.clear();
         yield* serverExposure.closeLeftoverServe;
         assert.isNull(root);
         commands.length = 0;
         yield* serverExposure.closeLeftoverServe;
         assert.deepEqual(commands, []);
+
+        // An older Fox wrote nothing down when it turned Serve off. Its chosen port shows that it used it.
+        yield* settings.setTailscaleServe({ enabled: true, port: Option.some(8443) });
+        yield* settings.setTailscaleServe({ enabled: false, port: Option.none() });
+        root = "http://127.0.0.1:4180";
+        yield* settings.setUsualPort(4180);
+        yield* settings.load;
+        yield* serverExposure.closeLeftoverServe;
+        assert.isNull(root);
       }),
       {},
       Layer.succeed(
@@ -241,6 +266,9 @@ describe("DesktopServerExposure", () => {
           return Effect.succeed(mockHandle(JSON.stringify(answer), broken ? 1 : 0));
         }),
       ),
+      undefined,
+      undefined,
+      listening,
     );
   });
 

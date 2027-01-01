@@ -429,6 +429,17 @@ function setTailscaleServe(
   };
 }
 
+/** Versions before this was saved left no note when Serve was off. A chosen port shows its use. */
+const setUsualPort = (settings: DesktopSettings, usualPort: number): DesktopSettings => ({
+  ...settings,
+  usualPort,
+  ...(!settings.tailscaleServeEnabled &&
+  settings.tailscaleServeClosing === undefined &&
+  settings.tailscaleServePort !== DEFAULT_DESKTOP_SETTINGS.tailscaleServePort
+    ? { tailscaleServeClosing: { localPort: usualPort, servePort: settings.tailscaleServePort } }
+    : {}),
+});
+
 const tailscaleServeClosed = (settings: DesktopSettings): DesktopSettings =>
   Struct.omit(settings, ["tailscaleServeClosing"]);
 
@@ -705,7 +716,7 @@ export const make = Effect.gen(function* () {
     }),
     tailscaleServeClosed: persist(tailscaleServeClosed),
     setUsualPort: Effect.fn("desktop.settings.setUsualPort")((usualPort) =>
-      persist((settings) => ({ ...settings, usualPort })),
+      persist((settings) => setUsualPort(settings, usualPort)),
     ),
     setUpdatePreferences: Effect.fn("desktop.settings.setUpdatePreferences")((preferences) =>
       persist((settings) => setUpdatePreferences(settings, preferences)),
@@ -820,7 +831,7 @@ export const layerTest = (initialSettings: DesktopSettings = DEFAULT_DESKTOP_SET
         }),
         tailscaleServeClosed: update(tailscaleServeClosed),
         setUsualPort: Effect.fn("DesktopAppSettings.setUsualPort")((usualPort) =>
-          update((settings) => ({ ...settings, usualPort })),
+          update((settings) => setUsualPort(settings, usualPort)),
         ),
         setUpdatePreferences: Effect.fn("DesktopAppSettings.setUpdatePreferences")((preferences) =>
           update((settings) => setUpdatePreferences(settings, preferences)),

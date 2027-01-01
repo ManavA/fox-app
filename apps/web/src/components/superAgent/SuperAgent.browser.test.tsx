@@ -44,6 +44,10 @@ it("cannot be turned on from a browser or against the organization's rules", asy
   await expect.element(screen.getByRole("switch", { name: "Super agent mode" })).toBeDisabled();
   await expect.element(screen.getByText(/only in the Fox desktop app/)).toBeVisible();
   await screen.rerender(
+    <SuperAgentSettingsSection mode={control([], { change: null, connected: false })} />,
+  );
+  expect(screen.container.textContent).not.toContain("only in the Fox desktop app");
+  await screen.rerender(
     <SuperAgentSettingsSection mode={control([], { change: null, availability: "managed" })} />,
   );
   await expect.element(screen.getByText(/organization does not allow/)).toBeVisible();

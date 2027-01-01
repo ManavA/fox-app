@@ -2,7 +2,7 @@ import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it } from "vite-plus/test";
 
-import { makeSuperAgentOff, superAgentOffAtom } from "./superAgentOff";
+import { makeSuperAgentOff, superAgentOffAtom, superAgentSwitch } from "./superAgentOff";
 
 const id = EnvironmentId.make("studio");
 
@@ -49,4 +49,19 @@ it("does not repeat a turn off after the person turned it on again", async () =>
   off.forget(id);
   await off.heard(id, true, send);
   expect(calls).toHaveLength(1);
+});
+
+it("keeps the switch of this computer while its server cannot be reached", () => {
+  const now = {
+    on: true,
+    ready: true,
+    connected: false,
+    local: true,
+    mayTurnOn: true,
+    mayTurnOff: false,
+  };
+  expect(superAgentSwitch(now)).toEqual({ inSettings: true, usable: true });
+  expect(superAgentSwitch({ ...now, on: false })).toEqual({ inSettings: true, usable: false });
+  expect(superAgentSwitch({ ...now, local: false }).inSettings).toBe(false);
+  expect(superAgentSwitch({ ...now, on: false, connected: true }).usable).toBe(true);
 });

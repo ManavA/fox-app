@@ -3047,6 +3047,7 @@
   "366db3049be070cc": "Exposed on all interfaces.",
   "fd4fa91b2d19d08d": "Only this computer can connect, plus your own devices when Fox Connect is on.",
   "a37d2b952ac0681c": ["Another program holds Fox’s port ", ["port"], ". Devices paired before connect again when it is free and Fox restarts."],
+  "570218c58e9bd32e": ["Fox works in the background on another port than ", ["port"], ", which devices paired before know. To connect them again, choose Stop everything when you quit Fox, then open it again."],
   "366e6c777b0ab795": ["Show details: ", ["title"]],
   "367731ba52fe87d8": "None",
   "3679cb3d5dfacae3": "Copy options from a built-in model",

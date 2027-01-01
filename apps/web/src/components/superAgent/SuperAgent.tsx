@@ -30,21 +30,20 @@ function useSuperAgentHint(mode: SuperAgentControl): string | null {
   const gt = useGT();
   if (mode.asking) return gt`Answer the question that Fox shows on this computer.`;
   if (mode.error !== null) return mode.error;
-  if (mode.on || mode.change !== null) return null;
+  if (mode.on || mode.change !== null || mode.connected === false) return null;
   if (mode.availability === "managed") return gt`Your organization does not allow Full access.`;
   return gt`You can turn it on only in the Fox desktop app, on the computer it is for.`;
 }
 
 export function SuperAgentSettings() {
   const { environment } = useSettingsScope();
-  const environmentId =
-    environment?.connection.phase === "connected" ? environment.environmentId : null;
+  const environmentId = environment?.environmentId ?? null;
   const mode = useSuperAgentMode(environmentId);
-  return environmentId === null || mode === null ? null : (
+  return environmentId === null || mode === null || !mode.inSettings ? null : (
     <SuperAgentSettingsSection
       mode={mode}
       missing={
-        mode.on ? (
+        mode.on && mode.connected ? (
           <SuperAgentPermissions environmentId={environmentId} className="px-4 py-3" />
         ) : null
       }

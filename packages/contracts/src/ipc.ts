@@ -591,8 +591,10 @@ export interface DesktopServerExposureState {
   advertisedHost: string | null;
   tailscaleServeEnabled: boolean;
   tailscaleServePort: number;
-  /** The port that paired devices know, while another program holds it. */
+  /** The port that paired devices know, while the server uses another one. */
   usualPort?: number;
+  /** The background service took the other port and stays there until the person ends it. */
+  usualPortHeldByService?: boolean;
 }
 
 export const DesktopServerExposureStateSchema = Schema.Struct({
@@ -602,6 +604,7 @@ export const DesktopServerExposureStateSchema = Schema.Struct({
   tailscaleServeEnabled: Schema.Boolean,
   tailscaleServePort: Schema.Number,
   usualPort: Schema.optionalKey(Schema.Number),
+  usualPortHeldByService: Schema.optionalKey(Schema.Boolean),
 });
 
 export interface PickFolderOptions {

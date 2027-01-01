@@ -3342,6 +3342,7 @@
   "366db3049be070cc": "Udostępnione na wszystkich interfejsach.",
   "fd4fa91b2d19d08d": "Połączyć może się tylko ten komputer, a także Twoje własne urządzenia, gdy Fox Connect jest włączone.",
   "a37d2b952ac0681c": ["Inny program zajmuje port ", ["port"], " Fox. Sparowane wcześniej urządzenia połączą się, gdy port się zwolni i Fox uruchomi się ponownie."],
+  "570218c58e9bd32e": ["Fox działa w tle na innym porcie niż ", ["port"], ", który znają sparowane wcześniej urządzenia. Aby połączyć je ponownie, przy zamykaniu Fox wybierz „Zatrzymaj wszystko”, a potem otwórz Fox jeszcze raz."],
   "366e6c777b0ab795": ["Pokaż szczegóły: ", ["title"]],
   "367731ba52fe87d8": "Brak",
   "3679cb3d5dfacae3": "Skopiuj opcje z wbudowanego modelu",

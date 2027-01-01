@@ -560,3 +560,71 @@ it.effect("starts on the port that paired devices know, and takes another one on
     assert.equal((yield* Fiber.join(moved)).port, 3773);
   }),
 );
+
+it.effect.each([
+  { title: "a new install keeps its first port", expected: { port: 3774, save: true } },
+  {
+    title: "an older install waits for the port that its phones know",
+    hadServer: true,
+    expected: { port: 3774, save: false, usualPort: 3773 },
+  },
+  {
+    title: "an older install keeps the usual port when it is free",
+    hadServer: true,
+    taken: [],
+    expected: { port: 3773, save: true },
+  },
+  {
+    title: "a saved port that is taken",
+    saved: 3773,
+    hadServer: true,
+    expected: { port: 3774, save: false, usualPort: 3773 },
+  },
+  {
+    title: "a background service that stays on the replacement port",
+    saved: 3773,
+    service: 3774,
+    taken: [3774],
+    expected: { port: 3774, save: false, usualPort: 3773, heldByService: true },
+  },
+  {
+    title: "a background service from before",
+    hadServer: true,
+    service: 3780,
+    expected: { port: 3780, save: true },
+  },
+  {
+    title: "a port from the environment",
+    configured: 4000,
+    saved: 3773,
+    expected: { port: 4000, save: false },
+  },
+] as ReadonlyArray<{
+  readonly title: string;
+  readonly hadServer?: boolean;
+  readonly saved?: number;
+  readonly service?: number;
+  readonly configured?: number;
+  readonly taken?: ReadonlyArray<number>;
+  readonly expected: object;
+}>)(
+  "chooses the port: $title",
+  ({ hadServer = false, saved, service, configured, taken, expected }) =>
+    Effect.gen(function* () {
+      const choosing = yield* DesktopApp.chooseBackendPort({
+        configured: Option.fromNullishOr(configured),
+        service: Option.fromNullishOr(service),
+        saved,
+        hadServer,
+      }).pipe(
+        Effect.provideService(NetService.NetService, {
+          canListenOnHost: (port: number) => Effect.succeed(!(taken ?? [3773]).includes(port)),
+        } as unknown as NetService.NetService["Service"]),
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust("5 seconds");
+      const { selectedByScan: _, ...choice } = yield* Fiber.join(choosing);
+      assert.deepEqual(choice, { ...choice, ...expected });
+      assert.equal("usualPort" in choice, "usualPort" in expected);
+    }),
+);

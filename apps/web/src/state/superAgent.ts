@@ -14,7 +14,7 @@ import { primaryEnvironmentIdAtom } from "./primaryEnvironment";
 import { useEnvironmentScope } from "./session";
 import { useEnvironmentConnectedWithConfig } from "./environments";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { makeSuperAgentOff, superAgentOffAtom } from "./superAgentOff";
+import { makeSuperAgentOff, superAgentOffAtom, superAgentSwitch } from "./superAgentOff";
 import { useAtomCommand } from "./use-atom-command";
 
 const superAgentOff = makeSuperAgentOff(appAtomRegistry);
@@ -26,6 +26,8 @@ export interface SuperAgentControl {
   /** The desktop app's question waits for the person. */
   readonly asking: boolean;
   readonly error: string | null;
+  readonly connected?: boolean;
+  readonly inSettings?: boolean;
   /** Null when it cannot be switched from here: only this computer's own desktop app turns it on. */
   readonly change: ((on: boolean) => void) | null;
 }
@@ -72,6 +74,7 @@ export function useSuperAgentMode(environmentId: EnvironmentId | null): SuperAge
   const mayTurnOff = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const turnOn = useAtomCommand(computerControlEnvironment.turnOnSuperAgent);
   const turnOff = useAtomCommand(computerControlEnvironment.turnOffSuperAgent);
+  const connected = useEnvironmentConnectedWithConfig(environmentId);
   const offs = useAtomValue(superAgentOffAtom);
   const off = environmentId === null ? undefined : offs.get(environmentId);
   const [asking, setAsking] = useState(false);
@@ -79,16 +82,23 @@ export function useSuperAgentMode(environmentId: EnvironmentId | null): SuperAge
   if (environmentId === null || status === undefined) return null;
   const here = isThisApp ? window.desktopBridge?.turnOffSuperAgent : undefined;
   const isOn = status.on && off !== "here";
-  const allowed = isOn
-    ? mayTurnOff || here !== undefined
-    : mayTurnOn && status.availability === "ready";
+  const { usable, inSettings } = superAgentSwitch({
+    on: isOn,
+    ready: status.availability === "ready",
+    connected,
+    local: here !== undefined,
+    mayTurnOn,
+    mayTurnOff,
+  });
   return {
     ...status,
     on: isOn,
     asking,
     error,
+    connected,
+    inSettings,
     change:
-      allowed && !asking
+      usable && !asking
         ? (on) => {
             setAsking(on);
             setError(null);

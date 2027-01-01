@@ -3104,6 +3104,7 @@
   "366db3049be070cc": "Exponerad på alla gränssnitt.",
   "fd4fa91b2d19d08d": "Endast den här datorn kan ansluta, samt dina egna enheter när Fox Connect är på.",
   "a37d2b952ac0681c": ["Ett annat program använder Fox port ", ["port"], ". Tidigare parkopplade enheter ansluter igen när den är ledig och Fox startar om."],
+  "570218c58e9bd32e": ["Fox arbetar i bakgrunden på en annan port än ", ["port"], ", som tidigare parkopplade enheter känner till. Anslut dem igen genom att välja Stoppa allt när du avslutar Fox och sedan öppna Fox på nytt."],
   "366e6c777b0ab795": ["Visa detaljer: ", ["title"]],
   "367731ba52fe87d8": "Ingen",
   "3679cb3d5dfacae3": "Kopiera alternativ från en inbyggd modell",
