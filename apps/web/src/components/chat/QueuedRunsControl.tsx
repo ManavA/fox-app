@@ -100,7 +100,7 @@ export function QueuedRunsControl({
   ...props
 }: {
   readonly ref?: Ref<QueuedRunsControlHandle>;
-  readonly disclosure?: { readonly open: boolean; readonly show: () => void };
+  readonly disclosure?: { readonly open: boolean };
   readonly canOperateThread: boolean;
   readonly steerShortcut?: KeybindingShortcut | null;
   readonly editShortcutLabel?: string | null;
@@ -272,8 +272,7 @@ export function QueuedRunsControl({
         return false;
       }
       if (!repeat) {
-        if (props.disclosure) props.disclosure.show();
-        else setExpanded(true);
+        if (!props.disclosure) setExpanded(true);
         props.onEditQueuedRun({
           runId: latest.run.id,
           messageId: latest.run.userMessageId,

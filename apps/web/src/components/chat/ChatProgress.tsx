@@ -29,6 +29,7 @@ export function ChatProgress({
   workflow,
   open,
   onOpenChange,
+  onClose,
   fallback,
   onStop,
   onCancelQueueEdit,
@@ -42,6 +43,7 @@ export function ChatProgress({
   readonly workflow: OrchestrationV2WorkflowOrigin | null;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  readonly onClose?: () => void;
   readonly fallback?: ReactNode;
   readonly onStop?: (() => void) | undefined;
   readonly onCancelQueueEdit?: (() => void) | undefined;
@@ -58,8 +60,9 @@ export function ChatProgress({
   const plans = useThreadPlans(thread.environmentId, thread.threadId);
   const groups: { label: string; summary: string; rows: ReactNode; keepMounted?: boolean }[] = [];
 
+  const ordinal =
+    task === null ? null : gt`${{ position: task.position }} of ${{ count: task.total }}`;
   if (task !== null) {
-    const ordinal = gt`${{ position: task.position }} of ${{ count: task.total }}`;
     groups.push({
       label: gt`Tasks`,
       summary: `${task.current.text}, ${ordinal}`,
@@ -193,16 +196,23 @@ export function ChatProgress({
 
   const first = groups[0];
   if (first === undefined) return fallback;
+  const queueSummary = groups[1]?.keepMounted ? groups[1].summary : null;
   const rest = groups
-    .slice(1)
+    .slice(queueSummary === null ? 1 : 2)
     .map(({ summary }) => summary.replace(/\s+/g, " ").trim())
     .join(", ");
   const next = task?.next === undefined ? null : gt`next: ${{ name: task.next.text }}`;
   const current = first.summary.replace(/\s+/g, " ").trim();
-  const label = [current, next, rest].filter(Boolean).join(", ");
+  const label = [current, next, queueSummary, rest].filter(Boolean).join(", ");
   return (
     <div className="flex min-w-0 items-center">
-      <Popover open={open} onOpenChange={onOpenChange}>
+      <Popover
+        open={open}
+        onOpenChange={onOpenChange}
+        onOpenChangeComplete={(next) => {
+          if (!next) onClose?.();
+        }}
+      >
         <PopoverTrigger
           data-chat-progress
           data-tour={plans?.plans.length ? "plan-head" : undefined}
@@ -220,13 +230,25 @@ export function ChatProgress({
             dir="auto"
             className="flex min-w-0 items-center whitespace-nowrap"
           >
-            <span className="min-w-0 shrink-[2] truncate">{current}</span>
+            {task === null ? (
+              <span className="min-w-0 shrink-[2] truncate">{current}</span>
+            ) : (
+              <span className="flex min-w-0 shrink-[2]">
+                <span className="min-w-0 truncate">{task.current.text}</span>
+                <span className="shrink-0 tabular-nums">, {ordinal}</span>
+              </span>
+            )}
             {next === null ? null : <span className="min-w-0 shrink-[5] truncate">, {next}</span>}
+            {queueSummary === null ? null : (
+              <span className="max-w-[40%] shrink-0 truncate">, {queueSummary}</span>
+            )}
             {rest ? <span className="min-w-0 truncate">, {rest}</span> : null}
           </span>
         </PopoverTrigger>
         <PopoverPopup
           keepMounted
+          initialFocus={false}
+          finalFocus={onCancelQueueEdit === undefined ? undefined : false}
           side="top"
           padding="compact"
           aria-label={gt`Progress`}

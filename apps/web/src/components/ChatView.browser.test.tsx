@@ -1,3 +1,4 @@
+import { getRenderedAppearance, getThemeSnapshot, setAppearanceMode } from "../hooks/useTheme";
 import { recordServerClock } from "@t3tools/client-runtime/clock";
 import { DEFAULT_TERMINAL_ID, ThreadTerminalUnavailableError } from "@t3tools/contracts/terminal";
 import type {
@@ -1015,6 +1016,7 @@ it("a send leaves a queued message alone that was opened for an edit before it e
 
   await rejectPendingCommand("The message was refused.");
   await expect.element(page.getByText("The message was refused.")).toBeVisible();
+  await expect.element(editor).toHaveFocus();
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() =>
     expect(dispatchedCommands()).toContainEqual(
@@ -1024,12 +1026,15 @@ it("a send leaves a queued message alone that was opened for an edit before it e
 });
 
 const progressCases = (["standard", "monospace", "terminal"] as const).flatMap((look) =>
-  (["brief", "normal", "everything"] as const).map((detail) => ({
-    look,
-    detail,
-    width: detail === "brief" ? 390 : 1100,
-    theme: detail === "normal" ? "dark" : "light",
-  })),
+  (["brief", "normal", "everything"] as const).map(
+    (detail) =>
+      ({
+        look,
+        detail,
+        width: detail === "brief" ? 390 : 1100,
+        theme: detail === "normal" ? "dark" : "light",
+      }) as const,
+  ),
 );
 
 it.each(progressCases)(
@@ -1037,19 +1042,19 @@ it.each(progressCases)(
   async ({ look, detail, width, theme }) => {
     await import("~/index.css");
     await page.viewport(width, 800);
-    const root = document.documentElement;
-    const themeClasses = {
-      dark: root.classList.contains("dark"),
-      light: root.classList.contains("light"),
-    };
+    const originalMode = getThemeSnapshot().appearanceMode;
     using _theme = {
-      [Symbol.dispose]() {
-        root.classList.toggle("dark", themeClasses.dark);
-        root.classList.toggle("light", themeClasses.light);
+      [Symbol.dispose]: () => {
+        setAppearanceMode(originalMode);
       },
     };
     const base = threadWithHistory("task-progress", 1);
-    const run = { ...base.runs[0]!, status: "running" as const, completedAt: null };
+    const run = {
+      ...base.runs[0]!,
+      status: "running" as const,
+      startedAt: null,
+      completedAt: null,
+    };
     const thread = {
       ...base,
       runs: [
@@ -1096,8 +1101,10 @@ it.each(progressCases)(
         chatDetail: detail,
       });
     });
-    root.classList.toggle("dark", theme === "dark");
-    root.classList.toggle("light", theme === "light");
+    await act(() => {
+      setAppearanceMode(theme);
+    });
+    expect(getRenderedAppearance()).toBe(theme);
     const progress = page.getByRole("button", {
       name: /Draw the route.*2 of 3.*Check each turn.*1 message waits/,
     });
@@ -1107,8 +1114,13 @@ it.each(progressCases)(
     const editor = page.getByTestId("composer-editor");
     const top = editor.element().getBoundingClientRect().top;
     const answer = base.items.find((item) => item.type === "assistant_message")!;
+    const notes = [
+      "The route starts at the trailhead and follows the river to the footbridge.",
+      "The new map marks the overlook and the fork where the trail heads uphill.",
+      "The return loop follows the ridge. I’ll check that the two turns are easy to spot on a small screen.",
+    ];
     for (const index of [1, 2, 3]) {
-      const text = `Drawing the route, part ${index}.\n\n${"One more turn to check. ".repeat(index * 22)}`;
+      const text = `Drawing the route, part ${index}.\n\n${notes.slice(0, index).join("\n\n")}`;
       pushThreadEvent({
         id: EventId.make(`progress-stream-${index}`),
         type: "turn-item.updated",

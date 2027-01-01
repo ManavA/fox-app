@@ -2520,6 +2520,14 @@ export default function ChatView(props: ChatViewProps) {
   const sendAppMessageStable = useStableCallback(sendAppMessage);
   const [progressThread, setProgressThread] = useState<string | null>(null);
   const progressOpen = progressThread === routeThreadKey;
+  const focusQueueEditAfterClose = useRef<string | null>(null);
+  const onProgressClose = useStableCallback(() => {
+    const thread = focusQueueEditAfterClose.current;
+    focusQueueEditAfterClose.current = null;
+    if (thread === routeThreadKey && queuedRunEdit.editingRunId !== null) {
+      composerRef.current?.focusAtEnd();
+    }
+  });
   const setProgressOpen = (open: boolean) => setProgressThread(open ? routeThreadKey : null);
   const queuedRunsControlRef = useRef<QueuedRunsControlHandle>(null);
   const steerNextQueuedMessage = (repeat = false) =>
@@ -4228,7 +4236,7 @@ export default function ChatView(props: ChatViewProps) {
         <QueuedRunsControl
           key={routeThreadKey}
           ref={queuedRunsControlRef}
-          disclosure={{ open: progressOpen, show: () => setProgressOpen(true) }}
+          disclosure={{ open: progressOpen }}
           canOperateThread={canOperateThread}
           steerShortcut={steerShortcut}
           editShortcutLabel={shortcutLabelForCommand(keybindings, "thread.editQueuedMessage", {
@@ -4244,7 +4252,13 @@ export default function ChatView(props: ChatViewProps) {
             { openQuestionCount: pendingUserInputs.length },
             messages,
           )}
-          onEditQueuedRun={queuedRunEdit.beginEdit}
+          onEditQueuedRun={(request) => {
+            if (progressOpen) {
+              focusQueueEditAfterClose.current = routeThreadKey;
+              setProgressOpen(false);
+            }
+            queuedRunEdit.beginEdit(request);
+          }}
           onCancelEdit={queuedRunEdit.cancelEdit}
           timestampFormat={timestampFormat}
           onOpenThread={onOpenRelatedThreadStable}
@@ -5302,6 +5316,7 @@ export default function ChatView(props: ChatViewProps) {
                         }
                         open={progressOpen}
                         onOpenChange={setProgressOpen}
+                        onClose={onProgressClose}
                       />
                     ) : null}
                     <div className="relative">
