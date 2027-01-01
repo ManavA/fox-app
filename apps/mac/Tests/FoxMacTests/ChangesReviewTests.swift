@@ -283,6 +283,18 @@ import Testing
     #expect(await host.calls("pullRequests.submitReview").count == 1)
   }
 
+  @Test func repositoriesWithLikeNamesKeepTheirOwnComments() async throws {
+    let stage = try await Self.stage()
+    defer { stage.0.main.close() }
+    let first = try await reviewed(stage)
+    func made(_ repository: String) -> PullRequestView {
+      PullRequestView(first.page, ":github.com:\(repository)#7", first.ref, nil, stage.2)
+    }
+    let one = made("foo-bar/baz"), two = made("foo/bar-baz")
+    #expect(one.remark("src/legend.ts", false, [.init(kind: "+", old: nil, new: 12, text: "x")], "Mine"))
+    #expect(two.state.pending.isEmpty && made("foo/bar-baz").state.pending.isEmpty && made("foo-bar/baz").state.pending.count == 1)
+  }
+
   @Test func anotherBaseKeepsTheCommentsInChanges() async throws {
     let (app, panel, _) = try await Self.stage()
     defer { app.main.close() }

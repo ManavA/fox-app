@@ -136,7 +136,7 @@ final class PullRequestView: PageDetail {
   }
   required init?(coder: NSCoder) { fatalError() }
 
-  private var cacheName: String { "pull-" + key.map { $0.isLetter || $0.isNumber ? String($0) : "-" }.joined() }
+  private var cacheName: String { "pull-" + (key.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? key) }
 
   func keepReview() { state.review.keep(state.reviewHead ?? state.detail?.headSha, from: self) }
 
