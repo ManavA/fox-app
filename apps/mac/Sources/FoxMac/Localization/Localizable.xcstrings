@@ -1,6 +1,42 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "It can sign back in through Fox Connect, because approval is off.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Er kann sich über Fox Connect wieder anmelden, weil die Genehmigung deaktiviert ist."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Puede volver a iniciar sesión con Fox Connect, porque la aprobación está desactivada."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Il peut se reconnecter via Fox Connect, car l’approbation est désactivée."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "承認がオフのため、Fox Connect 経由で再びサインインできます。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "승인이 꺼져 있어 Fox Connect로 다시 로그인할 수 있습니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Może zalogować się ponownie przez Fox Connect, bo zatwierdzanie jest wyłączone."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Ele pode entrar de novo pelo Fox Connect, porque a aprovação está desativada."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Он сможет снова войти через Fox Connect, потому что одобрение отключено."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Den kan logga in igen via Fox Connect, eftersom godkännande är avstängt."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "由于未开启批准，它可以通过 Fox Connect 重新登录。"}}
+    } },
+    "It is disconnected now.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Die Verbindung wird jetzt getrennt."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Se desconecta ahora."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Il est déconnecté maintenant."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "今すぐ切断されます。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "지금 연결이 끊어집니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Zostanie teraz odłączone."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Ele é desconectado agora."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Сейчас он будет отключён."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Den kopplas från nu."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "它现在会断开连接。"}}
+    } },
+    "Devices of your account can sign back in through Fox Connect, because approval is off.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Geräte deines Kontos können sich über Fox Connect wieder anmelden, weil die Genehmigung deaktiviert ist."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Los dispositivos de tu cuenta pueden volver a iniciar sesión con Fox Connect, porque la aprobación está desactivada."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Les appareils de votre compte peuvent se reconnecter via Fox Connect, car l’approbation est désactivée."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "承認がオフのため、あなたのアカウントのデバイスは Fox Connect から再びサインインできます。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "승인이 꺼져 있어 내 계정의 기기는 Fox Connect로 다시 로그인할 수 있습니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Urządzenia z Twojego konta mogą ponownie zalogować się przez Fox Connect, bo zatwierdzanie jest wyłączone."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Dispositivos da sua conta podem entrar de novo pelo Fox Connect, porque a aprovação está desativada."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Устройства вашего аккаунта могут снова войти через Fox Connect, потому что одобрение отключено."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Enheter på ditt konto kan logga in igen via Fox Connect, eftersom godkännande är avstängt."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "由于未开启批准，你账户中的设备可以通过 Fox Connect 重新登录。"}}
+    } },
     "Reload": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Neu laden"}},
       "es": {"stringUnit": {"state": "translated", "value": "Recargar"}},

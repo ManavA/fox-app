@@ -99,11 +99,18 @@ extension Settings {
     rows.item("Paired", [device.system, device.browser, device.paired.map { settingsMoment($0, time: .omitted) },
       device.address.map { NativeStrings.format("Last address %@", $0) }].compactMap { $0 }.joined(separator: " · "), controls: [
       host.button("Remove", for: spoken, enabled: host.can("access:write", on: target), destructive: true) {
-        host.confirm(question, NativeStrings.text("It is disconnected now and must pair again."), "Remove") {
+        let back = device.usesConnect && !Self.asksBeforeConnect(host, target)
+        host.confirm(question, NativeStrings.text(back ? "It is disconnected now." : "It is disconnected now and must pair again.")
+          + (back ? " " + NativeStrings.text("It can sign back in through Fox Connect, because approval is off.") : ""), "Remove") {
           host.mutate(on: target) { try await $0.signOut { $0.id == device.id } }
         }
       },
     ])
+  }
+
+  /// A computer that did not say so yet counts as one that does not ask.
+  private static func asksBeforeConnect(_ host: HostPage, _ target: SourceTarget? = nil) -> Bool {
+    (target ?? host.target).flatMap { host.page.hostState.configs[$0.id]?.settings["requireConnectDeviceApproval"]?.bool } == true
   }
 
   private func computerRows(_ host: HostPage, paired: [JSONValue], known: Bool) {
@@ -322,7 +329,9 @@ extension Settings {
       : NativeStrings.format("Sign out all other devices of %@?", host.target?.label ?? "")
     rows.section("Links", subtitle: "A link lets one more device or computer in. It works once.", headerAction: SettingsActions([
       host.button("Sign out others", for: "every device but this one", enabled: editable && access.devices.contains { !$0.current }) {
-        host.confirm(question, "Each one must pair again. Paired computers stay.", "Sign out") {
+        let back = access.devices.contains { !$0.current && $0.usesConnect } && !Self.asksBeforeConnect(host)
+        host.confirm(question, NativeStrings.text("Each one must pair again. Paired computers stay.")
+          + (back ? " " + NativeStrings.text("Devices of your account can sign back in through Fox Connect, because approval is off.") : ""), "Sign out") {
           host.mutate { try await $0.signOut { _ in true } }
         }
       },

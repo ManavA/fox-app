@@ -13,6 +13,8 @@ package struct ConnectedDevice: Identifiable, Equatable, Sendable {
   package let session: String
   /// Fox Connect lets this key in again without a question, so the key itself must go.
   package let trusted: Bool
+  /// It came in through Fox Connect, so its account can bring it back.
+  package let usesConnect: Bool
   /// The label is nil when the app on it only gave its own name.
   package let label, system, browser, address: String?
   package let kind: Kind
@@ -109,6 +111,7 @@ package struct AccessList: Equatable, Sendable {
     default: oldPhone || ["iOS", "iPadOS", "Android"].contains(system ?? "") ? .phone : browser == nil || browser == "Electron" ? .desktop : .browser
     }
     return ConnectedDevice(id: id, session: newest.fields["sessionId"]?.string ?? "", trusted: trusted,
+      usesConnect: trusted || group.contains { $0.fields["subject"]?.string == "cloud-connect" },
       label: label.flatMap { PhoneDevices.Device.appNames.contains($0) ? nil : $0 }, system: system, browser: browser, address: client["ipAddress"]?.string, kind: kind,
       scopes: Set((newest.fields["scopes"] ?? newest.fields["permissions"])?.elements.compactMap(\.string) ?? []),
       connected: group.contains(where: live),

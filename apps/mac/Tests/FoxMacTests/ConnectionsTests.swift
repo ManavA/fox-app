@@ -301,6 +301,36 @@ import Testing
     #expect(await calls(fixture, "auth.revokeDevice").count == 2)
   }
 
+  @Test(arguments: [(false, true), (true, false), (nil, true)])
+  func theQuestionSaysWhenADeviceCanSignBackIn(asks: Bool?, warns: Bool) async throws {
+    let words = "sign back in through Fox Connect, because approval is off."
+    let lists = ["Lost phone": try changed(#""pairingLinks""#, trusted),
+      "Field phone": try changed(#""sessionId":"phone""#, #""sessionId":"phone","subject":"cloud-connect""#)]
+    for (name, list) in lists {
+      let fixture = try SettingsPagesFixture(changes: ["subscribeAuthAccess": list],
+        settings: asks.map { ["requireConnectDeviceApproval": .bool($0)] } ?? [:])
+      await fixture.open(.computers)
+      try fixture.press("Details " + name)
+      let window = SheetWindow(fixture.settings)
+      try fixture.press("Remove " + name)
+      #expect(window.texts.contains { $0.contains(words) } == warns, "\(name)")
+      #expect(window.texts.contains { $0.contains("must pair again") } != warns, "\(name)")
+      await fixture.open(.access)
+      let other = SheetWindow(fixture.settings)
+      try fixture.press("Sign out others every device but this one")
+      #expect(other.texts.contains { $0.contains(words) } == warns, "\(name)")
+    }
+  }
+
+  @Test func aDeviceThatPairedWithALinkMustPairAgain() async throws {
+    let fixture = try SettingsPagesFixture(changes: ["subscribeAuthAccess": try access()], settings: ["requireConnectDeviceApproval": .bool(false)])
+    await fixture.open(.computers)
+    try fixture.press("Details Field phone")
+    let window = SheetWindow(fixture.settings)
+    try fixture.press("Remove Field phone")
+    #expect(window.texts.contains("It is disconnected now and must pair again."))
+  }
+
   @Test func devicesWithOneNameAreToldApartInTheRowAndInTheQuestion() async throws {
     let fixture = try SettingsPagesFixture(changes: ["subscribeAuthAccess": try JSONDecoder().decode(JSONValue.self, from: Data(#"""
       {"type":"snapshot","payload":{"pairingLinks":[],"clientSessions":[
