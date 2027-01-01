@@ -189,3 +189,26 @@ describe("Spec: why the queue waits", () => {
     );
   });
 });
+
+it.effect("a stopped chat goes on with its run first and its waiting messages after it", () => {
+  const story = Story.make({ name: "stop-and-continue" });
+  const t1 = Thread.ref("stop-and-continue");
+  return story(
+    Story.runningTurn(t1, "active"),
+    Story.when(Thread.queue(t1, "later")),
+    Story.when(Thread.interrupt(t1, { holdQueue: true })),
+    Story.call(Provider.interruptTurn, { threadId: t1 }),
+    Story.succeed(Provider.interruptTurn),
+    Story.emit(Provider.turnInterrupted(t1, { promptDropped: true })),
+    Story.when(Thread.continue(t1)),
+    Story.turnStarts(t1, /active$/),
+    Story.when(Thread.resumeQueue(t1)),
+    Story.projection(t1, (p) => {
+      assert.deepEqual(texts(p), ["later"]);
+      assert.isTrue(waiting(p).every(({ run }) => run.queueHeld !== true));
+    }),
+    Story.emit(Provider.turnCompleted(t1)),
+    Story.turnStarts(t1, "later"),
+    Story.emit(Provider.turnCompleted(t1)),
+  );
+});

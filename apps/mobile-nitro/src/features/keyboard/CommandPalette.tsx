@@ -1,3 +1,4 @@
+import { continueEverything, stopEverything, stoppedChatsAtom } from "./stopEverything.ts";
 import { environmentSession, sessionHasScope } from "../../state/server.ts";
 import { AuthTerminalReadScope } from "@t3tools/contracts/auth";
 import type { AskKind } from "@t3tools/client-runtime/ask";
@@ -442,6 +443,7 @@ function OpenCommandPaletteContent() {
     [search.matches],
   );
 
+  const stoppedCount = useAtomValue(stoppedChatsAtom).length;
   const items = useMemo((): CommandPaletteItem[] => {
     const runCommand = (cmd: HardwareKeyboardCommand) => paletteCommandRunner?.(cmd);
     const actions: CommandPaletteItem[] = [
@@ -590,6 +592,23 @@ function OpenCommandPaletteContent() {
       });
     }
 
+    actions.push({
+      key: "stopEverything",
+      kind: "action",
+      title: m(msg("Stop everything")),
+      searchTerms: ["stop all agents", "halt", "interrupt", "pause everything"],
+      run: () => void stopEverything(),
+    });
+    if (stoppedCount > 0) {
+      actions.push({
+        key: "continueStopped",
+        kind: "action",
+        title: m(msg("Continue everything that I stopped")),
+        detail: String(stoppedCount),
+        searchTerms: ["continue all", "resume all", "go on"],
+        run: () => void continueEverything(),
+      });
+    }
     const projectByKey = new Map(
       projects.map((project) => [scopedKey(project.environmentId, project.id), project] as const),
     );
@@ -717,6 +736,7 @@ function OpenCommandPaletteContent() {
     activeThread,
     activeThreadRef,
     boringSidebarEnabled,
+    stoppedCount,
     canMoveWorkspace,
     shareWithGuestAllowed,
     canTriage,

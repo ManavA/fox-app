@@ -236,6 +236,7 @@
     "./work-log/request-label": "./src/work-log/requestLabel.ts",
     "./state/agent-list": "./src/state/agentList.ts",
     "./state/chat-view": "./src/state/chatView.ts",
+    "./state/stopped-work": "./src/state/stoppedWork.ts",
     "./state/thread-inbox": "./src/state/threadInbox.ts",
     "./state/workspace": "./src/state/workspace.ts",
     "./icon-search": "./src/iconSearch.ts",

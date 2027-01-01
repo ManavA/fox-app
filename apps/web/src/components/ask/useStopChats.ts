@@ -1,51 +1,90 @@
-import { isThreadRunWorking } from "@t3tools/client-runtime/state/thread-inbox";
+import { useAtomSet } from "@effect/atom-react";
+import {
+  bulkQuestion,
+  canStopThread,
+  continuableThreads,
+  continueThreads,
+  type StoppedRun,
+  stopThreads,
+} from "@t3tools/client-runtime/state/stopped-work";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { useGT } from "gt-react";
+import * as Atom from "effect/reactivity/Atom";
+import { useGT, useMessages } from "gt-react";
 
 import { requestConfirmDialog } from "../../confirmDialog";
-import { threadEnvironment } from "../../state/threads";
+import { randomUUID } from "../../lib/utils";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { environmentThreadShells, threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { toastManager } from "../ui/toast";
 
-const NAMED = 8;
+/** The runs this window stopped, until they are continued. */
+const stoppedRunsAtom = Atom.make<ReadonlyArray<StoppedRun>>([]).pipe(Atom.keepAlive);
 
-const LIVE = new Set(["preparing", "queued", "starting", "running", "waiting"]);
-// A run that waits for an answer still holds its agent.
-const canStop = (thread: EnvironmentThreadShell) =>
-  isThreadRunWorking(thread) || LIVE.has(thread.latestRun?.status ?? "");
+/** The chats that "Continue everything that I stopped" would continue now. */
+export const stoppedChatsAtom = Atom.make((get) =>
+  continuableThreads(get(stoppedRunsAtom), get(environmentThreadShells.threadShellsAtom)),
+);
 
 /** Stops the runs of these chats after a question that names them. */
 export function useStopChats() {
   const gt = useGT();
+  const m = useMessages();
+  const setStopped = useAtomSet(stoppedRunsAtom);
   const interrupt = useOrchestrationCommand(threadEnvironment.interruptTurn, {
     reportFailure: false,
   });
   return async (threads: ReadonlyArray<EnvironmentThreadShell>): Promise<void> => {
-    const running = threads.filter(canStop);
+    const running = threads.filter(canStopThread);
     if (running.length === 0) {
       toastManager.add({ type: "info", title: gt`No agent is running.` });
       return;
     }
-    const names = running.slice(0, NAMED).map(({ title }) => title);
-    const confirmed = await requestConfirmDialog(
-      [
-        running.length === 1
-          ? gt`Stop "${{ title: running[0]!.title }}"?`
-          : gt`Stop ${{ count: running.length }} chats?`,
-        ...(running.length === 1 ? [] : names),
-        ...(running.length > NAMED ? [gt`and ${{ count: running.length - NAMED }} more`] : []),
-      ].join("\n"),
-      { variant: "destructive", confirmLabel: gt`Stop` },
-    );
+    const { title, names } = bulkQuestion("stop", running, m);
+    const confirmed = await requestConfirmDialog([title, ...names].join("\n"), {
+      variant: "destructive",
+      confirmLabel: gt`Stop`,
+    });
     if (!confirmed) return;
-    const results = await Promise.all(
-      running.map(({ environmentId, id }) => interrupt({ environmentId, input: { threadId: id } })),
-    );
-    const failed = running.filter((_, at) => results[at]!._tag === "Failure");
+    const { stopped, failed } = await stopThreads(running, interrupt);
+    setStopped((before) => [...before, ...stopped]);
     if (failed.length > 0) {
       toastManager.add({
         type: "error",
-        title: gt`Could not stop ${{ names: failed.map(({ title }) => title).join(", ") }}`,
+        title: gt`Could not stop ${{ names: failed.map((thread) => thread.title).join(", ") }}`,
+      });
+    }
+  };
+}
+
+/** Continues every chat this window stopped, after a question with their number. */
+export function useContinueStopped() {
+  const gt = useGT();
+  const m = useMessages();
+  const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
+  const resumeQueue = useOrchestrationCommand(threadEnvironment.resumeThreadQueue, {
+    reportFailure: false,
+  });
+  return async (): Promise<void> => {
+    const threads = appAtomRegistry.get(stoppedChatsAtom);
+    if (threads.length === 0) {
+      toastManager.add({ type: "info", title: gt`You stopped no chat that can continue.` });
+      return;
+    }
+    const { title, names } = bulkQuestion("continue", threads, m);
+    const confirmed = await requestConfirmDialog([title, ...names].join("\n"), {
+      confirmLabel: gt`Continue`,
+    });
+    if (!confirmed) return;
+    const { failed } = await continueThreads(threads, {
+      newId: randomUUID,
+      startTurn,
+      resumeQueue,
+    });
+    if (failed.length > 0) {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not continue ${{ names: failed.map((thread) => thread.title).join(", ") }}`,
       });
     }
   };

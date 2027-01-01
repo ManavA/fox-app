@@ -8,7 +8,7 @@ const docs: ReadonlyArray<AskDoc> = [
   { id: "setting:thread-notifications", kind: "setting", title: "Notifications" },
   { id: "setting:interface-font", kind: "setting", title: "Interface font" },
   { id: "setting:word-wrap", kind: "setting", title: "Word wrap" },
-  { id: "action:stop-everything", kind: "action", title: "Stop all agents" },
+  { id: "action:stop-everything", kind: "action", title: "Stop everything" },
   { id: "action:new-thread", kind: "action", title: "New chat" },
   { id: "action:open-file-picker", kind: "action", title: "Go to file" },
   {
