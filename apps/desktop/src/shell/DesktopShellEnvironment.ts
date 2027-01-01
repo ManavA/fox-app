@@ -8,6 +8,7 @@ import {
   listExistingPosixCliDirs,
   listLoginShellCandidates,
   mergePathValues,
+  PosixCliDirectoryExists,
   readUserLoginShell,
   readWindowsRegistryPath,
   setWindowsPath,
@@ -592,12 +593,15 @@ const installPosixEnvironment = Effect.fn("desktop.shellEnvironment.installPosix
         ? yield* readLaunchctlPath(config.env)
         : Option.none<string>();
     const probedPath = nonEmptyPath(shellEnvironment.PATH).pipe(Option.orElse(() => launchctlPath));
+    const cliDirs = yield* listExistingPosixCliDirs(
+      config.env,
+      config.platform,
+      Option.isNone(probedPath),
+    );
     const mergedPath = mergePaths(config.platform, [
       probedPath,
       readEnvPath(config.env),
-      nonEmptyPath(
-        listExistingPosixCliDirs(config.env, config.platform, Option.isNone(probedPath)).join(":"),
-      ),
+      nonEmptyPath(cliDirs.join(":")),
     ]);
 
     if (Option.isSome(mergedPath)) {
@@ -775,6 +779,7 @@ export const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const cliDirectoryExists = yield* PosixCliDirectoryExists;
   const windowsPath = yield* WindowsPathRegistry;
   const scope = yield* Scope.Scope;
   const env = process.env;
@@ -903,6 +908,7 @@ export const make = Effect.gen(function* () {
     },
     Effect.provideService(FileSystem.FileSystem, fileSystem),
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    Effect.provideService(PosixCliDirectoryExists, cliDirectoryExists),
     Effect.provideService(WindowsPathRegistry, windowsPath),
   );
   const refresh = probe(STARTUP_PROBE).pipe(

@@ -345,13 +345,19 @@ function isDirectory(dirPath: string): boolean {
   }
 }
 
+export const PosixCliDirectoryExists = Context.Reference<(directory: string) => boolean>(
+  "@t3tools/shared/shell/PosixCliDirectoryExists",
+  { defaultValue: () => isDirectory },
+);
+
 // A desktop launch may have only the system PATH, even when a login shell answers.
 // Append these directories so a binary chosen by the shell or caller still wins.
-export function listExistingPosixCliDirs(
+export const listExistingPosixCliDirs = Effect.fnUntraced(function* (
   env: NodeJS.ProcessEnv,
   platform: NodeJS.Platform,
   includeUsrLocalBin = true,
-): ReadonlyArray<string> {
+) {
+  const directoryExists = yield* PosixCliDirectoryExists;
   const home = trimNonEmpty(env.HOME);
   const binIn = (root: string | undefined, directory = "bin") =>
     root && NodePath.posix.isAbsolute(root) ? [NodePath.posix.join(root, directory)] : [];
@@ -369,8 +375,8 @@ export function listExistingPosixCliDirs(
     ...binIn(home, ".local/share/mise/shims"),
     ...binIn(env.VOLTA_HOME),
     ...binIn(home, ".volta/bin"),
-  ].filter(isDirectory);
-}
+  ].filter(directoryExists);
+});
 
 function envCaptureStart(name: string): string {
   return `__T3CODE_ENV_${name}_START__`;

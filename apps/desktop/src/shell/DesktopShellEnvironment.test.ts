@@ -1,7 +1,11 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { WindowsPathRegistry, type WindowsPathReader } from "@t3tools/shared/shell";
+import {
+  PosixCliDirectoryExists,
+  WindowsPathRegistry,
+  type WindowsPathReader,
+} from "@t3tools/shared/shell";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -113,6 +117,7 @@ function runShellEnvironment(input: {
   readonly userShell?: string;
   readonly windowsPath?: WindowsPathReader;
   readonly stateDir?: string;
+  readonly cliDirectories?: ReadonlyArray<string>;
   readonly use?: (
     service: DesktopShellEnvironment.DesktopShellEnvironment["Service"],
   ) => Effect.Effect<boolean, never, import("effect/Scope").Scope>;
@@ -162,6 +167,10 @@ function runShellEnvironment(input: {
             layerEnvironment,
             NodeServices.layer,
             layerSpawner,
+            Layer.succeed(
+              PosixCliDirectoryExists,
+              (directory) => input.cliDirectories?.includes(directory) ?? false,
+            ),
             Layer.succeed(WindowsPathRegistry, input.windowsPath),
           ),
         ),
@@ -741,13 +750,14 @@ describe("DesktopShellEnvironment", () => {
     }),
   );
 
-  // The inherited PATH already holds the platform's absolute fallback dirs, so each
-  // case only depends on whether the fixture HOME has ~/.local/bin, not on this host.
-  it.effect.each([{ platform: "darwin", brewBin: "/opt/homebrew/bin" }] as const)(
+  it.effect.each([
+    { platform: "darwin", brewBin: "/opt/homebrew/bin" },
+    { platform: "linux", brewBin: "/home/linuxbrew/.linuxbrew/bin" },
+  ] as const)(
     "keeps existing CLI dirs after inherited and probed PATH on $platform",
     ({ platform, brewBin }) =>
       Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
+        const home = "/test-home";
         const cases = [
           {
             localBin: true,
@@ -773,22 +783,25 @@ describe("DesktopShellEnvironment", () => {
             localBin: true,
             inherited: () => "/usr/bin",
             probe: envOutput({ PATH: "/opt/tools/bin:/usr/bin" }),
-            expected: (home: string) => `/opt/tools/bin:/usr/bin:${home}/.local/bin`,
+            expected: (home: string) => `/opt/tools/bin:/usr/bin:${brewBin}:${home}/.local/bin`,
           },
         ];
 
         for (const testCase of cases) {
-          const home = yield* fileSystem.makeTempDirectoryScoped();
-          if (testCase.localBin) {
-            yield* fileSystem.makeDirectory(`${home}/.local/bin`, { recursive: true });
-          }
+          const cliDirectories = [brewBin, "/usr/local/bin"];
+          if (testCase.localBin) cliDirectories.push(`${home}/.local/bin`);
           const env: NodeJS.ProcessEnv = {
             HOME: home,
             SHELL: "/bin/zsh",
             PATH: testCase.inherited(home),
           };
 
-          yield* runShellEnvironment({ env, platform, handler: () => testCase.probe });
+          yield* runShellEnvironment({
+            env,
+            platform,
+            cliDirectories,
+            handler: () => testCase.probe,
+          });
 
           assert.equal(env.PATH, testCase.expected(home));
         }

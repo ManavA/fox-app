@@ -5,6 +5,7 @@ import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   CommandAvailability,
+  PosixCliDirectoryExists,
   PosixProbeTimeoutError,
   WindowsShellEnvironment,
 } from "@t3tools/shared/shell";
@@ -63,6 +64,7 @@ it.effect("hydrates PATH when the desktop handoff is absent", () =>
     yield* fixPath().pipe(
       Effect.provideService(HostProcess.Platform, "linux"),
       Effect.provideService(HostProcess.Environment, env),
+      Effect.provideService(PosixCliDirectoryExists, () => false),
       Effect.provideService(PosixShellProbe, () => {
         calls += 1;
         return Effect.succeed(
@@ -77,11 +79,9 @@ it.effect("hydrates PATH when the desktop handoff is absent", () =>
   }),
 );
 
-// The inherited PATH already holds the absolute fallback dirs, so each case only
-// depends on whether the fixture HOME has ~/.local/bin, not on this host.
 it.effect("keeps existing CLI dirs after inherited and probed PATH", () =>
   Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
+    const home = "/home/user";
     const cases = [
       {
         localBin: true,
@@ -101,15 +101,13 @@ it.effect("keeps existing CLI dirs after inherited and probed PATH", () =>
         localBin: true,
         inherited: () => "/usr/bin",
         probe: "__T3CODE_ENV_PATH_START__\n/opt/tools/bin\n__T3CODE_ENV_PATH_END__\n",
-        expected: (home: string) => `/opt/tools/bin:/usr/bin:${home}/.local/bin`,
+        expected: (home: string) => `/opt/tools/bin:/usr/bin:/opt/homebrew/bin:${home}/.local/bin`,
       },
     ];
 
     for (const testCase of cases) {
-      const home = yield* fileSystem.makeTempDirectoryScoped();
-      if (testCase.localBin) {
-        yield* fileSystem.makeDirectory(`${home}/.local/bin`, { recursive: true });
-      }
+      const cliDirectories = ["/opt/homebrew/bin", "/usr/local/bin"];
+      if (testCase.localBin) cliDirectories.push(`${home}/.local/bin`);
       const env: NodeJS.ProcessEnv = {
         HOME: home,
         SHELL: "/bin/zsh",
@@ -119,6 +117,9 @@ it.effect("keeps existing CLI dirs after inherited and probed PATH", () =>
       yield* fixPath().pipe(
         Effect.provideService(HostProcess.Platform, "darwin"),
         Effect.provideService(HostProcess.Environment, env),
+        Effect.provideService(PosixCliDirectoryExists, (directory) =>
+          cliDirectories.includes(directory),
+        ),
         Effect.provideService(PosixShellProbe, () => Effect.succeed(testCase.probe)),
       );
 
@@ -134,6 +135,7 @@ it.effect("waits longer for a login shell that times out at startup", () =>
     yield* fixPath().pipe(
       Effect.provideService(HostProcess.Platform, "linux"),
       Effect.provideService(HostProcess.Environment, env),
+      Effect.provideService(PosixCliDirectoryExists, () => false),
       Effect.provideService(PosixShellProbe, (file, _args, timeout) =>
         // This profile takes 8 seconds while the machine is under load.
         Duration.toSeconds(timeout) < 8
@@ -149,8 +151,7 @@ it.effect("waits longer for a login shell that times out at startup", () =>
 
 it.effect("finds common local agent directories from desktop PATH", () =>
   Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const home = yield* fileSystem.makeTempDirectoryScoped();
+    const home = "/home/user";
     const localDirs = [
       ".local/bin",
       ".npm-global/bin",
@@ -158,25 +159,30 @@ it.effect("finds common local agent directories from desktop PATH", () =>
       ".local/share/mise/shims",
       ".volta/bin",
     ];
-    for (const directory of localDirs) {
-      yield* fileSystem.makeDirectory(`${home}/${directory}`, { recursive: true });
-    }
+    const cliDirectories = localDirs.map((directory) => `${home}/${directory}`);
+    const brewBin = "/home/linuxbrew/.linuxbrew/bin";
     const env = {
       HOME: home,
       SHELL: "/bin/sh",
-      PATH: "/usr/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin",
+      PATH: "/usr/bin:/usr/local/bin",
     };
     yield* fixPath().pipe(
       Effect.provideService(HostProcess.Platform, "linux"),
       Effect.provideService(HostProcess.Environment, env),
+      Effect.provideService(
+        PosixCliDirectoryExists,
+        (directory) => directory === brewBin || cliDirectories.includes(directory),
+      ),
       Effect.provideService(PosixShellProbe, () =>
         Effect.succeed("__T3CODE_ENV_PATH_START__\n/usr/bin\n__T3CODE_ENV_PATH_END__\n"),
       ),
     );
-    assert.deepEqual(
-      env.PATH.split(":").slice(3),
-      localDirs.map((directory) => `${home}/${directory}`),
-    );
+    assert.deepEqual(env.PATH.split(":"), [
+      "/usr/bin",
+      "/usr/local/bin",
+      brewBin,
+      ...cliDirectories,
+    ]);
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
