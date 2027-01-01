@@ -573,6 +573,9 @@ export const makeFakeCodexClient = Effect.fn("CodexFakeClient.make")(function* (
         return Effect.succeed({ data: [], nextCursor: null });
       case "thread/backgroundTerminals/terminate":
         return Effect.succeed({ terminated: true });
+      // Codex on a Mac is asked for its own computer control.
+      case "plugin/installed":
+        return Effect.succeed({ marketplaces: [] });
       case "thread/goal/get":
         return Effect.succeed({ goal: null });
       case "thread/goal/set":
