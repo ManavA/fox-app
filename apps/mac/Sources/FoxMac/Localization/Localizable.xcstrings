@@ -61460,6 +61460,7 @@
         "zh": { "stringUnit": { "state": "translated", "value": "移动应用" } }
       }
     },
+    "This automation is no longer available.": {"localizations": {"de": {"stringUnit": {"state": "translated", "value": "Diese Automatisierung ist nicht mehr verfügbar."}}, "es": {"stringUnit": {"state": "translated", "value": "Esta automatización ya no está disponible."}}, "fr": {"stringUnit": {"state": "translated", "value": "Cette automatisation n’est plus disponible."}}, "ja": {"stringUnit": {"state": "translated", "value": "この自動化は利用できなくなりました。"}}, "ko": {"stringUnit": {"state": "translated", "value": "이 자동화를 더 이상 사용할 수 없습니다."}}, "pl": {"stringUnit": {"state": "translated", "value": "Ta automatyzacja nie jest już dostępna."}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Esta automação não está mais disponível."}}, "ru": {"stringUnit": {"state": "translated", "value": "Эта автоматизация больше недоступна."}}, "sv": {"stringUnit": {"state": "translated", "value": "Den här automatiseringen är inte längre tillgänglig."}}, "zh": {"stringUnit": {"state": "translated", "value": "此自动化已不可用。"}}}},
     "Could not load scheduled tasks": {
       "localizations": {
         "de": { "stringUnit": { "state": "translated", "value": "Geplante Aufgaben nicht geladen" } },

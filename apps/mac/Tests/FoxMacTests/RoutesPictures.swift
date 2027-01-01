@@ -43,6 +43,7 @@ import Testing
         destination: Destination(base: try #require(URL(string: "http://127.0.0.1:9")), environmentID: "home", local: true), defaults: defaults)
       defer { app.main.close(); defaults.removePersistentDomain(forName: suite) }
       app.pairedSessionStore = Grants()
+      app.changeRecord("home") { $0.customName = "Sample desktop" }
       app.workspace.connected = true
       app.workspace.apply(preferences)
       let laptop = Computer(Destination(base: lan, environmentID: "laptop", local: false), name: "Field laptop")

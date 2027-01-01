@@ -224,6 +224,34 @@ import UserNotifications
     }
   }
 
+  @Test func aSelectedWebhookAddressFollowsThePrivacySwitch() throws {
+    ScreenMask.on = false
+    let address = "https://example.invalid/hooks/opaque-4jN2vM7k"
+    let task: JSONValue = .object(["id": .string("sample"), "webhook": .object([
+      "path": .string("/hooks/opaque-4jN2vM7k"), "url": .string(address),
+    ])])
+    let row = try #require(WebhookAddressRow(task, base: nil, host: nil, enabled: true, style: Style(Preferences())))
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 70),
+      styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    window.contentView = row
+    row.layoutSubtreeIfNeeded()
+    let field = try #require(all(row).compactMap { $0 as? NSTextField }.first { $0.stringValue == address })
+    field.selectText(nil)
+    let editor = try #require(field.currentEditor())
+    editor.selectedRange = NSRange(location: 0, length: 0)
+    let withoutMask = try covered(row)
+    try masked(true) {
+      #expect(field.currentEditor() === editor)
+      let withMask = try covered(row)
+      #expect(withMask > withoutMask + 500)
+      #expect(editor.string == address)
+    }
+    let after = try covered(row)
+    #expect(after == withoutMask)
+  }
+
   @Test func thePairingCodeIsHiddenAndTheSheetSaysWhy() async throws {
     let host = PhoneSheetHost()
     let suite = PhoneSheetTests()

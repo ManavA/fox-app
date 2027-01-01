@@ -72,6 +72,24 @@ private func parityViews(_ view: NSView) -> [NSView] {
   #expect(settings.targetRow == "scheduled-task:nightly")
 }
 
+@Test @MainActor func openAutomationReportsADeletedTask() async throws {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  let host = ProjectSettingsTestHost(configuration: ["scheduledTasks.subscribe": .object(["tasks": .array([])])])
+  let app = Application(server: host, live: false)
+  defer { app.preferences?.close(); app.main.close() }
+  app.workspace.connected = true
+  app.workspace.update(.init(projects: [Project(id: "trail", name: "Trail", path: "/sample/trail")],
+    chats: [Chat(id: "run", projectID: "trail", title: "Scheduled run", status: .idle, updatedAt: .now)]))
+  app.workspace.open("run")
+  let chat = try #require(app.workspace.focused)
+  chat.transcript.openAutomation("deleted")
+  for _ in 0..<100 where app.preferences == nil && app.workspace.warning.isEmpty {
+    try await Task.sleep(for: .milliseconds(10))
+  }
+  #expect(app.workspace.warning == "This automation is no longer available.")
+  #expect(app.preferences == nil)
+}
+
 @Test @MainActor func conversationOmitsEmptyStreamingAnswer() {
   let transcript = Transcript(Style(Preferences()))
   transcript.frame = NSRect(x: 0, y: 0, width: 820, height: 480)

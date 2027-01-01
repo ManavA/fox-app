@@ -144,7 +144,7 @@ import AppKit
 
   private final class Cell: NSTextFieldCell {
     override func fieldEditor(for controlView: NSView) -> NSTextView? {
-      guard ScreenMask.on, let label = controlView as? MaskingLabel else {
+      guard let label = controlView as? MaskingLabel else {
         return super.fieldEditor(for: controlView)
       }
       label.editor.masksEntireValue = label.masksEntireValue

@@ -59,7 +59,24 @@ extension Transcript {
 
   func openAutomation(_ id: String) {
     guard let conversation, let owner = conversation.workspace?.owner else { return }
-    owner.openSettings(.scheduling, target: "scheduled-task:" + id, environment: conversation.place.destination?.environmentID)
+    let environment = conversation.place.destination?.environmentID
+    let target = "scheduled-task:" + id
+    guard let host = conversation.server as? any ProjectSettingsHost else {
+      owner.openSettings(.scheduling, target: target, environment: environment)
+      return
+    }
+    Task { [weak owner, weak conversation] in
+      do {
+        let answer = try await host.projectSettingsRequest("scheduledTasks.subscribe", [:])
+        if let tasks = answer["tasks"]?.elements, !tasks.contains(where: { $0["id"]?.string == id }) {
+          conversation?.report?(NativeStrings.text("This automation is no longer available."))
+          return
+        }
+        owner?.openSettings(.scheduling, target: target, environment: environment)
+      } catch {
+        conversation?.report?(NativeStrings.text("Could not load scheduled tasks") + ": " + settingsRefusal(error))
+      }
+    }
   }
 }
 

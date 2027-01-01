@@ -199,7 +199,7 @@ enum FirstRunMeasures {
         appMove = AppMove.live
         restartMoved = app.restartMoved
         sendNotification = { [weak app] in await app?.attention.postTest() == true }
-        revealFox = { NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL]) }
+        revealFox = { Outside.showInFinder([Bundle.main.bundleURL]) }
       }
     #endif
     #if FOX_STORE
