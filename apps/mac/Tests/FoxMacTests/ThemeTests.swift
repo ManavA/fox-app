@@ -310,6 +310,41 @@ struct NativeThemeTests {
 }
 
 extension NativeThemeTests {
+  @Test func hoverIsVisibleAndWeakerThanTheActiveColor() {
+    for appLook in [AppLook.standard, .terminal] {
+      for look in Look.allCases {
+        for mode in [Mode.light, .dark] {
+          var p = Preferences()
+          p.appLook = appLook
+          p.look = look
+          p.mode = mode
+          let s = Style(p, offscreen: true)
+          let name = "\(look.label), \(mode.rawValue), \(appLook.rawValue)"
+          for (place, surface) in [("side list", s.sidebar), ("tabs", s.titlebarSurface)] {
+            let hover = s.hover.contrast(with: surface), active = s.activeTab.contrast(with: surface)
+            #expect(hover >= 1.08, "\(name), \(place), hover: \(hover)")
+            #expect(active >= 1.19, "\(name), \(place), active: \(active)")
+            #expect(active / hover >= 1.08, "\(name), \(place), active over hover: \(active / hover)")
+          }
+          let menuHover = s.overlayHover.contrast(with: s.overlaySurface)
+          let menuActive = s.overlayChosen.contrast(with: s.overlaySurface)
+          #expect(menuHover >= 1.08, "\(name), menu, hover: \(menuHover)")
+          #expect(menuActive / menuHover >= 1.08, "\(name), menu, active over hover: \(menuActive / menuHover)")
+        }
+      }
+    }
+  }
+
+  @Test func anActiveTabKeepsItsColorUnderThePointer() throws {
+    let s = Style(Preferences(), offscreen: true)
+    for active in [true, false] {
+      let tab = WorkspaceTab(Workspace(FixtureServer(), Preferences(), Tabs(), live: false), "chat")
+      tab.bind(s, name: "Chat", active: active, count: 1, tooltip: "", symbol: nil, tint: s.text, status: nil, muted: false)
+      tab.button.interaction?(true, false)
+      #expect(tab.layer?.backgroundColor == (active ? s.activeTab : s.hover).cgColor)
+    }
+  }
+
   @Test(arguments: [Mode.light, .dark])
   func readableTextAndIcons(_ mode: Mode) throws {
     for look in Look.allCases {

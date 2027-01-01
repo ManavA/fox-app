@@ -312,7 +312,7 @@ struct ModelPickerSection: Identifiable {
   private var muted: Color { Color(nsColor: style.overlayMuted) }
   private var chosenFill: Color { Color(nsColor: style.overlayChosen) }
   private var litInk: Color { Color(nsColor: style.overlayChosenInk) }
-  private var hover: Color { Color(nsColor: style.hover) }
+  private var hover: Color { Color(nsColor: style.overlayHover) }
   private var rowHeight: CGFloat { max(28, ceil(style.size + 14)) }
   private var checkedModels: [FoxModel]? { raceSelection ?? multiple?.models ?? several }
   private var availableSelection: Bool {

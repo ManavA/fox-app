@@ -171,7 +171,7 @@ final class WindowFrameMenu: Surface, NSSearchFieldDelegate {
           menu.popUp(positioning: nil, at: NSPoint(x: rowWidth - 28, y: container.bounds.height), in: container)
         }
         more.contentTintColor = style.overlayMuted
-        more.setInteraction(hover: style.hover, pressed: style.pressed)
+        more.setInteraction(hover: style.overlayHover, pressed: style.pressed)
         container.menu = menu
         container.put(row, 0, 0, rowWidth, height)
         container.put(more, rowWidth - 28, 4, 24, 24)
@@ -183,7 +183,7 @@ final class WindowFrameMenu: Surface, NSSearchFieldDelegate {
           }
           marker.isEnabled = pin.isEnabled
           marker.contentTintColor = style.overlayMuted
-          marker.setInteraction(hover: style.hover, pressed: style.pressed)
+          marker.setInteraction(hover: style.overlayHover, pressed: style.pressed)
           container.put(marker, rowWidth - 52, 4, 24, 24)
           if model?.pinned != true { container.hoverActions.append(marker) }
           row.trailingInset = 54

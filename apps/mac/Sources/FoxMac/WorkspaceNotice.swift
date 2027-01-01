@@ -26,7 +26,7 @@ final class WorkspaceNotice: Surface {
     label.font = style.font(-1)
     label.textColor = style.text
     close.contentTintColor = style.overlayMuted
-    close.setInteraction(hover: style.hover, pressed: style.pressed)
+    close.setInteraction(hover: style.overlayHover, pressed: style.pressed)
   }
 
   func offer(_ choices: [(title: String, run: () -> Void)]) {
