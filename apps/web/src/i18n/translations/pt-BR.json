@@ -12660,7 +12660,6 @@
   "8536c096408c9e01": "Alterar",
   "7323d4816baaeadb": "Já existe uma pasta com este nome aqui.",
   "d9b97af45f4735f3": "Use uma letra ou um número no nome, sem barra.",
-  "e66353e3dd4f3057": "O Fox não pode gravar nesta pasta.",
   "4468937317a03804": "O Git não está instalado neste computador.",
   "d21025523fd8fe84": "Não foi possível criar o projeto.",
   "d8865a052fc68f70": [["count", "plural", { "one": ["Usou os controles do dispositivo ", ["count"], " vez"], "other": ["Usou os controles do dispositivo ", ["count"], " vezes"] }]],
@@ -15995,5 +15994,15 @@
   "6a0f6f840964ee65": ["Configurações: ", ["name"]],
   "f0783478f2650c05": "Pesquisar em tudo",
   "10de62a81746e626": "Pesquisar em tudo",
-  "8255fc321086e525": "Ações e configurações"
+  "8255fc321086e525": "Ações e configurações",
+  "b746ff89419e03ef": "Nova pasta",
+  "719640513fa57905": ["O Fox não pode criar pastas em ", ["folder"], " no computador ", ["computer"], "."],
+  "38f008afa171d43f": [["computer"], " está off-line."],
+  "05794150e12239fb": "Configurar o Git",
+  "ff5cb9c81c92c931": "O disco deste computador está cheio.",
+  "cdc1b015653e531a": ["O Fox não pode gravar em ", ["folder"], " no computador ", ["computer"], "."],
+  "a22d5ee0a502acac": "Escolha outro nome para a pasta.",
+  "457c071d3ea26595": "Criar repositório privado",
+  "f5d48c035d4c2fc2": "Crie uma pasta para um novo projeto",
+  "052cfecdebf6081d": "Nova pasta"
 }

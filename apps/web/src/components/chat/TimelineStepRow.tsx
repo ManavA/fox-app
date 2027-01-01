@@ -28,7 +28,7 @@ import { InlineShellCommand } from "./ShellCommandBlock";
 import { FileReadStepPreview } from "./FileReadStepPreview";
 import { useCommandOutputStreaming } from "./CommandOutputPanel";
 import type { OpenChatDetail } from "./MessagesTimeline.logic";
-import { StepDiff } from "./DiffFence";
+import { StepDiff } from "./DiffFence.tsx";
 import { stepDiffLines } from "./diffFence";
 import { outputExcerpt, outputTail } from "./TimelineStepRow.logic";
 import {

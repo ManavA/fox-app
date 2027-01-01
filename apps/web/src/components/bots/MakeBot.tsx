@@ -21,6 +21,7 @@ import { randomUUID } from "../../lib/utils";
 import { useProjects } from "../../state/entities";
 import { useManagedPolicy } from "../../state/managedPolicy";
 import { providersIgnoringCheckedAtAtom } from "../../state/server";
+import { NewProjectButton } from "../newProject/NewProjectButton";
 import { Button } from "../ui/button";
 import { Label } from "../ui/label";
 import { Switch } from "../ui/switch";
@@ -159,6 +160,13 @@ export function MakeBot({
               <Button type="button" size="sm" variant="outline" onClick={missing.go}>
                 {missing.way}
               </Button>
+              {here === undefined ? (
+                <NewProjectButton
+                  environmentId={environmentId}
+                  disabled={disabled}
+                  onCreated={() => undefined}
+                />
+              ) : null}
             </div>
           )}
         </form>

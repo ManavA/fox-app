@@ -12553,7 +12553,6 @@
   "8536c096408c9e01": "Ändra",
   "7323d4816baaeadb": "Det finns redan en mapp med det namnet här.",
   "d9b97af45f4735f3": "Använd en bokstav eller siffra i namnet, och inget snedstreck.",
-  "e66353e3dd4f3057": "Fox får inte skriva i den här mappen.",
   "4468937317a03804": "Git är inte installerat på den här datorn.",
   "d21025523fd8fe84": "Projektet kunde inte skapas.",
   "d8865a052fc68f70": [["count", "plural", { "one": ["Använde enhetskontroller ", ["count"], " gång"], "other": ["Använde enhetskontroller ", ["count"], " gånger"] }]],
@@ -15724,5 +15723,15 @@
   "6a0f6f840964ee65": ["Inställningar: ", ["name"]],
   "f0783478f2650c05": "Sök överallt",
   "10de62a81746e626": "Sök överallt",
-  "8255fc321086e525": "Åtgärder och inställningar"
+  "8255fc321086e525": "Åtgärder och inställningar",
+  "b746ff89419e03ef": "Ny mapp",
+  "719640513fa57905": ["Fox kan inte skapa mappar i ", ["folder"], " på ", ["computer"], "."],
+  "38f008afa171d43f": [["computer"], " är offline."],
+  "05794150e12239fb": "Ställ in Git",
+  "ff5cb9c81c92c931": "Disken på den här datorn är full.",
+  "cdc1b015653e531a": ["Fox kan inte skriva till ", ["folder"], " på ", ["computer"], "."],
+  "a22d5ee0a502acac": "Välj ett annat mappnamn.",
+  "457c071d3ea26595": "Skapa ett privat kodförråd",
+  "f5d48c035d4c2fc2": "Skapa en mapp för ett nytt projekt",
+  "052cfecdebf6081d": "Ny mapp"
 }

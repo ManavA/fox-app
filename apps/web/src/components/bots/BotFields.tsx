@@ -18,6 +18,7 @@ import { providerInstanceEntriesFor } from "../../providerInstances";
 import { useProjects } from "../../state/entities";
 import { useManagedPolicy } from "../../state/managedPolicy";
 import { providersIgnoringCheckedAtAtom } from "../../state/server";
+import { NewProjectButton } from "../newProject/NewProjectButton";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { resolveCompatibleRuntimeMode, resolveRuntimeModeOptions } from "../chat/runtimeModeConfig";
 import { TraitsPicker } from "../chat/TraitsPicker";
@@ -311,6 +312,13 @@ export function BotFields({
               ))}
             </SelectPopup>
           </Select>
+          {fixedProject ? null : (
+            <NewProjectButton
+              environmentId={environmentId}
+              disabled={disabled}
+              onCreated={({ projectId }) => onChange({ projectId })}
+            />
+          )}
         </BotField>
         <CountField
           label={gt`Runs a day`}

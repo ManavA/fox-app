@@ -120,7 +120,7 @@ it("offers the searched word as the name of a new project, and goes back with Es
 
 it.each([
   ["name-taken", "A folder with this name is already here."],
-  ["no-permission", "Fox may not write in this folder."],
+  ["no-permission", `Fox cannot write to ${ROOT} on Render scenarios.`],
 ] as const)("says why a project was not made: %s", async (reason, text) => {
   using _environment = environment();
   using _create = answerRpc(WS_METHODS.projectsCreateNew, () =>
@@ -142,7 +142,7 @@ it.each([
   expect(useComposerDraftStore.getState().getDraftSession(draftId)?.projectId).toBe(PROJECT_ID);
 });
 
-it("makes the project in another folder and remembers that folder", async () => {
+it("does not remember the chosen parent when folder creation fails", async () => {
   using _environment = environment();
   using _browse = answerRpc(WS_METHODS.filesystemBrowse, () =>
     Effect.succeed({
@@ -168,6 +168,8 @@ it("makes the project in another folder and remembers that folder", async () => 
   await vi.waitFor(() =>
     expect(asked).toEqual([{ name: "Bakery", exactName: true, parentPath: "~/projects/work/" }]),
   );
+  await expect.element(page.getByRole("alert")).toHaveTextContent("The project could not be made.");
+  expect(localStorage.getItem("fox:new-project-places:v1")).toBeNull();
 });
 
 it("follows the folder field up to the home folder, and stops at a folder that is missing", async () => {

@@ -78,6 +78,7 @@ export function useNewProject() {
       readonly publishTo: NewProjectPublishTarget | null;
       readonly parentPath?: string;
       readonly exactName?: boolean;
+      readonly initializeGit?: boolean;
     },
     openProject: (projectRef: ScopedProjectRef, project: EnvironmentProject) => Promise<void>,
     /** Shows a failure in place, and leaves out the message about a project made as asked. */
@@ -89,6 +90,7 @@ export function useNewProject() {
         name: input.name,
         ...(input.parentPath === undefined ? {} : { parentPath: input.parentPath }),
         ...(input.exactName === undefined ? {} : { exactName: input.exactName }),
+        ...(input.initializeGit === undefined ? {} : { initializeGit: input.initializeGit }),
       },
     });
     if (result._tag === "Failure") {

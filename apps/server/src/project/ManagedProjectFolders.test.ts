@@ -60,6 +60,7 @@ const layerRealGit = GitVcsDriver.layer.pipe(Layer.provide(VcsProcess.layer));
 
 interface HarnessOptions {
   readonly vcsProcess?: Layer.Layer<VcsProcess.VcsProcess>;
+  readonly fileSystem?: (real: FileSystem.FileSystem) => FileSystem.FileSystem;
   readonly projects?: (
     real: ProjectService.ProjectService["Service"],
   ) => ProjectService.ProjectService["Service"];
@@ -68,6 +69,14 @@ interface HarnessOptions {
 
 const layer = (baseDir: string, options?: HarnessOptions) =>
   ManagedProjectFolders.layer.pipe(
+    Layer.provide(
+      options?.fileSystem === undefined
+        ? Layer.empty
+        : Layer.effect(
+            FileSystem.FileSystem,
+            FileSystem.FileSystem.pipe(Effect.map(options.fileSystem)),
+          ),
+    ),
     Layer.provide(
       options?.projects === undefined
         ? Layer.empty
@@ -576,7 +585,7 @@ it.effect("starts a named project as a committed repository, and suffixes a take
 );
 
 it.effect("makes a project of exactly this name in the chosen folder, or says why not", () =>
-  withScratch(({ baseDir }) =>
+  withScratch(() =>
     withGitEnv(
       TEST_IDENTITY,
       Effect.gen(function* () {
@@ -584,7 +593,8 @@ it.effect("makes a project of exactly this name in the chosen folder, or says wh
         const store = yield* ProjectService.ProjectService;
         const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const parentPath = path.join(baseDir, "work");
+        const parentPath = path.join(folders.namedProjectsRoot, "work");
+        yield* fileSystem.makeDirectory(folders.namedProjectsRoot);
         const reasonOf = (name: string, parent = parentPath) =>
           folders.createNamedProject({ name, parentPath: parent, exactName: true }).pipe(
             Effect.flip,
@@ -600,7 +610,10 @@ it.effect("makes a project of exactly this name in the chosen folder, or says wh
           parentPath,
           exactName: true,
         });
-        assert.equal(made.workspaceRoot, path.join(parentPath, "bakery"));
+        assert.equal(
+          made.workspaceRoot,
+          path.join(yield* fileSystem.realPath(parentPath), "bakery"),
+        );
         assert.equal(
           yield* gitOutput(made.workspaceRoot, ["log", "--format=%s"]),
           "Initial commit",
@@ -625,6 +638,114 @@ it.effect("makes a project of exactly this name in the chosen folder, or says wh
         }
       }),
     ),
+  ),
+);
+
+it.effect("makes an empty project folder with the name the user chose", () =>
+  withScratch(() =>
+    Effect.gen(function* () {
+      const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+      const projects = yield* ProjectService.ProjectService;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const input = { name: "パン屋 Plans", initializeGit: false };
+      const made = yield* folders.createNamedProject(input);
+      const parent = yield* fileSystem.realPath(folders.namedProjectsRoot);
+      assert.equal(made.workspaceRoot, path.join(parent, "パン屋 Plans"));
+      assert.deepEqual(yield* fileSystem.readDirectory(made.workspaceRoot), []);
+      assert.isTrue(Option.isSome(yield* projects.getById(made.projectId)));
+    }),
+  ),
+);
+
+it.effect("starts Git in a new folder and leaves a taken name alone", () =>
+  withScratch(() =>
+    Effect.gen(function* () {
+      const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const input = { name: "Plan A", initializeGit: true };
+      const made = yield* folders.createNamedProject(input);
+      assert.equal(yield* gitOutput(made.workspaceRoot, ["log", "--format=%s"]), "Initial commit");
+      const conflict = yield* folders.createNamedProject(input).pipe(Effect.flip);
+      assert.propertyVal(conflict, "reason", "name-taken");
+      const invalid = yield* folders
+        .createNamedProject({ ...input, name: "../outside" })
+        .pipe(Effect.flip);
+      assert.propertyVal(invalid, "reason", "bad-name");
+      assert.deepEqual(yield* fileSystem.readDirectory(folders.namedProjectsRoot), ["Plan A"]);
+    }),
+  ),
+);
+
+it.effect("keeps creation inside an allowed parent after resolving links", () =>
+  withScratch(() =>
+    Effect.gen(function* () {
+      const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const outside = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-folder-outside-" });
+      yield* fileSystem.makeDirectory(folders.namedProjectsRoot);
+      const link = path.join(folders.namedProjectsRoot, "link");
+      yield* fileSystem.symlink(outside, link);
+      const denied = yield* folders
+        .createNamedProject({
+          name: "Inside",
+          initializeGit: false,
+          parentPath: link,
+        })
+        .pipe(Effect.flip);
+      assert.propertyVal(denied, "reason", "no-permission");
+      assert.propertyVal(denied, "folder", link);
+      const legacyDenied = yield* folders
+        .createNamedProject({
+          name: "Outside",
+          exactName: true,
+          parentPath: link,
+        })
+        .pipe(Effect.flip);
+      assert.propertyVal(legacyDenied, "reason", "no-permission");
+      assert.deepEqual(yield* fileSystem.readDirectory(outside), []);
+      const inside = yield* folders.createNamedProject({
+        name: "Inside",
+        initializeGit: false,
+        parentPath: folders.namedProjectsRoot,
+      });
+      assert.equal(
+        inside.workspaceRoot,
+        path.join(yield* fileSystem.realPath(folders.namedProjectsRoot), "Inside"),
+      );
+    }),
+  ),
+);
+
+it.effect("reports a full disk when the folder cannot be made", () =>
+  withScratch(
+    () =>
+      Effect.gen(function* () {
+        const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const result = yield* folders
+          .createNamedProject({ name: "No space", initializeGit: false })
+          .pipe(Effect.flip);
+        assert.propertyVal(result, "reason", "disk-full");
+        assert.deepEqual(yield* fileSystem.readDirectory(folders.namedProjectsRoot), []);
+      }),
+    {
+      fileSystem: (real) => ({
+        ...real,
+        makeDirectory: (folder, options) =>
+          folder.endsWith("No space")
+            ? Effect.fail(
+                PlatformError.systemError({
+                  _tag: "Unknown",
+                  method: "mkdir",
+                  module: "FileSystem",
+                  cause: { code: "ENOSPC" },
+                }),
+              )
+            : real.makeDirectory(folder, options),
+      }),
+    },
   ),
 );
 

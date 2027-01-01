@@ -276,6 +276,7 @@ export function DraftHeroHeadline({
             <T>New project</T>
           </h1>
           <NewProjectForm
+            draftRequest
             preferredEnvironmentId={activeProjectRef?.environmentId ?? null}
             onCreated={(_ref, project) => chooseNewProject(project)}
             onBack={() => requestWorkspaceFocus({ area: "composer" })}

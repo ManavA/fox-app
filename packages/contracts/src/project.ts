@@ -591,10 +591,12 @@ export const ProjectCreateNewInput = Schema.Struct({
   parentPath: Schema.optionalKey(TrimmedNonEmptyString),
   /** A taken or unusable name fails with `ProjectCreateNewError` instead of being changed. */
   exactName: Schema.optionalKey(Schema.Boolean),
+  /** When present, use the literal folder name and only start Git if true. */
+  initializeGit: Schema.optionalKey(Schema.Boolean),
 });
 export type ProjectCreateNewInput = typeof ProjectCreateNewInput.Type;
 
-/** Sent only to a client that asked for `exactName` or `parentPath`. Nothing was made. */
+/** The requested project was not registered. */
 export class ProjectCreateNewError extends Schema.TaggedError<ProjectCreateNewError>()(
   "ProjectCreateNewError",
   {
@@ -604,9 +606,11 @@ export class ProjectCreateNewError extends Schema.TaggedError<ProjectCreateNewEr
       "no-permission",
       "no-parent",
       "no-git",
+      "disk-full",
       "failed",
     ]),
     message: TrimmedNonEmptyString,
+    folder: Schema.optionalKey(TrimmedNonEmptyString),
   },
 ) {}
 

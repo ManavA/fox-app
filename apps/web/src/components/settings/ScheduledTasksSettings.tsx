@@ -1,3 +1,4 @@
+import { NewProjectButton } from "../newProject/NewProjectButton";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { useAtomValue } from "@effect/atom-react";
@@ -2480,6 +2481,15 @@ function ScheduledTaskEditorForm({
                 ))}
               </SelectPopup>
             </Select>
+            {scope.kind === "project" || scope.kind === "checkout" ? null : (
+              <NewProjectButton
+                environmentId={environmentId}
+                disabled={saving}
+                onCreated={({ projectId }) =>
+                  setDraft((current) => changeDraftProject(current, projectId, session.task))
+                }
+              />
+            )}
           </Field>
 
           <Field label={gt`Name`} htmlFor="scheduled-task-title">

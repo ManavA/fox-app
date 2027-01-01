@@ -29,6 +29,7 @@ import { useImportSourcesLabel } from "../import/ImportCandidateList";
 import { QuitActionSetting } from "../settings/QuitActionSetting";
 import { toastManager } from "../ui/toast";
 import { AgentsStep } from "./steps/AgentsStep";
+import { NewProjectButton } from "../newProject/NewProjectButton";
 import { FolderChooser, type ChosenFolder } from "./steps/FolderChooser";
 import { PermissionChoice, usePermissionChoice } from "./steps/PermissionChoice";
 import { useOpenFolder } from "./steps/useOpenFolder";
@@ -529,6 +530,13 @@ export function WelcomePage({
               onOpen={(chosen) => void open(chosen)}
               onPickNative={picksNative ? () => void pickNative() : null}
               onClone={() => leave("clone")}
+            />
+          ) : null}
+          {onlyStep === null ? (
+            <NewProjectButton
+              environmentId={environmentId}
+              disabled={isImporting || isFinishing || isOpening}
+              onCreated={(project) => leave(project)}
             />
           ) : null}
           <WorkStep

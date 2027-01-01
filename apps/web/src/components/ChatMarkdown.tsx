@@ -141,7 +141,7 @@ import {
 } from "../editorPreferences";
 import { openInEditorMenuLabel } from "../editorLabels";
 import { useDiffThemeName } from "../lib/diffRendering";
-import { DiffFence } from "./chat/DiffFence";
+import { DiffFence } from "./chat/DiffFence.tsx";
 import { diffFenceLines } from "./chat/diffFence";
 import { RenderErrorBoundary } from "./RenderErrorBoundary";
 import { useRenderedAppearance } from "../hooks/useTheme";
