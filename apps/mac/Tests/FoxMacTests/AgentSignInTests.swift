@@ -711,9 +711,13 @@
     @Test func savedModelsComeFirstAndAPlanChangeIsAPersonsChoice() throws {
       func answer(_ json: String) throws -> OnboardingVendor { try JSONDecoder().decode(OnboardingVendor.self, from: Data(json.utf8)) }
       let plain = try answer(#"{"status":"ok","models":[{"slug":"a","name":"A"},{"slug":"b","name":"B"}]}"#)
-      #expect(VendorChoice(plain, saved: nil) == VendorChoice(plan: nil, models: ["a"]))
+      #expect(VendorChoice(plain, saved: nil) == VendorChoice(plan: nil, models: ["a", "b"]))
       #expect(VendorChoice(plain, saved: .init(instanceId: "x", vendor: "deepseek", plan: nil, models: ["b", "gone"])) == VendorChoice(plan: nil, models: ["b"]))
       #expect(VendorChoice.offered(plain, plan: nil, first: ["b"]).map(\.slug) == ["b", "a"])
+      let many = (1...5).map { #"{"slug":"m\#($0)","name":"M"}"# }.joined(separator: ",")
+      #expect(VendorChoice(try answer(#"{"status":"ok","models":[\#(many)]}"#), saved: nil).models.isEmpty)
+      let go5 = try answer(#"{"status":"ok","models":[],"plan":"go","plans":[{"plan":"go","models":[\#(many),{"slug":"deepseek-v4.1-flash","name":"F"}]}]}"#)
+      #expect(VendorChoice(go5, saved: nil).models == ["deepseek-v4.1-flash"])
       let plans = try answer(#"{"status":"ok","models":[],"plan":"payg","plans":[{"plan":"payg","models":[{"slug":"a","name":"A"}]}]}"#)
       let go = SavedVendor(instanceId: "x", vendor: "opencode", plan: "go", models: ["a"])
       #expect(VendorChoice(plans, saved: go) == VendorChoice(plan: nil, models: []))
@@ -767,6 +771,74 @@
       }
     }
 
+    @Test func theStepsSayWhereThePersonIs() throws {
+      func steps(_ driver: String, _ auth: AgentSignIn, opened: Bool = false, found: Bool = true, signedIn: Bool = false, can: Bool = true) throws -> AgentSteps? {
+        var row = try Self.row(driver, auth: signedIn ? "authenticated" : "unauthenticated", canAuthenticate: can)
+        row.found = found
+        return AgentSteps(row, auth, opened: opened)
+      }
+      #expect(try steps("codex", .idle, found: false) == AgentSteps(installs: true, total: 2, current: 1))
+      #expect(try steps("codex", .idle) == AgentSteps(installs: true, total: 2, current: 2))
+      #expect(try steps("antigravity", Self.waiting("antigravity")) == AgentSteps(installs: true, total: 3, current: 2))
+      #expect(try steps("antigravity", Self.waiting("antigravity"), opened: true) == AgentSteps(installs: true, total: 3, current: 3))
+      #expect(try steps("codex", Self.waiting("device"), opened: true) == AgentSteps(installs: true, total: 3, current: 3))
+      #expect(try steps("codex", Self.waiting("codex"), opened: true) == AgentSteps(installs: true, total: 2, current: 2))
+      // Grok Build comes with Fox.
+      #expect(try steps("cursor", Self.waiting("cursor")) == nil)
+      #expect(try steps("codex", .idle, signedIn: true) == nil)
+      #expect(try steps("kiro", .idle, can: false) == nil)
+    }
+
+    @Test func theStepsAreDrawn() async throws {
+      let model = AgentSetupModel(server: nil)
+      model.openURL = { _ in true }
+      model.focused = try Self.row("antigravity")
+      model.wantsPage = true
+      model.take(try Self.waiting("antigravity"))
+      let shown = try await page(model)
+      #expect(shown.contains { $0.contains("Step 3 of 3") }, "\(shown)")
+      #expect(shown.contains { $0.contains("Installed") } && shown.contains { $0.contains("Paste it here") }, "\(shown)")
+    }
+
+    @Test func antigravityLeadsToItsOtherWays() async throws {
+      let model = AgentSetupModel(server: nil)
+      model.focused = try Self.row("antigravity")
+      model.take(try Self.waiting("antigravity"))
+      #expect(try await !page(model).contains { $0.contains("Other ways") })
+      var opened: String?
+      model.openSettings = { opened = $0.id }
+      model.waysShown = true
+      #expect(try await page(model).contains { $0.contains("Vertex") })
+      model.showSettings(try Self.row("antigravity"))
+      #expect(opened == "antigravity")
+    }
+
+    @Test func questionsNameTheAgentAndTheComputer() async throws {
+      let model = AgentSetupModel(server: nil)
+      model.computer = "Studio Mac"
+      model.focused = try Self.row("githubCopilot", name: "Copilot")
+      model.take(try Self.waiting("storage"))
+      let question = try await page(model).joined(separator: " ")
+      #expect(question.contains("Copilot found no system keychain on Studio Mac"), "\(question)")
+      model.take(.idle)
+      model.confirming = .signOut
+      #expect(try await page(model).joined(separator: " ").contains("Sign out of Copilot on Studio Mac?"))
+    }
+
+    @Test func modelsSayWhatTheyCost() throws {
+      func detail(_ json: String, plan: String? = nil) throws -> String {
+        VendorChoice.detail(try JSONDecoder().decode(OnboardingVendor.Model.self, from: Data(json.utf8)), plan: plan)
+      }
+      NativeStrings.choice = "en"
+      defer { NativeStrings.choice = nil }
+      let model = #"{"slug":"a","name":"A","contextWindowTokens":128000,"inputPrice":0.5,"outputPrice":3}"#
+      #expect(try detail(model) == "128K context · $0.50 in, $3.00 out per million tokens")
+      #expect(try detail(model, plan: "go") == "128K context · Included in Go")
+      #expect(try detail(#"{"slug":"a","name":"A","contextWindowTokens":1048576,"inputPrice":0.0375,"outputPrice":0}"#) == "1M context · $0.0375 in, $0.00 out per million tokens")
+      #expect(try detail(#"{"slug":"a","name":"A","inputPrice":0,"outputPrice":0}"#) == "Free")
+      #expect(try detail(#"{"slug":"a","name":"A"}"#) == "")
+    }
+
     @Test func aVendorShowsItsKeyPage() async throws {
       let model = AgentSetupModel(server: nil)
       model.select(try Self.row("claudeAgent", auth: "authenticated", canAuthenticate: false, name: "DeepSeek", vendor: "deepseek"))
@@ -813,6 +885,8 @@
         ("expired", "antigravity", try Self.state("failed", message: "Google sign-in expired. Start sign-in again."), true),
         ("methods", "claudeAgent", try Self.state("idle", methods: methods), true),
         ("ways", "codex", try Self.state("waiting", url: "https://auth.openai.com/oauth/authorize", methods: Self.codexWays), true),
+        ("storage", "codex", try Self.waiting("storage"), true),
+        ("links", "antigravity", try Self.waiting("antigravity"), true),
         ("signedin", "codex", try Self.state("idle", methods: Self.codexWays), true),
         ("signout", "codex", try Self.state("idle", methods: Self.codexWays), true),
         ("savedkey", "kiro", .idle, true),
@@ -827,6 +901,8 @@
         for (name, driver, state, opens) in states {
           func prepare(_ model: AgentSetupModel) {
             model.openURL = { _ in opens }
+            model.openSettings = { _ in }
+            model.computer = "Studio Mac"
             model.focused = model.agents.first { $0.id == driver }
             model.wantsPage = true
             if ["signedin", "signout", "savedkey", "vendor"].contains(name),
@@ -837,7 +913,7 @@
               model.agents = [row]
             }
             model.take(state)
-            model.waysShown = name == "ways"
+            model.waysShown = ["ways", "links"].contains(name)
             model.managed = false
             model.confirming = name == "signout" ? .signOut : nil
             model.keySaved = name == "savedkey"
@@ -884,7 +960,7 @@
           try OverlayPictures.save(OverlayPictures.picture(view), to: root.appending(path: "window-\(name)-\(dark ? "dark" : "light").png"))
         }
         let vendor = try JSONDecoder().decode(OnboardingVendor.self, from: Data(
-          #"{"status":"ok","models":[],"plan":"go","plans":[{"plan":"go","models":[{"slug":"a","name":"Model A"},{"slug":"b","name":"Model B"}]},{"plan":"payg","models":[]}]}"#.utf8))
+          #"{"status":"ok","models":[],"plan":"go","plans":[{"plan":"go","models":[{"slug":"a","name":"Model A","contextWindowTokens":128000},{"slug":"b","name":"Model B","contextWindowTokens":1048576}]},{"plan":"payg","models":[]}]}"#.utf8))
         let saved = SavedVendor(instanceId: "x", vendor: "opencode", plan: "go", models: ["b"])
         for (name, checked) in [("key", nil), ("models", vendor)] as [(String, OnboardingVendor?)] {
           let view = NSHostingView(rootView: OnboardingAgentCatalogSheet(catalog: .opencode, server: nil, saved: saved, checked: checked) {}

@@ -760,7 +760,7 @@ import FoxKit
   }
   func showSettings() { openSettings() }
 
-  func openSettings(_ page: Settings.Page? = nil, target: String? = nil, project: String? = nil) {
+  func openSettings(_ page: Settings.Page? = nil, target: String? = nil, project: String? = nil, provider: String? = nil) {
     for open in [workspace] + children.map(\.workspace) {
       open.workspaceMenu?.dismiss()
       if open.palette != nil { open.hidePalette() }
@@ -768,6 +768,7 @@ import FoxKit
     let window = (preferences as? SettingsWindow) ?? SettingsWindow(workspace)
     preferences = window
     let settings = window.settings
+    if let provider { settings.hostState.provider = provider }
     if let page {
       if page == .projects, let project { settings.selectProjectSettings(project) }
       settings.select(page, target: target)

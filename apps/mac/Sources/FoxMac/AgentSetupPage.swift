@@ -63,7 +63,8 @@
 
   struct SetupRow: Identifiable {
     let id, driver, title: String
-    let found, enabled: Bool
+    var found: Bool
+    let enabled: Bool
     let version, auth: String?
     let canSignIn, canAuthenticate: Bool
     var docs: URL?
@@ -171,6 +172,8 @@
     @Published var managed: Bool?
     private var method: String?
     var runCommand: ((SetupCommand, SetupRow) -> Void)?
+    /// Nil where Settings cannot show this agent.
+    var openSettings: ((SetupRow) -> Void)?
     lazy var computer = local ? Host.current().localizedName ?? NativeStrings.text("this computer") : NativeStrings.text("this computer")
     var openURL: (URL) -> Bool = { Outside.open($0) }
     /// The person pressed Sign in and has not seen the page yet.
@@ -434,6 +437,15 @@
         if self?.focused?.id == row.id { self?.review = command }
       }
     }
+
+    func offersSettings(_ row: SetupRow) -> Bool { row.driver == "antigravity" && openSettings != nil }
+
+    func showSettings(_ row: SetupRow) {
+      guard auth?.running == true, server != nil else { openSettings?(row); return }
+      leaveSignIn("Couldn’t cancel the sign-in. Try again.") { [weak self] _ in self?.openSettings?(row) }
+    }
+
+    func steps(_ row: SetupRow) -> AgentSteps? { AgentSteps(row, auth, opened: openedPage != nil, answered: answered) }
 
     func useKey() {
       leaveSignIn("Couldn’t cancel the sign-in. Try again.") { [weak self] _ in self?.showingKey = true }
@@ -980,6 +992,7 @@
         row.driver == "github"
         ? SetupRow(github: model.github)
         : model.agents.first { $0.id == row.id } ?? row
+      let steps = model.review == nil && model.confirming == nil && !model.showingKey && !model.confirmed ? model.steps(current) : nil
       return scrolling {
         VStack(alignment: .leading, spacing: embedded ? 12 : 14) {
           if focusedOnly {
@@ -1004,8 +1017,15 @@
               Text(current.title).font(.title3.weight(.semibold))
               Text(current.status).foregroundStyle(.secondary)
             }
+            if let steps {
+              Spacer(minLength: 8)
+              AgentStepCount(steps: steps, style: model.style)
+            }
           }
           Divider()
+          if !embedded, let steps, steps.installs, current.found {
+            AgentStep(number: 1, done: true) { Text(NativeStrings.text("Installed")).foregroundStyle(.secondary) }
+          }
           if !current.enabled {
             Button(NativeStrings.text("Turn On")) { model.enable(current) }.disabled(model.busy)
           }
@@ -1042,62 +1062,13 @@
             Button(NativeStrings.text("Use a Personal Access Token…")) { model.showingKey = true }.disabled(model.busy)
             if !current.found { installControls(current) }
           } else if !current.found {
-            installControls(current)
+            AgentStep(number: steps == nil ? nil : 1) { installControls(current) }
+            if steps != nil { AgentStep(number: 2) { Text(NativeStrings.text("Sign in")).foregroundStyle(.secondary) } }
           } else if let auth = model.auth {
-            let methods = auth.methods ?? []
-            let login = SetupCommand.login(current.driver)
             if auth.running {
-              AgentSignInForm(model: model, auth: auth, embedded: embedded).id(auth.interaction?.id ?? auth.phase)
+              AgentSignInForm(model: model, auth: auth, embedded: embedded, first: steps?.first).id(auth.interaction?.id ?? auth.phase)
             } else {
-              if auth.phase == "failed" {
-                SignInProblem(text: auth.message ?? "Sign-in failed. Start again.")
-              }
-              if auth.phase == "cancelled" { Text(NativeStrings.text("Sign-in stopped.")).foregroundStyle(.secondary) }
-              let signedIn = current.signedIn || model.confirmed
-              if model.checks[current.id] == .running {
-                HStack(spacing: 8) { ProgressView().controlSize(.small); Text(NativeStrings.text("Checking your sign-in…")) }
-              } else {
-                if let reason = failedCheck(current) { SignInProblem(text: reason) }
-                if current.unchecked || auth.phase == "cancelled" && !signedIn && current.canAuthenticate { checkAgain(current) }
-              }
-              if auth.phase == "succeeded", signedIn || current.auth != "unauthenticated" { Label(NativeStrings.text("Signed in"), systemImage: "checkmark.circle") }
-              if auth.phase == "idle", auth.message == AgentSignInWords.notRevoked { SignInProblem(text: AgentSignInWords.notRevoked) }
-              if let catalog = current.catalog {
-                Text(said(AgentSignInWords.changeVendor, catalog.name)).fixedSize(horizontal: false, vertical: true)
-                Button(NativeStrings.text("Change key and models…")) { self.catalog = catalog }
-                  .disabled(model.busy || model.savedVendor == nil)
-              }
-              if signedIn, !methods.isEmpty { Text(NativeStrings.text("Switch account")) }
-              else if methods.count > 1 { Text(NativeStrings.text("How do you want to sign in?")) }
-              ForEach(methods) { method in
-                Button(NativeStrings.text(method.name)) { model.start(current, method: method.id) }.disabled(model.busy)
-              }
-              if methods.isEmpty, current.canAuthenticate {
-                Button(NativeStrings.text(signedIn ? "Switch account" : "Sign in")) { model.start(current, method: nil) }.disabled(model.busy)
-              } else if methods.isEmpty, let login {
-                if model.local {
-                  Button(NativeStrings.text("Open Sign-in Terminal…")) { model.review = login }
-                } else {
-                  Text(said(AgentSignInWords.onThatComputer, login.text))
-                  Button(NativeStrings.text("Check Again")) { model.refresh(current) }.disabled(model.busy)
-                }
-              } else if methods.isEmpty, !current.ready, current.keyName == nil, current.catalog == nil {
-                Text(said(AgentSignInWords.elsewhere, current.title)).fixedSize(horizontal: false, vertical: true)
-              }
-              if model.offersTerminal(current) {
-                Button(NativeStrings.text("Use a terminal")) { model.useTerminal(current) }.disabled(model.busy)
-              }
-              if current.keyName != nil, !methods.contains(where: { $0.id == "apiKey" }) {
-                HStack {
-                  Button(NativeStrings.text(model.keySaved ? "Change API key…" : "Use an API Key…")) { model.showingKey = true }
-                  if model.keySaved { Button(NativeStrings.text("Remove API key")) { model.confirming = .removeKey } }
-                }.disabled(model.busy)
-              }
-              if current.canSignOut {
-                Button(NativeStrings.text("Sign out")) { model.confirming = .signOut }.disabled(model.busy)
-              } else if current.usesGitHubLogin {
-                Text(NativeStrings.text(AgentSignInWords.githubLogin)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-              }
+              AgentStep(number: steps?.first) { choices(current, auth) }
             }
           } else if current.canSignIn && model.failure == nil {
             ProgressView(NativeStrings.text("Checking sign-in methods…"))
@@ -1106,6 +1077,66 @@
         .padding(.vertical, embedded ? 6 : 20)
         .padding(.horizontal, embedded ? 0 : 20)
         .frame(maxWidth: .infinity, alignment: .leading)
+      }
+    }
+
+    private func settingsButton(_ row: SetupRow) -> some View {
+      Button(NativeStrings.text(AgentSignInWords.otherAccounts)) { model.showSettings(row) }.disabled(model.busy)
+    }
+
+    /// What a person can do while no sign-in runs.
+    @ViewBuilder private func choices(_ current: SetupRow, _ auth: AgentSignIn) -> some View {
+      let methods = auth.methods ?? []
+      let login = SetupCommand.login(current.driver)
+      if auth.phase == "failed" {
+        SignInProblem(text: auth.message ?? "Sign-in failed. Start again.")
+      }
+      if auth.phase == "cancelled" { Text(NativeStrings.text("Sign-in stopped.")).foregroundStyle(.secondary) }
+      let signedIn = current.signedIn || model.confirmed
+      if model.checks[current.id] == .running {
+        HStack(spacing: 8) { ProgressView().controlSize(.small); Text(NativeStrings.text("Checking your sign-in…")) }
+      } else {
+        if let reason = failedCheck(current) { SignInProblem(text: reason) }
+        if current.unchecked || auth.phase == "cancelled" && !signedIn && current.canAuthenticate { checkAgain(current) }
+      }
+      if auth.phase == "succeeded", signedIn || current.auth != "unauthenticated" { Label(NativeStrings.text("Signed in"), systemImage: "checkmark.circle") }
+      if auth.phase == "idle", auth.message == AgentSignInWords.notRevoked { SignInProblem(text: AgentSignInWords.notRevoked) }
+      if let catalog = current.catalog {
+        Text(said(AgentSignInWords.changeVendor, catalog.name)).fixedSize(horizontal: false, vertical: true)
+        Button(NativeStrings.text("Change key and models…")) { self.catalog = catalog }
+          .disabled(model.busy || model.savedVendor == nil)
+      }
+      if signedIn, !methods.isEmpty { Text(NativeStrings.text("Switch account")) }
+      else if methods.count > 1 { Text(NativeStrings.text("How do you want to sign in?")) }
+      ForEach(methods) { method in
+        Button(NativeStrings.text(method.name)) { model.start(current, method: method.id) }.disabled(model.busy)
+      }
+      if methods.isEmpty, current.canAuthenticate {
+        Button(NativeStrings.text(signedIn ? "Switch account" : "Sign in")) { model.start(current, method: nil) }.disabled(model.busy)
+      } else if methods.isEmpty, let login {
+        if model.local {
+          Button(NativeStrings.text("Open Sign-in Terminal…")) { model.review = login }
+        } else {
+          Text(said(AgentSignInWords.onThatComputer, login.text))
+          Button(NativeStrings.text("Check Again")) { model.refresh(current) }.disabled(model.busy)
+        }
+      } else if methods.isEmpty, !current.ready, current.keyName == nil, current.catalog == nil {
+        Text(said(AgentSignInWords.elsewhere, current.title)).fixedSize(horizontal: false, vertical: true)
+      }
+      if model.offersTerminal(current) {
+        Button(NativeStrings.text("Use a terminal")) { model.useTerminal(current) }.disabled(model.busy)
+      }
+      if !signedIn, model.offersSettings(current) { settingsButton(current) }
+      if current.keyName != nil, !methods.contains(where: { $0.id == "apiKey" }) {
+        HStack {
+          Button(NativeStrings.text(model.keySaved ? "Change API key…" : "Use an API Key…")) { model.showingKey = true }
+          if model.keySaved { Button(NativeStrings.text("Remove API key")) { model.confirming = .removeKey } }
+        }.disabled(model.busy)
+      }
+      if current.canSignOut {
+        Button(NativeStrings.text("Sign out")) { model.confirming = .signOut }.disabled(model.busy)
+      } else if current.usesGitHubLogin {
+        Text(NativeStrings.text(AgentSignInWords.githubLogin)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       }
     }
 

@@ -52,7 +52,34 @@
       let plan = checked.plan ?? checked.plans?.first?.plan
       let offered = Self.offered(checked, plan: plan, first: []).map(\.slug)
       let kept = (saved?.models ?? []).filter(offered.contains)
-      self.init(plan: plan, models: !kept.isEmpty ? kept : saved == nil ? Array(offered.prefix(1)) : [])
+      self.init(plan: plan, models: !kept.isEmpty ? kept : saved?.models.isEmpty == false ? [] : Self.first(offered, plan: plan))
+    }
+
+    /// A short list starts whole, a long one with the quick model of the plan.
+    static func first(_ offered: [String], plan: String?) -> [String] {
+      if offered.count <= 4 { return offered }
+      return plan != nil && offered.contains(flash) ? [flash] : []
+    }
+
+    static let flash = "deepseek-v4.1-flash"
+
+    /// How much a model can read and what it costs, as far as the vendor says.
+    @MainActor static func detail(_ model: OnboardingVendor.Model, plan: String?) -> String {
+      let locale = Locale(identifier: NativeStrings.resolvedLanguage)
+      func dollars(_ value: Double) -> String {
+        value.formatted(.currency(code: "USD").presentation(.narrow).precision(.fractionLength(2...(value != 0 && value < 0.1 ? 4 : 2))).locale(locale))
+      }
+      var parts = [String]()
+      if let size = model.contextWindowTokens {
+        let text = size.formatted(.number.notation(.compactName).precision(.fractionLength(0...(size < 1_000_000 ? 0 : 1))).locale(locale))
+        parts.append(said("%1$@ context", text))
+      }
+      if plan == "go" { parts.append(NativeStrings.text("Included in Go")) }
+      else if let input = model.inputPrice, let output = model.outputPrice {
+        parts.append(input == 0 && output == 0 ? NativeStrings.text("Free")
+          : said("%1$@ in, %2$@ out per million tokens", dollars(input), dollars(output)))
+      }
+      return parts.joined(separator: " · ")
     }
 
     static func offered(_ checked: OnboardingVendor, plan: String?, first: [String]) -> [OnboardingVendor.Model] {
@@ -162,15 +189,18 @@
     @ViewBuilder private var vendorBody: some View {
       if let checked {
         if checked.status == "noCredit" {
-          Text(NativeStrings.text("The key works, but this account has no credit. Chats get no answer until you add some."))
+          Text(NativeStrings.text(catalog == .openrouter ? "The key works, but this account has no credit. Only free models answer until you add some."
+            : "The key works, but this account has no credit. Chats get no answer until you add some."))
             .fixedSize(horizontal: false, vertical: true)
           link("Add credit", catalog.creditPage)
         }
-        Text(NativeStrings.text("Choose the models you want to use in Fox.")).foregroundStyle(.secondary)
+        if plan == nil, saved?.plan != nil {
+          note("Choose a new plan to use this key. Your saved key stays in use until you save.")
+        }
         if let plans = checked.plans, plans.count > 1 || !plans.isEmpty && plan == nil {
           Picker(NativeStrings.text("Plan"), selection: SwiftUI.Binding(get: { plan }, set: { picked in
             plan = picked
-            models = VendorChoice.offered(checked, plan: picked, first: []).prefix(1).map(\.slug)
+            models = VendorChoice.first(VendorChoice.offered(checked, plan: picked, first: []).map(\.slug), plan: picked)
           })) {
             ForEach(plans, id: \.plan) { plan in
               Text(NativeStrings.text(plan.plan == "go" ? "Go subscription" : "Pay as you go")).tag(Optional(plan.plan))
@@ -179,22 +209,41 @@
           .pickerStyle(.radioGroup)
         }
         let available = VendorChoice.offered(checked, plan: plan, first: saved?.models ?? [])
+        let found = available.filter { query.isEmpty || $0.name.localizedStandardContains(query) || $0.slug.localizedStandardContains(query) }
+        if plan == "go" {
+          note("If Use balance is on in OpenCode Console, requests after your Go limit use workspace credit.")
+          if ![VendorChoice.flash, "deepseek-v4-pro"].allSatisfy({ slug in available.contains { $0.slug == slug } }) {
+            note("For DeepSeek V4.1 Flash and V4 Pro on Go, open OpenCode Settings, Privacy, Regions and select Global.")
+          }
+        }
         if let saved, !saved.models.isEmpty, plan == saved.plan, !available.contains(where: { saved.models.contains($0.slug) }) {
           Text(NativeStrings.text(AgentSignInWords.lostModels)).fixedSize(horizontal: false, vertical: true)
         }
-        LiteralSearchBox(NativeStrings.text("Search models…"), text: $query)
-        ScrollView {
-          VStack(alignment: .leading, spacing: 8) {
-            ForEach(available.filter { query.isEmpty || $0.name.localizedStandardContains(query) }) { model in
-              Toggle(model.name, isOn: SwiftUI.Binding(get: { models.contains(model.slug) }, set: { selected in
-                if selected { models.append(model.slug) }
-                else { models.removeAll { $0 == model.slug } }
-              }))
+        if plan != nil || (checked.plans ?? []).isEmpty {
+          Text(models.first.flatMap { slug in available.first { $0.slug == slug } }.map { said("New chats start with %1$@. You can switch in the chat.", $0.name) }
+            ?? NativeStrings.text("Pick the models you want in the model picker. The first one you pick starts new chats."))
+            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+          if available.count > 8 { LiteralSearchBox(NativeStrings.text("Search models…"), text: $query) }
+          if found.isEmpty { note(available.isEmpty ? "No models are available on this plan." : "No models match your search.") }
+          ScrollView {
+            LazyVStack(alignment: .leading, spacing: 10) {
+              ForEach(found) { model in
+                Toggle(isOn: SwiftUI.Binding(get: { models.contains(model.slug) }, set: { selected in
+                  if selected { models.append(model.slug) }
+                  else { models.removeAll { $0 == model.slug } }
+                })) {
+                  VStack(alignment: .leading, spacing: 2) {
+                    Text(model.name)
+                    let detail = VendorChoice.detail(model, plan: plan)
+                    if !detail.isEmpty { Text(detail).font(.callout).foregroundStyle(.secondary) }
+                  }
+                }
+              }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
           }
-          .frame(maxWidth: .infinity, alignment: .leading)
+          .frame(height: 210)
         }
-        .frame(height: 210)
         Button(NativeStrings.text("Change key")) { self.checked = nil; models.removeAll(); query = "" }
       } else {
         Text(said(saved == nil ? "Use your own API key to connect %1$@ on this computer." : AgentSignInWords.changeVendor, catalog.name))
@@ -203,6 +252,10 @@
           prompt: Text(NativeStrings.text(saved == nil ? "API key" : "Leave empty to keep the saved key")))
         link("Get a key", catalog.keyPage)
       }
+    }
+
+    private func note(_ text: String) -> some View {
+      Text(NativeStrings.text(text)).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private func link(_ title: String, _ page: String?) -> some View {

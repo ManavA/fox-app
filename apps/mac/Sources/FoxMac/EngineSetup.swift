@@ -65,6 +65,12 @@
       model.provider = { [weak controller] id in
         controller?.workspace.providers.first { $0.instanceId == id }
       }
+      if local || server === controller.workspace.server as? RemoteServer {
+        model.openSettings = { [weak self, weak controller] row in
+          self?.window.close()
+          controller?.openSettings(.agents, target: "Providers", provider: row.id)
+        }
+      }
       model.runCommand = { [weak self] command, row in self?.run(command, for: row) }
     }
 
