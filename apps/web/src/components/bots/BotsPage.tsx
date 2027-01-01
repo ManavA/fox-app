@@ -41,7 +41,7 @@ export function BotsPage({ env, bot: botId, make }: BotsSearch) {
           (hosted) => hosted.environmentId === host?.environmentId && hosted.bot.botId === botId,
         )?.bot;
   const makes = make === true || (botId === undefined && bots.length === 0);
-  const title = shown?.name ?? (makes ? gt`Make a Bot` : gt`Bots`);
+  const title = shown === undefined && makes ? gt`Make a Bot` : gt`Bots`;
 
   return (
     <AppPageWindow

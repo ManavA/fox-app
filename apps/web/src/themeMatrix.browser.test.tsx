@@ -41,6 +41,7 @@ import { openPageChanges, pageChangesDialogAtom } from "~/components/pageChanges
 import { closePromptDialog, openPromptDialog } from "~/components/prompts/promptDialogStore";
 import { toastManager } from "~/components/ui/toast";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import { newChatPath, sampleBot, startNewChat } from "../test/sampleBot";
 import {
   draftState,
   findState,
@@ -464,8 +465,11 @@ interface Scene {
   readonly ready: string | RegExp;
   /** Left out where the screen is the same as another one. */
   readonly widths?: ReadonlyArray<number>;
+  readonly before?: () => void;
   readonly open?: (width: number) => Promise<void>;
   readonly tasks?: TaughtTasksState;
+  /** The computer has Bots. */
+  readonly bots?: boolean;
   /** What stands in front; the layout check leaves out what it covers. */
   readonly front?: string;
 }
@@ -732,6 +736,74 @@ SCENES["saved-prompts"] = {
   },
 };
 
+const botChat = { ...recent(threadWithHistory("bot-home", 1)), title: "Morning summary" };
+const BOTS = [
+  sampleBot({
+    botId: "commander",
+    kind: "commander",
+    name: "Commander",
+    homeThreadId: planChat.id,
+    routines: [],
+    recentNotes: [],
+  }),
+  sampleBot({
+    homeThreadId: botChat.id,
+    recentNotes: [
+      {
+        noteId: 1,
+        threadId: botChat.id,
+        text: "The ranger station reads the map on Mondays.",
+        at: DateTime.formatIso(recent(AT)),
+      },
+    ],
+  }),
+  sampleBot({ botId: "bot:ridge", name: "Pull request reviewer", icon: "branch", state: "paused" }),
+];
+SCENES["bot chat"] = {
+  bots: true,
+  path: `/${ENVIRONMENT_ID}/${botChat.id}`,
+  ready: "Bot settings",
+};
+SCENES["bot page"] = {
+  bots: true,
+  front: "[data-app-modal]",
+  path: "/bots?bot=bot:morning",
+  ready: "Last 7 days",
+};
+SCENES["bot picker"] = {
+  bots: true,
+  front: '[data-slot="popover-popup"]',
+  path: newChatPath,
+  before: () => startNewChat("Name the lake loop"),
+  ready: "5.4 Sol",
+  open: async () => {
+    document.querySelector<HTMLElement>('[data-chat-provider-model-picker="true"]')!.click();
+    await expect.element(page.getByText("Lightweight tasks")).toBeVisible();
+  },
+};
+SCENES["bots"] = {
+  bots: true,
+  front: "[data-app-modal]",
+  path: "/bots",
+  ready: "Make a Bot",
+};
+SCENES["make a bot"] = {
+  bots: true,
+  front: "[data-app-modal]",
+  path: "/bots?make=true",
+  ready: "What should it do?",
+};
+SCENES["check a bot"] = {
+  bots: true,
+  front: "[data-app-modal]",
+  path: "/bots?make=true",
+  ready: "What should it do?",
+  open: async () => {
+    await page.getByText("Morning summary").last().click();
+    await expect.element(page.getByText("Starts turned off.", { exact: false })).toBeVisible();
+  },
+};
+
 const only = import.meta.env.VITE_THEME_ONLY as string | undefined;
 const pictures = import.meta.env.VITE_THEME_PICTURES as string | undefined;
 const widths = pictures
@@ -794,6 +866,9 @@ it.each(Object.entries(SCENES))(
         }),
         Stream.never,
       ),
+    );
+    using _bots = answerRpc(WS_METHODS.botSubscribe, () =>
+      Stream.concat(Stream.make({ bots: BOTS, mayDecide: true }), Stream.never),
     );
     using _proposal = answerRpc(WS_METHODS.goalPropose, () =>
       Effect.succeed({
@@ -860,7 +935,8 @@ it.each(Object.entries(SCENES))(
         ],
       }),
     );
-    using _environment = installFakeEnvironment(THREADS, {
+    using _environment = installFakeEnvironment(scene.bots ? [...THREADS, botChat] : THREADS, {
+      bots: scene.bots === true,
       memoryNotes: true,
       scopes: [...AuthStandardClientScopes, AuthAccessWriteScope],
       providers: PROVIDERS,
@@ -881,6 +957,7 @@ it.each(Object.entries(SCENES))(
       localStorage.removeItem(WORKSPACE_LAYOUT_STORAGE_KEY);
       workspaceLayoutStore.setState(workspaceLayoutStore.getInitialState());
       await using _app = await openApp(scene.path, () => {
+        scene.before?.();
         __setClientSettingsForTests({
           ...DEFAULT_CLIENT_SETTINGS,
           windowLayout: "tabs",

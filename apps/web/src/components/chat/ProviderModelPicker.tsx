@@ -580,7 +580,13 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       >
         {props.effortColumn ? (
           <DockedPickerContext value={{ modelLabel: triggerTitle }}>
-            <div className="flex max-h-[min(480px,var(--available-height))] w-95 max-w-[calc(100dvw-16px)] flex-col max-sm:w-full">
+            <div
+              className={cn(
+                "flex max-h-[min(480px,var(--available-height))] w-95 max-w-[calc(100dvw-16px)] flex-col max-sm:w-full",
+                // Bots above the models take none of their room where the window has more.
+                props.header && "max-h-[min(600px,var(--available-height))]",
+              )}
+            >
               {props.header}
               {picker}
               <div

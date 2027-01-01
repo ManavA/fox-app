@@ -1,6 +1,6 @@
-import { AuthSessionId, ScheduledTaskId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { AuthSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { Bot, BotAction, BotList } from "@t3tools/contracts/bots";
-import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -13,12 +13,14 @@ import "~/components/ChatView";
 import "~/index.css";
 import {
   answerRpc,
+  ENVIRONMENT_ID,
   type FakeDriver,
   installFakeEnvironment,
   PROJECT_ID,
   threadWithHistory,
 } from "../../../test/fakeEnvironment";
 import { openApp } from "../../../test/openApp";
+import { newChatPath, promptOf, sampleBot, startNewChat } from "../../../test/sampleBot";
 
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- The socket is the only fake layer.
 vi.mock(
@@ -32,48 +34,6 @@ vi.mock(
     return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
   },
 );
-
-const bot = (change: Partial<Bot> = {}): Bot => ({
-  botId: "bot:morning",
-  kind: "own",
-  name: "Morning summary",
-  icon: "sun",
-  role: "Be short.",
-  agent: { instanceId: ProviderInstanceId.make("codex"), model: "test-model" },
-  mode: "approval-required",
-  projectId: PROJECT_ID,
-  runsPerDay: 4,
-  minutesPerRun: 30,
-  notes: "Shop ships on Mondays.",
-  homeThreadId: ThreadId.make("home"),
-  state: "on",
-  version: 3,
-  routines: [
-    {
-      taskId: ScheduledTaskId.make("task"),
-      title: "What changed",
-      prompt: "Say what changed.",
-      when: { type: "time", timeOfDay: "09:00", weekdays: [1, 2, 3, 4, 5] },
-      enabled: true,
-      threadId: null,
-      nextRunAt: null,
-      lastRunAt: null,
-      lastRunFailed: false,
-      last: { kind: "bot_limit", at: "2026-12-31T10:00:00.000Z", detail: null },
-    },
-  ],
-  recentNotes: [
-    {
-      noteId: 7,
-      threadId: ThreadId.make("home"),
-      text: "The price list is in docs.",
-      at: "2026-12-31T09:00:00.000Z",
-    },
-  ],
-  runsToday: 4,
-  usage: { runs: 9, minutes: 41, tokens: 120_000, tokensPartial: true, costUsd: null },
-  ...change,
-});
 
 // The app keeps its subscription from one test to the next.
 let latest: BotList;
@@ -122,7 +82,7 @@ it("a sentence becomes a Bot whose routine is off, and the Bot then stands in th
   using _environment = installFakeEnvironment([threadWithHistory("home", 1)], { bots: true });
   using computer = botComputer({ bots: [], mayDecide: true });
   computer.answerWith(() => {
-    const made = bot();
+    const made = sampleBot();
     computer.show({ bots: [made], mayDecide: true });
     return made;
   });
@@ -163,7 +123,7 @@ it("a sentence becomes a Bot whose routine is off, and the Bot then stands in th
 it("a Bot's page says why a run did not start, and sends what the person decides", async () => {
   await page.viewport(390, 800);
   using _environment = installFakeEnvironment([threadWithHistory("home", 1)], { bots: true });
-  using computer = botComputer({ bots: [bot()], mayDecide: true });
+  using computer = botComputer({ bots: [sampleBot()], mayDecide: true });
   await using _app = await openApp("/bots?bot=bot:morning");
   await expect
     .element(page.getByText("the runs of this day are used up", { exact: false }))
@@ -194,7 +154,7 @@ it("a Bot's page says why a run did not start, and sends what the person decides
   );
 
   await page.getByLabelText("Role", { exact: true }).fill("Be long.");
-  computer.show({ bots: [bot({ version: 4, notes: "New." })], mayDecide: true });
+  computer.show({ bots: [sampleBot({ version: 4, notes: "New." })], mayDecide: true });
   await expect
     .element(page.getByText("The Bot changed in the meantime.", { exact: false }))
     .toBeVisible();
@@ -209,7 +169,7 @@ it("a Bot's chat stands under the Bot, names its permission and offers no other"
     [threadWithHistory("home", 1), threadWithHistory("ordinary", 1)],
     { bots: true },
   );
-  using computer = botComputer({ bots: [bot()], mayDecide: true });
+  using computer = botComputer({ bots: [sampleBot()], mayDecide: true });
   await using _app = await openApp("/");
   await page.getByTestId("sidebar-bots").getByText("Morning summary").click();
   const bar = page.getByTestId("bot-chat-bar");
@@ -221,6 +181,21 @@ it("a Bot's chat stands under the Bot, names its permission and offers no other"
   expect(computer.actions).toEqual([]);
 });
 
+it("a Bot picked for a new chat goes on in its own chat with what was written", async () => {
+  await page.viewport(390, 800);
+  using _environment = installFakeEnvironment([threadWithHistory("home", 1)], { bots: true });
+  using _computer = botComputer({ bots: [sampleBot()], mayDecide: true });
+  await using _app = await openApp(newChatPath, () => startNewChat("What is new?"));
+  await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+  document.querySelector<HTMLElement>('[data-chat-provider-model-picker="true"]')!.click();
+  await page
+    .getByRole("region", { name: "Bots" })
+    .getByRole("button", { name: "Morning summary" })
+    .click();
+  await expect.element(page.getByTestId("bot-chat-bar")).toBeVisible();
+  expect(promptOf(scopeThreadRef(ENVIRONMENT_ID, ThreadId.make("home")))).toBe("What is new?");
+});
+
 it("an app that may not decide says so and can only pause", async () => {
   await page.viewport(1280, 900);
   using _environment = installFakeEnvironment([threadWithHistory("home", 1)], { bots: true });
@@ -229,7 +204,7 @@ it("an app that may not decide says so and can only pause", async () => {
     Effect.sync(() => void asks.push(input)),
   );
   using _computer = botComputer({
-    bots: [bot()],
+    bots: [sampleBot()],
     mayDecide: false,
     ask: "possible",
     askers: [{ sessionId: AuthSessionId.make("phone"), label: "Phone", address: null }],

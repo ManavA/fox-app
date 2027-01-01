@@ -111,7 +111,7 @@ it.each([
     askers: [{ sessionId: AuthSessionId.make("phone"), label: "Phone", address: null }],
   });
   await using _app = await openApp(path);
-  await expect.element(page.getByText(/asks to try plans/)).toBeVisible();
+  await expect.element(page.getByText(/asks to decide about plans/)).toBeVisible();
 });
 
 it("only the Commander's request makes a new chat the Commander, also after a reload", async () => {

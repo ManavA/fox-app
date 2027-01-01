@@ -48,6 +48,7 @@ export function MakeBot({
   const gt = useGT();
   const m = useMessages();
   const sentenceId = useId();
+  const exampleId = useId();
   const routineSwitchId = useId();
   const [sentence, setSentence] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -121,9 +122,12 @@ export function MakeBot({
             id={sentenceId}
             rows={3}
             value={sentence}
-            placeholder={gt`Every weekday at 9, tell me what changed in Shop`}
+            aria-describedby={exampleId}
             onChange={(event) => setSentence(event.target.value)}
           />
+          <p id={exampleId} className="text-xs text-muted-foreground">
+            <T>For example: Every weekday at 9, tell me what changed in Shop</T>
+          </p>
           <Button
             type="submit"
             size="sm"

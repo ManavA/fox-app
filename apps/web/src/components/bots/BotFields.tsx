@@ -186,7 +186,7 @@ export function BotFields({
           <ToggleGroup
             size="sm"
             variant="default"
-            className="flex-wrap"
+            className="max-sm:grid max-sm:grid-cols-5"
             aria-label={gt({ context: "picture beside a Bot's name" })`Icon`}
             disabled={disabled}
             value={[profile.icon]}
