@@ -99,7 +99,8 @@ const chat = threadWithHistory("chat", 1);
 const chatPath = `/${ENVIRONMENT_ID}/${chat.id}`;
 const settings = "/settings/providers";
 
-it("teaches a task: record, change the steps, try them, save", async () => {
+// oxlint-disable-next-line t3code/no-test-timeout-or-unreasoned-skip -- Passed in 18.1s in the isolated browser run.
+it("teaches a task: record, change the steps, try them, save", { timeout: 30_000 }, async () => {
   using server = fakeServer(quietState);
   using _environment = installFakeEnvironment([chat], { taughtTasks: true });
   await using _app = await openApp(settings);

@@ -3083,6 +3083,7 @@ it("offers installed DeepSeek as a chat before provider setup", async () => {
   );
 });
 
+// oxlint-disable-next-line t3code/no-test-timeout-or-unreasoned-skip -- Passed in 21.4s in the isolated browser run.
 it("opens an installed native agent in its own full-size terminal tab", async () => {
   await page.viewport(1400, 900);
   const thread = threadWithHistory("workspace-native", 1);
@@ -3232,7 +3233,7 @@ it("opens an installed native agent in its own full-size terminal tab", async ()
   expect(adoptionRequests).toEqual([
     { threadId: launched.threadId, terminalId: launched.terminalId, projectId: PROJECT_ID },
   ]);
-});
+}, 30_000);
 
 it("adopts a native tab in place with the composer focused and shared storage updated", async () => {
   const siblings = ["first-tab", "second-tab", "third-tab"].map((id) => threadWithHistory(id, 1));
@@ -3645,6 +3646,7 @@ it("keeps a new thread beside chats and restores it after Settings", async () =>
   await expect.element(editor).toHaveTextContent("Keep this draft");
 });
 
+// oxlint-disable-next-line t3code/no-test-timeout-or-unreasoned-skip -- Passed in 17.2s in the isolated browser run.
 it("scrolls the active workspace tab into view without a scrollbar", async () => {
   await page.viewport(800, 850);
   const threads = Array.from({ length: 8 }, (_, index) =>
@@ -3680,7 +3682,7 @@ it("scrolls the active workspace tab into view without a scrollbar", async () =>
   await userEvent.keyboard("{ArrowRight}");
   await expect.element(tabs.first()).toHaveAttribute("aria-selected", "true");
   expect(list.scrollLeft).toBe(0);
-});
+}, 30_000);
 
 it.each([1100, 800])(
   "keeps Changes and draft panel controls on one row at %i px",
@@ -3911,6 +3913,7 @@ it("loads saved terminal titles for visible tabs without inspecting the entire s
   expect(inspect.mock.calls.length).toBeLessThan(20);
 });
 
+// oxlint-disable-next-line t3code/no-test-timeout-or-unreasoned-skip -- Passed in 18.9s in the isolated browser run.
 it("keeps workspace tabs in the project and closes and reopens them without changing threads", async () => {
   await page.viewport(1400, 900);
   const first = threadWithHistory("workspace-first", 1);
@@ -3952,7 +3955,7 @@ it("keeps workspace tabs in the project and closes and reopens them without chan
   await page.getByRole("button", { name: "Reopen tab" }).click();
   await expect.element(secondTab).toHaveAttribute("aria-selected", "true");
   expect(dispatchedCommands().filter((command) => command.type !== "thread.visit")).toEqual([]);
-});
+}, 30_000);
 
 it("keeps the workspace chat selected while an image preview owns the keyboard", async () => {
   const first = threadWithHistory("media-shortcut-first", 1);
@@ -5274,6 +5277,7 @@ it.each(["standard", "terminal"] as const)(
   },
 );
 
+// oxlint-disable-next-line t3code/no-test-timeout-or-unreasoned-skip -- Passed in 20.4s in the isolated browser run.
 it("switches, closes, reopens and creates workspace tabs at phone width", async () => {
   await page.viewport(390, 844);
   const first = threadWithHistory("phone-tab-first", 1);
@@ -5305,7 +5309,7 @@ it("switches, closes, reopens and creates workspace tabs at phone width", async 
   await page.getByRole("menuitem", { name: "New tab", exact: true }).click();
   await page.getByRole("menuitem", { name: "Chat", exact: true }).click();
   await expect.element(menu).toHaveTextContent("New chat (3)");
-});
+}, 30_000);
 
 it("moves off a workspace tab closed by another window", async () => {
   await page.viewport(1400, 900);

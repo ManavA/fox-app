@@ -852,10 +852,9 @@ const FORMS = APP_THEMES.flatMap((theme) =>
     .map((mode): readonly [string, ThemeAppearance] => [theme.id, mode]),
 ).filter(([id]) => only === undefined || only.split(",").includes(id));
 
-// oxlint-disable-next-line t3code/no-test-timeout-or-unreasoned-skip -- Renders one screen in every bundled theme, about one second each.
-it.each(Object.entries(SCENES))(
-  "every theme keeps %s readable",
-  async (name, scene) => {
+function registerThemeScenes(scenes: [string, Scene][], timeout: number) {
+  // oxlint-disable-next-line t3code/no-test-timeout-or-unreasoned-skip -- The chat scene took 302s in the full Web run.
+  it.each(scenes)("every theme keeps %s readable", { timeout }, async (name, scene) => {
     localStorage.setItem(RECENT, JSON.stringify([{ instanceId: "codex", model: "gpt-5.4-luna" }]));
     const terminal = (input: { threadId: string; terminalId: string; cwd: string }) =>
       ({
@@ -1029,7 +1028,16 @@ it.each(Object.entries(SCENES))(
       ([issue, places]) => `${issue}\n    ${places.length}: ${places.slice(0, 4).join(", ")}`,
     );
     expect(report.join("\n")).toBe("");
-  },
+  });
+}
+
+const themeScenes = Object.entries(SCENES);
+registerThemeScenes(
+  themeScenes.filter(([name]) => name === "chat"),
+  360_000,
+);
+registerThemeScenes(
+  themeScenes.filter(([name]) => name !== "chat"),
   300_000,
 );
 
