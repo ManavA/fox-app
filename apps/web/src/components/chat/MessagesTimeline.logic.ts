@@ -227,8 +227,10 @@ export function workEntryDisplayLabel(
   const [firstPath] = entry.changedFiles ?? [];
   if (firstPath) {
     const path = formatWorkspaceRelativePath(firstPath, workspaceRoot);
+    const label = workEntryFileLabel(entry, resolve, path);
+    if (label) return label;
     return entry.changedFiles!.length === 1
-      ? (workEntryFileLabel(entry, resolve, path) ?? path)
+      ? path
       : resolve(
           msg`${plural(
             { count: entry.changedFiles!.length - 1 },
