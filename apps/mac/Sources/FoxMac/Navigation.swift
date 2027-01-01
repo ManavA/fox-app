@@ -1708,7 +1708,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         s.button("More", "ellipsis") { [weak self, weak cell] in
           guard let self, let cell else { return }
           let menu = NSMenu()
-          menu.appearance = appearance
+          menu.appearance = s.appearance
           menu.autoenablesItems = false
           populate(menu, e)
           menu.popUp(positioning: nil, at: NSPoint(x: cell.bounds.width - 22, y: 0), in: cell)
@@ -2280,7 +2280,7 @@ extension SourceList: NSMenuDelegate {
   }
   func contextMenu(_ row: Int) -> NSMenu {
     let menu = NSMenu()
-    menu.appearance = appearance
+    menu.appearance = s.appearance
     menu.autoenablesItems = false
     guard entries.indices.contains(row) else { return menu }
     if let project = entries[row].project, let projectMenuItems { return projectMenuItems(project) }

@@ -178,4 +178,12 @@ final class SettingsSecretCell: NSSecureTextFieldCell {
   override func drawingRect(forBounds rect: NSRect) -> NSRect {
     super.drawingRect(forBounds: rect.insetBy(dx: 9, dy: 4))
   }
+  override func edit(withFrame rect: NSRect, in view: NSView, editor: NSText, delegate: Any?, event: NSEvent?) {
+    super.edit(withFrame: rect, in: view, editor: editor, delegate: delegate, event: event)
+    editor.superview?.frame = drawingRect(forBounds: rect)
+  }
+  override func select(withFrame rect: NSRect, in view: NSView, editor: NSText, delegate: Any?, start: Int, length: Int) {
+    super.select(withFrame: rect, in: view, editor: editor, delegate: delegate, start: start, length: length)
+    editor.superview?.frame = drawingRect(forBounds: rect)
+  }
 }
