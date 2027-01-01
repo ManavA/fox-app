@@ -403,7 +403,7 @@ extension Settings {
   func aboutPage(_ host: HostPage) {
     let rows = host.rows
     let info = Bundle.main.infoDictionary ?? [:]
-    let version = info["FoxReleaseVersion"] as? String ?? info["CFBundleShortVersionString"] as? String
+    let version = info["FoxReleaseVersion"] as? String ?? info["FoxBuildVersion"] as? String ?? info["CFBundleShortVersionString"] as? String
     let build = (info["CFBundleVersion"] as? String).map { NativeStrings.format("Build %@", $0) }
     let label = [version, build].compactMap { $0 }.joined(separator: ", ")
     rows.section("App")
