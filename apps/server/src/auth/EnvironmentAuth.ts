@@ -113,6 +113,8 @@ const RENEWABLE_SESSION_WINDOW = Duration.days(30);
 const PAIRING_LINK_SUBJECT = "one-time-token";
 /** Pairing links from the command line or from a script's session: an agent can make those too. */
 export const COMMAND_PAIRING_SUBJECT = "command-line-token";
+/** Pairing links that an app made which Fox knows to be the person's. */
+export const PERSON_PAIRING_SUBJECT = "person-pairing-link";
 const DEV_TOKEN_CHILD_SUBJECT = "reusable-dev-token-child";
 
 // Fox Connect logins last 50 to 60 minutes, so apps that signed in together do not all ask the relay
@@ -160,16 +162,17 @@ export interface AuthenticatedSession {
 const PERSON_SUBJECTS: ReadonlySet<string> = new Set([
   "desktop-bootstrap",
   PAIRING_LINK_SUBJECT,
+  PERSON_PAIRING_SUBJECT,
   COMMAND_PAIRING_SUBJECT,
   CLOUD_CONNECT_SUBJECT,
   INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT,
   DEV_TOKEN_CHILD_SUBJECT,
 ]);
-/** What an agent on this computer can sign itself in with, using only documented commands. */
-const SELF_ISSUED_SUBJECTS: ReadonlySet<string> = new Set([
-  COMMAND_PAIRING_SUBJECT,
-  DEV_TOKEN_CHILD_SUBJECT,
-]);
+/**
+ * Sign-ins that only the person can have started: the Fox window, whose secret no command prints,
+ * and links made in it or in an app it let in. For every other one an agent may have run the command.
+ */
+const KNOWN_SUBJECTS: ReadonlySet<string> = new Set(["desktop-bootstrap", PERSON_PAIRING_SUBJECT]);
 
 /** Whether a session is an app of the person here: no agent, script or paired computer's client. */
 export const isPersonsClient = ({
@@ -183,15 +186,19 @@ export const isPersonsClient = ({
   pairedSessionId === undefined &&
   deviceType !== "bot";
 
-/**
- * Whether a session may say yes to a plan in the person's name. Narrower than `isPersonsClient`:
- * an app that was let in by a command says nothing about who typed it.
- */
-export const mayApprovePlans = (session: AuthenticatedSession) =>
+/** Whether the person can allow this app, in the Fox window, to say yes to plans. */
+export const mayAskToApprovePlans = (session: AuthenticatedSession) =>
   isPersonsClient(session) &&
-  !SELF_ISSUED_SUBJECTS.has(session.subject) &&
   session.scopes.includes(AuthOrchestrationOperateScope) &&
   session.scopes.includes(AuthTerminalOperateScope);
+
+/** Whether a session may say yes to a plan without having been allowed to. */
+export const mayApprovePlans = (session: AuthenticatedSession) =>
+  mayAskToApprovePlans(session) && KNOWN_SUBJECTS.has(session.subject);
+
+/** The Fox window on this computer. */
+export const isFoxWindow = (session: AuthenticatedSession) =>
+  mayAskToApprovePlans(session) && session.subject === "desktop-bootstrap";
 
 export const mayManageLocalModels = (session: AuthenticatedSession) =>
   isPersonsClient(session) &&
@@ -1376,6 +1383,7 @@ export const make = Effect.gen(function* () {
                 input?.proofKeyThumbprint !== undefined &&
                 grant.method === "one-time-token" &&
                 (grant.subject === PAIRING_LINK_SUBJECT ||
+                  grant.subject === PERSON_PAIRING_SUBJECT ||
                   grant.subject === COMMAND_PAIRING_SUBJECT);
               if (renewable && input?.consumeProof !== undefined) {
                 yield* input.consumeProof;
@@ -1495,12 +1503,11 @@ export const make = Effect.gen(function* () {
     );
     const vouched =
       caller !== undefined &&
-      PERSON_SUBJECTS.has(caller.subject) &&
-      !SELF_ISSUED_SUBJECTS.has(caller.subject) &&
+      KNOWN_SUBJECTS.has(caller.subject) &&
       caller.client.deviceType !== "bot";
     const link =
-      !vouched && (input.subject ?? PAIRING_LINK_SUBJECT) === PAIRING_LINK_SUBJECT
-        ? { ...input, subject: COMMAND_PAIRING_SUBJECT }
+      (input.subject ?? PAIRING_LINK_SUBJECT) === PAIRING_LINK_SUBJECT
+        ? { ...input, subject: vouched ? PERSON_PAIRING_SUBJECT : COMMAND_PAIRING_SUBJECT }
         : input;
     return yield* whilePairLetsIn(paired, createPairingLinkLocked(link, paired));
   }, connectTrustLock.withPermits(1));
@@ -2128,7 +2135,7 @@ const mcpApprovalLevel = (subject: string): AuthMcpClientAccess | undefined => {
 
 /** Subjects of sessions and links a pairing link created, keyed by how the client paired. */
 const LINK_PAIRED_SUBJECTS = {
-  link: [PAIRING_LINK_SUBJECT, COMMAND_PAIRING_SUBJECT],
+  link: [PAIRING_LINK_SUBJECT, PERSON_PAIRING_SUBJECT, COMMAND_PAIRING_SUBJECT],
   connect: [CLOUD_CONNECT_SUBJECT],
 } as const;
 

@@ -36,6 +36,7 @@ import {
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { ThreadPlans } from "../commander/ThreadPlans";
 import { CommanderButton } from "../commander/CommanderButton";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { WatchPageButton } from "./WatchPageButton";
 import { useTurnOnWorkflows } from "./useTurnOnWorkflows";
 import { WorkflowsEmpty } from "./WorkflowsEmpty";
@@ -242,6 +243,20 @@ export function WorkflowsPage() {
     );
   };
 
+  // Beside the page's name there is no room for them.
+  const narrow = useMediaQuery("max-sm");
+  const actions =
+    environmentId === null || editing ? null : (
+      <>
+        <CommanderButton environmentId={environmentId} />
+        <WatchPageButton environmentId={environmentId} />
+        <Button size="sm" variant="outline" onClick={() => openDefinitions(null)}>
+          <FileCode2Icon />
+          <T context="workflow definition files">Definitions</T>
+        </Button>
+      </>
+    );
+
   return (
     <SidebarInset
       {...workspaceAreaProps("workflows", 1)}
@@ -363,26 +378,11 @@ export function WorkflowsPage() {
                 </Toggle>
               </ToggleGroup>
             )}
-            {environmentId === null || editing ? null : (
-              <>
-                <CommanderButton environmentId={environmentId} />
-                <WatchPageButton environmentId={environmentId} />
-              </>
-            )}
-            {environmentId === null || editing ? null : (
-              <Button
-                size="sm"
-                variant="outline"
-                aria-label={gt({ context: "workflow definition files" })`Definitions`}
-                onClick={() => openDefinitions(null)}
-              >
-                <FileCode2Icon />
-                <span className="hidden sm:inline">
-                  <T context="workflow definition files">Definitions</T>
-                </span>
-              </Button>
-            )}
+            {narrow ? null : actions}
           </WorkspacePageHeader>
+          {narrow && actions !== null ? (
+            <div className="flex shrink-0 flex-wrap gap-2 px-2 pt-2">{actions}</div>
+          ) : null}
           {editing && fileEnvironmentId !== null ? (
             <Suspense
               fallback={
@@ -475,9 +475,9 @@ export function WorkflowsPage() {
             />
           ) : (
             <>
-              {queue || runOpen ? null : (
+              {runOpen ? null : (
                 <div className="shrink-0 px-4 pt-4 empty:hidden sm:px-6">
-                  <ThreadPlans environmentId={environmentId} />
+                  <ThreadPlans environmentId={environmentId} askersOnly={queue} />
                 </div>
               )}
               <WorkflowInbox

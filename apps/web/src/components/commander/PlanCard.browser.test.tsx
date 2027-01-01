@@ -81,11 +81,55 @@ it("shows a new plan open, with what it runs and its three actions", async () =>
   expect(onChange).toHaveBeenCalledOnce();
 });
 
-it("gives an app that a command connected no way to approve, and says why", async () => {
-  await using screen = await render(card(plan(), { mayApprove: false }));
-  await expect.element(screen.getByText(/was connected by a command/)).toBeVisible();
-  await expect.element(screen.getByRole("button", { name: "Turn on" })).not.toBeInTheDocument();
+it("gives an app of unknown origin a way to ask, and none to approve", async () => {
+  const onAsk = vi.fn();
+  await using screen = await render(
+    card(plan(), { mayApprove: false, ask: "possible", onAsk, workflows: false }),
+  );
+  await expect.element(screen.getByText(/does not know that this app is yours/)).toBeVisible();
+  await expect.element(screen.getByText("Plans need Workflows, which are off.")).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Turn on", exact: true }))
+    .not.toBeInTheDocument();
   await expect.element(screen.getByRole("button", { name: "Try once" })).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Ask for permission" }).click();
+  expect(onAsk).toHaveBeenCalledOnce();
+  await screen.rerender(card(plan(), { mayApprove: false, ask: "sent" }));
+  await expect.element(screen.getByText(/in the Fox window on the computer/)).toBeVisible();
+});
+
+it("shows everything that a yes covers, also the folders and the model's options", async () => {
+  const body = {
+    ...plan().body,
+    when: { ...plan().body.when, folder: "/work/price" },
+    apps: [{ ...plan().body.apps[0]!, folder: "/work/bank" }],
+    agent: { ...plan().body.agent, options: [{ id: "effort", value: "xhigh" }] },
+  };
+  await using screen = await render(card(plan({ body })));
+  for (const text of ["/work/price", "/work/bank", /effort: xhigh/u]) {
+    await expect.element(screen.getByText(text)).toBeVisible();
+  }
+});
+
+it("can stop a run that waits for workflows, and does not call it running", async () => {
+  const shown = plan({ runs: [run([result({})], { kind: "try", state: "running" })] });
+  await using screen = await render(card(shown, { workflows: false }));
+  await screen.getByRole("button", { name: /Keep the apps/ }).click();
+  await expect.element(screen.getByRole("button", { name: "Stop", exact: true })).toBeEnabled();
+  await expect.element(screen.getByText("Trying once")).not.toBeInTheDocument();
+});
+
+it("does not blame the agent for a commit that it never named", async () => {
+  const shown = plan({
+    state: "off",
+    runs: [run([result({ status: "not-finished", problem: "unnamed-commit" })])],
+  });
+  await using screen = await render(card(shown));
+  await screen.getByRole("button", { name: /Keep the apps/ }).click();
+  await screen.getByText("Not finished").click();
+  await expect
+    .element(screen.getByText("The agent made a commit but did not name it."))
+    .toBeVisible();
 });
 
 it("holds the actions back until workflows are on", async () => {

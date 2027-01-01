@@ -715,7 +715,7 @@ import {
   SwarmSendResult,
   SwarmTask,
 } from "./swarm.ts";
-import { Plan, PlanAction, PlanError, PlanList, PlanSubscribe } from "./commander.ts";
+import { Plan, PlanAccess, PlanAction, PlanError, PlanList, PlanSubscribe } from "./commander.ts";
 import { Goal, GoalAction, GoalError, GoalList, GoalProposal, GoalStart } from "./goal.ts";
 import {
   HomeAddInput,
@@ -760,6 +760,7 @@ export const WS_METHODS = {
   goalSubscribe: "goal.subscribe",
   planAction: "plan.action",
   planSubscribe: "plan.subscribe",
+  planAccess: "plan.access",
   runStepsSubscribe: "runSteps.subscribe",
   runStepsDiff: "runSteps.diff",
   runStepsFile: "runSteps.file",
@@ -3502,6 +3503,10 @@ const WsPlanActionRpc = Rpc.make(WS_METHODS.planAction, {
   success: Schema.NullOr(Plan),
   error: PlanRpcError,
 });
+const WsPlanAccessRpc = Rpc.make(WS_METHODS.planAccess, {
+  payload: PlanAccess,
+  error: PlanRpcError,
+});
 const WsPlanSubscribeRpc = Rpc.make(WS_METHODS.planSubscribe, {
   payload: PlanSubscribe,
   success: PlanList,
@@ -4313,6 +4318,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsGoalSubscribeRpc,
   WsPlanActionRpc,
   WsPlanSubscribeRpc,
+  WsPlanAccessRpc,
   WsHomeStatusRpc,
   WsHomeAddRpc,
   WsHomeUndoRpc,

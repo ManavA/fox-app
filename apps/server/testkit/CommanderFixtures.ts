@@ -237,28 +237,36 @@ export const makeCommanderMachine = Effect.fn("makeCommanderMachine")(function* 
     PlanRuns.PlanRuns,
     PlanRuns.makePlanRuns((threadId) => Effect.succeed(threads.get(threadId)?.copy ?? null)),
   );
-  const layerRuntime = Layer.effectContext(
-    Effect.gen(function* () {
-      const store = yield* PlanStore.PlanStore;
-      const runs = yield* PlanRuns.PlanRuns;
-      return yield* WorkflowRuntime.make(
-        Effect.succeed((definitions) =>
-          WorkflowEngine.layer(definitions).pipe(
-            Layer.provide(Layer.succeed(WorkflowAgents, agents)),
-            Layer.provide(Layer.succeed(WorkflowPages.WorkflowPages, WorkflowPages.unavailable)),
-            Layer.provide(NodeCrypto.layer),
+  const layerRuntime = (workflowsEnabled: boolean) =>
+    Layer.effectContext(
+      Effect.gen(function* () {
+        const store = yield* PlanStore.PlanStore;
+        const runs = yield* PlanRuns.PlanRuns;
+        const gated = yield* WorkflowRuntime.gate(
+          WorkflowRuntime.make(
+            Effect.succeed((definitions) =>
+              WorkflowEngine.layer(definitions).pipe(
+                Layer.provide(Layer.succeed(WorkflowAgents, agents)),
+                Layer.provide(
+                  Layer.succeed(WorkflowPages.WorkflowPages, WorkflowPages.unavailable),
+                ),
+                Layer.provide(NodeCrypto.layer),
+              ),
+            ),
+            workflowsDir,
+            Effect.succeed(true),
+            Effect.map(store.any, (any) => (any ? [acrossProjects(runs)] : [])),
           ),
-        ),
-        workflowsDir,
-        Effect.succeed(true),
-        Effect.map(store.any, (any) => (any ? [acrossProjects(runs)] : [])),
-      );
-    }),
-  );
+          workflowsDir,
+        );
+        yield* gated.turn(workflowsEnabled);
+        return gated.context;
+      }),
+    );
   /** One server on the database of this computer. Again is the server after a restart. */
   const server = (workflowsEnabled = true) =>
     Commander.layer.pipe(
-      Layer.provideMerge(layerRuntime),
+      Layer.provideMerge(layerRuntime(workflowsEnabled)),
       Layer.provideMerge(layerRuns),
       Layer.provideMerge(PlanStore.layer),
       Layer.provideMerge(GitVcsDriver.layer),
@@ -307,7 +315,7 @@ export const makeCommanderMachine = Effect.fn("makeCommanderMachine")(function* 
 /** Waits until every run of the plan has ended, and gives the newest. */
 export const newestRun = Effect.fn("newestRun")(function* (planId: string) {
   const commander = yield* Commander.Commander;
-  const list = yield* commander.watch(undefined, true).pipe(
+  const list = yield* commander.watch(undefined, person).pipe(
     Stream.filter(({ plans }) => {
       const runs = plans.find((plan) => plan.planId === planId)?.runs ?? [];
       return runs.length > 0 && runs.every(({ state }) => state === "ended");

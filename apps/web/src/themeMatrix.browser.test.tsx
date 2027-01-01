@@ -412,10 +412,20 @@ const PLAN: Plan = {
     when: { project: ProjectId.make("trails"), branch: "main" as never, commits: "pushed" },
     task: "Bring the project to this version of the library. Change only what it needs.",
     apps: [
-      { project: ProjectId.make("Map"), name: "Map", prepare: "npm ci", checks: ["npm test"] },
+      {
+        project: ProjectId.make("Map"),
+        name: "Map",
+        folder: "/work/map",
+        prepare: "npm ci",
+        checks: ["npm test"],
+      },
       { project: ProjectId.make("Guide"), name: "Guide", checks: ["npm test"], env: ["MAP_KEY"] },
     ],
-    agent: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.5" },
+    agent: {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-5.5",
+      options: [{ id: "effort", value: "high" }],
+    },
     mode: "auto-accept-edits",
     limits: { atOnce: 2, minutes: 30, runsPerDay: 4 },
   },

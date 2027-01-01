@@ -41,6 +41,7 @@ interface PlanRecord {
   readonly version: number;
   readonly approval_id: number | null;
   readonly seen_commit: string | null;
+  readonly start_position: number;
   readonly look_json: string | null;
   readonly updated_at: string;
   readonly body_json: string;
@@ -68,7 +69,15 @@ interface RunRecord {
   readonly ended_at: string | null;
 }
 
-const emptyResult = (app: PlanBody["apps"][number]): PlanAppResult => ({
+/** One project of a run, with the commit its agent reads the change from. */
+export interface RunApp {
+  readonly app: PlanBody["apps"][number];
+  readonly from: string;
+  /** What an earlier run made of a part of this change, when the project does not have it yet. */
+  readonly earlier?: string | undefined;
+}
+
+const emptyResult = ({ app, from, earlier }: RunApp): PlanAppResult => ({
   project: app.project,
   name: app.name,
   status: "waiting",
@@ -81,6 +90,8 @@ const emptyResult = (app: PlanBody["apps"][number]): PlanAppResult => ({
   after: [],
   changedTests: [],
   files: null,
+  from,
+  ...(earlier === undefined ? {} : { earlier }),
 });
 
 const make = Effect.gen(function* () {
@@ -187,7 +198,7 @@ const make = Effect.gen(function* () {
     readonly approvalId: number;
     readonly from: string;
     readonly to: string;
-    readonly apps: ReadonlyArray<PlanBody["apps"][number]>;
+    readonly apps: ReadonlyArray<RunApp>;
   }) {
     yield* sql`
       INSERT INTO commander_runs
@@ -199,7 +210,7 @@ const make = Effect.gen(function* () {
       input.apps,
       (app, position) => sql`
         INSERT INTO commander_results (run_id, project_id, position, result_json)
-        VALUES (${input.runId}, ${app.project}, ${position}, ${encodeResult(emptyResult(app))})
+        VALUES (${input.runId}, ${app.app.project}, ${position}, ${encodeResult(emptyResult(app))})
       `,
       { discard: true },
     );
@@ -213,7 +224,9 @@ const make = Effect.gen(function* () {
       const [row] = yield* recordsOf({ planId });
       return row === undefined ? undefined : yield* planOf(row);
     }),
-    any: sql`SELECT 1 FROM commander_plans LIMIT 1`.pipe(
+    any: sql`
+      SELECT 1 FROM commander_plans UNION ALL SELECT 1 FROM commander_cancels LIMIT 1
+    `.pipe(
       Effect.orDie,
       Effect.map((rows) => rows.length > 0),
     ),
@@ -246,28 +259,47 @@ const make = Effect.gen(function* () {
           }),
         ),
       ),
-    /** Records a person's yes to one version and turns that version on. */
-    turnOn: (planId: string, version: number, by: Approver, seen: string) =>
+    /**
+     * Records a person's yes to one version and turns that version on. From `seen` on it starts
+     * anew. Without it the plan goes on where it was, with what it still has to do.
+     */
+    turnOn: (planId: string, version: number, by: Approver, seen: string | null) =>
       announced(
         sql.withTransaction(
           Effect.gen(function* () {
             const approvalId = yield* approve(planId, version, "run", by);
             yield* sql`
               UPDATE commander_plans
-              SET state = 'on', approval_id = ${approvalId}, seen_commit = ${seen},
-                look_json = NULL, updated_at = ${yield* now}
+              SET state = 'on', approval_id = ${approvalId}, updated_at = ${yield* now}
+              WHERE plan_id = ${planId}
+            `;
+            if (seen === null) return;
+            yield* sql`
+              UPDATE commander_plans SET seen_commit = ${seen}, look_json = NULL,
+                start_position = (SELECT COALESCE(MAX(position), 0) FROM commander_runs)
               WHERE plan_id = ${planId}
             `;
           }),
         ),
       ),
-    setState: (planId: string, state: "off" | "paused") =>
+    turnOff: (planId: string) =>
       announced(
         Effect.flatMap(
           now,
           (at) => sql`
-            UPDATE commander_plans SET state = ${state}, updated_at = ${at}
-            WHERE plan_id = ${planId} AND state = 'on'
+            UPDATE commander_plans SET state = 'off', updated_at = ${at}
+            WHERE plan_id = ${planId} AND state IN ('on', 'paused')
+          `,
+        ),
+      ),
+    /** Only while the plan still runs under this yes. A newer one is not to blame. */
+    pause: (planId: string, approvalId: number) =>
+      announced(
+        Effect.flatMap(
+          now,
+          (at) => sql`
+            UPDATE commander_plans SET state = 'paused', updated_at = ${at}
+            WHERE plan_id = ${planId} AND state = 'on' AND approval_id = ${approvalId}
           `,
         ),
       ),
@@ -306,6 +338,7 @@ const make = Effect.gen(function* () {
                   version: Number(approval.version),
                   body,
                   seen: row.seen_commit,
+                  start: Number(row.start_position),
                   look: row.look_json === null ? null : decodeLook(row.look_json),
                 },
               ];
@@ -348,22 +381,72 @@ const make = Effect.gen(function* () {
     openRuns: sql<RunRecord>`
       SELECT * FROM commander_runs WHERE state <> 'ended' ORDER BY position
     `.pipe(Effect.orDie),
-    /** Apps that no run of this version could reach since, each with the commit it still needs from. */
-    missed: Effect.fnUntraced(function* (planId: string, version: number) {
-      const rows = yield* sql<{ from_commit: string; result_json: string }>`
-        SELECT r.from_commit, a.result_json FROM commander_runs AS r
-        JOIN commander_results AS a ON a.run_id = r.run_id
-        WHERE r.plan_id = ${planId} AND r.version = ${version} AND r.kind = 'run'
-        ORDER BY r.position
-      `.pipe(Effect.orDie);
-      const missed = new Map<string, string>();
-      for (const row of rows) {
-        const { project, status } = decodeResult(row.result_json);
-        if (status !== "unreachable") missed.delete(project);
-        else if (!missed.has(project)) missed.set(project, row.from_commit);
-      }
-      return missed;
-    }),
+    /** Notes that the branch moved without a change for this plan. */
+    passOver: (planId: string, approvalId: number, head: string) =>
+      Effect.orDie(sql`
+        UPDATE commander_plans SET seen_commit = ${head}
+        WHERE plan_id = ${planId} AND approval_id = ${approvalId}
+      `),
+    /** How the newest run since the plan was turned on ended for one project. */
+    lastResult: (planId: string, start: number, project: string) =>
+      sql<{
+        readonly status: PlanAppResult["status"];
+        readonly commit: string | null;
+        readonly from: string;
+      }>`
+        SELECT json_extract(a.result_json, '$.status') AS status,
+          json_extract(a.result_json, '$.commit') AS "commit",
+          COALESCE(json_extract(a.result_json, '$.from'), r.from_commit) AS "from"
+        FROM commander_runs AS r
+        JOIN commander_results AS a ON a.run_id = r.run_id AND a.project_id = ${project}
+        WHERE r.plan_id = ${planId} AND r.kind = 'run' AND r.position > ${start}
+        ORDER BY r.position DESC LIMIT 1
+      `.pipe(
+        Effect.orDie,
+        Effect.map((rows) => rows[0]),
+      ),
+    /** Workflow runs to cancel once workflows are on again. */
+    cancels: sql<{ readonly workflow_run_id: string; readonly reason: string }>`
+      SELECT * FROM commander_cancels
+    `.pipe(Effect.orDie),
+    cancelLater: (workflowRunId: string, reason: string) =>
+      announced(sql`
+        INSERT OR REPLACE INTO commander_cancels (workflow_run_id, reason)
+        VALUES (${workflowRunId}, ${reason})
+      `),
+    cancelled: (workflowRunId: string) =>
+      Effect.orDie(sql`DELETE FROM commander_cancels WHERE workflow_run_id = ${workflowRunId}`),
+    allow: (app: {
+      readonly sessionId: string;
+      readonly proofKey: string | null;
+      readonly label: string;
+    }) =>
+      announced(
+        Effect.flatMap(
+          now,
+          (at) => sql`
+            INSERT OR REPLACE INTO commander_approvers (session_id, proof_key, label, allowed_at)
+            VALUES (${app.sessionId}, ${app.proofKey}, ${app.label}, ${at})
+          `,
+        ),
+      ),
+    /**
+     * A device that signs in again has a new session and the same key. Revoking the session that
+     * was allowed takes the right away.
+     */
+    isAllowed: (sessionId: string, proofKey: string | null) =>
+      sql`
+        SELECT 1 FROM commander_approvers AS a
+        WHERE (a.session_id = ${sessionId} OR a.proof_key = ${proofKey})
+          AND NOT EXISTS (
+            SELECT 1 FROM auth_sessions AS s
+            WHERE s.session_id = a.session_id AND s.revoked_at IS NOT NULL
+          )
+        LIMIT 1
+      `.pipe(
+        Effect.orDie,
+        Effect.map((rows) => rows.length > 0),
+      ),
     run: Effect.fnUntraced(function* (runId: string) {
       const row = yield* runRecord(runId);
       return row === undefined ? undefined : { row, run: yield* runOf(row) };
@@ -437,7 +520,6 @@ const make = Effect.gen(function* () {
           }),
         ),
       ),
-    /** What the run before this one of the same version failed on. */
     /** Looks back only to the newest yes: turning a plan on again gives it two new tries. */
     failureBefore: (row: { readonly run_id: string; readonly approval_id: number }) =>
       sql<{ failure: string | null }>`

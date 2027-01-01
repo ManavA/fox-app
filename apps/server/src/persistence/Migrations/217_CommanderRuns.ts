@@ -23,6 +23,10 @@ export default Effect.gen(function* () {
   yield* sql`CREATE INDEX commander_runs_plan ON commander_runs (plan_id, position)`;
   yield* sql`CREATE UNIQUE INDEX commander_runs_one_open ON commander_runs (plan_id) WHERE state <> 'ended'`;
   yield* sql`
+    CREATE TABLE commander_cancels (workflow_run_id TEXT PRIMARY KEY, reason TEXT NOT NULL)
+    WITHOUT ROWID
+  `;
+  yield* sql`
     CREATE TABLE commander_results (
       run_id TEXT NOT NULL,
       project_id TEXT NOT NULL,

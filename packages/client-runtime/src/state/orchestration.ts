@@ -232,6 +232,10 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
         label: "environment-data:plan:action",
         tag: WS_METHODS.planAction,
       }),
+      access: createEnvironmentRpcCommand(runtime, {
+        label: "environment-data:plan:access",
+        tag: WS_METHODS.planAccess,
+      }),
       subscribe: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
         label: "environment-data:plan",
         tag: WS_METHODS.planSubscribe,

@@ -4,6 +4,7 @@ import type {
   PlanAction,
   PlanAppResult,
   PlanAppStatus,
+  PlanList,
   PlanRun,
 } from "@t3tools/contracts/commander";
 import { goalCheckName } from "@t3tools/client-runtime/state/goals";
@@ -16,12 +17,15 @@ import {
   type PlanView,
 } from "@t3tools/client-runtime/state/plans";
 import type { GoalCheckResult } from "@t3tools/contracts/goal";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { useAtomValue } from "@effect/atom-react";
 import { T, useGT, useMessages } from "gt-react";
 import { ChevronRightIcon, WaypointsIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
 import { useProjects } from "../../state/entities";
+import { providersIgnoringCheckedAtAtom } from "../../state/server";
 import { runtimeModeConfig } from "../chat/runtimeModeConfig";
 import { GoalAgent } from "../goal/GoalAgent";
 import { CheckResult } from "../goal/GoalLine";
@@ -49,7 +53,10 @@ export function PlanCard({
   plan,
   workflows,
   mayApprove,
+  ask,
+  onAsk,
   canAct,
+  startsOpen = true,
   busy = false,
   error = null,
   onAction,
@@ -63,9 +70,14 @@ export function PlanCard({
   readonly workflows: boolean;
   /** Whether Fox knows this app to be the person's, so its yes counts. */
   readonly mayApprove: boolean;
+  /** Whether this app can ask to become one, or has asked. */
+  readonly ask?: PlanList["ask"];
   readonly canAct: boolean;
+  /** Whether a draft shows its text at once. */
+  readonly startsOpen?: boolean;
   readonly busy?: boolean;
   readonly error?: string | null;
+  readonly onAsk?: (() => void) | undefined;
   readonly onAction: (action: PlanAction["action"]) => void;
   /** Absent when somebody else decides it. */
   readonly onTurnOnWorkflows?: (() => void) | undefined;
@@ -77,9 +89,9 @@ export function PlanCard({
   const view = planView(plan, workflows);
   const run = plan.runs[0];
   const results = planResults(plan);
-  const [open, setOpen] = useState(view === "draft");
+  const [open, setOpen] = useState(startsOpen && view === "draft");
   const panelId = useId();
-  const going = view === "trying" || view === "running";
+  const going = run !== undefined && run.state !== "ended";
   const { body } = plan;
   return (
     <section
@@ -118,11 +130,7 @@ export function PlanCard({
           {error}
         </p>
       )}
-      <div
-        id={panelId}
-        hidden={!open}
-        className="mt-1 max-h-[min(56dvh,32rem)] space-y-4 overflow-y-auto rounded-md bg-card p-4"
-      >
+      <div id={panelId} hidden={!open} className="mt-1 space-y-4 rounded-md bg-card p-4">
         {open ? (
           <>
             <PlanNotes plan={plan} />
@@ -132,16 +140,34 @@ export function PlanCard({
             )}
             {canAct ? (
               <div className="space-y-2">
-                {mayApprove ? null : (
+                {mayApprove ? null : ask === "possible" ? (
+                  <div className="space-y-2">
+                    <p>
+                      <T>
+                        Fox does not know that this app is yours, because an agent can connect one
+                        too. To try and turn on plans here, press Ask for permission. Then choose
+                        Allow in the Fox window on the computer itself.
+                      </T>
+                    </p>
+                    <Button size="sm" variant="outline" disabled={busy} onClick={onAsk}>
+                      <T>Ask for permission</T>
+                    </Button>
+                  </div>
+                ) : ask === "sent" ? (
+                  <p role="status">
+                    <T>
+                      Now open Workflows in the Fox window on the computer itself and choose Allow.
+                    </T>
+                  </p>
+                ) : (
                   <p>
                     <T>
-                      This app was connected by a command, which an agent can run too. Try and turn
-                      on plans in Fox on the computer itself, or connect this device again from its
-                      settings.
+                      This app cannot try plans or turn them on. Use the Fox window on the computer
+                      itself.
                     </T>
                   </p>
                 )}
-                {workflows || !mayApprove ? null : onTurnOnWorkflows === undefined ? (
+                {workflows ? null : onTurnOnWorkflows === undefined ? (
                   <p>
                     <T>Workflows are off on this computer, so plans cannot run.</T>
                   </p>
@@ -226,7 +252,7 @@ function PlanNotes({ plan }: { readonly plan: Plan }) {
       ? gt`Version ${{ approved: plan.approved.version }} goes on until you turn on this version.`
       : null,
     plan.state === "paused"
-      ? gt`Paused, because the same check failed in two runs. Turn it on again to go on with the next change.`
+      ? gt`Paused, because the same check failed in two runs. Turn it on again to go on with newer changes.`
       : null,
     problem === "no-branch"
       ? gt`The branch ${{ branch: plan.body.when.branch }} is gone. Fox looks again each minute.`
@@ -268,6 +294,7 @@ function PlanText({
         {body.when.commits === "pushed"
           ? gt`New commits are pushed to ${{ branch: values.branch }} of ${{ project: values.project }}`
           : gt`New commits are on ${{ branch: values.branch }} in the folder of ${{ project: values.project }}`}
+        <Folder path={body.when.folder} />
       </Line>
       <Line term={gt({ context: "label, what the agent does" })`Task`}>
         <span dir="auto" className="whitespace-pre-wrap wrap-anywhere">
@@ -279,6 +306,7 @@ function PlanText({
           {body.apps.map((app) => (
             <li key={app.project}>
               <span dir="auto">{app.name}</span>
+              <Folder path={app.folder ?? app.project} />
               <ul className="text-muted-foreground">
                 {[...(app.prepare === undefined ? [] : [app.prepare]), ...app.checks].map(
                   (command) => (
@@ -308,6 +336,7 @@ function PlanText({
             environmentId={environmentId}
             name={`${body.agent.instanceId} ${body.agent.model}`}
           />
+          <AgentOptions environmentId={environmentId} agent={body.agent} />
           <span aria-hidden>·</span>
           <span>{m(runtimeModeConfig[body.mode].label)}</span>
         </span>
@@ -323,6 +352,45 @@ function PlanText({
       </Line>
     </dl>
   );
+}
+
+function Folder({ path }: { readonly path: string | undefined }) {
+  return path === undefined ? null : (
+    <span dir="ltr" className="block font-mono wrap-anywhere text-muted-foreground">
+      {path}
+    </span>
+  );
+}
+
+/** Each option is part of the yes, so one that Fox has no name for shows as it is. */
+function AgentOptions({
+  environmentId,
+  agent,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly agent: ModelSelection;
+}) {
+  const gt = useGT();
+  const model = useAtomValue(providersIgnoringCheckedAtAtom(environmentId))
+    .find(({ instanceId }) => instanceId === agent.instanceId)
+    ?.models.find(({ slug }) => slug === agent.model);
+  return agent.options?.map(({ id, value }) => {
+    const known = model?.capabilities?.optionDescriptors?.find((option) => option.id === id);
+    const shown =
+      typeof value === "boolean"
+        ? value
+          ? gt({ context: "value of a model option" })`On`
+          : gt({ context: "value of a model option" })`Off`
+        : ((known?.type === "select"
+            ? known.options.find((option) => option.id === value)?.label
+            : undefined) ?? value);
+    return (
+      <span key={id}>
+        <span aria-hidden>· </span>
+        {known?.label ?? id}: {shown}
+      </span>
+    );
+  });
 }
 
 function Line({ term, children }: { readonly term: string; readonly children: ReactNode }) {

@@ -174,7 +174,23 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           );
         const may = EnvironmentAuth.mayApprovePlans;
 
-        const host = yield* signIn((yield* serverAuth.issueStartupPairingCredential()).credential);
+        // What `fox-app serve` prints, an agent can read.
+        const printed = yield* signIn(
+          (yield* serverAuth.issueStartupPairingCredential()).credential,
+        );
+        expect(may(printed)).toBe(false);
+        expect(may(yield* signIn(yield* linkFrom(printed.sessionId)))).toBe(false);
+
+        // From before Fox kept who made a link.
+        const old = yield* signIn(
+          (yield* serverAuth.createPairingLink({ scopes: AuthAdministrativeClientScopes }))
+            .credential,
+        );
+        expect(old.subject).toBe("one-time-token");
+        expect(may(old)).toBe(false);
+        expect(may(yield* signIn(yield* linkFrom(old.sessionId)))).toBe(false);
+
+        const host = yield* signIn("desktop-bootstrap-token");
         expect(may(host)).toBe(true);
         const phone = yield* signIn(yield* linkFrom(host.sessionId));
         expect(may(phone)).toBe(true);
@@ -201,7 +217,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           expect(may(script)).toBe(false);
           expect(may(yield* signIn(yield* linkFrom(script.sessionId)))).toBe(false);
         }
-      }).pipe(Effect.provide(layerEnvironmentAuth())),
+      }).pipe(
+        Effect.provide(layerEnvironmentAuth({ desktopBootstrapToken: "desktop-bootstrap-token" })),
+      ),
     );
 
     it.effect("lets no session of the reusable dev token say yes to a plan", () =>

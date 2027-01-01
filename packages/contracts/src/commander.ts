@@ -11,7 +11,10 @@ const Command = TrimmedNonEmptyString.check(Schema.isMaxLength(2_000));
 
 export const PlanApp = Schema.Struct({
   project: ProjectId,
-  name: TrimmedNonEmptyString.check(Schema.isMaxLength(80)),
+  /** Fox writes the project's own name here, whatever the draft said. */
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+  /** The project's folder, written by Fox. A yes covers this folder and no other. */
+  folder: Schema.optionalKey(Schema.String),
   /** Runs in each clean copy before the checks, such as an install. */
   prepare: Schema.optionalKey(Command),
   checks: Schema.Array(Command).check(Schema.isMinLength(1), Schema.isMaxLength(6)),
@@ -30,6 +33,8 @@ export const PlanBody = Schema.Struct({
   title: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
   when: Schema.Struct({
     project: ProjectId,
+    /** As for an app. */
+    folder: Schema.optionalKey(Schema.String),
     branch: GitRefName,
     /** `pushed` follows the branch on `origin`, `local` the branch in the project folder. */
     commits: Schema.Literals(["pushed", "local"]),
@@ -76,6 +81,8 @@ export const PlanProblem = Schema.Literals([
   "agent-stuck",
   "no-commit",
   "other-commit",
+  /** It made a commit and did not say so. */
+  "unnamed-commit",
   "uncommitted",
   "not-based",
   "git",
@@ -97,6 +104,10 @@ export const PlanAppResult = Schema.Struct({
   after: Schema.Array(GoalCheckResult),
   changedTests: Schema.Array(Schema.String),
   files: Schema.NullOr(Schema.Int),
+  /** The library commit its agent reads the change from. Older than the run's when work is left. */
+  from: Schema.optionalKey(Schema.String),
+  /** The commit an earlier run made for a part of this change. */
+  earlier: Schema.optionalKey(Schema.String),
 });
 export type PlanAppResult = typeof PlanAppResult.Type;
 
@@ -143,11 +154,23 @@ export const Plan = Schema.Struct({
 });
 export type Plan = typeof Plan.Type;
 
+/** An app that asks the person to let it try plans and turn them on. */
+export const PlanAsker = Schema.Struct({
+  sessionId: TrimmedNonEmptyString,
+  label: Schema.String,
+  address: Schema.NullOr(Schema.String),
+});
+export type PlanAsker = typeof PlanAsker.Type;
+
 export const PlanList = Schema.Struct({
   plans: Schema.Array(Plan),
   workflows: Schema.Boolean,
   /** Whether this client may try plans and turn them on. */
   mayApprove: Schema.Boolean,
+  /** Whether this client can ask for that, or has. Absent when it may, or never can. */
+  ask: Schema.optionalKey(Schema.Literals(["possible", "sent"])),
+  /** Apps that ask. Only the Fox window gets them. */
+  askers: Schema.optionalKey(Schema.Array(PlanAsker)),
 });
 export type PlanList = typeof PlanList.Type;
 
@@ -159,6 +182,16 @@ export const PlanAction = Schema.Struct({
   action: Schema.Literals(["try", "turn-on", "turn-off", "remove"]),
 });
 export type PlanAction = typeof PlanAction.Type;
+
+export const PlanAccess = Schema.Union([
+  Schema.Struct({ action: Schema.Literal("ask") }),
+  /** Only the Fox window on the computer itself can answer. */
+  Schema.Struct({
+    action: Schema.Literals(["allow", "refuse"]),
+    sessionId: TrimmedNonEmptyString,
+  }),
+]);
+export type PlanAccess = typeof PlanAccess.Type;
 
 export class PlanError extends Schema.TaggedError<PlanError>()("PlanError", {
   code: Schema.Literals([

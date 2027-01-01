@@ -21,6 +21,8 @@ export type FeaturePlace =
 
 export interface FeatureStep {
   readonly text: Text;
+  /** What to do when the control of this step is not on the page. */
+  readonly otherwise?: Text;
   readonly place: FeaturePlace;
   readonly action?: "note" | "race" | "change-prices";
 }
@@ -43,6 +45,9 @@ export interface Feature {
 export const COMPOSER = '[data-chat-composer-stack="true"]';
 export const tourMark = (name: string) => `[data-tour="${name}"]`;
 
+const PLAN_BUTTONS = msg(
+  "If you do not see the button, open the plan. An app that Fox does not know may not do this: use the Fox window on the computer, or ask for permission in the plan.",
+);
 const AGENT = msg("For your own work: an agent that is set up.");
 
 export interface FeatureGroup {
@@ -141,12 +146,14 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
             text: msg(
               'If Workflows are off, turn them on in the plan. Then press "Try once". A recorded agent does it one time in a copy of the shop, and Fox runs the check itself.',
             ),
+            otherwise: PLAN_BUTTONS,
             place: { kind: "plan", anchor: tourMark("plan-try") },
           },
           {
             text: msg(
               'Press "Turn on". Only you can do that: an agent can write a plan, but not turn it on.',
             ),
+            otherwise: PLAN_BUTTONS,
             place: { kind: "plan", anchor: tourMark("plan-on") },
           },
           {

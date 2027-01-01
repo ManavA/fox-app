@@ -53,6 +53,11 @@ describe("a plan's yes", () => {
         const fakes = {
           "a script with a session of its own": { ...person, subject: "cli" },
           "a link made on the command line": { ...person, subject: "command-line-token" },
+          "a link of unknown origin from before": { ...person, subject: "one-time-token" },
+          "the link that `fox-app serve` prints": {
+            ...person,
+            subject: "administrative-bootstrap",
+          },
           "the reusable token": { ...person, subject: "reusable-dev-token-child" },
           "a session that says it is a bot": { ...person, deviceType: "bot" as const },
           "a session without the right to run commands": {
@@ -147,7 +152,6 @@ it.live("a plan names its agent, and what it cannot work with is said at once", 
         { ...body, agent: { ...body.agent, model: "gone" } },
         { ...body, agent: { ...body.agent, instanceId: "automatic" as never } },
         { ...body, apps: [...body.apps, ...body.apps] },
-        { ...body, apps: body.apps.map((one) => ({ ...one, name: "App" })) },
         { ...body, apps: [{ ...body.apps[0]!, project: library }] },
       ];
       for (const wrong of refused) {
@@ -282,7 +286,7 @@ it.live("a restart while a check runs starts the check again in a new copy", () 
       yield* commander.act({ planId: plan.planId, version: 1, action: "turn-on" }, person, label);
       commitFiles(machine.library, "Change", { "notes.md": "New" });
       yield* commander.lookAtAll();
-      yield* commander.watch(undefined, true).pipe(
+      yield* commander.watch(undefined, person).pipe(
         Stream.filter(({ plans }) => plans[0]?.runs[0]?.apps[0]?.status === "checking"),
         Stream.runHead,
       );

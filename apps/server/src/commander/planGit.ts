@@ -1,5 +1,6 @@
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { PlanBody, PlanLook } from "@t3tools/contracts/commander";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -9,6 +10,7 @@ import * as Schema from "effect/Schema";
 import { ServerConfig } from "../config.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { type ExecuteGitInput, GitVcsDriver } from "../vcs/GitVcsDriver.ts";
+import { checkEnvironment } from "./checkEnvironment.ts";
 
 export class PlanGitError extends Schema.TaggedError<PlanGitError>()("PlanGitError", {
   problem: Schema.Literals(["unreachable", "no-branch", "git"]),
@@ -22,6 +24,9 @@ const fail = (problem: NonNullable<PlanLook["problem"]>, detail: string) =>
   new PlanGitError({ problem, detail });
 
 const NETWORK_TIMEOUT_MS = 30_000;
+/** A repository's hooks can run files that an agent committed. */
+const NO_HOOKS = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"];
+const planRef = (planId: string) => `refs/fox/plans/${planId}`;
 const lines = (text: string) => text.split("\0").filter((line) => line !== "");
 
 export const makePlanGit = Effect.gen(function* () {
@@ -31,10 +36,23 @@ export const makePlanGit = Effect.gen(function* () {
   const config = yield* ServerConfig;
   const projects = yield* ProjectService.ProjectService;
   const copies = path.join(config.stateDir, "plan-checks");
+  const environment = yield* HostProcess.Environment;
+  const usual = checkEnvironment(environment);
+  /** Takes the server's own variables away from Git where files of a project come into play. */
+  const withoutSecrets = Object.fromEntries(
+    Object.keys(environment).flatMap((name) => (name in usual ? [] : [[name, undefined]])),
+  );
 
   const execute = (cwd: string, args: ReadonlyArray<string>, options?: Partial<ExecuteGitInput>) =>
     git
-      .execute({ operation: "commander.git", cwd, args, timeoutMs: 120_000, ...options })
+      .execute({
+        operation: "commander.git",
+        cwd,
+        args: [...NO_HOOKS, ...args],
+        timeoutMs: 120_000,
+        env: withoutSecrets,
+        ...options,
+      })
       .pipe(Effect.mapError((error) => fail("git", error.detail)));
   const line = (cwd: string, args: ReadonlyArray<string>, options?: Partial<ExecuteGitInput>) =>
     execute(cwd, args, options).pipe(Effect.map(({ stdout }) => stdout.trim()));
@@ -44,12 +62,22 @@ export const makePlanGit = Effect.gen(function* () {
     );
 
   /** The project's folder, when it can be reached now. A drive of another computer can be gone. */
-  const folderOf = Effect.fn("planGit.folderOf")(function* (projectId: ProjectId) {
+  const folderOf = Effect.fn("planGit.folderOf")(function* (
+    projectId: ProjectId,
+    /** The folder a person said yes to. An agent can give a project another one. */
+    approved?: string,
+  ) {
     const project = yield* projects
       .getById(projectId)
       .pipe(Effect.mapError((error) => fail("git", error.message)));
     if (Option.isNone(project)) return yield* fail("unreachable", "The project is gone from Fox.");
     const folder = project.value.workspaceRoot;
+    if (approved !== undefined && folder !== approved) {
+      return yield* fail(
+        "git",
+        `${project.value.title} is now in ${folder}. The plan was made for ${approved}.`,
+      );
+    }
     const there = yield* fs.stat(folder).pipe(
       Effect.map((info) => info.type === "Directory"),
       Effect.orElseSucceed(() => false),
@@ -64,7 +92,7 @@ export const makePlanGit = Effect.gen(function* () {
 
   /** Where the branch is now, asked of `origin` or read in the folder. */
   const headOf = Effect.fn("planGit.headOf")(function* (when: PlanBody["when"]) {
-    const folder = yield* folderOf(when.project);
+    const folder = yield* folderOf(when.project, when.folder);
     const ref = `refs/heads/${when.branch}`;
     if (when.commits === "local") {
       const head = yield* commitOf(folder, ref);
@@ -77,6 +105,7 @@ export const makePlanGit = Effect.gen(function* () {
     }
     const found = yield* execute(folder, ["ls-remote", "origin", ref], {
       timeoutMs: NETWORK_TIMEOUT_MS,
+      env: {},
     }).pipe(Effect.mapError((error) => fail("unreachable", error.detail)));
     const head = found.stdout.split(/\s/u)[0] ?? "";
     return head === ""
@@ -85,27 +114,59 @@ export const makePlanGit = Effect.gen(function* () {
   });
 
   /** Gets the branch's commits without moving any branch or remote branch of the person. */
-  const bring = Effect.fn("planGit.bring")(function* (planId: string, when: PlanBody["when"]) {
-    const folder = yield* folderOf(when.project);
-    if (when.commits === "local") return folder;
+  const bring = Effect.fn("planGit.bring")(function* (
+    planId: string,
+    when: PlanBody["when"],
+    to: string,
+  ) {
+    const folder = yield* folderOf(when.project, when.folder);
+    if (when.commits === "local" || (yield* commitOf(folder, planRef(planId))) === to) {
+      return folder;
+    }
     yield* execute(
       folder,
       [
         "fetch",
         "--no-tags",
         "--no-write-fetch-head",
+        // Otherwise the clone's own rule moves the person's origin/<branch> too.
+        "--refmap=",
         "origin",
-        `+refs/heads/${when.branch}:refs/fox/plans/${planId}`,
+        `+refs/heads/${when.branch}:${planRef(planId)}`,
       ],
-      { timeoutMs: 5 * 60_000 },
-    ).pipe(Effect.mapError((error) => fail("unreachable", error.detail)));
+      { timeoutMs: 5 * 60_000, env: {} },
+    ).pipe(
+      // Two fetches into one reference refuse each other, and then the other one brought it.
+      Effect.catch((error) =>
+        Effect.filterOrFail(
+          commitOf(folder, planRef(planId)),
+          (there) => there === to,
+          () => fail("unreachable", error.detail),
+        ),
+      ),
+    );
+    if ((yield* commitOf(folder, to)) === "") {
+      return yield* fail("unreachable", `${when.branch} moved again while Fox fetched it.`);
+    }
     return folder;
+  });
+
+  /** Where a folder lies in its repository, so that two projects of one repository are seen. */
+  const placeOf = Effect.fn("planGit.placeOf")(function* (folder: string) {
+    const [repository = "", prefix = ""] = (yield* execute(folder, [
+      "rev-parse",
+      "--path-format=absolute",
+      "--git-common-dir",
+      "--show-prefix",
+    ])).stdout.split("\n");
+    return { repository, prefix };
   });
 
   const removeCopy = (folder: string, copy: string) =>
     optional(folder, ["worktree", "remove", "--force", "--force", copy]).pipe(
       Effect.andThen(fs.remove(copy, { recursive: true, force: true })),
-      Effect.andThen(optional(folder, ["worktree", "prune"])),
+      // The folder of the run goes with its last copy.
+      Effect.andThen(fs.remove(path.dirname(copy))),
       Effect.ignore,
     );
 
@@ -117,7 +178,8 @@ export const makePlanGit = Effect.gen(function* () {
     folder: string,
     commit: string,
     name: string,
-    use: (cwd: string) => Effect.Effect<A, E, R>,
+    /** `restore` puts the commit's own files back after a command that may have changed them. */
+    use: (cwd: string, restore: Effect.Effect<void, PlanGitError>) => Effect.Effect<A, E, R>,
   ) => {
     const copy = path.join(copies, name);
     return Effect.acquireUseRelease(
@@ -127,7 +189,7 @@ export const makePlanGit = Effect.gen(function* () {
         yield* fs
           .makeDirectory(path.dirname(copy), { recursive: true })
           .pipe(Effect.mapError((error) => fail("git", error.message)));
-        yield* execute(folder, ["worktree", "add", "--detach", copy, commit]).pipe(
+        yield* execute(folder, ["worktree", "add", "--force", "--detach", copy, commit]).pipe(
           Effect.onError(() => removeCopy(folder, copy)),
         );
         return path.join(copy, prefix);
@@ -137,7 +199,10 @@ export const makePlanGit = Effect.gen(function* () {
           if ((yield* commitOf(cwd, "HEAD")) !== commit) {
             return yield* fail("git", "The copy is not at the commit to check.");
           }
-          return yield* use(cwd);
+          return yield* use(
+            cwd,
+            Effect.asVoid(execute(cwd, ["reset", "--hard", "--quiet", commit])),
+          );
         }),
       () => removeCopy(folder, copy),
     );
@@ -147,6 +212,14 @@ export const makePlanGit = Effect.gen(function* () {
     folderOf,
     headOf,
     bring,
+    placeOf,
+    forget: (folder: string, planId: string) =>
+      Effect.ignore(optional(folder, ["update-ref", "-d", planRef(planId)])),
+    /** Whether anything in this part of the repository differs between two commits. */
+    differs: (folder: string, from: string, to: string) =>
+      execute(folder, ["diff", "--quiet", from, to, "--", "."], { allowNonZeroExit: true }).pipe(
+        Effect.map(({ exitCode }) => exitCode !== 0),
+      ),
     commitOf,
     inCleanCopy,
     parentOf: (folder: string, commit: string) => commitOf(folder, `${commit}~1`),

@@ -78,6 +78,7 @@ function FeatureCard({ shown, feature }: { readonly shown: Shown; readonly featu
         ) : (
           <>
             <p>{m(step.text)}</p>
+            {isLost && step.otherwise !== undefined ? <p>{m(step.otherwise)}</p> : null}
             {isLast && feature.needs !== undefined ? <p>{m(feature.needs)}</p> : null}
           </>
         )

@@ -11,9 +11,12 @@ const PlanCards = lazy(() => import("./PlanCards").then((m) => ({ default: m.Pla
 export function ThreadPlans({
   environmentId,
   threadId,
+  askersOnly = false,
 }: {
   readonly environmentId: EnvironmentId;
   readonly threadId?: ThreadId;
+  /** Only the apps that ask for permission, which need the person. */
+  readonly askersOnly?: boolean;
 }) {
   const supported = useServerConfigs().get(environmentId)?.environment.capabilities.plans === true;
   const { data } = useEnvironmentQuery(
@@ -24,10 +27,12 @@ export function ThreadPlans({
         })
       : null,
   );
-  if (data === null || data.plans.length === 0) return null;
+  const plans = data === null || askersOnly ? [] : data.plans;
+  const asked = threadId === undefined && data?.askers !== undefined;
+  if (data === null || (plans.length === 0 && !asked)) return null;
   return (
     <Suspense>
-      <PlanCards environmentId={environmentId} list={data} />
+      <PlanCards environmentId={environmentId} list={{ ...data, plans }} />
     </Suspense>
   );
 }
