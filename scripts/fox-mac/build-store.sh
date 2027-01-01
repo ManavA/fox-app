@@ -68,6 +68,10 @@ if [[ ${FOX_STORE_ENGINE:-0} == 1 ]]; then
   bash "$scripts/sign-store-engine.sh" "$archive/Products/Applications/FoxApp.app" - list > "$archive/programs.tsv"
 fi
 plutil -lint "$contents/Info.plist" "$contents/Resources/PrivacyInfo.xcprivacy"
+if plutil -extract LSEnvironment xml1 -o /dev/null "$contents/Info.plist" >/dev/null 2>&1; then
+  echo "The store app must not have LSEnvironment, the data folders of a test app." >&2
+  exit 1
+fi
 for arch in "${archs[@]}"; do
   lipo -verify_arch "$arch" "$contents/MacOS/FoxApp"
 done

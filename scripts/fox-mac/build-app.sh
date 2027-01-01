@@ -4,6 +4,10 @@ scripts=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$scripts/../.." && pwd)
 cd "$repo/apps/mac"
 out="$PWD/.build/release"
+if [[ -n ${FOX_MAC_RELEASE_VERSION:-} && -n ${FOX_MAC_TEST_HOME:-} ]]; then
+  echo "FOX_MAC_TEST_HOME is for test apps, never for a release." >&2
+  exit 2
+fi
 if [[ ! -f Vendor/Ghostty/libghostty-vt.a ]]; then
   echo "Run scripts/fox-mac/build-ghostty-vt.sh first." >&2
   exit 1
@@ -100,6 +104,10 @@ PLIST
 fi
 if [[ -n $build_version && -z $release_version ]]; then
   plutil -insert FoxBuildVersion -string "$build_version" "$contents/Info.plist"
+fi
+# A test app keeps its data in this folder, however it is opened.
+if [[ -n ${FOX_MAC_TEST_HOME:-} ]]; then
+  python3 "$scripts/test-home.py" "$staging/Fox.app" "$FOX_MAC_TEST_HOME"
 fi
 plutil -lint "$contents/Info.plist"
 (

@@ -25,6 +25,8 @@ done
 [[ $# == 2 && -n $identity ]] || die "$(sed -n '5,8s/^# *//p' "$0")"
 source=$1
 [[ -d $source/Contents ]] || die "$source is not an app."
+! plutil -extract LSEnvironment xml1 -o /dev/null "$source/Contents/Info.plist" >/dev/null 2>&1 ||
+  die "This is a test app: its Info.plist has LSEnvironment."
 python3 "$here/check-permissions.py" "$source" "$here/entitlements.plist"
 
 if [[ -z $test ]]; then
