@@ -486,7 +486,7 @@ private struct LayoutTerminal: TerminalSession {
   workspace.needsLayout = true
   workspace.layoutSubtreeIfNeeded()
   #expect(visible(workspace.add))
-  #expect(visible(chat.draftStart.open) && !visible(chat.composer) && !visible(chat.permission))
+  #expect(visible(chat.draftStart.open) && visible(chat.composer) && !visible(chat.permission))
   #expect(chat.draftStart.frame.minY >= 0 && chat.draftStart.frame.maxY <= chat.bounds.height)
   let palette = Palette(workspace.s, [
     Command("Folders", "Add existing folder", icon: "folder", subtitle: "Open a folder on this computer"),

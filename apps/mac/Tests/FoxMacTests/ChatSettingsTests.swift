@@ -656,8 +656,13 @@ extension ChatSettingsTests {
     #expect(workspace.inspector == nil)
     chat.sidebarPullRequests = [first, second]
     workspace.update(.init(projects: [project], chats: [chat]))
-    #expect(workspace.inspector?.titleLabel.stringValue.contains("#3") == true)
-    workspace.inspector?.dismiss()
+    let panel = try #require(workspace.inspector)
+    let list = try #require(panel.customContent as? LinkedItemsPanel)
+    let labels = list.rows.compactMap { $0.accessibilityLabel() }
+    #expect(labels.count == 2)
+    #expect(labels.contains { $0.contains("#2") })
+    #expect(labels.contains { $0.contains("#3") })
+    panel.dismiss()
     chat.sidebarPullRequests = [second, first]
     workspace.update(.init(projects: [project], chats: [chat]))
     #expect(workspace.inspector == nil)

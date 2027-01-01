@@ -137,9 +137,9 @@ struct SettingsPaletteParityTests {
         "sidebarProjectGroupingMode": "separate", "usageLimitsShowUsed": true,
         "hostRequestNotificationsEnabled": false,
         "timestampFormat": "24-hour",
-        "sidebarWorkingShelfEnabled": true, "sidebarView": ["organize": "project"],
+        "sidebarWorkingShelfEnabled": false, "sidebarView": ["organize": "project"],
         "lightTheme": "fox-paper", "darkTheme": "fox-green-phosphor",
-        "browserDefaultZoomFactor": 1.25, "browserDefaultAppearance": "dark",
+        "browserDefaultZoomFactor": 1.25, "browserDefaultAppearance": "dark", "browserLinkTarget": "app",
         "browserSearchEngine": "custom", "browserCustomSearchUrl": "https://example.test/?q=%s",
       ]
       let data = try JSONEncoder().encode(Preferences())

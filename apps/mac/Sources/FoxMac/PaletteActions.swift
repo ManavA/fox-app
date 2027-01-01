@@ -191,7 +191,7 @@ extension Workspace {
       })
       if let active, !isScratch(active) {
         let groupMembers = projectPickerGroups.first { $0.contains { $0.id == active.id } }?.map(\.project) ?? [active]
-        let writable = groupMembers.filter { mayOperate($0.id) && commandServer(for: $0.id) is RemoteServer }
+        let writable = groupMembers.filter { facts(for: $0.id).canOperate && commandServer(for: $0.id) is RemoteServer }
         let pinned = groupMembers.contains { $0.pinnedAt != nil }
         if !writable.isEmpty {
           items.append(Command(group, pinned ? "Unpin project" : "Pin project",
@@ -199,7 +199,7 @@ extension Workspace {
             Task { [weak self] in
               guard let self else { return }
               for member in writable {
-                guard mayOperate(member.id), let server = commandServer(for: member.id) as? RemoteServer else { continue }
+                guard facts(for: member.id).canOperate, let server = commandServer(for: member.id) as? RemoteServer else { continue }
                 do { try await server.updatePaletteProject(ComputerID.local(member.id), pinned: !pinned) }
                 catch { report(error.localizedDescription) }
               }

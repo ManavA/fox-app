@@ -15,18 +15,20 @@ import Testing
 }
 
 @MainActor private func row(_ chat: Conversation) -> [NSView] {
-  [chat.composer, chat.checkout, chat.branch, chat.permission, chat.draftFolder, chat.draftMachineButton,
+  [chat.checkout, chat.branch, chat.permission, chat.draftFolder, chat.draftMachineButton,
     chat.heroHeading, chat.heroProject, chat.scratchLink]
 }
 
-@Test @MainActor func aChatWithoutAProjectOffersTwoChoicesInTheMiddle() async throws {
+@Test @MainActor func aChatWithoutAProjectOffersChoicesAboveItsComposer() async throws {
   let (workspace, chat) = try stage()
   let start = chat.draftStart
   let quiet = row(chat).allSatisfy { $0.isHidden }
   #expect(quiet)
   #expect(!start.isHidden && !start.create.isHidden && !start.open.isHidden && !start.scratch.isHidden && start.choose.isHidden)
   #expect(start.create.frame.midY == start.open.frame.midY && start.scratch.frame.minY > start.open.frame.maxY)
-  #expect(abs(start.frame.midX - chat.bounds.midX) <= 1 && abs(start.frame.midY - chat.bounds.midY) <= 1)
+  #expect(abs(start.frame.midX - chat.bounds.midX) <= 1)
+  #expect(!chat.composer.isHidden && chat.editor.isEditable)
+  #expect(start.frame.maxY <= chat.composer.frame.minY)
   chat.draftLinkPort = .init(scratch: { "scratch" }, clone: { _ in throw CancellationError() },
     checkout: { _, _ in throw CancellationError() })
   start.scratch.invoke()
