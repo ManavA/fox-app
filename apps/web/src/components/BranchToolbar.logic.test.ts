@@ -5,6 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { dedupeRemoteBranchesWithLocalMatches } from "@t3tools/shared/git";
 import {
   isWorktreeChangeBlocked,
+  newWorktreeLabel,
   resolveBranchSelectionTarget,
   resolveDraftEnvModeAfterBranchChange,
   resolveEnvironmentSelectionAfterBranchChange,
@@ -15,6 +16,16 @@ import {
   shouldIncludeBranchPickerItem,
   isBranchHoldCurrent,
 } from "./BranchToolbar.logic";
+
+describe("newWorktreeLabel", () => {
+  it("says which files the copy starts with", () => {
+    expect([0, 1, 3].map((count) => newWorktreeLabel(count))).toEqual([
+      "New folder copy",
+      "New folder copy with your 1 changed file",
+      "New folder copy with your 3 changed files",
+    ]);
+  });
+});
 
 describe("resolveDraftEnvModeAfterBranchChange", () => {
   it("switches to local mode when returning from an existing worktree to the main worktree", () => {

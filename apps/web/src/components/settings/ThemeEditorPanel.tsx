@@ -1,3 +1,4 @@
+import { isMotionReduced } from "../../motion";
 import { Dialog } from "../ui/dialog";
 import { WorkWindow } from "../ui/WorkWindow";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -555,7 +556,7 @@ export function ThemeEditorPanel({
 
     requestAnimationFrame(() => {
       panelRef.current?.querySelector(`[data-theme-color-role="${visibleRole}"]`)?.scrollIntoView({
-        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+        behavior: isMotionReduced() ? "auto" : "smooth",
         block: "nearest",
       });
     });

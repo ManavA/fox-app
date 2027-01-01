@@ -2,14 +2,14 @@ use crate::backend::Backend;
 use crate::model::{Permission, Result, fail};
 use crate::parent;
 use crate::refuse::Own;
-use crate::session::{ActInput, ListInput, LookInput, Session};
+use crate::session::{ActInput, ListInput, LookInput, MapInput, Session};
 use crate::timing;
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::io::{BufRead, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(feature = "rehearse")))]
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -142,6 +142,41 @@ fn params<T: DeserializeOwned>(value: Value) -> Result<T> {
     serde_json::from_value(value).map_err(|error| fail("invalid", error.to_string()))
 }
 
+#[cfg(feature = "rehearse")]
+pub fn answer_with(request: &Request, result: Result<Value>) {
+    emit(&match result {
+        Ok(value) => json!({ "id": request.id, "ok": value }),
+        Err(error) => json!({ "id": request.id, "error": error }),
+    });
+}
+
+/// What a person did, while they show Fox a task.
+#[cfg(any(target_os = "macos", feature = "rehearse"))]
+pub fn recorded(items: Vec<Value>) {
+    for item in items {
+        emit(&json!({ "event": "recorded", "item": item }));
+    }
+}
+
+/// Answers a request about showing a task, which needs no session.
+#[cfg(any(target_os = "macos", feature = "rehearse"))]
+pub fn answer_recorder<S: crate::recorder::Source>(
+    recorder: &mut crate::recorder::Recorder<S>,
+    request: &Request,
+) -> bool {
+    if request.method.starts_with("record_") && !parent::is_fox() {
+        return false;
+    }
+    let Some(result) = recorder.answer(&request.method) else {
+        return false;
+    };
+    emit(&match result {
+        Ok(value) => json!({ "id": request.id, "ok": value }),
+        Err(error) => json!({ "id": request.id, "error": error }),
+    });
+    true
+}
+
 pub fn answer<B: Backend>(session: &mut Session<B>, cancel: &Cancel, request: Request) {
     cancel.begin(request.id);
     session.set_no_limits(request.no_limits);
@@ -175,6 +210,10 @@ pub fn answer<B: Backend>(session: &mut Session<B>, cancel: &Cancel, request: Re
         "apps" => params::<ListInput>(request.params).and_then(|input| session.list(&input)),
         "look" => params::<LookInput>(request.params).and_then(|input| session.look(&input)),
         "act" => params::<ActInput>(request.params).and_then(|input| session.act(&input)),
+        "map" => params::<MapInput>(request.params).and_then(|input| session.map(&input)),
+        "record_start" | "record_pause" | "record_resume" | "record_stop" => {
+            Err(fail("unsupported", "Fox can watch a task on macOS only."))
+        }
         "test_title" => session.test_title().map(|title| json!({ "title": title })),
         "release" => {
             session.release();
@@ -189,7 +228,7 @@ pub fn answer<B: Backend>(session: &mut Session<B>, cancel: &Cancel, request: Re
     });
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(feature = "rehearse")))]
 pub fn serve<B: Backend>(session: &mut Session<B>, cancel: &Cancel, requests: &Receiver<Request>) {
     while let Ok(request) = requests.recv() {
         answer(session, cancel, request);

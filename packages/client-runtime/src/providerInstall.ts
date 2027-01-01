@@ -55,6 +55,7 @@ const VENDORS: Readonly<Record<string, string>> = {
   antigravity: "Google",
   claudeAgent: "Anthropic",
   codex: "OpenAI",
+  opencode: "OpenCode",
 };
 
 /**
@@ -73,7 +74,9 @@ export function vendorInstallerNote(
     provider.runtimePaths !== undefined ||
     installation?.canRemove === true
     ? null
-    : msg`Runs ${{ vendor }}'s installer, which may also change your shell profile.`;
+    : provider.driver === "opencode"
+      ? msg("Runs OpenCode's installer.")
+      : msg`Runs ${{ vendor }}'s installer, which may also change your shell profile.`;
 }
 
 export type ProviderInstallStep =
@@ -197,12 +200,8 @@ export function providerRuntimeState(
             : installation.totalBytes
               ? msg`${{ size: Math.ceil(installation.totalBytes / 1_000_000) }} MB download.`
               : msg("Not installed.");
-  // The vendor scripts (Claude Code, and Codex outside ChatGPT account mode) stop at an installed
-  // CLI, so they cannot reinstall it.
-  const canReplace =
-    installation?.installedVersion != null &&
-    provider.driver !== "claudeAgent" &&
-    provider.driver !== "codex";
+  // A vendor's script stops at an installed CLI, so only Antigravity's own runtime is reinstalled.
+  const canReplace = installation?.installedVersion != null && provider.driver === "antigravity";
   const offered =
     !active &&
     !checking &&

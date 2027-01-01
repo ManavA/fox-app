@@ -66,6 +66,8 @@ export function welcomeSetupStep(
     if (provider.setup === undefined) return "terminalInstall";
     return provider.setup.canInstall ? "install" : "done";
   }
+  // OpenCode's free models need no sign-in; Settings shows what is wrong with an installed one.
+  if (provider.driver === "opencode") return "done";
   // Claude Code and Codex report a missing sign-in, so a failed check there may be an API key or
   // endpoint that works; it shows its message instead. Other agents, such as Antigravity, verify
   // credentials only on first use, so an unverified install still gets a sign-in.
@@ -170,6 +172,8 @@ export function agentSetupSteps(input: {
   readonly canAuthenticate: boolean;
   // The agent ships with the server, so there is no install step.
   readonly bundled?: boolean;
+  // The agent needs no account, so installing it is the only step.
+  readonly installOnly?: boolean;
 }): { readonly steps: ReadonlyArray<AgentSetupStep>; readonly current: number } {
   const { phase, auth, marks } = input;
   const installing =
@@ -181,7 +185,7 @@ export function agentSetupSteps(input: {
     phase === "terminalSignIn" || (installing && !input.canAuthenticate)
       ? [{ kind: "terminalSignIn" } as const]
       : signInSteps(auth);
-  const steps = input.bundled ? signIn : [install, ...signIn];
+  const steps = input.installOnly ? [install] : input.bundled ? signIn : [install, ...signIn];
   const firstSignIn = input.bundled ? 0 : 1;
   if (phase === "done") return { steps, current: steps.length };
   if (installing) return { steps, current: 0 };

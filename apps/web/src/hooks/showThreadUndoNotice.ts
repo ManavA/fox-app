@@ -13,6 +13,9 @@ import { shortcutLabelForCommand } from "../keybindings";
 import { announce, cancelAnnouncement } from "../lib/announce";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { primaryServerKeybindingsAtom } from "../state/server";
+import { isIndefiniteSnooze } from "@t3tools/client-runtime/state/thread-settled";
+import { formatUpcomingTimestamp } from "../timestampFormat";
+import { getClientSettings } from "./useSettings";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 
 type UndoResult =
@@ -21,6 +24,10 @@ type UndoResult =
 
 type UndoOptions = {
   action: "Settled" | "Snoozed" | "Unpinned" | "Archived" | "Discarded";
+  /** The title of the chat. Drafts have none. */
+  name?: string | undefined;
+  /** Until when a snoozed chat is away. */
+  snoozedUntil?: string;
   undo: () => Promise<UndoResult>;
   failureTitle: string;
   claim: ReturnType<typeof ThreadUndo.begin>;
@@ -30,6 +37,8 @@ type UndoOptions = {
 type UndoNotice = {
   action: UndoOptions["action"];
   count: number;
+  name?: string | undefined;
+  snoozedUntil?: string | undefined;
   undo: () => Promise<void>;
 };
 
@@ -37,11 +46,11 @@ export const useThreadUndoNotice = create<{ notice: UndoNotice | null }>(() => (
 
 const SUMMARY = {
   Settled: ({ count }: { count: number }) =>
-    msg`Settled ${plural(
+    msg`${plural(
       { count },
       {
-        one: part`${{ count }} chat`,
-        other: part`${{ count }} chats`,
+        one: part`${{ count }} chat is done`,
+        other: part`${{ count }} chats are done`,
       },
     )}`,
   Snoozed: ({ count }: { count: number }) =>
@@ -80,7 +89,7 @@ const SUMMARY = {
 
 const UNDONE = {
   Settled: ({ count }: { count: number }) =>
-    msg`Undid settle of ${plural(
+    msg`Brought back ${plural(
       { count },
       {
         one: part`${{ count }} chat`,
@@ -121,10 +130,24 @@ const UNDONE = {
     )}`,
 } satisfies Record<UndoOptions["action"], (values: { count: number }) => string | Msg>;
 
-function threadUndoNoticeSummary(
-  notice: Pick<UndoNotice, "action" | "count">,
+export function threadUndoNoticeSummary(
+  notice: Pick<UndoNotice, "action" | "count" | "name" | "snoozedUntil">,
   m: MessageResolver,
 ): string {
+  const { action, count, name, snoozedUntil } = notice;
+  if (count === 1 && name && action !== "Discarded") {
+    if (action === "Snoozed" && snoozedUntil && !isIndefiniteSnooze(snoozedUntil)) {
+      const time = formatUpcomingTimestamp(
+        snoozedUntil,
+        getClientSettings().timestampFormat,
+        undefined,
+        undefined,
+        m,
+      );
+      return m(msg`Snoozed ${{ name }} until ${{ time }}`);
+    }
+    return m(ThreadUndo.describeThreadUndo(action, name));
+  }
   return m(SUMMARY[notice.action]({ count: notice.count }));
 }
 
@@ -197,6 +220,8 @@ function refreshNotice() {
   setNotice({
     action: latest.action,
     count: group.length,
+    name: latest.name,
+    snoozedUntil: latest.snoozedUntil,
     undo: async () => {
       const current = group.filter((entry) => liveUndos.includes(entry) && entry.claim.isCurrent());
       if (current.length === 0) return;

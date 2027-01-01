@@ -51,6 +51,21 @@ pub fn run() {
     };
     let mut session = Session::new(backend, own, cancel.flag.clone());
     protocol::ready();
+    #[cfg(feature = "rehearse")]
+    {
+        let mut recorder = crate::rehearse::recorder(&session);
+        while let Ok(request) = requests.recv() {
+            if request.method == "record_play" {
+                let played = crate::rehearse::play(&mut session, &mut recorder, &request);
+                protocol::answer_with(&request, played);
+            } else if !protocol::answer_recorder(&mut recorder, &request) {
+                protocol::answer(&mut session, &cancel, request);
+            }
+            protocol::recorded(recorder.take());
+        }
+        session.release();
+    }
+    #[cfg(not(feature = "rehearse"))]
     protocol::serve(&mut session, &cancel, &requests);
 }
 
@@ -152,14 +167,8 @@ impl Linux {
             .into_iter()
             .filter(|(_, _, role)| !is_popup(*role))
             .collect();
-        let only = windows.len() == 1;
-        let root = windows
-            .into_iter()
-            .find(|(_, name, _)| {
-                only || *name == window.title
-                    || window.title.starts_with(&format!("{name} ")) && !name.is_empty()
-            })
-            .map(|(element, _, _)| element);
+        let names: Vec<&str> = windows.iter().map(|(_, name, _)| name.as_str()).collect();
+        let root = named(&names, &window.title).map(|at| windows[at].0.clone());
         Ok((root, popups))
     }
 
@@ -170,6 +179,19 @@ impl Linux {
         })
         .map(|node| node.handle.clone())
     }
+}
+
+/// Which window has this title. KWin can add the app's name after the one the app gave, but a
+/// window whose whole title fits comes first: "Setup 1" is not "Setup".
+fn named(names: &[&str], title: &str) -> Option<usize> {
+    if names.len() == 1 {
+        return Some(0);
+    }
+    names.iter().position(|name| *name == title).or_else(|| {
+        names
+            .iter()
+            .position(|name| !name.is_empty() && title.starts_with(&format!("{name} ")))
+    })
 }
 
 impl Backend for Linux {
@@ -514,6 +536,14 @@ mod tests {
             }),
             children: Vec::new(),
         }
+    }
+
+    #[test]
+    fn takes_the_window_whose_whole_title_fits() {
+        assert_eq!(named(&["Setup", "Setup 1"], "Setup 1"), Some(1));
+        assert_eq!(named(&["Setup", "Notes"], "Notes \u{2014} Editor"), Some(1));
+        assert_eq!(named(&["", "Notes"], "Mail"), None);
+        assert_eq!(named(&["Other"], "Mail"), Some(0));
     }
 
     #[test]

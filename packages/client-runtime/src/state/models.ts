@@ -243,6 +243,10 @@ export interface EnvironmentThreadShell {
   readonly hasPendingUserInput: boolean;
   readonly pendingUserInputAt?: string | null;
   readonly pendingSubagentRequest?: PendingSubagentRequest | null;
+  readonly pendingSubagentAskedAt?: string | undefined;
+  /** When the oldest waiting guest message came. Absent from older servers. */
+  readonly pendingGuestMessageAt?: string | undefined;
+  readonly pendingSubagentAsk?: PendingSubagentAsk;
   /** Guest messages waiting for the owner to send or dismiss. */
   readonly pendingGuestMessageCount?: number;
   readonly hasActionableProposedPlan: boolean;
@@ -365,10 +369,23 @@ export function scopeProject(
 
 export type PendingSubagentRequest = "approval" | "user_input";
 
+/** The request a roll-up stands for, and the subagent that made it. */
+export interface PendingSubagentAsk {
+  readonly title: string;
+  readonly kind: NonNullable<OrchestrationV2ThreadShell["pendingRuntimeRequest"]>["kind"];
+  readonly summary: string;
+}
+
+export interface SubagentRequest {
+  readonly request: PendingSubagentRequest;
+  readonly ask: PendingSubagentAsk | null;
+  readonly askedAt?: string | undefined;
+}
+
 export function presentThreadShell(
   environmentId: EnvironmentId,
   thread: OrchestrationV2ThreadShell,
-  pendingSubagentRequest: PendingSubagentRequest | null = null,
+  subagentRequest: SubagentRequest | null = null,
 ): EnvironmentThreadShell {
   const updatedAt = iso(thread.updatedAt);
   const latestRun =
@@ -448,8 +465,13 @@ export function presentThreadShell(
     // wait on work only the user can finish; that has no card, and its own end wakes the agent.
     hasPendingUserInput: thread.pendingRuntimeRequest?.kind === "user_input" || waitsOnUserAction,
     pendingUserInputAt,
-    pendingSubagentRequest,
+    pendingSubagentRequest: subagentRequest?.request ?? null,
+    ...(subagentRequest?.ask ? { pendingSubagentAsk: subagentRequest.ask } : {}),
+    ...(subagentRequest?.askedAt ? { pendingSubagentAskedAt: subagentRequest.askedAt } : {}),
     pendingGuestMessageCount: thread.pendingGuestMessageCount ?? 0,
+    ...(thread.pendingGuestMessageAt
+      ? { pendingGuestMessageAt: thread.pendingGuestMessageAt }
+      : {}),
     hasActionableProposedPlan: thread.hasActionableProposedPlan,
     pendingBackgroundTasks: thread.pendingBackgroundTasks ?? [],
     runningSubagentCount:

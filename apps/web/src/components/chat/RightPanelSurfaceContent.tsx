@@ -13,6 +13,7 @@ import type {
 } from "@t3tools/contracts/threadPullRequest";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { lazy, Suspense, useState } from "react";
+import { useStepsShownIn } from "./steps/stepsStore";
 import { LinkedThreadPane } from "./LinkedThreadPane";
 import SideThreadPane from "./SideThreadPane";
 import { ThreadSubagentsPanel } from "./ThreadSubagentsPanel";
@@ -47,6 +48,7 @@ const PreviewPanel = lazyPanel(async () => ({
   default: (await import("../preview/PreviewPanel")).PreviewPanel,
 }));
 const DiffPanel = lazyPanel(() => import("../DiffPanel"));
+const StepChangesPanel = lazyPanel(() => import("./steps/StepChangesPanel"));
 const DevicePanel = lazyPanel(async () => ({
   default: (await import("../device/DevicePanel")).DevicePanel,
 }));
@@ -280,6 +282,7 @@ function FilePanel(
 
 function SelectedSurface(props: RightPanelSurfaceContentProps) {
   const { surface, threadRef, visible, onCloseSurface } = props;
+  const stepsShown = useStepsShownIn(props.threadRef);
   const gt = useGT();
   if (surface === null) return null;
   switch (surface.kind) {
@@ -301,14 +304,18 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
     case "diff":
       return (
         <Suspense fallback={null}>
-          <DiffPanel
-            key={scopedThreadKey(threadRef)}
-            mode="embedded"
-            threadRef={props.serverThreadRef}
-            composerDraftTarget={props.composerDraftTarget}
-            workspaceMutationId={props.workspaceRevision}
-            visible={visible}
-          />
+          {stepsShown ? (
+            <StepChangesPanel threadRef={threadRef} />
+          ) : (
+            <DiffPanel
+              key={scopedThreadKey(threadRef)}
+              mode="embedded"
+              threadRef={props.serverThreadRef}
+              composerDraftTarget={props.composerDraftTarget}
+              workspaceMutationId={props.workspaceRevision}
+              visible={visible}
+            />
+          )}
         </Suspense>
       );
     case "pull-request": {
@@ -318,7 +325,7 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
         return (
           <PullRequestsUnavailableState
             title={gt`Pull requests unavailable`}
-            error={gt`Update this environment's Fox server to browse pull requests.`}
+            error={gt`Update this computer's Fox server to browse pull requests.`}
           />
         );
       }
@@ -381,7 +388,7 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
           <PullRequestsUnavailableState
             icon={<IssueGlyph.issue />}
             title={gt`Issues unavailable`}
-            error={gt`Update this environment's Fox server to browse issues.`}
+            error={gt`Update this computer's Fox server to browse issues.`}
           />
         );
       }

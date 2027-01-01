@@ -84,6 +84,7 @@ const descriptor = {
     threadStop: true,
     threadContinueInTerminal: true,
     activityLines: true,
+    pageChanges: true,
   },
 };
 const auth = {
@@ -256,6 +257,8 @@ export interface FakeThread {
   /** Makes this a thread deleted on the server: the shell leaves it out and its detail says so. */
   readonly deleted?: true;
   readonly id: ThreadId;
+  /** Defaults to the first project. */
+  readonly projectId?: ProjectId;
   readonly title: string;
   /** Defaults to the project's own folder. */
   readonly worktreePath?: string;
@@ -312,7 +315,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
   const modelSelection = thread.modelSelection ?? MODEL;
   return {
     id: thread.id,
-    projectId: PROJECT_ID,
+    projectId: thread.projectId ?? PROJECT_ID,
     title: thread.title,
     providerInstanceId: modelSelection.instanceId,
     modelSelection,
@@ -711,6 +714,12 @@ const encodedDescriptor = Schema.encodeSync(ExecutionEnvironmentDescriptor)(
   Schema.decodeUnknownSync(ExecutionEnvironmentDescriptor)(descriptor),
 );
 
+/** Adds a project as the server does when another client or this one made it. */
+export function publishFakeProject(id: ProjectId, workspaceRoot: string, title: string) {
+  projects = [...projects, { ...project, id, title, workspaceRoot }];
+  publishSnapshots();
+}
+
 /** Serves the environment's HTTP API and these threads until disposed. */
 export function installFakeEnvironment(
   fixtures: ReadonlyArray<FakeThread>,
@@ -719,18 +728,40 @@ export function installFakeEnvironment(
     readonly keybindings?: ResolvedKeybindingsConfig;
     readonly extraProjects?: ReadonlyArray<
       Pick<OrchestrationProjectShell, "id" | "title"> &
-        Partial<Pick<OrchestrationProjectShell, "repositoryIdentity">>
+        Partial<
+          Pick<
+            OrchestrationProjectShell,
+            "repositoryIdentity" | "createdAt" | "archivedAt" | "workspaceRoot"
+          >
+        >
     >;
     /** Commands left unanswered even when accepting, until `rejectPendingCommand`. */
     readonly holdCommand?: (command: OrchestrationV2Command) => boolean;
     readonly providers?: ReadonlyArray<unknown>;
     readonly nativeTerminalAgents?: ReadonlyArray<NativeTerminalAgent>;
+    readonly goals?: boolean;
+    readonly savedPrompts?: boolean;
+    readonly plans?: boolean;
+    readonly resultHome?: boolean;
     readonly dshInstalled?: boolean;
+    readonly reviewOrder?: boolean;
+    readonly taughtTasks?: boolean;
+    readonly plainWordSearch?: boolean;
+    readonly chooseName?: boolean;
+    readonly sampleProject?: boolean;
     readonly terminalHost?: ExecutionEnvironmentCapabilities["terminalHost"];
     readonly settings?: Record<string, unknown>;
     readonly scratchWorkspaceRoot?: string;
     readonly homeDirectory?: string;
+    /** Lets a chat go through the steps of a turn. */
+    readonly runSteps?: boolean;
     readonly cloudVoiceTranscription?: boolean;
+    readonly memoryNotes?: boolean;
+    /** Offers new projects, made in this folder unless the client names another. */
+    readonly newProjectsRoot?: string;
+    readonly noProjects?: boolean;
+    /** Lets projects be pinned and put away. */
+    readonly projectOrganization?: boolean;
     /** Groups the project with its copy on another machine. */
     readonly repositoryIdentity?: OrchestrationProjectShell["repositoryIdentity"];
     /** What this connection may do; a normal client's rights by default. */
@@ -749,12 +780,26 @@ export function installFakeEnvironment(
   baseServerConfig = {
     ...config,
     ...(options?.homeDirectory === undefined ? {} : { homeDirectory: options.homeDirectory }),
+    ...(options?.newProjectsRoot === undefined ? {} : { newProjectsRoot: options.newProjectsRoot }),
     environment: {
       ...config.environment,
       capabilities: {
         ...config.environment.capabilities,
+        ...(options?.savedPrompts === undefined ? {} : { savedPrompts: options.savedPrompts }),
+        ...(options?.memoryNotes ? { memoryNotes: true } : {}),
+        ...(options?.newProjectsRoot === undefined ? {} : { newProjectPlace: true }),
+        ...(options?.projectOrganization ? { projectOrganization: true } : {}),
         cloudVoiceTranscription: options?.cloudVoiceTranscription === true,
         dshInstalled: options?.dshInstalled === true,
+        ...(options?.goals === true ? { goals: true } : {}),
+        ...(options?.plans === true ? { plans: true } : {}),
+        reviewOrder: options?.reviewOrder === true,
+        ...(options?.taughtTasks === true ? { taughtTasks: true } : {}),
+        ...(options?.runSteps === undefined ? {} : { runSteps: options.runSteps }),
+        ...(options?.plainWordSearch === true ? { plainWordSearch: true } : {}),
+        ...(options?.chooseName === true ? { chooseName: true } : {}),
+        ...(options?.sampleProject === true ? { sampleProject: true } : {}),
+        ...(options?.resultHome === true ? { resultHome: true } : {}),
         ...(options?.terminalHost === undefined ? {} : { terminalHost: options.terminalHost }),
         ...(options?.nativeTerminalAgents === undefined
           ? {}
@@ -766,11 +811,13 @@ export function installFakeEnvironment(
   dispatched = [];
   acceptCommands = options?.acceptCommands === true;
   projects = [
-    { ...project, repositoryIdentity: options?.repositoryIdentity ?? null },
+    ...(options?.noProjects
+      ? []
+      : [{ ...project, repositoryIdentity: options?.repositoryIdentity ?? null }]),
     ...(options?.extraProjects ?? []).map((extra) => ({
       ...project,
       ...extra,
-      workspaceRoot: `/workspace/${extra.title}`,
+      workspaceRoot: extra.workspaceRoot ?? `/workspace/${extra.title}`,
     })),
   ];
   publishSnapshots();

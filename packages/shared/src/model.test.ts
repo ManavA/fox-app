@@ -3,6 +3,9 @@ import type { ModelCapabilities } from "@t3tools/contracts/model";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 
 import {
+  findDefaultChatModel,
+  isFreeModel,
+  withoutFreeInName,
   applyClaudePromptEffortPrefix,
   buildExplicitProviderOptionSelectionsFromDescriptors,
   createModelCapabilities,
@@ -12,6 +15,8 @@ import {
   modelSelectionsEqual,
   pickModelSelection,
   withImplicitFastModeDefault,
+  DEFAULT_VARIANT_CHOICE_ID,
+  getProviderOptionCurrentValue,
 } from "./model.ts";
 
 const codexCaps: ModelCapabilities = createModelCapabilities({
@@ -122,6 +127,32 @@ describe("descriptor helpers", () => {
   });
 });
 
+describe("getProviderOptionCurrentValue", () => {
+  it("selects the catalog's Default choice when OpenCode reports its default variant", () => {
+    const selection = {
+      instanceId: ProviderInstanceId.make("opencode"),
+      model: "opencode/deepseek-v4.1-flash-free",
+    };
+    expect(
+      getProviderOptionCurrentValue(
+        {
+          id: "variant",
+          label: "Reasoning",
+          type: "select",
+          options: [
+            { id: DEFAULT_VARIANT_CHOICE_ID, label: "Default" },
+            { id: "low", label: "Low" },
+            { id: "high", label: "High" },
+          ],
+          currentValue: DEFAULT_VARIANT_CHOICE_ID,
+        },
+        selection,
+        { ...selection, options: [{ id: "variant", value: "default" }] },
+      ),
+    ).toBe(DEFAULT_VARIANT_CHOICE_ID);
+  });
+});
+
 describe("applyClaudePromptEffortPrefix", () => {
   it("keeps slash commands intact when ultrathink is selected", () => {
     expect(applyClaudePromptEffortPrefix("/compact", "ultrathink")).toBe("/compact");
@@ -207,5 +238,31 @@ describe("withImplicitFastModeDefault", () => {
     expect(withImplicitFastModeDefault(caps, [{ id: "fastMode", value: true }])).toEqual([
       { id: "fastMode", value: true },
     ]);
+  });
+});
+
+describe("findDefaultChatModel", () => {
+  it("passes over the recorded example, also when it is marked as the default", () => {
+    const example = { instanceId: "foxExample", slug: "fix", isDefault: true };
+    const real = { instanceId: "opencode", slug: "opencode/free", isDefault: false };
+    const identity = (model: { instanceId: string; slug: string }) => ({
+      ...model,
+      driver: "opencode",
+    });
+    expect(findDefaultChatModel([example, real], identity)).toBe(real);
+    expect(findDefaultChatModel([example], identity)).toBeUndefined();
+  });
+});
+
+describe("isFreeModel", () => {
+  it.each([
+    [{ name: "DeepSeek V4.1 Flash 1214 Free" }, true, "DeepSeek V4.1 Flash 1214"],
+    [{ name: "Beam (free)" }, true, "Beam"],
+    [{ name: "Big Pickle", inputPrice: 0, outputPrice: 0 }, true, "Big Pickle"],
+    [{ name: "Big Pickle", inputPrice: 0, outputPrice: 2 }, false, "Big Pickle"],
+    [{ name: "Freeform" }, false, "Freeform"],
+  ])("reads %o", (model, free, name) => {
+    expect(isFreeModel(model)).toBe(free);
+    expect(withoutFreeInName(model.name)).toBe(name);
   });
 });

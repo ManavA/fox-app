@@ -1,3 +1,4 @@
+import { DecisionEngine } from "../decisionEngine/DecisionEngine.ts";
 import type { AgentProgram } from "@t3tools/contracts/agentPrograms";
 import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
 import { ComposerContextId } from "@t3tools/contracts/composerContext";
@@ -83,6 +84,7 @@ import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterReg
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { FoxWorkspace } from "../project/FoxWorkspace.ts";
 import { FolderPrograms, FolderProgramsRunningError } from "../orchestration-v2/FolderPrograms.ts";
+import * as ResultHome from "../home/ResultHome.ts";
 import { exited, layerFoxWorkspace } from "../project/FoxWorkspace.testkit.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
@@ -217,6 +219,7 @@ const makeMachine = Effect.fnUntraced(function* (
   checkout?: string,
   beforeRaceResolve: Effect.Effect<void> = Effect.void,
   checkoutStarting: (path: string) => boolean = () => false,
+  decisionEngine?: DecisionEngine["Service"],
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -377,6 +380,7 @@ const makeMachine = Effect.fnUntraced(function* (
   /** A server on this machine; the next one finds what the last one left. */
   const runtimeLayer = () =>
     Swarms.layer.pipe(
+      Layer.provide(decisionEngine ? Layer.succeed(DecisionEngine, decisionEngine) : Layer.empty),
       Layer.provide(
         Layer.effect(
           FileSystem.FileSystem,
@@ -401,6 +405,7 @@ const makeMachine = Effect.fnUntraced(function* (
         }),
       ),
       Layer.provide(FetchHttpClient.layer),
+      Layer.provideMerge(ResultHome.layer),
       Layer.provideMerge(DocumentText.layer),
       Layer.provide(
         Layer.succeed(HostResources.HostResources, {
@@ -559,6 +564,7 @@ const onMachine = <E, R>(
   guard?: CollisionGuard.CollisionGuardService["Service"],
   beforeRaceResolve?: Effect.Effect<void>,
   checkoutStarting?: (path: string) => boolean,
+  decisionEngine?: DecisionEngine["Service"],
 ) =>
   Effect.gen(function* () {
     const machine = yield* makeMachine(
@@ -568,6 +574,7 @@ const onMachine = <E, R>(
       undefined,
       beforeRaceResolve,
       checkoutStarting,
+      decisionEngine,
     );
     const server = machine.serverLayer();
     yield* test(machine).pipe(
@@ -1553,7 +1560,7 @@ it.live("a named machine must be paired before the group can start there", () =>
       const refused = yield* Effect.flip(
         service.start(scopeOf(lead), { leadThreadId: lead, tasks: [task] }),
       );
-      expect(refused.message).toBe('No paired machine named "Unpaired box".');
+      expect(refused.message).toBe('No paired computer named "Unpaired box".');
       expect((yield* service.list(scopeOf(lead))).swarms).toHaveLength(0);
       expect(machine.turns.map(({ turn }) => turn.threadId)).toEqual([lead]);
     }),
@@ -2191,39 +2198,119 @@ it.live("counts changed files relative to the task folder across nested reposito
   ),
 );
 
-it.live("a worker that changed nothing and asks back is not done", () =>
-  onMachine((machine) =>
-    Effect.gen(function* () {
-      yield* (yield* ProjectService.ProjectService).create({
-        commandId: CommandId.make("create-project"),
-        projectId: ProjectId.make("project:swarm"),
-        title: "Swarm",
-        workspaceRoot: machine.cwd,
-      });
-      yield* openLead(machine);
-      const service = yield* swarms;
-      const { workers } = yield* service.start(scopeOf(lead), {
-        leadThreadId: lead,
-        tasks: [{ task: "Ask" }, { task: "Look" }, { task: "Write" }],
-      });
-      const [ask, look, write] = workers.map(({ threadId }) => threadId!);
-      for (const threadId of [ask!, look!, write!]) yield* working(machine, threadId);
-      const written = yield* (yield* Orchestrator.OrchestratorV2).getThreadShell(write!);
-      const path = yield* Path.Path;
-      yield* (yield* FileSystem.FileSystem).writeFileString(
-        path.join(written!.worktreePath!, "new.txt"),
-        "New.\n",
-      );
-      const question = "Another agent sent this message. I'll need your authorization.";
-      yield* machine.end(ask!, "completed", `I looked at it.\n\n${question}`);
-      yield* machine.end(look!, "completed", "Nothing is wrong here.");
-      yield* machine.end(write!, "completed", "Written. Do you want more?");
-      yield* eventually(statesOf(lead), (states) => states === "blocked done done");
-      const waited = yield* service.wait(scopeOf(lead), { until: "all" });
-      expect(waited.swarm.workers[0]?.reason).toBe(question);
-      expect(waited.results).toHaveLength(3);
-    }),
+it.live("workers that ask for a reply stay blocked even with work to review", () =>
+  onMachine(
+    (machine) =>
+      Effect.gen(function* () {
+        yield* (yield* ProjectService.ProjectService).create({
+          commandId: CommandId.make("create-project"),
+          projectId: ProjectId.make("project:swarm"),
+          title: "Swarm",
+          workspaceRoot: machine.cwd,
+        });
+        yield* openLead(machine);
+        const service = yield* swarms;
+        const { workers } = yield* service.start(scopeOf(lead), {
+          leadThreadId: lead,
+          tasks: [{ task: "Ask" }, { task: "Look" }, { task: "Write" }],
+        });
+        const [ask, look, write] = workers.map(({ threadId }) => threadId!);
+        for (const threadId of [ask!, look!, write!]) yield* working(machine, threadId);
+        const written = yield* (yield* Orchestrator.OrchestratorV2).getThreadShell(write!);
+        const path = yield* Path.Path;
+        yield* (yield* FileSystem.FileSystem).writeFileString(
+          path.join(written!.worktreePath!, "new.txt"),
+          "New.\n",
+        );
+        const question = "Another agent sent this message. I'll need your authorization.";
+        yield* machine.end(
+          ask!,
+          "completed",
+          `I looked at it.\n\n${question}\n\nThe draft is in notes.md.`,
+        );
+        yield* machine.end(look!, "completed", "Nothing is wrong here.");
+        yield* machine.end(write!, "completed", "Written. Do you want more?");
+        yield* eventually(statesOf(lead), (states) => states === "blocked done blocked");
+        const waited = yield* service.wait(scopeOf(lead), { until: "all" });
+        expect(waited.swarm.workers[0]?.reason).toBe(question);
+        expect(waited.swarm.workers[2]?.reason).toContain("Do you want more?");
+        expect(waited.results).toHaveLength(3);
+      }),
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    {
+      revision: Effect.succeed(0),
+      generateText: async () => {
+        throw new Error("unexpected inference");
+      },
+      decide: () => Effect.succeed({ choice: "report", confidence: 0.99, by: "model" }),
+      chooseName: () => Effect.die("unexpected search"),
+      status: () => Effect.die("unexpected status request"),
+      act: () => Effect.die("unexpected settings request"),
+    },
   ),
+);
+
+it.live("swarm lists return while the model checks an indirect question", () =>
+  Effect.gen(function* () {
+    const asked = yield* Deferred.make<string>();
+    const response = yield* Deferred.make<void>();
+    yield* onMachine(
+      (machine) =>
+        Effect.gen(function* () {
+          yield* (yield* ProjectService.ProjectService).create({
+            commandId: CommandId.make("create-project"),
+            projectId: ProjectId.make("project:swarm"),
+            title: "Swarm",
+            workspaceRoot: machine.cwd,
+          });
+          yield* openLead(machine);
+          const swarm = yield* swarms;
+          const {
+            workers: [worker],
+          } = yield* swarm.start(scopeOf(lead), {
+            leadThreadId: lead,
+            tasks: [{ task: "Prepare the migration" }],
+          });
+          const threadId = worker!.threadId!;
+          yield* working(machine, threadId);
+          const first = "There are two compatible layouts for this release.";
+          const closing = "The working draft is in notes.md.";
+          yield* machine.end(threadId, "completed", `${first}\n\n${closing}`);
+          yield* eventually(statesOf(lead), (states) => states === "done");
+          expect(yield* Deferred.await(asked)).toEqual(`${first}\n\n${closing}`);
+          expect(yield* statesOf(lead)).toBe("done");
+          yield* Deferred.succeed(response, undefined);
+          const group = yield* eventually(
+            groupOf(lead),
+            (group) => group.workers[0]?.state === "blocked",
+          );
+          expect(group.workers[0]?.reason).toContain(first);
+        }),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        revision: Effect.succeed(0),
+        generateText: async () => {
+          throw new Error("unexpected inference");
+        },
+        decide: (request) =>
+          Deferred.succeed(asked, request.state.text ?? "").pipe(
+            Effect.andThen(Deferred.await(response)),
+            Effect.as({ choice: "question", confidence: 0.99, by: "model" }),
+          ),
+        chooseName: () => Effect.die("unexpected search"),
+        status: () => Effect.die("unexpected status request"),
+        act: () => Effect.die("unexpected settings request"),
+      },
+    );
+  }),
 );
 
 it.live("a worker that changes files gets its own worktree and branch", () =>
@@ -2276,6 +2363,62 @@ it.live("a worker that changes files gets its own worktree and branch", () =>
       expect(new Set(after.map(({ branch }) => branch)).size).toBe(2);
       expect(after[0]!.changedFiles).toEqual({ count: 2, paths: ["README.md", "draft.txt"] });
       expect(after[1]!.changedFiles).toEqual({ count: 0, paths: [] });
+    }),
+  ),
+);
+
+it.live("makes no chat for a race that cannot start", () =>
+  onMachine((machine) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      yield* fs.remove(`${machine.cwd}/.git`, { recursive: true });
+      const projectId = ProjectId.make("project:swarm");
+      yield* (yield* ProjectService.ProjectService).create({
+        commandId: CommandId.make("create-plain-project"),
+        projectId,
+        title: "Plain",
+        workspaceRoot: machine.cwd,
+      });
+      const failure = yield* (yield* swarms)
+        .raceStart(personScope("full-access"), {
+          leadThreadId: lead,
+          task: "Fix the test",
+          createThread: {
+            projectId,
+            title: "Fix the test",
+            modelSelection: { instanceId: claude.instanceId, model: claude.model },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            workspaceStrategy: { type: "root" },
+          },
+          agents: [codex, codex],
+        })
+        .pipe(Effect.flip);
+      expect(failure.message).toBe("This folder is not a Git repository.");
+      expect(yield* (yield* Orchestrator.OrchestratorV2).getThreadShell(lead)).toBeNull();
+    }),
+  ),
+);
+
+it.live("a racer whose answer has a question is done, so the race finishes", () =>
+  onMachine((machine) =>
+    Effect.gen(function* () {
+      yield* (yield* ProjectService.ProjectService).create({
+        commandId: CommandId.make("create-race-question-project"),
+        projectId: ProjectId.make("project:swarm"),
+        title: "Race",
+        workspaceRoot: machine.cwd,
+      });
+      yield* createLead(machine);
+      const { workers } = yield* (yield* swarms).raceStart(personScope("full-access"), {
+        leadThreadId: lead,
+        task: "Fix the test",
+        agents: [codex, codex],
+      });
+      for (const { threadId } of workers) yield* working(machine, threadId!);
+      yield* machine.end(workers[0]!.threadId!, "completed", "Fixed. Do you want more?");
+      yield* machine.end(workers[1]!.threadId!, "completed", "Fixed.");
+      yield* eventually(statesOf(lead), (states) => states === "done done");
     }),
   ),
 );
@@ -2350,6 +2493,8 @@ const raceAlternativesForKeepAndUndo = [
   "late-checkout",
   "program-running",
   "undo-new-run",
+  "winner-copy-gone",
+  "local-files",
 ] as const;
 
 it.live.each(raceAlternativesForKeepAndUndo)(
@@ -2373,6 +2518,8 @@ it.live.each(raceAlternativesForKeepAndUndo)(
             const orchestrator = yield* Orchestrator.OrchestratorV2;
             const service = yield* swarms;
             const scope = personScope("full-access");
+            const dirtyFile = `${machine.cwd}/my-edit.txt`;
+            yield* (yield* FileSystem.FileSystem).writeFileString(dirtyFile, "my edit");
             const raceContext = {
               version: 1,
               records: [
@@ -2526,20 +2673,16 @@ it.live.each(raceAlternativesForKeepAndUndo)(
             expect(yield* service.raceStatuses()).toEqual([{ threadId: lead, status: "working" }]);
             const input = { swarmId: group.swarmId, leadThreadId: lead };
             const keep = { type: "keep", workerId: winner!.workerId, discard: false } as const;
-            const dirtyFile = path.join(machine.cwd, "my-edit.txt");
+            // The folder was not committed, and it moves on while the agents work.
+            expect(yield* fs.readFileString(path.join(selected!, "my-edit.txt"))).toBe("my edit");
             yield* fs.writeFileString(dirtyFile, "keep my edit");
             const confirmed = {
               ...input,
               action: { ...keep, discard: true, discardWorkerIds: [loser!.workerId] },
             };
-            expect((yield* Effect.result(service.raceAction(scope, confirmed)))._tag).toBe(
-              "Failure",
-            );
-            expect(yield* fs.readFileString(dirtyFile)).toBe("keep my edit");
             expect(
               (yield* orchestrator.getThreadShell(loser!.threadId!))?.activeRunId,
             ).not.toBeNull();
-            yield* fs.remove(dirtyFile);
             expect(yield* service.raceAction(scope, { ...input, action: keep })).toEqual({
               discardWorkerIds: [loser!.workerId],
             });
@@ -2575,7 +2718,7 @@ it.live.each(raceAlternativesForKeepAndUndo)(
               yield* fs.writeFileString(path.join(selected!, "fix.txt"), "edited after comparison");
               expect(yield* Effect.result(service.raceAction(scope, confirmed))).toMatchObject({
                 _tag: "Failure",
-                failure: { message: expect.stringContaining("selected checkout changed") },
+                failure: { message: expect.stringContaining("selected folder changed") },
               });
               expect(
                 (yield* orchestrator.getThreadShell(loser!.threadId!))?.activeRunId,
@@ -2599,6 +2742,27 @@ it.live.each(raceAlternativesForKeepAndUndo)(
               return;
             }
             const git = yield* GitVcsDriver.GitVcsDriver;
+            if (alternative === "local-files") {
+              const { stdout } = yield* git.execute({
+                operation: "test.race.exclude",
+                cwd: other!,
+                args: ["rev-parse", "--path-format=absolute", "--git-path", "info/exclude"],
+              });
+              yield* fs.makeDirectory(path.dirname(stdout.trim()), { recursive: true });
+              yield* fs.writeFileString(stdout.trim(), ".env\n");
+              yield* fs.writeFileString(path.join(other!, ".env"), "KEY=1\n");
+              expect(yield* service.raceAction(scope, confirmed)).toBe("done");
+              expect(yield* fs.readFileString(path.join(other!, ".env"))).toBe("KEY=1\n");
+              expect(yield* fs.readFileString(path.join(other!, "draft.txt"))).toBe(
+                "another attempt\n",
+              );
+              expect((yield* groupOf(lead)).race).toMatchObject({
+                kept: winner!.workerId,
+                cleanupPending: false,
+                keptFolders: [{ workerId: loser!.workerId, files: [".env"] }],
+              });
+              return;
+            }
             if (alternative === "lead-changed") {
               pauseResolve = true;
               const keeping = yield* service
@@ -2661,6 +2825,21 @@ it.live.each(raceAlternativesForKeepAndUndo)(
             }
 
             expect(yield* fs.readFileString(path.join(machine.cwd, "fix.txt"))).toBe("fixed\n");
+            if (alternative === "winner-copy-gone") {
+              expect((yield* groupOf(lead)).race?.canUndo).toBe(true);
+              yield* git.removeWorktree({ cwd: machine.cwd, path: selected!, force: true });
+              expect((yield* groupOf(lead)).race?.canUndo).toBe(false);
+              expect(
+                yield* Effect.result(
+                  service.raceAction(scope, { ...input, action: { type: "undo" } }),
+                ),
+              ).toMatchObject({
+                _tag: "Failure",
+                failure: { message: expect.stringContaining("only place with the result") },
+              });
+              expect(yield* fs.readFileString(path.join(machine.cwd, "fix.txt"))).toBe("fixed\n");
+              return;
+            }
             machine.programs.push(WATCH);
             const undoRace = { ...input, action: { type: "undo" } } as const;
             expect(yield* service.raceAction(scope, undoRace)).toEqual({
@@ -2702,6 +2881,7 @@ it.live.each(raceAlternativesForKeepAndUndo)(
                   ),
                 ),
               );
+              // Its result is in the project and it has not run since, so it carries no mark.
               expect(
                 detected.clashes.some(
                   ({ left, right }) =>
@@ -2710,7 +2890,7 @@ it.live.each(raceAlternativesForKeepAndUndo)(
                     (right.threadIds.includes(winner!.threadId!) &&
                       left.threadIds.includes(outside)),
                 ),
-              ).toBe(true);
+              ).toBe(false);
               yield* fs.remove(edited);
             }
             if (alternative === "undo-new-run") {
@@ -2733,6 +2913,7 @@ it.live.each(raceAlternativesForKeepAndUndo)(
               "done",
             );
             expect(yield* fs.exists(path.join(machine.cwd, "fix.txt"))).toBe(false);
+            expect(yield* fs.readFileString(dirtyFile)).toBe("keep my edit");
             const undone = yield* groupOf(lead);
             if (alternative === "locked") {
               expect(undone.race?.availableWorkerIds).toEqual([winner!.workerId, loser!.workerId]);

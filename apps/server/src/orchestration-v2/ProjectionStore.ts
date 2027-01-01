@@ -17,7 +17,12 @@ import {
   NodeId,
   ProjectId,
 } from "@t3tools/contracts/baseSchemas";
-import { type GuestShareListResult, pendingGuestMessageCount } from "@t3tools/contracts/guestShare";
+import {
+  type GuestShareListResult,
+  pendingGuestMessageAt,
+  pendingGuestMessageCount,
+  type ThreadGuestShare,
+} from "@t3tools/contracts/guestShare";
 import {
   isIntermediateCheckpointBaseline,
   isOrchestrationV2WorkActive,
@@ -101,6 +106,7 @@ import {
   threadErrorSummary,
   usageLimitRunPresentedAsLatest,
 } from "@t3tools/shared/orchestrationV2ThreadError";
+import { keepShownNotes } from "../fox/shownNotes.ts";
 import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
 import {
   anchorsModelSwitch,
@@ -318,6 +324,11 @@ export type ProjectionSettlementCandidate = Pick<
     /** The displayed run ended on blocked tool calls, and the thread was not opened since. */
     readonly hasUnseenPermissionDenial?: boolean;
   };
+
+const guestMessageAt = (share: ThreadGuestShare | null | undefined) => {
+  const at = pendingGuestMessageAt(share);
+  return at === undefined ? {} : { pendingGuestMessageAt: at };
+};
 
 const epochMillis = (value: DateTime.Utc | null | undefined) =>
   value == null ? null : DateTime.toEpochMillis(value);
@@ -2861,6 +2872,7 @@ export function threadShellFromProjection(
     ),
     pendingRuntimeRequest,
     pendingGuestMessageCount: pendingGuestMessageCount(projection.thread.guestShare),
+    ...guestMessageAt(projection.thread.guestShare),
     // Thread detail owns message bodies. Keeping them out of shell rows makes
     // initial hydration and streaming updates independent of transcript size.
     latestVisibleMessage: null,
@@ -3159,6 +3171,7 @@ function shellFromState(input: {
     usageLimitResetAt: input.state.usageLimitResetAt,
     pendingRuntimeRequest: input.state.pendingRuntimeRequest,
     pendingGuestMessageCount: pendingGuestMessageCount(input.state.thread.guestShare),
+    ...guestMessageAt(input.state.thread.guestShare),
     latestVisibleMessage: null,
     latestUserMessageAt: input.state.latestUserMessageAt,
     latestUserAuthoredMessageAt: input.state.latestUserAuthoredMessageAt,
@@ -4432,6 +4445,18 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               const payloadJson = encoded ?? (yield* encodeTurnItemPayload(event.payload));
               const updatedAt = yield* encodePayloadTimestamp(event.payload.updatedAt);
               const payload = encoded === undefined ? payloadJson : insertedPayload;
+              if (
+                event.payload.status === "completed" &&
+                (event.payload.type === "dynamic_tool" ||
+                  event.payload.type === "command_execution")
+              ) {
+                const shown = keepShownNotes(sql, {
+                  threadId: event.payload.threadId,
+                  output: payloadJson,
+                  at: updatedAt,
+                });
+                if (shown !== undefined) writes.push(shown);
+              }
               const insert = sql`
               INSERT INTO orchestration_v2_projection_turn_items (
                 turn_item_id,
@@ -14448,6 +14473,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   activityRunStartedAt: null,
                   pendingRuntimeRequest: null,
                   pendingGuestMessageCount: pendingGuestMessageCount(thread.guestShare),
+                  ...guestMessageAt(thread.guestShare),
                   pendingBackgroundTasks: derivePendingBackgroundWork({
                     latestRun:
                       latestRunId === null || status === "idle"

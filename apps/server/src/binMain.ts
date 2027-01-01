@@ -49,6 +49,10 @@ export async function runCliCommand() {
     enableCliCompileCache();
     const { runAcpMcpCliFastPath } = await import("./mcp/AcpMcpStdioBridge.ts");
     await runAcpMcpCliFastPath(command, process.argv.slice(3));
+  } else if (command === "__example-agent") {
+    const { runExampleAgent } = await import("./sample/exampleAgent.ts");
+    const words = process.argv[3];
+    runExampleAgent(words === undefined ? null : JSON.parse(words));
   } else if (command === "__shell-open") {
     const { runWindowsShellOpenWorker } = await import("./process/windowsShellOpenWorker.ts");
     runWindowsShellOpenWorker();

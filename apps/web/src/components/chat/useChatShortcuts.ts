@@ -49,6 +49,7 @@ const SIDE_CHAT_OWN_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
   "chat.find",
   "chat.checkAndSearch",
   "chat.cycleDetail",
+  "chat.steps",
   "thread.copyReference",
   "thread.toggleRead",
   "thread.steerQueuedMessage",

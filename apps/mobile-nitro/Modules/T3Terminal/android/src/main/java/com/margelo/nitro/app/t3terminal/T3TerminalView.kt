@@ -59,7 +59,7 @@ class T3TerminalView(context: Context) : LinearLayout(context) {
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? =
       super.onCreateInputConnection(outAttrs)?.let { connection ->
         TerminalInputConnection(connection, sentText, { !readOnly }) { count ->
-          if (!readOnly) onInput?.invoke("\u007F".repeat(count))
+          if (!readOnly) emitInput("\u007F".repeat(count))
         }
       }
 
@@ -79,7 +79,11 @@ class T3TerminalView(context: Context) : LinearLayout(context) {
     }
   }
 
-  var onInput: ((String) -> Unit)? = null
+  var onInput: ((String, Boolean) -> Unit)? = null
+
+  private fun emitInput(data: String) {
+    onInput?.invoke(data, false)
+  }
   var onPaste: ((String) -> Unit)? = null
   var onResize: ((cols: Int, rows: Int) -> Unit)? = null
     set(value) {
@@ -423,10 +427,10 @@ class T3TerminalView(context: Context) : LinearLayout(context) {
     inputView.setPadding(0, 0, 0, 0)
     inputView.setOnEditorActionListener(
       TerminalEnterListener({ readOnly }) {
-        onInput?.invoke("\r")
+        emitInput("\r")
       },
     )
-    val navigationKeys = TerminalNavigationKeyListener { onInput?.invoke(it) }
+    val navigationKeys = TerminalNavigationKeyListener { emitInput(it) }
     inputView.setOnKeyListener { _, keyCode, event ->
       if (readOnly) return@setOnKeyListener true
       if (navigationKeys.onKey(inputView, keyCode, event)) return@setOnKeyListener true
@@ -435,7 +439,7 @@ class T3TerminalView(context: Context) : LinearLayout(context) {
       when {
         keyCode == KeyEvent.KEYCODE_DEL -> {
           sentText.removeCodePoints(1)
-          onInput?.invoke("\u007F")
+          emitInput("\u007F")
           true
         }
         event.hasModifiers(KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON) && keyCode == KeyEvent.KEYCODE_V -> {
@@ -446,16 +450,16 @@ class T3TerminalView(context: Context) : LinearLayout(context) {
           true
         }
         event.isCtrlPressed && keyCode in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z -> {
-          onInput?.invoke((keyCode - KeyEvent.KEYCODE_A + 1).toChar().toString())
+          emitInput((keyCode - KeyEvent.KEYCODE_A + 1).toChar().toString())
           true
         }
         ctrlOnly && keyCode == KeyEvent.KEYCODE_SLASH -> {
-          onInput?.invoke("\u001F")
+          emitInput("\u001F")
           true
         }
         ctrlOnly && keyCode in KeyEvent.KEYCODE_2..KeyEvent.KEYCODE_8 -> {
           val controls = "\u0000\u001B\u001C\u001D\u001E\u001F\u007F"
-          onInput?.invoke(controls[keyCode - KeyEvent.KEYCODE_2].toString())
+          emitInput(controls[keyCode - KeyEvent.KEYCODE_2].toString())
           true
         }
         else -> false
@@ -471,7 +475,7 @@ class T3TerminalView(context: Context) : LinearLayout(context) {
           if (start < end) {
             val insertedText = s.subSequence(start, end).toString()
             sentText.append(insertedText)
-            onInput?.invoke(insertedText)
+            emitInput(insertedText)
           }
         }
 
@@ -685,7 +689,7 @@ class T3TerminalView(context: Context) : LinearLayout(context) {
 
   private fun emitResponse(response: ByteArray) {
     if (!readOnly && response.isNotEmpty()) {
-      onInput?.invoke(String(response, Charsets.UTF_8))
+      onInput?.invoke(String(response, Charsets.UTF_8), true)
     }
   }
 

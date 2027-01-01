@@ -13,6 +13,7 @@ import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import type * as Socket from "effect/socket/Socket";
@@ -63,7 +64,7 @@ export class PreviewTunnelConnectError extends Schema.TaggedError<PreviewTunnelC
 export class PreviewTunnel extends Context.Service<
   PreviewTunnel,
   {
-    /** Connects to a loopback port. `servedPort` is the port the request arrived on. */
+    /** Connects to a loopback port. `servedPort` is this server's own, which it never dials. */
     readonly connect: (input: {
       readonly port: number;
       readonly servedPort: number | undefined;
@@ -111,7 +112,7 @@ const make = Effect.gen(function* () {
       yield* Effect.annotateCurrentSpan({ port });
       if (!(yield* enabled)) return yield* new PreviewTunnelDisabledError();
       // Tunnelling to this server would hand the page an unauthenticated loopback client.
-      if (port === servedPort) {
+      if (servedPort === undefined || port === servedPort) {
         return yield* new PreviewTunnelPortRefusedError({ port });
       }
       return yield* dial("127.0.0.1", port).pipe(
@@ -157,7 +158,7 @@ const pump =
     }
   });
 
-const handler = Effect.gen(function* () {
+const handler = Effect.fnUntraced(function* ({ address }: HttpServer.HttpServer["Service"]) {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const url = requestUrl(request);
   const port = Number(Option.getOrUndefined(url)?.searchParams.get("port") ?? Number.NaN);
@@ -173,7 +174,8 @@ const handler = Effect.gen(function* () {
   const sessions = yield* SessionStore.SessionStore;
   const tunnel = yield* PreviewTunnel;
   const connection = NodeHttpServerRequest.toIncomingMessage(request).socket;
-  const servedPort = connection.localPort;
+  // Not from the connection: one that came over the relay has no port.
+  const servedPort = "port" in address ? address.port : undefined;
   return yield* Effect.gen(function* () {
     const turnedOff = yield* tunnel.watchTurnedOff;
     // Dialled before the upgrade so a dead port fails the handshake instead of an open socket.
@@ -218,4 +220,8 @@ const handler = Effect.gen(function* () {
 const PORT_REFUSED_HEADERS = { [PREVIEW_TUNNEL_PORT_REFUSED_HEADER]: "1" };
 const DISABLED_HEADERS = { [PREVIEW_TUNNEL_DISABLED_HEADER]: "1" };
 
-export const routeLayer = HttpRouter.add("GET", PREVIEW_TUNNEL_ROUTE, handler);
+export const routeLayer = Layer.unwrap(
+  Effect.map(HttpServer.HttpServer, (server) =>
+    HttpRouter.add("GET", PREVIEW_TUNNEL_ROUTE, handler(server)),
+  ),
+);

@@ -152,7 +152,7 @@ export const makePullRequestRoutingPermissions = Effect.fn("makePullRequestRouti
             new ConnectionBlockedError({
               reason: "configuration",
               ...translatableDetail(
-                msg("This environment does not have a saved connection endpoint."),
+                msg("This computer does not have a saved connection endpoint."),
               ),
             }),
           );

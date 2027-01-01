@@ -88,7 +88,7 @@ export function LabsScreen() {
         title={m(msg("Sidebar"))}
         footer={m(
           msg(
-            "Group sidebar chats into project folders. Pinned chats stay on top, and Snoozed and Settled stay below the folders.",
+            "Group sidebar chats into project folders. Pinned chats stay on top, and Snoozed and Done stay below the folders.",
           ),
         )}
       >
@@ -147,7 +147,7 @@ export function LabsScreen() {
           title={m(msg`Beta: ${{ feature: m(msg("Fast worktree checkout")) }}`)}
           footer={m(
             msg(
-              "On Windows and Linux, prepares a new chat’s worktree while you type. If you don’t send, it’s deleted after five minutes. On a Mac, clones new worktrees from a cached checkout, which is deleted when you turn this off.",
+              "On Windows and Linux, prepares a new chat’s folder copy while you type. If you don’t send, it’s deleted after five minutes. On a Mac, clones new folder copies from a cached folder, which is deleted when you turn this off.",
             ),
           )}
         >
@@ -195,7 +195,7 @@ export function LabsScreen() {
         </GroupedSection>
       )}
       {environments.length === 0 ? (
-        <Note key="empty">{m(msg("Connect an environment to try its betas."))}</Note>
+        <Note key="empty">{m(msg("Connect a computer to try its betas."))}</Note>
       ) : null}
     </SettingsPage>
   );

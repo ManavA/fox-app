@@ -1,3 +1,5 @@
+import { typedByPerson } from "../auth/typedByPerson.ts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import { isWildcardHost, normalizeHostname } from "@t3tools/shared/hostClassification";
 import {
@@ -344,6 +346,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
   const desktopBootstrapSecret =
     bootstrap?.desktopBootstrapSecret ??
     (serviceManaged ? yield* readDesktopServiceSecret(derivedPaths.secretsDir) : undefined);
+  const startedByAgent = !typedByPerson(yield* HostProcess.Environment);
   const desktopReadinessSecret = bootstrap?.desktopReadinessSecret;
   const shellEnvironmentPrepared = bootstrap?.shellEnvironmentPrepared;
   const desktopTelemetryFd = bootstrap?.desktopTelemetryFd;
@@ -501,6 +504,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     startupPresentation,
     desktopBootstrapToken,
     ...(desktopBootstrapSecret === undefined ? {} : { desktopBootstrapSecret }),
+    ...(startedByAgent && bootstrap !== undefined ? { startedByAgent } : {}),
     ...(desktopReadinessSecret === undefined ? {} : { desktopReadinessSecret }),
     ...(bootstrap?.desktopKeepWorking === true ? { desktopKeepWorking: true } : {}),
     ...(shellEnvironmentPrepared === undefined ? {} : { shellEnvironmentPrepared }),

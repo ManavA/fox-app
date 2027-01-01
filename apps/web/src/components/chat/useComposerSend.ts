@@ -1,4 +1,11 @@
+import { useNameCommander } from "../commander/useCommanderChat";
+import type { EnvironmentUnavailableState } from "./useSystemComposerBanners";
+import { unsentMessageReason } from "./unsentMessageReason";
 import type { RaceStart } from "@t3tools/contracts/swarm";
+import { formatEnvironmentQueryError } from "../../state/query";
+import { goalMessageText } from "@t3tools/client-runtime/state/goals";
+import { returnToNewProjectName } from "../newProject/newProjectStore";
+import type { GoalSettings } from "../goal/GoalPanel";
 import { bootstrapWorkspaceStrategy } from "@t3tools/client-runtime/operations";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import * as Equal from "effect/Equal";
@@ -258,6 +265,8 @@ interface ComposerSendInput {
   readonly phase: SessionPhase;
   readonly runtimeMode: RuntimeMode;
   readonly sendEnvMode: DraftThreadEnvMode;
+  /** The new worktree begins with the project's present files, uncommitted ones included. */
+  readonly includeChanges: boolean;
   /** Tracked repositories a new worktree takes; undefined leaves the choice to the server. */
   readonly worktreeRepositories: ReadonlyArray<{ readonly path: string }> | undefined;
   readonly startFromOrigin: boolean;
@@ -278,6 +287,7 @@ interface ComposerSendInput {
   readonly isRevertingCheckpoint: boolean;
   readonly threadDetailLoading: boolean;
   readonly activeEnvironmentUnavailable: boolean;
+  readonly activeEnvironmentUnavailableState: EnvironmentUnavailableState | null;
   readonly isSendBusy: boolean;
   readonly sendQueuesBehindSetup: boolean;
   readonly isDraftHeroState: boolean;
@@ -345,6 +355,7 @@ interface ComposerSendInput {
  */
 export function useComposerSend(input: ComposerSendInput) {
   const m = useStableCallback(useMessages());
+  const nameCommander = useNameCommander();
   const {
     environmentId,
     routeThreadKey,
@@ -365,6 +376,7 @@ export function useComposerSend(input: ComposerSendInput) {
     phase,
     runtimeMode,
     sendEnvMode,
+    includeChanges,
     worktreeRepositories,
     startFromOrigin,
     localCheckoutBranchMismatch,
@@ -381,6 +393,7 @@ export function useComposerSend(input: ComposerSendInput) {
     isRevertingCheckpoint,
     threadDetailLoading,
     activeEnvironmentUnavailable,
+    activeEnvironmentUnavailableState,
     isSendBusy,
     sendQueuesBehindSetup,
     isDraftHeroState,
@@ -430,6 +443,18 @@ export function useComposerSend(input: ComposerSendInput) {
   const startThreadTurn = useOrchestrationCommand(startComposerTurn, {
     reportFailure: false,
   });
+  const startGoal = useAtomCommand(orchestrationEnvironment.goal.start, { reportFailure: false });
+  const beginGoal = async (threadId: ThreadId, text: string, goal: GoalSettings) => {
+    const result = await startGoal({ environmentId, input: { threadId, text, ...goal } });
+    if (result._tag === "Success") return;
+    toastManager.add(
+      stackedThreadToast({
+        type: "error",
+        title: m(msg("The goal did not start")),
+        description: formatEnvironmentQueryError(result.cause, m),
+      }),
+    );
+  };
   const startRace = useAtomCommand(orchestrationEnvironment.swarm.raceStart, {
     reportFailure: false,
   });
@@ -495,6 +520,7 @@ export function useComposerSend(input: ComposerSendInput) {
       readonly sendContext: ReturnType<NonNullable<ComposerHandleRef["current"]>["getSendContext"]>;
     },
     race?: { agents: RaceStart["agents"]; onStarted: () => void },
+    goal?: { settings: GoalSettings; onStarted: () => void },
   ) => {
     e?.preventDefault();
     // What the user pressed send on; uploads below can take a while, and a redirect must not
@@ -508,6 +534,7 @@ export function useComposerSend(input: ComposerSendInput) {
       isForkComposerCommand(promptAtSend);
     if (
       race === undefined &&
+      goal === undefined &&
       (fork ||
         (usageLimitsOffered && usageLimitsKey !== null && isUsageLimitsCommand(promptAtSend))) &&
       !directAnnotation &&
@@ -575,6 +602,11 @@ export function useComposerSend(input: ComposerSendInput) {
         }),
       );
     };
+    // The chat would still go to the project that the new one replaces.
+    if (returnToNewProjectName(draftId)) {
+      notifyDirectAnnotationAttached();
+      return;
+    }
     if (
       !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
       !activeThread ||
@@ -634,8 +666,8 @@ export function useComposerSend(input: ComposerSendInput) {
       toastManager.add({
         ...stackedThreadToast({
           type: "warning",
-          title: m(msg("Not connected: message not sent")),
-          description: m(msg("Reconnecting to the environment. Try again once it is connected.")),
+          title: m(msg("Message not sent")),
+          description: unsentMessageReason(activeEnvironmentUnavailableState, m),
         }),
         id: `chat-send-environment-unavailable:${toastSlot}`,
       });
@@ -700,14 +732,14 @@ export function useComposerSend(input: ComposerSendInput) {
       toastManager.add(
         stackedThreadToast({
           type: "warning",
-          title: m(msg("Attached chat is on another machine")),
+          title: m(msg("Attached chat is on another computer")),
           description:
             owner === null
               ? m(
-                  msg`This machine's agent can't read "${{ title: strandedThread.title }}". Remove it, or switch back to its machine to send.`,
+                  msg`This computer's agent can't read "${{ title: strandedThread.title }}". Remove it, or switch back to its computer to send.`,
                 )
               : m(
-                  msg`This machine's agent can't read "${{ title: strandedThread.title }}". Remove it, or switch back to ${{ owner }} to send.`,
+                  msg`This computer's agent can't read "${{ title: strandedThread.title }}". Remove it, or switch back to ${{ owner }} to send.`,
                 ),
         }),
       );
@@ -867,7 +899,8 @@ export function useComposerSend(input: ComposerSendInput) {
       notifyDirectAnnotationAttached();
       return;
     }
-    const multipleModelSelections = race === undefined ? sendCtx.multipleModelSelections : null;
+    const multipleModelSelections =
+      race === undefined && goal === undefined ? sendCtx.multipleModelSelections : null;
     const approvalFeedbackTarget = pendingApprovalsRef.current.find(
       (approval) =>
         approval.supportsFeedback && approval.requestId === sendCtx.shownPendingApprovalIds[0],
@@ -897,7 +930,7 @@ export function useComposerSend(input: ComposerSendInput) {
           type: "warning",
           title: m(msg("Choose models and a base branch")),
           description: m(
-            msg("Multiple models need a new chat in a Git project. Each gets its own worktree."),
+            msg("Multiple models need a new chat in a Git project. Each gets its own folder copy."),
           ),
         }),
       );
@@ -1179,7 +1212,7 @@ export function useComposerSend(input: ComposerSendInput) {
     if (missingWorktreeBaseBranch) {
       setThreadError(
         threadIdForSend,
-        m(msg("Select a base branch before sending in New worktree mode.")),
+        m(msg("Select a base branch before sending in New folder copy mode.")),
       );
       return;
     }
@@ -1255,7 +1288,10 @@ export function useComposerSend(input: ComposerSendInput) {
       model: ctxSelectedModel,
       models: ctxSelectedProviderModels,
       effort: ctxSelectedPromptEffort,
-      text: messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+      text:
+        goal === undefined
+          ? messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT
+          : goalMessageText(messageTextForSend, goal.settings.checks),
     });
     if (
       isCurrentRouteThread() &&
@@ -1731,6 +1767,7 @@ export function useComposerSend(input: ComposerSendInput) {
                         ? plainProjectBaseBranch && { plainProjectBaseBranch }
                         : { baseBranch: baseBranchForWorktree }),
                       ...(startFromOrigin ? { startFromOrigin: true } : {}),
+                      ...(includeChanges ? { includeChanges: true } : {}),
                       ...(worktreeRepositories ? { repositories: worktreeRepositories } : {}),
                     },
                     runSetupScript: true,
@@ -1845,6 +1882,13 @@ export function useComposerSend(input: ComposerSendInput) {
       } else {
         turnStartSucceeded = true;
         flushPendingInterrupt(threadIdForSend);
+        if (isLocalDraftThread && activeProjectIsScratch) {
+          nameCommander(scopeThreadRef(environmentId, threadIdForSend), messageTextForSend);
+        }
+        if (goal !== undefined) {
+          goal.onStarted();
+          void beginGoal(threadIdForSend, messageTextForSend, goal.settings);
+        }
         if (isSkillReloadCommand(trimmed)) {
           void refreshProviders({
             environmentId,
@@ -2166,5 +2210,10 @@ export function useComposerSend(input: ComposerSendInput) {
   const captureDetachedSend = useStableCallback(() => onSend);
   const onRaceSend = (agents: RaceStart["agents"], onStarted: () => void) =>
     onSendWithRouting(undefined, "auto", "foreground", undefined, undefined, { agents, onStarted });
-  return { onSend: onSendWithRouting, onRaceSend, captureDetachedSend };
+  const onGoalSend = (settings: GoalSettings, onStarted: () => void) =>
+    onSendWithRouting(undefined, "auto", "foreground", undefined, undefined, undefined, {
+      settings,
+      onStarted,
+    });
+  return { onSend: onSendWithRouting, onRaceSend, onGoalSend, captureDetachedSend };
 }

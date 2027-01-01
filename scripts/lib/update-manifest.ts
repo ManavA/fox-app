@@ -275,3 +275,18 @@ export function serializeUpdateManifest(
   lines.push("");
   return lines.join("\n");
 }
+
+export function setUpdateManifestScalars(
+  raw: string,
+  keys: ReadonlySet<string>,
+  scalars: Readonly<Record<string, UpdateManifestScalar>>,
+): string {
+  const filtered = raw.split(/\r?\n/).filter((line) => {
+    const match = /^([A-Za-z][A-Za-z0-9]*):/.exec(line);
+    return match?.[1] === undefined || !keys.has(match[1]);
+  });
+  const fields = Object.entries(scalars).map(
+    ([key, value]) => `${key}: ${serializeScalarValue(value)}`,
+  );
+  return [...filtered.join("\n").trimEnd().split("\n"), ...fields, ""].join("\n");
+}

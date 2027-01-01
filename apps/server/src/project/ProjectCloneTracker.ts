@@ -30,6 +30,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
+import { holdsUpdate } from "../background/memoryWork.ts";
 import * as SourceControlRepositoryService from "../sourceControl/SourceControlRepositoryService.ts";
 import type { ProjectConflictError } from "./ProjectService.ts";
 import { graphemePrefix } from "@t3tools/shared/graphemes";
@@ -270,7 +271,10 @@ export const make = Effect.gen(function* () {
     const current = yield* Ref.get(clones);
     const tracked = current.get(projectId);
     if (!tracked) return;
-    const fiber = yield* runClone(projectId, tracked).pipe(Effect.forkIn(cloneScope));
+    const fiber = yield* runClone(projectId, tracked).pipe(
+      holdsUpdate("repository-clone"),
+      Effect.forkIn(cloneScope),
+    );
     yield* Ref.update(clones, (map) => {
       const existing = map.get(projectId);
       if (!existing) return map;

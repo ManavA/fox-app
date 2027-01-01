@@ -1,3 +1,4 @@
+import { EXAMPLE_AGENT_INSTANCE_ID } from "@t3tools/contracts/sampleProject";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { workspaceLayoutStore } from "../workspaceLayoutStore";
 import {
@@ -176,7 +177,9 @@ export function createNewThreadHandler(router: AnyRouter) {
     const composerModelSelection = composerActiveProvider
       ? (carrySourceComposer?.modelSelectionByProvider[composerActiveProvider] ?? null)
       : null;
-    const carryModelSelection = composerModelSelection ?? carrySourceShell?.modelSelection ?? null;
+    const sourceModelSelection = composerModelSelection ?? carrySourceShell?.modelSelection ?? null;
+    const carryModelSelection =
+      sourceModelSelection?.instanceId === EXAMPLE_AGENT_INSTANCE_ID ? null : sourceModelSelection;
     const carryInteractionMode =
       carrySourceComposer?.interactionMode ??
       carrySourceShell?.interactionMode ??

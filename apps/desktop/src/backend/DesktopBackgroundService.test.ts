@@ -76,6 +76,9 @@ const run = <A, E>(
           Effect.sync(() => {
             errors.push(title);
           }),
+        showRunningWork: Effect.sync(() => {
+          details.push("running work");
+        }),
         showApp: Effect.sync(() => {
           details.push("window");
         }),
@@ -201,6 +204,16 @@ describe("quitting", () => {
           assert.equal(details[1]?.includes("starts again"), commandRunning);
         }),
       ),
+  );
+
+  it.effect("opens running work from the quit question and keeps the app open", () =>
+    run({ answer: 3 }, ({ details }) =>
+      Effect.gen(function* () {
+        const service = yield* DesktopBackgroundService.DesktopBackgroundService;
+        assert.isFalse(yield* service.confirmQuit(Effect.succeed({ working: true })));
+        assert.equal(details.at(-1), "running work");
+      }),
+    ),
   );
 
   it.effect("hands over once the Keep working setting is selected and the backend is idle", () =>

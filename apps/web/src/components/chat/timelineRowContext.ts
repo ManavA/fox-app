@@ -1,6 +1,5 @@
 import type { terminalRunSummaries } from "./terminalSession.logic";
 import type { ChatDetail } from "@t3tools/contracts/settings";
-import type { CollisionClash } from "@t3tools/contracts/collisionGuard";
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
@@ -50,8 +49,13 @@ export interface TurnItemSource {
   }) => Atom.Atom<AsyncResult.AsyncResult<CommandOutputView, unknown>>;
 }
 
+/** What a subagent of this chat asks the person. */
+export interface SubagentRequestNote {
+  readonly kind: "approval" | "user_input";
+  readonly summary: string | null;
+}
+
 export interface TimelineRowSharedState {
-  clashesByRow?: ReadonlyMap<string | null, ReadonlyArray<CollisionClash>>;
   pendingApprovals: ReadonlyMap<RuntimeRequestId, PendingApproval>;
   respondingRequestIds: ReadonlyArray<RuntimeRequestId>;
   canOperateThread: boolean;
@@ -98,7 +102,7 @@ export interface TimelineRowSharedState {
   renderHtmlRender: ((row: Extract<TimelineRow, { kind: "html-render" }>) => ReactNode) | undefined;
   /** Unset, expanded rows read detail and command output from the environment. */
   turnItemSource: TurnItemSource | undefined;
-  subagentRequests?: ReadonlyMap<ThreadId, "approval" | "user_input"> | undefined;
+  subagentRequests?: ReadonlyMap<ThreadId, SubagentRequestNote> | undefined;
   onOpenThread: (
     threadId: OrchestrationV2TurnItem["threadId"],
     environmentId?: EnvironmentId,
@@ -119,6 +123,8 @@ export interface TimelineRowSharedState {
   onToggleWorkEntry: (anchorKey: string) => void;
   onCancelWorktreeSetup: (() => void) | null;
   retryableWorkspacePreparationRunIds: ReadonlySet<RunId>;
+  /** The run whose Retry is in the setup card, so its error row does not repeat the button. */
+  setupCardRetryRunId: RunId | null;
   onRetryWorkspacePreparation: ((runId: RunId, useLocalBase?: boolean) => void) | null;
   onWorktreeSetupWorkLocally: (() => void) | null;
   onOpenWorktreeSetupTerminal: ((terminalId: string) => void) | null;

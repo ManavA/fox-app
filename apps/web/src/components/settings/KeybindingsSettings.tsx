@@ -1788,7 +1788,7 @@ export function KeybindingsSettingsPanel() {
             : configPending
               ? gt`Loading…`
               : connectedEnvironments.length === 0
-                ? gt`Connect an environment to change keybindings.`
+                ? gt`Connect a computer to change keybindings.`
                 : gt`This connection can view keybindings but cannot change them.`}
         </p>
       ) : null}

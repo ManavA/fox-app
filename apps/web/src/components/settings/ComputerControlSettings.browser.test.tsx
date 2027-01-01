@@ -87,7 +87,7 @@ it("says why it is unavailable without the desktop app", async () => {
   await using screen = await render(
     sections({ ...ready, availability: "no-desktop-app", permissions: [] }, []),
   );
-  await expect.element(screen.getByText("Not available on this environment")).toBeVisible();
+  await expect.element(screen.getByText("Not available on this computer")).toBeVisible();
   await expect.element(screen.getByText(/needs the desktop app running/)).toBeVisible();
 
   const { props } = sections({ ...ready, availability: "no-desktop-app", permissions: [] }, []);

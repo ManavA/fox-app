@@ -84,6 +84,7 @@ import {
   WORKSPACE_GIT_HARDENED_CONFIG_ARGS,
 } from "./VcsProcess.ts";
 import { makeWorktreeCheckoutCache, runPostCheckoutHook } from "./worktreeCheckoutCache.ts";
+import { COPY_LARGE_KEY, copyIncluded, listIncluded } from "./worktreeInclude.ts";
 import {
   linkedAdminDir,
   PAUSED_OPERATION_STATES,
@@ -882,6 +883,10 @@ const GIT_FAILURE_REASON_PATTERNS: ReadonlyArray<readonly [RegExp, GitCommandFai
   ],
   [/host key verification failed/i, "host_key_unverified"],
   [
+    /unable to auto-detect email address|no (?:name|email) was given|empty ident name/i,
+    "author_unknown",
+  ],
+  [
     /(?:could not read from remote repository|does not appear to be a git repository|repository .+ not found)/i,
     "remote_unreachable",
   ],
@@ -906,6 +911,8 @@ const GIT_FAILURE_REASON_PATTERNS: ReadonlyArray<readonly [RegExp, GitCommandFai
 
 // Reasons the user can act on get a sentence in place of the generic detail.
 const GIT_FAILURE_REASON_DETAILS: Partial<Record<GitCommandFailureReason, string>> = {
+  author_unknown:
+    'Git needs a name and email for your commits. In a terminal, run git config --global user.name "Your name" and git config --global user.email "you@example.com", then commit again.',
   push_rejected_by_remote:
     "The remote rejected the push. Push this branch from a terminal to see the server's message.",
   push_rejected_non_fast_forward:
@@ -1177,11 +1184,13 @@ function isRefLockFailure(stderr: string): boolean {
 }
 
 // Covers a stalled or dropped HTTP(S) transfer, not a refused connection or an HTTP status.
+// "unable to access" has no curl code, and curl's words vary by version, protocol and TLS library.
+// curl also repeats host names, and a name like closed.example.com says nothing about a drop.
 function isHttpTransferFailure(stderr: string): boolean {
   return stderr
     .split(/\r?\n/)
     .some((line) =>
-      /^(?:error: RPC failed; curl \d+ |fatal: unable to access .+: Operation too slow\b)/i.test(
+      /^(?:error: RPC failed; curl \d+ |fatal: unable to access .+':.* (?:Operation too slow|(?:Recv|Send) failure|reset|closed|EOF|Empty reply|the peer|partial file|bytes missing|framing layer|SSL_ERROR_SYSCALL|non-properly terminated|(?:pull|push) function|receive handshake)(?![\w.-]*\w))/i.test(
         line.trim(),
       ),
     );
@@ -6973,17 +6982,22 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           const submoduleSettings = yield* NestedRepositories.commitSubmoduleSettings((read) =>
             runGitStdout("GitVcsDriver.commit.submodules", cwd, read),
           );
-          const result = yield* executeGit("GitVcsDriver.commit.commit", cwd, args, {
-            env: gitConfigEntriesEnv(
-              yield* HostProcess.Environment,
-              submoduleSettings,
-              hostPlatform,
-            ),
-            maxOutputBytes: REVIEW_METADATA_MAX_OUTPUT_BYTES,
-            stdin: selection?.stdin,
-            ...(options?.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
-            ...(progress ? { progress } : {}),
-          });
+          const result = yield* executeGitWithStableDiagnostics(
+            "GitVcsDriver.commit.commit",
+            cwd,
+            args,
+            {
+              env: gitConfigEntriesEnv(
+                yield* HostProcess.Environment,
+                submoduleSettings,
+                hostPlatform,
+              ),
+              maxOutputBytes: REVIEW_METADATA_MAX_OUTPUT_BYTES,
+              stdin: selection?.stdin,
+              ...(options?.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+              ...(progress ? { progress } : {}),
+            },
+          );
           return { selection, result };
         }).pipe(Effect.onError(() => snapshot?.restore ?? Effect.void));
       }),
@@ -11877,6 +11891,47 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     };
   });
 
+  /** A copy that misses a file is still a copy, so this never fails it. */
+  const copyIncludedFiles = Effect.fn("copyIncludedFiles")(
+    function* (
+      cwd: string,
+      copy: string,
+      progress: GitVcsDriver.CreateWorktreeProgress | undefined,
+    ) {
+      const operation = "GitVcsDriver.copyIncludedFiles";
+      const top = yield* readWorktreeRoot(cwd);
+      if (top === null) return;
+      const prefix = yield* runGitStdout(operation, cwd, ["rev-parse", "--show-prefix"]);
+      const entries = yield* listIncluded({
+        top,
+        folder: prefix.replace(/\/?\n$/, ""),
+        git: (args, stdin) =>
+          executeGit(operation, top, args, {
+            allowNonZeroExit: args[0] === "check-ignore",
+            maxOutputBytes: 4 * 1024 * 1024,
+            ...(stdin === undefined ? {} : { stdin }),
+          }).pipe(Effect.map(({ stdout }) => stdout)),
+      });
+      if (entries.length === 0) return;
+      const allowed = yield* executeGit(
+        operation,
+        top,
+        ["config", "--local", "-z", "--get-all", COPY_LARGE_KEY],
+        { allowNonZeroExit: true },
+      );
+      const included = yield* copyIncluded({
+        top,
+        copy,
+        entries,
+        allowedLarge: new Set(allowed.stdout.split("\0").filter(Boolean)),
+      });
+      yield* progress?.onIncludedFiles?.(included) ?? Effect.void;
+    },
+    Effect.catch((cause) =>
+      Effect.logWarning("could not bring the listed files into a folder copy", { cause }),
+    ),
+  );
+
   // Removal without force would still drop ignored files and commits that no ref holds.
   const removeIfAbandoned = Effect.fn("GitVcsDriver.removeIfAbandoned")(function* (
     cwd: string,
@@ -12269,7 +12324,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         Effect.flatMap((result) => {
           if (result.exitCode === 0) return Effect.succeed(result);
           // A fetch that lost a ref to another fetch (say, the status poll), a stalled
-          // socket or a dropped SSH connection succeeds on a rerun. The low-speed limit also
+          // socket or a dropped connection succeeds on a rerun. The low-speed limit also
           // aborts a remote that is slow but alive, so the one rerun drops it.
           if (
             isRefLockFailure(result.stderr) ||
@@ -13275,6 +13330,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         return (cachedCommonDir ??= yield* readGitCommonDir(input.cwd));
       });
       return yield* createWorktree(input, options, resolveCommonDir).pipe(
+        Effect.tap(({ worktree }) =>
+          copyIncludedFiles(input.cwd, worktree.path, options?.progress),
+        ),
         Effect.ensuring(invalidateWorktreeCreationCaches(input.cwd, resolveCommonDir)),
       );
     }),

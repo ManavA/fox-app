@@ -255,8 +255,8 @@ function describeNamedProjectFailure(
   return new ProjectCreateNewError({ reason: "failed", message: error.message });
 }
 
-const lacksIdentity = (stderr: string) =>
-  /identity unknown|tell me who you are|no (name|email) was given/i.test(stderr);
+const GIT_HAS_NO_NAME =
+  /identity unknown|tell me who you are|unable to auto-detect email address|no (?:name|email) was given|empty ident name/i;
 
 function describeCommitFailure(stderr: string): string {
   const lines = stderr
@@ -617,22 +617,29 @@ const make = Effect.gen(function* () {
       args: ["-c", "core.safecrlf=false", "add", "--force", "--", "README.md", "assets/icon.svg"],
       timeoutMs: 10_000,
     });
-    const commit = (identity: ReadonlyArray<string>) =>
+    const commit = (config: ReadonlyArray<string>) =>
       git.execute({
         operation: "ManagedProjectFolders.commit",
         cwd,
-        args: [...identity, "commit", "--message", "Initial commit"],
+        args: [...config, "commit", "--message", "Initial commit"],
+        env: { LANGUAGE: "C" },
         allowNonZeroExit: true,
         timeoutMs: 30_000,
       });
-    return yield* Effect.gen(function* () {
-      const first = yield* commit([]);
-      const result =
-        first.exitCode !== 0 && lacksIdentity(first.stderr)
-          ? yield* commit(["-c", "user.name=Fox", "-c", "user.email=fox@localhost"])
-          : first;
-      return result.exitCode === 0 ? undefined : describeCommitFailure(result.stderr);
-    }).pipe(Effect.catch((error) => Effect.succeed(error.message)));
+    const commitError = yield* commit([]).pipe(
+      // Fox wrote these files, so Fox signs them while the person has no name in Git.
+      Effect.filterOrElse(
+        ({ exitCode, stderr }) => exitCode === 0 || !GIT_HAS_NO_NAME.test(stderr),
+        () => commit(["-c", "user.name=Fox", "-c", "user.email=fox@localhost"]),
+      ),
+      Effect.map((result) =>
+        result.exitCode === 0 ? undefined : describeCommitFailure(result.stderr),
+      ),
+      Effect.catch((error) => Effect.succeed(error.message)),
+    );
+    if (commitError !== undefined)
+      yield* Effect.logWarning("A new project has no first commit.", { cwd, commitError });
+    return commitError;
   });
 
   const makeNamedProject: ManagedProjectFolders["Service"]["createNamedProject"] = Effect.fn(

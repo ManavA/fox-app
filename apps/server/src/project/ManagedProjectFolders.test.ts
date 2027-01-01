@@ -632,7 +632,7 @@ it.effect("makes a project of exactly this name in the chosen folder, or says wh
   ),
 );
 
-it.effect("commits a new project as Fox when Git has no name or email", () =>
+it.effect("makes the first commit of a named project when Git has no name", () =>
   withScratch(({ baseDir }) =>
     withGitEnv(
       {},
@@ -653,25 +653,47 @@ it.effect("commits a new project as Fox when Git has no name or email", () =>
         const result = yield* folders.createNamedProject({ name: "No Identity" });
 
         assert.isUndefined(result.commitError);
-        assert.equal(
-          yield* gitOutput(result.workspaceRoot, ["log", "--format=%s by %an"]),
-          "Initial commit by Fox",
-        );
-        assert.equal(yield* gitOutput(result.workspaceRoot, ["status", "--porcelain"]), "");
         assert.isTrue(Option.isSome(yield* projects.getById(result.projectId)));
-
-        yield* fileSystem.writeFileString(
-          path.join(baseDir, "no-identity.gitconfig"),
-          `[user]\n\tname = A\n\temail = a@localhost\n[core]\n\thooksPath = ${baseDir}/hooks\n`,
+        const log = yield* git(result.workspaceRoot, ["log", "--format=%an: %s"]);
+        assert.equal(log.stdout.trim(), "Fox: Initial commit");
+        const status = yield* git(result.workspaceRoot, ["status", "--porcelain"]);
+        assert.equal(status.stdout.trim(), "");
+        // Later commits belong to the person, so the project keeps no name of its own.
+        assert.notInclude(
+          yield* fileSystem.readFileString(path.join(result.workspaceRoot, ".git", "config")),
+          "[user]",
         );
+      }),
+    ),
+  ),
+);
+
+it.effect("keeps a named project and reports why when Git cannot commit", () =>
+  withScratch(({ baseDir }) =>
+    withGitEnv(
+      TEST_IDENTITY,
+      Effect.gen(function* () {
+        const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+        const projects = yield* ProjectService.ProjectService;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
         const hook = path.join(baseDir, "hooks", "pre-commit");
         yield* fileSystem.makeDirectory(path.dirname(hook));
-        yield* fileSystem.writeFileString(hook, "#!/bin/sh\necho 'The hook said no' >&2\nexit 1\n");
+        yield* fileSystem.writeFileString(hook, "#!/bin/sh\necho Not today >&2\nexit 1\n");
         yield* fileSystem.chmod(hook, 0o755);
-        const refused = yield* folders.createNamedProject({ name: "Refused" });
-        assert.equal(refused.commitError, "The hook said no");
-        assert.isTrue(yield* fileSystem.exists(path.join(refused.workspaceRoot, "README.md")));
-        assert.isTrue(yield* fileSystem.exists(path.join(refused.workspaceRoot, ".git")));
+        const config = path.join(baseDir, "hooks.gitconfig");
+        yield* fileSystem.writeFileString(
+          config,
+          `[core]\n\thooksPath = ${path.dirname(hook).replaceAll("\\", "/")}\n`,
+        );
+        (yield* HostProcess.Environment).GIT_CONFIG_GLOBAL = config;
+
+        const result = yield* folders.createNamedProject({ name: "Stopped" });
+
+        assert.equal(result.commitError, "Not today");
+        assert.isTrue(Option.isSome(yield* projects.getById(result.projectId)));
+        assert.isTrue(yield* fileSystem.exists(path.join(result.workspaceRoot, "README.md")));
+        assert.isTrue(yield* fileSystem.exists(path.join(result.workspaceRoot, ".git")));
       }),
     ),
   ),

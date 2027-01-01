@@ -39,6 +39,23 @@ full access.
 - The base folder itself and Fox's folders in it are read-only as projects, except a worktree and a
   thread's scratch folder.
 
+**Supervised** gets `fox-workspace` too, with the approval policy `untrusted`. Codex then asks before
+every command that no rule of the person allows, `ls` included, and before every patch. What the person
+approves works in the project. A read-only sandbox would stop it: Codex runs an approved command in the
+turn's own sandbox. With hidden files it never offers to repeat the command outside. Without them it does,
+but only when the command fails within a fraction of a second, so Supervised gets `workspaceWrite` where
+there are no profiles. These stay read-only: plan mode, projects that the table calls read-only, a Codex
+whose administrator allows no writable sandbox or that could not tell, and a goal that goes on after a
+restart, until its next turn.
+
+A supervised command that writes in another folder or in the project's `.git` has to ask for it with
+`require_escalated`. With profiles, Codex then lets it write everywhere except in the hidden files, and the
+network stays off, so a command that needs the network needs Full access. Without profiles it runs outside
+the sandbox. Codex does not explain this to its newer models under `untrusted`, so Fox adds a short note to
+the turn (`t3_code_supervised`). A command that did not ask and that Codex reports as denied says in its
+step what to do. A command that a rule in the person's Codex rules allows runs without a question, and with
+profiles it never gets more than the project folder.
+
 When a thread that may write gets only a read-only turn, it shows one notice.
 
 The `codex exec` calls that write titles and commit messages run with `fox-read-only` too, from Codex

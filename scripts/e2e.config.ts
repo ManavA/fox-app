@@ -163,7 +163,7 @@ export default {
           executable: resolved.node,
           args: [startApp, "web", T3_HOME, LOOPBACK, "{port}"],
           cwd: APP_DIR,
-          inheritEnv: resolved.inheritEnv,
+          inheritEnv: [...new Set([...resolved.inheritEnv, "T3_SCENARIO_RESTART_SERVER"])],
           startupTimeout: 300_000,
           log: ".e2e/app.log",
         },
@@ -200,7 +200,8 @@ export default {
   ],
   // One server holds every test's state, and a dev stack is heavy.
   workers: 1,
-  timeout: 300_000,
+  // A scenario that waits out a real ten minute outage needs longer than the rest.
+  timeout: Number(process.env.T3_SCENARIO_TIMEOUT_MS ?? 300_000),
   assertionTimeout: 15_000,
   video: "on",
   trace: "on",

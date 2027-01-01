@@ -28,6 +28,7 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
+import { packAsset } from "@t3tools/shared/packedAsset";
 import {
   injectMcpAppCsp,
   injectMcpAppCookieBootstrap,
@@ -697,6 +698,35 @@ it.layer(
         yield* get("gzip", nextBuild);
         expect(compressions).toBe(3);
       }
+    }),
+  );
+
+  it.effect("serves a packed asset as stored, and unpacked to clients without gzip", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const staticDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-static-packed-" });
+      const source = "export const value = 1;\n".repeat(200);
+      const packed = packAsset(new TextEncoder().encode(source));
+      yield* fs.makeDirectory(path.join(staticDir, "assets"));
+      yield* fs.writeFileString(path.join(staticDir, "index.html"), "<html></html>");
+      yield* fs.writeFile(path.join(staticDir, "assets/app-12345678.js.gz"), packed);
+      const request = yield* makeStaticRequest(staticDir);
+      const get = (headers: Record<string, string>) =>
+        request("/assets/app-12345678.js", { headers });
+
+      const stored = yield* get({ "accept-encoding": "gzip, deflate, br, zstd" });
+      expect(stored.headers["content-encoding"]).toBe("gzip");
+      expect(stored.headers["content-length"]).toBe(String(packed.byteLength));
+      expect(stored.headers["content-type"]).toContain("javascript");
+      expect(yield* stored.text).toBe(source);
+
+      const plain = yield* get({ "accept-encoding": "gzip;q=0" });
+      expect(plain.headers["content-encoding"]).toBeUndefined();
+      expect(yield* plain.text).toBe(source);
+
+      const unchanged = yield* get({ "if-none-match": stored.headers.etag! });
+      expect(unchanged.status).toBe(304);
     }),
   );
 

@@ -3,9 +3,24 @@ const { spawnSync } = require("node:child_process");
 const path = require("node:path");
 const fs = require("node:fs");
 const os = require("node:os");
+const zlib = require("node:zlib");
+
+// Chromium's notices are 20 MB of text; the gzip copy opens with a double click.
+function packChromiumNotices(directory) {
+  const notices = path.join(directory, "LICENSES.chromium.html");
+  if (!fs.existsSync(notices)) return;
+  fs.writeFileSync(`${notices}.gz`, zlib.gzipSync(fs.readFileSync(notices), { level: 9 }));
+  fs.rmSync(notices);
+}
 
 // afterPack runs before signing and installer creation, against the final ASAR layout.
 module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => {
+  const product = packager.appInfo.productFilename;
+  packChromiumNotices(
+    electronPlatformName === "darwin"
+      ? path.join(appOutDir, `${product}.app`, "Contents", "Resources")
+      : appOutDir,
+  );
   if (!["darwin", "win32", "linux"].includes(electronPlatformName)) {
     console.log(`[server-compile-cache] Skipping unsupported target ${electronPlatformName}`);
     return;
@@ -30,7 +45,6 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
     );
     return;
   }
-  const product = packager.appInfo.productFilename;
   const resources =
     electronPlatformName === "darwin"
       ? path.join(appOutDir, `${product}.app`, "Contents", "Resources")

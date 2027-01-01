@@ -102,7 +102,10 @@ function usesKey(subscription: PushSubscription, publicKey: string): boolean {
  */
 export async function subscribePhone(publicKey: string): Promise<PhonePushSubscription | null> {
   if ((await Notification.requestPermission()) !== "granted") return null;
-  await navigator.serviceWorker.register("/sw.js");
+  // Over the relay the site has a larger worker, which does all of this too.
+  const current = await navigator.serviceWorker.getRegistration("/");
+  const overRelay = current?.active?.scriptURL.endsWith("/sw-relay.js") === true;
+  await navigator.serviceWorker.register(overRelay ? "/sw-relay.js" : "/sw.js");
   const { pushManager } = await navigator.serviceWorker.ready;
   const existing = await pushManager.getSubscription();
   if (existing !== null) {

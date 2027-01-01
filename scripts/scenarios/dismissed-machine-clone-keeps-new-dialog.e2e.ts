@@ -81,23 +81,24 @@ test(
       const { host, token } = await second.ready;
       await browser.setViewport({ width: 1920, height: 1000 });
       await t3.open("/settings/connections");
-      await screen.getByRole("button", "Add environment").tap();
+      await screen.getByRole("button", "Add a computer").tap();
+      await screen.getByRole("menuitem", "With an address").tap();
       const pairing = screen.getByRole("dialog");
       await pairing.getByPlaceholder("backend.example.com").fill(host);
       await pairing.getByPlaceholder("PAIRCODE").fill(token);
-      await pairing.getByRole("button", "Add environment").tap();
+      await pairing.getByRole("button", "Add computer").tap();
       await screen.getByRole("button", "List", { exact: true }).tap();
       await screen.getByRole("button", "More actions for Scenario").waitFor();
 
       await app.open("/");
       const projectPicker = browser.locator("[data-draft-project-trigger]");
-      const dialog = screen.getByRole("dialog", "Add to another machine");
+      const dialog = screen.getByRole("dialog", "Add to another computer");
       const openFor = async (name: string) => {
         await projectPicker.tap();
         await screen.getByRole("option", name, { exact: true }).tap();
         await projectPicker.getByText(name, { exact: true }).waitFor();
         await screen.getByRole("combobox", "Run on", { exact: true }).tap();
-        await screen.getByRole("option", "Add to another machine", { exact: true }).tap();
+        await screen.getByRole("option", "Add to another computer", { exact: true }).tap();
         await dialog
           .getByText(`Clone scenario/${name} and bring the local files git does not track.`, {
             exact: true,

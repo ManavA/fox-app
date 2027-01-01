@@ -19,7 +19,9 @@ extension Workspace {
       guard let self, let view else { return }
       searchPalette(view, query: query)
     }
-    view.used = { item in
+    choseInSearch = false
+    view.used = { [weak self] item in
+      self?.choseInSearch = true
       guard item.group == "Actions" else { return }
       Self.recentPaletteCommands.removeAll { $0 == item.title }
       Self.recentPaletteCommands.insert(item.title, at: 0)
@@ -281,6 +283,10 @@ extension Workspace {
             self?.changePaletteAppearance { $0.appLook = style }
           })
       }
+      if focused?.savedPrompts != nil {
+        items.append(Command(group, NativeStrings.text("Saved prompts"), icon: "text.bubble",
+          searchTerms: "saved prompts save as prompt template snippet") { [weak self] in self?.focused?.showSavedPrompts() })
+      }
       let muted = isTabMuted(.chat(chat.id))
       items.append(Command(group, muted ? "Unmute" : "Mute", icon: muted ? "bell" : "bell.slash") { [weak self] in
         self?.toggleTabMute(.chat(chat.id))
@@ -294,6 +300,12 @@ extension Workspace {
         ) { [weak app] in app?.showFirstRun() })
       }
     #endif
+    if let app = owner?.root {
+      items.append(Command(group, "Show the walkthrough", icon: "figure.walk",
+        searchTerms: "tour guide help getting started intro features") { [weak app] in app?.tour.startWalk() })
+      items.append(Command(group, "See what else Fox can do", icon: "sparkles",
+        searchTerms: "tour walkthrough help features cards learn") { [weak app] in app?.tour.openFromMenu() })
+    }
     items.append(Command(group, "Open settings", ",", icon: "gearshape",
       searchTerms: "preferences configuration keybindings") { [weak self] in
       self?.owner?.root.showSettings()
@@ -517,7 +529,7 @@ extension Workspace {
       }
     }
     let open = (owner?.root.preferences as? SettingsWindow)?.settings
-    let settings = Settings.searchResults(phrase, keybindings: sharedKeybindings, terminals: owner?.offersTerminals != false).filter {
+    let settings = Settings.searchResults(phrase, keybindings: sharedKeybindings, localized: true, terminals: owner?.offersTerminals != false).filter {
       open?.pageIsAvailable($0.page) != false
     }.map { item in
         Command("Settings", item.title, icon: item.page.icon, subtitle: item.page.rawValue) {

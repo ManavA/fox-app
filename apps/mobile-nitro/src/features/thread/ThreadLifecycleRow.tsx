@@ -134,19 +134,19 @@ export function ThreadLifecycleRow(props: {
       ? (snoozeRemainingLabel(snoozedUntil, { now }, m) ??
         m(msg({ context: "thread state" })`Snoozed`))
       : lifecycle === "settled"
-        ? m(msg({ context: "thread state" })`Settled`)
+        ? m(msg({ context: "thread state" })`Done`)
         : m(msg("Woke from snooze"));
   const actionLabel =
     lifecycle === "snoozed"
       ? m(msg("Wake now"))
       : lifecycle === "settled"
-        ? m(msg({ context: "verb, thread action" })`Un-settle`)
+        ? m(msg({ context: "verb, thread action" })`Not done`)
         : m(msg("Dismiss"));
   const pendingLabel =
     lifecycle === "snoozed"
       ? m(msg("Waking..."))
       : lifecycle === "settled"
-        ? m(msg("Un-settling..."))
+        ? m(msg("Moving back..."))
         : m(msg("Dismissing..."));
 
   return (

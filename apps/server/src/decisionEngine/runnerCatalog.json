@@ -1,0 +1,42 @@
+{
+  "darwin-arm64": {
+    "tag": "b13842",
+    "archives": [
+      {
+        "name": "llama-b13842-bin-macos-arm64.tar.gz",
+        "bytes": 17992012,
+        "sha256": "521315441466304bd7af15533003b6f95eb5e0ef6e204c7c5f1b9327a756b3bd",
+        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13842/llama-b13842-bin-macos-arm64.tar.gz"
+      }
+    ]
+  },
+  "linux-x64": {
+    "tag": "b13842",
+    "archives": [
+      {
+        "name": "llama-b13842-bin-ubuntu-vulkan-x64.tar.gz",
+        "bytes": 33124405,
+        "sha256": "0a772665022f125b53fbbdbeec3c20e70b6cc033e94c3af75eddfba43e530495",
+        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13842/llama-b13842-bin-ubuntu-vulkan-x64.tar.gz"
+      }
+    ]
+  },
+  "linux-x64-cuda": {
+    "tag": "b13842",
+    "archives": [
+      {
+        "name": "llama-b13842-bin-ubuntu-cuda-13.5-x64.tar.gz",
+        "bytes": 228800418,
+        "sha256": "9947c139d35231fe8d6f517fa724d9e14fd8343f00ee5b26ad5bafa9a5cf1cb6",
+        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13842/llama-b13842-bin-ubuntu-cuda-13.5-x64.tar.gz"
+      },
+      {
+        "name": "cudart-llama-b13842-bin-ubuntu-cuda-13.5-x64.tar.gz",
+        "bytes": 444080173,
+        "sha256": "1f23b0152da0dae547d5d7f7a34ce5405470654f8da53756848b76ab687068a3",
+        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13842/cudart-llama-b13842-bin-ubuntu-cuda-13.5-x64.tar.gz"
+      }
+    ],
+    "libraryDirectory": "cudart-llama-b13842-bin-ubuntu-cuda-13.5-x64"
+  }
+}

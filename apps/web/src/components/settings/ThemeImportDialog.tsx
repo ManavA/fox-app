@@ -636,7 +636,7 @@ function ThemeImportBody({
                   <T>Theme file</T>
                 </p>
                 <p dir="ltr" className="truncate text-xs text-muted-foreground">
-                  {fileName ?? gt`Drop a T3 Code, VS Code, Ghostty or iTerm2 file`}
+                  {fileName ?? gt`Drop a Fox, VS Code, Ghostty or iTerm2 file`}
                 </p>
               </div>
               {chooseButton()}

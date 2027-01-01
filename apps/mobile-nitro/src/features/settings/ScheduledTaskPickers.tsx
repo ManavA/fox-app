@@ -87,7 +87,7 @@ function branchBadge(
     return m(msg({ context: "branch badge, the checked-out branch" })`current`);
   }
   if (branch.worktreePath && branch.worktreePath !== project?.workspaceRoot) {
-    return m(msg({ context: "branch badge, checked out in another worktree" })`worktree`);
+    return m(msg({ context: "branch badge, checked out in another worktree" })`folder copy`);
   }
   if (branch.isRemote) {
     return m(msg({ context: "branch badge, a remote-tracking branch" })`remote`);
@@ -208,7 +208,7 @@ export function ScheduledTaskBranchScreen() {
       <ScrollPage paddingTop={12} paddingBottom={24}>
         <View key="origin" layout={{ paddingLeft: 16, paddingRight: 16, paddingBottom: 12 }}>
           <GroupedSection
-            footer={m(msg("Fetches the base branch and starts the worktree from its remote."))}
+            footer={m(msg("Fetches the base branch and starts the folder copy from its remote."))}
           >
             <ToggleRow
               title={m(msg("Start from remote"))}

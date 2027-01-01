@@ -1,5 +1,16 @@
+import { RunningWorkEntry } from "./desktopBootstrap.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import {
+  PageChangesCompareInput,
+  PageChangesError,
+  PageChangesRun,
+  PageChangesSnapshot,
+} from "./pageChanges.ts";
+import {
+  FoxChooseInput,
+  FoxChooseResult,
+  FoxFindInput,
+  FoxFindResult,
   FoxAgent,
   FoxError,
   FoxMapInput,
@@ -13,6 +24,15 @@ import {
   FoxWhyInput,
   FoxWhyResult,
 } from "./fox.ts";
+import { ChatUsageError, ChatUsageInput, ChatUsageResult } from "./chatUsage.ts";
+import { MemoryChangeInput, MemoryChangeResult, MemoryError, MemoryListResult } from "./memory.ts";
+import {
+  SampleProject,
+  SampleProjectCreateInput,
+  SampleProjectError,
+  SampleProjectRemoveResult,
+  SampleProjectStatus,
+} from "./sampleProject.ts";
 import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
@@ -61,6 +81,9 @@ import {
   PeerLinkThreadReadError,
 } from "./peerLink.ts";
 import {
+  BrowserLinkInput,
+  BrowserLinkOffer,
+  BrowserLinkProgress,
   NearbyComputer,
   PairedComputerAccessInput,
   PairedComputerAnswersInput,
@@ -143,7 +166,7 @@ import {
   AuthAccessStreamEvent,
   EnvironmentAuthorizationError,
 } from "./auth.ts";
-import { ClientActivityReportInput } from "./background.ts";
+import { ClientActivityReportInput, RebootWorkItem, RebootWorkResolved } from "./background.ts";
 import {
   DisconnectedFolder,
   FilesystemGetMetadataInput,
@@ -204,6 +227,9 @@ import {
 import {
   WorktreeSetupCancelInput,
   WorktreeSetupCancelResult,
+  WorktreeSetupCopyFilesError,
+  WorktreeSetupCopyFilesInput,
+  WorktreeSetupCopyFilesResult,
   WorktreeSetupStreamEvent,
   WorktreeSetupSubscribeInput,
 } from "./worktreeSetup.ts";
@@ -239,6 +265,8 @@ import {
   GitPullRequestRefInput,
   VcsPullResult,
   VcsRemoveWorktreeInput,
+  VcsCheckWorktreeRemovalInput,
+  VcsWorktreeLoss,
   GitResolvePullRequestResult,
   GitRunStackedActionInput,
   VcsStatusInput,
@@ -256,6 +284,16 @@ import {
   ReviewDiffPreviewInput,
   ReviewDiffPreviewResult,
 } from "./review.ts";
+import {
+  ReviewMarkPartsInput,
+  ReviewOrderError,
+  ReviewOrderInput,
+  ReviewOrderResult,
+  ReviewPartError,
+  ReviewRedoPartInput,
+  ReviewUndoPartInput,
+  ReviewUndoPartResult,
+} from "./reviewOrder.ts";
 import { KeybindingsConfigError } from "./keybindings.ts";
 import { OrchestrationSearchThreadsError } from "./threadSearch.ts";
 import {
@@ -477,6 +515,24 @@ import {
   SkillImprovementView,
 } from "./savedSkills.ts";
 import {
+  SavedPrompt,
+  SavedPromptError,
+  SavedPromptRemoveInput,
+  SavedPromptSaveInput,
+  SavedPromptSaveResult,
+  SavedPromptsListInput,
+} from "./savedPrompts.ts";
+import {
+  TaskRun,
+  TaughtTaskError,
+  TaughtTasksAnswerInput,
+  TaughtTasksRecordInput,
+  TaughtTasksRunInput,
+  TaughtTasksSaveInput,
+  TaughtTasksState,
+} from "./taughtTasks.ts";
+import { DecisionAction, DecisionSettingsError, DecisionStatus } from "./decisionEngine.ts";
+import {
   ComputerControlError,
   ComputerControlStatus,
   ComputerControlTestResult,
@@ -561,6 +617,7 @@ import {
   SwarmRunOn,
   StorageCleanupReport,
   DatabaseReclaimError,
+  SafetyCopiesError,
   DatabaseStorageStatus,
   ServerSettings,
   ServerSettingsError,
@@ -604,6 +661,10 @@ import {
   ScheduledTaskListResult,
   ScheduledTaskRunNowInput,
   ScheduledTaskRotateWebhookTokenInput,
+  ScheduledTaskCheckResult,
+  ScheduledTaskHistoryInput,
+  ScheduledTaskHistoryResult,
+  ScheduledTaskTryCheckInput,
   ScheduledTaskListWebhookDeliveriesInput,
   ScheduledTaskListWebhookDeliveriesResult,
   ScheduledTaskGetWebhookDeliveryInput,
@@ -661,6 +722,19 @@ import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 import { OrchestratorMcpFailure } from "./orchestratorMcp.ts";
 import {
+  RunStepBranchInput,
+  RunStepBranchResult,
+  RunStepDiff,
+  RunStepDiffInput,
+  RunStepFile,
+  RunStepFileInput,
+  RunStepList,
+  RunStepSearch,
+  RunStepSearchInput,
+  RunStepsError,
+  RunStepsTarget,
+} from "./runSteps.ts";
+import {
   RaceAction,
   RaceActionResult,
   RaceStart,
@@ -669,10 +743,31 @@ import {
   SwarmSendResult,
   SwarmTask,
 } from "./swarm.ts";
+import { Plan, PlanAccess, PlanAction, PlanError, PlanList, PlanSubscribe } from "./commander.ts";
+import { Goal, GoalAction, GoalError, GoalList, GoalProposal, GoalStart } from "./goal.ts";
+import {
+  HomeAddInput,
+  HomeChatChanges,
+  HomeChatChangesInput,
+  HomeFailure,
+  HomeFolder,
+  HomeFolderInput,
+  HomeStatus,
+  HomeRemoveCopyInput,
+  HomeThreadInput,
+  HomeUndoInput,
+} from "./home.ts";
 
 export const WS_METHODS = {
+  foxFind: "fox.find",
+  foxChoose: "fox.choose",
   foxRead: "fox.read",
   foxReady: "fox.ready",
+  memoryList: "memory.list",
+  memoryChange: "memory.change",
+  sampleStatus: "sample.status",
+  sampleCreate: "sample.create",
+  sampleRemove: "sample.remove",
   foxRadar: "fox.radar",
   foxMap: "fox.map",
   foxWhy: "fox.why",
@@ -686,6 +781,27 @@ export const WS_METHODS = {
   projectsSearchEntries: "projects.searchEntries",
   projectsWriteFile: "projects.writeFile",
   projectsMutate: "projects.mutate",
+  goalPropose: "goal.propose",
+  goalStart: "goal.start",
+  goalAction: "goal.action",
+  goalSubscribe: "goal.subscribe",
+  planAction: "plan.action",
+  planSubscribe: "plan.subscribe",
+  planAccess: "plan.access",
+  runStepsSubscribe: "runSteps.subscribe",
+  runStepsDiff: "runSteps.diff",
+  runStepsFile: "runSteps.file",
+  runStepsBranch: "runSteps.branch",
+  runStepsSearchStart: "runSteps.searchStart",
+  runStepsSearchStop: "runSteps.searchStop",
+  runStepsSearchSubscribe: "runSteps.searchSubscribe",
+  homeStatus: "home.status",
+  homeAdd: "home.add",
+  homeUndo: "home.undo",
+  homeFit: "home.fit",
+  homeRemoveCopy: "home.removeCopy",
+  homeFolder: "home.folder",
+  homeChatChanges: "home.chatChanges",
   swarmSubscribe: "swarm.subscribe",
   swarmStart: "swarm.start",
   raceStart: "race.start",
@@ -757,6 +873,7 @@ export const WS_METHODS = {
   vcsListRefs: "vcs.listRefs",
   vcsCreateWorktree: "vcs.createWorktree",
   vcsRemoveWorktree: "vcs.removeWorktree",
+  vcsCheckWorktreeRemoval: "vcs.checkWorktreeRemoval",
   vcsCreateRef: "vcs.createRef",
   vcsSwitchRef: "vcs.switchRef",
   vcsInit: "vcs.init",
@@ -777,6 +894,10 @@ export const WS_METHODS = {
   reviewGetBranchCommits: "review.getBranchCommits",
   reviewGetDiffPreview: "review.getDiffPreview",
   reviewGetDiffFileContents: "review.getDiffFileContents",
+  reviewGetOrder: "review.getOrder",
+  reviewMarkParts: "review.markParts",
+  reviewUndoPart: "review.undoPart",
+  reviewRedoPart: "review.redoPart",
 
   terminalOpen: "terminal.open",
   terminalInspectTab: "terminal.inspectTab",
@@ -797,6 +918,8 @@ export const WS_METHODS = {
   previewAdjust: "preview.adjust",
   previewClose: "preview.close",
   previewList: "preview.list",
+  pageChangesSubscribe: "pageChanges.subscribe",
+  pageChangesCompare: "pageChanges.compare",
   previewClearProfile: "preview.clearProfile",
   previewReportProfiles: "preview.reportProfiles",
   previewReportStatus: "preview.reportStatus",
@@ -813,10 +936,20 @@ export const WS_METHODS = {
   savedSkillsDraft: "savedSkills.draft",
   savedSkillsSave: "savedSkills.save",
   savedSkillsRemove: "savedSkills.remove",
+  savedPromptsList: "savedPrompts.list",
+  savedPromptsSave: "savedPrompts.save",
+  savedPromptsRemove: "savedPrompts.remove",
+  taughtTasksSubscribe: "taughtTasks.subscribe",
+  taughtTasksRecord: "taughtTasks.record",
+  taughtTasksSave: "taughtTasks.save",
+  taughtTasksRun: "taughtTasks.run",
+  taughtTasksAnswer: "taughtTasks.answer",
   skillLearningView: "skillLearning.view",
   skillLearningSetMode: "skillLearning.setMode",
   skillLearningAct: "skillLearning.act",
   skillLearningSuggestion: "skillLearning.suggestion",
+  decisionStatus: "decisionEngine.status",
+  decisionAction: "decisionEngine.action",
   computerControlStatus: "computerControl.status",
   computerControlRequestPermission: "computerControl.requestPermission",
   computerControlStop: "computerControl.stop",
@@ -853,6 +986,7 @@ export const WS_METHODS = {
   serverGetStorageCleanupReport: "server.getStorageCleanupReport",
   serverGetDatabaseStorage: "server.getDatabaseStorage",
   serverReclaimDatabaseSpace: "server.reclaimDatabaseSpace",
+  serverRemoveOldSafetyCopies: "server.removeOldSafetyCopies",
   peerLinksList: "peerLinks.list",
   peerLinksNames: "peerLinks.names",
   peerLinksAttention: "peerLinks.attention",
@@ -881,6 +1015,8 @@ export const WS_METHODS = {
   pairingSetAnswersWork: "pairing.setAnswersWork",
   pairingRemove: "pairing.remove",
   pairingSetRelay: "pairing.setRelay",
+  pairingOfferBrowserLink: "pairing.offerBrowserLink",
+  pairingBrowserLinkProgress: "pairing.browserLinkProgress",
   pairingMemorySubscribe: "pairing.memory.subscribe",
   pairingMemorySet: "pairing.memory.set",
   pairingMemoryConnect: "pairing.memory.connect",
@@ -914,10 +1050,14 @@ export const WS_METHODS = {
   serverSaveModelVendor: "server.saveModelVendor",
   serverCheckDsh: "server.checkDsh",
   serverSaveDsh: "server.saveDsh",
+  serverListRunningWork: "server.listRunningWork",
+  serverListRebootWork: "server.listRebootWork",
+  serverResolveRebootWork: "server.resolveRebootWork",
   serverPrepareTriage: "server.prepareTriage",
   serverSignalProcess: "server.signalProcess",
   serverReportClientActivity: "server.reportClientActivity",
   serverGetUsageSummary: "server.getUsageSummary",
+  serverGetChatUsage: "server.getChatUsage",
   serverRefreshUsageRates: "server.refreshUsageRates",
   serverGetWrappedHistory: "server.getWrappedHistory",
 
@@ -946,6 +1086,8 @@ export const WS_METHODS = {
   agentFeedbackAnswerRequest: "agentFeedback.answerRequest",
   guestShareCreate: "guestShare.create",
   guestShareList: "guestShare.list",
+  scheduledTasksHistory: "scheduledTasks.history",
+  scheduledTasksTryCheck: "scheduledTasks.tryCheck",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
 
@@ -1027,6 +1169,7 @@ export const WS_METHODS = {
   vcsRefreshBranch: "vcs.refreshBranch",
   subscribeWorktreeSetup: "subscribeWorktreeSetup",
   worktreeSetupCancel: "worktreeSetup.cancel",
+  worktreeSetupCopyFiles: "worktreeSetup.copyFiles",
   subscribeTerminalMetadata: "subscribeTerminalMetadata",
   subscribePreviewEvents: "subscribePreviewEvents",
   subscribeHtmlPreviewTheme: "subscribeHtmlPreviewTheme",
@@ -1340,6 +1483,11 @@ const WsServerReclaimDatabaseSpaceRpc = Rpc.make(WS_METHODS.serverReclaimDatabas
   error: Schema.Union([DatabaseReclaimError, EnvironmentAuthorizationError]),
 });
 
+const WsServerRemoveOldSafetyCopiesRpc = Rpc.make(WS_METHODS.serverRemoveOldSafetyCopies, {
+  payload: Schema.Struct({}),
+  error: Schema.Union([SafetyCopiesError, EnvironmentAuthorizationError]),
+});
+
 const WsPeerLinksListRpc = Rpc.make(WS_METHODS.peerLinksList, {
   payload: Schema.Struct({}),
   success: Schema.Struct({ links: Schema.Array(PeerLinkSummary) }),
@@ -1483,6 +1631,19 @@ const WsPairingRemoveRpc = Rpc.make(WS_METHODS.pairingRemove, {
 const WsPairingSetRelayRpc = Rpc.make(WS_METHODS.pairingSetRelay, {
   payload: PairingRelayInput,
   error: pairingErrors,
+});
+
+const WsPairingOfferBrowserLinkRpc = Rpc.make(WS_METHODS.pairingOfferBrowserLink, {
+  payload: BrowserLinkInput,
+  success: BrowserLinkOffer,
+  error: pairingErrors,
+});
+
+const WsPairingBrowserLinkProgressRpc = Rpc.make(WS_METHODS.pairingBrowserLinkProgress, {
+  payload: BrowserLinkInput,
+  success: BrowserLinkProgress,
+  error: pairingErrors,
+  stream: true,
 });
 
 const memorySyncErrors = Schema.Union([MemorySyncError, EnvironmentAuthorizationError]);
@@ -1703,10 +1864,32 @@ const WsServerSaveDshRpc = Rpc.make(WS_METHODS.serverSaveDsh, {
   error: Schema.Union([ModelVendorError, EnvironmentAuthorizationError]),
 });
 
+const WsServerListRunningWorkRpc = Rpc.make(WS_METHODS.serverListRunningWork, {
+  payload: Schema.Struct({ includeSubagents: Schema.optionalKey(Schema.Boolean) }),
+  success: Schema.Array(RunningWorkEntry),
+  error: EnvironmentAuthorizationError,
+});
+const WsServerListRebootWorkRpc = Rpc.make(WS_METHODS.serverListRebootWork, {
+  payload: Schema.Struct({}),
+  success: Schema.Array(RebootWorkItem),
+  error: EnvironmentAuthorizationError,
+});
+const WsServerResolveRebootWorkRpc = Rpc.make(WS_METHODS.serverResolveRebootWork, {
+  payload: RebootWorkResolved,
+  success: Schema.Boolean,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsServerPrepareTriageRpc = Rpc.make(WS_METHODS.serverPrepareTriage, {
   payload: ServerPrepareTriageInput,
   success: ServerPrepareTriageResult,
   error: Schema.Union([ServerPrepareTriageError, EnvironmentAuthorizationError]),
+});
+
+const WsServerGetChatUsageRpc = Rpc.make(WS_METHODS.serverGetChatUsage, {
+  payload: ChatUsageInput,
+  success: ChatUsageResult,
+  error: Schema.Union([ChatUsageError, EnvironmentAuthorizationError]),
 });
 
 const WsServerGetUsageSummaryRpc = Rpc.make(WS_METHODS.serverGetUsageSummary, {
@@ -2677,6 +2860,12 @@ const WsGitUndoDiscardRpc = Rpc.make(WS_METHODS.gitUndoDiscard, {
   error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
 });
 
+const WsWorktreeSetupCopyFilesRpc = Rpc.make(WS_METHODS.worktreeSetupCopyFiles, {
+  payload: WorktreeSetupCopyFilesInput,
+  success: WorktreeSetupCopyFilesResult,
+  error: Schema.Union([WorktreeSetupCopyFilesError, EnvironmentAuthorizationError]),
+});
+
 const WsGitRunStackedActionRpc = Rpc.make(WS_METHODS.gitRunStackedAction, {
   payload: GitRunStackedActionInput,
   success: GitActionProgressEvent,
@@ -2714,6 +2903,12 @@ const WsVcsRemoveWorktreeRpc = Rpc.make(WS_METHODS.vcsRemoveWorktree, {
   error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
 });
 
+const WsVcsCheckWorktreeRemovalRpc = Rpc.make(WS_METHODS.vcsCheckWorktreeRemoval, {
+  payload: VcsCheckWorktreeRemovalInput,
+  success: VcsWorktreeLoss,
+  error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
+});
+
 const WsVcsCreateRefRpc = Rpc.make(WS_METHODS.vcsCreateRef, {
   payload: VcsCreateRefInput,
   success: VcsCreateRefResult,
@@ -2747,6 +2942,28 @@ const WsReviewGetDiffFileContentsRpc = Rpc.make(WS_METHODS.reviewGetDiffFileCont
   payload: ReviewDiffFileContentsInput,
   success: ReviewDiffFileContentsResult,
   error: Schema.Union([ReviewDiffPreviewError, EnvironmentAuthorizationError]),
+});
+
+const WsReviewGetOrderRpc = Rpc.make(WS_METHODS.reviewGetOrder, {
+  payload: ReviewOrderInput,
+  success: ReviewOrderResult,
+  error: Schema.Union([ReviewOrderError, EnvironmentAuthorizationError]),
+});
+
+const WsReviewMarkPartsRpc = Rpc.make(WS_METHODS.reviewMarkParts, {
+  payload: ReviewMarkPartsInput,
+  error: Schema.Union([ReviewPartError, EnvironmentAuthorizationError]),
+});
+
+const WsReviewUndoPartRpc = Rpc.make(WS_METHODS.reviewUndoPart, {
+  payload: ReviewUndoPartInput,
+  success: ReviewUndoPartResult,
+  error: Schema.Union([ReviewOrderError, EnvironmentAuthorizationError]),
+});
+
+const WsReviewRedoPartRpc = Rpc.make(WS_METHODS.reviewRedoPart, {
+  payload: ReviewRedoPartInput,
+  error: Schema.Union([ReviewPartError, EnvironmentAuthorizationError]),
 });
 
 const WsTerminalOpenRpc = Rpc.make(WS_METHODS.terminalOpen, {
@@ -2844,6 +3061,19 @@ const WsPreviewCloseRpc = Rpc.make(WS_METHODS.previewClose, {
   error: Schema.Union([PreviewError, EnvironmentAuthorizationError]),
 });
 
+const WsPageChangesSubscribeRpc = Rpc.make(WS_METHODS.pageChangesSubscribe, {
+  payload: Schema.Struct({ threadId: ThreadId }),
+  success: PageChangesSnapshot,
+  error: Schema.Union([PageChangesError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsPageChangesCompareRpc = Rpc.make(WS_METHODS.pageChangesCompare, {
+  payload: PageChangesCompareInput,
+  success: PageChangesRun,
+  error: Schema.Union([PageChangesError, EnvironmentAuthorizationError]),
+});
+
 const WsPreviewListRpc = Rpc.make(WS_METHODS.previewList, {
   payload: PreviewListInput,
   success: PreviewListResult,
@@ -2915,6 +3145,17 @@ const WsDeviceListRpc = Rpc.make(WS_METHODS.deviceList, {
   payload: DeviceListInput,
   success: DeviceServiceState,
   error: Schema.Union([DeviceError, EnvironmentAuthorizationError]),
+});
+
+const WsDecisionStatusRpc = Rpc.make(WS_METHODS.decisionStatus, {
+  payload: Schema.Struct({}),
+  success: DecisionStatus,
+  error: Schema.Union([DecisionSettingsError, EnvironmentAuthorizationError]),
+});
+const WsDecisionActionRpc = Rpc.make(WS_METHODS.decisionAction, {
+  payload: DecisionAction,
+  success: DecisionStatus,
+  error: Schema.Union([DecisionSettingsError, EnvironmentAuthorizationError]),
 });
 
 const WsComputerControlStatusRpc = Rpc.make(WS_METHODS.computerControlStatus, {
@@ -3016,6 +3257,52 @@ const WsSavedSkillsSaveRpc = Rpc.make(WS_METHODS.savedSkillsSave, {
 const WsSavedSkillsRemoveRpc = Rpc.make(WS_METHODS.savedSkillsRemove, {
   payload: SavedSkillRemoveInput,
   error: Schema.Union([SavedSkillError, EnvironmentAuthorizationError]),
+});
+
+const WsSavedPromptsListRpc = Rpc.make(WS_METHODS.savedPromptsList, {
+  payload: SavedPromptsListInput,
+  success: Schema.Array(SavedPrompt),
+  error: Schema.Union([SavedPromptError, EnvironmentAuthorizationError]),
+});
+
+const WsSavedPromptsSaveRpc = Rpc.make(WS_METHODS.savedPromptsSave, {
+  payload: SavedPromptSaveInput,
+  success: SavedPromptSaveResult,
+  error: Schema.Union([SavedPromptError, EnvironmentAuthorizationError]),
+});
+
+const WsSavedPromptsRemoveRpc = Rpc.make(WS_METHODS.savedPromptsRemove, {
+  payload: SavedPromptRemoveInput,
+  error: Schema.Union([SavedPromptError, EnvironmentAuthorizationError]),
+});
+
+const WsTaughtTasksSubscribeRpc = Rpc.make(WS_METHODS.taughtTasksSubscribe, {
+  payload: Schema.Struct({}),
+  success: TaughtTasksState,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsTaughtTasksRecordRpc = Rpc.make(WS_METHODS.taughtTasksRecord, {
+  payload: TaughtTasksRecordInput,
+  error: Schema.Union([TaughtTaskError, ComputerControlError, EnvironmentAuthorizationError]),
+});
+
+const WsTaughtTasksSaveRpc = Rpc.make(WS_METHODS.taughtTasksSave, {
+  payload: TaughtTasksSaveInput,
+  success: SavedSkillSaveResult,
+  error: Schema.Union([SavedSkillError, EnvironmentAuthorizationError]),
+});
+
+const WsTaughtTasksRunRpc = Rpc.make(WS_METHODS.taughtTasksRun, {
+  payload: TaughtTasksRunInput,
+  success: TaskRun,
+  error: Schema.Union([TaughtTaskError, ComputerControlError, EnvironmentAuthorizationError]),
+});
+
+const WsTaughtTasksAnswerRpc = Rpc.make(WS_METHODS.taughtTasksAnswer, {
+  payload: TaughtTasksAnswerInput,
+  error: Schema.Union([TaughtTaskError, EnvironmentAuthorizationError]),
 });
 
 const WsSkillLearningViewRpc = Rpc.make(WS_METHODS.skillLearningView, {
@@ -3273,11 +3560,126 @@ const WsOrchestrationV2SubscribeActivityLinesRpc = Rpc.make(
   },
 );
 
+const RunStepsRpcError = Schema.Union([RunStepsError, EnvironmentAuthorizationError]);
+const WsRunStepsSubscribeRpc = Rpc.make(WS_METHODS.runStepsSubscribe, {
+  payload: RunStepsTarget,
+  success: RunStepList,
+  error: RunStepsRpcError,
+  stream: true,
+});
+const WsRunStepsDiffRpc = Rpc.make(WS_METHODS.runStepsDiff, {
+  payload: RunStepDiffInput,
+  success: RunStepDiff,
+  error: RunStepsRpcError,
+});
+const WsRunStepsFileRpc = Rpc.make(WS_METHODS.runStepsFile, {
+  payload: RunStepFileInput,
+  success: RunStepFile,
+  error: RunStepsRpcError,
+});
+const WsRunStepsBranchRpc = Rpc.make(WS_METHODS.runStepsBranch, {
+  payload: RunStepBranchInput,
+  success: RunStepBranchResult,
+  error: RunStepsRpcError,
+});
+const WsRunStepsSearchStartRpc = Rpc.make(WS_METHODS.runStepsSearchStart, {
+  payload: RunStepSearchInput,
+  success: RunStepSearch,
+  error: RunStepsRpcError,
+});
+const WsRunStepsSearchStopRpc = Rpc.make(WS_METHODS.runStepsSearchStop, {
+  payload: RunStepsTarget,
+  success: Schema.Void,
+  error: RunStepsRpcError,
+});
+const WsRunStepsSearchSubscribeRpc = Rpc.make(WS_METHODS.runStepsSearchSubscribe, {
+  payload: RunStepsTarget,
+  success: Schema.NullOr(RunStepSearch),
+  error: RunStepsRpcError,
+  stream: true,
+});
+
+const HomeRpcError = Schema.Union([HomeFailure, EnvironmentAuthorizationError]);
+const WsHomeStatusRpc = Rpc.make(WS_METHODS.homeStatus, {
+  payload: HomeThreadInput,
+  success: HomeStatus,
+  error: HomeRpcError,
+});
+const WsHomeAddRpc = Rpc.make(WS_METHODS.homeAdd, {
+  payload: HomeAddInput,
+  success: HomeStatus,
+  error: HomeRpcError,
+});
+const WsHomeUndoRpc = Rpc.make(WS_METHODS.homeUndo, {
+  payload: HomeUndoInput,
+  success: HomeStatus,
+  error: HomeRpcError,
+});
+const WsHomeFitRpc = Rpc.make(WS_METHODS.homeFit, {
+  payload: HomeThreadInput,
+  success: HomeStatus,
+  error: HomeRpcError,
+});
+const WsHomeRemoveCopyRpc = Rpc.make(WS_METHODS.homeRemoveCopy, {
+  payload: HomeRemoveCopyInput,
+  success: HomeStatus,
+  error: HomeRpcError,
+});
+const WsHomeFolderRpc = Rpc.make(WS_METHODS.homeFolder, {
+  payload: HomeFolderInput,
+  success: HomeFolder,
+  error: HomeRpcError,
+});
+const WsHomeChatChangesRpc = Rpc.make(WS_METHODS.homeChatChanges, {
+  payload: HomeChatChangesInput,
+  success: HomeChatChanges,
+  error: HomeRpcError,
+});
+
 const SwarmRpcError = Schema.Union([OrchestratorMcpFailure, EnvironmentAuthorizationError]);
 const SwarmTarget = {
   swarmId: Schema.optionalKey(TrimmedNonEmptyString),
   workerId: Schema.optionalKey(TrimmedNonEmptyString),
 };
+const PlanRpcError = Schema.Union([PlanError, EnvironmentAuthorizationError]);
+const WsPlanActionRpc = Rpc.make(WS_METHODS.planAction, {
+  payload: PlanAction,
+  success: Schema.NullOr(Plan),
+  error: PlanRpcError,
+});
+const WsPlanAccessRpc = Rpc.make(WS_METHODS.planAccess, {
+  payload: PlanAccess,
+  error: PlanRpcError,
+});
+const WsPlanSubscribeRpc = Rpc.make(WS_METHODS.planSubscribe, {
+  payload: PlanSubscribe,
+  success: PlanList,
+  error: PlanRpcError,
+  stream: true,
+});
+const GoalRpcError = Schema.Union([GoalError, EnvironmentAuthorizationError]);
+const WsGoalProposeRpc = Rpc.make(WS_METHODS.goalPropose, {
+  payload: Schema.Struct({ projectId: ProjectId, threadId: Schema.optionalKey(ThreadId) }),
+  success: GoalProposal,
+  error: GoalRpcError,
+});
+const WsGoalStartRpc = Rpc.make(WS_METHODS.goalStart, {
+  payload: GoalStart,
+  success: Goal,
+  error: GoalRpcError,
+});
+const WsGoalActionRpc = Rpc.make(WS_METHODS.goalAction, {
+  payload: GoalAction,
+  success: Goal,
+  error: GoalRpcError,
+});
+const WsGoalSubscribeRpc = Rpc.make(WS_METHODS.goalSubscribe, {
+  payload: Schema.Struct({ threadId: Schema.optionalKey(ThreadId) }),
+  success: GoalList,
+  error: GoalRpcError,
+  stream: true,
+});
+
 const WsSwarmSubscribeRpc = Rpc.make(WS_METHODS.swarmSubscribe, {
   payload: Schema.Struct({
     threadId: Schema.optionalKey(ThreadId),
@@ -3554,6 +3956,18 @@ const WsAgentFeedbackAnswerRequestRpc = Rpc.make(WS_METHODS.agentFeedbackAnswerR
   error: Schema.Union([AgentFeedbackRequestError, EnvironmentAuthorizationError]),
 });
 
+const WsScheduledTasksTryCheckRpc = Rpc.make(WS_METHODS.scheduledTasksTryCheck, {
+  payload: ScheduledTaskTryCheckInput,
+  success: ScheduledTaskCheckResult,
+  error: Schema.Union([ScheduledTaskError, EnvironmentAuthorizationError]),
+});
+
+const WsScheduledTasksHistoryRpc = Rpc.make(WS_METHODS.scheduledTasksHistory, {
+  payload: ScheduledTaskHistoryInput,
+  success: ScheduledTaskHistoryResult,
+  error: Schema.Union([ScheduledTaskError, EnvironmentAuthorizationError]),
+});
+
 const WsScheduledTasksListWebhookDeliveriesRpc = Rpc.make(
   WS_METHODS.scheduledTasksListWebhookDeliveries,
   {
@@ -3591,10 +4005,52 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
   { error: EnvironmentAuthorizationError },
 ) {}
 
+const WsFoxFindRpc = Rpc.make(WS_METHODS.foxFind, {
+  payload: FoxFindInput,
+  success: FoxFindResult,
+  error: Schema.Union([FoxError, EnvironmentAuthorizationError]),
+});
+
+const WsFoxChooseRpc = Rpc.make(WS_METHODS.foxChoose, {
+  payload: FoxChooseInput,
+  success: FoxChooseResult,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsFoxReadRpc = Rpc.make(WS_METHODS.foxRead, {
   payload: FoxReadInput,
   success: FoxReadResult,
   error: Schema.Union([FoxError, EnvironmentAuthorizationError]),
+});
+
+const WsMemoryListRpc = Rpc.make(WS_METHODS.memoryList, {
+  payload: Schema.Struct({}),
+  success: MemoryListResult,
+  error: Schema.Union([MemoryError, EnvironmentAuthorizationError]),
+});
+
+const WsMemoryChangeRpc = Rpc.make(WS_METHODS.memoryChange, {
+  payload: MemoryChangeInput,
+  success: MemoryChangeResult,
+  error: Schema.Union([MemoryError, EnvironmentAuthorizationError]),
+});
+
+const WsSampleStatusRpc = Rpc.make(WS_METHODS.sampleStatus, {
+  payload: Schema.Struct({}),
+  success: SampleProjectStatus,
+  error: Schema.Union([SampleProjectError, EnvironmentAuthorizationError]),
+});
+
+const WsSampleCreateRpc = Rpc.make(WS_METHODS.sampleCreate, {
+  payload: SampleProjectCreateInput,
+  success: SampleProject,
+  error: Schema.Union([SampleProjectError, EnvironmentAuthorizationError]),
+});
+
+const WsSampleRemoveRpc = Rpc.make(WS_METHODS.sampleRemove, {
+  payload: Schema.Struct({}),
+  success: SampleProjectRemoveResult,
+  error: Schema.Union([SampleProjectError, EnvironmentAuthorizationError]),
 });
 
 const WsFoxReadyRpc = Rpc.make(WS_METHODS.foxReady, {
@@ -3628,8 +4084,15 @@ const WsFoxAgentsRpc = Rpc.make(WS_METHODS.foxAgents, {
 });
 
 export const WsRpcGroup = RpcGroup.make(
+  WsFoxFindRpc,
+  WsFoxChooseRpc,
   WsFoxReadRpc,
   WsFoxReadyRpc,
+  WsMemoryListRpc,
+  WsMemoryChangeRpc,
+  WsSampleStatusRpc,
+  WsSampleCreateRpc,
+  WsSampleRemoveRpc,
   WsFoxRadarRpc,
   WsFoxMapRpc,
   WsFoxWhyRpc,
@@ -3683,6 +4146,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetDatabaseStorageRpc,
   WsServerGetSettingsRpc,
   WsServerReclaimDatabaseSpaceRpc,
+  WsServerRemoveOldSafetyCopiesRpc,
   WsServerUpdateSettingsRpc,
   WsPeerLinksListRpc,
   WsPeerLinksNamesRpc,
@@ -3712,6 +4176,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsPairingSetAnswersWorkRpc,
   WsPairingRemoveRpc,
   WsPairingSetRelayRpc,
+  WsPairingOfferBrowserLinkRpc,
+  WsPairingBrowserLinkProgressRpc,
   WsPairingMemorySubscribeRpc,
   WsPairingMemorySetRpc,
   WsPairingMemoryConnectRpc,
@@ -3744,8 +4210,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerSaveModelVendorRpc,
   WsServerCheckDshRpc,
   WsServerSaveDshRpc,
+  WsServerListRunningWorkRpc,
+  WsServerListRebootWorkRpc,
+  WsServerResolveRebootWorkRpc,
   WsServerPrepareTriageRpc,
   WsServerGetUsageSummaryRpc,
+  WsServerGetChatUsageRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerGetWrappedHistoryRpc,
   WsServerSignalProcessRpc,
@@ -3771,6 +4241,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsSecretsAnswerRequestRpc,
   WsSecretsStorePastedRpc,
   WsAgentFeedbackAnswerRequestRpc,
+  WsScheduledTasksHistoryRpc,
+  WsScheduledTasksTryCheckRpc,
   WsScheduledTasksListWebhookDeliveriesRpc,
   WsScheduledTasksGetWebhookDeliveryRpc,
   WsServerReportClientActivityRpc,
@@ -3879,6 +4351,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsVcsRefreshBranchRpc,
   WsSubscribeWorktreeSetupRpc,
   WsWorktreeSetupCancelRpc,
+  WsWorktreeSetupCopyFilesRpc,
   WsVcsPullRpc,
   WsVcsRefreshStatusRpc,
   WsGitIndexStateRpc,
@@ -3896,12 +4369,17 @@ export const WsRpcGroup = RpcGroup.make(
   WsVcsListRefsRpc,
   WsVcsCreateWorktreeRpc,
   WsVcsRemoveWorktreeRpc,
+  WsVcsCheckWorktreeRemovalRpc,
   WsVcsCreateRefRpc,
   WsVcsSwitchRefRpc,
   WsVcsInitRpc,
   WsReviewGetBranchCommitsRpc,
   WsReviewGetDiffPreviewRpc,
   WsReviewGetDiffFileContentsRpc,
+  WsReviewGetOrderRpc,
+  WsReviewMarkPartsRpc,
+  WsReviewUndoPartRpc,
+  WsReviewRedoPartRpc,
   WsTerminalOpenRpc,
   WsTerminalAttachRpc,
   WsTerminalObserveRpc,
@@ -3921,6 +4399,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsPreviewAdjustRpc,
   WsPreviewCloseRpc,
   WsPreviewListRpc,
+  WsPageChangesSubscribeRpc,
+  WsPageChangesCompareRpc,
   WsPreviewClearProfileRpc,
   WsPreviewReportProfilesRpc,
   WsPreviewReportStatusRpc,
@@ -3939,10 +4419,20 @@ export const WsRpcGroup = RpcGroup.make(
   WsSavedSkillsDraftRpc,
   WsSavedSkillsSaveRpc,
   WsSavedSkillsRemoveRpc,
+  WsSavedPromptsListRpc,
+  WsSavedPromptsSaveRpc,
+  WsSavedPromptsRemoveRpc,
+  WsTaughtTasksSubscribeRpc,
+  WsTaughtTasksRecordRpc,
+  WsTaughtTasksSaveRpc,
+  WsTaughtTasksRunRpc,
+  WsTaughtTasksAnswerRpc,
   WsSkillLearningViewRpc,
   WsSkillLearningSetModeRpc,
   WsSkillLearningActRpc,
   WsSkillLearningSuggestionRpc,
+  WsDecisionStatusRpc,
+  WsDecisionActionRpc,
   WsComputerControlStatusRpc,
   WsComputerControlRequestPermissionRpc,
   WsComputerControlStopRpc,
@@ -3988,12 +4478,33 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribeThreadRpc,
   WsOrchestrationV2SubscribeCommandOutputRpc,
   WsOrchestrationV2SubscribeActivityLinesRpc,
+  WsGoalProposeRpc,
+  WsGoalStartRpc,
+  WsGoalActionRpc,
+  WsGoalSubscribeRpc,
+  WsPlanActionRpc,
+  WsPlanSubscribeRpc,
+  WsPlanAccessRpc,
+  WsHomeStatusRpc,
+  WsHomeAddRpc,
+  WsHomeUndoRpc,
+  WsHomeFitRpc,
+  WsHomeRemoveCopyRpc,
+  WsHomeFolderRpc,
+  WsHomeChatChangesRpc,
   WsSwarmSubscribeRpc,
   WsSwarmStartRpc,
   WsRaceStartRpc,
   WsRaceActionRpc,
   WsSwarmSendRpc,
   WsSwarmTellClashRpc,
+  WsRunStepsSubscribeRpc,
+  WsRunStepsDiffRpc,
+  WsRunStepsFileRpc,
+  WsRunStepsBranchRpc,
+  WsRunStepsSearchStartRpc,
+  WsRunStepsSearchStopRpc,
+  WsRunStepsSearchSubscribeRpc,
   WsSwarmStopRpc,
   WsSwarmSetRunOnRpc,
   WsOrchestrationV2SubscribePromptSuggestionRpc,

@@ -216,11 +216,11 @@ export function GitOverviewScreen(props?: { readonly inspector?: GitOverviewInsp
           />
           <GroupedRow
             icon="point.topleft.down.curvedto.point.bottomright.up"
-            title={m(msg("Branches & worktrees"))}
+            title={m(msg("Branches & folder copies"))}
             subtitle={
               git.canChangeBranch
-                ? m(msg("Switch branch, create branch, or move to a worktree"))
-                : m(msg("View branches and worktrees"))
+                ? m(msg("Switch branch, create branch, or move to a folder copy"))
+                : m(msg("View branches and folder copies"))
             }
             disabled={busy || !isRepo}
             chevron
@@ -228,7 +228,7 @@ export function GitOverviewScreen(props?: { readonly inspector?: GitOverviewInsp
           />
         </GroupedSection>
         {worktreePath === null ? null : (
-          <GroupedSection key="worktree" title={m(msg("Worktree"))}>
+          <GroupedSection key="worktree" title={m(msg("Folder copy"))}>
             <View layout={{ paddingLeft: 18, paddingRight: 18, paddingTop: 14, paddingBottom: 14 }}>
               <Text fontSize={14} color={theme.secondary} numberOfLines={0}>
                 {worktreePath}

@@ -1,15 +1,18 @@
-import { attentionItemsAtom } from "./attention";
+import { attentionRowsAtom, type AttentionItem } from "./attention";
+import { attentionReasonLabel } from "./attention.logic";
+import type { MessageResolver } from "../i18n/messages";
+import { formatUpcomingTimestamp } from "../timestampFormat";
+import { getClientSettings } from "../hooks/useSettings";
+import { threadLimitNoticeResetAt } from "@t3tools/client-runtime/state/thread-execution";
 import { useAtomValue } from "@effect/atom-react";
 import { AuthTerminalReadScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { TerminalProgramStatus } from "@t3tools/contracts/terminal";
 import type { RaceStatus } from "@t3tools/contracts/swarm";
-import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentAtomList, environmentIdsKey } from "./environmentAtomList";
-import { orchestrationEnvironment } from "./orchestration";
-import { environmentSummaries } from "./presentation";
+import { sidebarRaceStatusesAtom } from "./raceStatuses";
 import { knownTerminalSessionsAtom } from "./terminalSessions";
 import { readEnvironmentScope, useEnvironmentsWithScope } from "./session";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -21,6 +24,8 @@ import {
   type AgentListPlacement,
   type AgentListState,
   describeAgentRequest,
+  describeUsageLimit,
+  firstTextLine,
   nextAgentNeedingYou,
   placeAgentList,
   resolveAgentListState,
@@ -29,7 +34,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { partitionThreadList } from "@t3tools/client-runtime/state/thread-list";
 import { threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import type { useMessages } from "gt-react";
+import { msg, type useMessages } from "gt-react";
 import * as Schema from "effect/Schema";
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
 
@@ -46,23 +51,6 @@ const DEFAULT_COLLAPSED: readonly string[] = [];
 
 const keyOf = (thread: EnvironmentThreadShell) =>
   scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
-
-export const sidebarRaceStatusesAtom = Atom.make((get) => {
-  const statuses = new Map<string, RaceStatus>();
-  for (const environmentId of get(environmentSummaries.connectedEnvironmentIdsAtom)) {
-    const result = get(
-      orchestrationEnvironment.swarmGroups({
-        environmentId,
-        input: { raceStatusesOnly: true },
-      }),
-    );
-    for (const { threadId, status } of AsyncResult.getOrElse(result, () => null)?.raceStatuses ??
-      []) {
-      statuses.set(scopedThreadKey(scopeThreadRef(environmentId, threadId)), status);
-    }
-  }
-  return statuses;
-});
 
 type BlockedTerminal = Pick<TerminalProgramStatus, "state" | "message">;
 
@@ -113,7 +101,7 @@ export function agentEntry(
     (lastVisitedAt === undefined || Date.parse(lastVisitedAt) < Date.parse(wokeAt));
   const state = resolveAgentListState(
     { ...thread, lastVisitedAt, terminalProgram },
-    { woke, raceStatus },
+    { woke, now, raceStatus },
   );
   const since = agentStateSince(thread, state);
   return {
@@ -127,20 +115,18 @@ export function agentEntry(
   };
 }
 
-const attentionThreadKeysAtom = Atom.make(
-  (get) => new Set(get(attentionItemsAtom).map(({ ref }) => scopedThreadKey(ref))),
-);
+const attentionThreadKeysAtom = Atom.map(attentionRowsAtom, (rows) => new Set(rows.keys()));
+
+/** Chats that need the person, by thread key. A chat counts while one of its workers asks. */
+export const useAttentionThreadKeys = () => useAtomValue(attentionThreadKeysAtom);
 
 function placeAttention(
   row: AgentListEntry<EnvironmentThreadShell>,
-  attention: ReadonlySet<string>,
+  attention: ReadonlyMap<string, AttentionItem>,
 ): AgentListEntry<EnvironmentThreadShell> {
-  const state = attention.has(row.key)
-    ? "needs-you"
-    : row.state === "needs-you"
-      ? "idle"
-      : row.state;
-  return row.state === state ? row : { ...row, state };
+  const item = attention.get(row.key);
+  if (item !== undefined) return { ...row, state: "needs-you", since: item.since ?? row.since };
+  return row.state === "needs-you" ? { ...row, state: "idle" } : row;
 }
 
 export interface AgentSection {
@@ -158,7 +144,7 @@ export interface AgentSection {
 const NO_PLACEMENT: AgentListPlacement = [];
 const NO_THREADS: readonly EnvironmentThreadShell[] = [];
 
-/** The unpinned threads by what their agent is doing. Null while the list is not grouped so. */
+/** The unpinned threads by what their agent is doing. Null when there is nothing to group. */
 export function useAgentSections(input: {
   readonly enabled: boolean;
   readonly hold: boolean;
@@ -168,6 +154,10 @@ export function useAgentSections(input: {
   readonly openThreadKey: string | null;
   readonly openTabKeys: readonly string[];
   readonly now: string;
+  /** Folded sections are kept per way to organize the list. */
+  readonly foldKey?: string | undefined;
+  readonly compare?: Parameters<typeof placeAgentList<EnvironmentThreadShell>>[0]["compare"];
+  readonly showSubagents: boolean;
 }): readonly AgentSection[] | null {
   const localVisits = useUiStateStore((state) => state.threadLastVisitedAtById);
   const environmentIds = input.enabled
@@ -185,11 +175,11 @@ export function useAgentSections(input: {
   );
 
   const [collapsed, setCollapsed] = useLocalStorage(
-    COLLAPSED_KEY,
+    input.foldKey === undefined ? COLLAPSED_KEY : `${COLLAPSED_KEY}:${input.foldKey}`,
     DEFAULT_COLLAPSED,
     CollapsedStates,
   );
-  const attention = useAtomValue(attentionThreadKeysAtom);
+  const attention = useAtomValue(attentionRowsAtom);
   const [showAllIdle, setShowAllIdle] = useState(false);
   const [previous, setPrevious] = useState(NO_PLACEMENT);
   const placed = placeAgentList({
@@ -210,6 +200,7 @@ export function useAgentSections(input: {
     previous,
     hold: input.hold,
     openKey: null,
+    compare: input.compare,
   });
   const moved =
     placed.length !== previous.length ||
@@ -270,7 +261,8 @@ export function useAgentSections(input: {
               keepsRow(row.key),
           )
           .map((row) => row.item),
-        subagents: expanded ? subagents : new Map<string, typeof NO_THREADS>(),
+        subagents:
+          expanded && input.showSubagents ? subagents : new Map<string, typeof NO_THREADS>(),
         groupWorkers,
       },
     ];
@@ -322,8 +314,52 @@ export function describeAgentRow(
   thread: EnvironmentThreadShell,
   m: ReturnType<typeof useMessages>,
 ): string | null {
-  const request = describeAgentRequest({ ...thread, terminalProgram: readBlockedTerminal(thread) });
+  const request = describeAgentRequest(
+    { ...thread, terminalProgram: readBlockedTerminal(thread) },
+    limitUntil(thread, m),
+  );
   return request === null ? null : m(request);
+}
+
+/** When the usage limit of this chat ends, while that is known and still ahead. */
+function limitUntil(thread: EnvironmentThreadShell, m: MessageResolver): string | null {
+  const now = Date.now();
+  const recovery = thread.limitRecovery;
+  const resetAt =
+    threadLimitNoticeResetAt(thread, now) ??
+    (recovery?.runId === thread.latestRun?.runId ? recovery?.resetAt : null);
+  return resetAt && Date.parse(resetAt) > now
+    ? formatUpcomingTimestamp(resetAt, getClientSettings().timestampFormat, now, undefined, m)
+    : null;
+}
+
+export const usageLimitText = (thread: EnvironmentThreadShell, m: MessageResolver): string =>
+  m(describeUsageLimit(thread, limitUntil(thread, m)));
+
+/** What this item wants, for a line under its name. The name is not repeated when more is known. */
+export function describeChatAttention(
+  item: Pick<AttentionItem, "reason" | "name" | "computer" | "stopReason">,
+  thread: EnvironmentThreadShell,
+  m: MessageResolver,
+): string {
+  const general = attentionReasonLabel(item.reason, item.name, m, item.computer, item.stopReason);
+  if (item.computer !== undefined || item.reason === "goal" || item.reason === "choice")
+    return general;
+  return describeAgentRow(thread, m) ?? general;
+}
+
+export function describeAttention(item: AttentionItem, m: MessageResolver): string {
+  if (item.kind === "chat") return describeChatAttention(item, item.thread, m);
+  const general = attentionReasonLabel(item.reason, item.name, m, item.computer, item.stopReason);
+  if (item.computer !== undefined || item.reason === "goal") return general;
+  const { programStatus, finishedCommand } = item.terminal;
+  if (programStatus?.state === "blocked") return firstTextLine(programStatus.message) ?? general;
+  // The failure can also be a notice of the program, newer than its last command.
+  const command =
+    finishedCommand?.exitCode && finishedCommand.finishedAt === item.failedAt
+      ? firstTextLine(finishedCommand.text)
+      : null;
+  return command === null ? general : m(msg`${{ name: command }} failed`);
 }
 
 /** When a working agent's present turn began. Null while it is not at work. */
@@ -340,6 +376,7 @@ export function readNextAgentNeedingYou(current: ScopedThreadRef | null): Scoped
   const now = new Date().toISOString();
   const localVisits = useUiStateStore.getState().threadLastVisitedAtById;
   const raceStatuses = appAtomRegistry.get(sidebarRaceStatusesAtom);
+  const attention = appAtomRegistry.get(attentionRowsAtom);
   const { pinnedThreads, activeThreads } = partitionThreadList({
     threads: readVisibleThreadShells(),
     now,
@@ -347,8 +384,8 @@ export function readNextAgentNeedingYou(current: ScopedThreadRef | null): Scoped
     delegatedUnderParent: readDelegatedUnderParent(),
     workingShelfEnabled: false,
     raceStatus: (key) => raceStatuses.get(key),
+    needsYou: (key) => attention.has(key),
   });
-  const attention = appAtomRegistry.get(attentionThreadKeysAtom);
   const place = (threads: readonly EnvironmentThreadShell[]) =>
     placeAgentList({
       entries: threads.map((thread) =>

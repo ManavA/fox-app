@@ -65,6 +65,8 @@ export class DesktopLifecycle extends Context.Service<
       isInstallActive: Effect.Effect<boolean>,
       /** Runs before a quit that the person started. False keeps the app open. */
       confirmQuit: Effect.Effect<boolean>,
+      /** True once the update ends the app. `steps` run around the end of this app's own servers. */
+      installOnQuit?: (steps: QuitInstallSteps) => Effect.Effect<boolean>,
     ) => Effect.Effect<void, never, Scope.Scope | DesktopLifecycleRegistrationServices>;
   }
 >()("@t3tools/desktop/app/DesktopLifecycle") {}
@@ -108,6 +110,12 @@ const requestDesktopShutdownAndWait = Effect.fn("desktop.lifecycle.requestShutdo
     yield* shutdown.awaitComplete;
   },
 );
+
+/** What a quit still has to do when an update takes over its end. */
+export interface QuitInstallSteps {
+  readonly beforeStop: Effect.Effect<void>;
+  readonly afterStop: Effect.Effect<void>;
+}
 
 interface QuitState {
   phase: "running" | "asking" | "waiting" | "allowed";
@@ -176,6 +184,7 @@ function handleBeforeQuit(
   quit: QuitState,
   isInstallActive: () => boolean,
   confirmQuit: Effect.Effect<boolean>,
+  installOnQuit: Effect.Effect<boolean>,
 ): void {
   if (quit.phase === "allowed") {
     void runEffect(
@@ -193,8 +202,20 @@ function handleBeforeQuit(
     (answer) => {
       if (quit.phase !== "asking") return;
       delete quit.confirmation;
-      if (answer) void runEffect(finishQuit(quit, "before-quit"));
-      else quit.phase = "running";
+      if (!answer) {
+        quit.phase = "running";
+        return;
+      }
+      void runEffect(
+        Effect.flatMap(installOnQuit, (installing) => {
+          if (!installing) return finishQuit(quit, "before-quit");
+          if (quit.phase !== "asking") return Effect.void;
+          quit.phase = "running";
+          return Effect.flatMap(DesktopState.DesktopState, (state) =>
+            Ref.set(state.quitClosedWindows, false),
+          );
+        }),
+      );
     },
     () => {
       if (quit.phase !== "asking") return;
@@ -261,12 +282,17 @@ const make = (quit: QuitState): DesktopLifecycle["Service"] => ({
       Effect.asVoid,
     );
   }),
-  register: Effect.fn("desktop.lifecycle.register")(function* (isInstallActive, confirmQuit) {
+  register: Effect.fn("desktop.lifecycle.register")(function* (
+    isInstallActive,
+    confirmQuit,
+    installOnQuit = () => Effect.succeed(false),
+  ) {
     const desktopWindow = yield* DesktopWindow.DesktopWindow;
     const electronWindow = yield* ElectronWindow.ElectronWindow;
     const electronApp = yield* ElectronApp.ElectronApp;
     const electronTheme = yield* ElectronTheme.ElectronTheme;
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    const state = yield* DesktopState.DesktopState;
     const context = yield* Effect.context<DesktopLifecycleRegistrationServices>();
     const runEffect = Effect.runPromiseWith(context);
     yield* electronTheme.onUpdated(() => {
@@ -300,6 +326,19 @@ const make = (quit: QuitState): DesktopLifecycle["Service"] => ({
         quit,
         () => environment.platform === "linux" && Effect.runSyncWith(context)(isInstallActive),
         confirmQuit,
+        installOnQuit({
+          beforeStop: desktopWindow.flushMainWindowBounds.pipe(
+            Effect.andThen(Ref.set(state.quitClosedWindows, true)),
+          ),
+          // Without a relaunch, the Mac updater ends the app by a plain quit. Nothing may hold it.
+          afterStop:
+            environment.platform === "darwin"
+              ? Effect.suspend(() => {
+                  quit.phase = "allowed";
+                  return electronWindow.destroyAll.pipe(Effect.ignoreCause({ log: true }));
+                })
+              : Effect.void,
+        }),
       );
     });
     yield* electronApp.on("activate", () => {

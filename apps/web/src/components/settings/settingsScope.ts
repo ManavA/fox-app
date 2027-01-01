@@ -80,7 +80,7 @@ export function resolveSettingsScope(
   if (search.checkout && !search.project) {
     return unavailable(
       "project-required",
-      resolve(msg("Select a project to choose one of its checkouts.")),
+      resolve(msg("Select a project to choose one of its folders.")),
     );
   }
 
@@ -88,7 +88,7 @@ export function resolveSettingsScope(
   if (search.machine && !environment) {
     return unavailable(
       "environment-missing",
-      resolve(msg("This environment is no longer available.")),
+      resolve(msg("This computer is no longer available.")),
     );
   }
 
@@ -105,10 +105,8 @@ export function resolveSettingsScope(
       return unavailable(
         "checkout-missing",
         search.checkout
-          ? resolve(
-              msg("This checkout is no longer available in the selected project and environment."),
-            )
-          : resolve(msg("This project has no checkout on this environment.")),
+          ? resolve(msg("This folder is no longer available in the selected project and computer."))
+          : resolve(msg("This project has no folder on this computer.")),
       );
     }
     if (search.checkout) {
@@ -119,7 +117,7 @@ export function resolveSettingsScope(
       if (!checkoutEnvironment) {
         return unavailable(
           "environment-missing",
-          resolve(msg("This checkout's environment is no longer available.")),
+          resolve(msg("This folder's computer is no longer available.")),
         );
       }
       const sharesEnvironment = group.memberProjects.some(
@@ -141,7 +139,7 @@ export function resolveSettingsScope(
       kind: "project",
       group,
       environmentId: environment?.environmentId ?? null,
-      label: `${group.displayName} / ${environment?.label ?? resolve(msg("All checkouts"))}`,
+      label: `${group.displayName} / ${environment?.label ?? resolve(msg("All folders"))}`,
       members,
       environmentIds: [...new Set(members.map((member) => member.environmentId))],
     };
@@ -157,7 +155,7 @@ export function resolveSettingsScope(
   }
   return {
     kind: "all",
-    label: resolve(msg("All environments")),
+    label: resolve(msg("All computers")),
     members: [],
     environmentIds: environments.map((candidate) => candidate.environmentId),
   };

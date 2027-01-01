@@ -19,11 +19,13 @@ function paintRect(rect: DOMRect, element: Element) {
     const clipsY = style.overflowY !== "visible";
     if (!clipsX && !clipsY) continue;
     const bounds = parent.getBoundingClientRect();
+    const margin =
+      style.overflowX === "clip" ? Number.parseFloat(style.overflowClipMargin) || 0 : 0;
     const viewport = new DOMRect(
-      bounds.x + parent.clientLeft,
-      bounds.y + parent.clientTop,
-      parent.clientWidth,
-      parent.clientHeight,
+      bounds.x + parent.clientLeft - margin,
+      bounds.y + parent.clientTop - margin,
+      parent.clientWidth + 2 * margin,
+      parent.clientHeight + 2 * margin,
     );
     const next = intersection(painted, viewport, clipsX, clipsY);
     if (painted.width - next.width > TOLERANCE || painted.height - next.height > TOLERANCE) {
@@ -47,7 +49,8 @@ export function layoutIssues(root: Element): string[] {
     const node = walker.currentNode;
     const label = node.textContent?.trim();
     const element = node.parentElement;
-    if (!element || !label || element.closest("script, style, svg")) continue;
+    // The light that moves over a running step is a second copy of its text.
+    if (!element || !label || element.closest("script, style, svg, .live-activity-focus")) continue;
     range.selectNodeContents(node);
     for (const rect of range.getClientRects()) {
       const result = paintRect(rect, element);

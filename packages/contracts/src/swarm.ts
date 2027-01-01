@@ -178,6 +178,14 @@ export const RaceEvidence = Schema.Struct({
 });
 export type RaceEvidence = typeof RaceEvidence.Type;
 
+/** A losing folder that stays for ignored files, such as `.env`, that exist only there. */
+export const RaceKeptFolder = Schema.Struct({
+  workerId: Schema.String,
+  /** The first few; a folder ends in a slash. */
+  files: Schema.Array(Schema.String),
+});
+export type RaceKeptFolder = typeof RaceKeptFolder.Type;
+
 export const RaceView = Schema.Struct({
   results: Schema.Record(Schema.String, Schema.NullOr(RaceEvidence)),
   suggestion: Schema.NullOr(
@@ -191,6 +199,7 @@ export const RaceView = Schema.Struct({
   cleanupPending: Schema.Boolean,
   undone: Schema.Boolean,
   availableWorkerIds: Schema.optionalKey(Schema.Array(Schema.String)),
+  keptFolders: Schema.optionalKey(Schema.Array(RaceKeptFolder)),
 });
 export type RaceView = typeof RaceView.Type;
 

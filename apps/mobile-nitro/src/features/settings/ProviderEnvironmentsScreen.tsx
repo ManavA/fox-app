@@ -43,8 +43,8 @@ export function ProviderEnvironmentsScreen() {
         {row === undefined ? (
           <Note key="none">
             {online.length === 0
-              ? m(msg("Connect an environment to change its settings."))
-              : m(msg("This account is no longer set up on a connected environment."))}
+              ? m(msg("Connect a computer to change its settings."))
+              : m(msg("This account is no longer set up on a connected computer."))}
           </Note>
         ) : (
           <AccountEnvironments key="environments" row={row} environments={environments} />
@@ -66,7 +66,7 @@ function AccountEnvironments(props: {
   return (
     <GroupedSection
       separated
-      title={m(msg("Environments"))}
+      title={m(msg("Computers"))}
       {...(readOnly === undefined ? {} : { footer: m(readOnly) })}
     >
       {sortMatrixEnvironments(row, environments).map((environment) => {

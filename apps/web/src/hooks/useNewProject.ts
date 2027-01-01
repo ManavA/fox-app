@@ -76,15 +76,25 @@ export function useNewProject() {
       readonly environmentId: EnvironmentId;
       readonly name: string;
       readonly publishTo: NewProjectPublishTarget | null;
+      readonly parentPath?: string;
+      readonly exactName?: boolean;
     },
     openProject: (projectRef: ScopedProjectRef, project: EnvironmentProject) => Promise<void>,
+    /** Shows a failure in place, and leaves out the message about a project made as asked. */
+    onError?: (error: unknown) => void,
   ): Promise<boolean> => {
     const result = await createNew({
       environmentId: input.environmentId,
-      input: { name: input.name },
+      input: {
+        name: input.name,
+        ...(input.parentPath === undefined ? {} : { parentPath: input.parentPath }),
+        ...(input.exactName === undefined ? {} : { exactName: input.exactName }),
+      },
     });
     if (result._tag === "Failure") {
-      if (!isAtomCommandInterrupted(result)) {
+      if (onError) {
+        onError(squashAtomCommandFailure(result));
+      } else if (!isAtomCommandInterrupted(result)) {
         toastManager.add(
           stackedThreadToast({
             type: "error",
@@ -96,24 +106,15 @@ export function useNewProject() {
       return false;
     }
 
-    const { projectId, workspaceRoot, commitError } = result.value;
-    toastManager.add(
-      stackedThreadToast(
-        commitError === undefined
-          ? {
-              type: "success",
-              title: m(msg`Created ${{ name: input.name }}`),
-              description: workspaceRoot,
-            }
-          : {
-              type: "warning",
-              title: m(msg`Created ${{ name: input.name }} without a first commit`),
-              description: m(
-                msg`${{ error: commitError }} The project is in ${{ path: workspaceRoot }}.`,
-              ),
-            },
-      ),
-    );
+    const { projectId, workspaceRoot } = result.value;
+    if (onError === undefined)
+      toastManager.add(
+        stackedThreadToast({
+          type: "success",
+          title: m(msg`Created ${{ name: input.name }}`),
+          description: workspaceRoot,
+        }),
+      );
     if (input.publishTo) {
       void publishNewRepository({
         environmentId: input.environmentId,

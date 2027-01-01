@@ -54,8 +54,20 @@ const messages = new Map();
 const rows = (id) => {
   if (!messages.has(id))
     messages.set(id, [
-      { id: "message-1", role: "user", text: `Hello from ${label}`, streaming: false, createdAt: time(5) },
-      { id: "message-2", role: "assistant", text: `This is ${label}.`, streaming: false, createdAt: time(4) },
+      {
+        id: "message-1",
+        role: "user",
+        text: `Hello from ${label}`,
+        streaming: false,
+        createdAt: time(5),
+      },
+      {
+        id: "message-2",
+        role: "assistant",
+        text: `This is ${label}.`,
+        streaming: false,
+        createdAt: time(4),
+      },
     ]);
   return messages.get(id);
 };
@@ -156,7 +168,12 @@ const http = NodeHttp.createServer((incoming, response) => {
     });
   if (revoked) return reply(401, {});
   if (path === "/api/auth/session")
-    return reply(200, { authenticated: true, permissions, scopes: permissions, sessionId: "session-1" });
+    return reply(200, {
+      authenticated: true,
+      permissions,
+      scopes: permissions,
+      sessionId: "session-1",
+    });
   if (path.startsWith("/api/auth/websocket-ticket")) return reply(200, { ticket: "fixture" });
   if (path === "/oauth/token")
     return reply(200, { access_token: "fixture", token_type: "DPoP", expires_in: 3600 });
@@ -171,7 +188,8 @@ sockets.on("connection", (connection) => {
   connections.add(connection);
   const send = (message) => connection.readyState === 1 && connection.send(JSON.stringify(message));
   const chunk = (id, ...values) => send({ _tag: "Chunk", requestId: id, values });
-  const exit = (id, value) => send({ _tag: "Exit", requestId: id, exit: { _tag: "Success", value } });
+  const exit = (id, value) =>
+    send({ _tag: "Exit", requestId: id, exit: { _tag: "Success", value } });
   const mine = [];
   const watch = (set, entry) => {
     set.add(entry);
@@ -195,7 +213,12 @@ sockets.on("connection", (connection) => {
         watch(shells, { chunk, id });
         return chunk(id, {
           kind: "snapshot",
-          snapshot: { snapshotSequence: sequence, eventLogId: "log-1", projects, threads: [...threads.values()] },
+          snapshot: {
+            snapshotSequence: sequence,
+            eventLogId: "log-1",
+            projects,
+            threads: [...threads.values()],
+          },
         });
       case "orchestration.subscribeThread":
         watch(chats, { chunk, id, chat: payload.threadId });
@@ -243,7 +266,8 @@ sockets.on("connection", (connection) => {
         screens.set(key, (screens.get(key) ?? "") + payload.data);
         sequence += 1;
         for (const entry of terminals)
-          if (entry.key === key) entry.chunk(entry.id, { type: "output", sequence, data: payload.data });
+          if (entry.key === key)
+            entry.chunk(entry.id, { type: "output", sequence, data: payload.data });
         return exit(id, {});
       }
       case "terminal.resize":
@@ -256,10 +280,23 @@ sockets.on("connection", (connection) => {
             requestId: id,
             exit: {
               _tag: "Failure",
-              cause: [{ _tag: "Fail", error: { _tag: "ThreadTerminalUnavailableError", threadId: "chat-3", reason: "no-session" } }],
+              cause: [
+                {
+                  _tag: "Fail",
+                  error: {
+                    _tag: "ThreadTerminalUnavailableError",
+                    threadId: "chat-3",
+                    reason: "no-session",
+                  },
+                },
+              ],
             },
           });
-        return exit(id, { threadId: payload.threadId, terminalId: "agent-session", status: "running" });
+        return exit(id, {
+          threadId: payload.threadId,
+          terminalId: "agent-session",
+          status: "running",
+        });
       case "terminal.returnThread":
         return exit(id, null);
       case "orchestration.searchThreads":
@@ -267,18 +304,32 @@ sockets.on("connection", (connection) => {
           matches: [...threads.values()]
             .filter((row) => row.title.toLowerCase().includes(payload.query.toLowerCase()))
             .slice(0, 5)
-            .map((row) => ({ threadId: row.id, snippet: `${row.title} on ${label}`, messageId: "message-1" })),
+            .map((row) => ({
+              threadId: row.id,
+              snippet: `${row.title} on ${label}`,
+              messageId: "message-1",
+            })),
         });
       case "projects.searchEntries":
       case "projects.listEntries":
-        return exit(id, { entries: [{ path: `${label.toLowerCase().replaceAll(" ", "-")}.md`, kind: "file" }], truncated: false });
+        return exit(id, {
+          entries: [{ path: `${label.toLowerCase().replaceAll(" ", "-")}.md`, kind: "file" }],
+          truncated: false,
+        });
       case "orchestration.dispatchCommand": {
         sequence += 1;
         const chat = payload.threadId;
         if (payload.type === "thread.create")
-          threads.set(chat, { ...thread(0), id: chat, projectId: payload.projectId, title: payload.title, updatedAt: new Date().toISOString() });
+          threads.set(chat, {
+            ...thread(0),
+            id: chat,
+            projectId: payload.projectId,
+            title: payload.title,
+            updatedAt: new Date().toISOString(),
+          });
         const row = threads.get(chat);
-        if (!row && payload.type?.startsWith("thread.") && !payload.projectId) return exit(id, { sequence });
+        if (!row && payload.type?.startsWith("thread.") && !payload.projectId)
+          return exit(id, { sequence });
         if (payload.type === "message.dispatch") {
           const message = {
             id: payload.messageId,
@@ -290,17 +341,58 @@ sockets.on("connection", (connection) => {
           rows(chat).push(message);
           for (const entry of chats)
             if (entry.chat === chat)
-              entry.chunk(entry.id, { kind: "event", sequence, event: { type: "message.updated", payload: message } });
+              entry.chunk(entry.id, {
+                kind: "event",
+                sequence,
+                event: { type: "message.updated", payload: message },
+              });
         }
         if (payload.type === "runtime-request.respond" && row) delete row.pendingRuntimeRequest;
-        if (payload.type === "thread.metadata.update" && row && payload.title) row.title = payload.title;
+        if (payload.type === "thread.metadata.update" && row && payload.title)
+          row.title = payload.title;
         if (payload.type === "thread.archive") {
           threads.delete(chat);
-          for (const entry of shells) entry.chunk(entry.id, { kind: "thread.removed", location: "active", sequence, threadId: chat });
+          for (const entry of shells)
+            entry.chunk(entry.id, {
+              kind: "thread.removed",
+              location: "active",
+              sequence,
+              threadId: chat,
+            });
         } else if (row) {
-          for (const entry of shells) entry.chunk(entry.id, { kind: "thread.updated", location: "active", sequence, thread: row });
+          for (const entry of shells)
+            entry.chunk(entry.id, {
+              kind: "thread.updated",
+              location: "active",
+              sequence,
+              thread: row,
+            });
         }
         return exit(id, { sequence });
+      }
+      case "sample.plan":
+        return exit(id, { planId: "plan-9" });
+      case "sample.status":
+        return exit(id, { sample: null, parentPath: "/sample", hasPlan: true });
+      case "sample.remove":
+        return exit(id, { projectId: null, keptFolder: null, keptFolders: [`/${label}/shop`] });
+      case "plan.action": {
+        // The first version takes longer than an ordinary request may take. Every other one has changed.
+        if (payload.version === 1)
+          return setTimeout(() => exit(id, { planId: payload.planId }), 32000);
+        return send({
+          _tag: "Exit",
+          requestId: id,
+          exit: {
+            _tag: "Failure",
+            cause: [
+              {
+                _tag: "Fail",
+                error: { _tag: "PlanError", code: "other-version", detail: "The plan changed." },
+              },
+            ],
+          },
+        });
       }
       case "foxdb.indexProject":
         if (index === "ready") return exit(id, null);
@@ -309,19 +401,34 @@ sockets.on("connection", (connection) => {
       case "fox.read":
         if (index === "ready")
           return exit(id, {
-            entries: [{ title: "Keep the pinch point fixed", handle: "g:1", kind: "decision", author: "Sample", at: null, body: null }],
+            entries: [
+              {
+                title: "Keep the pinch point fixed",
+                handle: "g:1",
+                kind: "decision",
+                author: "Sample",
+                at: null,
+                body: null,
+              },
+            ],
             nextCursor: null,
           });
         return send({
           _tag: "Exit",
           requestId: id,
-          exit: { _tag: "Failure", cause: [{ _tag: "Fail", error: { _tag: "FoxError", reason: "unindexed" } }] },
+          exit: {
+            _tag: "Failure",
+            cause: [{ _tag: "Fail", error: { _tag: "FoxError", reason: "unindexed" } }],
+          },
         });
       default:
         return send({
           _tag: "Exit",
           requestId: id,
-          exit: { _tag: "Failure", cause: [{ _tag: "Fail", error: { message: "Not in this sample" } }] },
+          exit: {
+            _tag: "Failure",
+            cause: [{ _tag: "Fail", error: { message: "Not in this sample" } }],
+          },
         });
     }
   });

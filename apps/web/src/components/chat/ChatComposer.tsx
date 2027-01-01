@@ -305,7 +305,11 @@ import { openFileLinkFromChat } from "../files/FilePreviewDialog";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
 import { buildPullRequestReferenceContext } from "../pullRequest/pullRequestDetail.logic";
-import { getComposerPromptInjectionState, getComposerReasoningStep } from "./composerProviderState";
+import {
+  getComposerFastToggle,
+  getComposerPromptInjectionState,
+  getComposerReasoningStep,
+} from "./composerProviderState";
 import { readPromptUltrathink } from "./TraitsPicker";
 import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
 import {
@@ -336,7 +340,6 @@ import { Button } from "../ui/button";
 import { closeOpenPopups } from "../ui/open-popups";
 import { Spinner } from "../ui/spinner";
 import { useManagedPolicy } from "../../state/managedPolicy";
-import { hasProviderSetup } from "./ProviderStatusBanner";
 import { type AppModelOption, getAppModelOptionsForInstance } from "../../modelSelection";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
 import { isVideoAttachment, type SessionPhase, type Thread } from "../../types";
@@ -429,7 +432,17 @@ import {
 } from "@t3tools/client-runtime/model-traits";
 import { getProviderModelCapabilities } from "../../providerModels";
 import { getProviderInstanceSummary } from "@t3tools/client-runtime/provider-status";
-import { type RaceAgentOption, RacePicker, raceAgentKey } from "./RacePicker";
+import type { GoalSettings } from "../goal/GoalPanel";
+import { useGoalComposer } from "../goal/useGoalComposer";
+import { clearRaceRequest, useRaceRequest } from "../ask/askRequests";
+import { useMemoryOffered } from "~/state/memory";
+import { withoutNote } from "../memory/noteText";
+import { askToRemember } from "../memory/rememberStore";
+import { offerRaceChooser } from "./raceChooser";
+import { savedPromptsOfferedAtom, useSavedPrompts } from "../../state/savedPrompts";
+import { applyPrompt, openPromptDialog } from "../prompts/promptDialogStore";
+import { offerPromptTarget } from "../prompts/promptTarget";
+import { type RaceAgentOption, pickRaceAgent, RacePicker, raceAgentKey } from "./RacePicker";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
@@ -488,6 +501,7 @@ export interface ChatComposerHandle {
   ) => boolean;
   replyToResponse: (response: ResponseContextRecord) => boolean;
   openModelPicker: () => void;
+  toggleFast: () => boolean;
   stepReasoningEffort: (direction: 1 | -1) => void;
   toggleModelPicker: () => void;
   openControl: (command: KeybindingCommand) => void;
@@ -657,6 +671,7 @@ export interface ChatComposerProps {
     submissionIntent?: ComposerSubmissionIntent,
   ) => void;
   onRaceSend: (agents: RaceStart["agents"], onStarted: () => void) => Promise<void>;
+  onGoalSend: (goal: GoalSettings, onStarted: () => void) => Promise<void>;
   onSteerNextQueuedMessage: () => boolean;
   /** Queued messages, or background work the thread waits on. */
   threadOwesWork: () => boolean;
@@ -847,6 +862,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onCompactContext,
     onSend,
     onRaceSend,
+    onGoalSend,
     onSteerNextQueuedMessage,
     threadOwesWork,
     captureDetachedSend,
@@ -1352,10 +1368,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const providerCatalogPending = noProviderAvailable && !providerCatalogKnown;
   const showProviderUnavailable = noProviderAvailable && !providerCatalogPending;
   const providerSetupInstanceId = noProviderAvailable
-    ? (unavailableProviderInstanceId ??
-      (lockedProvider === null
-        ? providerInstanceEntries.find((entry) => hasProviderSetup(entry.snapshot))?.instanceId
-        : undefined))
+    ? lockedProvider === null
+      ? undefined
+      : (unavailableProviderInstanceId ?? undefined)
     : undefined;
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   // One object per open, so a late close from an earlier wizard cannot clear a newer one.
@@ -1453,7 +1468,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     orchestrationEnvironment.swarm.raceStart.permissionAtom(environmentId),
   );
   const canWriteRace = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
-  const [racePickerOpen, setRacePickerOpen] = useState(false);
+  const [racePickerShown, setRacePickerOpen] = useState(false);
+  const raceRequest = useRaceRequest(({ request }) =>
+    request !== null && request.threadId === activeThreadId ? request : null,
+  );
+  const racePickerOpen = racePickerShown || (raceRequest !== null && canRace && canWriteRace);
+  const [isComposerModelPickerOpen, setIsComposerModelPickerOpen] = useState(false);
   const [raceSelection, setRaceSelection] = useState<{
     threadId: ThreadId;
     agents: RaceStart["agents"];
@@ -1475,44 +1495,45 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           reason: getProviderInstanceSummary(snapshot, enabled, m).headline,
         }))
     : [];
-  const raceOptions = racePickerOpen
-    ? raceReadyEntries
-        .flatMap((entry) => {
-          return (modelOptionsByInstance.get(entry.instanceId) ?? [])
-            .filter((option) => !option.isUnavailable && !option.isLegacy)
-            .map((model): RaceAgentOption => {
-              const descriptor = getProviderModelCapabilities(
-                entry.models,
-                model.slug,
-                entry.driverKind,
-              ).optionDescriptors?.find(isReasoningSelect);
-              const choices = descriptor ? selectableProviderOptionChoices(descriptor) : [];
-              const fallback =
-                choices.find(({ isDefault }) => isDefault) ??
-                choices.find(({ id }) => id === descriptor?.currentValue) ??
-                choices[0];
-              return {
-                instanceId: entry.instanceId,
-                model: model.slug,
-                name: `${entry.displayName} · ${model.name}`,
-                route: model.subProvider ?? entry.instanceId,
-                ...(descriptor && fallback
-                  ? {
-                      effort: {
-                        id: descriptor.id,
-                        defaultValue: fallback.id,
-                        choices: choices.map(({ id, label }) => ({ value: id, label })),
-                      },
-                    }
-                  : {}),
-                preferred:
-                  entry.driverKind === "codex" &&
-                  /(?:^|[- ])sol(?:$|[- ])/iu.test(`${model.slug} ${model.name}`),
-              };
-            });
-        })
-        .toSorted((a, b) => Number(b.preferred) - Number(a.preferred))
-    : [];
+  const raceOptions =
+    racePickerOpen || isComposerModelPickerOpen
+      ? raceReadyEntries
+          .flatMap((entry) => {
+            return (modelOptionsByInstance.get(entry.instanceId) ?? [])
+              .filter((option) => !option.isUnavailable && !option.isLegacy)
+              .map((model): RaceAgentOption => {
+                const descriptor = getProviderModelCapabilities(
+                  entry.models,
+                  model.slug,
+                  entry.driverKind,
+                ).optionDescriptors?.find(isReasoningSelect);
+                const choices = descriptor ? selectableProviderOptionChoices(descriptor) : [];
+                const fallback =
+                  choices.find(({ isDefault }) => isDefault) ??
+                  choices.find(({ id }) => id === descriptor?.currentValue) ??
+                  choices[0];
+                return {
+                  instanceId: entry.instanceId,
+                  model: model.slug,
+                  name: `${entry.displayName} · ${model.name}`,
+                  route: model.subProvider ?? entry.instanceId,
+                  ...(descriptor && fallback
+                    ? {
+                        effort: {
+                          id: descriptor.id,
+                          defaultValue: fallback.id,
+                          choices: choices.map(({ id, label }) => ({ value: id, label })),
+                        },
+                      }
+                    : {}),
+                  preferred:
+                    entry.driverKind === "codex" &&
+                    /(?:^|[- ])sol(?:$|[- ])/iu.test(`${model.slug} ${model.name}`),
+                };
+              });
+          })
+          .toSorted((a, b) => Number(b.preferred) - Number(a.preferred))
+      : [];
   const raceNames = raceAgents
     .map(
       (agent) =>
@@ -1523,7 +1544,30 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const defaultRaceAgents = [
     raceOptions.find((option) => raceAgentKey(option) === currentRaceKey),
     raceOptions.find((option) => raceAgentKey(option) !== currentRaceKey),
-  ].flatMap((option) => (option ? [{ instanceId: option.instanceId, model: option.model }] : []));
+  ].flatMap((option) =>
+    option
+      ? [
+          pickRaceAgent(
+            option,
+            selectedModelOptionsForDispatch
+              ?.find(({ id }) => id === option.effort?.id)
+              ?.value?.toString(),
+          ),
+        ]
+      : [],
+  );
+  const requestedRaceAgents =
+    raceRequest === null
+      ? []
+      : [
+          ...defaultRaceAgents,
+          ...raceOptions
+            .filter(
+              (option) =>
+                !defaultRaceAgents.some((agent) => raceAgentKey(agent) === raceAgentKey(option)),
+            )
+            .map((option) => pickRaceAgent(option)),
+        ].slice(0, raceRequest.agents);
   const selectedModelForPickerWithCustomFallback = (() => {
     const currentOptions = modelOptionsByInstance.get(selectedInstanceId) ?? [];
     return currentOptions.some((option) => option.slug === selectedModelForPicker)
@@ -1561,7 +1605,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   );
   const [isDragOverComposer, setIsDragOverComposer] = useState(false);
   const [isComposerPrimaryActionsCompact, setIsComposerPrimaryActionsCompact] = useState(false);
-  const [isComposerModelPickerOpen, setIsComposerModelPickerOpen] = useState(false);
   const isMobileViewport = useMediaQuery("max-sm");
   const isSoftwareKeyboardOpen = useSoftwareKeyboardOpen();
   const hasSoftwareKeyboard = useHasSoftwareKeyboard();
@@ -1709,7 +1752,49 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     Object.keys(terminalActions ?? {}) as ComposerSlashCommand[]
   ).filter((command) => terminalActions?.[command] !== undefined);
   const canChooseRace = canRace && canWriteRace && activeThreadId !== null;
-  const raceCommands = canChooseRace ? (["race"] as const) : [];
+  const goalComposer = useGoalComposer({
+    environmentId,
+    projectId: activeProjectId,
+    threadId: activeThreadId,
+    isServerThread: routeKind === "server",
+    hasProviderGoal: activeThread?.goal != null,
+    available: canOperateThread && !isEditingQueuedMessage,
+    questionOpen: activePendingProgress !== null,
+    prompt,
+    onPromptChange: (next) => {
+      // While a question is open this holds the answer to it.
+      if (activePendingProgress === null) promptRef.current = next;
+      setPrompt(next);
+    },
+    onSend: onGoalSend,
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the chooser for the search field while this composer is mounted
+  useEffect(
+    () => (canChooseRace ? offerRaceChooser(() => setRacePickerOpen(true)) : undefined),
+    [canChooseRace],
+  );
+  const canRemember = useMemoryOffered(environmentId) && activeProjectId !== null;
+  const promptsOffered = useAtomValue(savedPromptsOfferedAtom(environmentId));
+  const savedPrompts = useSavedPrompts(
+    environmentId,
+    activeProjectId,
+    promptsOffered && composerTrigger?.kind === "slash-command" && !activePendingProgress,
+  );
+  const rememberNote = (text: string) => {
+    if (activeProjectId !== null)
+      askToRemember({ environmentId, projectId: activeProjectId }, text, (note) => {
+        if (promptRef.current !== text) return;
+        applyPromptReplacementStable(0, text.length - withoutNote(text, note).length, "", {
+          focusEditorAfterReplace: false,
+        });
+      });
+  };
+  const directCommands = [
+    ...(canChooseRace ? (["race"] as const) : []),
+    ...(goalComposer.canOpen ? (["goal"] as const) : []),
+    ...(canRemember ? (["remember"] as const) : []),
+    ...(promptsOffered ? (["save-prompt"] as const) : []),
+  ];
   const composerCommands = activePendingProgress
     ? undefined
     : terminalLook
@@ -1717,7 +1802,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           ...terminalPanelCommands,
           ...(fileStagingLimit !== null ? (["attach"] as const) : []),
           ...(fileStagingLimit !== null && canPickLocalFolder ? (["attach-folder"] as const) : []),
-          ...raceCommands,
+          ...directCommands,
           ...(canOperateThread &&
           !hiddenThread &&
           environmentUnavailable === null &&
@@ -1730,7 +1815,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             ? (["send"] as const)
             : []),
         ] as const)
-      : raceCommands;
+      : directCommands;
   const {
     items: composerMenuItems,
     settledTrigger: settledComposerTrigger,
@@ -1752,6 +1837,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     freshSessionAvailable: props.onFreshSession !== undefined,
     compactSlashCommandAvailable,
     slashCommandAtPromptStart,
+    savedPrompts,
     selectedProvider,
     selectedProviderSkills:
       composerTrigger &&
@@ -2704,11 +2790,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   );
   // The pending Submit button follows the answer's own blockers, matching submitComposer.
   const primaryActionSendDisabledReason =
-    (activePendingProgress ? attachmentBlockReason : sendDisabledReason) ??
-    (speechInput.preparing ? gt`Preparing voice input` : null);
-  const primaryActionEnvironmentUnavailable =
-    environmentUnavailable !== null ||
-    (!activePendingProgress && (noProviderAvailable || projectSelectionRequired));
+    (activePendingProgress
+      ? attachmentBlockReason
+      : showProviderUnavailable
+        ? gt`Connect an agent first`
+        : providerCatalogPending
+          ? gt`Checking agents…`
+          : projectSelectionRequired
+            ? gt`Choose a project above to start a chat`
+            : sendDisabledReason) ?? (speechInput.preparing ? gt`Preparing voice input` : null);
+  const primaryActionEnvironmentUnavailable = environmentUnavailable !== null;
   const composerSuggestionsVisible =
     composerMenuOpen && !hiddenThread && !speechInput.freezesEditor;
   const composerSuggestionListVisible = composerSuggestionsVisible && composerMenuItems.length > 0;
@@ -2876,6 +2967,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       }
       return;
     }
+    if (item.type === "prompt") {
+      const { rangeStart, rangeEnd } = trigger;
+      const expectedText = snapshot.value.slice(rangeStart, rangeEnd);
+      setComposerHighlightedItemId(null);
+      applyPrompt(item.prompt, (text) =>
+        applyPromptReplacementStable(rangeStart, rangeEnd, text, { expectedText }),
+      );
+      return;
+    }
     if (item.type === "slash-command") {
       const terminalAction = terminalActions?.[item.command];
       if (terminalAction) {
@@ -2894,6 +2994,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         item.command === "attach" ||
         item.command === "attach-folder" ||
         item.command === "race" ||
+        item.command === "goal" ||
         item.command === "voice" ||
         item.command === "send"
       ) {
@@ -2913,6 +3014,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           case "race":
             setRacePickerOpen(true);
             break;
+          case "goal":
+            goalComposer.open();
+            break;
           case "voice":
             void speechInput.start();
             break;
@@ -2930,6 +3034,34 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         if (applied) {
           setComposerHighlightedItemId(null);
           setIsComposerModelPickerOpen(true);
+        }
+        return;
+      }
+      if (item.command === "save-prompt") {
+        const applied = applyPromptReplacement(trigger.rangeStart, trigger.rangeEnd, "", {
+          expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
+          focusEditorAfterReplace: false,
+        });
+        if (applied) {
+          setComposerHighlightedItemId(null);
+          openPromptDialog({
+            kind: "save",
+            place: { environmentId, projectId: activeProjectId },
+            text: promptRef.current,
+          });
+        }
+        return;
+      }
+      if (item.command === "remember") {
+        const note =
+          snapshot.value.slice(0, trigger.rangeStart) + snapshot.value.slice(trigger.rangeEnd);
+        const applied = applyPromptReplacement(trigger.rangeStart, trigger.rangeEnd, "", {
+          expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
+          focusEditorAfterReplace: false,
+        });
+        if (applied) {
+          setComposerHighlightedItemId(null);
+          rememberNote(note);
         }
         return;
       }
@@ -3241,6 +3373,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     },
   ) => {
     const sendIntent = options?.staysInThread ? "foreground" : submissionIntent;
+    const noteToKeep = canRemember
+      ? /^\/remember(?:\s+([\s\S]*))?$/u.exec(promptRef.current.trim())
+      : null;
+    if (noteToKeep) {
+      event?.preventDefault();
+      const note = noteToKeep[1] ?? "";
+      applyPromptReplacement(0, promptRef.current.length, note, { focusEditorAfterReplace: false });
+      rememberNote(note);
+      return false;
+    }
     if (voiceInputActive && !options?.afterDictation) {
       event?.preventDefault();
       const queuedOwnerKey = attachmentTargetKey;
@@ -3324,6 +3466,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
     ) {
       event?.preventDefault();
+      if (showProviderUnavailable) {
+        composerFormRef.current
+          ?.querySelector<HTMLElement>("[data-chat-provider-unavailable]")
+          ?.focus();
+      }
       return false;
     }
     if (composerSendHeld) {
@@ -3376,6 +3523,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       if (isSendBusy || environmentUnavailable !== null) return false;
       onResume();
       return true;
+    }
+    if (goalComposer.intercept(promptRef.current)) {
+      event?.preventDefault();
+      return false;
     }
     if (
       raceAgents.length >= 2 &&
@@ -3737,20 +3888,32 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       : expandedControlsIconOnlyBlockCount;
   const raceControls = (
     <>
+      {goalComposer.panel}
       {racePickerOpen && activeThreadId !== null ? (
         <RacePicker
-          key={activeThreadId}
+          key={`${activeThreadId}:${raceRequest?.agents ?? 0}`}
           options={raceOptions}
           unavailable={raceUnavailable}
           onOpenProvider={(instanceId) => {
             setRacePickerOpen(false);
+            clearRaceRequest();
             void navigate({ to: "/settings/providers", search: { environmentId, instanceId } });
           }}
-          initial={raceAgents.length > 0 ? raceAgents : defaultRaceAgents}
-          onClose={() => setRacePickerOpen(false)}
+          initial={
+            raceAgents.length > 0
+              ? raceAgents
+              : raceRequest === null
+                ? defaultRaceAgents
+                : requestedRaceAgents
+          }
+          onClose={() => {
+            setRacePickerOpen(false);
+            clearRaceRequest();
+          }}
           onChoose={(agents) => {
             setRaceSelection(agents.length === 0 ? null : { threadId: activeThreadId, agents });
             setRacePickerOpen(false);
+            clearRaceRequest();
           }}
         />
       ) : null}
@@ -3773,7 +3936,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           terminalLook={terminalLook}
           terminalContextUsed={props.terminalStatus?.contextUsed}
           onRace={canChooseRace ? () => setRacePickerOpen(true) : undefined}
+          inlineRace={
+            canChooseRace && !terminalLook && activeThreadId !== null
+              ? {
+                  options: raceOptions,
+                  initial: raceAgents.length > 0 ? raceAgents : defaultRaceAgents,
+                  onChoose: (agents) => setRaceSelection({ threadId: activeThreadId, agents }),
+                }
+              : undefined
+          }
           raceCount={raceAgents.length}
+          onGoal={goalComposer.canOpen ? goalComposer.open : undefined}
           environmentId={environmentId}
           workspaceCwd={gitCwd}
           projectId={activeProjectId}
@@ -4243,6 +4416,30 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     return inserted;
   };
   const insertComposerTextAtEndStable = useStableCallback(insertComposerTextAtEnd);
+  const insertSavedPrompt = useStableCallback((text: string) =>
+    insertComposerTextAtEnd(text, { ensureLeadingBoundary: true }),
+  );
+  const openSavedPrompts = useStableCallback(() =>
+    openPromptDialog({
+      kind: "list",
+      place: { environmentId, projectId: activeProjectId },
+      text: promptRef.current,
+      onUse: insertSavedPrompt,
+    }),
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this message field for saved prompts picked in the search field while it is mounted
+  useEffect(
+    () =>
+      promptsOffered
+        ? offerPromptTarget({
+            field: composerFormRef.current,
+            place: { environmentId, projectId: activeProjectId },
+            readText: () => promptRef.current,
+            use: insertSavedPrompt,
+          })
+        : undefined,
+    [promptsOffered, environmentId, activeProjectId, promptRef, insertSavedPrompt],
+  );
 
   const insertComposerFolders = async (
     folders: readonly { readonly name: string; readonly path: string | null }[],
@@ -4770,7 +4967,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             isEnvironmentRequestInvalidError(error) &&
             error.reason === "thread_transcript_too_large"
               ? gt`This chat exceeds the attachment size limit. Try a shorter chat.`
-              : gt`Check that its environment is connected and up to date, then try again.`,
+              : gt`Check that its computer is connected and up to date, then try again.`,
         });
       }
       toastManager.close(loadingToast);
@@ -5016,6 +5213,28 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         return true;
       },
       openModelPicker: openModelPickerStable,
+      toggleFast: () => {
+        if (noProviderAvailable || pendingUserInputs.length > 0 || isEditingQueuedMessage)
+          return false;
+        const options = getComposerFastToggle({
+          provider: selectedProvider,
+          instanceId: selectedInstanceId,
+          model: selectedModel,
+          models: selectedProviderModels,
+          modelOptions: composerModelOptions?.[selectedInstanceId],
+          reportedModelSelection,
+        });
+        if (!options) return false;
+        useComposerDraftStore
+          .getState()
+          .setProviderModelOptions(composerDraftTarget, selectedProvider, options, {
+            instanceId: selectedInstanceId,
+            model: selectedModel,
+            persistSticky: true,
+          });
+        applyThreadModelPick(composerDraftTarget);
+        return true;
+      },
       stepReasoningEffort: (direction) => {
         if (noProviderAvailable || pendingUserInputs.length > 0 || isEditingQueuedMessage) {
           return;
@@ -5340,6 +5559,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         onAddSecret={
           canStorePastedSecrets && !requiresSelections ? () => openAddSecret() : undefined
         }
+        onPrompts={promptsOffered && !activePendingProgress ? openSavedPrompts : undefined}
       />
     ) : null;
   // Resolved outside the footer's JSX: inline, the prompt becomes a dependency of the whole footer and every typed character rebuilds it.
@@ -5487,7 +5707,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             data-chat-composer-surface="true"
             data-chat-composer-mobile-collapsed={isComposerCollapsedMobile ? "true" : "false"}
             className={cn(
-              "rounded-2xl transition-[background-color] duration-200",
+              "rounded-2xl transition-[background-color]",
               "in-data-[thread-context-over]:bg-accent/45 in-data-[thread-context-over]:ring-1 in-data-[thread-context-over]:ring-inset in-data-[thread-context-over]:ring-primary/70",
               isDragOverComposer ? "bg-accent/45 ring-1 ring-inset ring-primary/70" : null,
               projectSelectionRequired ? "opacity-75" : null,
@@ -5516,7 +5736,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       theme={resolvedTheme}
                     />
                   ) : showProviderUnavailable ? (
-                    gt`Enable a provider in Settings`
+                    gt`Connect an agent first`
                   ) : prompt.length === 0 && !terminalLook && offeredPromptSuggestion !== null ? (
                     <span dir="auto" className="block truncate text-start">
                       {offeredPromptSuggestion}
@@ -5671,10 +5891,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     ? ""
                     : undefined
                 }
-                className={cn(
-                  "relative transition-opacity duration-150",
-                  composerSendHeld && "opacity-65",
-                )}
+                className={cn("relative transition-opacity", composerSendHeld && "opacity-65")}
               >
                 {previewFile && !speechInput.freezesEditor ? (
                   <ComposerFilePreviewDialog
@@ -5736,7 +5953,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                           : projectSelectionRequired
                             ? gt`Choose a project above to start a chat`
                             : showProviderUnavailable
-                              ? gt`Enable a provider in Settings to send a message`
+                              ? gt`Connect an agent first`
                               : terminalLook
                                 ? ""
                                 : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
@@ -5758,14 +5975,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             if (accepted !== null) applyPromptReplacementStable(0, 0, accepted);
                           }}
                         >
-                          <span className="pointer-coarse:hidden">
+                          <span className="max-sm:hidden pointer-coarse:hidden">
                             <Kbd dir="ltr" variant="outline">
                               ⇥ Tab
                             </Kbd>
                           </span>
                           <span
                             aria-hidden="true"
-                            className="hidden h-5 items-center justify-center rounded-full border border-foreground/15 px-1.5 text-muted-foreground pointer-coarse:inline-flex"
+                            className="hidden h-5 items-center justify-center rounded-full border border-foreground/15 px-1.5 text-muted-foreground max-sm:inline-flex pointer-coarse:inline-flex"
                           >
                             <ArrowRightIcon className="size-3.5" />
                           </span>

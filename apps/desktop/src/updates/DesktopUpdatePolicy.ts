@@ -21,6 +21,8 @@ export interface UpdatePolicy {
   readonly mode: ManagedUpdatesMode;
   readonly feedUrl: string | undefined;
   readonly allowNightly: boolean;
+  readonly holdVersion?: string;
+  readonly installWindow?: { readonly startHour: number; readonly endHour: number };
   /** Why the updater is restricted, shown in place of update actions; `null` when unmanaged. */
   readonly message: string | null;
 }
@@ -41,6 +43,8 @@ function resolveUpdatePolicy(document: ManagedPolicyDocument | undefined): Updat
   if (document === undefined || updates === undefined) return unmanagedUpdatePolicy;
   return {
     mode: updates.mode,
+    ...(updates.holdVersion === undefined ? {} : { holdVersion: updates.holdVersion }),
+    ...(updates.installWindow === undefined ? {} : { installWindow: updates.installWindow }),
     feedUrl: updates.feedUrl,
     allowNightly: updates.allowNightly ?? true,
     message: managedUpdatesMessage(document.organization),

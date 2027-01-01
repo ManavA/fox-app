@@ -324,7 +324,7 @@ describe("remote environment authorization", () => {
       attempts[1]?.resolve(
         Response.json({
           environmentId: "environment-remote",
-          label: "Remote environment",
+          label: "Remote computer",
           platform: { os: "linux", arch: "x64" },
           serverVersion: "0.0.0-test",
           capabilities: { repositoryIdentity: true },

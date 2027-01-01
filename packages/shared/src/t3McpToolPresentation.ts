@@ -304,6 +304,11 @@ const T3_MCP_TOOL_DEFINITIONS = {
     "browser",
     "Snapshot the preview page",
   ),
+  preview_compare: tool(
+    ["Compare", "Comparing", "Compared", "pages before and after"],
+    "browser",
+    "browser",
+  ),
   preview_act: tool(["Use", "Using", "Used", "the preview browser"], "browser", "browser"),
   preview_click: tool(
     ["Click", "Clicking", "Clicked", "in the preview browser"],
@@ -378,6 +383,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
     "computer",
     "device",
   ),
+  computer_task: tool(["Run", "Running", "Ran", "a taught task"], "computer", "device"),
   device_list: tool(["List", "Listing", "Listed", "simulators and emulators"], "device", "device"),
   device_open: tool(
     ["Open", "Opening", "Opened", "a device in the Device panel"],
@@ -400,6 +406,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
     "question-respond",
   ),
   t3_workflow: tool(["Use", "Using", "Used", "workflow runs"], "thread-send"),
+  t3_plan: tool(["Use", "Using", "Used", "plans"], "thread-send"),
   t3_submit_output: tool(["Submit", "Submitting", "Submitted", "the result"], "thread-send"),
   t3_queue_list: tool(["List", "Listing", "Listed", "queued messages"], "queue-list"),
   t3_queue_read: tool(["Read", "Reading", "Read", "a queued message"], "queue-read"),
@@ -507,8 +514,8 @@ const T3_MCP_TOOL_DEFINITIONS = {
   html_preview: tool(["Preview", "Previewing", "Previewed", "an HTML page"], "html-preview"),
   html_render: tool(["Render", "Rendering", "Rendered", "an HTML page"], "html-render"),
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
-  t3_feedback: tool(["Write", "Writing", "Wrote", "T3 feedback"], "feedback"),
-  tool_search: tool(["Search", "Searching", "Searched", "T3 tools"], "tool-search"),
+  t3_feedback: tool(["Write", "Writing", "Wrote", "Fox feedback"], "feedback"),
+  tool_search: tool(["Search", "Searching", "Searched", "Fox tools"], "tool-search"),
 } satisfies Record<string, T3McpToolDefinition>;
 
 /** Every T3 MCP tool with row and summary copy; the server type-checks its toolkits against it. */

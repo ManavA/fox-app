@@ -100,7 +100,7 @@ export function useCloudLinkController(environmentId: EnvironmentId | null) {
     setTunnelLimit(null);
     const target = cloudLinkState.target;
     if (!target) {
-      reportUpdateFailure(new Error(m(msg("Choose an environment first."))));
+      reportUpdateFailure(new Error(m(msg("Choose a computer first."))));
       return false;
     }
     const change = await reconcileCloudLink(

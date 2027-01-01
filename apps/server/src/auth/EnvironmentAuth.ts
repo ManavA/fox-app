@@ -3,8 +3,10 @@ import {
   AuthAccessTokenType,
   AuthAccessWriteScope,
   AuthRelayWriteScope,
+  AuthSettingsWriteScope,
   AuthMcpClientAccess,
   AuthOrchestrationOperateScope,
+  AuthTerminalOperateScope,
   AuthAdministrativeClientScopes,
   AuthStandardClientScopes,
   authScopeResponse,
@@ -109,6 +111,10 @@ const PEER_LINK_RENEWAL_STEP = Duration.days(1);
 const RENEWABLE_ACCESS_TOKEN_TTL = Duration.hours(1);
 const RENEWABLE_SESSION_WINDOW = Duration.days(30);
 const PAIRING_LINK_SUBJECT = "one-time-token";
+/** Pairing links from the command line or from a script's session: an agent can make those too. */
+export const COMMAND_PAIRING_SUBJECT = "command-line-token";
+/** Pairing links that an app made which Fox knows to be the person's. */
+export const PERSON_PAIRING_SUBJECT = "person-pairing-link";
 const DEV_TOKEN_CHILD_SUBJECT = "reusable-dev-token-child";
 
 // Fox Connect logins last 50 to 60 minutes, so apps that signed in together do not all ask the relay
@@ -149,16 +155,25 @@ export interface AuthenticatedSession {
   readonly origin?: OrchestrationV2LinkOrigin;
   readonly expiresAt?: DateTime.DateTime;
   readonly deviceType?: AuthClientMetadata["deviceType"];
+  readonly deviceName?: string;
 }
 
 /** Desktop, a paired phone or browser, and the hosted app. A token from the command line is none. */
 const PERSON_SUBJECTS: ReadonlySet<string> = new Set([
   "desktop-bootstrap",
+  PairingGrantStore.AGENT_DESKTOP_SUBJECT,
   PAIRING_LINK_SUBJECT,
+  PERSON_PAIRING_SUBJECT,
+  COMMAND_PAIRING_SUBJECT,
   CLOUD_CONNECT_SUBJECT,
   INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT,
   DEV_TOKEN_CHILD_SUBJECT,
 ]);
+/**
+ * Sign-ins of the person: the Fox window, unless an agent started its server with its own secret,
+ * and links made in it or in an app it let in. For every other one an agent may have run the command.
+ */
+const KNOWN_SUBJECTS: ReadonlySet<string> = new Set(["desktop-bootstrap", PERSON_PAIRING_SUBJECT]);
 
 /** Whether a session is an app of the person here: no agent, script or paired computer's client. */
 export const isPersonsClient = ({
@@ -171,6 +186,26 @@ export const isPersonsClient = ({
   origin === undefined &&
   pairedSessionId === undefined &&
   deviceType !== "bot";
+
+/** Whether the person can allow this app, in the Fox window, to say yes to plans. */
+export const mayAskToApprovePlans = (session: AuthenticatedSession) =>
+  isPersonsClient(session) &&
+  session.scopes.includes(AuthOrchestrationOperateScope) &&
+  session.scopes.includes(AuthTerminalOperateScope);
+
+/** Whether a session may say yes to a plan without having been allowed to. */
+export const mayApprovePlans = (session: AuthenticatedSession) =>
+  mayAskToApprovePlans(session) && KNOWN_SUBJECTS.has(session.subject);
+
+/** The Fox window on this computer. */
+export const isFoxWindow = (session: AuthenticatedSession) =>
+  mayAskToApprovePlans(session) && session.subject === "desktop-bootstrap";
+
+export const mayManageLocalModels = (session: AuthenticatedSession) =>
+  isPersonsClient(session) &&
+  (session.subject === "desktop-bootstrap" ||
+    session.subject === INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT) &&
+  session.scopes.includes(AuthSettingsWriteScope);
 
 /** Only the person here says which programs end; a paired computer or an agent must not. */
 export const mayAnswerForPrograms = (
@@ -1006,6 +1041,7 @@ export const make = Effect.gen(function* () {
           subject: session.subject,
           method: session.method,
           deviceType: session.client.deviceType,
+          deviceName: clientSessionLabel(session.client).trim().slice(0, 128),
           scopes: scopesInUse(session),
           ...(session.proofKeyThumbprint ? { proofKeyThumbprint: session.proofKeyThumbprint } : {}),
           ...(session.pairedSessionId ? { pairedSessionId: session.pairedSessionId } : {}),
@@ -1347,7 +1383,9 @@ export const make = Effect.gen(function* () {
               const renewable =
                 input?.proofKeyThumbprint !== undefined &&
                 grant.method === "one-time-token" &&
-                grant.subject === PAIRING_LINK_SUBJECT;
+                (grant.subject === PAIRING_LINK_SUBJECT ||
+                  grant.subject === PERSON_PAIRING_SUBJECT ||
+                  grant.subject === COMMAND_PAIRING_SUBJECT);
               if (renewable && input?.consumeProof !== undefined) {
                 yield* input.consumeProof;
               }
@@ -1459,7 +1497,20 @@ export const make = Effect.gen(function* () {
     const paired = Option.getOrUndefined(
       yield* sessions.pairedSessionOf(input.callerSessionId).pipe(mapSessionVerificationErrors),
     );
-    return yield* whilePairLetsIn(paired, createPairingLinkLocked(input, paired));
+    const caller = (yield* sessions
+      .listActive()
+      .pipe(Effect.mapError((cause) => new ServerAuthPairingLinkCreationError({ cause })))).find(
+      (session) => session.sessionId === input.callerSessionId,
+    );
+    const vouched =
+      caller !== undefined &&
+      KNOWN_SUBJECTS.has(caller.subject) &&
+      caller.client.deviceType !== "bot";
+    const link =
+      (input.subject ?? PAIRING_LINK_SUBJECT) === PAIRING_LINK_SUBJECT
+        ? { ...input, subject: vouched ? PERSON_PAIRING_SUBJECT : COMMAND_PAIRING_SUBJECT }
+        : input;
+    return yield* whilePairLetsIn(paired, createPairingLinkLocked(link, paired));
   }, connectTrustLock.withPermits(1));
 
   const listPairingLinks: EnvironmentAuth["Service"]["listPairingLinks"] = (input) =>
@@ -1853,6 +1904,7 @@ export const make = Effect.gen(function* () {
             subject: session.subject,
             method: session.method,
             deviceType: session.client.deviceType,
+            deviceName: clientSessionLabel(session.client).trim().slice(0, 128),
             scopes: scopesInUse(session),
             ...(session.proofKeyThumbprint
               ? { proofKeyThumbprint: session.proofKeyThumbprint }
@@ -2083,7 +2135,10 @@ const mcpApprovalLevel = (subject: string): AuthMcpClientAccess | undefined => {
 };
 
 /** Subjects of sessions and links a pairing link created, keyed by how the client paired. */
-const LINK_PAIRED_SUBJECTS = { link: "one-time-token", connect: CLOUD_CONNECT_SUBJECT } as const;
+const LINK_PAIRED_SUBJECTS = {
+  link: [PAIRING_LINK_SUBJECT, PERSON_PAIRING_SUBJECT, COMMAND_PAIRING_SUBJECT],
+  connect: [CLOUD_CONNECT_SUBJECT],
+} as const;
 
 /**
  * Revokes sessions and unused links from pairing the policy no longer allows, so a policy rolled
@@ -2100,8 +2155,10 @@ const revokePairedClientsThePolicyDisallows = Effect.fn(
 ) {
   const remoteAllowed = ManagedLimits.allowsRemoteClients(policy);
   const disallowed = new Set<string>();
-  if (!remoteAllowed) disallowed.add(LINK_PAIRED_SUBJECTS.link);
-  if (!ManagedLimits.allowsConnect(policy)) disallowed.add(LINK_PAIRED_SUBJECTS.connect);
+  const disallow = (subjects: ReadonlyArray<string>) =>
+    subjects.forEach((subject) => disallowed.add(subject));
+  if (!remoteAllowed) disallow(LINK_PAIRED_SUBJECTS.link);
+  if (!ManagedLimits.allowsConnect(policy)) disallow(LINK_PAIRED_SUBJECTS.connect);
   if (disallowed.size === 0) return;
   const sessions = (yield* stores.sessions.listActive()).filter(
     (session) =>

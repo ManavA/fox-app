@@ -8,6 +8,7 @@ import { T, useGT, useMessages } from "gt-react";
 
 import { agentWorkingSince, describeAgentRow } from "../../state/agentList";
 import { cn } from "../../lib/utils";
+import { trackNeedsYouSection } from "../../state/needsYouInView";
 import { Button } from "../ui/button";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -27,7 +28,7 @@ export function AgentSectionHeader(props: {
   const gt = useGT();
   const label = {
     "needs-you": gt({ context: "sidebar section: agents waiting for the user" })`Needs you`,
-    done: gt({ context: "sidebar section" })`Done`,
+    done: gt({ context: "sidebar section" })`New results`,
     working: gt({ context: "sidebar section" })`Working`,
     idle: gt({ context: "sidebar section" })`Idle`,
   }[props.state];
@@ -35,6 +36,7 @@ export function AgentSectionHeader(props: {
     <li
       data-thread-selection-safe
       data-testid={`sidebar-agents-${props.state}`}
+      ref={props.state === "needs-you" ? trackNeedsYouSection : undefined}
       className="relative mx-0.5 flex h-8 list-none items-center"
     >
       <CollapsibleSectionHeader

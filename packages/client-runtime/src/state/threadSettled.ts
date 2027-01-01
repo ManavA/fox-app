@@ -74,7 +74,7 @@ export function hasQueuedTurnStart(
 }
 
 export interface ThreadSnoozeShell extends QueuedThreadShell {
-  readonly source?: Pick<EnvironmentThreadShell["source"], "pendingRuntimeRequest">;
+  readonly source?: Pick<EnvironmentThreadShell["source"], "pendingRuntimeRequest"> | undefined;
   readonly snoozedUntil?: string | null;
   readonly snoozedAt?: string | null;
   readonly hasPendingApprovals: boolean;
@@ -213,7 +213,7 @@ const WEEKDAY_INDEX = {
   saturday: 6,
 } as const;
 
-function isIndefiniteSnooze(snoozedUntil: string): boolean {
+export function isIndefiniteSnooze(snoozedUntil: string): boolean {
   return Date.parse(snoozedUntil) >= Date.parse(INDEFINITE_SNOOZE_UNTIL);
 }
 
@@ -235,6 +235,21 @@ let timeOfDayFormat: Intl.DateTimeFormat | undefined;
 function snoozeTimeOfDayLabel(date: Date): string {
   timeOfDayFormat ??= new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
   return timeOfDayFormat.format(date);
+}
+
+const wakeDayFormats = new Map<string, Intl.DateTimeFormat>();
+function snoozeWakeDayLabel(
+  date: Date,
+  locale: string | undefined,
+  options: Intl.DateTimeFormatOptions,
+): string {
+  const key = `${locale}:${options.weekday}:${options.year}`;
+  let format = wakeDayFormats.get(key);
+  if (!format) {
+    format = new Intl.DateTimeFormat(locale, options);
+    wakeDayFormats.set(key, format);
+  }
+  return format.format(date);
 }
 
 // Build the local date and time in one constructor call: advancing a Date that sits
@@ -384,7 +399,7 @@ export function resolveSnoozePreset(
     whenLabel:
       labelNamesDay || wake.toDateString() === now.toDateString()
         ? time
-        : `${wake.toLocaleDateString(locale, day)} ${time}`,
+        : `${snoozeWakeDayLabel(wake, locale, day)} ${time}`,
     snoozedUntil: wake.toISOString(),
   };
 }

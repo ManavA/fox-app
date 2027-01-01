@@ -1,4 +1,4 @@
-import { LINK_MAX_MESSAGE_BYTES, LINK_RATE } from "./protocol.ts";
+import { LINK_MAX_MESSAGE_BYTES, LINK_RATE, type LinkRate } from "./protocol.ts";
 
 /** Many byte streams over one connection, so that two devices need only one to the relay. */
 export interface ByteStream {
@@ -52,6 +52,7 @@ class Pace {
   #messages = LINK_RATE.messagesAtOnce * RATE_SHARE;
   #bytes = LINK_RATE.bytesAtOnce * RATE_SHARE;
   #at: number;
+  rate = LINK_RATE;
 
   constructor(clock: StreamClock) {
     this.#clock = clock;
@@ -61,7 +62,7 @@ class Pace {
   async take(size: number) {
     const now = this.#clock.now();
     const seconds = Math.max(0, now - this.#at) / 1_000;
-    const { messagesAtOnce, messagesPerSecond, bytesAtOnce, bytesPerSecond } = LINK_RATE;
+    const { messagesAtOnce, messagesPerSecond, bytesAtOnce, bytesPerSecond } = this.rate;
     this.#at = now;
     this.#messages =
       Math.min(messagesAtOnce, this.#messages / RATE_SHARE + seconds * messagesPerSecond) *
@@ -365,6 +366,11 @@ export class Streams {
     const added = this.#add(id);
     this.#send(frame(ACCEPT, id));
     this.#onStream(added);
+  }
+
+  /** What the relay lets this connection send. */
+  slowTo(rate: LinkRate) {
+    this.#pace.rate = rate;
   }
 
   failAll(message: string) {

@@ -66,7 +66,7 @@ export function UsageAccessCard({ prompts }: { readonly prompts: readonly UsageA
     setError(
       cause instanceof Error
         ? (errorDisplayMessage(cause, messages) ?? cause.message)
-        : gt`The environment's settings haven't loaded yet.`,
+        : gt`The computer's settings haven't loaded yet.`,
     );
   };
 

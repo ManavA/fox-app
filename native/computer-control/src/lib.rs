@@ -9,7 +9,11 @@ mod model;
 #[cfg(unix)]
 mod parent;
 mod protocol;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod recorder;
 mod refuse;
+#[cfg(all(target_os = "linux", feature = "rehearse"))]
+mod rehearse;
 mod roles;
 mod session;
 mod settle;

@@ -1,3 +1,4 @@
+import { isMotionReduced, motionTiming } from "../motion";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import {
@@ -48,6 +49,7 @@ import {
   type PreviousWorktreeSeed,
   resolveContextStripLabelsCompact,
   resolveCurrentWorkspaceLabel,
+  newWorktreeLabel,
   resolveEnvModeLabel,
   resolveLockedWorkspaceLabel,
   resolvePreviousWorktreeLabel,
@@ -150,6 +152,8 @@ interface BranchToolbarProps {
   draftId?: DraftId;
   onEnvModeChange: (mode: EnvMode) => void;
   envMode: EnvMode;
+  /** Uncommitted files that a new worktree starts with. */
+  copiedFiles?: number;
   activeThreadBranchOverride?: string | null;
   onActiveThreadBranchOverrideChange?: (branch: string | null) => void;
   startFromOrigin: boolean;
@@ -226,6 +230,7 @@ interface RunContextSelectorProps {
   showEnvironmentIndicator: boolean;
   onEnvironmentChange: ((environmentId: EnvironmentId) => void) | undefined;
   effectiveEnvMode: EnvMode;
+  copiedFiles: number;
   activeWorktreePath: string | null;
   onEnvModeChange: (mode: EnvMode) => void;
   previousWorktreeLabel: string | null;
@@ -256,6 +261,7 @@ const RunContextSelector = memo(function RunContextSelector({
   showEnvironmentIndicator: showToolbarMachine,
   onEnvironmentChange,
   effectiveEnvMode: requestedEnvMode,
+  copiedFiles,
   activeWorktreePath,
   onEnvModeChange,
   previousWorktreeLabel,
@@ -292,9 +298,9 @@ const RunContextSelector = memo(function RunContextSelector({
     : envModeLocked
       ? resolveLockedWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m)
       : effectiveEnvMode === "worktree"
-        ? resolveEnvModeLabel("worktree", m)
+        ? newWorktreeLabel(copiedFiles, m)
         : mode === "toolbar" && activeWorktreePath === null
-          ? gt`Checkout`
+          ? gt`Folder`
           : resolveCurrentWorkspaceLabel(activeWorktreePath, m);
   const isPanel = mode !== "toolbar" && !status;
   const showMachineMenu = mode !== "workspace" && (showEnvironmentPicker || addTargets.length > 0);
@@ -325,7 +331,7 @@ const RunContextSelector = memo(function RunContextSelector({
       label={
         isPanel ? (
           forceNewWorktree ? (
-            gt`Each model starts in its own worktree.`
+            gt`Each model starts in its own folder copy.`
           ) : workspacePath ? (
             <bdi dir="ltr">{workspacePath}</bdi>
           ) : (
@@ -454,12 +460,13 @@ const RunContextSelector = memo(function RunContextSelector({
           terminalLook
             ? gt`Folder: ${{ path: terminalFolder }}`
             : status
-              ? (statusLabel ?? gt`Checkout`)
+              ? (statusLabel ?? gt`Folder`)
               : panelLabel
         }
         data-look-folder={terminalLook ? "" : undefined}
-        title={status ? (statusLabel ?? gt`Checkout`) : undefined}
+        title={status ? (statusLabel ?? gt`Folder`) : undefined}
         data-composer-context-control
+        data-calm-reveal={status && iconOnly ? "" : undefined}
         data-checkout-menu-trigger={status && iconOnly ? "" : undefined}
         data-composer-shortcut={[
           canShowMachineMenu && showEnvironmentPicker ? "composer.host" : "",
@@ -565,7 +572,7 @@ const RunContextSelector = memo(function RunContextSelector({
                     <span className={ADD_TO_MACHINE_LABEL_CLASS}>
                       <PlusIcon className="size-3" />
                       <span className="min-w-0 truncate">
-                        <T>Add to another machine</T>
+                        <T>Add to another computer</T>
                       </span>
                     </span>
                   </MenuSubTrigger>
@@ -622,7 +629,7 @@ const RunContextSelector = memo(function RunContextSelector({
               <MenuRadioItem disabled={envModeLocked} value="worktree" closeOnClick>
                 <span className="flex min-w-0 items-center gap-1.5">
                   <FolderGit2Icon className="size-3" />
-                  <span className="min-w-0 truncate">{resolveEnvModeLabel("worktree", m)}</span>
+                  <span className="min-w-0 truncate">{newWorktreeLabel(copiedFiles, m)}</span>
                 </span>
               </MenuRadioItem>
               {previousWorktreeLabel ? (
@@ -639,8 +646,6 @@ const RunContextSelector = memo(function RunContextSelector({
   );
 });
 
-const COMPOSER_CONTEXT_MOTION_DURATION_MS = 180;
-const COMPOSER_CONTEXT_MOTION_EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
 const COMPOSER_CONTEXT_LABEL_SELECTOR = "[data-composer-label]";
 
 /** A hidden or squeezed label's scrollWidth loses its tail, causing label/icon flapping. */
@@ -662,7 +667,7 @@ function animateLabelWidths(
 ) {
   for (const animation of animations.values()) animation.cancel();
   animations.clear();
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (isMotionReduced()) return;
 
   for (const [label, previousRect] of previousRects) {
     if (!label.isConnected) continue;
@@ -675,8 +680,7 @@ function animateLabelWidths(
         { width: `${nextWidth}px`, maxWidth: `${nextWidth}px` },
       ],
       {
-        duration: COMPOSER_CONTEXT_MOTION_DURATION_MS,
-        easing: COMPOSER_CONTEXT_MOTION_EASING,
+        ...motionTiming("move"),
         fill: "backwards",
       },
     );
@@ -818,6 +822,7 @@ export const BranchToolbar = memo(function BranchToolbar({
   draftId,
   onEnvModeChange,
   envMode,
+  copiedFiles = 0,
   activeThreadBranchOverride,
   onActiveThreadBranchOverrideChange,
   startFromOrigin,
@@ -926,6 +931,7 @@ export const BranchToolbar = memo(function BranchToolbar({
     showEnvironmentIndicator,
     onEnvironmentChange,
     effectiveEnvMode,
+    copiedFiles,
     activeWorktreePath,
     onEnvModeChange,
     previousWorktreeLabel,
@@ -1049,6 +1055,7 @@ export const BranchToolbar = memo(function BranchToolbar({
               forceNewWorktree={forceNewWorktree}
               envLocked={envModeLocked}
               effectiveEnvMode={effectiveEnvMode}
+              copiedFiles={copiedFiles}
               activeWorktreePath={activeWorktreePath}
               onEnvModeChange={onEnvModeChange}
               previousWorktreeLabel={previousWorktreeLabel}
@@ -1079,9 +1086,9 @@ export const BranchToolbar = memo(function BranchToolbar({
                 )}
           </span>
         ) : null
-      ) : (
+      ) : effectiveEnvMode === "worktree" || activeWorktreePath !== null ? (
         branchSelector
-      )}
+      ) : null}
       {trailing}
       {checkoutMenu ? (
         <RunContextSelector

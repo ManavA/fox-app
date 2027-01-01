@@ -11,7 +11,6 @@ import * as Metric from "effect/Metric";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
-import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
@@ -19,6 +18,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as ServerConfig from "../config.ts";
 import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
 import * as Metrics from "./Metrics.ts";
+import { everyWithoutRuntime } from "./everyWithoutRuntime.ts";
 
 // Lag is measured against this timer, so a stall can be undercounted by up to LAG_TIMER_MS.
 const LAG_TIMER_MS = 1000;
@@ -87,10 +87,7 @@ export const makeLagTracker = (timerMs: number, startedAt: number) => {
 
 const makeNodeSampler = Effect.gen(function* () {
   const lag = makeLagTracker(LAG_TIMER_MS, NodePerfHooks.performance.now());
-  yield* Effect.sync(() => lag.tick(NodePerfHooks.performance.now())).pipe(
-    Effect.repeat(Schedule.spaced(`${LAG_TIMER_MS} millis`)),
-    Effect.forkScoped,
-  );
+  yield* everyWithoutRuntime(LAG_TIMER_MS, () => lag.tick(NodePerfHooks.performance.now()));
   let elu = NodePerfHooks.performance.eventLoopUtilization();
   let usage = process.resourceUsage();
   let sampledAt = NodePerfHooks.performance.now();

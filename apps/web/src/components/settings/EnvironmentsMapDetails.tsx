@@ -21,6 +21,7 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { accessConfig } from "../auth/ConnectAgentSurface";
 import { retryClerkLoad } from "../clerk/clerkLoadFailure";
 import { Button } from "../ui/button";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Input } from "../ui/input";
 import { formatAccessTimestamp } from "./ConnectionsSettings.logic";
 import { EnvironmentRow, EnvironmentTransportLabel } from "./EnvironmentRow";
@@ -180,7 +181,7 @@ export function FleetDetails(props: FleetDetailsProps) {
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border/60 px-3 py-2 sm:px-4">
           <p className="min-w-0 flex-1 text-muted-foreground">
             <span className="font-medium text-destructive">
-              <T>Could not load Fox Connect environments</T>
+              <T>Could not load Fox Connect computers</T>
             </span>{" "}
             {connectProblem.message}
           </p>
@@ -283,8 +284,8 @@ function FleetSummary({
           ? gt`${plural(
               { machines },
               {
-                one: part`${n} machine`,
-                other: part`${n} machines`,
+                one: part`${n} computer`,
+                other: part`${n} computers`,
               },
             )}, ${plural(
               { links: summary.links },
@@ -297,8 +298,8 @@ function FleetSummary({
           : gt`${plural(
               { machines },
               {
-                one: part`${n} machine`,
-                other: part`${n} machines`,
+                one: part`${n} computer`,
+                other: part`${n} computers`,
               },
             )}`}
       </Heading>
@@ -337,11 +338,17 @@ function LinkButton({
         <span className="hidden truncate font-mono text-2xs text-muted-foreground lg:block">
           {peerLinkRoute(edge.link) === "paired" ? <T>Paired computer</T> : edge.link.urls[0]}
         </span>
-        <span
-          className={cn(
-            "flex shrink-0 items-center gap-1.5",
-            attention ? healthTone(edge.health) : "text-muted-foreground",
-          )}
+        <SharedTooltipTrigger
+          label={healthDetail(edge.health)}
+          disabled={healthDetail(edge.health) === null}
+          render={
+            <span
+              className={cn(
+                "flex shrink-0 items-center gap-1.5",
+                attention ? healthTone(edge.health) : "text-muted-foreground",
+              )}
+            />
+          }
         >
           <HealthGlyph health={edge.health} />
           {attention
@@ -352,11 +359,13 @@ function LinkButton({
                   timestampFormat,
                 ),
               }}`}
-        </span>
+        </SharedTooltipTrigger>
       </button>
     </li>
   );
 }
+
+const healthDetail = (health: PeerLinkHealth) => ("detail" in health ? health.detail : null);
 
 const MEMBER_ROW_HEIGHT = 28;
 const MEMBER_LIST_ROWS = 9;
@@ -465,8 +474,8 @@ function StackDetails({
                 gt`${plural(
                   { count: members.length },
                   {
-                    one: part`${n} environment`,
-                    other: part`${n} environments`,
+                    one: part`${n} computer`,
+                    other: part`${n} computers`,
                   },
                 )}`,
                 gt({ context: "these environments take part in no link" })`No links`,
@@ -475,8 +484,8 @@ function StackDetails({
                 gt`${plural(
                   { machines: members.length },
                   {
-                    one: part`${n} machine`,
-                    other: part`${n} machines`,
+                    one: part`${n} computer`,
+                    other: part`${n} computers`,
                   },
                 )}`,
                 sources.join(", "),
@@ -513,7 +522,7 @@ function StackDetails({
               type="text"
               role="searchbox"
               value={query}
-              aria-label={gt`Filter these machines by name`}
+              aria-label={gt`Filter these computers by name`}
               placeholder={gt`Filter by name`}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => {
@@ -580,15 +589,21 @@ function MemberButton({
       {worst === null ? (
         <span />
       ) : (
-        <span
-          className={cn(
-            "flex shrink-0 items-center gap-1.5",
-            attention ? healthTone(worst.health) : "text-muted-foreground",
-          )}
+        <SharedTooltipTrigger
+          label={healthDetail(worst.health)}
+          disabled={healthDetail(worst.health) === null}
+          render={
+            <span
+              className={cn(
+                "flex shrink-0 items-center gap-1.5",
+                attention ? healthTone(worst.health) : "text-muted-foreground",
+              )}
+            />
+          }
         >
           <HealthGlyph health={worst.health} />
           {healthLabel(worst.health, gt)}
-        </span>
+        </SharedTooltipTrigger>
       )}
     </button>
   );
@@ -640,13 +655,13 @@ function linksNote(node: FleetEnvironmentNode, gt: GT): string | null {
   }
   switch (node.outgoing) {
     case "off":
-      return gt`To link from ${{ label: node.label }}, turn on Linked environments in its Labs settings.`;
+      return gt`To link from ${{ label: node.label }}, turn on Linked computers in its Labs settings.`;
     case "unknown":
       return gt`This app may not read the links ${{ label: node.label }} holds.`;
     case "error":
       return gt`Could not load the links ${{ label: node.label }} holds: ${{ error: node.outgoingError ?? "" }}`;
     case "loading":
-      return gt`Loading linked environments…`;
+      return gt`Loading linked computers…`;
     case "loaded":
       return null;
   }
@@ -710,7 +725,7 @@ function NodeDetails({
           {node.label}
         </Heading>
         <p className="text-muted-foreground">
-          {gt`Each line from here is a saved route to an environment.`}
+          {gt`Each line from here is a saved route to a computer.`}
         </p>
       </div>
     );
@@ -722,9 +737,9 @@ function NodeDetails({
       title={gt`${plural(
         { count: incoming.length },
         {
-          "=0": "No known machine links here",
-          one: part`Linked from ${n} machine`,
-          other: part`Linked from ${n} machines`,
+          "=0": "No known computer links here",
+          one: part`Linked from ${n} computer`,
+          other: part`Linked from ${n} computers`,
         },
       )}`}
       edges={incoming}
@@ -764,7 +779,7 @@ function NodeDetails({
             }
           >
             <PlusIcon className="size-3" />
-            {gt`Add environment`}
+            {gt`Add computer`}
           </Button>
         </div>
         {/* A machine known only through its links is its links, so each one is shown in full. */}
@@ -822,8 +837,8 @@ function NodeDetails({
                   { count: out.length },
                   {
                     "=0": "Links to no one",
-                    one: part`Links to ${n} machine`,
-                    other: part`Links to ${n} machines`,
+                    one: part`Links to ${n} computer`,
+                    other: part`Links to ${n} computers`,
                   },
                 )}`
               : null

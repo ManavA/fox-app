@@ -123,7 +123,7 @@ describe("McpAppFrame", () => {
     await expect
       .element(
         screen.getByText(
-          `The Demo app needs a newer ${APP_BASE_NAME} server on this environment. Update the server to use it.`,
+          `The Demo app needs a newer ${APP_BASE_NAME} server on this computer. Update the server to use it.`,
         ),
       )
       .toBeInTheDocument();

@@ -1,3 +1,4 @@
+import { toggleFastModelOptions } from "@t3tools/client-runtime/model-traits";
 import { type M, mSource } from "gt-react";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ModelCapabilities, ProviderOptionSelection } from "@t3tools/contracts/model";
@@ -129,6 +130,35 @@ export function getComposerProviderState(input: ComposerProviderStateInput): Com
         }
       : {}),
   };
+}
+
+export function getComposerFastToggle(
+  input: ComposerProviderStateInput & {
+    instanceId: ProviderInstanceId;
+    reportedModelSelection?: ModelSelection | null | undefined;
+  },
+) {
+  const {
+    model,
+    models,
+    provider,
+    modelOptions,
+    includePlanAgent,
+    instanceId,
+    reportedModelSelection,
+  } = input;
+  const { selections, caps } = resolveComposerOptionSelections(
+    models,
+    model,
+    provider,
+    modelOptions,
+    includePlanAgent,
+  );
+  return toggleFastModelOptions(
+    getProviderOptionDescriptors({ caps, selections }),
+    { instanceId, model, ...(selections === undefined ? {} : { options: selections }) },
+    reportedModelSelection,
+  );
 }
 
 /** The caret stays on the same character when stepping strips a typed Ultrathink prefix. */

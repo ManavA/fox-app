@@ -353,7 +353,7 @@ describe("getThreadListOrderedSection", () => {
         title: "Pinned group member",
         group: { id: "g", name: "Group" },
       }),
-      makeThread({ id: ThreadId.make("settled"), title: "Settled", settledOverride: "settled" }),
+      makeThread({ id: ThreadId.make("settled"), title: "Done", settledOverride: "settled" }),
       makeThread({ id: ThreadId.make("archived"), title: "Archived", archivedAt: NOW }),
       makeThread({
         id: ThreadId.make("snoozed"),
@@ -415,7 +415,7 @@ describe("buildThreadListItems", () => {
         makeThread({ id: ThreadId.make("active"), title: "Active" }),
         makeThread({
           id: ThreadId.make("settled"),
-          title: "Settled",
+          title: "Done",
           settledOverride: "settled",
           settledAt: NOW,
         }),
@@ -455,7 +455,7 @@ describe("buildThreadListItems", () => {
         makeThread({ id: ThreadId.make("active"), title: "Active" }),
         makeThread({
           id: ThreadId.make("settled"),
-          title: "Settled",
+          title: "Done",
           settledOverride: "settled",
           settledAt: NOW,
         }),
@@ -537,7 +537,7 @@ describe("buildThreadListItems settled paging", () => {
       ...Array.from({ length: 4 }, (_, index) =>
         makeThread({
           id: ThreadId.make(`settled-${index}`),
-          title: `Settled ${index}`,
+          title: `Done ${index}`,
           settledOverride: "settled",
           settledAt: `2026-06-01T0${index}:10:00.000Z`,
           latestUserMessageAt: `2026-06-01T0${index}:00:00.000Z`,
@@ -612,7 +612,7 @@ describe("buildThreadListItems settled paging", () => {
     const settled = (index: number) =>
       makeThread({
         id: ThreadId.make(`settled-${index}`),
-        title: `Settled ${index}`,
+        title: `Done ${index}`,
         settledOverride: "settled",
         settledAt: `2026-06-0${index}T00:00:00.000Z`,
       });
@@ -1504,7 +1504,7 @@ describe("thread multi-select state and bulk action planning", () => {
     });
     const settled = makeThread({
       id: ThreadId.make("settled"),
-      title: "Settled",
+      title: "Done",
       settledOverride: "settled",
       settledAt: "2026-06-01T23:59:00.000Z",
       latestRun: completedRun,

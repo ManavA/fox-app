@@ -242,6 +242,11 @@ function summarizeThreadRun(
     (candidate) => candidate.providerInstanceId === run.providerInstanceId,
   );
   const phase = startupPhaseFor(projection, session);
+  // A first start can answer long before it opens the chat.
+  const hasProviderThread = projection.providerThreads.some(
+    (thread) =>
+      thread.providerInstanceId === run.providerInstanceId && thread.nativeThreadRef !== null,
+  );
   return {
     runId: run.id,
     status: run.status,
@@ -257,7 +262,7 @@ function summarizeThreadRun(
     // keep reporting that step after their turn opens, until the first output.
     ...(turnStatus === undefined
       ? PROVIDER_STARTING_RUN_STATUSES.has(run.status) &&
-        (phase !== undefined || sessionNeedsLaunch(session))
+        (phase !== undefined || sessionNeedsLaunch(session) || !hasProviderThread)
         ? providerStarting(run, session, phase, providers)
         : {}
       : turnStatus === "pending" || turnStatus === "running"
@@ -1222,6 +1227,15 @@ export function presentPendingBackgroundWork(
     items,
     waiting,
   };
+}
+
+/** The same words as the chat's own notice while its turn waits for work in the background. */
+export function awaitedWorkTitle(
+  tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>,
+  resolve: M = mSource,
+): string | null {
+  const { userAction, background } = splitPendingBackgroundWork(tasks, resolve);
+  return userAction?.title ?? (background?.waiting ? background.title : null);
 }
 
 /**

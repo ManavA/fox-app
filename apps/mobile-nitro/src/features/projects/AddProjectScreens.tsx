@@ -128,9 +128,9 @@ function EmptyEnvironmentState() {
   const m = useMessages();
   return (
     <View layout={{ gap: 12, alignItems: "flex-start" }}>
-      <Note>{m(msg("Start or reconnect an environment before adding a project."))}</Note>
+      <Note>{m(msg("Start or reconnect a computer before adding a project."))}</Note>
       <Button
-        label={m(msg("Add environment"))}
+        label={m(msg("Add computer"))}
         tone="primary"
         onPress={() => openAppLink({ kind: "settings", screen: { name: "AddEnvironment" } })}
       />
@@ -147,7 +147,7 @@ function EnvironmentChoices(props: {
   const theme = useTheme();
   const m = useMessages();
   return (
-    <GroupedSection title={m(msg("Environments"))}>
+    <GroupedSection title={m(msg("Computers"))}>
       {props.environments.map((environment) => (
         <GroupedRow
           key={environment.environmentId}
@@ -963,10 +963,7 @@ export function AddProjectNewScreen() {
       setError(failureMessage(result));
       return;
     }
-    const { projectId, workspaceRoot, commitError } = result.value;
-    if (commitError !== undefined) {
-      alert(mNow(msg("Created without a first commit")), commitError);
-    }
+    const { projectId, workspaceRoot } = result.value;
     if (publishes && publishTarget !== null) {
       void runAtomCommand(
         appAtomRegistry,

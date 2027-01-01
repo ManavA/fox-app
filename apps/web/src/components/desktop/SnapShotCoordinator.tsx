@@ -1,3 +1,4 @@
+import { isMotionReduced } from "../../motion";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
@@ -502,7 +503,7 @@ function Active({
             (target) =>
               target && resolveSnapShotAttachmentTarget(questionPinsRef.current, event.id, target),
           );
-          if (animateCaptures && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          if (animateCaptures && !isMotionReduced()) {
             void beginSnapShotAnimationWhenReady(
               event.id,
               target,

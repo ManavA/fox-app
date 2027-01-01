@@ -156,7 +156,7 @@ export function AccessSettingsSection(props: {
               Dialog.alert(
                 gt`Couldn't check Fox Connect`,
                 errorDisplayMessage(linkFailure.error, messages) ??
-                  gt`The environment request failed.`,
+                  gt`The computer request failed.`,
                 [
                   { text: gt`Close`, style: "cancel" },
                   { text: gt`Try again`, onPress: () => refreshLink(environmentId) },

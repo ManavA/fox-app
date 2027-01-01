@@ -29,6 +29,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as NodeCrypto from "node:crypto";
+import { holdsUpdate } from "../background/memoryWork.ts";
 import * as ServerConfig from "../config.ts";
 import {
   isLauncherExecutable,
@@ -879,7 +880,10 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
             }),
           ),
         );
-        const fiber = yield* Effect.forkIn(Effect.interruptible(work), serviceScope);
+        const fiber = yield* Effect.interruptible(work).pipe(
+          holdsUpdate("agent-install", "Codex"),
+          Effect.forkIn(serviceScope),
+        );
         running = { operationId, fiber };
         return next;
       }).pipe(Effect.uninterruptible),

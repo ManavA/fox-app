@@ -421,7 +421,9 @@ it("reads no agent history until asked, then imports it with one button and says
   expect(state.mutateProviderInstance).not.toHaveBeenCalled();
   expect(state.createProject).toHaveBeenCalledTimes(3);
   await expect.element(screen.getByText("1 chat could not be imported.")).toBeVisible();
-  await expect.element(screen.getByText("Could not import third.")).toBeVisible();
+  await expect
+    .element(screen.getByText("Could not import third. The folder is gone"))
+    .toBeVisible();
   await expect
     .element(screen.getByText("1 other project was found and not imported."))
     .toBeVisible();
@@ -450,8 +452,8 @@ it("says so when there is nothing to import, and still starts", async () => {
   await using screen = await mountWelcome({ choose: false });
   await click("Import projects and chats");
   await expect.element(screen.getByText(/^No projects found/)).toBeVisible();
-  await click("Start");
-  await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
+  await click("Start without a folder");
+  await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledExactlyOnceWith("without-folder"));
 });
 
 it("goes from the first screen to a chat in three screens", async () => {
@@ -460,10 +462,40 @@ it("goes from the first screen to a chat in three screens", async () => {
   expect(document.querySelectorAll("nav button")).toHaveLength(3);
   await click("Continue");
   await click("Continue");
-  await click("Start without importing");
+  await click("Start without a folder");
   await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
   expect(state.scan).not.toHaveBeenCalled();
   await expect.element(screen.getByRole("main")).toBeInTheDocument();
+});
+
+it("opens a typed folder, and one that Fox knows with a single click", async () => {
+  using _now = setup();
+  appAtomRegistry.set(projectsAtom(), [
+    {
+      id: ProjectId.make("known"),
+      environmentId: primaryId,
+      workspaceRoot: "/projects/known",
+      title: "known",
+    },
+  ]);
+  await using screen = await mountWelcome({ choose: false });
+  await screen.getByRole("textbox", { name: "Folder path" }).fill("/projects/new/");
+  await click("Open new");
+  expect(state.createProject).toHaveBeenCalledOnce();
+  expect(state.createProject.mock.calls[0]![0].input).toMatchObject({
+    workspaceRoot: "/projects/new",
+    createWorkspaceRootIfMissing: false,
+  });
+  await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
+
+  await screen.getByRole("list", { name: "Recent folders" }).getByRole("button").first().click();
+  await vi.waitFor(() =>
+    expect(state.onDone).toHaveBeenLastCalledWith({
+      environmentId: primaryId,
+      projectId: "known",
+    }),
+  );
+  expect(state.createProject).toHaveBeenCalledOnce();
 });
 
 it("leaves setup at once with Skip setup", async () => {
@@ -540,7 +572,7 @@ it("waits for a ready agent to go on, and setup still finishes without one", asy
   expect(pageText()).not.toContain("Import projects and chats");
   expect(state.scan).not.toHaveBeenCalled();
 
-  await click("Start");
+  await click("Start without a folder");
   await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
   expect(state.createProject).not.toHaveBeenCalled();
 });
@@ -553,7 +585,7 @@ it("checks an agent again once its install command finishes in the setup termina
   );
   appAtomRegistry.set(state.config as Atom.Writable<unknown>, {
     cwd: "/Users/dev",
-    environment: { platform: { os: "darwin" } },
+    environment: { platform: { os: "darwin" }, capabilities: {} },
     keybindings: [],
     settings: { providerInstances: {}, projectSettingsOverrides: {} },
   });
@@ -633,9 +665,9 @@ it("runs from the keyboard, and applies a look at once", async () => {
   await userEvent.keyboard("{Escape}");
   await title("Set up an agent").toBeVisible();
   await userEvent.keyboard("{Escape}");
-  await title("Bring your work").toBeVisible();
+  await title("Open a folder").toBeVisible();
   await userEvent.keyboard("{Escape}");
-  await title("Bring your work").toBeVisible();
+  await title("Open a folder").toBeVisible();
   expect(state.completeOnboarding).not.toHaveBeenCalled();
 });
 

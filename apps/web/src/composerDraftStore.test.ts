@@ -77,6 +77,7 @@ import {
   clearBackgroundDraftSubmissionByRef,
   markPromotedDraftThreadByRef,
   resolveDraftPromotionNavigationTarget,
+  promotingDraftThreadKeys,
   restoreFailedDraftThread,
   subscribeDraftThreadPromotion,
   subscribeMovedComposerDrafts,
@@ -600,7 +601,7 @@ describe("composerDraftStore context persistence", () => {
   const annotation: PreviewAnnotationPayload = {
     id: "retry-note",
     pageUrl: "http://localhost:3000/checkout",
-    pageTitle: "Checkout",
+    pageTitle: "Folder",
     comment: "Keep the cart after a failed payment",
     elements: [],
     regions: [{ id: "error-region", rect: { x: 10, y: 20, width: 100, height: 50 } }],
@@ -1406,7 +1407,7 @@ function modelReconciliationHarness(
         {
           target: new PrimaryConnectionTarget({
             environmentId,
-            label: "Environment",
+            label: "Computer",
             httpBaseUrl: "https://example.test",
             wsBaseUrl: "wss://example.test",
           }),
@@ -1684,6 +1685,32 @@ describe("composerDraftStore draft promotion", () => {
     expect(useComposerDraftStore.getState().getDraftSession(draftId)?.threadId).toBe(
       "retry-thread",
     );
+  });
+
+  it("does not call a chat starting whose first send was refused", () => {
+    const h = draftPromotionHarness();
+    const store = useComposerDraftStore.getState();
+    store.setProjectDraftThreadId(projectRef, draftId, { threadId });
+    const sent = useComposerDraftStore.getState().getDraftSession(draftId)!;
+    const starting = () => promotingDraftThreadKeys(useComposerDraftStore.getState());
+    h.arrive(threadRef, { latestRun: null, latestUserMessageAt: null });
+    expect(starting()).toEqual([scopedThreadKey(threadRef)]);
+    restoreFailedDraftThread(draftId, sent, threadId);
+    h.flush();
+    expect(starting()).toEqual([]);
+  });
+
+  it("releases a draft from storage that an earlier version left starting", () => {
+    const h = draftPromotionHarness();
+    const store = useComposerDraftStore.getState();
+    store.setProjectDraftThreadId(projectRef, draftId, { threadId });
+    h.arrive(threadRef, { latestRun: null, latestUserMessageAt: null });
+    const state = useComposerDraftStore.getState();
+    expect(promotingDraftThreadKeys(state)).toEqual([scopedThreadKey(threadRef)]);
+    const { merge } = useComposerDraftStore.persist.getOptions();
+    const reopened = merge!(partializeComposerDraftStoreState(state), state);
+    expect(reopened.draftThreadsByThreadKey[draftId]?.promotedTo).toEqual(threadRef);
+    expect(promotingDraftThreadKeys(reopened)).toEqual([]);
   });
 });
 
@@ -1992,6 +2019,40 @@ describe("composerDraftStore sticky composer settings", () => {
       activeProvider: "claudeAgent",
     });
   });
+});
+
+it("forgets an example choice that an older version saved", () => {
+  const example = ProviderInstanceId.make("foxExample");
+  const merged = useComposerDraftStore.persist.getOptions().merge!(
+    {
+      draftsByThreadKey: {},
+      draftThreadsByThreadKey: {},
+      logicalProjectDraftThreadKeyByLogicalProjectKey: {},
+      stickyModelSelectionByProvider: {
+        [example]: createModelSelection(example, "fix"),
+        [CODEX_INSTANCE]: modelSelection(CODEX_DRIVER, "gpt-5.4"),
+      },
+      stickyActiveProvider: example,
+    },
+    useComposerDraftStore.getInitialState(),
+  );
+  expect(merged.stickyActiveProvider).toBeNull();
+  expect(Object.keys(merged.stickyModelSelectionByProvider)).toEqual([CODEX_INSTANCE]);
+});
+
+it("keeps the options of the example out of new chats", () => {
+  resetComposerDraftStore();
+  const example = ProviderInstanceId.make("foxExample");
+  useComposerDraftStore
+    .getState()
+    .setProviderModelOptions(
+      scopeThreadRef(TEST_ENVIRONMENT_ID, ThreadId.make("thread-example")),
+      ProviderDriverKind.make("foxExample"),
+      toSelections({ reasoningEffort: "high" }),
+      { instanceId: example, model: "fix", persistSticky: true },
+    );
+  expect(useComposerDraftStore.getState().stickyActiveProvider).toBeNull();
+  expect(useComposerDraftStore.getState().stickyModelSelectionByProvider).toEqual({});
 });
 
 describe("composerDraftStore model seed migration", () => {

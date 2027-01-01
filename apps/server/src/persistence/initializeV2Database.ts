@@ -5,7 +5,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import { missingDatabaseError } from "./databaseMigrationHead.ts";
+import { missingDatabaseError } from "./recordedMigrations.ts";
 import { checkDatabaseFile } from "./Migrations.ts";
 import { rawAsset } from "../rawAsset.ts";
 

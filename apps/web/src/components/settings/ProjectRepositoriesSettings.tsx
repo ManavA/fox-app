@@ -144,7 +144,7 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
   return (
     <>
       <SettingsRow
-        title={member.environmentLabel ?? gt`Environment`}
+        title={member.environmentLabel ?? gt`Computer`}
         description={member.workspaceRoot}
         control={
           <Button
@@ -324,7 +324,7 @@ function AddTrackedFolderDialog(props: {
               <T>Add folder</T>
             </DialogTitle>
             <DialogDescription>
-              <T>Track a repository or folder anywhere on this project's machine.</T>
+              <T>Track a repository or folder anywhere on this project's computer.</T>
             </DialogDescription>
             <div className="flex flex-col gap-2 pt-1">
               <Label htmlFor={inputId}>

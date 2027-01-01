@@ -88,14 +88,16 @@ export function nothingToMove(
     return {
       note: null,
       disabledReason: allOnTrack
-        ? resolve(msg`Every connected machine is already on ${{ label }}.`)
-        : resolve(msg`No machine can switch to ${{ label }} now.`),
+        ? resolve(msg`Every connected computer is already on ${{ label }}.`)
+        : resolve(msg`No computer can switch to ${{ label }} now.`),
     };
   }
   return {
     note: allOnTrack
-      ? resolve(msg`Every connected machine is already on ${{ label }}. This only saves the track.`)
-      : resolve(msg`No machine can switch to ${{ label }} now. This only saves the track.`),
+      ? resolve(
+          msg`Every connected computer is already on ${{ label }}. This only saves the track.`,
+        )
+      : resolve(msg`No computer can switch to ${{ label }} now. This only saves the track.`),
     disabledReason: null,
   };
 }

@@ -118,6 +118,8 @@ const makeHost = Effect.gen(function* () {
         cwd: shell.cwd,
         pid: shell.pid,
         writes: shell.writes,
+        /** Returns before the server has read the output. */
+        send: (data: string) => shell.receive(data),
         /** Returns once the server has read the output. */
         emit: (data: string) =>
           Effect.sync(() => shell.receive(data)).pipe(Effect.andThen(Queue.take(outputs))),
@@ -266,6 +268,20 @@ it.layer(services, { excludeTestServices: true })("terminals after a restart", (
         yield* TestClock.adjust("10 seconds");
         yield* next.stop;
       }
+    }),
+  );
+
+  it.effect("keeps the last output when the server stops right after it", () =>
+    Effect.gen(function* () {
+      const host = yield* makeHost;
+      const first = yield* host.start();
+      yield* first.shell.emit("read and not yet saved\r\n");
+      first.shell.send("printed at the very ");
+      first.shell.send("end\r\n");
+      yield* first.stop;
+      const next = yield* host.start();
+      expect(next.snapshot.history).toContain("read and not yet saved\r\nprinted at the very end");
+      yield* next.stop;
     }),
   );
 
@@ -492,6 +508,26 @@ it.layer(services, { excludeTestServices: true })("terminals in the terminal hos
       yield* after.manager.close(input);
       yield* after.stop;
       expect(shell.kills).toBeGreaterThan(0);
+    }),
+  );
+
+  it.effect("do not repeat output that came just before the server stopped", () =>
+    Effect.gen(function* () {
+      const { input, shell, start } = yield* makeLastingHost;
+      const before = yield* start();
+      yield* before.manager.open(input);
+      yield* before.emit("one\r\n");
+      // A slow reader holds what comes after the output it got.
+      yield* before.manager.subscribe(({ type }) =>
+        type === "output" ? Effect.never : Effect.void,
+      );
+      yield* before.emit("two\r\n");
+      shell.receive("three\r\n");
+      yield* before.stop;
+      const after = yield* start();
+      expect(yield* after.history).toBe("one\r\ntwo\r\nthree\r\n");
+      yield* after.manager.close(input);
+      yield* after.stop;
     }),
   );
 

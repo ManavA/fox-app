@@ -1,5 +1,5 @@
 /** Every step of setup, in order. */
-export const SETUP_STEPS = ["look", "agents", "work"] as const;
+export const SETUP_STEPS = ["look", "agents", "try", "work"] as const;
 export type SetupStep = (typeof SETUP_STEPS)[number];
 
 export type SetupKeyAction = "main" | "skip" | "next" | "previous";

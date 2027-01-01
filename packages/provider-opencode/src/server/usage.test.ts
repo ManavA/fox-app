@@ -23,6 +23,7 @@ import {
 } from "./usage.fixture.ts";
 import {
   awaitOpenCodeUsageCachePersisted,
+  openCodeModelName,
   openCodeUsageReader,
   readOpenCodeUsage,
 } from "./usage.ts";
@@ -1087,4 +1088,10 @@ describe("openCodeUsageReader", () => {
         );
       }).pipe(Effect.provide(NodeServices.layer)),
   );
+});
+
+it("says Free once in the name of a free gateway model, and never in another", () => {
+  assert.equal(openCodeModelName("opencode", "big-pickle", "Big Pickle"), "Big Pickle Free");
+  assert.equal(openCodeModelName("opencode", "beam-free", "Beam Free"), "Beam Free");
+  assert.equal(openCodeModelName("openai", "big-pickle", "Big Pickle"), "Big Pickle");
 });

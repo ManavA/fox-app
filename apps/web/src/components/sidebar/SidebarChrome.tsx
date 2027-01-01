@@ -1,9 +1,15 @@
 import { focusWorkWindow } from "../ui/WorkWindow";
 import { Menu, MenuItem, MenuPopup } from "../ui/menu";
+import { SampleOffer } from "../tour/SampleOffer";
+import { useMemoryOffered } from "../../state/memory";
+import { usePrimaryEnvironmentId } from "../../state/environments";
+import { useSomeProjectHasRemote } from "../../state/entities";
 import { WRAPPED_OFFERED } from "@t3tools/shared/wrappedEveryone";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
+  BookmarkIcon,
+  CalendarClockIcon,
   ChartNoAxesColumnIcon,
   SettingsIcon,
   GiftIcon,
@@ -55,6 +61,7 @@ import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
+import { SidebarRunningWork } from "./SidebarRunningWork";
 import { SidebarWaitingUpdate } from "./SidebarWaitingUpdate";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
@@ -85,7 +92,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
       )}
     >
       {backdropVariant ? <SidebarStageBackdrop variant={backdropVariant} /> : null}
-      <div className="relative top-[calc(var(--workspace-controls-top)-env(safe-area-inset-top))] z-10 ml-[calc(var(--workspace-controls-left)-env(safe-area-inset-left))] flex shrink-0 items-center md:hidden">
+      <div className="relative top-[calc(env(titlebar-area-y,0px)-env(safe-area-inset-top))] z-10 ml-[calc(var(--workspace-controls-left)-env(safe-area-inset-left))] flex shrink-0 items-center md:hidden">
         <SidebarTrigger
           variant={backdropVariant ? "media-navigation" : "ghost"}
           className="relative top-auto translate-y-0"
@@ -159,6 +166,9 @@ function HistoryNavigationButton({
     if (path === "/pull-requests") return gt`Pull requests`;
     if (path === "/workflows") return gt`Workflows`;
     if (path === "/usage") return gt`Usage`;
+    if (path === "/memory") return gt`Memory`;
+    if (path === "/help") return gt`Help`;
+    if (path === "/scheduled-tasks") return gt`Scheduled tasks`;
     if (path === "/linked") return gt`Linked chat`;
     if (path === "/draft") return gt`New chat`;
     if (path === "/wrapped") return gt`Wrapped`;
@@ -327,8 +337,10 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
           },
         )}`;
   const isWrappedUnopened = useWrappedUnopened();
-  const pullRequestsSupported = usePullRequestsSupported();
-  const issuesSupported = useIssuesSupported();
+  const memoryOffered = useMemoryOffered(usePrimaryEnvironmentId());
+  const hasRemote = useSomeProjectHasRemote();
+  const pullRequestsSupported = usePullRequestsSupported() && hasRemote;
+  const issuesSupported = useIssuesSupported() && hasRemote;
   const [hiddenEntries] = useHiddenNavigationEntries();
   const closeMobileSidebar = () => {
     if (isMobile) {
@@ -358,6 +370,11 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     } else if (!focusWorkWindow("settings")) {
       void navigate({ to: "/settings" });
     }
+  };
+
+  const openPage = (to: "/scheduled-tasks" | "/memory", windowId: string) => {
+    closeMobileSidebar();
+    if (!focusWorkWindow(windowId)) void navigate({ to });
   };
 
   const handleUsageClick = () => {
@@ -398,6 +415,18 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             terminalLabel={settingsLabel}
             onClick={handleSettingsClick}
           />
+          <SidebarUtilityItem
+            icon={<CalendarClockIcon />}
+            label={gt`Scheduled tasks`}
+            onClick={() => openPage("/scheduled-tasks", "scheduled-tasks")}
+          />
+          {memoryOffered ? (
+            <SidebarUtilityItem
+              icon={<BookmarkIcon />}
+              label={gt`Memory`}
+              onClick={() => openPage("/memory", "memory")}
+            />
+          ) : null}
           {pullRequestsSupported && !hiddenEntries.includes("pullRequests") ? (
             <SidebarUtilityItem
               icon={<PullRequestGlyph.pullRequest />}
@@ -458,7 +487,9 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
         <SidebarProviderUpdatePill />
         <SidebarUpdateArchitectureWarning />
         <SidebarWaitingUpdate />
+        <SampleOffer />
       </div>
+      <SidebarRunningWork />
       <div className={cn(isElectron && "drag-region")}>
         <SidebarUtilityMenu />
       </div>

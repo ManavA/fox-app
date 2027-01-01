@@ -153,7 +153,7 @@ export function ProjectActionsSettings() {
               <T>Import from t3.json</T>
             </MenuGroupLabel>
             <p className="px-2 pb-2 text-pretty text-sm text-muted-foreground">
-              <T>Add actions declared by this checkout without editing them first.</T>
+              <T>Add actions declared by this folder without editing them first.</T>
             </p>
           </MenuGroup>
           <MenuSeparator />
@@ -184,7 +184,7 @@ export function ProjectActionsSettings() {
       title={isEnvironmentScope ? gt`Default actions` : gt`Actions`}
       description={
         isEnvironmentScope
-          ? gt`Inherited by every project on this environment unless overridden.`
+          ? gt`Inherited by every project on this computer unless overridden.`
           : undefined
       }
       headerAction={
@@ -197,8 +197,8 @@ export function ProjectActionsSettings() {
     >
       {mixed ? (
         <SettingsRow
-          title={gt`Different actions across checkouts`}
-          description={gt`Narrow the selection above to one checkout to edit its list. Adding an action here adds it to every selected checkout.`}
+          title={gt`Different actions across folders`}
+          description={gt`Narrow the selection above to one folder to edit its list. Adding an action here adds it to every selected folder.`}
         />
       ) : (
         <ProjectActionsList
@@ -220,8 +220,8 @@ export function ProjectActionsSettings() {
         }
         description={
           isEnvironmentScope
-            ? gt`Runs in each project's checkout or worktree, with an optional shortcut.`
-            : gt`Runs in this checkout or its worktree, with an optional shortcut.`
+            ? gt`Runs in each project's folder or folder copy, with an optional shortcut.`
+            : gt`Runs in this folder or its folder copy, with an optional shortcut.`
         }
         onResetOverride={() => void persist(() => null)}
         control={
@@ -239,7 +239,7 @@ export function ProjectActionsSettings() {
       {t3File.status === "invalid" ? (
         <SettingsRow
           title={gt`t3.json is invalid`}
-          description={gt`A t3.json exists in this checkout but fails to parse, so every action and icon it declares is ignored. Check the JSON syntax and icon values.`}
+          description={gt`A t3.json exists in this folder but fails to parse, so every action and icon it declares is ignored. Check the JSON syntax and icon values.`}
           className="text-warning"
         />
       ) : null}

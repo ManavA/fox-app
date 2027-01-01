@@ -48,7 +48,7 @@ export function resolveUsageAccess(
     return {
       canReadDiagnostics: false,
       isPending,
-      error: isPending ? null : resolve(msg("This environment is not connected.")),
+      error: isPending ? null : resolve(msg("This computer is not connected.")),
     };
   }
   const canReadDiagnostics = sessionGrantsScope(input.session, AuthDiagnosticsReadScope);

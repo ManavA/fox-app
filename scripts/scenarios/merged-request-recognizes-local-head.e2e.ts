@@ -72,7 +72,7 @@ test(
       .first()
       .click();
     await screen.getByPlaceholder("Search refs...").fill("#42");
-    const checkout = /Checkout (?:merge|pull|change) request/i;
+    const checkout = /Check ?out (?:merge|pull|change) request/i;
     await screen.getByRole("option", checkout).tap();
     const dialog = screen.getByRole("dialog", checkout);
     await dialog.getByText("Changes for review", { exact: true }).waitFor();
@@ -84,7 +84,7 @@ test(
       }).observe(document.body, { childList: true, characterData: true, subtree: true });
       return null;
     });
-    await dialog.getByRole("button", "Worktree", { exact: true }).tap();
+    await dialog.getByRole("button", "Folder copy", { exact: true }).tap();
     await dialog.waitFor({ state: "hidden" });
 
     const checkedOut = (await git("worktree", "list", "--porcelain")).stdout;

@@ -31,7 +31,7 @@ function StartFromRemoteRow() {
         settings.newWorktreesStartFromOrigin !==
         DEFAULT_UNIFIED_SETTINGS.newWorktreesStartFromOrigin ? (
           <SettingResetButton
-            ariaLabel={gt`Reset new worktrees start from remote to default`}
+            ariaLabel={gt`Reset new folder copies start from remote to default`}
             onClick={() =>
               updateSettings({
                 newWorktreesStartFromOrigin: DEFAULT_UNIFIED_SETTINGS.newWorktreesStartFromOrigin,
@@ -47,7 +47,7 @@ function StartFromRemoteRow() {
           onCheckedChange={(checked) =>
             updateSettings({ newWorktreesStartFromOrigin: Boolean(checked) })
           }
-          aria-label={gt`Start new worktrees from remote by default`}
+          aria-label={gt`Start new folder copies from remote by default`}
         />
       }
     />

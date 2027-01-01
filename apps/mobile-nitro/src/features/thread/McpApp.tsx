@@ -597,7 +597,7 @@ export function McpAppFrame(props: {
         <CenteredNote
           bordered
           text={m(
-            msg`The ${{ server: app.server }} app needs a newer ${{ product: PRODUCT_NAME }} server on this environment. Update the server to use it.`,
+            msg`The ${{ server: app.server }} app needs a newer ${{ product: PRODUCT_NAME }} server on this computer. Update the server to use it.`,
           )}
         />
       ) : navigatedAway ? (

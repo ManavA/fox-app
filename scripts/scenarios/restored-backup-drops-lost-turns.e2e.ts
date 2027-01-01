@@ -10,7 +10,7 @@ import * as Path from "effect/Path";
 import { APP_DIR } from "../e2e.config.ts";
 import { SECOND_HOME } from "./second-server.ts";
 import { run } from "./shell.ts";
-import { prepareHome, SCENARIO_MACHINE_ENV, start } from "./start-app.ts";
+import { prepareHome, scenarioMachineEnv, start } from "./start-app.ts";
 import { environmentId, makeState, runPromise, test, WEB } from "./t3.ts";
 
 const BACKUP = `${SECOND_HOME}-backup`;
@@ -48,7 +48,7 @@ const boot = (devUrl: string, port: number) => {
           PATH: `${path.join(SECOND_HOME, "bin")}:${env.PATH ?? ""}`,
           HOME: env.HOME,
           T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
-          ...SCENARIO_MACHINE_ENV,
+          ...scenarioMachineEnv(SECOND_HOME),
         },
         onLine: (line) => {
           const value = /^Token:\s*(\S+)/.exec(line)?.[1];
@@ -88,11 +88,12 @@ test(
       const id = await runPromise(environmentId(`http://127.0.0.1:${port}`));
 
       await t3.open("/settings/connections");
-      await screen.getByRole("button", "Add environment").tap();
+      await screen.getByRole("button", "Add a computer").tap();
+      await screen.getByRole("menuitem", "With an address").tap();
       const dialog = screen.getByRole("dialog");
       await dialog.getByPlaceholder("backend.example.com").fill(`http://127.0.0.1:${port}`);
       await dialog.getByPlaceholder("PAIRCODE").fill(token);
-      await dialog.getByRole("button", "Add environment").tap();
+      await dialog.getByRole("button", "Add computer").tap();
       await screen.getByRole("dialog", { name: "Backend added" }).waitFor();
 
       // The nightly backup.

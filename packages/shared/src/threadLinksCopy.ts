@@ -19,7 +19,7 @@ export function unknownThreadLinkLabel(
 ): string {
   return link.environmentId === null || link.environmentId === messageEnvironmentId
     ? resolve(msg("Chat no longer available"))
-    : resolve(msg("Chat on another machine"));
+    : resolve(msg("Chat on another computer"));
 }
 
 /**

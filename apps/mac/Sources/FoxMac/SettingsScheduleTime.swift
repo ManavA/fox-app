@@ -78,6 +78,9 @@ final class ScheduleTime: Surface, NSTextFieldDelegate {
 
   required init?(coder: NSCoder) { fatalError() }
 
+  var isDaily: Bool { type == "fixed_time" }
+  var switched: () -> Void = {}
+
   private var type: String { Self.kinds[max(0, kind.indexOfSelectedItem)].1 }
 
   var value: JSONValue? {
@@ -111,6 +114,7 @@ final class ScheduleTime: Surface, NSTextFieldDelegate {
     next.stringValue = date.map { NativeStrings.format("Next run %@", ScheduleText.day($0)) } ?? NativeStrings.text(problem)
     next.textColor = date == nil ? style.red : style.muted
     needsLayout = true
+    switched()
   }
 
   override func layout() {

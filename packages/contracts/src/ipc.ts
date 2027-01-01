@@ -275,6 +275,19 @@ export interface DesktopRuntimeInfo {
   runningUnderArm64Translation: boolean;
 }
 
+export const DesktopAutoInstallPreference = Schema.Literals(["away", "quit"]);
+export const DesktopUpdatePostpone = Schema.Literals(["hour", "tonight"]);
+
+const DesktopUpdateScheduleSchema = Schema.Struct({
+  postponeUntil: Schema.optionalKey(Schema.Number),
+  countdownUntil: Schema.optionalKey(Schema.Number),
+  required: Schema.optionalKey(Schema.Boolean),
+  requiredVersion: Schema.optionalKey(Schema.String),
+  reason: Schema.optionalKey(Schema.String),
+  belowMinimum: Schema.optionalKey(Schema.Boolean),
+  blockers: Schema.optionalKey(Schema.Array(RunningWork)),
+});
+
 export interface DesktopUpdateState {
   /** In-app installation is enabled. Only status "disabled" rules out release checks too. */
   enabled: boolean;
@@ -296,6 +309,11 @@ export interface DesktopUpdateState {
   notAppliedVersion?: string;
   /** Checks and downloads happen without being asked. */
   automatic?: boolean;
+  installPreference?: typeof DesktopAutoInstallPreference.Type;
+  schedule?: typeof DesktopUpdateScheduleSchema.Type;
+  automaticUpdatesChanged?: boolean;
+  updatedVersion?: string;
+  rejectedVersion?: string;
   /** Beta versions are offered too. */
   beta?: boolean;
   /** Off only because a managed policy rules out this channel; switching channels turns it on. */
@@ -358,6 +376,11 @@ export const DesktopUpdateStateSchema = Schema.Struct({
   canRetry: Schema.Boolean,
   notAppliedVersion: Schema.optionalKey(Schema.String),
   automatic: Schema.optionalKey(Schema.Boolean),
+  installPreference: Schema.optionalKey(DesktopAutoInstallPreference),
+  schedule: Schema.optionalKey(DesktopUpdateScheduleSchema),
+  automaticUpdatesChanged: Schema.optionalKey(Schema.Boolean),
+  updatedVersion: Schema.optionalKey(Schema.String),
+  rejectedVersion: Schema.optionalKey(Schema.String),
   beta: Schema.optionalKey(Schema.Boolean),
   channelBlockedByPolicy: Schema.optionalKey(Schema.Literal(true)),
   trackMismatch: Schema.optionalKey(Schema.Struct({ buildChannel: DesktopUpdateChannelSchema })),
@@ -366,6 +389,8 @@ export const DesktopUpdateStateSchema = Schema.Struct({
 
 export const DesktopUpdatePreferencesSchema = Schema.Struct({
   automatic: Schema.optionalKey(Schema.Boolean),
+  installPreference: Schema.optionalKey(DesktopAutoInstallPreference),
+  postpone: Schema.optionalKey(DesktopUpdatePostpone),
   beta: Schema.optionalKey(Schema.Boolean),
 });
 export type DesktopUpdatePreferences = typeof DesktopUpdatePreferencesSchema.Type;
@@ -1286,6 +1311,8 @@ export interface DesktopBridge {
   getConnectionCatalog: () => Promise<string | null>;
   setConnectionCatalog: (catalog: string, sshTunnelClaim?: string) => Promise<boolean>;
   discoverSshHosts: () => Promise<readonly DesktopDiscoveredSshHost[]>;
+  /** Whether this release has a server to set up on another computer. Missing in older shells. */
+  canSetUpSshServer?: () => Promise<boolean>;
   resolveSshHost: (alias: string) => Promise<DesktopSshEnvironmentTarget>;
   requestSnapShotPermissions: (includeAccessibility: boolean) => Promise<void>;
   getSnapShotState: () => Promise<DesktopSnapShotState>;
@@ -1609,6 +1636,10 @@ export interface ConfirmDialogOptions {
   readonly variant?: ConfirmDialogVariant;
   /** Which button takes focus on open. Defaults to Cancel; destructive confirms always keep Cancel. */
   readonly initialFocus?: "confirm" | "cancel";
+  /** Names the action on its button instead of "Confirm". */
+  readonly confirmLabel?: string;
+  /** Names the way out on its button instead of "Cancel". */
+  readonly cancelLabel?: string;
 }
 
 export interface LocalApi {

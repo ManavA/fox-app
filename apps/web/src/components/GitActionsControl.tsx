@@ -1,3 +1,5 @@
+import { gitActionFailureTitle } from "./gitActionFailure";
+import { observeGrowth } from "../fold";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { sourceControlInstallHintText } from "@t3tools/client-runtime/contract-labels";
 import { mSource, msg, T, useGT, useMessages, Var, select } from "gt-react";
@@ -60,6 +62,7 @@ import {
   type DefaultBranchConfirmableAction,
   requiresDefaultBranchConfirmation,
   resolveChangesTotals,
+  resolveChatTotals,
   resolveDefaultBranchActionDialogCopy,
   resolveFeatureBranchUnavailableReason,
   resolveGitActionProgressPresentation,
@@ -70,6 +73,7 @@ import {
   resolveQuickAction,
   resolveThreadBranchUpdate,
 } from "./GitActionsControl.logic";
+import { useChatChanges, useSupportsChatChanges } from "./home/useChatChanges";
 import { toBranchActionErrorMessage } from "./BranchToolbar.logic";
 import { WizardPopup, WizardHeader, WizardSteps, WizardPanel, WizardFooter } from "./ui/wizard";
 import { StartTruncatedPath } from "./StartTruncatedPath";
@@ -374,8 +378,9 @@ function GitActionProgressButtonContent({
         <GitActionElapsedTime startedAtMs={progress.startedAtMs} />
       ) : null}
       <div
+        ref={observeGrowth}
         className={cn(
-          "col-start-2 grid min-w-0 transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
+          "col-start-2 grid min-w-0 transition-opacity",
           hasOutput ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
         )}
       >
@@ -413,8 +418,9 @@ function GitActionSuccessButtonContent({ success }: { success: InlineGitActionSu
         {success.title}
       </p>
       <div
+        ref={observeGrowth}
         className={cn(
-          "col-start-2 grid min-w-0 transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
+          "col-start-2 grid min-w-0 transition-opacity",
           hasDescription ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
         )}
       >
@@ -1104,8 +1110,18 @@ function CheckoutGitActionsControl({
   // Same input and workspace revision as the Diff panel's branch query, so both read one
   // cached result, under the same status detail.
   const changesStatusRevision = branchChangesStatusRevision(gitStatusForActions) ?? null;
+  const supportsChatChanges = useSupportsChatChanges(activeThreadRef);
+  const countsChat = composerStatus && supportsChatChanges;
+  const chatChanges = useChatChanges({
+    threadRef: activeThreadRef,
+    enabled: countsChat && showChanges && isRepo,
+    patch: false,
+    ignoreWhitespace,
+    revision: workspaceMutationId,
+  });
   const changesPreview = useEnvironmentQuery(
     showChanges &&
+      !countsChat &&
       isRepo &&
       canReadFiles &&
       changesStatusRevision !== null &&
@@ -1127,10 +1143,12 @@ function CheckoutGitActionsControl({
         )
       : null,
   );
-  const resolvedChangesTotals = resolveChangesTotals(
-    gitStatusForActions,
-    changesPreview.data?.sources.find((source) => source.kind === "branch-range"),
-  );
+  const resolvedChangesTotals = countsChat
+    ? resolveChatTotals(chatChanges.data?.files ?? [])
+    : resolveChangesTotals(
+        gitStatusForActions,
+        changesPreview.data?.sources.find((source) => source.kind === "branch-range"),
+      );
   const changesTotals = resolvedChangesTotals ?? { insertions: 0, deletions: 0 };
   const changesBreakdown = resolvedChangesTotals?.breakdown ?? null;
   const changesBaseLabel = resolvedChangesTotals
@@ -1370,7 +1388,11 @@ function CheckoutGitActionsControl({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt`Action failed`,
+          title: gitActionFailureTitle(
+            action,
+            changeRequestTermKind(changeRequestTerminology),
+            messages,
+          ),
           description: toBranchActionErrorMessage(error, messages),
           timeout: errorToastTiming.timeout,
           ...(scopedToastData !== undefined ? { data: scopedToastData } : {}),

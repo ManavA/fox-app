@@ -262,7 +262,7 @@ export function SettingsThreadRowsRouteScreen() {
 
   const swipes = (ready ? preferences.value.threadSwipes : undefined) ?? DEFAULT_THREAD_SWIPES;
   const swipeLabels = {
-    settle: gt({ context: "verb, thread action" })`Settle`,
+    settle: gt({ context: "verb, thread action" })`Mark done`,
     pin: gt({ context: "verb, thread action" })`Pin`,
     "copy-thread": gt`Copy chat`,
     "mark-unread": gt`Mark unread`,
@@ -338,7 +338,7 @@ export function SettingsThreadRowsRouteScreen() {
           <View className="flex-row gap-2 px-0.5">
             {([false, true] as const).map((value) => {
               const active = showsEnvironments === value;
-              const label = value ? gt`Multiple environments` : gt`One environment`;
+              const label = value ? gt`Multiple computers` : gt`One computer`;
               return (
                 <Pressable
                   key={String(value)}
@@ -460,7 +460,7 @@ export function SettingsThreadRowsRouteScreen() {
               </Text>
             </Pressable>
           }
-          footer={gt`Touch and hold an item to drag it to another line, or to Hidden to hide it. Tap the title, Branch or Environment to change how it shows. A chat's status, such as Working or Done, shows in place of its time. With the time hidden, the status stays at the end of the top line.`}
+          footer={gt`Touch and hold an item to drag it to another line, or to Hidden to hide it. Tap the title, Branch or Computer to change how it shows. A chat's status, such as Working or Done, shows in place of its time. With the time hidden, the status stays at the end of the top line.`}
         >
           <ThreadRowLayoutLanes
             layout={layout}

@@ -186,7 +186,7 @@ export function readableOnAll(color: string, surfaces: ReadonlyArray<string>, co
     .reduce((readable, surface) => readableThemeColorOn(readable, surface, contrast), color);
 }
 
-const SELECTED_CONTRAST = 1.2;
+const SELECTED_CONTRAST = 1.22;
 
 /** `color` moved towards `text` until it stands apart from each surface. */
 function setApart(color: string, surfaces: ReadonlyArray<string>, text: string) {
@@ -209,19 +209,48 @@ const terminalColorsOf = (colors: ThemeColors, palette: ReadonlyArray<string>) =
   });
 
 function readableWorkspaceColors(colors: ThemeColors): ThemeColors {
-  const { canvas, sidebar, surface, surfaceOverlay, accentSurface } = colors;
+  const { canvas, sidebar, surface, surfaceOverlay, surfaceRaised, accentSurface } = colors;
   const terminal = terminalColorsOf(colors, []);
   const selected = (row: string) => setApart(row, [sidebar, canvas], colors.sidebarForeground);
   const sidebarRowActive = selected(colors.sidebarRowActive);
   const sidebarRowSelected = selected(colors.sidebarRowSelected);
-  const surfaces = [canvas, sidebar, surface, surfaceOverlay, accentSurface];
-  const sidebarSurfaces = [sidebar, sidebarRowActive, sidebarRowSelected];
+  const sidebarSurfaces = [sidebar, colors.sidebarRowHover, sidebarRowActive, sidebarRowSelected];
+  const surfaces = [
+    canvas,
+    surface,
+    surfaceOverlay,
+    surfaceRaised,
+    accentSurface,
+    colors.messageSurface,
+    ...sidebarSurfaces,
+    // Keys, segments and fields lie on a light wash of the text colour.
+    mixThemeColors(surfaceOverlay, colors.text, 0.1),
+    mixThemeColors(canvas, colors.text, 0.1),
+    mixThemeColors(surfaceOverlay, colors.accent, 0.15),
+  ];
+  const input = readableOnAll(colors.input, surfaces, 3);
+  const fields = [...surfaces, mixThemeColors(canvas, input, 0.32)];
+  const label = (color: string, tint: string) =>
+    readableOnAll(
+      color,
+      [canvas, sidebar, surface, surfaceOverlay, accentSurface, mixThemeColors(canvas, tint, 0.14)],
+      4.5,
+    );
+  const filled = (color: string, foreground: string) => readableOnAll(color, [foreground], 4.5);
   return {
     ...colors,
     sidebarRowActive,
     sidebarRowSelected,
-    text: readableOnAll(colors.text, surfaces, 4.5),
+    text: readableOnAll(colors.text, fields, 4.5),
+    textMuted: readableOnAll(colors.textMuted, surfaces, 4.5),
     mutedForeground: readableOnAll(colors.mutedForeground, surfaces, 4.5),
+    placeholder: readableOnAll(colors.placeholder, surfaces, 4.5),
+    secondaryLabel: readableOnAll(colors.secondaryLabel, surfaces, 4.5),
+    accent: filled(colors.accent, colors.accentForeground),
+    messageAction: filled(colors.messageAction, colors.messageActionForeground),
+    errorForeground: label(colors.errorForeground, colors.error),
+    warningForeground: label(colors.warningForeground, colors.warning),
+    updateForeground: label(colors.updateForeground, colors.update),
     sidebarForeground: readableOnAll(colors.sidebarForeground, sidebarSurfaces, 4.5),
     sidebarMutedForeground: readableOnAll(colors.sidebarMutedForeground, sidebarSurfaces, 4.5),
     toolbarControlForeground: readableOnAll(
@@ -229,27 +258,83 @@ function readableWorkspaceColors(colors: ThemeColors): ThemeColors {
       [colors.toolbarControl, colors.toolbarControlHover],
       4.5,
     ),
-    input: readableOnAll(colors.input, surfaces, 3),
+    input,
     focus: readableOnAll(colors.focus, surfaces, 3),
-    iconMuted: readableOnAll(colors.iconMuted, surfaces, 3),
+    iconMuted: readableOnAll(colors.iconMuted, fields, 3.6),
     terminalForeground: terminal.foreground,
     terminalSelection: terminal.selection,
   };
 }
 
-/** A bundled theme with its interface and terminal text made readable on every side it has. */
+const diffRows = (colors: ThemeColors, states: ThemeStates) =>
+  [states.added, states.removed].flatMap((tint) => [
+    mixThemeColors(colors.codeBackground, tint, 0.12),
+    mixThemeColors(colors.canvas, tint, 0.12),
+  ]);
+
+function readableStates(states: ThemeStates, colors: ThemeColors): ThemeStates {
+  const surfaces = [
+    colors.canvas,
+    colors.surface,
+    colors.accentSurface,
+    ...diffRows(colors, states),
+  ];
+  const label = (color: string) => readableOnAll(color, surfaces, 4.5);
+  return {
+    ...states,
+    addedForeground: label(states.addedForeground),
+    removedForeground: label(states.removedForeground),
+  };
+}
+
+function readableSyntax(syntax: ThemeSyntax, colors: ThemeColors, states: ThemeStates | undefined) {
+  const surfaces = [
+    colors.canvas,
+    colors.surface,
+    colors.codeBackground,
+    colors.messageSurface,
+    mixThemeColors(colors.canvas, colors.text, 0.08),
+    ...(states ? diffRows(colors, states) : []),
+  ];
+  return Object.fromEntries(
+    Object.entries(syntax).map(([scope, style]) => [
+      scope,
+      style?.color ? { ...style, color: readableOnAll(style.color, surfaces, 4.5) } : style,
+    ]),
+  ) as ThemeSyntax;
+}
+
+/** A bundled theme with its interface, code and terminal text made readable on every side it has. */
 export function readableTheme(theme: ThemeDefinition): ThemeDefinition {
   const light = theme.variants?.light;
   const dark = theme.variants?.dark;
+  const colorsOf = (mode: ThemeAppearance) => theme.variants?.[mode] ?? theme.colors;
+  const perMode = <Value>(
+    values: Readonly<Partial<Record<ThemeAppearance, Value>>>,
+    change: (value: Value, mode: ThemeAppearance) => Value,
+  ) =>
+    Object.fromEntries(
+      (["light", "dark"] as const).flatMap((mode) => {
+        const value = values[mode];
+        return value === undefined ? [] : [[mode, change(value, mode)]];
+      }),
+    ) as Partial<Record<ThemeAppearance, Value>>;
   return {
     ...theme,
     colors: readableWorkspaceColors(theme.colors),
+    ...(theme.states && {
+      states: perMode(theme.states, (states, mode) => readableStates(states, colorsOf(mode))),
+    }),
+    ...(theme.syntax && {
+      syntax: perMode(theme.syntax, (syntax, mode) =>
+        readableSyntax(syntax, colorsOf(mode), theme.states?.[mode]),
+      ),
+    }),
     ...(theme.terminalPalette && {
       terminalPalette: Object.fromEntries(
         Object.entries(theme.terminalPalette).map(([mode, palette]) => [
           mode,
-          terminalColorsOf(theme.variants?.[mode as ThemeAppearance] ?? theme.colors, palette)
-            .palette,
+          terminalColorsOf(colorsOf(mode as ThemeAppearance), palette).palette,
         ]),
       ),
     }),
@@ -279,14 +364,15 @@ export function seedSyntax(
   };
   const palette = { ...code, heading: code.property };
   const used = new Set<string>();
+  // Comments choose first: they stay quiet even where another role has the same grey.
   const main = [
+    "comment",
     "string",
     "keyword",
     "function",
     "number",
     "attribute",
     "operator",
-    "comment",
     "tag",
     "heading",
   ] as const;

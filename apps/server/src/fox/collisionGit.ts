@@ -175,12 +175,16 @@ export const makeCollisionGit = Effect.gen(function* () {
     mainHead: string,
     path: string,
     added: boolean,
+    /** Where an own copy left the project; unset for other worktrees. */
+    left?: string | undefined,
   ) {
     const current = yield* readFile(cwd, path);
     if (current === undefined) return undefined;
     if (added) {
       if (current === null) return [];
       if (base !== mainHead) {
+        const started = yield* readBlob(cwd, base, path);
+        if (started?.text === current) return [];
         const integrated = yield* readBlob(cwd, mainHead, path);
         if (!integrated) return undefined;
         if (current === integrated.text) return [];
@@ -217,8 +221,13 @@ export const makeCollisionGit = Effect.gen(function* () {
       return undefined;
     }
     const old = baseBlob.text ?? "";
-    const integrated = base === mainHead ? baseBlob : yield* readBlob(cwd, mainHead, path);
-    if (!integrated) return undefined;
+    const committed = base === mainHead ? baseBlob : yield* readBlob(cwd, mainHead, path);
+    if (!committed) return undefined;
+    // Without a commit since then, the committed text is where a chat may go back to, not its result.
+    const unmoved =
+      left !== undefined &&
+      (left === mainHead || (yield* readBlob(cwd, left, path))?.text === committed.text);
+    const integrated = unmoved ? baseBlob : committed;
     if ((current ?? "") === (integrated.text ?? "")) return [];
     return changedCode(path, old, current ?? "", hunks, integrated.text ?? "");
   });
@@ -262,8 +271,10 @@ export const makeCollisionGit = Effect.gen(function* () {
     cwd: string,
     mergeBase: string,
     mainHead: string,
+    /** What a chat's own copy began with, uncommitted files of the project included. */
+    start?: string | undefined,
   ) {
-    const base = yield* squashBase(cwd, mergeBase, mainHead);
+    const base = start ?? (yield* squashBase(cwd, mergeBase, mainHead));
     const existing = progress.get(cwd);
     const scan: ScanProgress =
       existing?.base === base && existing.head === mainHead
@@ -297,7 +308,15 @@ export const makeCollisionGit = Effect.gen(function* () {
       const batch = page.slice(offset, offset + CONCURRENT_FILES);
       const entries = yield* Effect.forEach(
         batch,
-        (path) => readChanges(cwd, base, mainHead, path, added.has(path)),
+        (path) =>
+          readChanges(
+            cwd,
+            base,
+            mainHead,
+            path,
+            added.has(path),
+            start === undefined ? undefined : mergeBase,
+          ),
         { concurrency: CONCURRENT_FILES },
       );
       for (const [index, path] of batch.entries()) {

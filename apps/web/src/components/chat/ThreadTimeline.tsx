@@ -113,6 +113,10 @@ export function ThreadTimeline({
           threadRef: threadDetailRef,
           currentRunId,
           workspace: proofWorkspace ?? null,
+          lastChangedRunId:
+            turnDiffSummaries.findLast(
+              ({ files, repositories }) => files.length > 0 || repositories !== undefined,
+            )?.runId ?? null,
         }}
       >
         <MessagesTimeline

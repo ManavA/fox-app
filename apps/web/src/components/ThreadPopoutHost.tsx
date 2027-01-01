@@ -6,13 +6,12 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 import { type NavigateOptions, RouterContextProvider, useRouter } from "@tanstack/react-router";
 import { T } from "gt-react";
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { ComposerHandleContext } from "../composerHandleContext";
 import { OwnerWindowContext } from "../lib/ownerWindow";
 import { moveWorkspaceFocus, startWorkspaceFocusIn } from "../lib/workspaceFocus";
-import { usePanelAnimationSettings } from "../panelAnimations";
 import type { AppRouter } from "../router";
 import {
   type CommandHandlers,
@@ -147,17 +146,12 @@ function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
   }, [gone, threadRef]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the pop-out window's key scopes and area focus, and stops them when it closes
   useEffect(() => startPopoutWindow(popout.window), [popout.window]);
-  const panelAnimations = usePanelAnimationSettings();
   const broadcasting = useBroadcastMode(popout.window);
   const composerRef = useRef<ChatComposerHandle | null>(null);
 
   if (gone) return null;
   return createPortal(
-    <div
-      className="flex h-dvh min-h-0 flex-col bg-background text-foreground"
-      data-panel-animations={panelAnimations.active ? "true" : "false"}
-      style={{ "--panel-animation-duration": `${panelAnimations.durationMs}ms` } as CSSProperties}
-    >
+    <div className="flex h-dvh min-h-0 flex-col bg-background text-foreground">
       {/* React moves a title to the head of the document it is drawn in: the native window's name. */}
       <title>{broadcasting ? APP_DISPLAY_NAME : shell?.title}</title>
       <RouterContextProvider router={popoutRouter}>

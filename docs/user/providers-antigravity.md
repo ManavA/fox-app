@@ -1,6 +1,6 @@
 # Antigravity
 
-Use Antigravity to run Gemini models with your Google account. Fox runs Google's official Antigravity ACP agent on your selected environment, with a T3-managed CLI installation and sign-in separate from your terminal or IDE.
+Use Antigravity to run Gemini models with your Google account. Fox runs Google's official Antigravity ACP agent on your selected computer, with a Fox-managed CLI installation and sign-in separate from your terminal or IDE.
 
 ## Set up Antigravity
 
@@ -10,7 +10,7 @@ The separate Gemini CLI (`gemini`) is not used, and a sign-in you already have i
 
 To go step by step in Settings instead:
 
-1. Open **Settings → Providers**, choose your environment, and enable **Antigravity**.
+1. Open **Settings → Providers**, choose your computer, and enable **Antigravity**.
 2. If you do not already have a compatible `agy` on `PATH`, install the managed runtime (requires 1.25+ GiB free disk space; supports macOS Apple Silicon/Intel, Linux x64/ARM64 glibc/musl, and Windows x64/ARM64). Skip this step when a compatible `PATH` runtime is active.
 3. Click **Sign in** and complete browser sign-in. Wait for Fox to confirm access and load models. (Once installed, you can also sign in from mobile.)
 

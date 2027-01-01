@@ -2,6 +2,7 @@ import {
   DATABASE_COMPACTION_RECOMMENDED_BYTES,
   DatabaseReclaimError,
   type DatabaseStorageStatus,
+  type SafetyCopiesError,
 } from "@t3tools/contracts/settings";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -23,6 +24,7 @@ import * as ServerConfig from "../config.ts";
 import * as ProjectionMaintenance from "../orchestration-v2/ProjectionMaintenance.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DatabaseMaintenance from "./DatabaseMaintenance.ts";
+import { readSafetyCopies, removeOldSafetyCopies } from "./safetyCopies.ts";
 import { WAL_SIZE_LIMIT_BYTES } from "./Sqlite.ts";
 import { forkParked } from "../serverActivation.ts";
 
@@ -53,6 +55,7 @@ export class DatabaseStorage extends Context.Service<
     readonly status: Stream.Stream<DatabaseStorageStatus | null>;
     /** Checks free space, then stops the server; its shutdown runs the offline repair. */
     readonly requestReclaim: Effect.Effect<void, DatabaseReclaimError>;
+    readonly removeOldCopies: Effect.Effect<void, SafetyCopiesError>;
   }
 >()("t3/persistence/DatabaseStorage") {}
 
@@ -126,6 +129,7 @@ const make = Effect.gen(function* () {
   const publishStatus = Effect.gen(function* () {
     if (!doctorTargetsThisDatabase) return;
     const { databaseBytes, reclaimableBytes, incrementalVacuum } = yield* readPages;
+    const safetyCopies = yield* readSafetyCopies(config.dbPath).pipe(Effect.option);
     const next: DatabaseStorageStatus = {
       databaseBytes,
       reclaimableBytes,
@@ -134,6 +138,7 @@ const make = Effect.gen(function* () {
       canReclaim: openedFile !== null,
       canReclaimIncremental: openedFile !== null,
       ...(reclaimFailure === undefined ? {} : { reclaimFailure }),
+      ...(Option.isSome(safetyCopies) ? { safetyCopies: safetyCopies.value } : {}),
     };
     // Every set reaches each open Storage page; most passes change nothing.
     if (!Equal.equals(yield* SubscriptionRef.get(statusRef), next)) {
@@ -374,6 +379,7 @@ const make = Effect.gen(function* () {
     reclaim: Effect.asVoid(reclaimPass),
     status: SubscriptionRef.changes(statusRef),
     requestReclaim,
+    removeOldCopies: removeOldSafetyCopies(config.dbPath).pipe(Effect.ensuring(publishStatus)),
   });
 });
 

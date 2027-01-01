@@ -399,7 +399,7 @@ export function providerModelLocks(input: {
 }) {
   const { description, policy } = input;
   const project = description.enablement.projectScoped
-    ? msg("These models apply to the whole environment. Select All projects to change them.")
+    ? msg("These models apply to the whole computer. Select All projects to change them.")
     : null;
   const managed = (path: string) =>
     policy !== undefined && isManagedSettingPath(policy, path)
@@ -407,7 +407,7 @@ export function providerModelLocks(input: {
       : null;
   const settings = input.canWriteSettings
     ? null
-    : msg("This connection lacks permission to change settings on the selected environment.");
+    : msg("This connection lacks permission to change settings on the selected computer.");
   return {
     /** Hiding and ordering. */
     lists: project ?? settings ?? managed(`providerModelPreferences.${description.row.instanceId}`),

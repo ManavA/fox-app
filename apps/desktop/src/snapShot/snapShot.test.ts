@@ -88,8 +88,8 @@ describe("accessibleWindowElementTree", () => {
         name: "T3 Code (Dev)",
         bounds: window,
         children: async () => [
-          row("Worktrees", { x: 219, y: 699, width: 223, height: 32 }),
-          row("Environments", { x: 219, y: 756, width: 223, height: 1 }),
+          row("Folder copies", { x: 219, y: 699, width: 223, height: 32 }),
+          row("Computers", { x: 219, y: 756, width: 223, height: 1 }),
           row("Archive", { x: 219, y: 756, width: 223, height: 1 }),
         ],
       },
@@ -98,8 +98,8 @@ describe("accessibleWindowElementTree", () => {
     );
 
     expect(tree?.root.children.map((child) => [child.name, child.bounds])).toEqual([
-      ["Worktrees", { x: 98, y: 1_338, width: 446, height: 64 }],
-      ["Environments", null],
+      ["Folder copies", { x: 98, y: 1_338, width: 446, height: 64 }],
+      ["Computers", null],
       ["Archive", null],
     ]);
   });

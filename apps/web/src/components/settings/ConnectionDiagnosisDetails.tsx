@@ -124,7 +124,7 @@ export function ConnectionDiagnosisSummary({
           <ChevronRightIcon
             aria-hidden
             className={cn(
-              "size-3 transition-transform duration-150 motion-reduce:transition-none",
+              "size-3 transition-transform motion-move motion-reduce:transition-none",
               expanded && "rotate-90",
             )}
           />
@@ -219,7 +219,7 @@ export function ConnectionDiagnosisPanel({
           variant="outline"
           onClick={reloadsToRetry ? retryClerkLoad : onRetry}
         >
-          {reloadsToRetry ? <T>Reload</T> : <T>Retry now</T>}
+          {reloadsToRetry ? <T>Reload</T> : <T>Try now</T>}
         </Button>
         <Button
           type="button"

@@ -52,6 +52,8 @@ const SIDE_PADDING = 10;
 const SHARED_SIZE_SETTLE_MS = 1_000;
 const MIN_SCROLLBAR_THUMB_HEIGHT = 18;
 const CURSOR_BLINK_INTERVAL_MS = 500;
+/** Then the cursor stays on: each blink redraws and wakes the computer in a terminal nobody uses. */
+const CURSOR_BLINK_DURATION_MS = 10_000;
 const TERMINAL_LINK_HOVER_DELAY_MS = 250;
 /** End an unterminated synchronized update instead of freezing the last frame. */
 const SYNCHRONIZED_OUTPUT_RENDER_TIMEOUT_MS = 500;
@@ -693,6 +695,14 @@ export type TerminalInputHighlighter = (
   missingPrograms?: ReadonlySet<string>,
 ) => readonly TerminalInputStyle[];
 
+/** A part of the grid in pixels from the top left of the mount. */
+export interface TerminalCellRect {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface GhosttyTerminalSurfaceOptions {
   readonly theme: GhosttyTheme;
   readonly font?: GhosttyTerminalFont;
@@ -709,6 +719,12 @@ export interface GhosttyTerminalSurfaceOptions {
   /** Whether the shared grid stays different from the one that would fill this surface. */
   readonly onSharedSizeChange?: (differs: boolean) => void;
   readonly onSelectionChange: () => void;
+  /** The cursor of a focused terminal was drawn at another cell. */
+  readonly onCursorMove?: (from: TerminalCellRect, to: TerminalCellRect) => void;
+  /** The view moves by this many pixels in the next frame; the canvas still shows the old text. */
+  readonly onScroll?: (canvas: HTMLCanvasElement, pixels: number) => void;
+  /** Text was copied; one rectangle per visible row of it. */
+  readonly onCopy?: (rows: readonly TerminalCellRect[]) => void;
   readonly beforeKey: (event: KeyboardEvent) => boolean;
   /**
    * Asked before a paste with line breaks or control characters, unless the program takes pastes as
@@ -790,6 +806,7 @@ export class GhosttyTerminalSurface {
   private compositionInputToSuppress: string | null = null;
   private compositionSuppressionTimer: number | null = null;
   private cursorOn = true;
+  private cursorBlinkEndsAt = 0;
   private renderedCursorY: number | null = null;
   private renderedCommandsVersion = 0;
   private showsCommandMarks = false;
@@ -958,7 +975,8 @@ export class GhosttyTerminalSurface {
     input.wrap = "off";
     input.style.cssText =
       "position:absolute;left:4px;top:4px;width:1px;height:1px;opacity:0;padding:0;border:0;resize:none;pointer-events:none;" +
-      "field-sizing:content;overflow:hidden;outline:none;";
+      // The canvas draws the cursor; the unseen caret here would still redraw the page as it blinks.
+      "field-sizing:content;overflow:hidden;outline:none;caret-animation:manual;";
 
     const scrollbar = document.createElement("div");
     scrollbar.className =
@@ -1062,7 +1080,7 @@ export class GhosttyTerminalSurface {
   setVisible(visible: boolean): void {
     if (this.disposed || this.visible === visible) return;
     this.visible = visible;
-    this.cursorOn = true;
+    this.restartCursorBlink();
     this.forceFullRender = true;
     this.scrollbarDirty = true;
     if (!visible) {
@@ -1088,7 +1106,7 @@ export class GhosttyTerminalSurface {
         : () => this.cancelSynchronizedRenderTimer(),
     );
     this.synchronizeMouseTrackingState();
-    this.cursorOn = true;
+    this.restartCursorBlink();
     this.scrollbarDirty = true;
     this.requestRender();
   }
@@ -1102,7 +1120,7 @@ export class GhosttyTerminalSurface {
     this.findCache = null;
     this.core.resetAndWrite(data);
     this.synchronizeMouseTrackingState();
-    this.cursorOn = true;
+    this.restartCursorBlink();
     this.forceFullRender = true;
     this.scrollbarDirty = true;
     this.requestRender();
@@ -1141,7 +1159,7 @@ export class GhosttyTerminalSurface {
   setCursor(cursor: GhosttyCursor): void {
     if (this.disposed) return;
     this.core.setCursor(cursor);
-    this.cursorOn = true;
+    this.restartCursorBlink();
     this.requestRender();
   }
 
@@ -1191,7 +1209,7 @@ export class GhosttyTerminalSurface {
   private readonly onReducedMotionChange = () => {
     if (this.disposed) return;
     // Restart from render; reduced motion left the steady cursor with no blink timer.
-    this.cursorOn = true;
+    this.restartCursorBlink();
     this.requestRender();
   };
 
@@ -1514,6 +1532,29 @@ export class GhosttyTerminalSurface {
     const { start, end } = range;
     const before = start.y < end.y || (start.y === end.y && start.x <= end.x);
     return before ? { start, end } : { start: end, end: start };
+  }
+
+  /** Reports the copied rows to the host, which may point them out. */
+  showCopied(): void {
+    const range = this.options.onCopy ? this.getSelectionPosition() : null;
+    const view = this.readScrollbarState();
+    if (range === null) return;
+    const { width, height } = this.metrics;
+    const offset = view?.offset ?? 0;
+    const rows: TerminalCellRect[] = [];
+    const first = Math.max(range.start.y, offset);
+    const last = Math.min(range.end.y, offset + this.rows - 1);
+    for (let y = first; y <= last; y += 1) {
+      const start = y === range.start.y ? range.start.x : 0;
+      const end = y === range.end.y ? range.end.x + 1 : this.cols;
+      rows.push({
+        left: SIDE_PADDING + start * width,
+        top: this.originY + (y - offset) * height,
+        width: (end - start) * width,
+        height,
+      });
+    }
+    this.options.onCopy?.(rows);
   }
 
   clearSelection({ source = "user" }: { source?: "user" | "output" } = {}): void {
@@ -2169,7 +2210,7 @@ export class GhosttyTerminalSurface {
 
   private readonly onFocus = () => {
     this.setFocused(true);
-    this.cursorOn = true;
+    this.restartCursorBlink();
     this.requestRender();
   };
 
@@ -2178,7 +2219,7 @@ export class GhosttyTerminalSurface {
     this.setFocused(false);
     this.cancelPendingPaste();
     this.refreshHoveredLink();
-    this.cursorOn = true;
+    this.restartCursorBlink();
     this.requestRender();
   };
 
@@ -2203,6 +2244,7 @@ export class GhosttyTerminalSurface {
   }
 
   private primeCopy(selection: string): void {
+    if (selection.length > 0) this.showCopied();
     this.primedCopySelection = selection;
     this.inputMirrored = false;
     primeTerminalCopyInput(this.input, selection);
@@ -3038,6 +3080,7 @@ export class GhosttyTerminalSurface {
       this.scrollbarState = { ...state, offset };
     }
     if (delta === 0) return;
+    this.options.onScroll?.(this.canvas, delta * this.metrics.height);
     this.core.scroll(delta);
     this.forceFullRender = true;
     this.scrollbarDirty = true;
@@ -3225,10 +3268,16 @@ export class GhosttyTerminalSurface {
     this.scheduleCursorBlink();
   }
 
+  private restartCursorBlink(): void {
+    this.cursorOn = true;
+    this.cursorBlinkEndsAt = Date.now() + CURSOR_BLINK_DURATION_MS;
+  }
+
   private scheduleCursorBlink(): void {
     if (this.cursorTimer !== null) window.clearTimeout(this.cursorTimer);
     this.cursorTimer = null;
     if (!this.blinkEnabled()) return;
+    if (this.cursorOn && Date.now() >= this.cursorBlinkEndsAt) return;
     this.cursorTimer = window.setTimeout(() => {
       this.cursorTimer = null;
       this.cursorOn = !this.cursorOn;
@@ -3267,6 +3316,13 @@ export class GhosttyTerminalSurface {
       style.transform = `translateX(min(0px, calc(${remaining}px - 100%)))`;
     }
     if (left === this.inputLeft && top === this.inputTop) return;
+    if (this.focused && this.inputLeft >= 0) {
+      const { width, height } = this.metrics;
+      this.options.onCursorMove?.(
+        { left: this.inputLeft, top: this.inputTop, width, height },
+        { left, top, width, height },
+      );
+    }
     this.inputLeft = left;
     this.inputTop = top;
     this.input.style.left = `${left}px`;

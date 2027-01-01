@@ -25,7 +25,7 @@ export function pullRequestAgentThreadActions(
       subtitle: thread.archivedAt
         ? resolve(msg("Archived chat"))
         : thread.settled
-          ? resolve(msg("Settled chat"))
+          ? resolve(msg("Chat is done"))
           : resolve(msg("Continue chat")),
       image: "bubble.left.and.bubble.right",
       attributes: { disabled: task !== "ask" && Boolean(thread.archivedAt) },
@@ -38,7 +38,7 @@ export function pullRequestAgentThreadActions(
       : []),
     ...active,
     ...(settled.length
-      ? [{ id: `${task}:settled`, title: resolve(msg("Settled chats")), subactions: settled }]
+      ? [{ id: `${task}:settled`, title: resolve(msg("Done chats")), subactions: settled }]
       : []),
   ];
 }

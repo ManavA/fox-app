@@ -11,6 +11,7 @@ import { scratchProjectDefaultLabel } from "@t3tools/client-runtime/state/scratc
 import { getMessages, msg, onLocaleChange } from "gt-react";
 
 import { applyAppearanceContrast } from "./appearanceContrast";
+import { applyMotionStyle } from "./motion";
 import { applyAppearanceFontVariables, TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "./appearanceFonts";
 import { startElectronBrowserHost } from "./browser/ElectronBrowserHost";
 import { startBrowserProfileReporting } from "./browser/BrowserProfileReporter";
@@ -70,6 +71,8 @@ import { isLocalEnvironmentDisabled } from "./localEnvironment";
 import { startProviderAuthDelivery } from "./providerAuthDelivery";
 import { getRouter, type AppRouter } from "./router";
 import { useThreadPopoutStore } from "./threadPopoutStore";
+import { watchPersonAway } from "./hooks/useLiveRefresh";
+import { personAwayAtom } from "@t3tools/client-runtime/state/runtime";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { environmentProjects } from "./state/projects";
 import { primaryRelayTracingAllowedAtom, primaryServerConfigAtom } from "./state/server";
@@ -115,6 +118,7 @@ function startClientAppearance(): void {
     if (previous?.appearanceContrast !== settings.appearanceContrast) {
       applyAppearanceContrast(root, settings.appearanceContrast);
     }
+    if (previous?.motion !== settings.motion) applyMotionStyle(root, settings.motion);
     if (previous?.glassOpacity !== settings.glassOpacity) {
       root.style.setProperty("--glass-opacity", `${settings.glassOpacity}%`);
       if (settings.glassOpacity === 100) {
@@ -321,7 +325,7 @@ export function startAppServices(): AppRouter {
       const panel = document.getElementById("boot-shell-progress");
       if (!panel) return;
       const m = await getMessages();
-      panel.dataset.connecting = m(msg("Connecting to environment"));
+      panel.dataset.connecting = m(msg("Connecting to computer"));
     };
     void writeConnectionLabel();
     void ensureClientSettingsHydrated().then(writeConnectionLabel, () => undefined);
@@ -334,6 +338,11 @@ export function startAppServices(): AppRouter {
   startWorkflowNotifications(appAtomRegistry, router);
   startTerminalNotifications(appAtomRegistry, router);
   startHostEnvironmentLookup();
+  watchPersonAway(
+    (away) => appAtomRegistry.set(personAwayAtom, away),
+    // A pop-out has its own document, whose input is not seen here.
+    () => useThreadPopoutStore.getState().popouts.length > 0,
+  );
   appAtomRegistry.subscribe(primaryRelayTracingAllowedAtom, setServerRelayTelemetry, {
     immediate: true,
   });

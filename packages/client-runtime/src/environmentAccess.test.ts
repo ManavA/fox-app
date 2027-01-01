@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -9,9 +9,36 @@ import {
   connectedPairingEndpoints,
   pairingShareOptions,
   resolveCurrentOriginPairingUrl,
+  resolveDirectPairingUrl,
   selectPairingShareOption,
+  sessionHandoffScopes,
   togglePairingScopeSelection,
 } from "./environmentAccess.ts";
+
+it.each([undefined, "null"])(
+  "preserves the exact session target through pairing (%s)",
+  (terminalId) => {
+    const target = {
+      environmentId: EnvironmentId.make("home office"),
+      threadId: ThreadId.make("thread/with%escape"),
+      ...(terminalId === undefined ? {} : { terminalId }),
+    };
+    const url = new URL(resolveDirectPairingUrl("https://example.test", "test-token", target));
+    expect(url.pathname).toBe("/pair");
+    expect(JSON.parse(url.searchParams.get("session")!)).toEqual(target);
+    expect(url.search).not.toContain("test-token");
+    expect(url.hash).toContain("test-token");
+  },
+);
+
+it.each([
+  ["chat", "watch", ["orchestration:read"]],
+  ["chat", "control", ["orchestration:read", "orchestration:operate"]],
+  ["terminal", "watch", ["orchestration:read", "terminal:read"]],
+  ["terminal", "control", ["orchestration:read", "terminal:read", "terminal:operate"]],
+] as const)("grants just the permissions needed to open a %s in %s mode", (kind, mode, scopes) => {
+  expect(sessionHandoffScopes(kind, mode)).toEqual(scopes);
+});
 
 describe("togglePairingScopeSelection", () => {
   it.each([

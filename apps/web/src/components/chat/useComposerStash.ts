@@ -228,7 +228,7 @@ export function useComposerStash(input: {
     if (menuEntry.records?.some((record) => record.kind === "environment")) {
       toastManager.add({
         type: "error",
-        title: m(msg("Stashed machines can't go in an answer")),
+        title: m(msg("Stashed computers can't go in an answer")),
         description: restoreAfterQuestion,
       });
     } else {
@@ -250,8 +250,8 @@ export function useComposerStash(input: {
     ) {
       toastManager.add({
         type: "error",
-        title: m(msg("Stashed files belong to another environment")),
-        description: m(msg("Restore this prompt in the environment that received its files.")),
+        title: m(msg("Stashed files belong to another computer")),
+        description: m(msg("Restore this prompt on the computer that received its files.")),
       });
       return;
     }
@@ -268,8 +268,8 @@ export function useComposerStash(input: {
     ) {
       toastManager.add({
         type: "error",
-        title: m(msg("Stashed chat mentions belong to another environment")),
-        description: m(msg("Restore this prompt in an environment that can read those chats.")),
+        title: m(msg("Stashed chat mentions belong to another computer")),
+        description: m(msg("Restore this prompt on a computer that can read those chats.")),
       });
       return;
     }

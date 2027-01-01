@@ -381,7 +381,8 @@ actor SignIn {
           && descriptor.capabilities?.shellThreadFamilies == true,
         commandOutputStreaming: descriptor.capabilities?.commandOutputStreaming == true,
         activityLines: descriptor.capabilities?.activityLines == true,
-        requiredWorktreeBootstrap: descriptor.capabilities?.requiredWorktreeBootstrap == true)
+        requiredWorktreeBootstrap: descriptor.capabilities?.requiredWorktreeBootstrap == true,
+        plans: descriptor.capabilities?.plans == true)
     )
   }
 

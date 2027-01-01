@@ -13,8 +13,15 @@ import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 
 import { NoProjectsHero } from "../components/NoProjectsHero";
+import { useSampleTour } from "../components/tour/useSampleTour";
 import { WelcomePage } from "../components/onboarding/WelcomePage";
-import { useNewThreadHandler } from "../hooks/useHandleNewThread";
+import { resolveFirstChatProject } from "../onboarding/firstChatProject";
+import { readProjects } from "../state/entities";
+import { readSampleProjectId } from "../state/sample";
+import { useUiStateStore } from "../uiStateStore";
+import { openCommandPalette } from "../commandPaletteBus";
+import { readLastUsedProjectKey, useNewThreadHandler } from "../hooks/useHandleNewThread";
+import { useScratchProject } from "../hooks/useScratchProject";
 import {
   useEnvironmentCatalogReady,
   useEnvironmentIdentities,
@@ -32,8 +39,18 @@ export const Route = createFileRoute("/welcome")({
     }
   },
   // `setup` names an agent to start setting up, as a chat banner's Set up button asks.
-  validateSearch: (raw: Record<string, unknown>): { setup?: ProviderInstanceId | undefined } => ({
+  // `connect` shows the agents alone, for a person who has none.
+  // `chat` leads on to a new chat once the first agent is ready, as Settings asks.
+  validateSearch: (
+    raw: Record<string, unknown>,
+  ): {
+    setup?: ProviderInstanceId | undefined;
+    connect?: true | undefined;
+    chat?: true | undefined;
+  } => ({
     setup: Option.getOrUndefined(decodeProviderInstanceId(raw.setup)),
+    connect: raw.connect === true ? true : undefined,
+    chat: raw.chat === true ? true : undefined,
   }),
   component: WelcomeRouteView,
 });
@@ -44,7 +61,7 @@ function WelcomeRouteView() {
   // False after a browser sign-in returns here: the entry before it is the sign-in site.
   const canGoBack = useCanGoBack();
   const hash = useLocation({ select: (location) => location.hash });
-  const { setup: setupInstanceId } = Route.useSearch();
+  const { setup: setupInstanceId, connect, chat } = Route.useSearch();
   const reviewProjects = hash.startsWith("projects:");
   const resumeAgents = hash.startsWith("agents:");
   // Sign-in and project import shortcuts carry the computer they were opened for.
@@ -71,6 +88,8 @@ function WelcomeRouteView() {
   const isWelcomeRoute = useLocation({ select: ({ pathname }) => /^\/welcome\/?$/.test(pathname) });
   const [dismissed, setDismissed] = useState(false);
   const openNewThread = useNewThreadHandler();
+  const { startScratchThread } = useScratchProject();
+  const { begin } = useSampleTour();
   if (waitingForCatalog) return null;
   if (environmentId === null || !isWelcomeRoute || dismissed) return <NoProjectsHero />;
   return (
@@ -79,6 +98,8 @@ function WelcomeRouteView() {
       environmentId={environmentId}
       reviewProjects={reviewProjects}
       setupInstanceId={setupForEnvironment}
+      connectAgent={connect === true}
+      startsChat={chat === true}
       onCancel={
         reviewProjects
           ? () => void navigate({ to: "/settings/projects", replace: true })
@@ -86,8 +107,42 @@ function WelcomeRouteView() {
             ? () => router.history.back()
             : undefined
       }
-      onDone={async (projectRef) => {
+      onDone={async (target) => {
         setDismissed(true);
+        const project =
+          target === "new-chat"
+            ? resolveFirstChatProject({
+                projects: readProjects(),
+                projectOrder: useUiStateStore.getState().projectOrder,
+                lastUsedProjectKey: readLastUsedProjectKey(),
+                environmentId,
+                sampleProjectId: await readSampleProjectId(environmentId),
+              })
+            : null;
+        if (project !== null) {
+          await openNewThread(project, { replace: true }).catch(() =>
+            navigate({ to: "/", replace: true }),
+          );
+          return;
+        }
+        if (target === "without-folder" || target === "new-chat") {
+          await startScratchThread(environmentId);
+          // Where no chat could open, the home page offers what is left.
+          if (router.latestLocation.pathname.startsWith("/welcome")) {
+            await navigate({ to: "/", replace: true });
+          }
+          return;
+        }
+        if (target === "clone") {
+          await navigate({ to: "/", replace: true });
+          openCommandPalette({ open: "add-project" });
+          return;
+        }
+        if (target !== undefined && "sample" in target) {
+          await begin(environmentId, target.sample);
+          return;
+        }
+        const projectRef = target;
         if (projectRef !== undefined) {
           await openNewThread(projectRef, { replace: true }).catch(() =>
             navigate({ to: "/", replace: true }),

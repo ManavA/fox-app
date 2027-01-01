@@ -115,6 +115,7 @@ import * as Headers from "effect/http/Headers";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 import * as Context from "effect/Context";
+import { listMemoryWork } from "./background/memoryWork.ts";
 import * as Ws from "./ws.ts";
 import * as Swarms from "./swarm/Swarms.ts";
 import * as CollisionGuard from "./fox/CollisionGuardService.ts";
@@ -3334,8 +3335,13 @@ it.effect("stopping a Git stream interrupts the push and refreshes after cleanup
       },
     ).pipe(Stream.runDrain, Effect.forkChild);
     yield* Deferred.await(pushing);
+    assert.deepEqual(
+      (yield* listMemoryWork).map((work) => work.holder),
+      ["git-action"],
+    );
     yield* Fiber.interrupt(fiber);
     assert.deepEqual(events, ["interrupted", "/repo"]);
+    assert.deepEqual(yield* listMemoryWork, []);
   }),
 );
 

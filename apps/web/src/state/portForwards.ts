@@ -82,7 +82,7 @@ class PortForwardLocalityError extends Schema.TaggedError<PortForwardLocalityErr
   }
 
   get i18nMessage(): MarkedText {
-    return [msg("Could not tell whether this environment runs on this computer.")];
+    return [msg("Could not tell whether this Fox runs on this computer.")];
   }
 }
 
@@ -157,10 +157,10 @@ export function forwardPort(environmentId: EnvironmentId, remotePort: number, m:
     throw new Error(
       raw.includes("LoopbackTunnelSameMachineError")
         ? m(
-            msg`This environment runs on this computer, so localhost:${{ port: remotePort }} already reaches it.`,
+            msg`This Fox runs on this computer, so localhost:${{ port: remotePort }} already reaches it.`,
           )
         : raw.includes("LoopbackTunnelUnavailableError")
-          ? m(msg("This environment can't be reached right now. Try again once it reconnects."))
+          ? m(msg("This computer can't be reached right now. Try again once it reconnects."))
           : raw.replace(/^Error invoking remote method '[^']*':\s*(\w+Error:\s*)?/u, ""),
       { cause: error },
     );

@@ -153,7 +153,7 @@ export function HtmlRenderFrame(props: {
             }}
             onFullscreenChange={onFullscreenChange}
           />
-          <div className="absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/html-render:opacity-100 pointer-coarse:opacity-100">
+          <div className="absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover/html-render:opacity-100 pointer-coarse:opacity-100">
             <SharedTooltipTrigger
               render={
                 <Button
@@ -171,7 +171,7 @@ export function HtmlRenderFrame(props: {
                       toastManager.add({
                         type: "error",
                         title: gt`Page unavailable`,
-                        description: gt`Reconnect to the environment and try again.`,
+                        description: gt`Reconnect to the computer and try again.`,
                       });
                   }}
                 />

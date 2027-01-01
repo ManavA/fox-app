@@ -49,14 +49,14 @@ const ARCHIVE_ACTIONS = [
     action: "unarchive",
     label: msg("Unarchive"),
     threadLabel: ({ title }: { title: string }) => msg`Unarchive ${{ title }}`,
-    failureTitle: msg("Failed to unarchive chat"),
+    failureTitle: ({ title }: { title: string }) => msg`Could not unarchive ${{ title }}`,
     Icon: ArchiveX,
   },
   {
     action: "delete",
     label: msg({ context: "verb, deletes a thread" })`Delete`,
     threadLabel: ({ title }: { title: string }) => msg`Delete ${{ title }}`,
-    failureTitle: msg("Failed to delete chat"),
+    failureTitle: ({ title }: { title: string }) => msg`Could not delete ${{ title }}`,
     Icon: Trash2Icon,
   },
 ] as const;
@@ -303,7 +303,11 @@ export function ArchivedThreadsPanel() {
     });
     reportFailure(
       result._tag === "Failure" ? result : result.value,
-      m(ARCHIVE_ACTIONS.find((entry) => entry.action === action)!.failureTitle),
+      m(
+        ARCHIVE_ACTIONS.find((entry) => entry.action === action)!.failureTitle({
+          title: thread.title,
+        }),
+      ),
     );
   };
 
@@ -410,8 +414,8 @@ export function ArchivedThreadsPanel() {
               />
               <PageEmptyTile
                 icon={<CheckCheckIcon />}
-                title={gt`Settled chats`}
-                description={gt`Cleared from Settled.`}
+                title={gt`Done chats`}
+                description={gt`Cleared from Done.`}
               />
             </PageEmptyTiles>
           </PageEmptyState>
@@ -432,7 +436,7 @@ export function ArchivedThreadsPanel() {
                 {isLoadingArchive ? gt`Loading archived chats` : gt`Could not load archived chats`}
               </span>
             }
-            description={isLoadingArchive ? gt`Checking connected environments.` : archiveError}
+            description={isLoadingArchive ? gt`Checking connected computers.` : archiveError}
           />
         </SettingsSection>
       ) : (
@@ -489,7 +493,7 @@ export function ArchivedThreadsPanel() {
               <PageEmptyState
                 icon={<SearchIcon />}
                 title={gt`No matching archived chats`}
-                description={gt`Try another title, project, or environment.`}
+                description={gt`Try another title, project, or computer.`}
                 className="py-12"
               />
             </div>

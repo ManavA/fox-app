@@ -181,9 +181,8 @@ import Testing
   workspace.open(idle.id)
   workspace.needsAttention.invoke()
   #expect(workspace.current?.id == idle.id)
-  let attention = workspace.sidebarAttentionMenu()
-  #expect(attention.items.map(\.title) == [beta.title, alpha.title])
-  try #require(attention.item(withTitle: beta.title) as? ChatMenuItem).invokeChatAction()
+  #expect(workspace.sidebar.attentionChats.map(\.title) == [beta.title, alpha.title])
+  workspace.openNextAttention()
   #expect(workspace.current?.id == beta.id)
   workspace.open(idle.id)
   workspace.sidebarQuery.stringValue = "Trail"

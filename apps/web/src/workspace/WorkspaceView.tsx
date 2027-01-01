@@ -120,6 +120,7 @@ import { isPreviewAvailableFor } from "../browser/previewRuntime";
 import {
   SplitMenu,
   WORKSPACE_SPLIT_PANES,
+  WorkspacePaneShortcut,
   workspacePaneShowsSurface,
   type SplitPaneKind,
 } from "./SplitMenu";
@@ -137,6 +138,9 @@ import {
   restoreRequestedWorkspacePanel,
   workspaceLayoutStore,
 } from "../workspaceLayoutStore";
+import { GlideScope } from "../motion";
+import { SidebarAttention } from "../components/peek/AttentionList";
+import { useSidebar } from "../components/ui/sidebar";
 import {
   isOpeningPanelInPlace,
   selectActiveRightPanelSurface,
@@ -171,6 +175,14 @@ declare module "@tanstack/react-router" {
     workspacePrimary?: ScopedThreadRef;
     workspaceEmpty?: true;
   }
+}
+
+const TAB_GLIDES = '[data-glide^="tab:"], [data-glide="tab-surface"]';
+
+function CollapsedSidebarAttention() {
+  const { state, isMobile } = useSidebar();
+  // A phone shows the same notice above the page.
+  return state === "collapsed" && !isMobile ? <SidebarAttention /> : null;
 }
 
 export function WorkspaceView({
@@ -293,6 +305,8 @@ export function WorkspaceView({
   const zoomed = tab?.zoomed === true && besideDocked;
   const chatInTitleRow =
     !phone && !zoomed && mainTerminalId === undefined && shownPanes.includes("chat");
+  const titlebar = useRef<HTMLDivElement>(null);
+
   const showPaneFocus = !zoomed && shownPanes.length > 1;
   const sheetPane =
     !background &&
@@ -1461,7 +1475,7 @@ export function WorkspaceView({
       ) : null}
       {tabLaunch.hasWorktree ? (
         <MenuSub>
-          <MenuSubTrigger>{gt`New worktree`}</MenuSubTrigger>
+          <MenuSubTrigger>{gt`New folder copy`}</MenuSubTrigger>
           <MenuSubPopup>
             {tabLaunch.choices
               .filter(({ kind }) => kind !== "chat")
@@ -1477,7 +1491,15 @@ export function WorkspaceView({
   );
   return (
     <div data-workspace-tab-container="" className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <GlideScope
+        root={titlebar}
+        select={TAB_GLIDES}
+        page={workspaceId}
+        layout={`${active}|${space?.tabs.map(({ id }) => id).join("|")}`}
+      />
       <div
+        ref={titlebar}
+        data-calm=""
         className={cn(
           "workspace-titlebar @container/title-row relative z-10 flex min-h-(--workspace-topbar-height) shrink-0 items-center gap-2 bg-sidebar whitespace-nowrap",
           isElectron && "drag-region",
@@ -1530,6 +1552,7 @@ export function WorkspaceView({
           />
         )}
         <div className="flex shrink-0 items-center gap-1 pe-2 wco:pe-(--workspace-native-controls-inset)">
+          <CollapsedSidebarAttention />
           {chatInTitleRow ? (
             <div ref={setTitleMount} data-chat-header="" className="contents" />
           ) : null}
@@ -1538,44 +1561,36 @@ export function WorkspaceView({
           available.includes(pinned) &&
           !(pinned === "changes" && (changedFiles > 0 || isPaneOpen("changes"))) &&
           !(pinned === "plan" && plan) ? (
-            <button
-              type="button"
-              aria-pressed={isPaneOpen(pinned)}
+            <WorkspacePaneShortcut
+              kind={pinned}
+              label={m(WORKSPACE_SPLIT_PANES[pinned].label)}
+              pressed={isPaneOpen(pinned)}
               onClick={() => togglePane(pinned)}
-              className="max-w-28 truncate rounded-md px-2 py-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
-            >
-              {m(WORKSPACE_SPLIT_PANES[pinned].label)}
-            </button>
+            />
           ) : null}
           {canReadFiles && changedFiles > 0 && !isPaneOpen("changes") ? (
-            <button
-              type="button"
-              aria-pressed={isPaneOpen("changes")}
+            <WorkspacePaneShortcut
+              kind="changes"
+              label={gt`Changes ${{ count: changedFiles }}`}
+              pressed={false}
               onClick={() => togglePane("changes")}
-              className="max-w-28 truncate rounded-md px-2 py-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
-            >
-              {gt`Changes ${{ count: changedFiles }}`}
-            </button>
+            />
           ) : null}
           {hasPreview && pinned !== "preview" ? (
-            <button
-              type="button"
-              aria-pressed={isPaneOpen("preview")}
+            <WorkspacePaneShortcut
+              kind="preview"
+              label={m(WORKSPACE_SPLIT_PANES.preview.label)}
+              pressed={isPaneOpen("preview")}
               onClick={() => togglePane("preview")}
-              className="rounded-md px-2 py-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
-            >
-              {m(WORKSPACE_SPLIT_PANES.preview.label)}
-            </button>
+            />
           ) : null}
           {plan ? (
-            <button
-              type="button"
-              aria-pressed={isPaneOpen("plan")}
+            <WorkspacePaneShortcut
+              kind="plan"
+              label={m(WORKSPACE_SPLIT_PANES.plan.label)}
+              pressed={isPaneOpen("plan")}
               onClick={() => togglePane("plan")}
-              className="rounded-md px-2 py-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
-            >
-              {m(WORKSPACE_SPLIT_PANES.plan.label)}
-            </button>
+            />
           ) : null}
           {compact &&
           tab &&
@@ -1605,30 +1620,34 @@ export function WorkspaceView({
             </Menu>
           ) : null}
           {terminalHeaderHidden || mainTerminalId ? nativeControls : null}
-          {!agentInTab && available.length > 0 ? (
-            <SplitMenu
-              available={
-                standaloneTerminal ? available.filter((pane) => pane !== "terminal") : available
-              }
-              isOpen={isPaneOpen}
-              onSelect={togglePane}
-              triggerRef={splitButton}
-              terminalActions={
-                standaloneTerminal && canOperateTerminal ? (
-                  <>
-                    <MenuItem
-                      onClick={() => launchTerminalInPane(true)}
-                    >{gt`Split Terminal`}</MenuItem>
-                    <MenuItem
-                      onClick={() => launchTerminalInPane(false)}
-                    >{gt`New Terminal`}</MenuItem>
-                    {terminalHeaderHidden && zoomed ? (
-                      <MenuItem onClick={() => zoom()}>{gt`Restore panel size`}</MenuItem>
-                    ) : null}
-                  </>
-                ) : undefined
-              }
-            />
+          {!agentInTab &&
+          (draftId === undefined || (space?.tabs.length ?? 0) > 1) &&
+          available.length > 0 ? (
+            <span data-calm-reveal="">
+              <SplitMenu
+                available={
+                  standaloneTerminal ? available.filter((pane) => pane !== "terminal") : available
+                }
+                isOpen={isPaneOpen}
+                onSelect={togglePane}
+                triggerRef={splitButton}
+                terminalActions={
+                  standaloneTerminal && canOperateTerminal ? (
+                    <>
+                      <MenuItem
+                        onClick={() => launchTerminalInPane(true)}
+                      >{gt`Split Terminal`}</MenuItem>
+                      <MenuItem
+                        onClick={() => launchTerminalInPane(false)}
+                      >{gt`New Terminal`}</MenuItem>
+                      {terminalHeaderHidden && zoomed ? (
+                        <MenuItem onClick={() => zoom()}>{gt`Restore panel size`}</MenuItem>
+                      ) : null}
+                    </>
+                  ) : undefined
+                }
+              />
+            </span>
           ) : null}
         </div>
       </div>
@@ -1688,7 +1707,7 @@ export function WorkspaceView({
         }
       >
         <WorkspaceTabPanel
-          key={active}
+          key={threadId}
           workspaceId={workspaceId}
           tabId={active}
           hideTab={phone}
@@ -1730,6 +1749,7 @@ export function WorkspaceView({
             displayRoot={zoomed ? (tab?.root ?? "chat") : displayRoot}
             active={paneKey}
             overlay={sheetPane}
+            showFocus={showPaneFocus}
             limitsForDivider={limitsForDivider}
             onResizeSplit={resizeSplit}
             renderPane={(pane) =>
@@ -1790,7 +1810,10 @@ export function WorkspaceView({
                     className="workspace-pane flex min-h-0 min-w-0 flex-1 flex-col border-s border-border"
                   >
                     {terminalHeaderHidden ? null : (
-                      <header className="@container flex min-h-8 shrink-0 items-center gap-2 border-b border-border bg-card px-3 text-xs font-medium">
+                      <header
+                        data-calm=""
+                        className="@container flex min-h-8 shrink-0 items-center gap-2 border-b border-border bg-card px-3 text-xs font-medium"
+                      >
                         {kind === "terminal"
                           ? terminalPaneLabel
                           : kind !== "panel" && (kind !== "changes" || !paneTitleMount)
@@ -1798,7 +1821,10 @@ export function WorkspaceView({
                             : null}
                         <div ref={setPaneTitleMount} className="min-w-0 flex-1 empty:hidden" />
                         {kind === "terminal" ? nativeControls : null}
-                        <div className="ms-auto flex shrink-0 items-center gap-1">
+                        <div
+                          data-calm-reveal=""
+                          className="ms-auto flex shrink-0 items-center gap-1"
+                        >
                           {detailsPane === pane ? <div ref={setDetailsButtonMount} /> : null}
                           <div
                             ref={setPaneActionsMount}
@@ -1900,7 +1926,7 @@ function WorkspacePaneDock({
         <RightPanelSheet
           open={open}
           onClose={onClose}
-          animationDurationMs={open ? 200 : 0}
+          instant={!open}
           dock={{ container, inline: !open }}
         >
           {children}

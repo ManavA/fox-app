@@ -531,7 +531,7 @@ function AgentChoices(props: {
             dimmed
             title={
               online.length === 0
-                ? gt`None of these environments is connected. What you entered is kept.`
+                ? gt`None of these computers is connected. What you entered is kept.`
                 : pending
                   ? gt`Searching the registry...`
                   : gt`No compatible agents found`
@@ -584,8 +584,8 @@ function ProviderDetails(props: {
       <SheetFormScrollView>
         <Text className="px-2 text-base text-foreground-muted">
           {several
-            ? gt`None of these environments is connected. What you entered is kept.`
-            : gt`The environment is not connected. Reconnect it and try again.`}
+            ? gt`None of these computers is connected. What you entered is kept.`
+            : gt`The computer is not connected. Reconnect it and try again.`}
         </Text>
       </SheetFormScrollView>
     );
@@ -601,7 +601,7 @@ function ProviderDetails(props: {
       ? undefined
       : view.picked.length === 1
         ? gt`Adding it downloads the agent onto ${{ environment: view.picked[0]!.label }}, which can take a few minutes.`
-        : gt`Adding it downloads the agent onto each environment you chose, which can take a few minutes.`,
+        : gt`Adding it downloads the agent onto each computer you chose, which can take a few minutes.`,
   ].filter((note) => note !== undefined);
   return (
     <SheetFormScrollView ref={(next) => scroller.attach(next)}>

@@ -37,11 +37,12 @@ enum MenuEntry: ExpressibleByStringLiteral, Sendable {
       .sub("Changes", ["Changes", "-"] + ChangesScope.allCases.map { .command("Changes: " + $0.rawValue) }
         + ["-", "Unified Diff", "Side-by-Side Diff", "-", "Changes Actions…"]),
       "Files",
-      .sub("Pages", ["Paired computers", "Pull requests", "Issues", "Project Issues…", "Workflows", "Usage", "FoxDB"]), "-",
+      "Needs you",
+      .sub("Pages", ["Paired computers", "Pull requests", "Issues", "Commander", "Project Issues…", "Workflows", "Usage", "FoxDB"]), "-",
       "Larger Text", "Smaller Text", "Actual Size",
     ]),
     ("Chat", [
-      "Stop", "Next Chat Needing Attention", "-",
+      "Stop", "Stop everything", "Continue everything that I stopped", "Next Chat Needing Attention", "-",
       "Choose Model", "Plan mode", "Attach Files…", "Open in program", "-",
       "Rename Chat…", "Mark done", "Snooze…", "Archive Chat", "Delete…", "-",
       .sub("Group", ["New Group…", "Add to Group…", "Remove from Group", "-", "Rename Group…", "Dissolve Group", "-",
@@ -73,7 +74,7 @@ enum MenuEntry: ExpressibleByStringLiteral, Sendable {
       "Reopen tabs and panes at launch", "-", .system("Bring All to Front", "arrangeInFront:"),
     ]),
     ("Help", [
-      "Keyboard shortcuts", "Set Up Fox…", "-",
+      "Keyboard shortcuts", "Set Up Fox…", "Show the walkthrough", "See what else Fox can do", "-",
       "Source Control & Issues Settings…", "Access Settings…", "Diagnostics…", "Privacy Policy…",
     ]),
   ]
@@ -222,6 +223,12 @@ extension Application: NSMenuItemValidation {
   }
 
   func menuState(_ title: String) -> MenuState {
+    var state = ownMenuState(title)
+    if let command = workspace.commands.first(where: { $0.title == title }), !mayRun(command.group, title) { state.enabled = false }
+    return state
+  }
+
+  private func ownMenuState(_ title: String) -> MenuState {
     let w = workspace, chat = w.focused
     let chats = w.sidebarActionChats
     func snoozed(_ chat: Chat) -> Bool { chat.isAsleep }
@@ -240,6 +247,8 @@ extension Application: NSMenuItemValidation {
       let mode = chat?.draft.newChat?.interactionMode ?? chat?.existingCheckout?.interactionMode ?? "default"
       return .init(enabled: chat.map { $0.online && !$0.working } == true, checked: chat != nil && mode == (title == "Plan mode" ? "plan" : "default"))
     case "Keep full history": return .init(enabled: chat != nil, checked: chat?.draft.keepFullHistory == true)
+    case "Stop everything": return .init(enabled: !w.runningChats.isEmpty)
+    case "Continue everything that I stopped": return .init(enabled: !w.continuableChats.isEmpty)
     case "Stop": return .init(enabled: chat?.working == true)
     case "Next Chat Needing Attention":
       return .init(enabled: w.shell.chats.contains { $0.status == .needsYou && $0.id != w.current?.id })

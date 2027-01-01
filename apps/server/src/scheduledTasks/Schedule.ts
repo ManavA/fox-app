@@ -129,6 +129,58 @@ export function isMissedFixedTimeRun(
   return DateTime.toEpochMillis(now) - DateTime.toEpochMillis(dueAt) > MISSED_FIXED_TIME_GRACE_MS;
 }
 
+const MAX_COUNTED_SLOTS = 1_000;
+
+/** The fixed times from `dueAt` up to `now`, as the first, the last and how many. */
+export function missedFixedTimes(
+  schedule: ScheduledTaskSchedule,
+  dueAt: DateTime.DateTime,
+  now: DateTime.Zoned,
+) {
+  let last = dueAt;
+  let count = 1;
+  for (; count < MAX_COUNTED_SLOTS; count += 1) {
+    const next = nextScheduledRunAt(schedule, DateTime.setZone(last, now.zone));
+    if (next === null || DateTime.toEpochMillis(next) > DateTime.toEpochMillis(now)) break;
+    last = next;
+  }
+  return { first: dueAt, last, count };
+}
+
+const WAKE_WAIT_MS = MINUTE_MS;
+
+/**
+ * Tells from the time between polls when the computer slept. Call `observe` once per poll.
+ * Only memory: a restart during the wait finds the slot still due and waits again.
+ */
+export const makeWakeWaits = () => {
+  let seenMs: number | undefined;
+  let backMs = -Infinity;
+  let started = true;
+  let sleep: { readonly fromMs: number; readonly toMs: number } | undefined;
+  return {
+    observe: (nowMs: number) => {
+      if (seenMs === undefined) backMs = nowMs;
+      else if (Math.abs(nowMs - seenMs) > WAKE_WAIT_MS) {
+        started = false;
+        sleep = { fromMs: seenMs, toMs: nowMs };
+        backMs = nowMs;
+      }
+      seenMs = nowMs;
+    },
+    /** Holds a time from before the wake or the start for a minute, so the network is back. */
+    ready: (dueAt: DateTime.DateTime, nowMs: number): boolean => {
+      const overdueMs = backMs - DateTime.toEpochMillis(dueAt);
+      // A start within a minute of the time is an ordinary start.
+      return overdueMs <= (started ? WAKE_WAIT_MS : 0) || nowMs - backMs >= WAKE_WAIT_MS;
+    },
+    sleptThrough: (dueAt: DateTime.DateTime): boolean => {
+      const dueMs = DateTime.toEpochMillis(dueAt);
+      return sleep !== undefined && dueMs > sleep.fromMs && dueMs < sleep.toMs;
+    },
+  };
+};
+
 /**
  * Where a slot belongs when the clock that saved it at `savedAt` turned out to be ahead of
  * `now`. Null when the slot stands. An interval slot more than one interval away proves
@@ -140,6 +192,7 @@ function slotSavedAhead(
   savedAt: DateTime.DateTime | undefined,
   now: DateTime.DateTime,
   lastRunAt?: DateTime.DateTime,
+  lateSlot?: DateTime.DateTime,
 ): DateTime.DateTime | null {
   // After a small step back, the next fixed time can be the one that just ran.
   if (
@@ -152,8 +205,12 @@ function slotSavedAhead(
   let next = nextScheduledRunAt(schedule, now);
   // A fixed time that already ran stays used, whichever clock it ran on.
   if (next !== null && schedule.type === "fixed_time" && lastRunAt !== undefined) {
-    const sinceSlotMs = DateTime.toEpochMillis(lastRunAt) - DateTime.toEpochMillis(next);
-    if (sinceSlotMs >= 0 && sinceSlotMs <= MISSED_FIXED_TIME_GRACE_MS) {
+    const nextMs = DateTime.toEpochMillis(next);
+    const sinceSlotMs = DateTime.toEpochMillis(lastRunAt) - nextMs;
+    if (
+      (sinceSlotMs >= 0 && sinceSlotMs <= MISSED_FIXED_TIME_GRACE_MS) ||
+      (lateSlot !== undefined && DateTime.toEpochMillis(lateSlot) === nextMs)
+    ) {
       next = nextScheduledRunAt(schedule, next);
     }
   }
@@ -199,11 +256,13 @@ export const makeSlotCorrections = () => {
       now: DateTime.DateTime,
       savedAt: DateTime.DateTime | undefined,
       lastRunAt?: DateTime.DateTime,
+      /** The newest fixed time that a late run stood for. */
+      lateSlot?: DateTime.DateTime,
     ): DateTime.DateTime | null => {
       const slotMs = DateTime.toEpochMillis(slot);
       const back = returning.get(id);
       if (back?.slotMs === slotMs) return back.original;
-      const corrected = slotSavedAhead(schedule, slot, savedAt, now, lastRunAt);
+      const corrected = slotSavedAhead(schedule, slot, savedAt, now, lastRunAt, lateSlot);
       if (corrected === null) return null;
       const correctedMs = DateTime.toEpochMillis(corrected);
       const earlier = corrections.get(id);

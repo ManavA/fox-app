@@ -1,3 +1,4 @@
+import gzip
 import json
 import os
 import plistlib
@@ -7,6 +8,8 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+
+from decision_runner import LIBRARIES
 
 HERE = Path(__file__).resolve().parent
 VERSION = json.loads((Path(__file__).resolve().parents[2] / "apps/desktop/package.json").read_bytes())["version"]
@@ -24,7 +27,7 @@ class ReleaseCheckTest(unittest.TestCase):
         dest = self.scripts / "fox-mac"
         dest.mkdir(parents=True)
         shutil.copy(HERE.parent / "fox-release-check.sh", self.scripts)
-        for name in ("release-check.py", "check-permissions.py", "entitlements.plist", "app-update.yml"):
+        for name in ("release-check.py", "decision_runner.py", "check-permissions.py", "entitlements.plist", "app-update.yml"):
             shutil.copy(HERE / name, dest)
         for package in ("apps/server", "apps/web", "apps/desktop", "packages/contracts"):
             folder = self.root / package
@@ -50,21 +53,30 @@ class ReleaseCheckTest(unittest.TestCase):
         executable.parent.mkdir()
         executable.write_bytes(bytes.fromhex("cffaedfe0c000001"))
         for name in (
-            "LICENSE", "NOTICE", "TRADEMARK.md", "LICENSE.electron.txt", "LICENSES.chromium.html",
+            "LICENSE", "NOTICE", "TRADEMARK.md", "LICENSE.electron.txt",
             "foxdb/LICENSE", "foxdb/fox", "foxdb/foxd", "foxdb/skill/SKILL.md",
         ):
             file = self.resources / name
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_text("Bundled resource.\n")
             file.chmod(0o755)
+        (self.resources / "LICENSES.chromium.html.gz").write_bytes(gzip.compress(b"Bundled resource."))
         shutil.copy(HERE / "app-update.yml", self.resources)
         helper = self.resources / "computer-control/t3-computer-control"
         helper.parent.mkdir()
         helper.write_bytes(b"draggingSession:endedAtPoint:operation:\0notNow")
         helper.chmod(0o755)
+        self.runner = self.resources / "decision-runner"
+        self.runner.mkdir()
+        for name in ("llama-server", *LIBRARIES):
+            binary = self.runner / name
+            file_type = 2 if name == "llama-server" else 6
+            binary.write_bytes(bytes.fromhex("cffaedfe0c00000100000000") + file_type.to_bytes(4, "little"))
+            binary.chmod(0o755)
+        (self.runner / "LICENSE").write_text("Runner license.")
         self.write_app()
 
-    def write_app(self, *, version=VERSION, web_version=VERSION, offer=True):
+    def write_app(self, *, version=VERSION, web_version=VERSION, offer=True, chunk=b""):
         write_asar(self.resources / "app.asar", {
             "package.json": json.dumps({"version": version}).encode(),
             MAIN: b"--permission-card permission-card-open notNow",
@@ -72,9 +84,9 @@ class ReleaseCheckTest(unittest.TestCase):
                 f'<meta name="fox-version" content="{web_version}">'
                 '<script src="/assets/main.js"></script>'
             ).encode(),
-            f"{RENDERER}/assets/main.js": (
+            f"{RENDERER}/assets/main.js.gz": gzip.compress((
                 b"data-mac-permission-offer" if offer else b""
-            ) + version.encode(),
+            ) + version.encode() + chunk),
         })
 
     def check(self, error=None):
@@ -122,6 +134,9 @@ class ReleaseCheckTest(unittest.TestCase):
         info["CFBundleIdentifier"] = "com.foxapp.native"
         self.info.write_bytes(plistlib.dumps(info))
         self.check("CFBundleIdentifier")
+    def test_rejects_release_without_runner(self):
+        shutil.rmtree(self.runner)
+        self.check("missing Contents/Resources/decision-runner")
 
     def test_rejects_manifest_version(self):
         (self.root / "apps/web/package.json").write_text('{"version":"0.1.18"}')
@@ -198,9 +213,18 @@ class ReleaseCheckTest(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(f"DMG failed {check}", result.stderr)
 
+    def test_rejects_an_app_over_the_size_limit(self):
+        with (self.resources / "extra.bin").open("wb") as extra:
+            extra.truncate(1024 ** 3)
+        self.check("over its limit")
+
     def test_rejects_build_path(self):
         (self.resources / "foxdb/fox").write_bytes(f"panic at {Path.home()}/checkout/src/main.rs\0".encode())
         self.check("foxdb/fox")
+
+    def test_rejects_build_path_in_a_packed_file(self):
+        self.write_app(chunk=f"{Path.home()}/checkout/main.ts".encode())
+        self.check("app.asar/apps/server/dist/client/assets/main.js.gz")
 
     def test_rejects_build_user(self):
         (self.resources / "foxdb/foxd").write_bytes(b"compiled by fixture_builder\0")

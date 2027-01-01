@@ -391,7 +391,7 @@ export function openThreadLink(navigation: Navigation, via: ScopedThreadRef, lin
       openDirect();
     } else {
       // apps/mobile's thread screen says this for an environment this app has not added.
-      void showAlert(m(msg("Environment not added")), m(msg("Add it to open this chat.")));
+      void showAlert(m(msg("Computer not added")), m(msg("Add it to open this chat.")));
     }
   };
   if (!offersLinkedEnvironments(presentations.get(via.environmentId)?.serverConfig)) {

@@ -28,6 +28,7 @@ import UniformTypeIdentifiers
   var heldAttachmentSend: (queue: Bool, delivery: Delivery?)?
   var keepFullHistory = false
   var queueEdit: QueuedPromptEdit?
+  var changesQueue = false
   var pendingQueueEdit: QueuedPromptEdit?
   weak var visible: Conversation?
   var reading = [Transcript.ReadingMark]()
@@ -299,6 +300,8 @@ final class Conversation: Surface, NSTextViewDelegate {
   }
   var resizeImageAttachments = true
   var showSkillsInSlashMenu = true
+  var knownPrompts = [SavedPrompt]()
+  var promptsFresh = false
   var screenReaderAnnouncements = ScreenReaderAnnouncements.status
   let scroll = OverlayScroll()
   let hint: NSTextField
@@ -411,6 +414,8 @@ final class Conversation: Surface, NSTextViewDelegate {
   var nextPrompt: PromptSuggestion?
   var teamAddresses = [TeamAddress]()
   var nextPromptTask: Task<Void, Never>?
+  var planTask: Task<Void, Never>?
+  var planList: PlanList?
   var displaysInlineFile = false
   lazy var attachmentPersistence = s.label("Draft images may not persist.", -2, s.muted)
   lazy var modelControl: ActionButton = {
@@ -638,6 +643,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   private func listen() {
     watchRaces()
     watchNextPrompt()
+    watchPlans()
     stream?.cancel()
     stream = Task { [weak self, server, id] in
       do {
@@ -726,15 +732,15 @@ final class Conversation: Surface, NSTextViewDelegate {
       composerPlan = rows.last(where: { $0.proposedPlan == true || $0.role == .user }).flatMap {
         $0.proposedPlan == true && !$0.streaming ? $0 : nil
       }
-      queuedComposerItems = rows.filter { $0.state == .queued && $0.role == .user && $0.runID != nil }
+      queuedComposerItems = rows.filter { $0.state == .queued && $0.role == .user && $0.runID != nil }.inQueueOrder
       if let edit = draft.pendingQueueEdit {
-        if let queued = queuedComposerItems.first(where: { $0.runID == edit.run }) {
+        if let queued = queuedComposerItems.first(where: { $0.runID == edit.run }), queued.text == edit.original {
           draft.pendingQueueEdit = nil
           draft.queueEdit = QueuedPromptEdit(run: edit.run, previousText: draft.text, text: queued.text)
           replaceComposerPrompt(edit.text)
         } else if let workspace {
           draft.pendingQueueEdit = nil
-          if !edit.text.isEmpty {
+          if !edit.text.isEmpty, edit.text != edit.original {
             workspace.composerStash.insert(.init(text: edit.text, files: [], fresh: false), at: 0)
             report?("The queued run has changed. Its unsent edit is in your stash.")
           }
@@ -756,6 +762,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       } else if row.state == .queued, row.role == .user, row.runID != nil {
         queuedComposerItems.append(row)
       }
+      queuedComposerItems = queuedComposerItems.inQueueOrder
     case .remove(let id):
       queuedComposerItems.removeAll { $0.id == id }
       pendingComposerRequests.removeAll { $0.id == id }
@@ -792,7 +799,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     workspace?.refreshSupplement(for: self)
   }
   required init?(coder: NSCoder) { fatalError() }
-  deinit { nextPromptTask?.cancel(); escapeTimer?.cancel(); projectToolsTask?.cancel(); contextUsageTask?.cancel(); stream?.cancel(); raceTask?.cancel(); suggestionTask?.cancel(); resumeTask?.cancel(); checkoutTask?.cancel(); draftBranchTask?.cancel(); scratchTask?.cancel() }
+  deinit { nextPromptTask?.cancel(); planTask?.cancel(); escapeTimer?.cancel(); projectToolsTask?.cancel(); contextUsageTask?.cancel(); stream?.cancel(); raceTask?.cancel(); suggestionTask?.cancel(); resumeTask?.cancel(); checkoutTask?.cancel(); draftBranchTask?.cancel(); scratchTask?.cancel() }
   #if !FOX_STORE
     func textView(_ view: NSTextView, shouldChangeTextIn range: NSRange, replacementString text: String?) -> Bool {
       if let text { voicePlace?.edit(range, length: (text as NSString).length) }
@@ -1070,6 +1077,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     let retriesCurrentFiles = pending?.attachments == uploads.compactMap { draft.uploadedFiles[$0] }
       && uploads.allSatisfy { draft.uploadedFiles[$0] != nil }
       && (context == nil || pending?.text == message)
+    if pending == nil { refreshStartPlace() }
     let choices = draft.newChat
     dismissSuggestions()
     let mode = delivery ?? (queue ? .queue : working

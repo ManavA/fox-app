@@ -302,6 +302,7 @@ describe("CommandPalette open intents", () => {
 
     // Typing would leave a debounced message search to land among the moves.
     openCommandPalette({ query: "alpha" });
+    await page.getByRole("option", { name: "Show all results" }).click();
     const rows = page.getByRole("option", { name: /alpha/ });
     // The first move also records that the user reached the results.
     await rows.nth(1).hover();
@@ -327,17 +328,19 @@ describe("CommandPalette open intents", () => {
     { name: "opens the typed thread", text: "alpha 7", opens: "/local/alpha-7" },
     {
       name: "keeps a mouse choice that still matches",
-      settled: "alpha",
-      text: "alpha 1",
-      hover: /alpha 12/,
-      opens: "/local/alpha-12",
+      settled: "alph",
+      text: "alpha",
+      hover: /alpha 3/,
+      opens: "/local/alpha-3",
     },
   ])("Enter before the rows follow the text $name", async (row) => {
     const { settled = "", text, hover, opens } = row;
     setup({ projects: [makeProject("server")], threads: makeSearchableThreads(20) });
     await using screen = await render(<CommandPalette>{null}</CommandPalette>);
     openCommandPalette({ query: settled });
-    const oldRow = page.getByRole("option", { name: hover ?? /New chat in server/ });
+    const oldRow = hover
+      ? page.getByRole("option", { name: hover })
+      : page.getByText("Now", { exact: true });
     await expect.element(oldRow).toBeVisible();
     const oldRowElement = oldRow.element();
 

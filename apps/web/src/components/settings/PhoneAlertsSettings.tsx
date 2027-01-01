@@ -210,7 +210,8 @@ function PhoneRow({
   const gt = useGT();
   const test = useAtomCommand(phoneAlertsEnvironment.test, { reportFailure: false });
   const remove = useAtomCommand(phoneAlertsEnvironment.remove);
-  const canRemove = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const mayOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const canRemove = mayOperate || phone.current;
   /** The confirmation that was there when the person pressed Test. */
   const [sentAfter, setSentAfter] = useState<string | null | undefined>(undefined);
   const [problem, setProblem] = useState<string | null>(null);

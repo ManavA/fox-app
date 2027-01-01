@@ -162,7 +162,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
     Dialog.alert(
       environment
         ? gt`Update ${{ environment: environment.environmentLabel }}?`
-        : gt`Update environment?`,
+        : gt`Update computer?`,
       capabilities.serverSelfUpdate === "desktop-managed"
         ? capabilities.serverUpdateWaits === true
           ? gt`Install ${{ product: "T3 Code" }} ${{ version: targetVersion }}. The desktop app relaunches when its agents and terminals end.`
@@ -251,7 +251,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
   }
 
   return (
-    <SettingsScreen title={environment?.environmentLabel ?? gt`Environment`}>
+    <SettingsScreen title={environment?.environmentLabel ?? gt`Computer`}>
       <ScreenScrollView
         contentInsetAdjustmentBehavior="automatic"
         className="flex-1"
@@ -260,7 +260,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
       >
         {!environment ? (
           <Text className="text-base text-foreground-muted">
-            <T>This environment is no longer saved on this device.</T>
+            <T>This computer is no longer saved on this device.</T>
           </Text>
         ) : (
           <>
@@ -278,7 +278,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
               <SettingsSwitchRow
                 icon="pin"
                 label={gt({ context: "verb, keep the environment at the top" })`Pin`}
-                subtitle={gt`Pinned environments come first in environment pickers.`}
+                subtitle={gt`Pinned computers come first in computer pickers.`}
                 value={environment.isPinned}
                 onValueChange={(pinned) =>
                   void connections.onSetEnvironmentPinned(environmentId, pinned)
@@ -309,7 +309,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
               />
             ) : !connected ? (
               <Text className="px-2 text-sm text-foreground-muted">
-                <T>Connect this environment to manage it.</T>
+                <T>Connect this computer to manage it.</T>
               </Text>
             ) : !allowed ? (
               <Text className="px-2 text-sm text-foreground-muted">
@@ -323,7 +323,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                       },
                       messages,
                     )
-                  : gt`This connection does not have permission to manage the environment.`}
+                  : gt`This connection does not have permission to manage the computer.`}
               </Text>
             ) : null}
             {parsedError ? (
@@ -394,8 +394,8 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                     !supportsEnvironmentUpdate(config.environment.capabilities) ? (
                       <Text className="text-sm text-foreground-muted">
                         {capabilities?.serverSelfUpdate === "desktop-managed"
-                          ? gt`Update the desktop app on this machine.`
-                          : gt`Update and restart ${{ product: "T3 Code" }} on this machine.`}
+                          ? gt`Update the desktop app on this computer.`
+                          : gt`Update and restart ${{ product: "T3 Code" }} on this computer.`}
                       </Text>
                     ) : null}
                   </View>
@@ -547,7 +547,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                           {provider.versionAdvisory?.status === "behind_latest" &&
                           !provider.versionAdvisory.canUpdate ? (
                             <Text className="text-sm text-foreground-muted">
-                              <T>Update this provider on the environment's machine.</T>
+                              <T>Update this provider on that computer.</T>
                             </Text>
                           ) : null}
                         </View>

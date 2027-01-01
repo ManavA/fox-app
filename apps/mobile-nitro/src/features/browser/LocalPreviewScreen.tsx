@@ -45,7 +45,7 @@ export function LocalPreviewScreen(props?: { readonly inspector?: LocalPreviewIn
     useAtomValue(
       environmentPresentations.presentationAtom(environmentId),
       (presentation) => presentation?.entry.target.label,
-    ) ?? m(msg({ context: "stands in for an environment name in a sentence" })`the environment`);
+    ) ?? m(msg({ context: "stands in for an environment name in a sentence" })`the computer`);
   const tunnelOff = useEnvironmentPreviewTunnelOff(environmentId);
   const webView = useRef<TunnelWebViewRef>(null);
   const [requested, setRequested] = useState(initialUrl);

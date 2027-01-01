@@ -82,7 +82,7 @@ export function SettingsLabsRouteScreen() {
             />
           </SettingsSection>
           <Text className="px-2 text-sm text-foreground-muted">
-            {gt`Group sidebar chats into project folders. Pinned chats stay on top, and Snoozed and Settled stay below the folders.`}
+            {gt`Group sidebar chats into project folders. Pinned chats stay on top, and Snoozed and Done stay below the folders.`}
           </Text>
         </View>
         <View className="gap-3">
@@ -110,11 +110,11 @@ export function SettingsLabsRouteScreen() {
           }
         />
         <MachineBetaSection
-          title={gt`Fast worktree checkout`}
+          title={gt`Fast folder copies`}
           icon="bolt.circle"
           capability="fastWorktreeCheckout"
           setting="fastWorktreeCheckout"
-          description={gt`On Windows and Linux, prepares a new chat’s worktree while you type. If you don’t send, it’s deleted after five minutes. On a Mac, clones new worktrees from a cached checkout, which is deleted when you turn this off.`}
+          description={gt`On Windows and Linux, prepares a new chat’s folder copy while you type. If you don’t send, it’s deleted after five minutes. On a Mac, clones new folder copies from a cached folder, which is deleted when you turn this off.`}
         />
         <MachineBetaSection
           title={gt`Delete old tool calls`}
@@ -218,17 +218,17 @@ export function AutoSettleSettingsRows(props: {
           ))}
         </SettingsSection>
       ) : null}
-      <SettingsSection title={gt`Auto-settle`}>
+      <SettingsSection title={gt`Done by itself`}>
         <SettingsSwitchRow
           icon="arrow.triangle.branch"
-          label={gt`Auto-settle merged chats`}
+          label={gt`Merged chats are done`}
           value={referenceSettings.sidebarAutoSettleOnMerge}
           disabled={disabledFor("sidebarAutoSettleOnMerge")}
           onValueChange={(value) => writeToAll({ sidebarAutoSettleOnMerge: value })}
         />
         <SettingsSwitchRow
           icon="clock"
-          label={gt`Auto-settle inactive chats`}
+          label={gt`Quiet chats are done`}
           value={afterDays !== null}
           disabled={disabledFor("sidebarAutoSettleAfterDays")}
           onValueChange={(value) =>
@@ -250,7 +250,7 @@ export function AutoSettleSettingsRows(props: {
         ) : null}
       </SettingsSection>
       {!props.pending && mismatches.length > 0 ? (
-        <SettingsSection title={gt`Across environments`}>
+        <SettingsSection title={gt`Across computers`}>
           <View className="gap-3 p-4">
             <Text className="text-base text-foreground">
               <T>Auto-settle defaults differ</T>

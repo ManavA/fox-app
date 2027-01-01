@@ -75,6 +75,50 @@ export const descendantsOf = Effect.fn("serverMetrics.descendantsOf")(function* 
   return found;
 });
 
+/** `ps -o time=` CPU time, `[[dd-]hh:]mm:ss[.ss]`, in seconds; NaN for anything else. */
+export function parsePsCpuTime(text: string) {
+  const match = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+(?:\.\d+)?)$/.exec(text.trim());
+  if (match === null) return Number.NaN;
+  const [, days = "0", hours = "0", minutes = "0", seconds = "0"] = match;
+  return ((Number(days) * 24 + Number(hours)) * 60 + Number(minutes)) * 60 + Number(seconds);
+}
+
+/** CPU seconds and RSS bytes of one process; a failed or unreadable probe fails the window. */
+export const sample = Effect.fn("serverMetrics.sample")(function* (pid: number) {
+  const platform = yield* HostProcess.Platform;
+  const checked = (cpuSeconds: number, rss: number, probe: string) =>
+    Number.isFinite(cpuSeconds) && Number.isFinite(rss)
+      ? Effect.succeed({ cpuSeconds, rss })
+      : Effect.fail(new MetricsError({ message: `could not read process ${pid}: ${probe}` }));
+  if (platform === "linux") {
+    const fs = yield* FileSystem.FileSystem;
+    const stat = (yield* fs.readFileString(`/proc/${pid}/stat`)).split(") ")[1]?.split(" ") ?? [];
+    const status = yield* fs.readFileString(`/proc/${pid}/status`);
+    const rss = /VmRSS:\s+(\d+)/.exec(status)?.[1];
+    return yield* checked(
+      (Number(stat[11]) + Number(stat[12])) / 100,
+      rss === undefined ? Number.NaN : Number(rss) * 1024,
+      "/proc",
+    );
+  }
+  if (platform === "win32") {
+    const line = yield* powershell(
+      `$p = Get-Process -Id ${pid}; "$($p.TotalProcessorTime.TotalSeconds) $($p.WorkingSet64)"`,
+    );
+    const [cpu = "", rss = ""] = Option.getOrElse(line, () => "").split(/\s+/);
+    return yield* checked(
+      cpu ? Number(cpu) : Number.NaN,
+      rss ? Number(rss) : Number.NaN,
+      "Get-Process",
+    );
+  }
+  const line = yield* output("ps", ["-o", "rss=,time=", "-p", `${pid}`]);
+  const [rss = "", time = ""] = Option.getOrElse(line, () => "")
+    .split(/\s+/)
+    .filter(Boolean);
+  return yield* checked(parsePsCpuTime(time), rss ? Number(rss) * 1024 : Number.NaN, "ps");
+});
+
 /** A free loopback port: bind 0, read it, let it go. */
 export const freePort = Effect.scoped(
   Effect.gen(function* () {

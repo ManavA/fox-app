@@ -4,6 +4,7 @@ import { GitPreparePullRequestThreadInput, GitRunStackedActionInput } from "./gi
 import {
   AuthAccessWriteScope,
   AuthEnvironmentMaintainScope,
+  AuthFilesystemWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
@@ -21,10 +22,26 @@ import { WS_METHODS } from "./rpc.ts";
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.attachmentsCreateUploadUrl]: AuthOrchestrationOperateScope,
+  [WS_METHODS.reviewMarkParts]: AuthOrchestrationOperateScope,
+  [WS_METHODS.reviewUndoPart]: AuthFilesystemWriteScope,
+  [WS_METHODS.reviewRedoPart]: AuthFilesystemWriteScope,
+  [WS_METHODS.decisionAction]: AuthSettingsWriteScope,
   [WS_METHODS.skillLearningSetMode]: AuthSettingsWriteScope,
   [WS_METHODS.skillLearningAct]: AuthSettingsWriteScope,
+  [WS_METHODS.goalStart]: AuthTerminalOperateScope,
+  [WS_METHODS.goalAction]: AuthTerminalOperateScope,
+  [WS_METHODS.planAction]: AuthTerminalOperateScope,
+  [WS_METHODS.planAccess]: AuthTerminalOperateScope,
+  [WS_METHODS.homeAdd]: AuthSourceControlWriteScope,
+  [WS_METHODS.homeUndo]: AuthSourceControlWriteScope,
+  [WS_METHODS.homeFit]: AuthOrchestrationOperateScope,
+  [WS_METHODS.homeRemoveCopy]: AuthSourceControlWriteScope,
   [WS_METHODS.raceStart]: AuthOrchestrationOperateScope,
   [WS_METHODS.raceAction]: AuthSourceControlWriteScope,
+  [WS_METHODS.runStepsBranch]: AuthOrchestrationOperateScope,
+  // The command runs on this computer, as one typed in a terminal does.
+  [WS_METHODS.runStepsSearchStart]: AuthTerminalOperateScope,
+  [WS_METHODS.runStepsSearchStop]: AuthTerminalOperateScope,
   [WS_METHODS.swarmStart]: AuthOrchestrationOperateScope,
   [WS_METHODS.swarmSend]: AuthOrchestrationOperateScope,
   [WS_METHODS.swarmTellClash]: AuthOrchestrationOperateScope,
@@ -37,12 +54,16 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.mcpGatewaySignInComplete]: AuthProvidersManageScope,
   [WS_METHODS.mcpGatewaySignOut]: AuthProvidersManageScope,
   [WS_METHODS.providerMcpSignInComplete]: AuthProvidersManageScope,
+  // Comparing may run the project's start command, as a terminal would.
+  [WS_METHODS.pageChangesCompare]: AuthTerminalOperateScope,
   [WS_METHODS.previewClose]: AuthPreviewOperateScope,
   // Stopping a server signals its processes, as closing a terminal does.
   [WS_METHODS.previewStopLocalServer]: AuthTerminalOperateScope,
   [WS_METHODS.serverRunStorageCleanup]: AuthSettingsWriteScope,
   // Restarts the server, as an update does.
   [WS_METHODS.serverReclaimDatabaseSpace]: AuthEnvironmentMaintainScope,
+  [WS_METHODS.serverRemoveOldSafetyCopies]: AuthEnvironmentMaintainScope,
+  [WS_METHODS.serverResolveRebootWork]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverCheckOtlpEndpoint]: AuthSettingsWriteScope,
   [WS_METHODS.serverSetTelemetryTier]: AuthSettingsWriteScope,
   [WS_METHODS.serverCheckSecretSource]: AuthSettingsWriteScope,
@@ -81,6 +102,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Adds a command T3 runs for every agent.
   [WS_METHODS.foxdbUpdate]: AuthProvidersManageScope,
   [WS_METHODS.projectsCreateFromThread]: AuthOrchestrationOperateScope,
+  [WS_METHODS.sampleCreate]: AuthOrchestrationOperateScope,
+  [WS_METHODS.sampleRemove]: AuthOrchestrationOperateScope,
   [WS_METHODS.threadsMoveWorkspace]: AuthOrchestrationOperateScope,
   [WS_METHODS.sourceControlCloneRepository]: AuthSourceControlWriteScope,
   [WS_METHODS.sourceControlPublishRepository]: AuthSourceControlWriteScope,
@@ -105,6 +128,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.gitPreparePullRequestThread]: AuthSourceControlWriteScope,
   [WS_METHODS.vcsCreateWorktree]: AuthSourceControlWriteScope,
   [WS_METHODS.vcsRemoveWorktree]: AuthSourceControlWriteScope,
+  [WS_METHODS.vcsCheckWorktreeRemoval]: AuthSourceControlWriteScope,
   [WS_METHODS.workspaceAddTaskFolderRepository]: AuthSourceControlWriteScope,
   // The server runs an approved layout command: approving one is running code there, as a terminal does.
   [WS_METHODS.workspaceApproveLayoutCommands]: AuthTerminalOperateScope,
@@ -155,6 +179,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.pairingSetAnswersWork]: AuthAccessWriteScope,
   [WS_METHODS.pairingRemove]: AuthAccessWriteScope,
   [WS_METHODS.pairingSetRelay]: AuthAccessWriteScope,
+  [WS_METHODS.pairingOfferBrowserLink]: AuthAccessWriteScope,
+  [WS_METHODS.pairingBrowserLinkProgress]: AuthAccessWriteScope,
+  [WS_METHODS.memoryChange]: AuthAccessWriteScope,
   [WS_METHODS.pairingMemorySubscribe]: AuthAccessWriteScope,
   [WS_METHODS.pairingMemorySet]: AuthAccessWriteScope,
   [WS_METHODS.pairingMemoryConnect]: AuthAccessWriteScope,

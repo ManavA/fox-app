@@ -42,8 +42,8 @@ export function useThreadTitleMenu(
       menu.primary === "unsnoozeThread"
         ? m(msg("Wake chat"))
         : menu.primary === "unsettleThread"
-          ? m(msg({ context: "verb, thread action" })`Un-settle`)
-          : m(msg({ context: "verb, thread action" })`Settle`),
+          ? m(msg({ context: "verb, thread action" })`Not done`)
+          : m(msg({ context: "verb, thread action" })`Mark done`),
   };
   const snooze = { id: "snooze", title: m(msg("Snooze until")) };
   const items = menu.snooze ? [pin, snooze, primary] : [pin, primary];

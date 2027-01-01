@@ -202,7 +202,7 @@ describe("wantedOlderSettledPages", () => {
 
 const TARGET = new PrimaryConnectionTarget({
   environmentId,
-  label: "Older settled environment",
+  label: "Older settled computer",
   httpBaseUrl: "https://older.example.test",
   wsBaseUrl: "wss://older.example.test",
 });

@@ -570,7 +570,7 @@ const mintPairingLink = Effect.fn("pair.mintPairingLink")(function* (input: {
     const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
     return yield* environmentAuth.createPairingLink({
       scopes: input.scopes,
-      subject: "one-time-token",
+      subject: EnvironmentAuth.COMMAND_PAIRING_SUBJECT,
       label: Option.getOrElse(input.label, () => "fox-app pair"),
       ...(Option.isSome(input.ttl) ? { ttl: input.ttl.value } : {}),
     });

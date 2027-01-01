@@ -56,7 +56,7 @@ extension Workspace {
 }
 
 extension Chat {
-  var waitingSince: Date { requestAt ?? resultAt ?? updatedAt }
+  var waitingSince: Date { need?.since ?? requestAt ?? resultAt ?? updatedAt }
 }
 
 extension Sequence where Element == Chat {

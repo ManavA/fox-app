@@ -49,7 +49,7 @@ function showTriageFailure(message: string): void {
   void showAlert(
     mNow(msg("Could not start triage")),
     mNow(
-      msg`${{ message }} Run ${{ command: CLI_COMMAND }} in a terminal on that machine instead.`,
+      msg`${{ message }} Run ${{ command: CLI_COMMAND }} in a terminal on that computer instead.`,
     ),
     [
       { title: mNow(msg("Copy command")), style: "default" },
@@ -77,7 +77,7 @@ export async function startTriage(environmentId: EnvironmentId): Promise<void> {
       showTriageFailure(
         errorText(
           squashAtomCommandFailure(scratch),
-          mNow(msg("This machine cannot start chats without a project.")),
+          mNow(msg("This computer cannot start chats without a project.")),
         ),
       );
     }

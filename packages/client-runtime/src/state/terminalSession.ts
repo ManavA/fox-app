@@ -4,6 +4,7 @@ import {
   type TerminalMetadataStreamEvent,
   type TerminalProgramStatus,
   type TerminalSessionSnapshot,
+  type TerminalSharing,
   type TerminalSummary,
   DEFAULT_MAX_TERMINAL_BUFFER_BYTES,
   readNativeTerminalId,
@@ -41,6 +42,7 @@ export interface TerminalSessionState {
   readonly output: TerminalOutputState;
   /** Null when the server predates shared terminal geometry. */
   readonly grid: TerminalGrid | null;
+  readonly sharing: TerminalSharing | null;
   readonly status: TerminalSessionSnapshot["status"] | "closed";
   readonly error: string | null;
   readonly hasRunningSubprocess: boolean;
@@ -58,6 +60,7 @@ export interface TerminalBufferState {
   readonly supportsSubmit: boolean;
   readonly output: TerminalOutputState;
   readonly grid: TerminalGrid | null;
+  readonly sharing: TerminalSharing | null;
   readonly status: TerminalSessionSnapshot["status"] | "closed";
   readonly error: string | null;
   readonly updatedAt: string | null;
@@ -186,6 +189,7 @@ export const EMPTY_TERMINAL_BUFFER_STATE = Object.freeze<TerminalBufferState>({
   supportsSubmit: false,
   output: EMPTY_TERMINAL_OUTPUT_STATE,
   grid: null,
+  sharing: null,
   status: "closed",
   error: null,
   updatedAt: null,
@@ -203,6 +207,7 @@ export const EMPTY_TERMINAL_SESSION_STATE = Object.freeze<TerminalSessionState>(
   supportsSubmit: false,
   output: EMPTY_TERMINAL_OUTPUT_STATE,
   grid: null,
+  sharing: null,
   status: "closed",
   error: null,
   hasRunningSubprocess: false,
@@ -243,6 +248,7 @@ function terminalBufferStateFromSnapshot(
     supportsSubmit: snapshot.supportsSubmit === true,
     output: resetOutput(current.output, snapshot, maxBufferBytes),
     grid: nextGrid(current.grid, snapshot),
+    sharing: current.sharing,
     status: snapshot.status,
     error: snapshot.error ?? null,
     updatedAt: snapshot.updatedAt,
@@ -281,6 +287,7 @@ export function combineTerminalSessionState(
     supportsSubmit: buffer.supportsSubmit,
     output: buffer.output,
     grid: buffer.grid,
+    sharing: buffer.sharing,
     status: buffer.version > 0 ? buffer.status : (summary?.status ?? buffer.status),
     error: buffer.error,
     hasRunningSubprocess: summary?.hasRunningSubprocess ?? false,
@@ -300,6 +307,7 @@ export function applyTerminalAttachStreamEvent(
 ): TerminalBufferState {
   switch (event.type) {
     case "snapshot": {
+      current = { ...current, sharing: event.sharing ?? null };
       if (current.version === 0) {
         return terminalBufferStateFromSnapshot(event.snapshot, maxBufferBytes, current);
       }
@@ -384,6 +392,7 @@ export function applyTerminalAttachStreamEvent(
       return {
         ...current,
         status: "closed",
+        sharing: null,
         error: null,
         version: current.version + 1,
         sessionGeneration: null,
@@ -398,7 +407,14 @@ export function applyTerminalAttachStreamEvent(
       };
     case "activity": {
       const grid = nextGrid(current.grid, event);
-      return grid === current.grid ? current : { ...current, grid };
+      const sharing = event.sharing === undefined ? current.sharing : event.sharing;
+      if (
+        grid === current.grid &&
+        sharing?.lastInputDevice === current.sharing?.lastInputDevice &&
+        sharing?.followingSize === current.sharing?.followingSize
+      )
+        return current;
+      return { ...current, grid, sharing };
     }
   }
 }

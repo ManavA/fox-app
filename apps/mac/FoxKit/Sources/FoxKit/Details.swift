@@ -225,6 +225,13 @@ public struct Provider: Decodable, Sendable {
     package var isLegacy: Bool? = nil
     package var aliases: [String]? = nil
     package var badge: String? = nil
+    package var inputPrice, outputPrice: Double?
+    /// The provider asks nothing for it, by its prices or by the name it gives it.
+    package var isFree: Bool { inputPrice == 0 && outputPrice == 0 || Self.withoutFree(name) != name }
+    package var rowName: String { isFree ? Self.withoutFree(name) : name }
+    package static func withoutFree(_ name: String) -> String {
+      name.replacingOccurrences(of: #"\s+\(?free\)?$"#, with: "", options: [.regularExpression, .caseInsensitive])
+    }
     public var options: [Option] { capabilities?.optionDescriptors ?? [] }
   }
   public struct Capabilities: Decodable, Sendable, Equatable { public let optionDescriptors: [Option]? }

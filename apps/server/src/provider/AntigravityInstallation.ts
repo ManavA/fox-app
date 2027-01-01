@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Effect has no incremental digest or free-space query.
 import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
+import { holdsUpdate } from "../background/memoryWork.ts";
 import * as ModelManifest from "./ModelManifest.ts";
 import { cliArchiveTarCommand } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
@@ -1891,7 +1892,10 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
             }),
           ),
         );
-        const fiber = yield* Effect.forkIn(Effect.interruptible(work), serviceScope);
+        const fiber = yield* Effect.interruptible(work).pipe(
+          holdsUpdate("agent-install", "Antigravity"),
+          Effect.forkIn(serviceScope),
+        );
         running = { operationId, fiber };
         return next;
       }).pipe(Effect.uninterruptible),

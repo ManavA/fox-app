@@ -11,7 +11,7 @@ import { peerLinkEnvironment, useLinksFollowPairing } from "../../state/peerLink
 import { render } from "../../../test/render";
 import { PeerLinkRoute } from "./LinkedEnvironmentsSettings";
 import { PairedComputerRow, PairingSteps } from "./PairedComputersSettings";
-import { PairingRelayRows } from "./PairingRelaySettings";
+import { PairingRelayRows, usesRelay } from "./PairingRelaySettings";
 
 const mini = {
   environmentId: EnvironmentId.make("mini"),
@@ -32,9 +32,14 @@ const confirming = {
   expiresAt: later,
 } as const;
 
-const steps = (step: PairingStep, done: Array<unknown> = []) => (
+const steps = (
+  step: PairingStep,
+  done: Array<unknown> = [],
+  computers: ReadonlyArray<PairedComputer> = [],
+) => (
   <PairingSteps
     step={step}
+    computers={computers}
     nearby={[{ computer: mini, address: "192.168.1.5:37730" }]}
     problem={null}
     busy={false}
@@ -92,6 +97,28 @@ it("takes a typed address when no computer was found", async () => {
   await screen.getByRole("textbox", { name: "Address" }).fill("100.64.0.2");
   await screen.getByRole("button", { name: "Next" }).click();
   expect(done).toEqual([{ code: "K7QF2M9XR4TD", address: "100.64.0.2" }]);
+});
+
+it("says on which computer to go on, until when, and with whom it paired", async () => {
+  const expiresAt = DateTime.makeUnsafe(new Date(2026, 0, 1, 14, 32));
+  await using screen = await render(
+    steps({ step: "code", code: "K7QF2M9XR4TD", addresses: [], expiresAt }),
+  );
+  await expect.element(screen.getByText(/works once, until (14|02|2):32/)).toBeVisible();
+  const status = screen.getByRole("status");
+  await screen.rerender(steps({ ...confirming, showedCode: true }));
+  await expect.element(status).toHaveTextContent("Confirm on Mac mini first.");
+  await screen.rerender(steps({ ...confirming, confirmed: true }));
+  await expect.element(status).toHaveTextContent("Now confirm on Mac mini.");
+  await screen.rerender(
+    steps({ ...confirming, showedCode: true, asked: "memory", confirmed: true }),
+  );
+  await expect.element(status).toHaveTextContent("Waiting for Mac mini…");
+  const paired = { step: "paired", environmentId: mini.environmentId } as const;
+  await screen.rerender(steps(paired));
+  await expect.element(screen.getByRole("heading", { name: "Paired", exact: true })).toBeVisible();
+  await screen.rerender(steps(paired, [], [mini as unknown as PairedComputer]));
+  await expect.element(screen.getByRole("heading", { name: "Paired with Mac mini" })).toBeVisible();
 });
 
 it("asks for memory only unless the person picks more, and says what workers send", async () => {
@@ -243,8 +270,13 @@ it("explains the macOS question before Fox looks for computers", async () => {
 
 it("asks for an invite word only when the relay wants one", async () => {
   const done: Array<unknown> = [];
-  const rows = (relay: Partial<PairingRelay>, problem: string | null = null) => (
+  const rows = (
+    relay: Partial<PairingRelay>,
+    problem: string | null = null,
+    phonesOnly = false,
+  ) => (
     <PairingRelayRows
+      phonesOnly={phonesOnly}
       relay={{
         on: true,
         address: "https://relay.example",
@@ -263,6 +295,13 @@ it("asks for an invite word only when the relay wants one", async () => {
   await screen.getByRole("switch", { name: "Reach my computers from anywhere" }).click();
   expect(done.splice(0)).toEqual([{ on: true }]);
 
+  await screen.rerender(rows({ state: "off" }, null, true));
+  await expect.element(word).toBeVisible();
+  await expect.element(screen.getByText(/^Ready\./)).toBeVisible();
+  await screen.rerender(rows({ state: "alone", hasWord: true }, null, true));
+  await expect.element(word).not.toBeInTheDocument();
+  await expect.element(screen.getByText(/No phone or browser/)).toBeVisible();
+
   await screen.rerender(rows({ state: "word_needed" }));
   await word.fill(" a long word ");
   await screen.getByRole("button", { name: "Save" }).click();
@@ -279,6 +318,14 @@ it("asks for an invite word only when the relay wants one", async () => {
   await screen.getByLabelText("Relay address").fill("https://other.example");
   await screen.getByRole("button", { name: "Save" }).click();
   expect(done).toEqual([{ address: "https://other.example" }]);
+});
+
+it("shows the relay to one computer alone only where a phone could use it", () => {
+  const off = { on: false, address: "", hasWord: false, state: "off", until: null } as const;
+  expect(usesRelay(0, off)).toBe(false);
+  expect(usesRelay(0, { ...off, browserPage: true })).toBe(true);
+  expect(usesRelay(1, off)).toBe(true);
+  expect(usesRelay(0, { ...off, on: true }), "it can still be turned off").toBe(true);
 });
 
 it("names a paired computer without its address, and marks a link that others can read", async () => {

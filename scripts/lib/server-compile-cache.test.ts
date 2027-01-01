@@ -22,7 +22,7 @@ it.each([
         "-e",
         `Object.defineProperty(process, "platform", { value: ${JSON.stringify(platform)} });
        Object.defineProperty(process, "arch", { value: ${JSON.stringify(hostArch)} });
-       require(${JSON.stringify(hook)})({ electronPlatformName: ${JSON.stringify(platform)}, arch: ${arch} }).catch(error => { console.error(error); process.exitCode = 1; });`,
+       require(${JSON.stringify(hook)})({ appOutDir: "missing", electronPlatformName: ${JSON.stringify(platform)}, arch: ${arch}, packager: { appInfo: { productFilename: "Fixture" } } }).catch(error => { console.error(error); process.exitCode = 1; });`,
       ],
       {
         encoding: "utf8",

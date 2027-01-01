@@ -13,6 +13,7 @@ import {
   setTextGeneratorEnabled,
   testTextGenerator,
   textGeneratorFailure,
+  textGeneratorHost,
   textGeneratorLock,
   type TextGeneratorRow,
 } from "@t3tools/client-runtime/text-generators";
@@ -48,6 +49,8 @@ export function SettingsTextGeneratorRouteScreen({
   const { environments, online } = useProviderAccounts();
   const [page, setPage] = useState(() => matrixPage(route.params.generatorKey));
   const { row, page: shown } = followMatrixRow(buildTextGeneratorRows(environments, m), page);
+  const connection =
+    row?.config.kind === "local" ? textGeneratorHost(row.config) : (row?.config.baseUrl ?? "");
   if (shown !== page) setPage(shown);
   // Held here, so a dropped connection keeps the open sheet and what was typed in it.
   const [editing, setEditing] = useState<TextGeneratorRow | null>(null);
@@ -102,7 +105,7 @@ export function SettingsTextGeneratorRouteScreen({
         {row === undefined ? (
           <Text className="px-2 text-base text-foreground-muted">
             {online.length === 0
-              ? gt`Connect an environment to change its settings.`
+              ? gt`Connect a computer to change its settings.`
               : gt`This text generator no longer exists.`}
           </Text>
         ) : (
@@ -126,12 +129,10 @@ export function SettingsTextGeneratorRouteScreen({
               />
               <ListRow
                 label={gt`Connection`}
-                description={row.config.baseUrl}
+                description={connection}
                 oneLine
                 onPress={() =>
-                  editable.length > 0
-                    ? setEditing(row)
-                    : showReason(gt`Connection`, row.config.baseUrl)
+                  editable.length > 0 ? setEditing(row) : showReason(gt`Connection`, connection)
                 }
               />
               {testable.length === 0 ? null : (
@@ -164,7 +165,7 @@ export function SettingsTextGeneratorRouteScreen({
               </SettingsSection>
             )}
             {single ? null : (
-              <SettingsSection separated title={gt`Environments`}>
+              <SettingsSection separated title={gt`Computers`}>
                 {sortMatrixEnvironments(row, environments).map((environment) => {
                   const lock = lockOf(environment);
                   return (

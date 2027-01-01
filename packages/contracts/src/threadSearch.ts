@@ -23,6 +23,12 @@ export const OrchestrationSearchThreadsInput = Schema.Struct({
     Schema.isMaxLength(THREAD_SEARCH_QUERY_MAX_LENGTH),
   ),
   limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))),
+  /**
+   * The query is a request in a sentence: rank by how many of its words, in any form, a chat
+   * holds, instead of asking for all of them. `quality` is then the share found. Servers without
+   * `plainWordSearch` ignore it.
+   */
+  plainWords: Schema.optionalKey(Schema.Boolean),
 });
 export type OrchestrationSearchThreadsInput = typeof OrchestrationSearchThreadsInput.Type;
 

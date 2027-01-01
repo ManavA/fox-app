@@ -295,6 +295,16 @@ describe("contrast", () => {
   );
 });
 
+it("keeps the comments of Solarized grey", () => {
+  const solarized = Object.values(THEME_GROUPS)
+    .flat()
+    .find(({ id }) => id === "fox-solarized")!;
+  const [red, green, blue] = [1, 3, 5].map((at) =>
+    Number.parseInt(solarized.syntax!.light!.comment!.color!.slice(at, at + 2), 16),
+  );
+  expect(Math.max(red!, green!, blue!) - Math.min(red!, green!, blue!)).toBeLessThan(40);
+});
+
 describe("published themes keep their own colours outside the terminal", () => {
   const missed = (pairs: ReadonlyArray<Pair>, limit: number) => [
     ...new Set(
@@ -332,25 +342,19 @@ describe("published themes keep their own colours outside the terminal", () => {
           "marks: #bf616a",
         ],
         "fox-one dark": [],
-        "fox-one light": [
-          "buttons: #ffffff",
-        ],
+        "fox-one light": [],
         "fox-rose-pine dark": [],
         "fox-rose-pine light": [
           "marks: #ea9d34",
-          "buttons: #ffffff",
         ],
         "fox-solarized dark": [
           "marks: #dc322f",
         ],
         "fox-solarized light": [
           "marks: #b58900 #859900",
-          "buttons: #ffffff",
         ],
         "fox-tokyo-night dark": [],
-        "fox-tokyo-night light": [
-          "buttons: #ffffff",
-        ],
+        "fox-tokyo-night light": [],
         "fox-vesper dark": [],
       }
     `);

@@ -92,7 +92,7 @@ describe("thread links", () => {
         local,
         () => undefined,
       ),
-    ).toBe("Chat on another machine, Chat no longer available, Old title");
+    ).toBe("Chat on another computer, Chat no longer available, Old title");
     expect(relabelThreadLinks("[Old](t3-thread://v1/t1)", local, () => undefined)).toBe(
       "[Old](t3-thread://v1/t1)",
     );
@@ -409,7 +409,7 @@ describe("hosted thread links", () => {
     );
     expect(
       relabelThreadLinks("https://app.t3.codes/threads/there/t1", local, () => undefined),
-    ).toBe("Chat on another machine");
+    ).toBe("Chat on another computer");
     expect(threadLinkRefs("Open https://app.t3.codes/threads/there/t%3A1", local)).toEqual([
       ref("there", "t:1"),
     ]);

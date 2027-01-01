@@ -266,7 +266,7 @@ function BackgroundWorkDetailsContent(
       id={props.panelId}
       role="region"
       aria-label={gt`Background work`}
-      className="grid grid-rows-[1fr] opacity-100 transition-[grid-template-rows,opacity] duration-200 ease-out starting:grid-rows-[0fr] starting:opacity-0 motion-reduce:transition-none"
+      className="grid grid-rows-[1fr] transition-opacity starting:opacity-0"
     >
       <div className="min-h-0 overflow-hidden">
         <div className="relative mb-1.5 max-h-[min(24rem,40vh)] overflow-y-auto pe-0.5 [&>section:not(:first-child)]:pt-1">

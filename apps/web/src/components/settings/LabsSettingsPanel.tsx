@@ -48,13 +48,10 @@ export function LabsSettingsPanel() {
   return (
     <SettingsPageContainer banner={<LabsNotice />}>
       <SettingsSection {...subsection("beta")}>
-        <AgentsByStateRow />
-        <BoringSidebarRow />
         <ThreadGroupsRow />
         <ThreadGroupTintRow />
         <BroadcastModeRow />
         {threadPopoutsSupported ? <ThreadPopoutWindowsRow /> : null}
-        <FoldBackgroundUpdatesRow />
         {/* Clerk is only mounted when this build has Fox Connect. */}
         {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
         <WorkflowsRow />
@@ -93,54 +90,6 @@ function LabsNotice() {
         </Button>
       </AlertAction>
     </Alert>
-  );
-}
-
-function BoringSidebarRow() {
-  const searchableSetting = useSearchableSetting();
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  const gt = useGT();
-  return (
-    <SettingsRow
-      {...searchableSetting("boring-sidebar")}
-      devicePreference
-      description={gt`Group sidebar chats into project folders. Pinned chats stay on top, and Snoozed and Settled stay below the folders.`}
-      control={
-        <Switch
-          checked={settings.boringSidebarEnabled}
-          onCheckedChange={(checked) => updateSettings({ boringSidebarEnabled: Boolean(checked) })}
-          aria-label={gt`Group chats by project`}
-        />
-      }
-    >
-      {settings.boringSidebarEnabled ? (
-        <div className="mt-2 mb-2 border-l-2 border-border/60 ps-3">
-          <BoringSidebarMultilineRow />
-        </div>
-      ) : null}
-    </SettingsRow>
-  );
-}
-
-function AgentsByStateRow() {
-  const searchableSetting = useSearchableSetting();
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  const gt = useGT();
-  return (
-    <SettingsRow
-      {...searchableSetting("agents-by-state")}
-      devicePreference
-      description={gt`List chats by what their agent is doing: Needs you, Done, Working, then Idle. Replaces project folders, chat groups and your own order until you turn it off.`}
-      control={
-        <Switch
-          checked={settings.sidebarAgentsByState}
-          onCheckedChange={(checked) => updateSettings({ sidebarAgentsByState: Boolean(checked) })}
-          aria-label={gt`Agents by state`}
-        />
-      }
-    />
   );
 }
 
@@ -184,30 +133,6 @@ function ThreadGroupTintRow() {
             updateSettings({ sidebarThreadGroupTint: Boolean(checked) })
           }
           aria-label={gt`Group color background`}
-        />
-      }
-    />
-  );
-}
-
-function BoringSidebarMultilineRow() {
-  const searchableSetting = useSearchableSetting();
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  const gt = useGT();
-  return (
-    <SettingsRow
-      {...searchableSetting("boring-sidebar-multiline")}
-      devicePreference
-      className="px-0 py-2 sm:px-0"
-      description={gt`Show folder chats on two lines: the title, then the items you place on the sidebar chat card in Appearance.`}
-      control={
-        <Switch
-          checked={settings.boringSidebarMultilineRows}
-          onCheckedChange={(checked) =>
-            updateSettings({ boringSidebarMultilineRows: Boolean(checked) })
-          }
-          aria-label={gt`Two-line folder rows`}
         />
       }
     />
@@ -297,27 +222,6 @@ function ThreadPopoutWindowsRow() {
   );
 }
 
-function FoldBackgroundUpdatesRow() {
-  const searchableSetting = useSearchableSetting();
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  const gt = useGT();
-  return (
-    <SettingsRow
-      {...searchableSetting("fold-background-updates")}
-      devicePreference
-      description={gt`Fold short subagent and pull request updates once a newer reply replaces them. Expand the work duration to see them again.`}
-      control={
-        <Switch
-          checked={settings.foldBackgroundUpdates}
-          onCheckedChange={(checked) => updateSettings({ foldBackgroundUpdates: Boolean(checked) })}
-          aria-label={gt`Fold background updates`}
-        />
-      }
-    />
-  );
-}
-
 /** Signed out of T3 Connect, the row offers to sign in instead of its switch. */
 function GuestLinksRowWithSignIn() {
   const searchableSetting = useSearchableSetting();
@@ -364,7 +268,7 @@ function GuestLinksRow() {
       description={
         <T>
           Share a chat with a guest who watches it live in a browser and sends messages you approve.
-          Needs Fox Connect: sign in and link this machine in{" "}
+          Needs Fox Connect: sign in and link this computer in{" "}
           <Link to="/settings/access" className="underline underline-offset-2">
             Sharing & access
           </Link>
@@ -393,7 +297,7 @@ function WorkflowsRow() {
       serverScoped
       {...searchableSetting("workflows-beta")}
       settingKeys={["workflowsEnabled"]}
-      description={gt`Run multi-step workflows from files in the workflows folder of this server's T3 home. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again.`}
+      description={gt`Run multi-step workflows from files in the workflows folder of this server's Fox data folder. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again.`}
       control={
         <ScopedSwitch
           settingKeys={["workflowsEnabled"]}
@@ -507,13 +411,13 @@ function FastWorktreeCheckoutRow() {
       serverScoped
       {...searchableSetting("worktree-fast-checkout")}
       settingKeys={["fastWorktreeCheckout"]}
-      description={gt`On Windows and Linux, prepares a new chat’s worktree while you type. If you don’t send, it’s deleted after five minutes. On a Mac, clones new worktrees from a cached checkout, which is deleted when you turn this off.`}
+      description={gt`On Windows and Linux, prepares a new chat’s folder copy while you type. If you don’t send, it’s deleted after five minutes. On a Mac, clones new folder copies from a cached folder, which is deleted when you turn this off.`}
       control={
         <ScopedSwitch
           settingKeys={["fastWorktreeCheckout"]}
           checked={settings.fastWorktreeCheckout}
           onCheckedChange={(checked) => updateSettings({ fastWorktreeCheckout: Boolean(checked) })}
-          aria-label={gt`Fast worktree checkout`}
+          aria-label={gt`Fast folder copies`}
         />
       }
     />

@@ -74,7 +74,7 @@ export function getProviderVersionAdvisoryPresentation(
     return {
       title: resolve(msg("Could not check for updates")),
       detail: resolve(
-        msg("This machine could not look up the latest version. A newer one may be out."),
+        msg("This computer could not look up the latest version. A newer one may be out."),
       ),
       updateCommand: null,
       emphasis: "normal",

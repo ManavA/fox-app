@@ -348,10 +348,10 @@ extension WireItem {
 extension WireThread {
   var row: Chat {
     let state: ChatStatus
+    let need = need
     switch status {
-    case _ where pendingRuntimeRequest != nil: state = .needsYou
-    case "waiting", "failed": state = .needsYou
-    case "preparing", "starting", "queued", "running": state = .working
+    case _ where need != nil: state = .needsYou
+    case "preparing", "starting", "queued", "running", "waiting": state = .working
     case "completed": state = .done
     default: state = .idle
     }
@@ -379,12 +379,12 @@ extension WireThread {
       sidebarPullRequests: pullRequests?.filter { $0.source != "stack-dismissed" }
         ?? (linkedPullRequest ?? branchPullRequest).map { [$0] },
       sidebarIssues: issues,
-      requestAt: (pendingRuntimeRequest?.createdAt).map(date), visitedAt: lastVisitedAt.map(date),
+      requestAt: need?.asks == true ? need?.since : nil, visitedAt: lastVisitedAt.map(date),
       readyToMerge: pullRequests?.contains(where: \.readyToMerge), pinnedAt: pinnedAt.map(date),
       pendingRequestKind: pendingRuntimeRequest?.kind, pinOrderKey: pinOrderKey,
       activeOrderKey: activeOrderKey, settledAt: settledAt.map(date),
       unsettledAt: unsettledAt.map(date), worktreePath: worktreePath, limit: limit, handoff: handoff,
-      guestMessages: pendingGuestMessageCount.flatMap { $0 > 0 ? $0 : nil })
+      guestMessages: pendingGuestMessageCount.flatMap { $0 > 0 ? $0 : nil }, need: need)
   }
 }
 extension WireProject {
@@ -471,6 +471,7 @@ struct Cursor {
   private var replies: [String: ChatMessage] = [:]
   private var replyItems: [String: WireItem] = [:]
   private var runRows: [String: WireRun] = [:]
+  private var queueMarks: [String: (mayJoin: Bool, records: Int)] = [:]
   private var compactPrompts: Set<String> = []
   private var compactions: Set<String> = []
   private var compactStops: [String: String] = [:]
@@ -754,6 +755,7 @@ extension Cursor {
       {
         compactPrompts.insert(run)
       }
+      queueMarks[row.id] = (message.mayJoin, message.context?.records?.count ?? 0)
       if queued.contains(row.id) { row.state = .queued }
       if let id = row.runID, let run = runRows[id] { applyRun(run, to: &row) }
       if let item = inputItems[row.id] { applyInput(item, to: &row) }
@@ -772,5 +774,7 @@ extension Cursor {
     row.runState = run.status
     row.runStartedAt = run.startedAt.map(date)
     row.runCompletedAt = run.completedAt.map(date)
+    let mark = queueMarks[row.id]
+    row.queue = run.queued(row, mayJoin: mark?.mayJoin == true, records: mark?.records ?? 0)
   }
 }

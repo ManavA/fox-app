@@ -233,7 +233,7 @@ function SourceForm({ id, form }: { readonly id: number; readonly form: UsageSou
             separated
             footer={
               http
-                ? m(msg("Reads an endpoint the environment can reach."))
+                ? m(msg("Reads an endpoint the computer can reach."))
                 : m(msg("Shows every account the hub pools."))
             }
           >
@@ -273,8 +273,7 @@ function SourceForm({ id, form }: { readonly id: number; readonly form: UsageSou
           title: http ? m(msg("Bearer token (optional)")) : m(msg("Management key")),
           setting: {
             label: http ? m(msg("Bearer token (optional)")) : m(msg("Management key")),
-            description:
-              keyNote ?? m(msg("Stored on the environment and never returned to the app.")),
+            description: keyNote ?? m(msg("Stored on the computer and never returned to the app.")),
             placeholder: undefined,
             secret: true,
             stored: storedKey,
@@ -331,7 +330,7 @@ export function UsageSourceScreen() {
         {row === undefined ? (
           <Note key="none">
             {online.length === 0
-              ? m(msg("Connect an environment to change its settings."))
+              ? m(msg("Connect a computer to change its settings."))
               : m(msg("This usage source no longer exists."))}
           </Note>
         ) : (
@@ -357,7 +356,7 @@ export function UsageSourceScreen() {
                 }}
               />
             </GroupedSection>,
-            <GroupedSection key="environments" separated title={m(msg("Environments"))}>
+            <GroupedSection key="environments" separated title={m(msg("Computers"))}>
               {sortMatrixEnvironments(row, environments).map((environment) => {
                 const cell = cellOn(environment);
                 const lock = cell === undefined ? null : usageSourceLock(environment, cell.id);

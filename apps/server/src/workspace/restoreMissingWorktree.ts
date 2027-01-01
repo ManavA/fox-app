@@ -14,6 +14,7 @@ import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
+import { CopyStart } from "../home/copyStart.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import type * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { linkedAdminDir, REMOVAL_MARK, undoStoppedRemoval } from "../vcs/worktreeRemoval.ts";
@@ -179,6 +180,7 @@ export const makeRestoreMissingWorktree = Effect.fn("makeRestoreMissingWorktree"
   const projects = yield* ProjectService.ProjectService;
   const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
   const serverConfig = yield* ServerConfig.ServerConfig;
+  const copyStart = yield* Effect.serviceOption(CopyStart);
 
   // Storage cleanup prunes idle No project folders, which have no branch to restore from.
   // An empty folder, only directly inside the No project's own root, lets the thread run again.
@@ -448,7 +450,18 @@ export const makeRestoreMissingWorktree = Effect.fn("makeRestoreMissingWorktree"
         Effect.map(Option.getOrUndefined),
         Effect.orElseSucceed(() => undefined),
       );
-      return project === undefined ? undefined : { project, worktreePath };
+      if (project === undefined) return;
+      if (
+        Option.isSome(copyStart) &&
+        taskFolder.projectIsWorktree &&
+        worktreePath === taskFolder.projectPath
+      )
+        yield* copyStart.value.again({
+          threadId: thread.id,
+          copy: worktreePath,
+          folder: project.workspaceRoot,
+        });
+      return { project, worktreePath };
     }
     const exists = yield* fileSystem.exists(worktreePath).pipe(Effect.orElseSucceed(() => true));
     const leftover = exists && (yield* isLeftoverFolder(worktreePath));
@@ -488,6 +501,12 @@ export const makeRestoreMissingWorktree = Effect.fn("makeRestoreMissingWorktree"
             : new WorktreeRecreateError({ worktreePath, branch, cause }),
         ),
       );
+      if (Option.isSome(copyStart))
+        yield* copyStart.value.again({
+          threadId: thread.id,
+          copy: worktreePath,
+          folder: project.workspaceRoot,
+        });
     }
     return { project, worktreePath };
   });

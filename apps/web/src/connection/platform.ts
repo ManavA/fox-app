@@ -1,3 +1,4 @@
+import { forgetComputer } from "./computerTunnel";
 import { getMessages, msg } from "gt-react";
 import {
   ClientCapabilities,
@@ -51,7 +52,7 @@ import { getClientLabs, getClientTelemetryTier } from "../cloud/publicConfig";
 import { requestSessionStateEffect } from "../environments/primary/auth";
 import { readDesktopPrimaryBearerToken } from "../environments/primary/desktopAuth";
 import * as PrimaryEnvironmentHttpLayer from "../environments/primary/httpLayer";
-import { subscribePageReturn } from "../lib/documentActivity";
+import { isPageInView, subscribePageReturn } from "../lib/documentActivity";
 import { primaryHttpLayer } from "../lib/runtime";
 import {
   readPrimaryEnvironmentTarget,
@@ -181,7 +182,7 @@ const layerWakeups = Layer.effect(
   ).pipe(
     // All environments and subscriptions share one Electron listener.
     Stream.share({ capacity: "unbounded" }),
-    Effect.map((changes) => ({ changes })),
+    Effect.map((changes) => ({ changes, isVisible: () => isPageInView(window) })),
   ),
 );
 
@@ -208,7 +209,7 @@ function sshPreparationError(cause: unknown) {
   }
   return new ConnectionTransientError({
     reason: "remote-unavailable",
-    ...translatableDetail(msg`Could not prepare the SSH environment: ${{ message }}`),
+    ...translatableDetail(msg`Could not prepare the SSH computer: ${{ message }}`),
   });
 }
 
@@ -306,7 +307,7 @@ const authenticateDesktopSshEnvironment = Effect.fn(
   if (pairingToken === null) {
     return yield* new ConnectionBlockedError({
       reason: "authentication",
-      detail: m(msg("The SSH environment did not issue a pairing credential.")),
+      detail: m(msg("The SSH computer did not issue a pairing credential.")),
     });
   }
   const descriptor = yield* Effect.tryPromise({
@@ -317,7 +318,7 @@ const authenticateDesktopSshEnvironment = Effect.fn(
     return yield* new ConnectionBlockedError({
       reason: "configuration",
       detail: m(
-        msg`That host reaches ${{ label: descriptor.label }}, a different machine. Add it as its own environment instead.`,
+        msg`That host reaches ${{ label: descriptor.label }}, a different computer. Add that one by itself.`,
       ),
     });
   }
@@ -377,7 +378,7 @@ export const prepareDesktopSshEnvironment = Effect.fn("web.connectionPlatform.ss
         return yield* new ConnectionBlockedError({
           reason: "configuration",
           detail: m(
-            msg`That host reaches ${{ label: descriptor.label }}, a different machine. Add it as its own environment instead.`,
+            msg`That host reaches ${{ label: descriptor.label }}, a different computer. Add that one by itself.`,
           ),
         });
       }
@@ -465,7 +466,7 @@ const layerCapabilities = Layer.effectContext(
         if (session === null) {
           return yield* new ConnectionBlockedError({
             reason: "authentication",
-            detail: m(msg("Sign in to Fox Connect to connect this environment.")),
+            detail: m(msg("Sign in to Fox Connect to connect this computer.")),
           });
         }
         const token = yield* session.readClerkToken().pipe(
@@ -500,7 +501,7 @@ const layerCapabilities = Layer.effectContext(
           if (bridge === undefined) {
             return yield* new ConnectionBlockedError({
               reason: "unsupported",
-              detail: m(msg("SSH environments are only available in the desktop app.")),
+              detail: m(msg("SSH computers are only available in the desktop app.")),
             });
           }
           return yield* provisionDesktopSshEnvironment(bridge, target, expectedEnvironmentId, true);
@@ -512,7 +513,7 @@ const layerCapabilities = Layer.effectContext(
         if (bridge === undefined) {
           return yield* new ConnectionBlockedError({
             reason: "unsupported",
-            detail: m(msg("SSH environments are only available in the desktop app.")),
+            detail: m(msg("SSH computers are only available in the desktop app.")),
           });
         }
         return yield* prepareDesktopSshEnvironment(bridge, input);
@@ -530,7 +531,7 @@ const layerCapabilities = Layer.effectContext(
           catch: (cause) =>
             new ConnectionTransientError({
               reason: "remote-unavailable",
-              detail: m(msg`Could not disconnect the SSH environment: ${{ cause: String(cause) }}`),
+              detail: m(msg`Could not disconnect the SSH computer: ${{ cause: String(cause) }}`),
             }),
         });
       }),
@@ -927,6 +928,7 @@ const layerEnvironmentOwnedDataCleanup = Layer.succeed(
         Effect.andThen(
           Effect.ignore(browserThreadTriageOutboxStore.clearEnvironment(environmentId)),
         ),
+        Effect.andThen(Effect.promise(() => forgetComputer(environmentId).catch(() => undefined))),
       );
     }),
   }),

@@ -21,12 +21,14 @@ import {
   type PairingJoinInput,
   type PairingStep,
 } from "@t3tools/contracts/pairing";
+import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { getMessages, msg, T, useGT, useMessages } from "gt-react";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useId, useState } from "react";
 
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useNowMinute } from "~/hooks/useNowMinute";
+import { useClientSettings } from "~/hooks/useSettings";
 import { readLocalApi } from "~/localApi";
 import { useEnvironment, usePrimaryEnvironmentId } from "~/state/environments";
 import { pairingEnvironment } from "~/state/pairing";
@@ -34,6 +36,7 @@ import { useLinksFollowPairing } from "~/state/peerLinks";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { textDirection } from "../../textDirection";
+import { formatShortTimestamp } from "../../timestampFormat";
 import { ConnectionStatusDot } from "../ConnectionStatusDot";
 import { Button } from "../ui/button";
 import {
@@ -52,7 +55,7 @@ import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { ITEM_ROW_CLASSNAME, ITEM_ROW_INNER_CLASSNAME } from "./itemRows";
 import { MemorySyncSettings } from "./MemorySyncSettings";
-import { PairingRelaySettings } from "./PairingRelaySettings";
+import { PairingRelaySettings, usesRelay } from "./PairingRelaySettings";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
@@ -98,15 +101,19 @@ export function PairedComputersSettings({
   environmentId,
   environmentLabel,
   isSearchTarget,
+  pairing,
+  onPairingChange,
 }: {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string | null;
   readonly isSearchTarget: boolean;
+  /** The page asked to pair a computer with this one. */
+  readonly pairing: boolean;
+  readonly onPairingChange: (open: boolean) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
   const search = useSearchableSetting()("paired-computers");
-  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<EnvironmentId | null>(null);
   const state = useEnvironmentQuery(pairingEnvironment.state({ environmentId, input: {} }), m);
   useLinksFollowPairing(environmentId, state.data?.computers);
@@ -137,6 +144,16 @@ export function PairedComputersSettings({
     );
   };
 
+  const lastStep = state.data?.step.step;
+  const startPairing = useEffectEvent(() => {
+    // What the last pairing ended with is not where a new one starts.
+    if (lastStep === "paired" || lastStep === "failed") void cancel({ environmentId, input: {} });
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the finished pairing on the server when a new one begins
+  useEffect(() => {
+    if (pairing) startPairing();
+  }, [pairing]);
+
   return (
     <SettingsSection
       {...(isSearchTarget ? { id: search.id } : {})}
@@ -150,19 +167,6 @@ export function PairedComputersSettings({
             <span dir={textDirection(environmentLabel)}>{environmentLabel}</span>
           </>
         )
-      }
-      headerAction={
-        <Button
-          size="xs"
-          onClick={() => {
-            const step = state.data?.step.step;
-            // What the last pairing ended with is not where a new one starts.
-            if (step === "paired" || step === "failed") void cancel({ environmentId, input: {} });
-            setOpen(true);
-          }}
-        >
-          <T>Pair a computer</T>
-        </Button>
       }
     >
       {state.error ? (
@@ -204,14 +208,19 @@ export function PairedComputersSettings({
       {computers.length === 0 ? null : (
         <MemorySyncSettings environmentId={environmentId} computers={computers} />
       )}
-      {computers.length === 0 || state.data?.relay === undefined ? null : (
-        <PairingRelaySettings environmentId={environmentId} relay={state.data.relay} />
+      {state.data?.relay === undefined || !usesRelay(computers.length, state.data.relay) ? null : (
+        <PairingRelaySettings
+          environmentId={environmentId}
+          relay={state.data.relay}
+          phonesOnly={computers.length === 0}
+        />
       )}
-      {open ? (
+      {pairing ? (
         <PairingDialog
           environmentId={environmentId}
           step={state.data?.step ?? { step: "idle" }}
-          onClose={() => setOpen(false)}
+          computers={computers}
+          onClose={() => onPairingChange(false)}
         />
       ) : null}
     </SettingsSection>
@@ -320,10 +329,12 @@ export function PairedComputerRow({
 function PairingDialog({
   environmentId,
   step,
+  computers,
   onClose,
 }: {
   readonly environmentId: EnvironmentId;
   readonly step: PairingStep;
+  readonly computers: ReadonlyArray<PairedComputer>;
   readonly onClose: () => void;
 }) {
   const m = useMessages();
@@ -357,6 +368,7 @@ function PairingDialog({
   return (
     <PairingSteps
       step={step}
+      computers={computers}
       nearby={nearby.data ?? []}
       problem={failure === null ? null : pairingFailureText(failure, m)}
       mac={mac}
@@ -377,6 +389,7 @@ function PairingDialog({
 
 interface PairingStepsProps {
   readonly step: PairingStep;
+  readonly computers?: ReadonlyArray<PairedComputer>;
   readonly nearby: ReadonlyArray<NearbyComputer>;
   readonly problem: string | null;
   /** This computer is a Mac, where macOS asks before Fox may use the local network. */
@@ -409,6 +422,7 @@ export function PairingSteps(props: PairingStepsProps) {
 
 function PairingStepContent({
   step,
+  computers = [],
   nearby,
   problem,
   mac = false,
@@ -423,6 +437,7 @@ function PairingStepContent({
 }: PairingStepsProps) {
   const m = useMessages();
   const gt = useGT();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const [entering, setEntering] = useState(false);
   switch (step.step) {
     case "idle":
@@ -469,7 +484,7 @@ function PairingStepContent({
       return (
         <StepLayout
           title={gt`Enter this code on the other computer`}
-          description={gt`There, open Settings, Environments, Pair a computer. The code works once, for five minutes.`}
+          description={gt`There, open Settings, Computers, Add a computer. The code works once, until ${{ time: formatShortTimestamp(DateTime.formatIso(step.expiresAt), timestampFormat) }}.`}
           problem={problem}
         >
           <p className="text-center font-mono text-2xl font-semibold tracking-wider select-all">
@@ -491,10 +506,11 @@ function PairingStepContent({
           onCancel={onCancel}
         />
       );
-    case "paired":
+    case "paired": {
+      const paired = computers.find((one) => one.environmentId === step.environmentId);
       return (
         <StepLayout
-          title={gt`Paired`}
+          title={paired ? gt`Paired with ${{ label: paired.label }}` : gt`Paired`}
           description={gt`The two computers now know each other.`}
           problem={null}
           footer={
@@ -504,6 +520,7 @@ function PairingStepContent({
           }
         />
       );
+    }
     case "failed":
       return (
         <StepLayout
@@ -685,7 +702,11 @@ function ConfirmPair({
       </div>
       {waiting ? (
         <p role="status" className="text-center text-sm text-muted-foreground">
-          <T>Waiting for the other computer…</T>
+          {!confirmed
+            ? gt`Confirm on ${{ label }} first.`
+            : showedCode
+              ? gt`Waiting for ${{ label }}…`
+              : gt`Now confirm on ${{ label }}.`}
         </p>
       ) : (
         <RadioGroup

@@ -15,6 +15,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
 import * as AgentMcpServers from "../mcp/AgentMcpServers.ts";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as ProcessRunner from "../processRunner.ts";
 import { folderSkillPacks } from "../provider/skillPacks.ts";
 import * as FoxdbInstall from "../project/FoxdbInstall.ts";
@@ -75,6 +76,7 @@ esac
   );
   const layer = FoxAgents.layer.pipe(
     Layer.provide(AgentMcpServers.layer),
+    Layer.provide(NodeSqliteClient.layer({ filename: ":memory:" })),
     Layer.provide(
       ServerSettingsService.layerTest({
         providerInstances: {
@@ -444,8 +446,10 @@ it.live("finds what fox-db knows about a prompt, with the project's note on the 
           prompt,
           first,
         });
-      expect(yield* ask("who calls total", true)).toBe(
-        "about the project\n\nfound: who calls total",
+      expect(yield* ask("who calls total", true)).toEqual(
+        expect.stringMatching(
+          /^about the project\n\n.*fox_memory op=note.*\n\nfound: who calls total$/u,
+        ),
       );
       expect(yield* ask("who calls total", false)).toBe("found: who calls total");
       expect(yield* ask("/compact", false)).toBeUndefined();
@@ -453,8 +457,10 @@ it.live("finds what fox-db knows about a prompt, with the project's note on the 
       expect(yield* ask("who calls total", true, "pi")).toBe("found: who calls total");
       expect(listed(yield* fox.agents.list, "pi")).toMatchObject({ foxdb: "hints", skills: "fox" });
       for (const instance of ["cursor", "antigravity"]) {
-        expect(yield* ask("who calls total", true, instance)).toBe(
-          "about the project\n\nfound: who calls total",
+        expect(yield* ask("who calls total", true, instance)).toEqual(
+          expect.stringMatching(
+            /^about the project\n\n.*fox_memory op=note.*\n\nfound: who calls total$/u,
+          ),
         );
       }
       const log = yield* fox.log;

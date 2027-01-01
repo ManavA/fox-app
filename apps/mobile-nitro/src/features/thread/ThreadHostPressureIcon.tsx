@@ -40,13 +40,13 @@ export function useThreadHostPressureNote(
     ? {
         title: m(msg("Low on memory")),
         detail: m(
-          msg`Using ${{ usage }} while this machine is low on memory. Stopping it helps the rest.`,
+          msg`Using ${{ usage }} while this computer is low on memory. Stopping it helps the rest.`,
         ),
       }
     : {
-        title: m(msg("Machine overloaded")),
+        title: m(msg("Computer overloaded")),
         detail: m(
-          msg`Using ${{ usage }} while this machine is overloaded. Stopping it helps the rest.`,
+          msg`Using ${{ usage }} while this computer is overloaded. Stopping it helps the rest.`,
         ),
       };
 }

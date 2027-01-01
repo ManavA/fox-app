@@ -141,8 +141,8 @@ function UpdateEverythingDialogContent({
               : gt`${plural(
                   { count: updating.length },
                   {
-                    one: part`Update ${{ count: updating.length }} machine?`,
-                    other: part`Update ${{ count: updating.length }} machines?`,
+                    one: part`Update ${{ count: updating.length }} computer?`,
+                    other: part`Update ${{ count: updating.length }} computers?`,
                   },
                 )}`)}
         </AlertDialogTitle>
@@ -196,7 +196,7 @@ function UpdateEverythingDialogContent({
                   className="col-span-full grid grid-cols-subgrid border-b pb-1.5 text-muted-foreground text-xs"
                 >
                   <span role="columnheader">
-                    <T>Machine</T>
+                    <T>Computer</T>
                   </span>
                   <span role="columnheader">Fox</span>
                   <span role="columnheader">

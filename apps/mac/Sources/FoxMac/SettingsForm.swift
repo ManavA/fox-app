@@ -5,6 +5,7 @@ final class SettingsForm {
   let dialog: GeneralDialog
   private let style: Style
   private let verb: String
+  private weak var done: NSButton?
   private let problem: NSTextField
   private weak var first: NSView?
   private var save: () -> String? = { nil }
@@ -86,7 +87,12 @@ final class SettingsForm {
   func present(on window: NSWindow, onClose: @escaping () -> Void = {}, save: @escaping () -> String?) {
     closed = onClose
     finish(save)
-    dialog.present(on: window) { [self] in if !saved { closed() } }
+    show(on: window) { [self] in if !saved { closed() } }
+  }
+
+  /// Presents a form that is already finished.
+  func show(on window: NSWindow, ended: @escaping () -> Void) {
+    dialog.present(on: window, completion: ended)
     if let first { dialog.panel.makeFirstResponder(first) }
   }
 
@@ -105,19 +111,36 @@ final class SettingsForm {
     }
     let done = dialog.button(verb, primary: true, footer: true) { [self] in submit() }
     done.keyEquivalent = "\r"
+    self.done = done
   }
 
   func submit() {
     if let text = save() {
-      problem.stringValue = dialog.text(text)
-      dialog.resizeNote(problem)
-      NSAccessibility.post(element: problem, notification: .announcementRequested, userInfo: [
-        .announcement: problem.stringValue, .priority: NSAccessibilityPriorityLevel.high.rawValue,
-      ])
+      tell(text)
       return
     }
     saved = true
     dialog.close()
+  }
+
+  var problemText: String { problem.stringValue }
+  var verbTitle: String {
+    get { done?.title ?? "" }
+    set {
+      done?.title = newValue
+      dialog.layout()
+    }
+  }
+
+  /// A line above the buttons: red for a problem, quiet for a question.
+  func tell(_ text: String, calm: Bool = false) {
+    problem.stringValue = dialog.text(text)
+    problem.textColor = calm ? style.text : style.red
+    dialog.resizeNote(problem)
+    guard !text.isEmpty else { return }
+    NSAccessibility.post(element: problem, notification: .announcementRequested, userInfo: [
+      .announcement: problem.stringValue, .priority: NSAccessibilityPriorityLevel.high.rawValue,
+    ])
   }
 }
 

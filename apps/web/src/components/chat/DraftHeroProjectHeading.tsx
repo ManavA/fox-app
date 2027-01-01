@@ -18,6 +18,10 @@ export function DraftHeroProjectHeading({
   const [before = "", after = ""] = gt`What should we build in ${{ project: PROJECT_SLOT }}?`.split(
     PROJECT_SLOT,
   );
+  // Below the sentence the name stands alone, as "in <project>".
+  const [stackedBefore = "", stackedAfter = ""] = gt`in ${{ project: PROJECT_SLOT }}`.split(
+    PROJECT_SLOT,
+  );
   const buildIn = before.trim();
   const buildInSuffix = after.trimEnd();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -65,7 +69,13 @@ export function DraftHeroProjectHeading({
           <span className="hidden lg:group-data-[inline=true]/draft-hero:inline">{buildIn}</span>
         </span>
         <span className="flex min-w-0 max-w-full items-baseline justify-center text-base tracking-normal lg:group-data-[inline=true]/draft-hero:text-3xl lg:group-data-[inline=true]/draft-hero:tracking-tight">
+          <span className="shrink-0 whitespace-pre text-muted-foreground lg:group-data-[inline=true]/draft-hero:hidden">
+            {stackedBefore}
+          </span>
           <span className="min-w-0">{children}</span>
+          <span className="shrink-0 whitespace-pre text-muted-foreground lg:group-data-[inline=true]/draft-hero:hidden">
+            {stackedAfter}
+          </span>
           <span className="hidden shrink-0 whitespace-pre lg:group-data-[inline=true]/draft-hero:inline [@media(max-height:28rem)]:hidden!">
             {buildInSuffix}
           </span>

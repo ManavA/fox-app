@@ -240,20 +240,23 @@ export function claudeReportedModels(
       name: routedModel ? (labels.get(resolvedId) ?? routedModel) : info.displayName.trim() || slug,
       isCustom: false,
       capabilities: {
-        optionDescriptors: efforts.length
-          ? [
-              {
-                id: "effort",
-                label: "Reasoning",
-                type: "select",
-                // `default` is not an effort, so choosing it sends none and Claude Code picks.
-                options: [
-                  { id: "default", label: "Default", isDefault: true },
-                  ...efforts.map((id) => ({ id, label: CLAUDE_EFFORT_LABELS[id] ?? id })),
-                ],
-              },
-            ]
-          : [],
+        optionDescriptors: [
+          ...(efforts.length
+            ? [
+                {
+                  id: "effort",
+                  label: "Reasoning",
+                  type: "select" as const,
+                  // `default` is not an effort, so choosing it sends none and Claude Code picks.
+                  options: [
+                    { id: "default", label: "Default", isDefault: true },
+                    ...efforts.map((id) => ({ id, label: CLAUDE_EFFORT_LABELS[id] ?? id })),
+                  ],
+                },
+              ]
+            : []),
+          ...(info.supportsFastMode ? [FAST_MODE_DESCRIPTOR] : []),
+        ],
       },
     });
   }
@@ -281,6 +284,56 @@ function stripClaudeBackendDecoration(wireModel: string): string {
     .replace(/^(?:[a-z-]+\.)?anthropic\./, "")
     .replace(/-v\d+(?::\d+)?$/, "")
     .replace(/@[^@]*$/, "");
+}
+
+const FAST_MODE_DESCRIPTOR = {
+  id: "fastMode",
+  label: "Fast Mode",
+  description: "Can cost extra: it draws from your usage credits.",
+  type: "boolean",
+} as const;
+
+/**
+ * Offers Fast where Claude Code reports it. A version that reports it for no model may not know the
+ * field, so the catalog stands, as it does for models the report leaves out.
+ */
+export function withClaudeReportedFastMode(
+  catalog: ClaudeModelCatalog,
+  reportedModels: ReadonlyArray<
+    Pick<ClaudeModelInfo, "value" | "resolvedModel" | "supportsFastMode">
+  >,
+): ClaudeModelCatalog {
+  if (!reportedModels.some((info) => info.supportsFastMode)) return catalog;
+  const fastBySlug = new Map(
+    reportedModels.map((info) => [
+      resolveClaudeReportedModelSlug(
+        catalog,
+        stripClaudeBackendDecoration(
+          stripClaudeContextWindowSuffix(info.resolvedModel ?? info.value),
+        ),
+      ),
+      info.supportsFastMode === true,
+    ]),
+  );
+  return {
+    models: catalog.models.map((entry) => {
+      const fast = fastBySlug.get(entry.model.slug);
+      if (fast === undefined || entry.model.isCustom) return entry;
+      const others = (entry.model.capabilities?.optionDescriptors ?? []).filter(
+        ({ id }) => id !== "fastMode",
+      );
+      return {
+        ...entry,
+        model: {
+          ...entry.model,
+          capabilities: {
+            ...entry.model.capabilities,
+            optionDescriptors: fast ? [...others, FAST_MODE_DESCRIPTOR] : others,
+          },
+        },
+      };
+    }),
+  };
 }
 
 /**

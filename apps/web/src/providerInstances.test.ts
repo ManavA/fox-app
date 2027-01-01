@@ -1,7 +1,10 @@
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { EXAMPLE_AGENT_INSTANCE_ID } from "@t3tools/contracts/sampleProject";
 import type { ServerProvider } from "@t3tools/contracts/server";
+import { mSource } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  describeUnusableProvider,
   applyProviderInstanceSettings,
   deriveProviderInstanceEntries,
   getDefaultProviderInstanceModel,
@@ -76,7 +79,7 @@ describe("isProviderInstancePickerReady", () => {
       }),
       subProviders: [
         { name: "Gateway" },
-        { name: "Codex", unavailableReason: "Signed out. Run `fx login codex` on this machine." },
+        { name: "Codex", unavailableReason: "Signed out. Run `fx login codex` on this computer." },
       ],
     });
     const ready = (snapshot: ServerProvider) =>
@@ -316,6 +319,28 @@ describe("resolveDefaultProviderModelSelection", () => {
     ).toEqual({ instanceId: "claudeAgent", model: "claude-opus-4-8" });
   });
 
+  it("never chooses the recorded example by itself", () => {
+    const example = provider({
+      provider: ProviderDriverKind.make("acpRegistry"),
+      instanceId: EXAMPLE_AGENT_INSTANCE_ID,
+      models: [model("fix")],
+    });
+    const real = provider({
+      provider: ProviderDriverKind.make("opencode"),
+      instanceId: "opencode",
+      status: "warning",
+      models: [model("opencode/free")],
+    });
+
+    expect(resolveDefaultProviderModelSelection([example, real], null)).toEqual({
+      instanceId: "opencode",
+      model: "opencode/free",
+    });
+    expect(resolveDefaultProviderModelSelection([example], null)).toBeNull();
+    const asked = { instanceId: EXAMPLE_AGENT_INSTANCE_ID, model: "fix" };
+    expect(resolveDefaultProviderModelSelection([example, real], asked)).toBe(asked);
+  });
+
   it("returns no selection for empty, disabled, unavailable, or error-only profiles", () => {
     expect(resolveDefaultProviderModelSelection([], null)).toBeNull();
     expect(
@@ -388,4 +413,21 @@ describe("resolveProviderInstanceInitials", () => {
       "BA",
     ]);
   });
+});
+
+it("says why a provider cannot be used, unavailable before turned off", () => {
+  const say = (isAvailable: boolean, unavailableReason?: string) =>
+    describeUnusableProvider(
+      {
+        displayName: "Codex",
+        isAvailable,
+        snapshot: { unavailableReason },
+      } as unknown as Parameters<typeof describeUnusableProvider>[0],
+      mSource,
+    );
+  expect(say(true)).toBe("Codex is turned off");
+  expect(say(false)).toBe("Codex is unavailable");
+  expect(say(false, "Not supported here.\ndetails")).toBe(
+    "Codex is unavailable: Not supported here.",
+  );
 });

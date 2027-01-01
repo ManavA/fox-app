@@ -97,3 +97,41 @@ pub fn find(key: Key) -> Option<Press> {
     };
     Some(Press { code, shift: false })
 }
+
+/// The name of a key as `keys::parse` reads it, and whether it types nothing by itself.
+pub fn name(code: u16) -> Option<(String, bool)> {
+    const NAMED: &[(Key, &str)] = &[
+        (Key::Enter, "enter"),
+        (Key::Tab, "tab"),
+        (Key::Backspace, "backspace"),
+        (Key::Escape, "escape"),
+        (Key::Delete, "delete"),
+        (Key::Home, "home"),
+        (Key::End, "end"),
+        (Key::PageUp, "pageup"),
+        (Key::PageDown, "pagedown"),
+        (Key::Left, "left"),
+        (Key::Right, "right"),
+        (Key::Down, "down"),
+        (Key::Up, "up"),
+    ];
+    let is = |key: Key| find(key).is_some_and(|press| press.code == code);
+    if code == KEYPAD_ENTER {
+        return Some(("enter".to_owned(), true));
+    }
+    if is(Key::Space) {
+        return Some(("space".to_owned(), false));
+    }
+    if let Some((_, name)) = NAMED.iter().find(|(key, _)| is(*key)) {
+        return Some(((*name).to_owned(), true));
+    }
+    if let Some(number) = (1..=20).find(|number| is(Key::Function(*number))) {
+        return Some((format!("f{number}"), true));
+    }
+    layout()
+        .into_iter()
+        .find(|(_, press)| press.code == code && !press.shift)
+        .map(|(letter, _)| (letter.to_string(), false))
+}
+
+const KEYPAD_ENTER: u16 = 76;

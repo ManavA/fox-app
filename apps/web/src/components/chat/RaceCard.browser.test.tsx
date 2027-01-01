@@ -69,7 +69,15 @@ it("compares finished agents and offers both reviewing and keeping the result", 
   const onAction = vi.fn();
   const onSeeChanges = vi.fn();
   await using screen = await render(
-    <RaceCard group={group} canKeep busy={false} onAction={onAction} onSeeChanges={onSeeChanges} />,
+    <RaceCard
+      group={group}
+      canKeep
+      busy={false}
+      onAction={onAction}
+      onSeeChanges={onSeeChanges}
+      onOpen={vi.fn()}
+      onStop={vi.fn()}
+    />,
   );
   await expect.element(screen.getByText("Checks passed: npm test", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Checks failed: unit")).toBeVisible();
@@ -77,7 +85,7 @@ it("compares finished agents and offers both reviewing and keeping the result", 
   await expect.element(screen.getByText("Finished checking the fix.").first()).toBeVisible();
   await expect.element(screen.getByText("Usage limit reached.")).toBeVisible();
   const recommendation = screen.getByText("Passed checks", { exact: true }).element();
-  const workerState = screen.getByText("Done", { exact: true }).first().element();
+  const workerState = screen.getByText("Finished", { exact: true }).first().element();
   const recommendationText = document.createRange();
   recommendationText.selectNode(recommendation.lastChild!);
   // Both share one baseline; their tops differ by a few pixels with other fonts.
@@ -92,23 +100,51 @@ it("compares finished agents and offers both reviewing and keeping the result", 
   expect(onAction).toHaveBeenCalledWith({ type: "keep", workerId: "a", discard: false });
 });
 
-it("shows a refusal and asks before deleting the named checkout", async () => {
+it("says which folder stays and for which files", async () => {
+  const keptFolders = [{ workerId: "b", files: [".env"] }];
+  await using screen = await render(
+    <RaceCard
+      group={{ ...group, race: { ...group.race!, kept: "a", keptFolders } }}
+      canKeep
+      busy={false}
+      onAction={vi.fn()}
+      onSeeChanges={vi.fn()}
+      onOpen={vi.fn()}
+      onStop={vi.fn()}
+    />,
+  );
+  await expect.element(screen.getByText("Folder kept. Only it has: .env")).toBeVisible();
+});
+
+it("shows a refusal and asks before deleting the named folder copy", async () => {
   const act = vi
     .fn()
-    .mockResolvedValueOnce({ error: "Checkout has changes." })
+    .mockResolvedValueOnce({ error: "The folder has changes." })
     .mockResolvedValueOnce({ value: { discardWorkerIds: ["b"] } });
   await using screen = await render(
     <>
-      <RaceResultCard group={group} canKeep runAction={act} onSeeChanges={vi.fn()} />
+      <RaceResultCard
+        group={group}
+        canKeep
+        runAction={act}
+        onSeeChanges={vi.fn()}
+        onOpen={vi.fn()}
+        onStop={vi.fn()}
+      />
       <ConfirmDialogHost />
     </>,
   );
   const keep = screen.getByRole("button", { name: "Keep this one" }).first();
   await keep.click();
-  await expect.element(screen.getByRole("alert")).toHaveTextContent("Checkout has changes.");
+  await expect.element(screen.getByRole("alert")).toHaveTextContent("The folder has changes.");
   await keep.click();
   const dialog = page.getByRole("alertdialog");
-  await expect.element(dialog.getByRole("heading", { name: /Luna/ })).toBeVisible();
+  await expect
+    .element(dialog.getByText(/1 file from Sol goes into the project folder\./))
+    .toBeVisible();
+  await expect
+    .element(dialog.getByText(/The changes and folder copies of Luna are deleted\./))
+    .toBeVisible();
   await expect.element(dialog.getByRole("button", { name: "Cancel" })).toHaveFocus();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect.element(keep).toBeEnabled();
@@ -140,6 +176,8 @@ it("names the programs that still run and offers to stop them before an undo", a
         canKeep
         runAction={act}
         onSeeChanges={vi.fn()}
+        onOpen={vi.fn()}
+        onStop={vi.fn()}
       />
       <ConfirmDialogHost />
     </>,
@@ -172,6 +210,8 @@ it("offers Keep again for a surviving checkout after Undo", async () => {
       busy={false}
       onAction={onAction}
       onSeeChanges={vi.fn()}
+      onOpen={vi.fn()}
+      onStop={vi.fn()}
     />,
   );
   const keep = screen.getByRole("button", { name: "Keep this one" });
@@ -208,6 +248,8 @@ it("shows unique comparisons and offers changes only for racers with changes", a
       busy={false}
       onAction={vi.fn()}
       onSeeChanges={vi.fn()}
+      onOpen={vi.fn()}
+      onStop={vi.fn()}
     />,
   );
   const first = screen.getByRole("listitem").first();
@@ -238,6 +280,8 @@ it("keeps a working racer's activity on the same line and cuts it at the end", a
         busy={false}
         onAction={vi.fn()}
         onSeeChanges={vi.fn()}
+        onOpen={vi.fn()}
+        onStop={vi.fn()}
       />
     </div>,
   );
@@ -247,4 +291,21 @@ it("keeps a working racer's activity on the same line and cuts it at the end", a
   expect(line.getBoundingClientRect().top).toBe(model.getBoundingClientRect().top);
   expect(line.scrollWidth).toBeGreaterThan(line.clientWidth);
   expect(getComputedStyle(line).textOverflow).toBe("ellipsis");
+});
+
+it("stops a running race with its one button", async () => {
+  const onStop = vi.fn();
+  await using screen = await render(
+    <RaceCard
+      group={{ ...group, counts: { ...group.counts, working: 1, done: 1 } }}
+      canKeep
+      busy={false}
+      onAction={vi.fn()}
+      onSeeChanges={vi.fn()}
+      onOpen={vi.fn()}
+      onStop={onStop}
+    />,
+  );
+  await screen.getByRole("button", { name: "Stop" }).click();
+  expect(onStop).toHaveBeenCalledOnce();
 });

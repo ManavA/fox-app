@@ -1,13 +1,17 @@
 import { SuperAgentBanners } from "./superAgent/SuperAgent";
+import { RebootWorkNotice } from "./RebootWorkNotice";
+import { RunningWorkProvider } from "./sidebar/SidebarRunningWork";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
 import * as Schema from "effect/Schema";
 import {
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type CSSProperties,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { useLocation, useMatches, useRouter, type AnyRouter } from "@tanstack/react-router";
 
@@ -19,6 +23,7 @@ import {
   threadUndoClaimsShortcut,
   undoLatestThreadAction,
 } from "../hooks/showThreadUndoNotice";
+import { GlideScope } from "../motion";
 import { getLocalStorageItem, removeLocalStorageItem } from "../hooks/useLocalStorage";
 import {
   isRichTextBoldShortcut,
@@ -42,6 +47,8 @@ import {
   usePanelAnimationSettings,
   usePanelNavigationSuppression,
 } from "../panelAnimations";
+import { helpPageFor } from "./help/helpSearch";
+import { PhoneAttentionBar } from "./peek/PhoneAttentionBar";
 import { AgentPeek } from "./peek/AgentPeek";
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
@@ -342,11 +349,29 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
     registerWorkspaceFocusCommands(router),
     registerPullRequestsEscapeCommand(router),
     registerMenuAction("open-settings", toggleSettings),
+    registerMenuAction(
+      "open-help",
+      () =>
+        void router.navigate({
+          to: "/help",
+          search: { page: helpPageFor(router.state.location.pathname) },
+        }),
+    ),
     () => view?.removeEventListener("keydown", onSettingsKey),
   ];
   return () => {
     for (const dispose of disposers) dispose();
   };
+}
+
+const SIDEBAR_GLIDES = ["sidebar", "page", "content", "tabs", "conversation", "composer"]
+  .map((key) => `[data-glide="${key}"]`)
+  .concat('[data-glide^="pane:"]', '[data-glide^="divider:"]', '[data-glide="focus"]')
+  .join(",");
+
+function SidebarGlide({ shell }: { readonly shell: RefObject<HTMLDivElement | null> }) {
+  const { state, isMobile } = useSidebar();
+  return <GlideScope root={shell} select={SIDEBAR_GLIDES} layout={isMobile ? "sheet" : state} />;
 }
 
 function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
@@ -465,8 +490,8 @@ export function AppSidebarLayout({
     observedKey: null,
     pendingKey: null,
   }));
-  const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
-    usePanelAnimationSettings();
+  const shell = useRef<HTMLDivElement>(null);
+  const { active: panelAnimationsActive } = usePanelAnimationSettings();
   // The rendered route, not the location: a navigation moves the location one commit before
   // its route renders, and suppressing from there rendered the outgoing thread once more.
   const renderedPathname = useMatches({ select: (matches) => matches.at(-1)?.pathname ?? "" });
@@ -474,7 +499,6 @@ export function AppSidebarLayout({
     renderedPathname,
     panelAnimationsActive,
   );
-  const routePanelAnimationsActive = panelAnimationsActive && !panelAnimationsSuppressed;
   const isMacosDesktop = macosDesktopBridge() !== null;
   const [sidebarWidth, setSidebarWidth] = useState(readInitialThreadSidebarWidth);
   // A clamped drag may not change width, so viewport changes need a separate subscription.
@@ -507,7 +531,6 @@ export function AppSidebarLayout({
   ) as CSSProperties;
   const sidebarProviderStyle = {
     "--sidebar-width": `${clampThreadSidebarWidth(sidebarWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`,
-    "--panel-animation-duration": `${panelAnimationDurationMs}ms`,
     ...windowControlsInsetStyle,
   } as CSSProperties;
   const threadsLabel = gt`Chats`;
@@ -520,53 +543,58 @@ export function AppSidebarLayout({
   );
 
   return (
-    <PanelAnimationSuppressionProvider value={panelAnimationsSuppressed}>
-      <SidebarProvider
-        className="h-dvh! min-h-0!"
-        data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
-        data-window-fullscreen={isWindowFullscreen ? "" : undefined}
-        storageKey="chat_thread_sidebar_open"
-        alternateStorageKey="terminal_chat_list_open"
-        useAlternate={terminalLook && terminalChatRoute}
-        style={sidebarProviderStyle}
-      >
-        {showSidebar ? (
-          <>
-            <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
-            <Sidebar
-              side="left"
-              collapsible="offcanvas"
-              data-app-sidebar=""
-              {...sidebarArea}
-              role="navigation"
-              aria-label={threadsLabel}
-              resizable={{
-                collapseOnResize: true,
-                maxWidth: sidebarMaximumWidth,
-                minWidth: sidebarMinimumWidth,
-                shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
-                  nextWidth <= currentWidth ||
-                  wrapper.clientWidth - nextWidth >= THREAD_MAIN_CONTENT_MIN_WIDTH,
-                storageKey: THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
-                onResize: setSidebarWidth,
-              }}
-              style={windowControlsInsetStyle}
-            >
-              {threadSidebar}
-              <SidebarRail onDoubleClick={resetSidebarWidth} />
-            </Sidebar>
-          </>
-        ) : null}
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          {children}
-          <SuperAgentBanners />
-        </div>
-        <BackgroundThreadAnnouncer />
-        <RecentThreadSwitcher />
-        <AgentPeek />
-        <SidebarControl showSidebar={showSidebar} />
-        {isElectron ? <HistorySwipeNavigation /> : null}
-      </SidebarProvider>
-    </PanelAnimationSuppressionProvider>
+    <RunningWorkProvider>
+      <PanelAnimationSuppressionProvider value={panelAnimationsSuppressed}>
+        <SidebarProvider
+          className="h-[calc(100dvh-var(--tour-bar,0px))]! min-h-0!"
+          ref={shell}
+          data-window-fullscreen={isWindowFullscreen ? "" : undefined}
+          storageKey="chat_thread_sidebar_open"
+          alternateStorageKey="terminal_chat_list_open"
+          useAlternate={terminalLook && terminalChatRoute}
+          style={sidebarProviderStyle}
+        >
+          <SidebarGlide shell={shell} />
+          {showSidebar ? (
+            <>
+              <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
+              <Sidebar
+                side="left"
+                collapsible="offcanvas"
+                data-app-sidebar=""
+                {...sidebarArea}
+                role="navigation"
+                aria-label={threadsLabel}
+                resizable={{
+                  collapseOnResize: true,
+                  maxWidth: sidebarMaximumWidth,
+                  minWidth: sidebarMinimumWidth,
+                  shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
+                    nextWidth <= currentWidth ||
+                    wrapper.clientWidth - nextWidth >= THREAD_MAIN_CONTENT_MIN_WIDTH,
+                  storageKey: THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
+                  onResize: setSidebarWidth,
+                }}
+                style={windowControlsInsetStyle}
+              >
+                {threadSidebar}
+                <SidebarRail onDoubleClick={resetSidebarWidth} />
+              </Sidebar>
+            </>
+          ) : null}
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            {showSidebar ? <PhoneAttentionBar /> : null}
+            {children}
+            <RebootWorkNotice />
+            <SuperAgentBanners />
+          </div>
+          <BackgroundThreadAnnouncer />
+          <RecentThreadSwitcher />
+          <AgentPeek />
+          <SidebarControl showSidebar={showSidebar} />
+          {isElectron ? <HistorySwipeNavigation /> : null}
+        </SidebarProvider>
+      </PanelAnimationSuppressionProvider>
+    </RunningWorkProvider>
   );
 }

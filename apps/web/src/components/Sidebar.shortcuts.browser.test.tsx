@@ -43,6 +43,8 @@ import {
   type FakeThread,
 } from "../../test/fakeEnvironment";
 import { openApp } from "../../test/openApp";
+import { EMPTY_WORKSPACE_LAYOUT } from "../workspace/workspaceLayout";
+import { workspaceLayoutStore } from "../workspaceLayoutStore";
 
 // The socket is the only fake layer.
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
@@ -144,6 +146,8 @@ const AGENTS = [
 const openAgents = (id: string) => {
   // Folded sections are kept there.
   localStorage.removeItem("t3code:sidebar:agent-sections-collapsed");
+  // A tab that an earlier test left open says the same words as its row.
+  workspaceLayoutStore.setState({ layout: EMPTY_WORKSPACE_LAYOUT });
   return openApp(`/${ENVIRONMENT_ID}/${id}`, () =>
     __setClientSettingsForTests({
       ...DEFAULT_CLIENT_SETTINGS,
@@ -502,7 +506,7 @@ it("keeps working activity condensed in the list and full in the peek", async ()
   await expect.element(page.getByTestId("agent-peek")).not.toBeInTheDocument();
 });
 
-it("switches between agents by state and project folders with one click", async () => {
+it("switches between agents by state and project folders from the View menu", async () => {
   using _environment = installFakeEnvironment(AGENTS);
   await page.viewport(1400, 900);
   await using _app = await openApp(`/${ENVIRONMENT_ID}/Old question`, () => {
@@ -513,9 +517,58 @@ it("switches between agents by state and project folders with one click", async 
   });
   const needsYou = page.getByTestId("sidebar-agents-needs-you");
   await expect.element(needsYou).toBeVisible();
-  await page.getByRole("button", { name: "Show project folders" }).click();
-  await expect.element(needsYou).not.toBeInTheDocument();
+  await page.getByRole("button", { name: "View", exact: true }).click();
+  await page.getByRole("menuitemradio", { name: "Project" }).click();
   await expect.element(page.getByTestId(/^sidebar-row-folder/).first()).toBeVisible();
-  await page.getByRole("button", { name: "List agents by state" }).click();
   await expect.element(needsYou).toBeVisible();
+  await page.getByRole("menuitemradio", { name: "Status" }).click();
+  await expect.element(page.getByTestId("sidebar-agents-idle")).toBeVisible();
+});
+
+it("says what was asked, how it ended and why a chat stopped", async () => {
+  const history = agent("Release notes", {}, threadWithHistory("release-notes", 1));
+  const [first] = history.items;
+  const asked = (id: string, ordinal: number, item: object) =>
+    ({
+      ...first,
+      id: TurnItemId.make(id),
+      ordinal,
+      requestId: RuntimeRequestId.make(id),
+      status: "completed",
+      ...item,
+    }) as OrchestrationV2TurnItem;
+  const thread: FakeThread = {
+    ...history,
+    title: "Release notes",
+    items: [
+      ...history.items,
+      asked("change", 10, {
+        type: "approval_request",
+        requestKind: "file-change",
+        decision: "decline",
+        prompt: "src/login.ts",
+      }),
+      asked("question", 11, {
+        type: "user_input_request",
+        questions: [{ id: "q", header: "", question: "Which\n version?", options: [] }],
+      }),
+    ],
+  };
+  const stopped = agent("Search page", {
+    status: "failed",
+    lastError: "Codex exited with code 1\nstack",
+  });
+  using _environment = installFakeEnvironment([thread, stopped]);
+  await page.viewport(1280, 844);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`, () =>
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      chatDetail: "normal",
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    }),
+  );
+  await expect.element(page.getByText("Declined file change · src/login.ts").first()).toBeVisible();
+  await expect.element(page.getByText("Asked: Which version?").first()).toBeVisible();
+  await page.getByText("Search page", { exact: true }).first().hover();
+  await expect.element(page.getByText("Codex exited with code 1")).toBeVisible();
 });

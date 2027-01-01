@@ -69,7 +69,7 @@ function ConfiguredConnectOnboardingRouteScreen() {
         title={gt`Set up ${{ product: "Fox Connect" }}`}
         onClose={handleClose}
         refresh={{
-          accessibilityLabel: gt`Refresh environments`,
+          accessibilityLabel: gt`Refresh computers`,
           disabled: isRefreshing,
           onPress: handleRefresh,
         }}

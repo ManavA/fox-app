@@ -1553,7 +1553,7 @@ it.effect("the receiving owner must turn on new swarm workers", () =>
         failure: {
           code: "capability_denied",
           message:
-            "On the receiving computer, open Settings → Threads and turn on “Accept workers from paired machines”.",
+            "On the receiving computer, open Settings → Threads and turn on “Accept workers from paired computers”.",
         },
       });
       expect(yield* Ref.get(thread.launched)).toBeNull();

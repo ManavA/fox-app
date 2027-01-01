@@ -173,6 +173,21 @@ const makeOpenCode2ProjectInstance = (
   });
 
 it.layer(layer)("OpenCodeDriver runtime selection", (it) => {
+  it.effect.each([
+    { label: "the default command", config: {}, platform: "linux", canInstall: true },
+    { label: "a custom command", config: { binaryPath: "/opt/oc" }, platform: "linux" },
+    { label: "a server elsewhere", config: { serverUrl: "http://10.0.0.2:1" }, platform: "linux" },
+    { label: "Windows, without an installer", config: {}, platform: "win32" },
+  ] as const)("offers to install only where it can: $label", (testCase) =>
+    Effect.gen(function* () {
+      const instance = yield* create(testCase.config, noHttp, false);
+      assert.deepStrictEqual((yield* instance.snapshot.getSnapshot).setup, {
+        canAuthenticate: false,
+        canInstall: "canInstall" in testCase,
+      });
+    }).pipe(Effect.scoped, Effect.provideService(HostProcess.Platform, testCase.platform)),
+  );
+
   it.effect("never starts a 1.x server for an OpenCode 2 instance", () =>
     Effect.gen(function* () {
       const instance = yield* create({}, noHttp);

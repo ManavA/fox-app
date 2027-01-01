@@ -2,7 +2,7 @@
 
 Fox 2 beta requires an Apple silicon Mac with macOS 13 or later.
 
-1. Download [Fox-2.0.0-beta.5-arm64.dmg](https://github.com/ManavA/fox-app/releases/download/v2.0.0-beta.5/Fox-2.0.0-beta.5-arm64.dmg).
+1. Download [Fox-2.0.0-beta.6-arm64.dmg](https://github.com/ManavA/fox-app/releases/download/v2.0.0-beta.6/Fox-2.0.0-beta.6-arm64.dmg).
 2. Open the disk image, drag Fox to Applications and open it there.
 3. Set up an agent on the [Welcome page](./welcome-page.md). For computer control, choose **Grant** and follow the card in System Settings.
 
@@ -36,7 +36,7 @@ You can move `caches`, `tools` or `worktrees` from `~/.fox`, or all of `~/.foxdb
 
 ## Providers
 
-Open **Settings → Providers**, select the environment, and enable the providers you use. Installation and sign-in always happen on the **environment's machine**. The upstream mobile app lists each account once for all your environments: tap one, then an environment, to turn it on, sign in, or change its settings and environment variables. **Add provider** adds another account or provider to the environments you choose. If Codex, Claude or Antigravity is missing on an environment, you can install it there as you sign in. The same page updates a provider that is behind, or shows the command to run when Fox can't update that installation.
+Open **Settings → Providers**, select the computer, and enable the providers you use. Installation and sign-in always happen on the **computer**. The upstream mobile app lists each account once for all your computers: tap one, then a computer, to turn it on, sign in, or change its settings and environment variables. **Add provider** adds another account or provider to the computers you choose. If Codex, Claude or Antigravity is missing on a computer, you can install it there as you sign in. The same page updates a provider that is behind, or shows the command to run when Fox can't update that installation.
 
 | Provider           | Install and authenticate                                                                                                                | Guide                                     |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
@@ -44,7 +44,7 @@ Open **Settings → Providers**, select the environment, and enable the provider
 | **Claude**         | **Set up** on the Welcome page installs [Claude Code](https://claude.com/product/claude-code) and signs in, or run `claude auth login`. | [Claude](./providers-claude.md)           |
 | **Grok Build**     | **Sign in** on the Welcome page or in Settings, or set `CURSOR_API_KEY`.                                                                | [Grok Build](./providers-grok.md)         |
 | **Antigravity**    | **Set up** on the Welcome page installs Google's CLI (or the managed runtime) and signs in with Google.                                 | [Antigravity](./providers-antigravity.md) |
-| **OpenCode**       | Install [OpenCode](https://opencode.ai) and run `opencode auth login`.                                                                  | [OpenCode](./providers-opencode.md)       |
+| **OpenCode**       | Press **Set up**, or install [OpenCode](https://opencode.ai). Free models need no account; for others run `opencode auth login`.        | [OpenCode](./providers-opencode.md)       |
 | **Kiro**           | Install [Kiro CLI](https://kiro.dev/docs/cli/) and run `kiro-cli login`.                                                                | [Kiro](./providers-kiro.md)               |
 | **Pi**             | Install [Pi](./providers-pi.md) (Node.js 22.19+) and run `pi` → `/login`.                                                               | [Pi](./providers-pi.md)                   |
 | **Muse Code**      | Install [Muse Code](https://dev.meta.ai/docs/muse-code) and run `muse login`.                                                           | [Muse Code](./providers-muse.md)          |
@@ -85,3 +85,34 @@ T3CODE_CODEX_PROBE_TIMEOUT_MS=60000 T3CODE_CLAUDE_PROBE_TIMEOUT_MS=60000 fox-app
 - [Permission modes](./permission-modes.md): control when agents ask before acting.
 - [Remote access](./remote-access.md): connect from another device.
 - [Updating Fox](./updating.md): keep apps, servers, and providers up to date.
+
+## When an older Fox finds newer chats
+
+An update changes how Fox stores your chats. An older Fox cannot open them after that. This happens when
+an old copy of Fox is still on the computer and you open it by mistake.
+
+The older Fox then says which Fox opened your chats last. Your chats are safe. The main button is the
+first of these that works:
+
+- **Open Fox …** opens the newer Fox on this computer and closes the older one (macOS). Fox checks first
+  that it is a real Fox from the same maker.
+- **Update to …** updates the older Fox.
+- **Get the latest Fox** opens the download page.
+
+If no newer Fox can be opened or loaded, **Details** has **Use the chats from before the update**. The
+older Fox then shows your chats as they were on that date. The newer chats stay saved in
+`statev2.newer-….sqlite`, and the newer Fox shows them again when you open it. What you wrote in the
+older Fox in between does not appear there. It stays in `statev2.from-older-fox.sqlite`. Both files are in
+the `userdata` folder of your Fox folder.
+
+After an update, Fox tells you once where older copies still are. It deletes nothing.
+
+If a new Fox changes your chats and then cannot start, its **Details** has **Go back to the earlier
+Fox**. It puts back the chats from before the update and opens the download page for the earlier version.
+
+Before an update changes your chats, Fox saves a copy as `statev2.before-upgrade-from-….sqlite`. Fox
+keeps the newest three copies, all from the last 14 days, and those needed to go back. It removes older
+ones after a good start. **Settings → Maintenance** shows their size and has **Remove old copies**.
+
+On the command line, `fox-app` prints the same advice and exits with code 76. The background service
+waits instead of starting again and again. Run `fox-app update` to go on.

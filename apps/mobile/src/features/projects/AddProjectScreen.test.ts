@@ -38,7 +38,7 @@ const state = vi.hoisted(() => ({
   dispatch: vi.fn(),
   alert: vi.fn(),
   navigationState: undefined as NavigationState | undefined,
-  environments: [{ environmentId: "environment", environmentLabel: "Environment" }],
+  environments: [{ environmentId: "environment", environmentLabel: "Computer" }],
 }));
 
 function loadRouters() {
@@ -354,8 +354,8 @@ describe("add project source environment", () => {
     state.scopes = new Set([AuthOrchestrationOperateScope]);
     state.dispatch.mockReset();
     state.environments = [
-      { environmentId: "environment", environmentLabel: "Environment" },
-      { environmentId: "another-environment", environmentLabel: "Another environment" },
+      { environmentId: "environment", environmentLabel: "Computer" },
+      { environmentId: "another-environment", environmentLabel: "Another computer" },
     ];
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     const root = createRoot(document.createElement("div"));
@@ -383,8 +383,8 @@ describe("add project source environment", () => {
       state.connectionStates = { environment: "offline" };
       await act(() => root.render(createElement(SourceObserver)));
       expect(findAction(screen, "Local folder")).toBeNull();
-      const select = findAction(screen, "Another environment");
-      if (!select) throw new Error("Connected environment selection missing");
+      const select = findAction(screen, "Another computer");
+      if (!select) throw new Error("Connected computer selection missing");
       await act(() => select());
       const local = findAction(screen, "Local folder");
       if (!local) throw new Error("Manually selected local folder action missing");
@@ -396,7 +396,7 @@ describe("add project source environment", () => {
     } finally {
       await act(() => root.unmount());
       state.connectionStates = {};
-      state.environments = [{ environmentId: "environment", environmentLabel: "Environment" }];
+      state.environments = [{ environmentId: "environment", environmentLabel: "Computer" }];
     }
   });
 
@@ -405,8 +405,8 @@ describe("add project source environment", () => {
     state.dispatch.mockReset();
     const navigation = mountProjectFlow(false, true, false, "AddProject");
     state.environments = [
-      { environmentId: "environment", environmentLabel: "Environment" },
-      { environmentId: "another-environment", environmentLabel: "Another environment" },
+      { environmentId: "environment", environmentLabel: "Computer" },
+      { environmentId: "another-environment", environmentLabel: "Another computer" },
     ];
     state.connectionStates = { environment: "connecting" };
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -420,8 +420,8 @@ describe("add project source environment", () => {
       await act(() => root.render(createElement(SourceObserver)));
       expect(findAction(screen, "Local folder")).toBeNull();
       expect(navigation.getState().routes.at(-1)?.name).toBe("AddProject");
-      const select = findAction(screen, "Another environment");
-      if (!select) throw new Error("Connected environment selection missing");
+      const select = findAction(screen, "Another computer");
+      if (!select) throw new Error("Connected computer selection missing");
       await act(() => select());
       state.connectionStates = {};
       await act(() => root.render(createElement(SourceObserver)));
@@ -435,7 +435,7 @@ describe("add project source environment", () => {
     } finally {
       await act(() => root.unmount());
       state.connectionStates = {};
-      state.environments = [{ environmentId: "environment", environmentLabel: "Environment" }];
+      state.environments = [{ environmentId: "environment", environmentLabel: "Computer" }];
     }
   });
 });

@@ -128,7 +128,7 @@ export function PairingLinkDetails(props: {
         ].join(" ")}
       >
         <SettingsSelectRow
-          label={gt`Environment`}
+          label={gt`Computer`}
           value={environment.label}
           valueIcon={
             <EnvironmentMachineSymbol

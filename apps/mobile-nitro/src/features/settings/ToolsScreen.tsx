@@ -56,9 +56,7 @@ export function ToolsScreen() {
       <SettingsFilterBar title={m(TOOLS_TITLE)} />
       <SettingsPage lazy>
         {online.length === 0 ? (
-          <Note key="none">
-            {m(msg("Use the filter above to select a connected environment."))}
-          </Note>
+          <Note key="none">{m(msg("Use the filter above to select a connected computer."))}</Note>
         ) : null}
         {unreadToolsEnvironments(environments).length > 0 ? (
           <UnreadToolsSection key="unread" environments={environments} />
@@ -121,7 +119,7 @@ export function UnreadToolsSection(props: {
             tone: "muted",
             text: [
               ...(named ? [m(title)] : []),
-              errorDisplayMessage(error, m) ?? m(msg("The environment request failed.")),
+              errorDisplayMessage(error, m) ?? m(msg("The computer request failed.")),
             ].join("\n"),
           }}
           action={pending ? m(msg("Checking…")) : m(msg("Try again"))}

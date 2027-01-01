@@ -24,7 +24,14 @@ package func issueTrackerFailureDetail(_ data: Data) -> String? {
   if detail?["_tag"] == .string("IssueTrackerConnectionError") { return detail?["detail"]?.string }
   if detail?["_tag"] == .string("FoxError") { return foxReason(detail?["reason"]?.string) }
   if detail?["_tag"] == .string("ThreadTerminalUnavailableError") { return programRefusal(detail?["reason"]?.string) }
-  if detail?["_tag"] == .string("ProviderSetupError") { return detail?["detail"]?.string }
+  if detail?["_tag"] == .string("SampleProjectError") { return sampleReason(detail?["reason"]?.string) }
+  if detail?["_tag"] == .string("SavedPromptError") {
+    return detail?["reason"] == .string("unreadable")
+      ? "The project has a file with this name that cannot be shown here. Choose another name."
+      : "The prompt was not saved. Check the connection and try again."
+  }
+  // These two send their words as `detail`. `message` is only a getter in the contracts.
+  if detail?["_tag"] == .string("ProviderSetupError") || detail?["_tag"] == .string("PlanError") { return detail?["detail"]?.string }
   // Its words name a permission by its code. The general text says where to look.
   if detail?["_tag"] == .string("EnvironmentAuthorizationError") { return nil }
   return detail?["message"]?.string.flatMap { $0.isEmpty ? nil : $0 }
@@ -44,6 +51,15 @@ private func foxReason(_ reason: String?) -> String? {
   case "timed-out": "The fox CLI took too long to answer."
   case "failed": "The fox CLI could not answer."
   default: nil
+  }
+}
+
+private func sampleReason(_ reason: String?) -> String {
+  switch reason {
+  case "no-permission": "Fox may not write in this folder. Choose another one."
+  case "no-parent": "This folder does not exist."
+  case "prices-in-use": "prices.js has changes that are in no commit, or another branch than main is open there. Put that right, then try again."
+  default: "The sample project could not be made."
   }
 }
 

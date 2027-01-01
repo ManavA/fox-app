@@ -179,7 +179,7 @@ export function BranchPicker({
                     id={startFromOriginSwitchId}
                     checked={originControl.checked}
                     size="sm"
-                    aria-label={gt`Start worktree from remote`}
+                    aria-label={gt`Start folder copy from remote`}
                     onCheckedChange={(checked) => originControl.onCheckedChange(Boolean(checked))}
                   />
                 </label>
@@ -232,7 +232,7 @@ export function BranchPickerRefItem({
   const badge = refName.current
     ? gt({ context: "git ref badge, the checked-out branch" })`current`
     : hasSecondaryWorktree
-      ? gt({ context: "git ref badge, checked out in another worktree" })`worktree`
+      ? gt({ context: "git ref badge, checked out in another worktree" })`folder copy`
       : refName.isRemote
         ? gt({ context: "git ref badge, a remote branch" })`remote`
         : refName.isDefault

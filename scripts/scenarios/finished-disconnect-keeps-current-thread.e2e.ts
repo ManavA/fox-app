@@ -50,11 +50,12 @@ test(
       });
 
       await t3.open("/settings/connections");
-      await screen.getByRole("button", "Add environment").tap();
-      const dialog = screen.getByRole("dialog", "Add Environment", { exact: true });
+      await screen.getByRole("button", "Add a computer").tap();
+      await screen.getByRole("menuitem", "With an address").tap();
+      const dialog = screen.getByRole("dialog", "Add Computer", { exact: true });
       await dialog.getByPlaceholder("backend.example.com").fill(host);
       await dialog.getByPlaceholder("PAIRCODE").fill(token);
-      await dialog.getByRole("button", "Add environment").tap();
+      await dialog.getByRole("button", "Add computer").tap();
       await dialog.waitFor({ state: "hidden" });
       await screen
         .getByRole("dialog", "Settings", { exact: true })

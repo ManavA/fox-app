@@ -1,17 +1,17 @@
 # fx
 
-Run [fx](https://fx.sh) in Fox using the fx login and backends configured on your server machine. Requires **fx 0.0.13+** (macOS 15+ for releases after 0.0.13).
+Run [fx](https://fx.sh) in Fox using the fx login and backends configured on your server computer. Requires **fx 0.0.13+** (macOS 15+ for releases after 0.0.13).
 
 ## Set up and update
 
-1. Install fx on the server machine:
+1. Install fx on the server computer:
    ```bash
    curl -fsSL https://fx.sh/setup.sh | bash
    ```
-2. Run `fx login` on that machine.
+2. Run `fx login` on that computer.
 3. Enable **fx** in **Settings → Providers** and refresh (set **Command** if `fx` isn't on `PATH`).
 
-All fx instances on a machine share that machine's fx login.
+All fx instances on a computer share that computer's fx login.
 
 - **Updates**: Click **Update** in **Settings → Providers** for standalone (`fx upgrade`) or Homebrew (`fx-agent`) installs. Update mise, MacPorts, Nix, or dev-channel installs manually.
 

@@ -20,6 +20,7 @@ final class GeneralDialog {
   private let scroll = OverlayScroll()
   private let footer = NSStackView()
   private var tile: NSView?
+  private var placed = false
   private var leading: CGFloat { tile == nil ? 24 : 88 }
   var contentWidth: CGFloat { width - leading - 28 }
   private var options: [NSButton] = []
@@ -194,6 +195,8 @@ final class GeneralDialog {
   }
 
   func layout() {
+    let above = placed ? max(0, stack.bounds.height - scroll.documentVisibleRect.maxY) : 0
+    placed = true
     let bodyHeight = stack.fittingSize.height
     let maximum = max(160, (panel.sheetParent?.contentView?.bounds.height ?? 720) - 104)
     let visible = min(bodyHeight, maximum)
@@ -202,6 +205,7 @@ final class GeneralDialog {
     if let tile { view.put(tile, 20, 20, 52, 52) }
     view.put(scroll, leading, 20 + floor((body - visible) / 2), width - leading - 24, visible)
     stack.frame = NSRect(x: 0, y: 0, width: width - leading - 24, height: bodyHeight)
+    stack.scroll(NSPoint(x: 0, y: max(0, bodyHeight - visible - above)))
     let buttonWidth = footer.fittingSize.width
     view.put(footer, width - 20 - buttonWidth, body + 34, buttonWidth, SoftButton.height)
   }

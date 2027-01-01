@@ -85,10 +85,10 @@ it("drops the terminal of the open project, hides it, and brings it back", async
   dispatchMenuAction(QUICK_TERMINAL_MENU_ACTION);
   await vi.waitFor(() => expect(desktop.showQuickTerminal).toHaveBeenLastCalledWith(true));
   const drop = desktop.frame.contentDocument!;
-  await vi.waitFor(() => {
-    expect(drop.querySelector("header")?.textContent).toBe("shop");
-    expect(drop.querySelector("[data-terminal-owner], canvas, textarea")).not.toBeNull();
-  });
+  await vi.waitFor(() => expect(drop.querySelector("header")?.textContent).toBe("shop"));
+  await expect
+    .poll(() => drop.querySelector("[data-terminal-owner], canvas, textarea"), { timeout: 5_000 })
+    .not.toBeNull();
 
   // Another app is in front: the shortcut brings the terminal back instead of hiding it.
   const hasFocus = vi.spyOn(drop, "hasFocus").mockReturnValue(false);

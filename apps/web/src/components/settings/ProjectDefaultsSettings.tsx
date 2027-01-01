@@ -3,7 +3,12 @@ import type { WorktreeSubmodules } from "@t3tools/contracts/environment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import {
+  resolveProjectSettings,
+  WORK_PLACE_SETTINGS,
+  type WorkPlace,
+  workPlace,
+} from "@t3tools/shared/projectSettings";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 
@@ -19,7 +24,7 @@ import {
 } from "../../state/environments";
 import { firstManagedDenial } from "../../state/managedPolicy";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
-import { resolveEnvModeLabel, WORKTREE_SUBMODULES_LABELS } from "../BranchToolbar.logic";
+import { WORKTREE_SUBMODULES_LABELS } from "../BranchToolbar.logic";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { runtimeModeConfig, runtimeModeOptions } from "../chat/runtimeModeConfig";
 import { PULL_REQUEST_MERGE_METHOD_LABELS } from "../pullRequest/pullRequestDetail.logic";
@@ -27,7 +32,10 @@ import { TraitsPicker } from "../chat/TraitsPicker";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { toastManager } from "../ui/toast";
 import { Switch } from "../ui/switch";
-import { resolveDefaultModelSettingsPresentation } from "./ProjectDefaultsSettings.logic";
+import {
+  resolveDefaultModelSettingsPresentation,
+  WORK_PLACE_LABELS,
+} from "./ProjectDefaultsSettings.logic";
 import type { ProjectSettingsCategory } from "./ProjectSettingsPanel";
 import { ProjectSourceControlAccountRow } from "./SourceControlAccountSettings";
 import { useSearchableSetting, useSettingsSubsection } from "./settingsSearch";
@@ -111,7 +119,7 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
   );
   const mixedPermissions = useScopedSettingsMixed(["defaultRuntimeMode"]);
   const PermissionIcon = runtimeModeConfig[settings.defaultRuntimeMode].icon;
-  const mixedWorkspace = useScopedSettingsMixed(["defaultThreadEnvMode"]);
+  const mixedWorkspace = useScopedSettingsMixed(["defaultThreadEnvMode", "secondChatOwnCopy"]);
   const mixedAutoPull = useScopedSettingsMixed(["defaultAutoPull"]);
   const mixedAgentCredits = useScopedSettingsMixed(["removeAgentCreditsOnMerge"]);
   const mixedMergeMethod = useScopedSettingsMixed(["pullRequestMergeMethod"]);
@@ -168,8 +176,8 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
       status={
         mixedModel
           ? automaticModel
-            ? gt`Automatic defaults differ. Select one environment or choose a shared model to edit effort.`
-            : gt`Defaults differ. Select one environment or choose a shared model to edit effort.`
+            ? gt`Automatic defaults differ. Select one computer or choose a shared model to edit effort.`
+            : gt`Defaults differ. Select one computer or choose a shared model to edit effort.`
           : (presentation.providerNote ?? effortDisabledReason)
       }
       resetAction={
@@ -236,39 +244,46 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
       }
     />
   );
+  const place = effective === null ? null : workPlace(effective);
   const workspaceRow = (
     <SettingsRow
       serverScoped
-      settingKeys={["defaultThreadEnvMode"]}
+      settingKeys={["defaultThreadEnvMode", "secondChatOwnCopy"]}
       mixed={mixedWorkspace}
-      id={searchableSetting("new-threads").id}
-      title={gt`Workspace`}
+      {...searchableSetting("new-threads")}
+      title={gt`Work in`}
       description={
         isProjectScope
           ? gt`Where new chats in this project start.`
           : gt`Where new chats start. Projects and their t3.json can override it.`
       }
       resetAction={
-        !isProjectScope && settings.defaultThreadEnvMode !== null ? (
+        !isProjectScope &&
+        (settings.defaultThreadEnvMode !== null ||
+          settings.secondChatOwnCopy !== DEFAULT_SERVER_SETTINGS.secondChatOwnCopy) ? (
           <SettingResetButton
-            ariaLabel={gt`Reset default workspace to default`}
-            onClick={() => updateSettings({ defaultThreadEnvMode: null })}
+            ariaLabel={gt`Reset where new chats work to default`}
+            onClick={() =>
+              updateSettings({
+                defaultThreadEnvMode: null,
+                secondChatOwnCopy: DEFAULT_SERVER_SETTINGS.secondChatOwnCopy,
+              })
+            }
           />
         ) : null
       }
       control={
         <Select
-          value={mixedWorkspace ? null : (effective?.defaultThreadEnvMode ?? null)}
+          value={mixedWorkspace ? null : place}
           onValueChange={(value) => {
-            if (value === "local" || value === "worktree")
-              updateSettings({ defaultThreadEnvMode: value });
+            if (value !== null) updateSettings(WORK_PLACE_SETTINGS[value]);
           }}
         >
-          <SelectTrigger size="sm" aria-label={gt`Default workspace`}>
+          <SelectTrigger size="sm" aria-label={gt`Work in`}>
             <SelectValue>
-              {(value: string | null) =>
-                value === "local" || value === "worktree"
-                  ? resolveEnvModeLabel(value, m)
+              {(value: WorkPlace | null) =>
+                value !== null
+                  ? m(WORK_PLACE_LABELS[value])
                   : unavailable
                     ? gt({ context: "setting value cannot be read" })`Unavailable`
                     : gt({ context: "values differ across targets" })`Mixed`
@@ -276,8 +291,11 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
             </SelectValue>
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>
-            <SelectItem value="local">{resolveEnvModeLabel("local", m)}</SelectItem>
-            <SelectItem value="worktree">{resolveEnvModeLabel("worktree", m)}</SelectItem>
+            {(Object.keys(WORK_PLACE_LABELS) as WorkPlace[]).map((value) => (
+              <SelectItem key={value} value={value}>
+                {m(WORK_PLACE_LABELS[value])}
+              </SelectItem>
+            ))}
           </SelectPopup>
         </Select>
       }
@@ -475,8 +493,8 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
             title={gt`Automatically pull`}
             description={
               isProjectScope
-                ? gt`Keeps this project's default branch current when the checkout has no local changes or commits.`
-                : gt`Keeps the default branch current when the checkout has no local changes or commits. Projects can override it.`
+                ? gt`Keeps this project's default branch current when the folder has no local changes or commits.`
+                : gt`Keeps the default branch current when the folder has no local changes or commits. Projects can override it.`
             }
             resetAction={
               settings.defaultAutoPull ? (
@@ -604,13 +622,13 @@ export function WorktreeSubmodulesRow() {
       {...searchableSetting("worktree-submodules")}
       description={
         isProjectScope
-          ? gt`How new worktrees in this project populate git submodules.`
-          : gt`How new worktrees populate git submodules. Projects and their t3.json can override it.`
+          ? gt`How new folder copies in this project populate git submodules.`
+          : gt`How new folder copies populate git submodules. Projects and their t3.json can override it.`
       }
       resetAction={
         !isProjectScope && settings.worktreeSubmodules !== null ? (
           <SettingResetButton
-            ariaLabel={gt`Reset worktree submodules to default`}
+            ariaLabel={gt`Reset folder copy submodules to default`}
             onClick={() => updateSettings({ worktreeSubmodules: null })}
           />
         ) : null
@@ -622,7 +640,7 @@ export function WorktreeSubmodulesRow() {
             if (isWorktreeSubmodules(value)) updateSettings({ worktreeSubmodules: value });
           }}
         >
-          <SelectTrigger size="sm" aria-label={gt`Worktree submodules`}>
+          <SelectTrigger size="sm" aria-label={gt`Folder copy submodules`}>
             <SelectValue>
               {(value: string | null) =>
                 isWorktreeSubmodules(value)

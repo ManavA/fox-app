@@ -476,6 +476,14 @@ export function createVcsEnvironmentAtoms<R, E>(
       label: "environment-data:vcs:cancel-worktree-setup",
       tag: WS_METHODS.worktreeSetupCancel,
     }),
+    copyWorktreeFiles: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:vcs:copy-worktree-files",
+      tag: WS_METHODS.worktreeSetupCopyFiles,
+    }),
+    checkWorktreeRemoval: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:vcs:check-worktree-removal",
+      tag: WS_METHODS.vcsCheckWorktreeRemoval,
+    }),
     removeWorktree: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:vcs:remove-worktree",
       tag: WS_METHODS.vcsRemoveWorktree,

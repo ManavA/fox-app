@@ -105,6 +105,8 @@ import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
 import * as AttachmentHandlers from "./toolkits/attachment/handlers.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
 import { WorkflowToolkit } from "./toolkits/workflow/tools.ts";
+import * as CommanderHandlers from "./toolkits/commander/handlers.ts";
+import { CommanderToolkit } from "./toolkits/commander/tools.ts";
 import * as WorkflowHandlers from "./toolkits/workflow/handlers.ts";
 import * as ThreadHandlers from "./toolkits/thread/handlers.ts";
 import * as ThreadMetadataMcpService from "./ThreadMetadataMcpService.ts";
@@ -130,6 +132,8 @@ import * as IssuesHandlers from "./toolkits/issues/handlers.ts";
 import { IssuesToolkit } from "./toolkits/issues/tools.ts";
 import * as ComputerHandlers from "./toolkits/computer/handlers.ts";
 import { ComputerToolkit } from "./toolkits/computer/tools.ts";
+import * as TaughtTaskHandlers from "./toolkits/taughtTasks/handlers.ts";
+import { TaughtTaskToolkit } from "./toolkits/taughtTasks/tools.ts";
 import * as TerminalCli from "./toolkits/terminal/cli.ts";
 import * as TerminalHandlers from "./toolkits/terminal/handlers.ts";
 import * as SwarmHandlers from "./toolkits/swarm/handlers.ts";
@@ -145,6 +149,8 @@ import {
 import * as HtmlHandlers from "./toolkits/html/handlers.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
+import { PageChangesToolkit } from "./toolkits/pageChanges/tools.ts";
+import * as PageChangesHandlers from "./toolkits/pageChanges/handlers.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
 import { MCP_HTTP_PATH } from "../httpCors.ts";
 import { requestUrl } from "../requestUrl.ts";
@@ -1884,6 +1890,7 @@ export const layerOrchestratorWithSwarmAdmission = layerOrchestratorToolkit.pipe
 );
 export const layerThreadToolkit = servedToolkitRegistration(ThreadToolkit, ThreadHandlers.layer);
 const layerWorkflowToolkit = servedToolkitRegistration(WorkflowToolkit, WorkflowHandlers.layer);
+const layerCommanderToolkit = servedToolkitRegistration(CommanderToolkit, CommanderHandlers.layer);
 
 export const layerMessageToolkit = servedToolkitRegistration(MessageToolkit, MessageHandlers.layer);
 
@@ -1891,6 +1898,11 @@ const layerWorktreeToolkitRegistration = servedToolkitRegistration(
   WorktreeToolkit,
   WorktreeHandlers.layer,
 ).pipe(Layer.provide(Layer.merge(WorktreeMcpService.layer, WorktreeCommits.layer)));
+
+const layerPageChangesRegistration = servedToolkitRegistration(
+  PageChangesToolkit,
+  PageChangesHandlers.layer,
+);
 
 const layerPreviewControlsRegistration = servedToolkitRegistration(
   PreviewControlsToolkit,
@@ -1969,6 +1981,11 @@ export const layerComputerToolkit = imageToolRegistration(
   ComputerHandlers.layer,
 );
 
+export const layerTaughtTaskToolkit = servedToolkitRegistration(
+  TaughtTaskToolkit,
+  TaughtTaskHandlers.layer,
+);
+
 export const layerTerminalToolkit = servedToolkitRegistration(
   TerminalToolkit,
   TerminalHandlers.layer,
@@ -2015,6 +2032,7 @@ export const layerTools = Layer.mergeAll(
   layerOrchestratorWithSwarmAdmission,
   layerThreadToolkit,
   layerWorkflowToolkit,
+  layerCommanderToolkit,
   layerAttachmentToolkit,
   layerProjectWithSwarmAdmission,
   layerFeedbackToolkit,
@@ -2022,11 +2040,13 @@ export const layerTools = Layer.mergeAll(
   layerThemeToolkit,
   layerHomeWidgetToolkit,
   layerPreviewControlsRegistration,
+  layerPageChangesRegistration,
   layerWorktreeToolkitRegistration,
   layerPullRequestsToolkit,
   layerIssuesToolkit,
   layerDeviceToolkit,
   layerComputerToolkit,
+  layerTaughtTaskToolkit,
   layerTerminalToolkit,
   layerTerminalCliToolkit,
   layerSwarmToolkit,

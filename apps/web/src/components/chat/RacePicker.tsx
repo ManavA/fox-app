@@ -22,6 +22,45 @@ export interface RaceAgentOption extends Omit<RaceAgent, "effort"> {
 export const raceAgentKey = ({ instanceId, model }: Pick<RaceAgent, "instanceId" | "model">) =>
   JSON.stringify([instanceId, model]);
 
+export function pickRaceAgent(option: RaceAgentOption, value?: string): RaceAgent {
+  const { instanceId, model, effort } = option;
+  const choice =
+    effort?.choices.find((choice) => choice.value === value) ??
+    effort?.choices.find((choice) => choice.value === effort.defaultValue);
+  return {
+    instanceId,
+    model,
+    ...(effort && choice ? { effort: { id: effort.id, ...choice } } : {}),
+  };
+}
+
+export function RaceEffortSelect(props: {
+  option: RaceAgentOption;
+  name: string;
+  value?: string | undefined;
+  onChange: (value: string) => void;
+}) {
+  const gt = useGT();
+  const { effort } = props.option;
+  if (!effort) return null;
+  return (
+    <select
+      aria-label={gt`Effort for ${{ name: props.name }}`}
+      className="max-w-28 rounded border bg-background px-1 py-0.5 text-xs"
+      value={
+        effort.choices.find(({ value }) => value === props.value)?.value ?? effort.defaultValue
+      }
+      onChange={(event) => props.onChange(event.currentTarget.value)}
+    >
+      {effort.choices.map(({ value, label }) => (
+        <option key={value} value={value}>
+          {label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 export function RacePicker({
   options,
   unavailable,
@@ -132,24 +171,13 @@ export function RacePicker({
                       )}
                     </span>
                   </label>
-                  {ids.has(key) && option.effort ? (
-                    <select
-                      aria-label={gt`Effort for ${{ name }}`}
-                      className="max-w-28 rounded border bg-background px-1 py-0.5 text-xs"
-                      value={
-                        option.effort.choices.find(({ value }) => value === efforts.get(key))
-                          ?.value ?? option.effort.defaultValue
-                      }
-                      onChange={(event) =>
-                        setEfforts(new Map(efforts).set(key, event.currentTarget.value))
-                      }
-                    >
-                      {option.effort.choices.map(({ value, label }) => (
-                        <option key={value} value={value}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
+                  {ids.has(key) ? (
+                    <RaceEffortSelect
+                      option={option}
+                      name={name}
+                      value={efforts.get(key)}
+                      onChange={(value) => setEfforts(new Map(efforts).set(key, value))}
+                    />
                   ) : null}
                 </div>
               );
@@ -186,18 +214,7 @@ export function RacePicker({
             disabled={selected.length < 2}
             onClick={() =>
               onChoose(
-                selected.map((option) => {
-                  const { instanceId, model, effort } = option;
-                  const choice =
-                    effort?.choices.find(
-                      ({ value }) => value === efforts.get(raceAgentKey(option)),
-                    ) ?? effort?.choices.find(({ value }) => value === effort.defaultValue);
-                  return {
-                    instanceId,
-                    model,
-                    ...(effort && choice ? { effort: { id: effort.id, ...choice } } : {}),
-                  };
-                }),
+                selected.map((option) => pickRaceAgent(option, efforts.get(raceAgentKey(option)))),
               )
             }
           >

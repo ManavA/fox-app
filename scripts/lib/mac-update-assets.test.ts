@@ -25,7 +25,7 @@ it.layer(NodeServices.layer)("macOfficeUnpackPatterns", (it) => {
       yield* fs.writeFileString(path.join(assets, "app-def456.wasm"), "not an Office engine");
 
       assert.deepStrictEqual(yield* macOfficeUnpackPatterns(repoRoot, stageAppDir), [
-        "apps/server/dist/client/assets/xlsx_wasm_bg-abc123.wasm",
+        "apps/server/dist/client/assets/xlsx_wasm_bg-abc123.wasm.gz",
       ]);
     }).pipe(Effect.scoped),
   );

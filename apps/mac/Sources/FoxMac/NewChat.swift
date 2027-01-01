@@ -20,6 +20,7 @@ struct NewChatChoices: Codable, Equatable {
   var worktreePath: String?
   var switchTo: BranchSwitch?
   var startFromOrigin: Bool?
+  var includeChanges: Bool?
   var repositories: [String]?
   var scratch: Bool?
   var group: NamedChatGroup?
@@ -34,17 +35,27 @@ struct NewChatChoices: Codable, Equatable {
 
   mutating func pick(_ ref: Branch?) {
     switchTo = nil
+    includeChanges = nil
     branch = ref?.current == true ? nil : ref?.name
     worktree = branch != nil
     worktreePath = worktree ? ref?.worktreePath : nil
     if !worktree || worktreePath != nil { startFromOrigin = nil }
   }
 
+  /// The place for a new chat until the person picks one. With another agent in the folder it is
+  /// a copy of the files as they are now.
+  mutating func start(_ place: WorkPlace) {
+    worktree = place != .folder
+    includeChanges = place == .copyWhenTaken ? true : nil
+    startFromOrigin = place == .copyWhenTaken ? false : nil
+  }
+
   var preparesNewWorktree: Bool { selectedModels != nil || (worktree && worktreePath == nil) }
 
   func launchWorkspace(defaultBranch: String? = nil) -> FirstMessage.Workspace {
     .init(worktree: worktree, branch: branch ?? (worktree ? defaultBranch : nil),
-      worktreePath: worktreePath, startFromOrigin: startFromOrigin, repositories: repositories)
+      worktreePath: worktreePath, startFromOrigin: startFromOrigin, repositories: repositories,
+      includeChanges: includeChanges)
   }
 
   static let permissions = ["approval-required", "auto-accept-edits", "auto", "full-access"]
@@ -334,7 +345,7 @@ extension Conversation {
     draft.newChat?.repositories = nil
     draft.newChat?.pick(nil)
     let defaults = workspace.newProjectChatDefaults(existing)
-    draft.newChat?.worktree = defaults.worktree
+    draft.newChat?.start(defaults.place)
     draft.worktreeManuallyChosen = false
     workspace.loadWorkspaceDefault(for: draft, project: existing)
     if let model = defaults.model { draft.selection = model }
@@ -406,7 +417,7 @@ extension Conversation {
       checkout.isEnabled = hasDraftProject && editable && !separateWorktrees && !switchingDraftBranch
       permission.isEnabled = editable && online
     } else {
-      checkout.title = "Project folder"
+      checkout.title = NativeStrings.text("Project folder")
       checkoutExplanation.isHidden = true
       checkout.isEnabled = false
       branch.title = existingCheckout?.branch ?? NativeStrings.text("Current branch")
@@ -587,6 +598,14 @@ extension Conversation {
     return menu
   }
 
+  func refreshStartPlace() { workspace?.refreshStartPlace(of: draft) }
+
+  /// True where the setting makes a copy of the files as they are now.
+  var copiesPresentFiles: Bool {
+    guard draft.newChat?.selectedModels == nil, let workspace, let project = draftProject else { return false }
+    return workspace.newProjectChatDefaults(project).place == .copyWhenTaken
+  }
+
   func selectNewDraftWorktree() {
     draft.worktreeManuallyChosen = true
     if let change = draft.newChat?.switchTo {
@@ -596,6 +615,7 @@ extension Conversation {
     draft.newChat?.worktree = true
     draft.newChat?.worktreePath = nil
     draft.newChat?.startFromOrigin = nil
+    draft.newChat?.includeChanges = nil
     draftWorktreeDefaultTask?.cancel()
     draftWorktreeDefaultTask = nil
     updateDraftBranch(force: true)
@@ -694,14 +714,17 @@ extension Conversation {
         message = pending
       } else {
         let branch: String?
+        var plainFolder = false
         if choices.worktree && choices.worktreePath == nil && choices.branch == nil,
           let server = server as? RemoteServer, let cwd = draftProject?.path ?? choices.folder {
           let state = try await server.checkout(cwd)
           branch = state.isRepo ? state.refName : plainDraftWorktreeBase
+          if !state.isRepo, choices.includeChanges == true { plainFolder = true }
         } else {
           branch = choices.branch
         }
         var launchChoices = choices
+        if plainFolder { launchChoices.start(.folder) }
         launchChoices.startFromOrigin = try await draftWorktreeStartFromOrigin(choices)
         if choices.repositories != nil || rememberedDraftRepositories != nil {
           launchChoices.repositories = selectedDraftRepositories
@@ -728,6 +751,7 @@ extension Conversation {
       draft.pendingFirstMessage = nil
       draft.newChat = nil
       workspace.rememberPlace(message.projectId, of: id)
+      workspace.nameCommander(id, sent: text)
       draft.visible?.showDraftFailure(nil)
       draft.launched = true
       let defaults = workspace.owner?.root.workspace ?? workspace

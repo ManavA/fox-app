@@ -77,7 +77,7 @@ function summarize(
           ? {
               title: resolve(msg("Open this chat")),
               description: resolve(
-                msg("It opens in Fox if you're connected to the machine it runs on."),
+                msg("It opens in Fox if you're connected to the computer it runs on."),
               ),
               prompt: null,
               details: [],

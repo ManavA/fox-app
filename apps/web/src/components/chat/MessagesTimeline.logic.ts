@@ -1,4 +1,5 @@
 import { visibleWorkBlockSteps } from "@t3tools/client-runtime/work-log/work-blocks";
+import type { SubagentRequestNote } from "./timelineRowContext";
 import * as DateTime from "effect/DateTime";
 import { type M, mSource, msg, plural, part } from "gt-react";
 import {
@@ -18,6 +19,7 @@ import {
   createSubagentWakeMatcher,
   isMonitorWake,
   waitingOnSubagentsLabel,
+  waitingSubagents,
 } from "@t3tools/client-runtime/state/subagentRuntime";
 import * as Equal from "effect/Equal";
 import { shallow } from "zustand/vanilla/shallow";
@@ -31,6 +33,7 @@ import type { HandoffTimelineRun } from "@t3tools/client-runtime/handoff";
 import { renderCodexDirectivesForCopy } from "~/markdown/markdownText";
 import {
   commandDisplayText,
+  commandPreview,
   commandProgramName,
 } from "@t3tools/client-runtime/work-log/command-label";
 import {
@@ -224,8 +227,10 @@ export function workEntryDisplayLabel(
   const [firstPath] = entry.changedFiles ?? [];
   if (firstPath) {
     const path = formatWorkspaceRelativePath(firstPath, workspaceRoot);
+    const label = workEntryFileLabel(entry, resolve, path);
+    if (label) return label;
     return entry.changedFiles!.length === 1
-      ? (workEntryFileLabel(entry, resolve, path) ?? path)
+      ? path
       : resolve(
           msg`${plural(
             { count: entry.changedFiles!.length - 1 },
@@ -298,10 +303,10 @@ export function liveWorkEntryLabel(
   if (description) return description;
   const command = entry.command?.trim();
   if (command) {
-    const program = commandProgramName(command, windowsHost);
-    if (program == null) {
+    if (commandProgramName(command, windowsHost) == null) {
       return genericCommandStatusLabel(status, resolve);
     }
+    const program = commandPreview(command);
     return resolve(
       status === "inProgress"
         ? msg`Running ${{ program }}`
@@ -722,9 +727,10 @@ type MessagesTimelineRowContent =
       message: ChatMessage;
       projectedItem?: OrchestrationV2ProjectedTurnItem;
       showAssistantMeta: boolean;
+      /** Its run was stopped, so this is as far as it got and no answer. */
+      stopped?: boolean;
       /** The footer moved to an assistant-meta row below this run's trailing rows. */
       assistantMetaBelow?: boolean;
-      suppressEmptyResponse?: boolean;
       showAssistantCopyButton: boolean;
       assistantCopyStreaming: boolean;
       revertTurnCount?: number | undefined;
@@ -1169,6 +1175,26 @@ function failedTimelineRunIds(
   return failed;
 }
 
+/** Runs that a person stopped: their last message is unfinished. */
+function stoppedTimelineRunIds(
+  entries: ReadonlyArray<TimelineEntry>,
+  latestRun: TimelineLatestRun | null,
+) {
+  const stopped = new Set<RunId>();
+  if (latestRun?.status === "interrupted") stopped.add(latestRun.runId);
+  for (const entry of entries) {
+    if (entry.kind !== "event") continue;
+    const { item } = entry.projectedItem;
+    if (
+      item.runId !== null &&
+      (item.type === "run_interrupt_request" || item.type === "run_interrupt_result")
+    ) {
+      stopped.add(item.runId);
+    }
+  }
+  return stopped;
+}
+
 function isBlankSettledReply(message: ChatMessage): boolean {
   return (
     message.role === "assistant" &&
@@ -1178,31 +1204,50 @@ function isBlankSettledReply(message: ChatMessage): boolean {
   );
 }
 
-/** A settled empty reply says nothing once its run has a real one. */
 function withoutSupersededBlankReplies(
-  timelineEntries: ReadonlyArray<TimelineEntry>,
+  input: Pick<
+    MessagesTimelineRowsInput,
+    "timelineEntries" | "latestRun" | "runningRunId" | "isWorking"
+  >,
 ): ReadonlyArray<TimelineEntry> {
+  const { timelineEntries } = input;
   const isBlank = (entry: TimelineEntry) =>
     entry.kind === "message" && isBlankSettledReply(entry.message);
   if (!timelineEntries.some(isBlank)) return timelineEntries;
-  const answeredRunIds = new Set<RunId>();
+  const activeRuns = deriveActiveVisualResponseRunIds({
+    timelineEntries,
+    unsettledRunId: deriveUnsettledRunId(input.latestRun ?? null, input.runningRunId ?? null),
+    isWorking: input.isWorking,
+  });
+  const turnsWithContent = new Set<RunId | number>();
+  const blankReplies = new Map<TimelineEntry, RunId | number>();
+  let promptIndex = 0;
   for (const entry of timelineEntries) {
-    if (
-      entry.kind === "message" &&
-      entry.message.role === "assistant" &&
-      entry.message.runId != null &&
-      !isBlank(entry)
+    if (entry.kind === "message" && entry.message.role === "user") promptIndex++;
+    const turn = timelineEntryRunId(entry) ?? promptIndex;
+    if (isBlank(entry)) {
+      blankReplies.set(entry, turn);
+    } else if (
+      (entry.kind === "message" && entry.message.role === "assistant") ||
+      (entry.kind === "work" && workLogEntryIsToolLike(entry.entry)) ||
+      entry.kind === "html-render" ||
+      entry.kind === "mcp-app" ||
+      entry.kind === "home-widget" ||
+      entry.kind === "sent-message"
     ) {
-      answeredRunIds.add(entry.message.runId);
+      turnsWithContent.add(turn);
     }
   }
-  const kept = timelineEntries.filter(
-    (entry) =>
-      entry.kind !== "message" ||
-      entry.message.runId == null ||
-      !answeredRunIds.has(entry.message.runId) ||
-      !isBlank(entry),
-  );
+  const kept = timelineEntries.filter((entry) => {
+    const turn = blankReplies.get(entry);
+    return (
+      turn === undefined ||
+      (!turnsWithContent.has(turn) &&
+        (typeof turn === "number"
+          ? !input.isWorking || turn !== promptIndex
+          : !activeRuns.has(turn)))
+    );
+  });
   return kept.length === timelineEntries.length ? timelineEntries : kept;
 }
 
@@ -1892,7 +1937,7 @@ export function liveAnswerPreview(entries: ReadonlyArray<TimelineEntry>): string
 }
 
 /** Reads entries before tool visibility filters them, so hidden newer parent work still counts. */
-function runningSubagentsAtRunTail(entries: ReadonlyArray<TimelineEntry>, runId: RunId): number {
+function runningSubagentsAtRunTail(entries: ReadonlyArray<TimelineEntry>, runId: RunId) {
   const items: Array<OrchestrationV2ProjectedTurnItem["item"]> = [];
   for (let index = entries.length - 1; index >= 0; index -= 1) {
     const entry = entries[index]!;
@@ -1910,7 +1955,7 @@ function runningSubagentsAtRunTail(entries: ReadonlyArray<TimelineEntry>, runId:
     if (item.type !== "subagent" || item.runId !== runId) break;
     items.push(item);
   }
-  return countLiveSubagentTurnItems(items);
+  return waitingSubagents(items);
 }
 
 function timelineRowEntries(
@@ -1926,7 +1971,7 @@ function timelineRowEntries(
   >,
 ) {
   const visibility = input.toolCallVisibility ?? "showAll";
-  const entries = withoutSupersededBlankReplies(input.timelineEntries);
+  const entries = withoutSupersededBlankReplies(input);
   let shown = entries;
   if (visibility === "zen") {
     const answering = input.isWorking && input.latestRun?.turnEnded !== true;
@@ -2014,7 +2059,7 @@ export function deriveMessagesTimelineRows(
     cutOffRun?: CutOffRun | undefined;
     runningRunId?: RunId | null;
     expandedRunIds?: ReadonlySet<RunId>;
-    subagentRequests?: ReadonlyMap<ThreadId, "approval" | "user_input"> | undefined;
+    subagentRequests?: ReadonlyMap<ThreadId, SubagentRequestNote> | undefined;
     expandedAttemptIds?: ReadonlySet<RunAttemptId>;
     revealedAttemptId?: RunAttemptId | undefined;
     expandedWorkGroupIds?: ReadonlySet<string>;
@@ -2068,7 +2113,6 @@ export function deriveMessagesTimelineRows(
     input.revealedAttemptId === attemptId ||
     (input.expandedAttemptIds?.has(attemptId) === true) !== (input.chatDetail === "everything");
   const timelineEntries = timelineRowEntries(input);
-  const embeddedResultRunIds = new Set<RunId>();
   const appOwnedChildIds = new Set<string>();
   for (const entry of timelineEntries) {
     if (
@@ -2077,9 +2121,6 @@ export function deriveMessagesTimelineRows(
       entry.projectedItem.item.origin === "app_owned"
     ) {
       appOwnedChildIds.add(entry.projectedItem.item.subagentId);
-    }
-    if ((entry.kind === "html-render" || entry.kind === "mcp-app") && entry.runId !== null) {
-      embeddedResultRunIds.add(entry.runId);
     }
   }
   const isPendingApproval = (entry: WorkLogEntry) => {
@@ -2103,6 +2144,7 @@ export function deriveMessagesTimelineRows(
   const pendingSecrets: MessagesTimelineRow[] = [];
   const terminalAssistantMessageIds = deriveTerminalAssistantMessageIds(timelineEntries);
   const failedRunIds = failedTimelineRunIds(timelineEntries, input.latestRun ?? null);
+  const stoppedRunIds = stoppedTimelineRunIds(timelineEntries, input.latestRun ?? null);
   const liveSubagentEntryIds = liveSubagentCardEntryIds(timelineEntries);
   const retainedAssistantReplyIds = retainedAssistantReplyEntryIds(timelineEntries);
   const supersededFoldsByAnchorEntryId = deriveSupersededAttemptFolds(
@@ -2902,6 +2944,12 @@ export function deriveMessagesTimelineRows(
     }
 
     if (timelineEntry.kind === "event") {
+      // The race's own card shows its agents.
+      if (
+        timelineEntry.projectedItem.item.type === "subagent" &&
+        timelineEntry.projectedItem.item.raceWorker
+      )
+        continue;
       const previous = nextRows.at(-1);
       if (
         timelineEntry.projectedItem.item.type === "subagent" &&
@@ -2982,10 +3030,11 @@ export function deriveMessagesTimelineRows(
         ? {}
         : { projectedItem: timelineEntry.projectedItem }),
       showAssistantMeta,
-      suppressEmptyResponse:
-        timelineEntry.message.role === "assistant" &&
-        timelineEntry.message.runId != null &&
-        embeddedResultRunIds.has(timelineEntry.message.runId),
+      ...(showAssistantMeta &&
+      timelineEntry.message.runId != null &&
+      stoppedRunIds.has(timelineEntry.message.runId)
+        ? { stopped: true }
+        : {}),
       showAssistantCopyButton: showAssistantMeta,
       assistantCopyStreaming: timelineEntry.message.streaming || assistantResponseStillInProgress,
       revertTurnCount:
@@ -3109,9 +3158,9 @@ export function deriveMessagesTimelineRows(
       }
       nextRows.push(...viewedImagesRows(groupId, failedGroupAnchor.createdAt, groupedEntries));
     } else {
-      const waitingOn =
+      const waiting =
         unsettledRunId === null
-          ? 0
+          ? null
           : runningSubagentsAtRunTail(
               withoutSubagentDelegationRows(input.timelineEntries),
               unsettledRunId,
@@ -3120,7 +3169,9 @@ export function deriveMessagesTimelineRows(
         kind: "thinking",
         id: LIVE_ACTIVITY_ROW_ID,
         createdAt: waitingSince,
-        ...(waitingOn > 0 ? { label: waitingOnSubagentsLabel(waitingOn, resolve) } : {}),
+        ...(waiting && waiting.count > 0
+          ? { label: waitingOnSubagentsLabel(waiting.count, resolve, waiting.title) }
+          : {}),
       });
     }
   }
@@ -3210,18 +3261,22 @@ function groupConversationWork(
       step.groupedEntries.some(workEntryDisplayIndicatesToolFailure);
     const groupId = workGroupId(first.id);
     const revealAll = steps.some((step) => step.id === revealedWorkEntryId);
+    const startsOpen = detail !== "brief";
     const visible = revealAll
       ? steps
       : visibleWorkBlockSteps(
           steps,
-          { detail, running, toggled: toggledGroups?.has(groupId) ?? false },
+          {
+            detail: startsOpen ? "everything" : "brief",
+            running,
+            toggled: toggledGroups?.has(groupId) ?? false,
+          },
           hasFailed,
         );
     const entries = steps.flatMap((step) => step.groupedEntries);
     if (!running) {
       const count = steps.length;
-      const expandedByDefault = detail === "everything" || (detail === "normal" && count <= 5);
-      const summary = summarizeToolGroup(entries, resolve, locale).summary;
+      const { summary, countsSteps } = summarizeToolGroup(entries, resolve, locale);
       const end = entries.at(-1)?.projectedItem?.item;
       const elapsed = computeElapsedMs(
         first.createdAt,
@@ -3238,8 +3293,12 @@ function groupConversationWork(
         runId: runId ?? null,
         groupId,
         hiddenCount: count - visible.length,
-        expanded: revealAll || expandedByDefault !== (toggledGroups?.has(groupId) ?? false),
-        summary: [stepCount, summary, elapsed ? formatWholeSecondsDuration(elapsed, resolve) : null]
+        expanded: revealAll || startsOpen !== (toggledGroups?.has(groupId) ?? false),
+        summary: [
+          countsSteps ? null : stepCount,
+          summary,
+          elapsed ? formatWholeSecondsDuration(elapsed, resolve) : null,
+        ]
           .filter(Boolean)
           .join(" · "),
         summaryKind: toolGroupSummaryKind(entries),
@@ -3771,8 +3830,8 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.message === bm.message &&
         a.projectedItem === bm.projectedItem &&
         a.showAssistantMeta === bm.showAssistantMeta &&
+        a.stopped === bm.stopped &&
         a.assistantMetaBelow === bm.assistantMetaBelow &&
-        a.suppressEmptyResponse === bm.suppressEmptyResponse &&
         a.showAssistantCopyButton === bm.showAssistantCopyButton &&
         a.assistantCopyStreaming === bm.assistantCopyStreaming &&
         a.revertTurnCount === bm.revertTurnCount &&

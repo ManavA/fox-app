@@ -21,6 +21,7 @@ function stubEnvironment(input: {
     dataset: {} as Record<string, string>,
   };
   vi.stubGlobal("window", {
+    document: { documentElement: root },
     matchMedia: (query: string) => ({
       matches: query.includes("max-width") ? input.mobile : (input.reducedMotion ?? false),
     }),

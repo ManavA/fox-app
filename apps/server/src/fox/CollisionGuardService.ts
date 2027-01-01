@@ -16,6 +16,7 @@ import * as Semaphore from "effect/Semaphore";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
+import { makeHomeStore } from "../home/homeStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { FoxGraphPage } from "../project/FoxCodeGraphOutput.ts";
@@ -31,6 +32,8 @@ import { clashIdentity, codeTokens, findClashes, type ChangedCode } from "./coll
 interface Tree {
   readonly root: string;
   readonly threadIds: ReadonlyArray<ThreadId>;
+  /** The files its own copy began with. */
+  readonly start?: string | undefined;
 }
 
 interface Recipient {
@@ -74,6 +77,7 @@ const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const fox = yield* FoxWorkspace.FoxWorkspace;
   const git = yield* makeCollisionGit;
+  const copies = yield* makeHomeStore;
   const changes = yield* PubSub.sliding<void>(1);
   const wakes = yield* Queue.sliding<void>(1);
   const sending = yield* Semaphore.make(1);
@@ -216,7 +220,7 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const base = (yield* git.run(tree.root, ["merge-base", head, "HEAD"]))?.trim();
           if (base === undefined) return undefined;
-          return { ...tree, ...(yield* git.changes(tree.root, base, head)) };
+          return { ...tree, ...(yield* git.changes(tree.root, base, head, tree.start)) };
         }),
       { concurrency: 3 },
     );
@@ -297,14 +301,24 @@ const make = Effect.gen(function* () {
       ids.push(threadId);
     }
     git.retain(new Set([...repositories.values()].flatMap((trees) => [...trees.keys()])));
+    const starts = new Map(
+      (yield* copies.bases).flatMap(({ worktreePath, base }) => {
+        const tree = byPath.get(worktreePath);
+        return tree === undefined ? [] : [[tree.root, base] as const];
+      }),
+    );
+    const settled = new Set(
+      (yield* copies.settledPlaces).flatMap((path) => byPath.get(path)?.root ?? []),
+    );
     const titles = yield* projections.getThreadTitles(bindings.map(({ threadId }) => threadId));
     const next = yield* Effect.forEach(
       repositories,
       ([common, trees]) =>
         scanRepository(
           [...trees]
+            .filter(([root]) => !settled.has(root))
             .toSorted(([a], [b]) => a.localeCompare(b))
-            .map(([root, ids]) => ({ root, threadIds: ids.toSorted() })),
+            .map(([root, ids]) => ({ root, threadIds: ids.toSorted(), start: starts.get(root) })),
           titles,
           races,
         ).pipe(
@@ -314,6 +328,7 @@ const make = Effect.gen(function* () {
               Effect.succeed({
                 partial: true,
                 clashes: (byRepository.get(common) ?? []).flatMap((entry) => {
+                  if (settled.has(entry.leftRoot) || settled.has(entry.rightRoot)) return [];
                   const leftIds = trees.get(entry.leftRoot);
                   const rightIds = trees.get(entry.rightRoot);
                   if (!leftIds || !rightIds) return [];

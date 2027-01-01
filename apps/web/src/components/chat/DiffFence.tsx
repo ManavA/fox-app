@@ -31,8 +31,8 @@ const SIGN_CLASS_NAMES = {
 } as const;
 
 const MARK_CLASS_NAMES = {
-  added: "rounded-xs bg-diff-addition/25 terminal-diff-word-addition",
-  removed: "rounded-xs bg-diff-deletion/25 terminal-diff-word-deletion",
+  added: "rounded-xs text-black dark:text-white bg-diff-addition/20 terminal-diff-word-addition",
+  removed: "rounded-xs text-black dark:text-white bg-diff-deletion/20 terminal-diff-word-deletion",
   context: undefined,
   meta: undefined,
 } as const;
@@ -104,7 +104,7 @@ function DiffLines({
             <span
               key={piece.start}
               className={piece.marked ? MARK_CLASS_NAMES[line.kind] : undefined}
-              style={piece.color ? { color: piece.color } : undefined}
+              style={piece.color && !piece.marked ? { color: piece.color } : undefined}
             >
               {piece.text}
             </span>

@@ -13,16 +13,20 @@ import { programsAnswerFor } from "@t3tools/client-runtime/state/vcs";
 import { askToStopPrograms } from "../../lib/programsQuestion";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { AddToProject } from "../home/AddToProject";
 import { RaceCard } from "./RaceCard";
 
 export function ThreadRaces({
   environmentId,
   threadId,
   onSeeChanges,
+  onOpen,
 }: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly onSeeChanges: (worker: SwarmWorker) => void;
+  readonly onOpen: (worker: SwarmWorker) => void;
 }) {
   const m = useMessages();
   const { data } = useEnvironmentQuery(
@@ -32,6 +36,7 @@ export function ThreadRaces({
     }),
   );
   const act = useAtomCommand(orchestrationEnvironment.swarm.raceAction, { reportFailure: false });
+  const stop = useAtomCommand(orchestrationEnvironment.swarm.stop, { reportFailure: false });
   const canKeep = useAtomValue(
     orchestrationEnvironment.swarm.raceAction.permissionAtom(environmentId),
   );
@@ -49,6 +54,13 @@ export function ThreadRaces({
           group={group}
           canKeep={canKeep && canOperate}
           onSeeChanges={onSeeChanges}
+          onOpen={onOpen}
+          onStop={async () => {
+            const result = await stop({ environmentId, input: { swarmId: group.swarmId } });
+            return result._tag === "Failure"
+              ? formatEnvironmentQueryError(result.cause, m)
+              : undefined;
+          }}
           runAction={async (action) => {
             const result = await act({
               environmentId,
@@ -68,20 +80,26 @@ export function RaceResultCard({
   group,
   canKeep,
   runAction,
+  onStop,
   onSeeChanges,
+  onOpen,
 }: {
   readonly group: Swarm;
   readonly canKeep: boolean;
   readonly runAction: (
     action: RaceAction["action"],
   ) => Promise<{ error: string } | { value: RaceActionResult }>;
+  /** Resolves with what went wrong. */
+  readonly onStop: () => Promise<string | undefined>;
   readonly onSeeChanges: (worker: SwarmWorker) => void;
+  readonly onOpen: (worker: SwarmWorker) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
   const view = useOwnerWindow();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [refused, setRefused] = useState<string>();
 
   /** Asks before programs of agents are stopped, and then tries again. */
   const run = async (
@@ -101,6 +119,7 @@ export function RaceResultCard({
   const onAction = async (action: RaceAction["action"]) => {
     setBusy(true);
     setError(undefined);
+    setRefused(undefined);
     const work = async () => {
       let result = await run(action);
       if (
@@ -116,28 +135,54 @@ export function RaceResultCard({
           return;
         }
         const names = agents.map((worker) => worker.title).join(", ");
+        const winner = group.workers.find((worker) => worker.workerId === action.workerId);
+        const files = group.race?.results[action.workerId]?.files ?? 0;
         const confirmed = await requestConfirmDialog(
-          gt`Delete the changes and worktrees for ${{ names }}?`,
-          { variant: "destructive", initialFocus: "cancel", confirmLabel: gt`Delete changes` },
+          `${
+            files === 1
+              ? gt`1 file from ${{ name: winner?.title ?? "" }} goes into the project folder.`
+              : gt`${{ count: files }} files from ${{ name: winner?.title ?? "" }} go into the project folder.`
+          }\n${gt`The changes and folder copies of ${{ names }} are deleted.`}`,
+          { variant: "destructive", initialFocus: "cancel", confirmLabel: gt`Keep and delete` },
           view,
         );
         if (confirmed !== true) return;
         result = await run({ ...action, discard: true, discardWorkerIds });
       }
-      if ("error" in result) setError(result.error);
-      else if (typeof result.value === "object" && "programs" in result.value) {
+      if ("error" in result) {
+        setError(result.error);
+        if (action.type === "keep") setRefused(action.workerId);
+      } else if (typeof result.value === "object" && "programs" in result.value) {
         setError(resolveMarkedText(programsRunningText(result.value.programs), m));
       } else if (result.value !== "done") setError(gt`The race changed. Try again.`);
     };
     await work().finally(() => setBusy(false));
   };
+  const refusedWorker = group.workers.find(({ workerId }) => workerId === refused);
   return (
     <RaceCard
       group={group}
       busy={busy}
       error={error}
+      fit={
+        refusedWorker?.threadId ? (
+          <AddToProject
+            threadRef={scopeThreadRef(refusedWorker.environmentId, refusedWorker.threadId)}
+            revision={refusedWorker.endedAt}
+            fitOnly
+          />
+        ) : null
+      }
+      onStop={() => {
+        setBusy(true);
+        setError(undefined);
+        void onStop()
+          .then(setError)
+          .finally(() => setBusy(false));
+      }}
       canKeep={canKeep}
       onSeeChanges={onSeeChanges}
+      onOpen={onOpen}
       onAction={(action) => void onAction(action)}
     />
   );

@@ -2604,6 +2604,14 @@ it.effect.each([
     retryable: true,
   },
   {
+    name: "dropped HTTPS connection",
+    stderr:
+      "fatal: unable to access 'https://example.com/private/': Recv failure: Connection reset by peer",
+    expected: "git fetch origin failed",
+    attempts: 2,
+    retryable: true,
+  },
+  {
     name: "broken local ref",
     stderr: "fatal: bad object refs/remotes/origin/dev 2",
     expected: "broken local ref",
@@ -7434,6 +7442,21 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         assert.include(source.diff, "+# tracked change");
         assert.include(source.diff, "b/ordinary.txt");
         assert.notInclude(source.diff, "large.data");
+      }),
+    );
+
+    it.effect("says how to give Git a name when a commit needs one", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        yield* initRepoWithCommit(cwd);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        yield* git(cwd, ["config", "user.name", ""]);
+        yield* writeTextFile(cwd, "README.md", "updated\n");
+
+        const error = yield* driver.commit(cwd, "Update", "", { stage: {} }).pipe(Effect.flip);
+
+        assert.deepInclude(error, { reason: "author_unknown" });
+        assert.include(error.message, "git config --global user.name");
       }),
     );
 

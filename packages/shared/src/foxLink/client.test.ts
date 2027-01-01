@@ -338,6 +338,24 @@ describe("RelayLine", () => {
     line.stop();
   });
 
+  it("lets tries that are asked for grow apart while the connections do not last", async () => {
+    useClock();
+    const { line, sockets, say, drop } = await fakeRelay();
+    const dialed: Array<number> = [];
+    for (let second = 0; second < 600; second++) {
+      if (sockets.length > dialed.length) {
+        dialed.push(second);
+        say('{"peer":false}');
+        drop();
+      }
+      line.retryNow();
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
+    expect(dialed.length).toBeLessThan(20);
+    expect(dialed.at(-1)! - dialed.at(-2)!).toBeLessThanOrEqual(61);
+    line.stop();
+  });
+
   it("gives a line that is busy with an upload time to answer", async () => {
     useClock();
     const { line, sockets, say } = await fakeRelay();

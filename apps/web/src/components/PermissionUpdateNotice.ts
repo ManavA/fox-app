@@ -40,6 +40,13 @@ const unscopedEnvironmentIdsAtom = Atom.make((get) =>
 const dismissalKey = (environmentId: EnvironmentId) =>
   `t3code:permission-update:v1:${environmentId}`;
 
+/** A device let in for one chat has few permissions on purpose, which are not old ones. */
+export function skipPermissionNotice(environmentId: EnvironmentId) {
+  try {
+    setLocalStorageItem(dismissalKey(environmentId), true, Schema.Boolean);
+  } catch {}
+}
+
 /** Shows the notice and returns a withdraw that closes it without recording a dismissal. */
 function showPermissionNotice(
   router: AnyRouter,

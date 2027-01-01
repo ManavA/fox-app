@@ -16,7 +16,9 @@ import {
   nextTerminalAttachSeedState,
   readTerminalOutputUpdate,
   terminalOutputText,
+  terminalOutputReplay,
 } from "./terminalSession.ts";
+import { appendOutput, EMPTY_TERMINAL_OUTPUT_STATE } from "./terminalOutput.ts";
 
 const TARGET = {
   environmentId: EnvironmentId.make("env-local"),
@@ -571,4 +573,25 @@ describe("terminal session reducers", () => {
     });
     expect(afterError.lastSequence).toBe(4);
   });
+});
+
+it("shows older lines in a view opened after the width changed", () => {
+  const draw = "\x1b[0m\x1b[J\x1b]133;P;k=i\x07me@computer demo % \x1b]133;B\x07";
+  const prompt = `\x1b]133;A\x07\r${draw}`;
+  const ran = `${prompt}echo one\r\n\x1b]133;C\x07one\r\n`;
+  const redraw = `\r\x1b[A${draw}`;
+  let output = appendOutput(EMPTY_TERMINAL_OUTPUT_STATE, ran + prompt, 10_000);
+  const open = readTerminalOutputUpdate(output, INITIAL_TERMINAL_OUTPUT_CURSOR);
+  for (let step = 0; step < 3; step += 1) output = appendOutput(output, redraw, 10_000);
+
+  // The view that was open had that width, so it still gets the moves as the shell sent them.
+  expect(readTerminalOutputUpdate(output, open.cursor)).toMatchObject({
+    type: "append",
+    data: redraw.repeat(3),
+  });
+  const reopened = readTerminalOutputUpdate(output, INITIAL_TERMINAL_OUTPUT_CURSOR);
+  expect(reopened).toMatchObject({ type: "reset", data: `${ran}\x1b]133;A\x07\r${draw}` });
+  expect(terminalOutputReplay(output)).toBe(`${ran}\x1b]133;A\x07\r${draw}`);
+  const next = appendOutput(output, "typed", 10_000);
+  expect(readTerminalOutputUpdate(next, reopened.cursor)).toMatchObject({ data: "typed" });
 });

@@ -360,6 +360,7 @@ package struct WorkspaceCapabilities: Decodable, Sendable {
   private let nativeTerminalAgents: [String]?
   package let dshInstalled: Bool?
   package let threadContinueInTerminal: Bool?
+  package let queueJoin, savedPrompts, resultHome, scheduledTaskWhenAsleep, scheduledTaskCheckChoice, samplePlan: Bool?
   package var terminalAgents: Set<NativeAgent> {
     Set((nativeTerminalAgents ?? []).compactMap(NativeAgent.init(rawValue:)))
   }
@@ -442,10 +443,20 @@ extension ComputerRouter {
           answers: nil, decision: decision, feedback: feedback))
     case .changeQueued(let id, let run, let action):
       try await call(Wire.dispatch, ["type": "queued-run." + action.rawValue, "commandId": key, "threadId": id, "runId": run])
-    case .editQueued(let id, let run, let text):
-      try await call(
-        Wire.dispatch,
-        ["type": Wire.queuedRunEdit, "threadId": id, "commandId": key, "runId": run, "text": text])
+    case .editQueued(let id, let run, let text, let expected):
+      var edit = ["type": Wire.queuedRunEdit, "threadId": id, "commandId": key, "runId": run, "text": text]
+      edit["expectedText"] = expected
+      try await call(Wire.dispatch, edit)
+    case .resumeQueue(let id):
+      try await call(Wire.dispatch, ["type": "queue.resume", "commandId": key, "threadId": id])
+    case .moveQueued(let id, let run, let before):
+      try await call(Wire.dispatch, ["type": .string("queued-run.reorder"), "commandId": .string(key), "threadId": .string(id), "runId": .string(run),
+        "beforeRunId": before.map(JSONValue.string) ?? .null] as [String: JSONValue])
+    case .joinQueued(let id, let runs):
+      try await call(Wire.dispatch, ["type": .string("queued-runs.join"), "commandId": .string(key), "threadId": .string(id),
+        "runIds": .array(runs.map(JSONValue.string))] as [String: JSONValue])
+    case .splitQueued(let id, let run):
+      try await call(Wire.dispatch, ["type": "queued-run.split", "commandId": key, "threadId": id, "runId": run])
     case .steerQueued(let id, let run, let target):
       try await call(
         Wire.dispatch,

@@ -1,3 +1,7 @@
+import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
+import { DecisionEngine } from "../decisionEngine/DecisionEngine.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -132,5 +136,72 @@ it.effect("gives no rule before the person turns it on, and Undo removes it ever
         ),
       ),
     );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("turning lesson memory off discards a hint already being classified", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fs.makeTempDirectoryScoped();
+    const config = ServerConfig.layerTest(root, path.join(root, "state"));
+    const { stateDir } = yield* ServerConfig.ServerConfig.pipe(Effect.provide(config));
+    const now = yield* Clock.currentTimeMillis;
+    yield* fs.writeFileString(
+      path.join(stateDir, "learning-lessons.json"),
+      JSON.stringify({
+        ...earlier,
+        lessons: earlier.lessons.map((lesson) => ({ ...lesson, on: true, seenAt: now })),
+      }),
+    );
+    const called = yield* Deferred.make<void>();
+    const complete = yield* Deferred.make<void>();
+    // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- Hold inference while the real memory service changes settings.
+    const engine = Layer.succeed(DecisionEngine, {
+      revision: Effect.succeed(0),
+      generateText: async () => {
+        throw new Error("unexpected text generation");
+      },
+      decide: () =>
+        Deferred.succeed(called, undefined).pipe(
+          Effect.andThen(Deferred.await(complete)),
+          Effect.as({ choice: "relevant", confidence: 0.99, by: "model" }),
+        ),
+      chooseName: () => Effect.die("unexpected search"),
+      status: () => Effect.die("unexpected status request"),
+      act: () => Effect.die("unexpected settings request"),
+    });
+    const random = Math.random;
+    Math.random = () => 0.9;
+    try {
+      yield* Effect.gen(function* () {
+        const service = yield* LessonMemoryService;
+        yield* service.enable(true);
+        const hints = yield* Effect.forkScoped(
+          service.hints({
+            projectId,
+            threadId,
+            runId: RunId.make("pending"),
+            prompt: `Fix ${command}`,
+          }),
+        );
+        yield* Deferred.await(called);
+        yield* service.enable(false);
+        yield* Deferred.succeed(complete, undefined);
+        expect(yield* Fiber.join(hints)).toEqual([]);
+      }).pipe(
+        Effect.provide(
+          layer.pipe(
+            Layer.provide(config),
+            Layer.provide(engine),
+            Layer.provide(
+              Layer.succeed(HostProcess.Environment, { FOX_LEARNING_MODEL_URL: "off" }),
+            ),
+          ),
+        ),
+      );
+    } finally {
+      Math.random = random;
+    }
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

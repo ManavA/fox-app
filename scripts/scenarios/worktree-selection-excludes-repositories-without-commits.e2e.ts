@@ -52,7 +52,7 @@ test(
     t3.trackProject(projectId);
 
     await t3.open();
-    await screen.getByRole("button", /^Repositories in the new worktree/).click();
+    await screen.getByRole("button", /^Repositories in the new folder copy/).click();
     await screen.getByRole("menuitemcheckbox", "api").waitFor();
     await app.screenshot("default-repositories");
     await expect(

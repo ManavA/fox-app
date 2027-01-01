@@ -226,15 +226,15 @@ export function UsageScreen() {
     items: [
       {
         id: "all",
-        title: m(msg("All environments")),
-        group: m(msg("Environments")),
+        title: m(msg("All computers")),
+        group: m(msg("Computers")),
         on: selectedEnvironmentIds === null,
       },
       ...environments.map((environment) => ({
         id: `environment:${environment.environmentId}`,
         title: environment.label,
         systemImage: symbolOf(environment.environmentId),
-        group: m(msg("Environments")),
+        group: m(msg("Computers")),
         on: selectedEnvironmentIds?.has(environment.environmentId) ?? false,
       })),
     ],
@@ -317,7 +317,7 @@ export function UsageScreen() {
               ) : null}
             </View>
             <Text fontSize={15} fontWeight="medium" color={theme.foreground}>
-              {m(msg("See your year across connected machines"))}
+              {m(msg("See your year across connected computers"))}
             </Text>
           </View>
           <Text fontSize={14} fontWeight="medium" color={theme.tertiary}>
@@ -376,7 +376,7 @@ export function UsageScreen() {
         "duplicates",
         <Text fontSize={14} color={theme.secondary} numberOfLines={0}>
           {m(
-            msg`Counted once across environments sharing a transcript directory: ${{ sources: merged.duplicateSources.join(", ") }}`,
+            msg`Counted once across computers sharing a transcript directory: ${{ sources: merged.duplicateSources.join(", ") }}`,
           )}
         </Text>,
       );
@@ -387,8 +387,8 @@ export function UsageScreen() {
       muted(
         "none",
         environments.length === 0
-          ? m(msg("Connect an environment to see usage."))
-          : m(msg("Select an environment to see usage.")),
+          ? m(msg("Connect a computer to see usage."))
+          : m(msg("Select a computer to see usage.")),
       );
     } else if (!canReadDiagnostics) {
       add(

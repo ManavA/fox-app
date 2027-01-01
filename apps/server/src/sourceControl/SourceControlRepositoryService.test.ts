@@ -15,6 +15,7 @@ import * as Layer from "effect/Layer";
 import * as PlatformError from "effect/PlatformError";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import { listMemoryWork } from "../background/memoryWork.ts";
 import * as ServerConfig from "../config.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
@@ -571,6 +572,7 @@ it.effect("preserves destination probe failures instead of treating them as miss
 
 it.effect("publishes to the remote name returned by ensureRemote", () => {
   const pushCalls: Array<{ cwd: string; remoteName: string | null | undefined }> = [];
+  const held: Array<string | undefined> = [];
 
   return Effect.gen(function* () {
     const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
@@ -585,13 +587,15 @@ it.effect("publishes to the remote name returned by ensureRemote", () => {
 
     assert.equal(result.remoteName, "origin-1");
     assert.deepStrictEqual(pushCalls, [{ cwd: "/workspace", remoteName: "origin-1" }]);
+    assert.deepStrictEqual(held, ["git-action"]);
   }).pipe(
     Effect.provide(
       layer({
         git: {
           ensureRemote: () => Effect.succeed("origin-1"),
           pushCurrentBranch: (cwd, _fallbackBranch, options) =>
-            Effect.sync(() => {
+            Effect.map(listMemoryWork, (works) => {
+              held.push(...works.map((work) => work.holder));
               pushCalls.push({ cwd, remoteName: options?.remoteName });
               return {
                 status: "pushed" as const,

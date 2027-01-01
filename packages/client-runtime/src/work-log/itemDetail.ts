@@ -1,3 +1,4 @@
+import { typedTextsOf, withoutTypedInput, withoutTypedOutput } from "@t3tools/shared/computerSteps";
 import type { AssetResource } from "@t3tools/contracts/assets";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
@@ -313,6 +314,8 @@ function formatToolValue(
 
 export function toolCallLines(input: {
   readonly command?: string | undefined;
+  /** With it, what the call typed is left out. */
+  readonly toolName?: string | null | undefined;
   readonly args?: unknown;
 }): {
   readonly command: string | null;
@@ -323,7 +326,7 @@ export function toolCallLines(input: {
     const command = input.command.trim();
     return { command: command || null, args: null, argsText: null };
   }
-  const args = input.args;
+  const args = withoutTypedInput(input.toolName, input.args);
   if (isRecord(args) && !isSummarizedValue(args)) {
     const entries = Object.entries(args).flatMap(([key, value]): ToolArgument[] => {
       if (value === undefined) return [];
@@ -395,6 +398,13 @@ export function turnItemNeedsDetailFetch(item: OrchestrationV2TurnItem): boolean
 
 // App calls store the provider result beside the app reference; its images get no preview.
 function dynamicToolOutputText(
+  item: Extract<OrchestrationV2TurnItem, { readonly type: "dynamic_tool" }>,
+): string | null {
+  const text = fullToolOutputText(item);
+  return text === null ? null : withoutTypedOutput(text, typedTextsOf(item.toolName, item.input));
+}
+
+function fullToolOutputText(
   item: Extract<OrchestrationV2TurnItem, { readonly type: "dynamic_tool" }>,
 ): string | null {
   const output = item.output;
@@ -748,7 +758,10 @@ export function turnItemHasDetail(item: OrchestrationV2TurnItem): boolean {
     case "web_search":
       return (item.results?.length ?? 0) > 0 || (item.patterns?.length ?? 0) > 0;
     case "dynamic_tool":
-      return item.outputOmitted === true || toolCallHasLines(toolCallLines({ args: item.input }));
+      return (
+        item.outputOmitted === true ||
+        toolCallHasLines(toolCallLines({ toolName: item.toolName, args: item.input }))
+      );
     case "approval_request":
       return Boolean(item.prompt?.trim());
     case "user_input_request":

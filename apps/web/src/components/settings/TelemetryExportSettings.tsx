@@ -47,7 +47,7 @@ type SignalDescriptor = (typeof SIGNALS)[number];
 type SignalKey = SignalDescriptor["key"];
 
 const OVERRIDE_LABELS = {
-  environment: msg("Set by environment"),
+  environment: msg("Set by computer"),
   bootstrap: msg("Set by desktop"),
 } as const;
 
@@ -108,7 +108,7 @@ export function TelemetryExportSettings() {
     return (
       <SettingsSection title={gt`OpenTelemetry export`} id="telemetry-export">
         <SettingsScopeNotice target="environment">
-          {gt`Choose one environment to configure its telemetry exports.`}
+          {gt`Choose one computer to configure its telemetry exports.`}
         </SettingsScopeNotice>
       </SettingsSection>
     );
@@ -213,7 +213,7 @@ function TelemetryExportForm() {
           <p className="text-xs text-muted-foreground">
             {environment
               ? gt`This connection lacks permission to change settings on ${{ environment: environment.label }}.`
-              : gt`This connection lacks permission to change settings on the selected environment.`}
+              : gt`This connection lacks permission to change settings on the selected computer.`}
           </p>
         )}
         {SIGNALS.map((descriptor) => {

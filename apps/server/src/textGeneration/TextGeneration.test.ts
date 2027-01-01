@@ -228,13 +228,13 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
       })
       .pipe(Effect.exit);
     if (primaryState === "disabled, fallback disabled for project") {
-      expect(Exit.isFailure(generated)).toBe(true);
+      expect(generated).toEqual(Exit.succeed({ title: "", noProviderReady: true }));
       expect(calls).toEqual([]);
       return;
     }
     expect(generated).toEqual(Exit.succeed({ title: "Generated title" }));
     expect(calls).toEqual([
-      primaryState === "ready" || primaryState === "pending"
+      primaryState === "ready"
         ? selection
         : primaryState === "disabled, thread default model cannot generate text"
           ? {
@@ -347,6 +347,110 @@ it.effect.each([
       .pipe(Effect.exit);
     expect(calls.filter(({ instanceId }) => instanceId === vendor)).toEqual(
       testCase.writes === null ? [] : [{ instanceId: vendor, model: testCase.writes }],
+    );
+  }),
+);
+
+it.effect.each([
+  { name: "a ready provider writes instead", openCode: "ready", thread: "opencode", writes: true },
+  { name: "the chat's own agent writes", openCode: "ready", thread: "fx", writes: true },
+  {
+    name: "nobody writes when none is ready",
+    openCode: "error",
+    thread: "opencode",
+    writes: false,
+  },
+] as const)("titles with Codex enabled but not ready: $name", (testCase) =>
+  Effect.gen(function* () {
+    const calls: ModelSelection[] = [];
+    const threadId = ProviderInstanceId.make(testCase.thread);
+    const instances = [
+      { id: "codex", status: "error" as const },
+      { id: testCase.thread, status: testCase.openCode },
+    ].map(({ id, status }): ProviderInstance => {
+      const instanceId = ProviderInstanceId.make(id);
+      const driver = ProviderDriverKind.make(id);
+      return {
+        instanceId,
+        driverKind: driver,
+        continuationIdentity: { driverKind: driver, continuationKey: id },
+        displayName: undefined,
+        enabled: true,
+        snapshot: makeStaticSnapshot({
+          instanceId,
+          driver,
+          enabled: true,
+          installed: true,
+          status,
+          auth: { status: status === "ready" ? "authenticated" : "unknown" },
+          version: null,
+          checkedAt: "1970-01-01T00:00:00Z",
+          models:
+            id === "fx"
+              ? [
+                  { slug: "other", name: "Other", isCustom: false, capabilities: null },
+                  {
+                    slug: "own",
+                    name: "Own",
+                    isCustom: false,
+                    isDefault: true,
+                    capabilities: null,
+                  },
+                ]
+              : [],
+          slashCommands: [],
+          skills: [],
+        }),
+        orchestrationAdapter: makeTestOrchestrationAdapter(instanceId, driver),
+        textGeneration: makeRecordingTextGeneration(calls, JSON.stringify({ title: "Say hello" })),
+      };
+    });
+    const service = yield* TextGeneration.make.pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          layerProviderInstanceRegistry(instances),
+          TextGenerators.layer.pipe(
+            Layer.provide(
+              Layer.succeed(
+                HttpClient.HttpClient,
+                HttpClient.make(() => Effect.die("unexpected http request")),
+              ),
+            ),
+            Layer.provide(NodeServices.layer),
+            Layer.provide(NodeCrypto.layer),
+          ),
+          layerEmptySourceControlRegistry,
+          ProviderInstallationGate.layer,
+        ).pipe(
+          Layer.provideMerge(
+            ServerSettings.layerTest({
+              providerInstances: {
+                [threadId]: { driver: ProviderDriverKind.make(testCase.thread), enabled: true },
+              },
+            }),
+          ),
+        ),
+      ),
+    );
+    const result = yield* service.generateThreadTitle({
+      cwd: "/tmp",
+      message: "hello",
+      linkedContext: "",
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt" },
+      threadInstanceId: threadId,
+    });
+    expect(calls).toEqual(
+      testCase.writes
+        ? [
+            {
+              instanceId: threadId,
+              model: testCase.thread === "fx" ? "own" : "opencode/big-pickle",
+            },
+          ]
+        : [],
+    );
+    expect(result).toEqual(
+      testCase.writes ? { title: "Say hello" } : { title: "", noProviderReady: true },
     );
   }),
 );

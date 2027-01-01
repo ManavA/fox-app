@@ -43,8 +43,8 @@ describe("mobile-nitro i18n (GT v12)", () => {
 
   it("shows a settings page with no environment connected in Polish", async () => {
     await applyLanguage("pl", []);
-    expect(m(msg("Connect an environment to change its settings."))).not.toBe(
-      "Connect an environment to change its settings.",
+    expect(m(msg("Connect a computer to change its settings."))).not.toBe(
+      "Connect a computer to change its settings.",
     );
   });
 

@@ -25,6 +25,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- plays the phone, which decrypts what Fox sent.
 import * as NodeCrypto from "node:crypto";
@@ -42,6 +43,7 @@ import {
   turnItemUpdatedEvent,
 } from "../../testkit/PersistenceFixtures.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../background/HostPowerMonitor.ts";
@@ -186,7 +188,7 @@ const setup = () => {
       ),
     ),
     Layer.provide(Layer.merge(ProjectionStore.layer, EventStore.layer)),
-    Layer.provide(layerDatabase),
+    Layer.provideMerge(layerDatabase),
     Layer.provide(
       Layer.mergeAll(
         Layer.succeed(PhoneAddress.PhoneAddress, {
@@ -291,10 +293,11 @@ const joinPhone = Effect.gen(function* () {
   const alerts = yield* PhoneAlerts.PhoneAlerts;
   const { sessionId } = yield* (yield* SessionStore.SessionStore).issue({ subject: "phone" });
   const phone = makePhone();
+  const caller = { sessionId, managesDevices: false };
   const input = { subscription: phone.subscription, texts: TEXTS };
   const { id } = yield* alerts.turnOn(sessionId, input);
-  const listed = alerts.status(sessionId).pipe(Effect.map((status) => status.phones));
-  return { alerts, id: id!, input, listed, open: phone.open, sessionId };
+  const listed = alerts.status(caller).pipe(Effect.map((status) => status.phones));
+  return { alerts, caller, id: id!, input, listed, open: phone.open, sessionId };
 });
 
 /** Lets the settle delay pass, and returns what the phone then shows. */
@@ -323,6 +326,28 @@ describe("PhoneAlerts", () => {
       yield* alerts.setOptions({ ...OPTIONS, showContents: true });
       yield* tell(settled());
       assert.strictEqual(open(pushService.sent[1]!).body, "Finished\nThe login page works again.");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("tells that a chat finished while its goal waits for the computer", () => {
+    const { pushService, layer } = setup();
+    return Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* finishedChat(CHAT);
+      const { alerts } = yield* joinPhone;
+      yield* sql`INSERT INTO fox_goals (goal_id, thread_id, project_id, open, updated_at, goal_json)
+        VALUES ('goal', ${CHAT}, 'project', 1, '2026-01-01T00:00:00.000Z',
+          '{"goal":{"status":"working","held":false}}')`;
+      const waiting = yield* Effect.forkChild(alerts.handle(settled()), {
+        startImmediately: true,
+      });
+      yield* TestClock.adjust("20 seconds");
+      assert.lengthOf(pushService.sent, 0, "Fox goes on with the goal");
+
+      yield* sql`UPDATE fox_goals SET goal_json = json_set(goal_json, '$.goal.held', json('true'))`;
+      yield* TestClock.adjust("5 seconds");
+      assert.lengthOf(pushService.sent, 1);
+      yield* Fiber.join(waiting);
     }).pipe(Effect.provide(layer));
   });
 
@@ -436,8 +461,8 @@ describe("PhoneAlerts", () => {
       yield* silent("quiet hours", settled());
 
       const policy = yield* BackgroundPolicy.BackgroundPolicy;
-      const look = (recentlyInteracted: boolean) =>
-        policy.reportClientActivity(sessionId, RpcClientId.make(1), {
+      const look = (recentlyInteracted: boolean, who = sessionId) =>
+        policy.reportClientActivity(who, RpcClientId.make(1), {
           clientId: "desktop",
           clientKind: "web",
           visible: true,
@@ -451,6 +476,13 @@ describe("PhoneAlerts", () => {
       yield* look(false);
       yield* tell(settled());
       assert.lengthOf(pushService.sent, 1, "the chat is open, but the person left");
+      const watcher = yield* (yield* SessionStore.SessionStore).issue({
+        subject: "watcher",
+        scopes: [AuthOrchestrationReadScope],
+      });
+      yield* look(true, watcher.sessionId);
+      yield* tell(settled());
+      assert.lengthOf(pushService.sent, 2, "somebody looks who may only watch");
 
       yield* store(
         runEvent(
@@ -460,7 +492,7 @@ describe("PhoneAlerts", () => {
         ),
       );
       yield* tell(settled());
-      assert.lengthOf(pushService.sent, 1, "a queued message went on");
+      assert.lengthOf(pushService.sent, 2, "a queued message went on");
     }).pipe(Effect.provide(layer));
   });
 
@@ -490,8 +522,8 @@ describe("PhoneAlerts", () => {
   it.effect("confirms a phone when it reports the test message", () => {
     const { pushService, layer } = setup();
     return Effect.gen(function* () {
-      const { alerts, id, listed, open } = yield* joinPhone;
-      assert.deepEqual(yield* alerts.test(id), { result: "sent" });
+      const { alerts, caller, id, listed, open } = yield* joinPhone;
+      assert.deepEqual(yield* alerts.test(caller, id), { result: "sent" });
       assert.isNull((yield* listed)[0]!.confirmedAt);
       const { receipt } = open(pushService.sent[0]!);
       assert.isTrue(yield* alerts.received(receipt!));
@@ -504,8 +536,8 @@ describe("PhoneAlerts", () => {
     const { pushService, layer } = setup();
     return Effect.gen(function* () {
       yield* finishedChat(CHAT);
-      const { alerts, id, input, listed, sessionId } = yield* joinPhone;
-      yield* alerts.remove(id);
+      const { alerts, caller, id, input, listed, sessionId } = yield* joinPhone;
+      yield* alerts.remove(caller, id);
       assert.deepEqual(yield* alerts.turnOn(sessionId, { ...input, id }), { id: null });
       assert.lengthOf(yield* listed, 0, "an app start does not bring back a removed phone");
 
@@ -519,6 +551,108 @@ describe("PhoneAlerts", () => {
       yield* (yield* SessionStore.SessionStore).revoke(sessionId);
       yield* tell(settled());
       assert.lengthOf(pushService.sent, 0);
+    }).pipe(Effect.provide(layer));
+  });
+
+  describe("a device that may only watch, against another phone", () => {
+    const watching = Effect.gen(function* () {
+      const phone = yield* joinPhone;
+      const { sessionId } = yield* (yield* SessionStore.SessionStore).issue({ subject: "watcher" });
+      const own = makePhone("https://web.push.apple.com/watcher");
+      return {
+        ...phone,
+        own,
+        watcher: { sessionId, managesDevices: false },
+        manager: { sessionId, managesDevices: true },
+      };
+    });
+
+    it.effect("status: does not show it, except to whoever manages devices", () => {
+      const { layer } = setup();
+      return Effect.gen(function* () {
+        const { alerts, id, manager, watcher } = yield* watching;
+        assert.deepEqual((yield* alerts.status(watcher)).phones, []);
+        assert.deepEqual(
+          (yield* alerts.status(manager)).phones.map((phone) => phone.id),
+          [id],
+        );
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.effect("turnOn: gets an entry of its own and leaves that phone's alone", () => {
+      const { pushService, layer } = setup();
+      return Effect.gen(function* () {
+        yield* finishedChat(CHAT);
+        const { alerts, id, input, listed, open, own, watcher } = yield* watching;
+        const stolen = yield* alerts.turnOn(watcher.sessionId, {
+          ...input,
+          subscription: own.subscription,
+          id,
+        });
+        assert.notStrictEqual(stolen.id, id);
+        assert.deepEqual(
+          (yield* listed).map((phone) => phone.id),
+          [id],
+        );
+        yield* tell(settled());
+        assert.lengthOf(pushService.sent, 2);
+        assert.strictEqual(open(pushService.sent[0]!).body, "Finished");
+
+        const guessed = {
+          endpoint: input.subscription.endpoint,
+          keys: own.subscription.keys,
+        };
+        const refused = yield* Effect.flip(
+          alerts.turnOn(watcher.sessionId, { ...input, subscription: guessed }),
+        );
+        assert.strictEqual(refused.reason, "unsupported-endpoint");
+        assert.lengthOf(yield* listed, 1);
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.effect("test: sends nothing to it", () => {
+      const { pushService, layer } = setup();
+      return Effect.gen(function* () {
+        const { alerts, id, manager, watcher } = yield* watching;
+        assert.deepEqual(yield* alerts.test(watcher, id), { result: "gone" });
+        assert.lengthOf(pushService.sent, 0);
+        assert.deepEqual(yield* alerts.test(manager, id), { result: "sent" });
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.effect("remove: keeps it, but takes away its own", () => {
+      const { layer } = setup();
+      return Effect.gen(function* () {
+        const { alerts, id, input, listed, manager, own, watcher } = yield* watching;
+        yield* alerts.remove(watcher, id);
+        assert.lengthOf(yield* listed, 1);
+        const mine = yield* alerts.turnOn(watcher.sessionId, {
+          ...input,
+          subscription: own.subscription,
+        });
+        yield* alerts.remove(watcher, mine.id!);
+        assert.deepEqual((yield* alerts.status(watcher)).phones, []);
+        yield* alerts.remove(manager, id);
+        assert.lengthOf(yield* listed, 0);
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.effect("renew and received: need what only that phone knows", () => {
+      const { layer } = setup();
+      return Effect.gen(function* () {
+        const { alerts, id, own } = yield* watching;
+        assert.isFalse(yield* alerts.renew(id, own.subscription));
+        assert.isFalse(yield* alerts.received(id));
+      }).pipe(Effect.provide(layer));
+    });
+  });
+
+  it.effect("keeps a phone's entry when it signs in again with the same subscription", () => {
+    const { layer } = setup();
+    return Effect.gen(function* () {
+      const { alerts, id, input } = yield* joinPhone;
+      const again = yield* (yield* SessionStore.SessionStore).issue({ subject: "phone" });
+      assert.deepEqual(yield* alerts.turnOn(again.sessionId, { ...input, id }), { id });
     }).pipe(Effect.provide(layer));
   });
 

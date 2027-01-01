@@ -2,6 +2,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
+  LOCAL_TEXT_GENERATOR_MODEL,
   type ListTextGeneratorModelsInput,
   type ListTextGeneratorModelsResult,
   type ServerSettings,
@@ -53,7 +54,7 @@ type TextGenerators = ServerSettings["textGenerators"];
 const decodeTextGenerator = Schema.decodeUnknownOption(TextGeneratorConfig);
 
 export interface TextGeneratorPreset {
-  readonly id: "openai" | "openrouter" | "anthropic" | "custom";
+  readonly id: "openai" | "openrouter" | "anthropic" | "ollama" | "lm-studio" | "local" | "custom";
   readonly label: string;
   readonly kind: TextGeneratorKind;
   /** Empty for a custom server, whose URL the user enters. */
@@ -73,6 +74,26 @@ export const TEXT_GENERATOR_PRESETS: ReadonlyArray<TextGeneratorPreset> = [
     label: "Anthropic",
     kind: "anthropic",
     baseUrl: "https://api.anthropic.com/v1",
+  },
+  {
+    id: "ollama",
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- Product name.
+    label: "Ollama",
+    kind: "openaiCompatible",
+    baseUrl: "http://localhost:11434/v1",
+  },
+  {
+    id: "lm-studio",
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- Product name.
+    label: "LM Studio",
+    kind: "openaiCompatible",
+    baseUrl: "http://localhost:1234/v1",
+  },
+  {
+    id: "local",
+    label: msg("On this computer"),
+    kind: "local",
+    baseUrl: "",
   },
   {
     id: "custom",
@@ -141,8 +162,17 @@ export function nextTextGeneratorId(
 }
 
 /** What a list row says under a generator's name. */
-export const textGeneratorHost = ({ baseUrl }: Pick<TextGeneratorConfig, "baseUrl">): string =>
-  parseUrl(baseUrl)?.host ?? baseUrl;
+export const textGeneratorHost = ({
+  baseUrl,
+  kind,
+}: Pick<TextGeneratorConfig, "baseUrl" | "kind">): string =>
+  kind === "local" ? LOCAL_TEXT_GENERATOR_MODEL.name : (parseUrl(baseUrl)?.host ?? baseUrl);
+
+export const textGeneratorPresetUsesUrl = ({ id }: TextGeneratorPreset) =>
+  id === "custom" || id === "ollama" || id === "lm-studio";
+
+export const textGeneratorPresetRequiresKey = ({ id }: TextGeneratorPreset) =>
+  id === "openai" || id === "openrouter" || id === "anthropic";
 
 /** The provider whose logo stands for a generator's service, or null for a server of one's own. */
 export function textGeneratorLogo(config: Pick<TextGeneratorConfig, "kind" | "baseUrl">) {
@@ -328,6 +358,9 @@ export function textGeneratorView(
   const { editing } = form;
   const { attempt } = form.choice;
   const edits = new Set(editing?.cells.map(({ environment }) => environment.environmentId));
+  const preset = presetOf(form.preset);
+  const kind = editing?.config.kind ?? preset.kind;
+  const usesKey = kind !== "local";
   const targets = environmentFormTargets({
     environments,
     choice: form.choice,
@@ -344,11 +377,14 @@ export function textGeneratorView(
     }),
     ready: ({ config }) => config !== null,
     lock: (environment) =>
-      textGeneratorLock(
-        environment,
-        editing?.cells.find((cell) => cell.environment.environmentId === environment.environmentId)
-          ?.id,
-      ),
+      kind === "local" && environment.config?.environment.capabilities.localTextGenerator !== true
+        ? msg("Update this computer to use its built-in text generator.")
+        : textGeneratorLock(
+            environment,
+            editing?.cells.find(
+              (cell) => cell.environment.environmentId === environment.environmentId,
+            )?.id,
+          ),
     lists: ({ environmentId }) => editing === null || edits.has(environmentId),
   });
   const picked = targets.listed.flatMap((entry) => (entry.picked ? [entry.environment] : []));
@@ -363,17 +399,16 @@ export function textGeneratorView(
   });
   const secretSources =
     picked.length === 1 ? settingSecretSources(picked[0]!.config, saved[0]?.apiKey, resolve) : [];
-  const preset = presetOf(form.preset);
-  const kind = editing?.config.kind ?? preset.kind;
-  // Presets know their address; only a server of one's own asks for it.
   const asksBaseUrl =
-    editing === null ? form.preset === "custom" : textGeneratorLogo(editing.config) === null;
-  const baseUrl =
-    editing !== null ? form.baseUrl.trim() : asksBaseUrl ? form.baseUrl.trim() : preset.baseUrl;
+    usesKey &&
+    (editing === null
+      ? textGeneratorPresetUsesUrl(preset)
+      : textGeneratorLogo(editing.config) === null);
+  const baseUrl = editing !== null || asksBaseUrl ? form.baseUrl.trim() : preset.baseUrl;
   const label = form.label.trim();
-  const typed = secretSettingDraftValue(form.key, secretSources);
+  const typed = usesKey ? secretSettingDraftValue(form.key, secretSources) : "";
   const apiKey = typeof typed === "string" ? typed.trim() : typed;
-  const needsKey = editing === null && form.preset !== "custom";
+  const needsKey = editing === null && textGeneratorPresetRequiresKey(preset);
   const draft = Option.getOrNull(
     decodeTextGenerator({ kind, ...(label === "" ? {} : { label }), baseUrl, enabled: true }),
   );
@@ -400,6 +435,7 @@ export function textGeneratorView(
     secretSources,
     problems,
     asksBaseUrl,
+    usesKey,
     needsKey,
     /** Whether a key is saved for this address, which stays unless another is typed. */
     storedKey: keys.some(({ stored }) => stored),
@@ -682,7 +718,7 @@ export function textGeneratorModelRows(
       const reason = Cause.hasInterruptsOnly(result.cause)
         ? resolve(msg("The connection dropped before this finished."))
         : (errorDisplayMessage(Cause.squash(result.cause), resolve) ??
-          resolve(msg("The environment request failed.")));
+          resolve(msg("The computer request failed.")));
       problems.push(cells.length === 1 ? reason : `${environment.label}: ${reason}`);
     } else if (!models) loading = true;
   }

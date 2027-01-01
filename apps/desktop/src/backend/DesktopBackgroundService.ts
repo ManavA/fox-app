@@ -2,6 +2,7 @@ import {
   DESKTOP_SERVICE_SECRET_FILE,
   DesktopServiceOutcome,
   END_TERMINALS_FILE,
+  OPEN_RUNNING_WORK_MENU_ACTION,
   TERMINAL_HOST_DIRECTORY,
 } from "@t3tools/contracts/desktopBootstrap";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
@@ -108,6 +109,7 @@ export class DesktopBackgroundService extends Context.Service<
 
 const KEEP_WORKING_RESPONSE = 0;
 const STOP_EVERYTHING_RESPONSE = 1;
+const REVIEW_WORK_RESPONSE = 3;
 
 const LEAVE_RESPONSE = 0;
 
@@ -126,7 +128,7 @@ const quitPrompt = (
   computerControl: boolean,
 ): Electron.MessageBoxOptions => ({
   type: "question",
-  message: m(msg("Keep agents working after you quit?")),
+  message: m(msg("Keep your work running after you quit?")),
   detail: [
     m(msg("Agents and terminals can go on in the background while Fox is closed.")),
     ...(!joined && commandRunning
@@ -143,7 +145,12 @@ const quitPrompt = (
       : []),
     m(msg("Fox remembers your answer. You can change it in Settings → General.")),
   ].join("\n\n"),
-  buttons: [m(msg("Keep working")), m(msg("Stop everything")), m(msg("Cancel"))],
+  buttons: [
+    m(msg("Keep working")),
+    m(msg("Stop everything")),
+    m(msg("Cancel")),
+    m(msg("Review running work")),
+  ],
   defaultId: KEEP_WORKING_RESPONSE,
   cancelId: 2,
 });
@@ -157,6 +164,7 @@ export const makeWith = Effect.fn("desktop.backgroundService.makeWith")(function
   ) => Effect.Effect<number | undefined, ElectronDialog.ElectronDialogShowMessageBoxError>;
   readonly showError: (title: string, content: string) => Effect.Effect<void>;
   readonly showApp: Effect.Effect<void>;
+  readonly showRunningWork: Effect.Effect<void>;
   readonly computerInUse: Effect.Effect<boolean>;
 }) {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
@@ -386,6 +394,10 @@ export const makeWith = Effect.fn("desktop.backgroundService.makeWith")(function
           ),
         );
         if (response === undefined) return true;
+        if (response === REVIEW_WORK_RESPONSE) {
+          yield* ports.showRunningWork;
+          return false;
+        }
         if (response !== KEEP_WORKING_RESPONSE && response !== STOP_EVERYTHING_RESPONSE) {
           yield* ports.showApp;
           return false;
@@ -488,6 +500,9 @@ export const layer = Layer.effect(
       }),
       showError: (title, content) => dialog.showErrorBox(title, content).pipe(Effect.ignore),
       showApp: desktopWindow.activate.pipe(Effect.ignore),
+      showRunningWork: desktopWindow
+        .dispatchMenuAction(OPEN_RUNNING_WORK_MENU_ACTION)
+        .pipe(Effect.ignore),
     });
   }),
 );

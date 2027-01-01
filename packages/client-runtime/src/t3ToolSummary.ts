@@ -1,4 +1,4 @@
-import { mSource, msg, plural, part, select } from "gt-i18n";
+import { mSource, msg, plural, part } from "gt-i18n";
 import type { M } from "gt-i18n";
 import type { T3McpToolSummaryAction } from "@t3tools/shared/t3McpToolPresentation";
 
@@ -87,40 +87,6 @@ function computerApp(
     id(asRecord(output?.front)?.app) ??
     opened ??
     id(input?.app)
-  );
-}
-
-/** Who controls what, such as "Fox is controlling Safari". */
-export function computerToolSentence(
-  kind: "look" | "act",
-  status: "inProgress" | "completed" | "failed" | "declined" | "stopped" | "other",
-  call: { readonly input: unknown; readonly output: unknown },
-  resolve: M = mSource,
-): string {
-  const app =
-    computerApp(readInput(call.input), readResult(call.output).data) ?? resolve(THIS_COMPUTER);
-  return resolve(
-    kind === "act"
-      ? msg`${select(
-          { status },
-          {
-            completed: part`Fox controlled ${{ app }}`,
-            failed: part`Fox could not control ${{ app }}`,
-            declined: part`Fox was not allowed to control ${{ app }}`,
-            stopped: part`Fox stopped controlling ${{ app }}`,
-            other: part`Fox is controlling ${{ app }}`,
-          },
-        )}`
-      : msg`${select(
-          { status },
-          {
-            completed: part`Fox looked at ${{ app }}`,
-            failed: part`Fox could not look at ${{ app }}`,
-            declined: part`Fox was not allowed to look at ${{ app }}`,
-            stopped: part`Fox stopped looking at ${{ app }}`,
-            other: part`Fox is looking at ${{ app }}`,
-          },
-        )}`,
   );
 }
 
@@ -714,8 +680,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Handed off to ${{ count }} worktree`,
-                other: part`Handed off to ${{ count }} worktrees`,
+                one: part`Handed off to ${{ count }} folder copy`,
+                other: part`Handed off to ${{ count }} folder copies`,
               },
             )}`,
           )
@@ -723,8 +689,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to hand off to ${{ count }} worktree`,
-                other: part`Tried to hand off to ${{ count }} worktrees`,
+                one: part`Tried to hand off to ${{ count }} folder copy`,
+                other: part`Tried to hand off to ${{ count }} folder copies`,
               },
             )}`,
           );
@@ -852,8 +818,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Asked to link ${{ count }} environment`,
-                other: part`Asked to link ${{ count }} environments`,
+                one: part`Asked to link ${{ count }} computer`,
+                other: part`Asked to link ${{ count }} computers`,
               },
             )}`,
           )
@@ -861,8 +827,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to ask to link ${{ count }} environment`,
-                other: part`Tried to ask to link ${{ count }} environments`,
+                one: part`Tried to ask to link ${{ count }} computer`,
+                other: part`Tried to ask to link ${{ count }} computers`,
               },
             )}`,
           );
@@ -875,8 +841,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Forgot ${{ count }} linked environment`,
-                other: part`Forgot ${{ count }} linked environments`,
+                one: part`Forgot ${{ count }} linked computer`,
+                other: part`Forgot ${{ count }} linked computers`,
               },
             )}`,
           )
@@ -884,8 +850,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to forget ${{ count }} linked environment`,
-                other: part`Tried to forget ${{ count }} linked environments`,
+                one: part`Tried to forget ${{ count }} linked computer`,
+                other: part`Tried to forget ${{ count }} linked computers`,
               },
             )}`,
           );
@@ -1295,8 +1261,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Wrote ${{ count }} T3 feedback report`,
-                other: part`Wrote ${{ count }} T3 feedback reports`,
+                one: part`Wrote ${{ count }} Fox feedback report`,
+                other: part`Wrote ${{ count }} Fox feedback reports`,
               },
             )}`,
           )
@@ -1304,8 +1270,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to write ${{ count }} T3 feedback report`,
-                other: part`Tried to write ${{ count }} T3 feedback reports`,
+                one: part`Tried to write ${{ count }} Fox feedback report`,
+                other: part`Tried to write ${{ count }} Fox feedback reports`,
               },
             )}`,
           );
@@ -1318,8 +1284,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Searched T3 tools ${{ count }} time`,
-                other: part`Searched T3 tools ${{ count }} times`,
+                one: part`Searched Fox tools ${{ count }} time`,
+                other: part`Searched Fox tools ${{ count }} times`,
               },
             )}`,
           )
@@ -1327,8 +1293,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to search T3 tools ${{ count }} time`,
-                other: part`Tried to search T3 tools ${{ count }} times`,
+                one: part`Tried to search Fox tools ${{ count }} time`,
+                other: part`Tried to search Fox tools ${{ count }} times`,
               },
             )}`,
           );
@@ -1617,8 +1583,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Checked worktree status ${{ count }} time`,
-                other: part`Checked worktree status ${{ count }} times`,
+                one: part`Checked folder copy status ${{ count }} time`,
+                other: part`Checked folder copy status ${{ count }} times`,
               },
             )}`,
           )
@@ -1626,8 +1592,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to check worktree status ${{ count }} time`,
-                other: part`Tried to check worktree status ${{ count }} times`,
+                one: part`Tried to check folder copy status ${{ count }} time`,
+                other: part`Tried to check folder copy status ${{ count }} times`,
               },
             )}`,
           );
@@ -1663,8 +1629,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Checked environment preferences ${{ count }} time`,
-                other: part`Checked environment preferences ${{ count }} times`,
+                one: part`Checked computer preferences ${{ count }} time`,
+                other: part`Checked computer preferences ${{ count }} times`,
               },
             )}`,
           )
@@ -1672,8 +1638,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to check environment preferences ${{ count }} time`,
-                other: part`Tried to check environment preferences ${{ count }} times`,
+                one: part`Tried to check computer preferences ${{ count }} time`,
+                other: part`Tried to check computer preferences ${{ count }} times`,
               },
             )}`,
           );
@@ -1686,8 +1652,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Updated environment preferences ${{ count }} time`,
-                other: part`Updated environment preferences ${{ count }} times`,
+                one: part`Updated computer preferences ${{ count }} time`,
+                other: part`Updated computer preferences ${{ count }} times`,
               },
             )}`,
           )
@@ -1695,8 +1661,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to update environment preferences ${{ count }} time`,
-                other: part`Tried to update environment preferences ${{ count }} times`,
+                one: part`Tried to update computer preferences ${{ count }} time`,
+                other: part`Tried to update computer preferences ${{ count }} times`,
               },
             )}`,
           );
@@ -1893,8 +1859,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Listed linked environments ${{ count }} time`,
-                other: part`Listed linked environments ${{ count }} times`,
+                one: part`Listed linked computers ${{ count }} time`,
+                other: part`Listed linked computers ${{ count }} times`,
               },
             )}`,
           )
@@ -1902,8 +1868,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to list linked environments ${{ count }} time`,
-                other: part`Tried to list linked environments ${{ count }} times`,
+                one: part`Tried to list linked computers ${{ count }} time`,
+                other: part`Tried to list linked computers ${{ count }} times`,
               },
             )}`,
           );

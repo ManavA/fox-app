@@ -34,7 +34,7 @@ export function ScrollToEndButton(props: {
       className="chat-composer-lane pointer-events-none absolute inset-x-0 z-30 select-none"
       style={{ bottom: props.bottom }}
     >
-      <div className="chat-content-lane flex justify-end">
+      <div className="chat-content-lane relative">
         <SharedTooltipTrigger
           render={
             <Button
@@ -42,7 +42,7 @@ export function ScrollToEndButton(props: {
               aria-label={label}
               onPointerDown={(event) => event.preventDefault()}
               onClick={props.onScrollToEnd}
-              className="pointer-events-auto"
+              className="pointer-events-auto absolute start-[min(100%+0.25rem,100%+var(--chat-pane-padding,12px)-2.25rem)] bottom-0"
               size="icon-sm-pill"
               variant="outline"
             >

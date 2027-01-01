@@ -9,13 +9,11 @@ import {
   type ThreadRouteTarget,
 } from "../../threadRoutes";
 
-/** Settings and Usage open over the last main-app view. */
+/** These pages open over the last main-app view. */
 export function isAppModalPage(pathname: string) {
   return (
-    pathname === "/settings" ||
     pathname.startsWith("/settings/") ||
-    pathname === "/usage" ||
-    pathname === "/usage/"
+    /^\/(settings|usage|scheduled-tasks|memory|help)\/?$/.test(pathname)
   );
 }
 

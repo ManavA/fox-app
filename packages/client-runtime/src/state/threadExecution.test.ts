@@ -24,6 +24,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { v2Projection } from "./orchestrationV2TestFixtures.ts";
 import {
+  awaitedWorkTitle,
+  splitPendingBackgroundWork,
   canResumeThread,
   deriveLatestThreadRun,
   deriveResumableRunId,
@@ -431,6 +433,32 @@ describe("thread execution presentation", () => {
         ?.providerStartingLabel,
     ).toBe("Starting ACP Registry");
   });
+
+  it.each(["starting", "running"] as const)(
+    "names the provider until its first chat is open (%s)",
+    (status) => {
+      const startingRun = run("run-starting", 1, status);
+      const instanceId = startingRun.providerInstanceId;
+      const driver = ProviderDriverKind.make("opencode");
+      const answering = {
+        ...v2Projection,
+        runs: [startingRun],
+        providerSessions: [{ driver, providerInstanceId: instanceId, status: "ready" }],
+      } as unknown as typeof v2Projection;
+      const label = (projection: typeof v2Projection) =>
+        deriveThreadActivityRun(projection, [{ instanceId, driver, displayName: "OpenCode" }])
+          ?.providerStartingLabel;
+
+      expect(label(answering)).toBe("Starting OpenCode");
+      const withThread = (nativeThreadRef: object | null) =>
+        ({
+          ...answering,
+          providerThreads: [{ providerInstanceId: instanceId, nativeThreadRef }],
+        }) as unknown as typeof v2Projection;
+      expect(label(withThread(null))).toBe("Starting OpenCode");
+      expect(label(withThread({ nativeId: "chat" }))).toBeUndefined();
+    },
+  );
 });
 
 describe("formatSelectedEffort", () => {
@@ -522,6 +550,16 @@ describe("isBackgroundWorkStopPending", () => {
     expect(isBackgroundWorkStopPending(accepted, "env:thread", [{ taskId: "next" }], false)).toBe(
       false,
     );
+  });
+});
+
+describe("awaitedWorkTitle", () => {
+  it("is silent unless the turn waits, and then says what the notice says", () => {
+    const command = { taskId: "shell-1", kind: "command", description: "Tests" } as const;
+    expect(awaitedWorkTitle([])).toBeNull();
+    expect(awaitedWorkTitle([command])).toBeNull();
+    const waiting = [{ ...command, awaited: true }] as const;
+    expect(awaitedWorkTitle(waiting)).toBe(splitPendingBackgroundWork(waiting).background?.title);
   });
 });
 

@@ -1,15 +1,15 @@
 # Outside agents
 
-Connect external agents (Claude Code or Codex in your terminal, ChatGPT, or any OAuth-capable MCP client) to your Fox environment over MCP to read projects/chats, launch and message chats, and monitor events.
+Connect external agents (Claude Code or Codex in your terminal, ChatGPT, or any OAuth-capable MCP client) to your Fox computer over MCP to read projects/chats, launch and message chats, and monitor events.
 
 ## Quick setup
 
 Open the command palette (`Cmd/Ctrl+K`) and run **Use Fox in another app (MCP)** (or open **Settings → Sharing & access**), pick your app, and follow the prompts.
 
-- Cloud assistants (like ChatGPT or Claude) require **T3 Connect** enabled on the environment.
-- To also reach other machines through the same connection, [link them](./remote-access.md#link-another-environment).
+- Cloud assistants (like ChatGPT or Claude) require **T3 Connect** enabled on the computer.
+- To also reach other computers through the same connection, [link them](./remote-access.md#link-another-computer).
 - On a headless host, run `fox-app mcp url` to print the running server's MCP endpoint. Use `fox-app mcp url --json` to also see whether the URL uses T3 Connect.
-- To copy the raw MCP endpoint (`https://<environment-address>/mcp`) of the machine you are on, use **MCP URL** in **Settings → Sharing & access**: it is the T3 Connect address when the tunnel is on, otherwise a `localhost` or `https://` address. For a saved remote environment, open its menu in **Settings → Environments → Copy MCP URL**. OAuth requires `https://` or `localhost` (plain `http://` LAN/Tailscale addresses cannot complete OAuth).
+- To copy the raw MCP endpoint (`https://<environment-address>/mcp`) of the computer you are on, use **MCP URL** in **Settings → Sharing & access**: it is the T3 Connect address when the tunnel is on, otherwise a `localhost` or `https://` address. For a saved remote computer, open its menu in **Settings → Computers → Copy MCP URL**. OAuth requires `https://` or `localhost` (plain `http://` LAN/Tailscale addresses cannot complete OAuth).
 
 ### CLI clients and ChatGPT
 
@@ -38,13 +38,13 @@ The first time an outside agent connects, approve its sign-in page (via your T3 
 Tools that act as a running Fox chat (`delegate_task`, `create_threads`, `request_secret`, `html_render`, `preview_*`, `device_*`, `t3_worktree_handoff`, `t3_worktree_commit`) only work for agents running **inside** Fox.
 
 - Use `t3_thread_launch` + `t3_thread_wait` / `t3_thread_read` to run and follow work.
-- If a launch reply is lost, call `t3_thread_list` from the same session with the original `clientRequestId`, project and environment. Use `allProjects: true` for Scratch. An empty list can mean the launch is still in flight. Retrying `t3_thread_launch` can start work if the first request never arrived.
+- If a launch reply is lost, call `t3_thread_list` from the same session with the original `clientRequestId`, project and computer. Use `allProjects: true` for Scratch. An empty list can mean the launch is still in flight. Retrying `t3_thread_launch` can start work if the first request never arrived.
 - Pass `projectId` or `threadId` explicitly (or `allProjects: true` on `t3_thread_list`).
 - **MCP Events (`io.modelcontextprotocol/events`)**: Bots can poll, stream, or subscribe via HTTPS webhooks (up to 1-hour leases; latest 1,000 milestones buffered in memory) for turn, approval, guest, PR watch, and workflow events. For local webhook testing, set `T3CODE_MCP_WEBHOOK_ALLOWED_HOSTS=localhost,127.0.0.1` on the server.
 
 ## Host scripts (`fox-app thread`)
 
-On the server machine itself, drive chats directly without OAuth:
+On the server computer itself, drive chats directly without OAuth:
 
 ```sh
 id=$(fox-app thread start . "Find why the tests are slow")
@@ -57,10 +57,10 @@ fox-app thread list
 ```
 
 - Pass `--worktree <base-branch>`, `--title` / `--generate-title`, `--provider <id> --model <slug>`, `--option id=value` (e.g. `reasoningEffort=high` for Codex, `effort=high` for Claude), or `-` to read the prompt from stdin.
-- Without `--worktree`, a chat starts where the project's new chats do by default. Pass `--local` to start it in the project folder even when that default is a new worktree.
+- Without `--worktree`, a chat starts where the project's new chats do by default. Pass `--local` to start it in the project folder even when that default is a new folder copy.
 - `--wait` prints the reply and exits `1` on failure/stop or `2` when waiting for user input. Add `--json` for structured output including the chat ID.
 - `fox-app thread configure` prints a chat's provider and model. With `--provider` and `--model` (and `--option`), it saves them right away, as the `t3_thread_configure` tool does. A running turn keeps its model, and the next turn uses the new one. A running turn blocks a provider change.
 - To start a fresh provider session in the same chat, pass `--fresh` to `fox-app thread send`. The composer's `/clear` does not work here: `fox-app thread send` passes it to the provider as ordinary message text.
 - `fox-app thread list` shows a chat that asked a question as `needs input`. `fox-app thread send` answers that question instead of queuing a new turn. With `--fresh` it exits with an error until the question is answered.
-- `fox-app thread settle` moves a finished chat out of the active list, as Settle does in the app. A new message brings it back, or run `fox-app thread unsettle`.
-- `fox-app thread show --json` gives each message `createdBy` (`user`, `agent`, or `system`), `creationSource`, and `senderThreadId`. `creationSource` records how the message reached the chat (`web`, `mobile`, `mcp`, `provider`, or `server`). For messages sent from the composer, the web and desktop apps use `web` and the mobile app uses `mobile`. The Nitro mobile trial uses `mobile` for new chats and `web` for follow-ups. `mcp` covers sends from another chat, an outside agent, or a `fox-app thread` command. A person's answer to an agent's question can have `creationSource` set to `server`. A `null` `createdBy` or `creationSource` means that detail is unknown. A `null` `senderThreadId` means no chat on this machine is recorded as the sender. A sender on a linked machine is not shown.
+- `fox-app thread settle` moves a finished chat out of the active list, as Mark done does in the app. A new message brings it back, or run `fox-app thread unsettle`.
+- `fox-app thread show --json` gives each message `createdBy` (`user`, `agent`, or `system`), `creationSource`, and `senderThreadId`. `creationSource` records how the message reached the chat (`web`, `mobile`, `mcp`, `provider`, or `server`). For messages sent from the composer, the web and desktop apps use `web` and the mobile app uses `mobile`. The Nitro mobile trial uses `mobile` for new chats and `web` for follow-ups. `mcp` covers sends from another chat, an outside agent, or a `fox-app thread` command. A person's answer to an agent's question can have `creationSource` set to `server`. A `null` `createdBy` or `creationSource` means that detail is unknown. A `null` `senderThreadId` means no chat on this computer is recorded as the sender. A sender on a linked computer is not shown.

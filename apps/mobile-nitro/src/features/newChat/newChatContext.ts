@@ -18,6 +18,7 @@ import { environmentCatalog } from "../../state/environments.ts";
 import { filesystemEnvironment } from "../../state/filesystem.ts";
 import {
   defaultWorkspaceModeAtom,
+  ownCopyAtom,
   type NewChatDraft,
   projectSettingsOf,
 } from "../../state/newChat.ts";
@@ -33,6 +34,7 @@ const NO_RESULT = Atom.make(AsyncResult.initial<never>()).pipe(
   Atom.withLabel("nitro:new-chat:none"),
 );
 
+const NO_OWN_COPY = Atom.make(false).pipe(Atom.withLabel("nitro:own-copy:none"));
 const NO_PROJECT_WORKSPACE_MODE = Atom.make("local" as const).pipe(
   Atom.withLabel("nitro:new-chat:no-project-workspace-mode"),
 );
@@ -179,10 +181,24 @@ export function useNewChatContext(draft: NewChatDraft) {
       ? NO_PROJECT_WORKSPACE_MODE
       : defaultWorkspaceModeAtom(project.environmentId)(project.id),
   );
-  const workspaceMode = canWorktree ? (draft.workspaceMode ?? defaultWorkspaceMode) : "local";
+  const folderTaken = useAtomValue(
+    project === null ? NO_OWN_COPY : ownCopyAtom(project.environmentId)(project.id),
+  );
+  const ownCopy =
+    folderTaken &&
+    isGitRepo &&
+    currentBranch !== null &&
+    draft.workspaceMode === null &&
+    draft.baseBranch === null;
+  const workspaceMode = ownCopy
+    ? "worktree"
+    : canWorktree
+      ? (draft.workspaceMode ?? defaultWorkspaceMode)
+      : "local";
   // A new worktree starts from the default branch, as apps/mobile's fillNewTaskWorkspaceBranch.
-  const baseBranch = draft.baseBranch ?? defaultBranch ?? currentBranch;
+  const baseBranch = ownCopy ? currentBranch : (draft.baseBranch ?? defaultBranch ?? currentBranch);
   const startFromOrigin =
+    !ownCopy &&
     isGitRepo &&
     (draft.startFromOrigin ?? projectSettingsOf(config, project).newWorktreesStartFromOrigin);
   const repositorySelection = resolveWorktreeRepositorySelection(
@@ -212,6 +228,7 @@ export function useNewChatContext(draft: NewChatDraft) {
     workspaceMode,
     baseBranch,
     startFromOrigin,
+    ownCopy,
     repositoryChoices: repositories.choices,
     refreshRepositoryChoices: repositories.refresh,
     tracksGitRepositories: repositories.tracksGitRepositories,

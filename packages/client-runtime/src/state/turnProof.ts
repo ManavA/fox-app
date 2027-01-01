@@ -12,12 +12,6 @@ import {
   type CheckKind,
 } from "@t3tools/shared/recorded-checks";
 export { recordedCheckKind, type CheckKind } from "@t3tools/shared/recorded-checks";
-import {
-  isAbsolutePath,
-  normalizeProjectPathForComparison,
-  resolveWorkspaceFilePath,
-  workspaceRelativeFilePath,
-} from "@t3tools/shared/path";
 import type { MessageId, RunId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
@@ -30,7 +24,8 @@ export interface RecordedCheck {
   readonly kind: CheckKind | null;
   readonly result: Exclude<ProofResult, "none">;
   readonly command: string;
-  readonly exitCode: number;
+  /** Null for a check that has none, like a page. */
+  readonly exitCode: number | null;
 }
 export interface ProofFile {
   readonly path: string;
@@ -111,50 +106,15 @@ type ProofSummaries = ReadonlyArray<
   >
 >;
 
-type LineCounts = Pick<ProofFile, "additions" | "deletions">;
-const unknownCounts: LineCounts = { additions: null, deletions: null };
-
-function attributedFiles(
-  rows: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
-  checkout: string,
-  through: number,
-): ReadonlyMap<string, LineCounts> {
-  const paths = new Map<string, LineCounts>();
-  const add = (path: string, cwd: string, counts = unknownCounts) => {
-    const absolute = isAbsolutePath(path) ? path : resolveWorkspaceFilePath(path, cwd);
-    const relative = workspaceRelativeFilePath(absolute, checkout);
-    if (relative === null) return;
-    const key = normalizeProjectPathForComparison(relative);
-    paths.set(key, paths.has(key) ? unknownCounts : counts);
-  };
-  for (const { item } of rows) {
-    if (
-      item.status !== "completed" ||
-      item.toolNonExecutionKind !== undefined ||
-      item.completedAt === null ||
-      DateTime.toEpochMillis(item.completedAt) > through
-    )
-      continue;
-    if (item.type === "file_change") {
-      for (const change of item.changes ?? [{ path: item.fileName, oldPath: undefined }]) {
-        const counts =
-          (item.changes?.length ?? 1) === 1 &&
-          item.additions !== undefined &&
-          item.deletions !== undefined
-            ? { additions: item.additions, deletions: item.deletions }
-            : unknownCounts;
-        add(change.path, checkout, counts);
-        if (change.oldPath !== undefined) add(change.oldPath, checkout);
-      }
-    } else if (item.type === "command_execution" && item.exitCode === 0 && item.cwd !== undefined) {
-      const target =
-        recordedHeredocWrite(item.input)?.target ??
-        /^(?:echo|printf|cat)[^<>|;&\n]*\s>>?\s*([\w./-]+)\s*$/.exec(commandLine(item.input))?.[1];
-      if (target !== undefined) add(target, item.cwd);
-    }
-  }
-  return paths;
-}
+/** A turn in which the agent ran nothing changed no files. */
+const workedBefore = (rows: ReadonlyArray<OrchestrationV2ProjectedTurnItem>, through: number) =>
+  rows.some(({ item }) => {
+    const at = item.completedAt ?? item.startedAt;
+    return (
+      item.toolNonExecutionKind === undefined &&
+      (at === null || at === undefined || DateTime.toEpochMillis(at) <= through)
+    );
+  });
 
 const settledProofs = new WeakMap<
   ProofSummaries[number],
@@ -208,11 +168,12 @@ export function deriveRecordedTurnProofs(
       return at === null ? latest : Math.max(latest, DateTime.toEpochMillis(at));
     }, -Infinity);
     const proof =
-      summary.sharedCheckoutChangedAt === undefined && summary.checkout !== undefined
+      summary.sharedCheckoutChangedAt === undefined &&
+      summary.checkout !== undefined &&
+      workedBefore(rows, Date.parse(summary.completedAt))
         ? deriveTurnProofs([summary], commands, {
             partialRuns,
             lastChange,
-            attributed: attributedFiles(rows, summary.checkout, Date.parse(summary.completedAt)),
           }).get(runId)
         : undefined;
     settledProofs.set(summary, { rows, proof });
@@ -247,12 +208,10 @@ export function deriveTurnProofs(
     onlyRunId,
     partialRuns,
     lastChange = -Infinity,
-    attributed,
   }: {
     readonly onlyRunId?: RunId | undefined;
     readonly partialRuns?: ReadonlySet<RunId>;
     readonly lastChange?: number;
-    readonly attributed?: ReadonlyMap<string, LineCounts>;
   } = {},
 ): ReadonlyMap<RunId, TurnProof> {
   const summariesByRun = new Map(summaries.map((summary) => [summary.runId, summary]));
@@ -333,7 +292,7 @@ export function deriveTurnProofs(
       continue;
     const { rootFiles, repositories, totals } = turnChanges(summary);
     if (totals.count === 0) continue;
-    const changed = [
+    const files = [
       ...rootFiles,
       ...repositories.flatMap((repository) =>
         repository.files.map((file) => ({
@@ -345,26 +304,6 @@ export function deriveTurnProofs(
         })),
       ),
     ];
-    const files =
-      attributed === undefined
-        ? changed
-        : changed.flatMap(({ path }) => {
-            const counts = attributed.get(normalizeProjectPathForComparison(path));
-            return counts === undefined ? [] : [{ path, ...counts }];
-          });
-    if (files.length === 0) continue;
-    const counts =
-      attributed === undefined
-        ? totals
-        : {
-            count: files.length,
-            additions: files.every((file) => file.additions !== null)
-              ? files.reduce((sum, file) => sum + (file.additions ?? 0), 0)
-              : null,
-            deletions: files.every((file) => file.deletions !== null)
-              ? files.reduce((sum, file) => sum + (file.deletions ?? 0), 0)
-              : null,
-          };
     const checks = commandsByRun.get(summary.runId) ?? [];
     const tests = checks.filter(
       ({ kind, command }) =>
@@ -394,7 +333,7 @@ export function deriveTurnProofs(
     proofs.set(summary.runId, {
       checks,
       result,
-      totals: { files: counts.count, additions: counts.additions, deletions: counts.deletions },
+      totals: { files: totals.count, additions: totals.additions, deletions: totals.deletions },
       files,
       visual: files.some(({ path }) => isVisualFile(path)),
       assistantMessageId: summary.assistantMessageId,

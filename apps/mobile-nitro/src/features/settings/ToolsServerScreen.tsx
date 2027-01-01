@@ -83,7 +83,7 @@ export function ToolsServerScreen() {
         <SettingsPage lazy>
           <Note>
             {tools.online.length === 0
-              ? m(msg("Connect an environment to change its settings."))
+              ? m(msg("Connect a computer to change its settings."))
               : m(msg("This MCP server no longer exists."))}
           </Note>
         </SettingsPage>
@@ -262,7 +262,7 @@ function ServerPage(props: {
           key="definition"
           separated
           {...(definitions.length > 1
-            ? { footer: m(msg("Your environments run this server differently.")) }
+            ? { footer: m(msg("Your computers run this server differently.")) }
             : row.project !== undefined
               ? { footer: m(msg("Only agents working in this project get it.")) }
               : {})}
@@ -295,7 +295,7 @@ function ServerPage(props: {
       <GroupedSection
         key="environments"
         separated
-        {...(single ? {} : { title: m(msg("Environments")) })}
+        {...(single ? {} : { title: m(msg("Computers")) })}
         {...(environmentsFooter.length > 0 ? { footer: environmentsFooter.join("\n") } : {})}
       >
         {shownEnvironments.flatMap((environment) => {

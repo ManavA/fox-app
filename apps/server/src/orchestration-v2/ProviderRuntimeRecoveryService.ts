@@ -13,9 +13,12 @@ import {
   type OrchestrationV2DomainEvent,
   type OrchestrationV2RestartCancelledBackgroundWork,
   type OrchestrationV2Run,
+  type QueueHeldReason,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
   RESTART_CUT_NOTICE,
+  UPDATE_CLOSED_REQUEST_NOTICE,
+  UPDATE_KEPT_QUESTION_NOTICE,
 } from "@t3tools/contracts/orchestrationV2";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -32,6 +35,7 @@ import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as UpdateGap from "./UpdateGap.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { adoptStepTurn } from "../workflows/WorkflowStore.ts";
 import {
@@ -110,6 +114,13 @@ export class ProviderRuntimeRecoveryService extends Context.Service<
     ) => Effect.Effect<ProviderRuntimeReconciliationSummary, ProviderRuntimeRecoveryError>;
     readonly prepareForShutdown: Effect.Effect<void, ProviderRuntimeRecoveryError>;
     readonly recover: Effect.Effect<ProviderRuntimeRecoverySummary, ProviderRuntimeRecoveryError>;
+    /** Holds back those of `chats` that may not go on by themselves, and returns the others. */
+    readonly recoverAfterReboot: (
+      chats: ReadonlyArray<ThreadId>,
+    ) => Effect.Effect<
+      ProviderRuntimeRecoverySummary & { readonly continues: ReadonlyArray<ThreadId> },
+      ProviderRuntimeRecoveryError
+    >;
   }
 >()("t3/orchestration-v2/ProviderRuntimeRecoveryService") {}
 
@@ -479,6 +490,15 @@ export const make = Effect.gen(function* () {
           ),
       );
       const queuedRuns = projection.runs.filter((run) => run.status === "queued");
+      // Behind a cut turn, as one that asked the person something, the person decides.
+      const updatesInGap = yield* UpdateGap.KeepsQueuedTurns;
+      const cutsTurn = nonterminalRuns(projection).length > 0;
+      // The gap is free only while every open turn waits for the person.
+      const cutNotice = !updatesInGap
+        ? RESTART_CUT_NOTICE
+        : questions.length > 0
+          ? UPDATE_KEPT_QUESTION_NOTICE
+          : UPDATE_CLOSED_REQUEST_NOTICE;
       const pendingRuns = [...unstartedRuns, ...queuedRuns];
       const queuedMessages =
         pendingRuns.length === 0
@@ -747,7 +767,8 @@ export const make = Effect.gen(function* () {
           runs.push(run);
           continue;
         }
-        if (run.queueHeld === true && retryableRuns.length === 0) continue;
+        const keepsReady = !cutsTurn && (updatesInGap || run.waitsForUpdate === true);
+        if ((keepsReady || run.queueHeld === true) && retryableRuns.length === 0) continue;
         events.push({
           id: yield* allocateEventId(),
           type: "run.updated",
@@ -759,6 +780,7 @@ export const make = Effect.gen(function* () {
             ...run,
             status: "queued",
             queueHeld: true,
+            queueHeldReason: "restarted" satisfies QueueHeldReason,
             ...(retryableRuns.length === 0 ? {} : { queuePosition: index + 1 }),
           },
         });
@@ -1070,7 +1092,7 @@ export const make = Effect.gen(function* () {
                   type: "system_notice" as const,
                   status: "completed" as const,
                   title: trigger === "startup" ? "Server restarted" : "Server shut down",
-                  message: cutByRestart ? RESTART_CUT_NOTICE : detail,
+                  message: cutByRestart ? cutNotice : detail,
                   ...(cutByRestart ? { level: "info" as const } : {}),
                 }),
           },
@@ -1344,7 +1366,24 @@ export const make = Effect.gen(function* () {
 
   const reconcile = Effect.fn("ProviderRuntimeRecoveryService.reconcile")(function* (
     trigger: "startup" | "shutdown",
+    manualChats: ReadonlyArray<ThreadId> = [],
   ) {
+    const firstManualChat = manualChats[0];
+    if (firstManualChat !== undefined) {
+      yield* outbox
+        .cancelUnsettled({
+          threadId: firstManualChat,
+          threadIds: manualChats,
+          effectTypes: ["provider-runtime.continue"],
+          reason: "Waiting for the person to continue work after reboot.",
+        })
+        .pipe(
+          Effect.mapError(
+            (cause) => new ProviderRuntimeRecoveryError({ operation: "drain-outbox", cause }),
+          ),
+        );
+    }
+    const continueManually = new Set(manualChats);
     if (trigger === "startup" && Option.isSome(launches)) {
       // Check the current allowance before resending a parked child on this instance.
       const now = yield* DateTime.now;
@@ -1401,6 +1440,7 @@ export const make = Effect.gen(function* () {
               ),
             );
             const enabled =
+              !continueManually.has(threadId) &&
               continueAfterRestart !== null &&
               resolveProjectSettings(continueAfterRestart, projection.thread.projectId).settings
                 .continueThreadsAfterServerUpdate;
@@ -1555,7 +1595,36 @@ export const make = Effect.gen(function* () {
     return (yield* reconcile("startup")) satisfies ProviderRuntimeRecoverySummary;
   });
 
-  return ProviderRuntimeRecoveryService.of({ reconcile, prepareForShutdown, recover });
+  const recoverAfterReboot = Effect.fn("ProviderRuntimeRecoveryService.recoverAfterReboot")(
+    function* (chats: ReadonlyArray<ThreadId>) {
+      const current = yield* settings.getSettings.pipe(Effect.orElseSucceed(() => null));
+      const allowed = yield* Effect.filter(chats, (threadId) =>
+        projections.getThreadShell(threadId).pipe(
+          Effect.map(
+            (thread) =>
+              thread !== null &&
+              current !== null &&
+              resolveProjectSettings(current, thread.projectId).settings
+                .continueThreadsAfterServerUpdate,
+          ),
+          Effect.orElseSucceed(() => false),
+        ),
+      );
+      const held = chats.filter((threadId) => !allowed.includes(threadId));
+      const summary = yield* reconcile("startup", held);
+      // Not every agent can go on, so the person is asked about the others.
+      const continues = yield* Effect.filter(allowed, (threadId) =>
+        outbox.hasPendingRestartContinuation(threadId).pipe(Effect.orElseSucceed(() => false)),
+      );
+      return { ...summary, continues };
+    },
+  );
+  return ProviderRuntimeRecoveryService.of({
+    reconcile,
+    prepareForShutdown,
+    recover,
+    recoverAfterReboot,
+  });
 });
 
 export const layer = Layer.effect(ProviderRuntimeRecoveryService, make);

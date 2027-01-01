@@ -53,7 +53,7 @@ function useHostRequestDecision(accountId: string | null) {
     const cause = squashAtomCommandFailure(result);
     toastManager.add({
       type: "error",
-      title: decision === "approve" ? gt`Could not add machine` : gt`Could not reject machine`,
+      title: decision === "approve" ? gt`Could not add computer` : gt`Could not reject computer`,
       description:
         relayFailureReason(cause, m) ?? thrownErrorMessage(cause, m) ?? gt`Try again in a moment.`,
     });
@@ -102,7 +102,7 @@ function HostRequestWatcher({ accountId }: { readonly accountId: string }) {
   const requestId = toast?.requestId;
   const onReview = useEffectEvent(() => review(toast));
   const onDismiss = useEffectEvent(mute);
-  const title = gt`Add machine to Fox Connect?`;
+  const title = gt`Add computer to Fox Connect?`;
   const reviewLabel = gt({
     context: "verb, review a machine's request to join Fox Connect",
   })`Review`;
@@ -162,7 +162,7 @@ function HostRequestWatcher({ accountId }: { readonly accountId: string }) {
                     {code}
                   </p>
                   <p className="mt-1 text-foreground">
-                    <T>Add it only if the machine shows this code.</T>
+                    <T>Add it only if the computer shows this code.</T>
                   </p>
                 </>
               ) : (
@@ -185,7 +185,7 @@ function HostRequestWatcher({ accountId }: { readonly accountId: string }) {
             </Button>
             {code ? (
               <Button disabled={busy} onClick={() => void run(request, "approve")}>
-                <T>Add machine</T>
+                <T>Add computer</T>
               </Button>
             ) : null}
           </AlertDialogFooter>
@@ -206,7 +206,7 @@ export function T3ConnectHostRequests() {
   return (
     <section className="border-t py-4" aria-labelledby="t3-connect-host-requests">
       <h3 id="t3-connect-host-requests" className="text-sm font-medium text-foreground">
-        <T>Machines waiting to join</T>
+        <T>Computers waiting to join</T>
       </h3>
       {requests.error ? (
         <div className="mt-2 flex items-start justify-between gap-4 text-xs" role="alert">
@@ -248,7 +248,7 @@ export function T3ConnectHostRequests() {
                   </Button>
                   {request.status === "pending" && code ? (
                     <Button size="sm" disabled={busy} onClick={() => void run(request, "approve")}>
-                      <T>Add machine</T>
+                      <T>Add computer</T>
                     </Button>
                   ) : null}
                 </div>
@@ -263,9 +263,9 @@ export function T3ConnectHostRequests() {
               {code ? (
                 <p className="text-xs text-muted-foreground" role="status">
                   {request.status === "pending" ? (
-                    <T>Add it only if the machine shows this code.</T>
+                    <T>Add it only if the computer shows this code.</T>
                   ) : (
-                    <T>Waiting for the machine to connect</T>
+                    <T>Waiting for the computer to connect</T>
                   )}
                 </p>
               ) : null}

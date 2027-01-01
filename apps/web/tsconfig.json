@@ -10,6 +10,7 @@
       "ES2023",
       "ES2024.Collection",
       "ES2024.Promise",
+      "ES2024.String",
       "ESNext.Disposable",
       "DOM",
       "DOM.Iterable"

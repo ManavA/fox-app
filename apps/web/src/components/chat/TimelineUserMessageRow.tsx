@@ -72,6 +72,8 @@ import {
   SnapShotAttachmentDetails,
 } from "./SnapShotAttachmentDetails";
 import { GuestMessageName, guestBubbleClassName } from "./guestMessageStyle";
+import { RememberButton } from "../memory/RememberButton";
+import { SavePromptButton } from "../prompts/SavePromptButton";
 import { MessageCopyButton } from "./MessageCopyButton";
 import { promptLinkFor } from "../promptLinks/copyPromptLink";
 import { PierreEntryIcon } from "./PierreEntryIcon";
@@ -502,7 +504,7 @@ function ThreadMovedRow(props: {
       label={fromLabel !== null && !showDestination ? gt`Chat moved from` : gt`Chat moved`}
       detail={
         <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
-          {fromLabel === null ? gt`from another machine` : endpoint(fromMachine, fromLabel)}
+          {fromLabel === null ? gt`from another computer` : endpoint(fromMachine, fromLabel)}
           {showDestination ? (
             <>
               <ArrowRightIcon aria-hidden="true" className="size-3 shrink-0" />
@@ -549,7 +551,7 @@ function AutomationMessageRow({
       <UserMessageDeliveryMarker row={row} />
       <div
         className={cn(
-          "min-w-0 max-w-[80%] rounded-2xl bg-message text-message-foreground",
+          "min-w-0 max-w-[75%] rounded-2xl bg-message text-message-foreground",
           BUBBLE_CHIP_CLASS_NAME,
           expanded && "w-full",
         )}
@@ -580,11 +582,11 @@ function AutomationMessageRow({
       </div>
       {note ? <div className="flex max-w-full justify-end pe-1">{note}</div> : null}
       {expanded ? (
-        <div className={cn("flex w-full max-w-[80%] justify-end pe-1", ACTIONS_REVEAL_CLASS_NAME)}>
+        <div className={cn("flex w-full max-w-[75%] justify-end pe-1", ACTIONS_REVEAL_CLASS_NAME)}>
           <div className="flex shrink-0 items-center gap-2">
             {scheduledTaskId ? (
               <Link
-                to="/settings/scheduled-tasks"
+                to="/scheduled-tasks"
                 search={{ environmentId: ctx.activeThreadEnvironmentId, taskId: scheduledTaskId }}
                 className="rounded-sm text-xs text-muted-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
               >
@@ -1097,7 +1099,7 @@ function UserTimelineRow({
             ) : (
               <div
                 className={cn(
-                  "flex min-h-[72px] items-center justify-center px-2 py-3 text-center text-2xs text-muted-foreground/70",
+                  "flex min-h-[72px] items-center justify-center px-2 py-3 text-center text-2xs text-muted-foreground",
                   loneImage && "h-48 w-64 max-w-full",
                   collage && "h-full",
                 )}
@@ -1169,6 +1171,8 @@ function UserTimelineRow({
             variant="ghost"
           />
         )}
+        <RememberButton threadRef={ctx.threadRef} text={plainText} />
+        <SavePromptButton threadRef={ctx.threadRef} text={plainText} />
         {promptLink !== null && (
           <MessageCopyButton
             text={promptLink}
@@ -1185,7 +1189,7 @@ function UserTimelineRow({
       <div
         className={cn(
           "flex justify-end",
-          note ? "max-w-full shrink-0" : "w-full max-w-[80%] pe-1",
+          note ? "max-w-full shrink-0" : "w-full max-w-[75%] pe-1",
           floatActions && "@min-[37rem]:hidden",
           ACTIONS_REVEAL_CLASS_NAME,
         )}
@@ -1203,10 +1207,7 @@ function UserTimelineRow({
       data-user-message-attribution={folded ? "agent" : undefined}
     >
       {userMessage.attribution === "t3code" ? (
-        <p
-          className="me-1 text-2xs text-muted-foreground/70"
-          data-user-message-attribution="t3code"
-        >
+        <p className="me-1 text-2xs text-muted-foreground" data-user-message-attribution="t3code">
           <T>Sent by Fox</T>
         </p>
       ) : null}
@@ -1218,7 +1219,7 @@ function UserTimelineRow({
       ) : null}
       <UserMessageDeliveryMarker row={row} />
       {mediaAboveText ? (
-        <div className="flex max-w-[80%] justify-end">
+        <div className="flex max-w-[75%] justify-end">
           {/* The heading leads the media so screen readers reach it before the images. */}
           <MessageAuthorHeading>{author}</MessageAuthorHeading>
           {mediaBlock}
@@ -1226,7 +1227,7 @@ function UserTimelineRow({
       ) : null}
       {filesAboveText ? (
         <div
-          className="flex max-w-[80%] flex-col items-end gap-1"
+          className="flex max-w-[75%] flex-col items-end gap-1"
           onCopyCapture={onBodyCopyCapture}
         >
           {mediaAboveText ? null : <MessageAuthorHeading>{author}</MessageAuthorHeading>}
@@ -1239,7 +1240,7 @@ function UserTimelineRow({
       ) : null}
       <div
         className={cn(
-          "relative min-w-0 max-w-[80%] rounded-2xl text-message-foreground terminal-view:max-w-full terminal-view:rounded-none terminal-view:border-s-2 terminal-view:border-primary terminal-view:bg-transparent terminal-view:py-0 terminal-view:text-foreground",
+          "relative min-w-0 max-w-[75%] rounded-2xl text-message-foreground terminal-view:max-w-full terminal-view:rounded-none terminal-view:border-s-2 terminal-view:border-primary terminal-view:bg-transparent terminal-view:py-0 terminal-view:text-foreground",
           (mediaAboveText || filesAboveText || row.groupedWithPrevious) && "rounded-tr-md",
           row.groupedWithNext && "rounded-br-md",
           BUBBLE_CHIP_CLASS_NAME,
@@ -1427,7 +1428,7 @@ function UserTimelineRow({
         {floatActions ? (
           <div
             className={cn(
-              "absolute end-full top-1/2 me-2 hidden w-max max-w-[calc(20cqw-0.5rem)] -translate-y-1/2 @min-[37rem]:flex",
+              "absolute end-full top-1/2 me-2 hidden w-max max-w-[calc(25cqw-0.5rem)] -translate-y-1/2 @min-[37rem]:flex",
               ACTIONS_REVEAL_CLASS_NAME,
             )}
           >
@@ -1436,7 +1437,7 @@ function UserTimelineRow({
         ) : null}
       </div>
       {note ? (
-        <div className="flex w-full max-w-[80%] min-w-0 flex-wrap-reverse items-center justify-end gap-x-2 pe-1">
+        <div className="flex w-full max-w-[75%] min-w-0 flex-wrap-reverse items-center justify-end gap-x-2 pe-1">
           {footerActions}
           {note}
         </div>
@@ -1449,7 +1450,7 @@ function UserTimelineRow({
 
 // An open tooltip sets aria-describedby on its trigger; hovering its portaled popup ends group-hover.
 const ACTIONS_REVEAL_CLASS_NAME =
-  "items-center text-xs tabular-nums opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover:opacity-100 has-[[aria-describedby]]:opacity-100";
+  "items-center text-xs tabular-nums opacity-0 transition-opacity pointer-coarse:opacity-100 focus-within:opacity-100 group-hover:opacity-100 has-[[aria-describedby]]:opacity-100";
 
 function UserMessageDeliveryMarker({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const gt = useGT();

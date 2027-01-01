@@ -112,6 +112,11 @@ function announceOpening(previous: ThreadFindState, threadKey: string): void {
   if (previous.threadKey !== threadKey) timelineFor(threadKey)?.navigate();
 }
 
+/** Releases live follow of the timeline that shows the thread, so it can stand on an older step. */
+export function revealThreadTimeline(threadKey: string): void {
+  timelineFor(threadKey)?.navigate();
+}
+
 /** Opens find, or refocuses it and restarts its search from the viewport when already open. */
 export function openThreadFind(threadKey: string): void {
   const store = findStoreFor(threadKey);

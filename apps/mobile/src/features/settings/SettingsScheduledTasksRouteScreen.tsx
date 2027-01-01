@@ -78,6 +78,17 @@ import {
   SCHEDULED_TASK_SEND_MODE_COPY,
   SCHEDULED_TASK_SEND_MODES,
 } from "@t3tools/client-runtime/scheduled-task-send-mode";
+import {
+  checkResultTitle,
+  SCHEDULED_TASK_GATE_WHEN,
+  SCHEDULED_TASK_GATE_WHEN_LABELS,
+  tryCheckInput,
+} from "@t3tools/client-runtime/scheduled-task-check";
+import {
+  SCHEDULED_TASK_WHEN_ASLEEP,
+  SCHEDULED_TASK_WHEN_ASLEEP_LABELS,
+  whenAsleepUpdate,
+} from "@t3tools/client-runtime/scheduled-task-when-asleep";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { usePreparedConnection } from "../../state/session";
 import { buildModelOptions } from "../../lib/modelOptions";
@@ -483,8 +494,8 @@ export function SettingsScheduledTasksRouteScreen() {
         ) : (
           <Text className="px-2 text-base text-foreground-muted">
             {availableTargets.length === 0
-              ? gt`Connect an environment to view and create scheduled tasks.`
-              : gt`No environments match these filters. Change the filter above.`}
+              ? gt`Connect a computer to view and create scheduled tasks.`
+              : gt`No computers match these filters. Change the filter above.`}
           </Text>
         )}
       </ScrollView>
@@ -666,8 +677,8 @@ function SettingsScheduledTaskEditorScreen({ title }: { readonly title: string }
         ) : (
           <Text className="px-2 text-base text-foreground-muted">
             {availableTargets.length === 0
-              ? gt`Connect an environment to create a scheduled task.`
-              : gt`No environments match the current filters. Change the filters to create a task.`}
+              ? gt`Connect a computer to create a scheduled task.`
+              : gt`No computers match the current filters. Change the filters to create a task.`}
           </Text>
         )}
       </ScrollView>
@@ -763,6 +774,11 @@ function TaskForm({
     label: "scheduled task upsert",
     reportFailure: false,
   });
+  const runCheck = useAtomCommand(serverEnvironment.tryScheduledTaskCheck, {
+    label: "scheduled task check",
+    reportFailure: false,
+  });
+  const [checking, setChecking] = useState(false);
   const submissionPending = useRef(false);
   const [timePickerOpen, setTimePickerOpen] = useState(false);
   const [runAtPicker, setRunAtPicker] = useState<"date" | "time" | null>(null);
@@ -788,6 +804,28 @@ function TaskForm({
     draft.task?.schedule.type === "once";
   const offersThreadModes = config?.environment.capabilities.scheduledTaskThreadModes === true;
   const offersGateScripts = config?.environment.capabilities.scheduledTaskGateScripts === true;
+  const offersCheckChoice = config?.environment.capabilities.scheduledTaskCheckChoice === true;
+  const offersWhenAsleep = config?.environment.capabilities.scheduledTaskWhenAsleep === true;
+  const tryCheck = async () => {
+    if (!draft.projectId) return;
+    setChecking(true);
+    const result = await runCheck({
+      environmentId,
+      input: tryCheckInput({
+        gateScript: draft.gateScript,
+        projectId: draft.projectId,
+        threadId: draft.threadId,
+        folder: draft.workspace === "existing_worktree" ? draft.checkoutPath : null,
+      }),
+    });
+    setChecking(false);
+    if (result._tag === "Failure") {
+      failure(gt`Could not try the check`, result);
+      return;
+    }
+    Dialog.alert(checkResultTitle(result.value, m), result.value.detail ?? result.value.output);
+  };
+
   const save = async () => {
     const current = readEditor();
     if (!current || current.environmentId !== environmentId) return;
@@ -828,7 +866,7 @@ function TaskForm({
     if (draft.schedule.mode === "once" && !offersOnce) {
       Dialog.alert(
         gt`Once is not available here`,
-        gt`This environment runs an older ${{ product: "T3 Code" }}. Update it to schedule a one-time task, or pick another schedule.`,
+        gt`This computer runs an older ${{ product: "T3 Code" }}. Update it to schedule a one-time task, or pick another schedule.`,
       );
       return;
     }
@@ -860,12 +898,12 @@ function TaskForm({
     ) {
       Dialog.alert(
         gt`Incomplete task`,
-        gt`Add a name, prompt, project, model, valid schedule, and checkout path if needed.`,
+        gt`Add a name, prompt, project, model, valid schedule, and folder path if needed.`,
       );
       return;
     }
     if (!projects.some((project) => project.id === draft.projectId)) {
-      Dialog.alert(gt`Project unavailable`, gt`Choose a project in this environment.`);
+      Dialog.alert(gt`Project unavailable`, gt`Choose a project on this computer.`);
       return;
     }
     const input: ScheduledTaskUpsertInput = {
@@ -896,6 +934,8 @@ function TaskForm({
         clampManagedRuntimeMode(config?.managedPolicy, draft.runtimeMode) ?? draft.runtimeMode,
       interactionMode: draft.task?.interactionMode ?? "default",
       ...(offersGateScripts ? { gateScript: draft.gateScript.trim() || null } : {}),
+      ...(offersCheckChoice ? { gateWhen: draft.gateWhen } : {}),
+      ...(offersWhenAsleep ? whenAsleepUpdate(draft.whenAsleep, draft.task) : {}),
       creationSource: draft.task?.creationSource ?? "mobile",
     };
     submissionPending.current = true;
@@ -926,7 +966,7 @@ function TaskForm({
 
         {environmentUnavailable ? (
           <Text className="px-1 text-base text-danger-foreground">
-            <T>This environment is disconnected. Reconnect before saving.</T>
+            <T>This computer is disconnected. Reconnect before saving.</T>
           </Text>
         ) : null}
         <SettingsSection>
@@ -1118,7 +1158,7 @@ function TaskForm({
             label={gt`Run in`}
             value={
               draft.workspace === "worktree"
-                ? gt`New worktree`
+                ? gt`New folder copy`
                 : draft.workspace === "root"
                   ? gt`Project checkout`
                   : gt`Specific checkout`
@@ -1126,7 +1166,7 @@ function TaskForm({
             actions={[
               {
                 id: "worktree",
-                title: gt`New worktree`,
+                title: gt`New folder copy`,
                 state: draft.workspace === "worktree" ? "on" : undefined,
               },
               {
@@ -1163,7 +1203,7 @@ function TaskForm({
           ) : null}
           {draft.workspace === "existing_worktree" ? (
             <FormField
-              label={gt`Checkout path`}
+              label={gt`Folder path`}
               disabled={saving}
               value={draft.checkoutPath}
               borderTop
@@ -1306,6 +1346,22 @@ function TaskForm({
                   });
                 }}
               />
+              {offersWhenAsleep ? (
+                <SettingsSelectRow
+                  label={gt`If the computer was asleep`}
+                  value={m(SCHEDULED_TASK_WHEN_ASLEEP_LABELS[draft.whenAsleep])}
+                  borderTop
+                  actions={SCHEDULED_TASK_WHEN_ASLEEP.map((choice) => ({
+                    id: choice,
+                    title: m(SCHEDULED_TASK_WHEN_ASLEEP_LABELS[choice]),
+                    state: choice === draft.whenAsleep ? "on" : undefined,
+                  }))}
+                  onSelect={(id) => {
+                    const whenAsleep = SCHEDULED_TASK_WHEN_ASLEEP.find((choice) => choice === id);
+                    if (whenAsleep) setDraft((current) => ({ ...current, whenAsleep }));
+                  }}
+                />
+              ) : null}
             </>
           ) : draft.schedule.mode === "webhook" && webhookDenial !== undefined && draft.enabled ? (
             <Text className="border-t border-border-subtle px-4 py-3 text-sm text-foreground-muted">
@@ -1490,6 +1546,33 @@ function TaskForm({
               <Text className="px-4 pb-3 text-sm text-foreground-muted">
                 <T>Runs before each scheduled run. The agent starts only if it exits 0.</T>
               </Text>
+              {offersCheckChoice && draft.gateScript.trim() !== "" ? (
+                <>
+                  <SettingsSelectRow
+                    label={gt`Start the agent`}
+                    value={m(SCHEDULED_TASK_GATE_WHEN_LABELS[draft.gateWhen])}
+                    borderTop
+                    actions={SCHEDULED_TASK_GATE_WHEN.map((choice) => ({
+                      id: choice,
+                      title: m(SCHEDULED_TASK_GATE_WHEN_LABELS[choice]),
+                      state: choice === draft.gateWhen ? "on" : undefined,
+                    }))}
+                    onSelect={(id) => {
+                      const gateWhen = SCHEDULED_TASK_GATE_WHEN.find((choice) => choice === id);
+                      if (gateWhen) setDraft((current) => ({ ...current, gateWhen }));
+                    }}
+                  />
+                  <View className="px-4 pb-3">
+                    <Button
+                      fullWidth
+                      loading={checking}
+                      disabled={saving || !draft.projectId}
+                      onPress={() => void tryCheck()}
+                      label={checking ? gt`Checking…` : gt`Try the check now`}
+                    />
+                  </View>
+                </>
+              ) : null}
             </>
           ) : null}
           <View className="min-h-14 flex-row items-center gap-3 border-t border-border-subtle px-4 py-3">
@@ -1505,7 +1588,7 @@ function TaskForm({
         </SettingsSection>
         {draft.schedule.mode === "fixed_time" ? (
           <Text className="px-2 text-sm text-foreground-muted">
-            <T>Time uses the environment's time zone, which may differ from your phone's.</T>
+            <T>Time uses the computer's time zone, which may differ from your phone's.</T>
           </Text>
         ) : null}
       </View>

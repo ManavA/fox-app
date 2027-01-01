@@ -76,9 +76,9 @@ function CheckoutWorktreeLayout({
   // A failed first read is not a project without commands.
   if (query.data === null && query.error !== null) {
     return (
-      <SettingsSection id="project-worktree-layout" title={gt`Worktree layout`}>
+      <SettingsSection id="project-worktree-layout" title={gt`Folder copy layout`}>
         <SettingsRow
-          title={gt`Could not load the worktree layout commands`}
+          title={gt`Could not load the folder copy layout commands`}
           description={query.error}
           control={
             <Button size="xs" variant="outline" onClick={query.refresh}>
@@ -115,18 +115,18 @@ function CheckoutWorktreeLayout({
   };
 
   return (
-    <SettingsSection id="project-worktree-layout" title={gt`Worktree layout`}>
+    <SettingsSection id="project-worktree-layout" title={gt`Folder copy layout`}>
       <p className="px-3 py-2.5 text-xs text-muted-foreground sm:px-4">
         {policyDenial ?? (
           <T>
-            This project's <code>t3.json</code> sets up worktree chats with its own commands. They
-            run on this environment's machine with your permissions, and only as approved here: a
+            This project's <code>t3.json</code> sets up chat in a folder copys with its own
+            commands. They run on this computer with your permissions, and only as approved here: a
             command whose text changes needs approval again.
           </T>
         )}
         {showCheckout ? (
           <span dir="ltr" className="mt-1 block truncate">
-            {member.environmentLabel ?? gt`Environment`} · {member.workspaceRoot}
+            {member.environmentLabel ?? gt`Computer`} · {member.workspaceRoot}
           </span>
         ) : null}
       </p>

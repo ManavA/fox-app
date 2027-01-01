@@ -19,6 +19,13 @@ const VENDOR_CLI_INSTALL_COMMANDS = {
     posix: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
     windows: "irm https://antigravity.google/cli/install.ps1 | iex",
   },
+  opencode: {
+    binary: "opencode",
+    // Fox looks in the install folder itself, so the person's shell profile stays as it is.
+    posix: "curl -fsSL https://opencode.ai/install | bash -s -- --no-modify-path",
+    // The script needs bash, and OpenCode has none for PowerShell.
+    windows: null,
+  },
 } as const;
 
 export type VendorCliInstallDriver = keyof typeof VENDOR_CLI_INSTALL_COMMANDS;
@@ -27,10 +34,11 @@ export function isVendorCliInstallDriver(driver: string): driver is VendorCliIns
   return Object.hasOwn(VENDOR_CLI_INSTALL_COMMANDS, driver);
 }
 
+/** Null where the vendor has no installer for the platform. */
 export function vendorCliInstallCommand(
   driver: VendorCliInstallDriver,
   platform: "darwin" | "linux" | "windows" | "unknown",
-): string {
+): string | null {
   const commands = VENDOR_CLI_INSTALL_COMMANDS[driver];
   return platform === "windows" ? commands.windows : commands.posix;
 }
@@ -58,7 +66,9 @@ function vendorCliInstallDirectory(
       ? Object.entries(input.env).findLast(([key]) => key.toUpperCase() === name)?.[1]
       : input.env[name]
     )?.trim() || undefined;
-  if (!windows) return `${read("HOME") ?? input.home}/.local/bin`;
+  if (!windows) {
+    return `${read("HOME") ?? input.home}/${driver === "opencode" ? ".opencode" : ".local"}/bin`;
+  }
   const profile = read("USERPROFILE") ?? input.home;
   const localAppData = read("LOCALAPPDATA") ?? `${profile}\\AppData\\Local`;
   switch (driver) {
@@ -68,6 +78,8 @@ function vendorCliInstallDirectory(
       return `${localAppData}\\Programs\\OpenAI\\Codex\\bin`;
     case "antigravity":
       return `${localAppData}\\agy\\bin`;
+    case "opencode":
+      return `${profile}\\.opencode\\bin`;
   }
 }
 

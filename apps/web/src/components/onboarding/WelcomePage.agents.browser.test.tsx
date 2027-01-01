@@ -45,6 +45,11 @@ const state = vi.hoisted(() => ({
   updateServerSettings: vi.fn(),
 }));
 
+vi.mock(import("../../onboarding/firstRun"), async (original) => ({
+  ...(await original()),
+  completeOnboarding: async () => {},
+}));
+
 vi.mock(import("../../env"), () => ({ isElectron: true }));
 
 vi.mock(import("@t3tools/client-runtime/state/session"), async (original) => {
@@ -148,11 +153,12 @@ import { MacPermissionsTile } from "./steps/MacPermissionsTile";
 import { WelcomePage } from "./WelcomePage";
 
 const primaryId = EnvironmentId.make("primary");
+const CANNOT_INSTALL = { canInstall: false, canAuthenticate: false } as const;
 const CAN_SET_UP = { canInstall: true, canAuthenticate: true } as const;
 const NO_CHATGPT_CONNECTION = /Sign in with ChatGPT|Continue with ChatGPT|ChatGPT account|sharing/i;
 
 function agent(
-  id: "claudeAgent" | "codex" | "antigravity" | "cursor",
+  id: "claudeAgent" | "codex" | "antigravity" | "cursor" | "opencode",
   displayName: string,
   overrides: Partial<ServerProvider> = {},
 ): ServerProvider {
@@ -237,6 +243,18 @@ function screenInput(label: string) {
   return found;
 }
 
+async function setUpEach() {
+  const count = [...document.querySelectorAll("button")].filter((item) =>
+    item.textContent?.trim().startsWith("Set up"),
+  ).length;
+  for (let index = 0; index < count; index += 1) {
+    const next = [...document.querySelectorAll("button")].find((item) =>
+      item.textContent?.trim().startsWith("Set up"),
+    );
+    if (next) await act(async () => next.click());
+  }
+}
+
 async function click(label: string) {
   const target = button(label);
   expect(target.disabled).toBe(false);
@@ -277,7 +295,7 @@ function setup(
   state.providers = Atom.make<ReadonlyArray<ServerProvider>>(providers).pipe(Atom.keepAlive);
   state.config = Atom.make({
     cwd: "/Users/dev",
-    environment: { platform: { os: "darwin" } },
+    environment: { platform: { os: "darwin" }, capabilities: { terminalHost: "available" } },
     keybindings: [],
     settings: { providerInstances, projectSettingsOverrides: {} },
     modelVendors: true,
@@ -330,6 +348,24 @@ async function mountWelcome() {
     </RegistryContext.Provider>,
   );
 }
+
+it("lets the owner keep work running before leaving setup", async () => {
+  setup([], undefined, [AuthSettingsWriteScope]);
+  state.updateServerSettings.mockReset().mockResolvedValue(AsyncResult.success(undefined));
+  const setQuitAction = vi.fn(async () => {});
+  vi.stubGlobal("desktopBridge", {
+    getQuitSetting: async () => ({ supported: true, action: "ask", background: false }),
+    setQuitAction,
+  });
+  using _bridge = { [Symbol.dispose]: () => vi.unstubAllGlobals() };
+  await using screen = await mountWelcome();
+  await screen.getByRole("switch", { name: "Keep my work running when I quit Fox" }).click();
+  await vi.waitFor(() => expect(setQuitAction).toHaveBeenCalledExactlyOnceWith("keep"));
+  expect(state.updateServerSettings).toHaveBeenCalledExactlyOnceWith({
+    environmentId: primaryId,
+    input: { patch: { terminalHost: true } },
+  });
+});
 
 it("offers the native permission card during first setup on a Mac", async () => {
   setup([], undefined, [AuthSettingsWriteScope]);
@@ -391,12 +427,14 @@ it("starts with three closed rows, then installs every agent at once and opens t
   ]);
   await using _screen = await mountWelcome();
 
-  expect(pageText()).toContain("This is the one step you need for chatting.");
+  expect(pageText()).toContain(
+    "An agent is a program that reads and changes your code when you ask.",
+  );
   const names = [...document.querySelectorAll("span.font-medium")].map((node) => node.textContent);
   expect(names.slice(0, 3)).toEqual(["Claude Code", "Codex", "Antigravity"]);
   expect(state.startProviderInstall).not.toHaveBeenCalled();
 
-  await click("Set up all");
+  await setUpEach();
   await vi.waitFor(() => expect(state.startProviderInstall).toHaveBeenCalledTimes(3));
   expect(pageText()).toContain("Install Claude Code");
   expect(pageText()).toContain("Step 1 of 2");
@@ -410,7 +448,7 @@ it("starts with three closed rows, then installs every agent at once and opens t
   expect(pageText()).toContain("Installing · 96 of 160 MB");
   // Installs go on while another step is open.
   await click("Skip this step");
-  expect(pageText()).toContain("Bring your work");
+  expect(pageText()).toContain("Open a folder");
   await click("Back");
   expect(pageText()).toContain("Installing · 96 of 160 MB");
   expect(state.cancelProviderInstall).not.toHaveBeenCalled();
@@ -506,7 +544,7 @@ it("opens the next agent once one is ready: a device code for Codex", async () =
   signInsStartWith({ claudeAgent: claudeBrowser(true), codex: codexDeviceCode });
   await using _screen = await mountWelcome();
 
-  await click("Set up all");
+  await setUpEach();
   await vi.waitFor(() => expect(pageText()).toContain("Sign in at claude.ai"));
   expect(pageText()).toContain("Installed · up next");
   expect(state.startProviderAuth).toHaveBeenCalledOnce();
@@ -546,7 +584,7 @@ it("has two steps when the sign-in page finishes the sign-in on this machine", a
   expect(pageText()).toContain("Finish signing in at claude.ai.");
 });
 
-it("shows why an install failed and tries again on Retry", async () => {
+it("shows why an install failed and tries again", async () => {
   setup([agent("claudeAgent", "Claude Code", notInstalled), agent("codex", "Codex")]);
   await using _screen = await mountWelcome();
 
@@ -559,7 +597,7 @@ it("shows why an install failed and tries again on Retry", async () => {
     ),
   );
   await vi.waitFor(() => expect(pageText()).toContain("No network."));
-  await click("Retry");
+  await click("Try again");
   await vi.waitFor(() => expect(state.startProviderInstall).toHaveBeenCalledTimes(2));
 });
 
@@ -653,7 +691,7 @@ it("shows why an install could not start, and never treats or stops another inst
   await click("Set up Codex");
   await vi.waitFor(() => expect(pageText()).toContain(busy));
   expect(pageText()).not.toContain("Installing");
-  button("Retry");
+  button("Try again");
   await click("Cancel setup: Codex");
   await act(async () => {});
   expect(state.cancelProviderInstall).not.toHaveBeenCalled();
@@ -702,8 +740,8 @@ it("keeps a sign-in handed to a terminal from starting again by itself", async (
   await vi.waitFor(() => expect(pageText()).toContain("Sign-in stopped."));
   expect(state.startProviderAuth).not.toHaveBeenCalled();
   button("Start again");
-  // Set up all queues Codex behind it; Claude Code's sign-in still waits for a click.
-  await click("Set up all");
+  // Setting up Codex queues it behind it; Claude Code's sign-in still waits for a click.
+  await setUpEach();
   expect(pageText()).toContain("Sign-in stopped.");
   expect(state.startProviderAuth).not.toHaveBeenCalled();
 });
@@ -717,7 +755,7 @@ it("offers Set up again for a finished agent whose status changes, keeping the o
   signInsStartWith({ claudeAgent: claudeBrowser(true), codex: codexDeviceCode });
   await using _screen = await mountWelcome();
 
-  await click("Set up all");
+  await setUpEach();
   await vi.waitFor(() => expect(pageText()).toContain("Sign in at claude.ai"));
   await act(async () =>
     setProviders([
@@ -895,9 +933,7 @@ it("signs in to Grok Build in one step, with its plan said first and nothing to 
   });
   await using _screen = await mountWelcome();
 
-  expect(pageText()).toContain(
-    "Runs on Cursor. Sign in with your Cursor account; needs a paid Grok Build plan.",
-  );
+  expect(pageText()).toContain("Needs a Cursor account with a paid Grok Build plan.");
   await click("Sign in to Grok Build");
   await vi.waitFor(() =>
     expect(
@@ -939,7 +975,7 @@ it("says Antigravity is how to use Gemini, and replaces a CLI that is too old", 
   ]);
   await using _screen = await mountWelcome();
 
-  expect(pageText()).toContain("Use Gemini models with your Google account");
+  expect(pageText()).toContain("Runs Gemini models. Needs a Google account");
   await click("Set up Antigravity");
   await vi.waitFor(() => expect(state.startProviderInstall).toHaveBeenCalled());
   expect(pageText()).toContain("Version 1.3.4 on this computer is too old");
@@ -1053,4 +1089,143 @@ it("turns computer control on for later while the background service still runs"
     environmentId: primaryId,
     input: { patch: { enableComputerControl: true } },
   });
+});
+
+it("links to OpenCode where the server cannot install it", async () => {
+  setup(
+    [
+      agent("codex", "Codex", notInstalled),
+      agent("opencode", "OpenCode", { ...notInstalled, setup: CANNOT_INSTALL }),
+    ],
+    {
+      opencode: { driver: "opencode", enabled: true },
+    },
+  );
+  await using screen = await mountWelcome();
+  expect(pageText()).toContain("or start free with OpenCode.");
+  expect(pageText()).toContain("OpenCode is not installed yet. Get it, then press Check again.");
+  expect(document.querySelector('a[href="https://opencode.ai"]')?.textContent).toBe("Get OpenCode");
+  await expect.element(screen.getByRole("button", { name: "Check again" })).toBeVisible();
+});
+
+const openCodeOff = {
+  ...notInstalled,
+  enabled: false,
+  status: "disabled",
+  setup: { canInstall: true, canAuthenticate: false },
+} as const;
+const openCodeSettings = (enabled: boolean) => ({ opencode: { driver: "opencode", enabled } });
+
+it("sets OpenCode up with one button: turns it on, installs it and says Ready", async () => {
+  const codex = agent("codex", "Codex", notInstalled);
+  setup([codex, agent("opencode", "OpenCode", openCodeOff)], openCodeSettings(false));
+  state.mutateProviderInstance.mockImplementation(async () => {
+    appAtomRegistry.update(state.config as Atom.Writable<object>, (config) => ({
+      ...config,
+      settings: { providerInstances: openCodeSettings(true), projectSettingsOverrides: {} },
+    }));
+    setProviders([
+      codex,
+      agent("opencode", "OpenCode", { ...openCodeOff, enabled: true, status: "error" }),
+    ]);
+    return AsyncResult.success(undefined);
+  });
+  await using _screen = await mountWelcome();
+  expect(pageText()).not.toContain("Get OpenCode");
+  expect(pageText()).toContain("Some free models may learn from what you send.");
+
+  await click("Set up OpenCode");
+  await vi.waitFor(() => expect(state.startProviderInstall).toHaveBeenCalledOnce());
+  expect(pageText()).toContain("Step 1 of 1");
+  expect(pageText()).toContain("Runs OpenCode's installer.");
+  await click("Show command");
+  expect(pageText()).toContain("curl -fsSL https://opencode.ai/install | bash");
+
+  await act(async () =>
+    setInstall(
+      "opencode",
+      install({ operationId: "opencode-install", phase: "failed", message: "No network." }),
+    ),
+  );
+  await vi.waitFor(() => expect(pageText()).toContain("No network."));
+  await click("Try again");
+  await vi.waitFor(() => expect(state.startProviderInstall).toHaveBeenCalledTimes(2));
+
+  await act(async () => {
+    setInstall("opencode", install({ operationId: "opencode-install", phase: "succeeded" }));
+    setProviders([
+      codex,
+      agent("opencode", "OpenCode", { auth: { status: "unknown" }, setup: openCodeOff.setup }),
+    ]);
+  });
+  await vi.waitFor(() => expect(pageText()).toContain("Ready"));
+  expect(pageText()).not.toContain("Step 1 of 1");
+  expect(state.startProviderAuth).not.toHaveBeenCalled();
+  expect(pageText()).toContain("Some free models may learn from what you send.");
+});
+
+it.each([
+  { had: false, target: "new-chat" },
+  { had: true, target: undefined },
+])("leads from Done to a new chat only for the first agent ($had)", async ({ had, target }) => {
+  setup([agent("codex", "Codex", had ? {} : notInstalled)]);
+  const onDone = vi.fn();
+  const onCancel = vi.fn();
+  await using screen = await render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <WelcomePage
+        environmentId={primaryId}
+        connectAgent
+        startsChat
+        onDone={onDone}
+        onCancel={onCancel}
+      />
+    </RegistryContext.Provider>,
+  );
+  if (!had) {
+    await expect.element(screen.getByRole("button", { name: "Done" })).toBeDisabled();
+    await act(async () => setProviders([agent("codex", "Codex")]));
+  }
+  await screen.getByRole("button", { name: "Done" }).click();
+  if (target === undefined) expect(onCancel).toHaveBeenCalledOnce();
+  else await vi.waitFor(() => expect(onDone).toHaveBeenCalledExactlyOnceWith(target));
+});
+
+it("goes back from Done when the agent was only still being checked on arrival", async () => {
+  setup([
+    agent("codex", "Codex", { installed: false, status: "warning", auth: { status: "unknown" } }),
+  ]);
+  const onDone = vi.fn();
+  const onCancel = vi.fn();
+  await using screen = await render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <WelcomePage
+        environmentId={primaryId}
+        connectAgent
+        startsChat
+        onDone={onDone}
+        onCancel={onCancel}
+      />
+    </RegistryContext.Provider>,
+  );
+  await expect.element(screen.getByRole("button", { name: "Done" })).toBeDisabled();
+  await act(async () => setProviders([agent("codex", "Codex")]));
+  await screen.getByRole("button", { name: "Done" }).click();
+  expect(onCancel).toHaveBeenCalledOnce();
+  expect(onDone).not.toHaveBeenCalled();
+});
+
+it("opens OpenCode's setup from Add more agents while another agent is ready", async () => {
+  setup(
+    [
+      agent("codex", "Codex"),
+      agent("opencode", "OpenCode", { ...openCodeOff, enabled: true, status: "error" }),
+    ],
+    openCodeSettings(true),
+  );
+  await using _screen = await mountWelcome();
+  await click("Add more agents");
+  await click("Set up OpenCode");
+  await vi.waitFor(() => expect(state.startProviderInstall).toHaveBeenCalledOnce());
+  expect(pageText()).toContain("Step 1 of 1");
 });

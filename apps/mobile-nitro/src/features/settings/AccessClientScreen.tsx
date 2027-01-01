@@ -58,13 +58,13 @@ export function AccessClientScreen() {
   return (
     <AccessPage
       title={row?.kind === "link" ? m(msg("Pairing link")) : (name ?? m(msg("Client")))}
-      subtitle={row != null && row.machine !== null ? m(msg("Linked machine")) : undefined}
+      subtitle={row != null && row.machine !== null ? m(msg("Linked computer")) : undefined}
     >
       {row === undefined ? (
         <Note>
           {clientKey.startsWith("link:")
             ? m(msg("This pairing link has been used, revoked, or has expired."))
-            : m(msg("This client isn't listed by any connected environment."))}
+            : m(msg("This client isn't listed by any connected computer."))}
         </Note>
       ) : (
         <>
@@ -207,7 +207,7 @@ function Client({
           <ActionRow
             icon="xmark.circle"
             destructive
-            title={m(msg`Revoke on ${{ count: revocation.targets.length }} environments`)}
+            title={m(msg`Revoke on ${{ count: revocation.targets.length }} computers`)}
             busy={busy === "all"}
             disabled={busy !== null}
             busyTitle={m(msg("Revoking…"))}

@@ -103,7 +103,7 @@ extension NSMenu {
         [weak self] text in
         guard let self, transcript.items.contains(where: { $0.runID == run && $0.state == .queued })
         else { return }
-        changeChat { try await self.server.send(.editQueued(self.id, runID: run, text: text)) }
+        changeChat { try await self.server.send(.editQueued(self.id, runID: run, text: text, expected: item.text)) }
       }
     }
 

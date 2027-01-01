@@ -2,11 +2,15 @@
 
 # Fox
 
-**Run coding agents side by side on your Mac.** Ask Claude Code to plan a change. Give Codex and Muse Code separate branches, then have Grok Build review the diff. Fox keeps the terminal and browser preview beside the chat. Agents can look up the same code graph and saved decisions.
+Fox runs coding agents side by side on your Mac. They split big jobs as a swarm, share a code graph and memory, and learn from checks that failed. You see every pane and review the result.
 
-Works with Claude Code, Codex, DeepSeek, Grok Build, Muse Code, Google Antigravity (Gemini), GitHub Copilot, OpenCode, Kiro, Pi, fx and other ACP agents.
+- **Multi-agent.** Up to four panes in a tab, with agents and terminals next to each other. Zoom one while the others run. They keep working when you close the window, and **Needs you** lists the ones that wait for an answer.
+- **Swarms.** A lead splits the job between 1 to 64 workers, each on its own branch and folder copy. Message one worker or the whole group, and see where branches overlap before you merge.
+- **Shared memory.** Every agent can look up callers in the code graph and the reasons behind earlier decisions.
+- **Self-improving.** With learning on, a failed check becomes a suggested rule for later chats. No agent gets it until you approve it. [How learning works](#recursive-learning-and-self-improvement)
+- **Decision engine**. [Small choices, made on your Mac](#decision-engine).
 
-[Install beta 5](#install-beta-5) · [Use cases](#use-cases) · [Features](#features) · [Supported agents](#supported-agents) · [User guide](./docs/user/README.md) · [foxapp.us](https://foxapp.us)
+[Install beta 6](#install-beta-6) · [Use cases](#use-cases) · [Features](#features) · [Supported agents](#supported-agents) · [User guide](./docs/user/README.md) · [foxapp.us](https://foxapp.us)
 
 ![A lead and two workers check a basket before an approved edit adds a pickup receipt](./docs/images/real-tour.gif)
 
@@ -16,9 +20,9 @@ _Follow a pickup receipt from the first prompt to a $10 preview. Sped up._
 
 ## Contents
 
-- **Work together** · [Groups](#agent-groups) · [Code graph and memory](#code-graph-and-memory) · [Ready and Map](#ready-and-map) · [Skills](#skills-from-idea-to-release) · [Terminals](#terminals-and-panes)
+- **Work together** · [Groups](#agent-groups) · [Code graph and memory](#code-graph-and-memory) · [Ready and Map](#ready-and-map) · [Skills](#skills-from-idea-to-release) · [Terminals](#terminals-and-panes) · [Native Mac app](#native-mac-app)
 - **Try it out** · [Computer control](#computer-control) · [Preview](#preview) · [Data](#data-work) · [Learning](#recursive-learning-and-self-improvement) · [Race](#race)
-- **Set up Fox** · [Phone](#phone) · [Looks](#looks) · [Companies](#fox-for-companies) · [Install](#install-beta-5) · [Agents](#supported-agents) · [Local models](#local-models)
+- **Set up Fox** · [Phone](#phone) · [Looks](#looks) · [Companies](#fox-for-companies) · [Install](#install-beta-6) · [Agents](#supported-agents) · [Decision engine](#decision-engine) · [Local models](#local-models)
 - **Reference** · [Tokens](#how-fox-uses-tokens) · [Keys](#keys) · [Commands](#commands) · [Settings](#settings) · [Privacy](#privacy) · [Limits](#beta-limits)
 - **Project** · [Architecture](#how-fox-is-built) · [Development](#development) · [FAQ](#questions-and-answers) · [Credits](#credits) · [Licence](#licence)
 
@@ -26,9 +30,9 @@ _Follow a pickup receipt from the first prompt to a $10 preview. Sped up._
 
 ### Migrate an invoice field
 
-The billing code and pickup API both read `count`. Start a group with Claude Code as lead to try the recorded migration with different agents.
+The billing code and pickup API both read `count`. Start a group with one lead and two workers.
 
-> Give Codex billing and Muse Code the pickup API. Rename count to quantity. List the callers of parseInvoice, run the tests together and leave the branches for review.
+> Give one worker billing and another the pickup API. Rename count to quantity. List the callers of parseInvoice, run the tests together and leave the branches for review.
 
 ![Fox lists the three callers of parseInvoice and reports seven passing tests](./docs/images/real-migrate.gif)
 
@@ -38,7 +42,7 @@ Check an invoice saved before the rename. Its total should stay the same.
 
 ### Check the checkout button on a phone
 
-Give Google Antigravity a screenshot of the problem. Ask Grok Build to review the CSS.
+Give one worker a screenshot of the problem. Ask a second one to review the CSS.
 
 > Open the basket at 390 px. Give Checkout the full row and at least 48 px of height. Keep the page margins and show me the desktop layout too.
 
@@ -93,7 +97,7 @@ _An agent can summarize recent work for different readers._
 
 ### Agent groups
 
-Give one agent the lead. Each worker editing code gets a Git branch and a separate working copy, called a worktree. Open any worker’s chat to read its progress or change its task. A [group](./docs/user/subagents.md) can run 16 workers at once by default. You can set the limit from 1 to 64. [Pair your own computers](./docs/user/remote-access.md#pair-your-own-computers) to run one group across them. Fox uses the computer with the smallest share of worker slots in use, then uses free memory to break ties.
+Give one agent the lead. Each worker editing code gets a Git branch and a separate folder copy (a Git worktree). Open any worker’s chat to read its progress or change its task. A [group](./docs/user/subagents.md) can run 16 workers at once by default. You can set the limit from 1 to 64. [Pair your own computers](./docs/user/remote-access.md#pair-your-own-computers) to run one group across them. Fox uses the computer with the smallest share of worker slots in use, then uses free memory to break ties.
 
 ![The Greenhouse lead and two Sol workers check the basket total and pickup details](./docs/images/real-group.gif)
 
@@ -166,6 +170,39 @@ Split a tab into up to four panes. Drag a pane to move it or drop it in the midd
 
 _Split the terminal, drag Git above the tests and expand the log. Sped up._
 
+### Native Mac app
+
+Fox-App is a native app for the Mac, written in Swift. It connects to Fox on another computer, where your agents run. It is in testing on TestFlight, and there is no public test link yet. Fox 2 beta 6 stays the full app and [the download](#install-beta-6).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/mac-window-dark-1920.webp">
+  <img alt="A chat about an invoice total in Fox-App. The agent changed two files, ran the tests and asks to run a git commit." src="./docs/images/mac-window-light-1920.webp">
+</picture>
+
+_An invoice chat in Fox-App, with sample data._
+
+What works today:
+
+- **Connect with a link.** In Fox on the other computer, open **Settings → Sharing & access** and create a pairing link. Paste it into Fox-App.
+- **Your computers in one window.** One list shows the chats of all connected computers, and **Needs you** collects their questions and requests. When a computer goes offline, you can still read the chats you had open.
+- **Chats and terminals together.** Put a chat beside a terminal or a chat from another computer. Drag a tab or a chat from the list to the side of a pane to split it.
+- **Clear requests.** A request shows the exact command in colour and the folder it runs in. Choose **Decline** or **Approve**, or write a message to send the agent another way.
+- **Looks.** Go from the standard look to a full terminal look with a fixed-width font and prompt signs.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/mac-computers-dark-1440.webp">
+  <img alt="The chat list in Fox-App. Two of the chats carry a small mark with the letter L, because they run on the computer Laptop." src="./docs/images/mac-computers-light-1440.webp">
+</picture>
+
+_Chats of two computers. The mark L stands for Laptop._
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/mac-request-dark-1440.webp">
+  <img alt="A card says that Codex wants to run a command. It shows the git commit command in colour, the folder invoices, and the buttons Decline and Approve." src="./docs/images/mac-request-light-1440.webp">
+</picture>
+
+_A request to run a command._
+
 ### Computer control
 
 On macOS 14 or later, open **Settings → Computer control** and grant the requested permissions. Set the chat to **Full access**. When an app exposes its accessibility controls, Fox can read fields and press buttons directly. Move the pointer to pause or click **Stop**. [Setup guide](./docs/user/computer-control.md)
@@ -233,7 +270,7 @@ Open a [pairing link](./docs/user/remote-access.md#pair-over-a-lan-or-private-ne
 
 _A chat and its test results fit a 400-pixel mobile browser._
 
-Fox-App, the native companion for Mac, iPhone and iPad, connects to a running Fox server. It is waiting for Apple’s review.
+A companion app for iPhone and iPad is in testing. On the Mac, see [Fox-App](#native-mac-app).
 
 ### Looks
 
@@ -253,18 +290,29 @@ Use a [managed policy](./docs/user/managed-policy.md) to set defaults, lock sett
 
 ![Illustration of a desktop-only policy on three Macs](./docs/images/scene-policy-poster.webp)
 
-## Install beta 5
+## New in beta 6
 
-Fox 2 beta 5 is free. It requires an Apple silicon Mac with macOS 13 or later. Computer control needs macOS 14 or later.
+- **Goals.** Type `/goal` and what must be true. The agent goes on until your checks pass or a limit is met.
+- **Add to project.** One button brings the result of a chat into your project, and **Undo** takes it back.
+- **Go through the steps.** See the files as they were at any command or edit, and start again from there.
+- **Open on another device.** Scan a code to watch a chat or terminal, or to work in it, from your phone or another computer.
+- **Pages before and after.** When a chat changes how a web project looks, see each page before and after.
+- **Models on your computer.** Download a small model for the decision engine, or one that writes titles and commit messages.
 
-1. Download [Fox-2.0.0-beta.5-arm64.dmg](https://github.com/ManavA/fox-app/releases/download/v2.0.0-beta.5/Fox-2.0.0-beta.5-arm64.dmg).
-2. If you’re updating from beta 2, let agents and terminals finish, then quit Fox. Open the DMG and drag Fox to **Applications**. Replace the old copy once by hand. Your chats, settings and memory stay.
-3. Open Fox. Setup finds installed agents. For Codex or Claude Code, choose **Set up** to install the CLI and sign in with your existing subscription. Neither requires an API key for this.
+[Everything new in beta 6](./docs/releases/2.0.0-beta.6.md)
+
+## Install beta 6
+
+Fox 2 beta 6 is free. It requires an Apple silicon Mac with macOS 13 or later. Computer control needs macOS 14 or later.
+
+1. Download [Fox-2.0.0-beta.6-arm64.dmg](https://github.com/ManavA/fox-app/releases/download/v2.0.0-beta.6/Fox-2.0.0-beta.6-arm64.dmg).
+2. Open the DMG and drag Fox to **Applications**. If you have an older Fox, let agents and terminals finish and quit it first, then replace the old copy. Your chats, settings and memory stay. Beta 5 can also update itself under **Settings → About**.
+3. Open Fox. Setup finds installed agents. For Codex or Claude Code, choose **Set up** to install the CLI and sign in with your existing subscription. Neither requires an API key for this. Without an account, let Fox install OpenCode and start with its free models. Some of them may learn from what you send, so do not use them for private code.
 4. Click **Add project**, select a folder and start a chat. Try “Where does this app start, and how do I run its tests? Leave the files unchanged.”
 
-Open Fox from **Applications** for future automatic updates. Fox downloads them in the background and waits for active work when you choose to install.
+Open Fox from **Applications** for future automatic updates. Fox downloads them in the background and installs them while you are away, when you quit, or after at most a day. It never ends a running turn for an update.
 
-[Release notes](./docs/releases/2.0.0-beta.5.md) · [Installation guide](./docs/user/install.md)
+[Release notes](./docs/releases/2.0.0-beta.6.md) · [Installation guide](./docs/user/install.md)
 
 ## Supported agents
 
@@ -285,7 +333,7 @@ Choose providers on the machine running the agent in **Settings → Providers**.
 | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | [Codex](./docs/user/providers-codex.md)                               | Welcome **Set up** or `codex login`. Reasoning levels and image generation on supported models.                                                |
 | [Claude Code](./docs/user/providers-claude.md)                        | Welcome **Set up** or `claude auth login`. MCP sign-in and Claude in Chrome.                                                                   |
-| [OpenCode](./docs/user/providers-opencode.md)                         | Install the CLI and run `opencode auth login`. Local CLI or an external OpenCode server.                                                       |
+| [OpenCode](./docs/user/providers-opencode.md)                         | Welcome **Set up**, no account needed for the free models. Local CLI or an external OpenCode server.                                           |
 | [Antigravity](./docs/user/providers-antigravity.md)                   | Welcome **Set up**, then sign in with Google. Gemini models over ACP with a separate Fox sign-in.                                              |
 | [GitHub Copilot](./docs/user/providers-copilot.md)                    | Install the Copilot CLI and sign in through Fox. Account models and project agents from `.github/agents`.                                      |
 | [Grok Build](./docs/user/providers-grok.md)                           | **Sign in** on Welcome or in Settings. Image attachments and mid-turn text steering.                                                           |
@@ -297,11 +345,33 @@ Choose providers on the machine running the agent in **Settings → Providers**.
 
 </details>
 
+## Decision engine
+
+A swarm makes many small choices. Does this worker need you, or did it only report? Which saved note belongs to this task? What should a reviewer check first? A full agent turn is too slow for that.
+
+The engine gets the situation and a short list of allowed answers. Fixed rules go first. If they leave the choice open, a local decision model can pick an answer and say how sure it is. If it is unsure, the question goes to the agent or to you. Fox turns a model on for a kind of choice only if it clearly beats the built-in rules on that computer. Fox is an agent multiplexer and swarm coordinator. It never routes your chats to models or providers, and the decision engine never decides to delete, send, buy or approve.
+
+PPLX Decider Flash is the recommended model for small choices. On 2026-12-30, we ran it and Clef-Flash on an NVIDIA RTX 4070 Ti SUPER using the same 198 cases. We wrote the cases ourselves. PPLX Decider Flash chose correctly in 184 cases, took about 40 ms per answer and used 4 GB of graphics memory. Clef-Flash chose correctly in 177 cases, took about 60 ms per answer and used 6.2 GB of graphics memory. The difference in correct answers was small.
+
 ## Local models
 
 Connect Ollama or LM Studio as a [text generator](./docs/user/text-generation.md) for chat titles and commit messages. You can also use [dictation](./docs/user/voice-input.md) and have replies read aloud.
 
 A local model can suggest edits to skills you’ve saved. If you enable testing, Codex compares results with and without the change on past work or faults Fox adds for the trial. Fox shows what changed and what the trial measured. You can use the edit and undo it later. Learning rules from failed checks requires no local model.
+
+Open **Settings → Local models** to see the models Fox can download, with each model’s job, size and licence. **Try on this Mac** or **Try on this computer** compares the model with the built-in rules. Fox turns it on for a kind of choice only if it clearly beats those rules on that computer.
+
+We ran the recommended model on a Mac with an M4 Max and on Linux with an NVIDIA card, which needs driver 580 or newer. It gave the same number of correct answers on both: 184 of 198. Linux with AMD graphics is built in but not tested yet.
+
+Perplexity’s PPLX Decider Flash is the first choice for small decisions. It has 4 billion parameters and uses the Apache 2.0 licence. The download is 3.8 GB. It uses about 4.5 GB of graphics memory or Mac memory. Fox starts it only when about 6.3 GB are free.
+
+| Model                            | Job                             | Download | Memory, estimated |
+| -------------------------------- | ------------------------------- | -------: | ----------------: |
+| PPLX Decider Flash by Perplexity | Recommended for small choices   |  3.82 GB |       4.5 GB free |
+| Clef-Flash by Cloudflare         | Small choices                   |   6.7 GB |             10 GB |
+| Clef by Cloudflare               | Small choices, larger computers |  19.5 GB |             26 GB |
+| Clef-2 by Cloudflare             | Small choices, larger computers |    33 GB |             43 GB |
+| Qwen3.5-4B                       | Titles and commit messages      |     3 GB |            5.3 GB |
 
 ## How Fox uses tokens
 

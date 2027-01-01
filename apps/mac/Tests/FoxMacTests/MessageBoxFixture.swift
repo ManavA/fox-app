@@ -4,7 +4,7 @@ import Testing
 @testable import FoxKit
 @testable import FoxMac
 
-actor NoticeProbe: FoxServer, ChatNoticeServer, FileNameSource, TeamServer, ComposerServer, ChatProgramServer {
+actor NoticeProbe: FoxServer, ChatNoticeServer, FileNameSource, TeamServer, ComposerServer, ChatProgramServer, CopyFilesHost {
   private(set) var calls = [String]()
   private let inner = FixtureServer()
   var fails = false
@@ -50,6 +50,9 @@ actor NoticeProbe: FoxServer, ChatNoticeServer, FileNameSource, TeamServer, Comp
   nonisolated func clashes() -> AsyncThrowingStream<[ChatClash], Error> { AsyncThrowingStream { _ in } }
   func tellClash(_ id: String) async throws { try note("tell \(id)") }
   func cancelHandoff(_ chat: String, handoff: String) async throws { try note("keep \(handoff)") }
+
+  nonisolated func copyQuestions(_ chat: String) -> AsyncThrowingStream<CopyQuestion?, Error> { AsyncThrowingStream { _ in } }
+  func copyFiles(_ chat: String, files: [String], folders: [String]) async throws { try note("copy \(files) \(folders)") }
 
   var uploadFails = false
   func failUpload(_ value: Bool) { uploadFails = value }

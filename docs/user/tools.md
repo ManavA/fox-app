@@ -1,18 +1,18 @@
 # MCP servers and skills
 
-Fox can add MCP servers to the agent sessions on an environment and hide skills from its
+Fox can add MCP servers to the agent sessions on a computer and hide skills from its
 agents. Add, edit and remove servers in **Settings → Tools**, or ask an agent to add one: it asks you
 for any key in a private card. Either way, a value marked **Secret** goes to Fox's secret store,
-never into settings.json. You can also edit the environment's `<t3-home>/userdata/settings.json`
+never into settings.json. You can also edit the computer's `<t3-home>/userdata/settings.json`
 (`~/.fox/userdata/settings.json` by default) yourself. Fox reads the file as soon as it's saved.
 Agent sessions get the change when they next start.
 
-The mobile app lists each server once for all your environments. Tap one to sign in, change it, or add
-it to more environments. A server's saved secrets stay on the environment that has them, so adding it
+The mobile app lists each server once for all your computers. Tap one to sign in, change it, or add
+it to more computers. A server's saved secrets stay on the computer that has them, so adding it
 to another one asks for them again.
 
 **Found in your agents** lists the servers Claude, Codex, Grok Build, Kiro,
-GitHub Copilot, Antigravity and fx load from their own config files on that environment. **Add** copies one
+GitHub Copilot, Antigravity and fx load from their own config files on that computer. **Add** copies one
 into Fox's list, so every agent gets it. `${NAME}` references come along; keys and other values
 written into the agent's config don't, so the form asks for them again. Fox never changes those
 files. A server that signs in with OAuth needs signing in again in Fox.
@@ -39,7 +39,7 @@ works as written. Never put a key or token in this file. Name an environment var
 }
 ```
 
-Fox fills in variables when an agent session starts, from the environment Fox runs in. On
+Fox fills in variables when an agent session starts, from the computer Fox runs in. On
 macOS and Linux it also reads them from your login shell, so an `export` in your shell profile works
 for the desktop app too. A server that names a variable that isn't set is left out of the session,
 and the server log says which variable.
@@ -77,8 +77,8 @@ an agent, keep the server in that agent's own config instead.
 
 The gateway also starts your Fox command servers on demand, for every agent that gets them. The
 first session starts the server and saves the tool list the agent receives. Later sessions in the same project,
-including other worktrees, see those tools immediately and start the server on first use.
-Changing the server or its environment can require a new list. Servers that return a list
+including other folder copies, see those tools immediately and start the server on first use.
+Changing the server or its computer can require a new list. Servers that return a list
 in multiple pages start with every session because the next page can depend on that process.
 
 After 15 minutes, or longer if the server requests it, the next session that uses the server
@@ -246,7 +246,7 @@ checks the connection. To use a different port, set
 
 ## Skills
 
-`"disabledSkills": ["grill-me"]` hides those skills from agents on the environment. Use each skill's
+`"disabledSkills": ["grill-me"]` hides those skills from agents on the computer. Use each skill's
 exact name. Only Claude, Codex, OpenCode and GitHub Copilot apply it; other agents have no way to hide one skill, so they
 can still use it.
 
@@ -270,7 +270,7 @@ file, `projectSettingsOverrides`, keyed by project id, changes these for one pro
 }
 ```
 
-A server with a command or URL is added to the project, replacing an environment server of the same
-name. One with only `"enabled"` switches an environment server off or on for the project. Under
-`disabledSkills`, `true` hides a skill in the project and `false` brings back one the environment
+A server with a command or URL is added to the project, replacing a computer server of the same
+name. One with only `"enabled"` switches a computer server off or on for the project. Under
+`disabledSkills`, `true` hides a skill in the project and `false` brings back one the computer
 hides.

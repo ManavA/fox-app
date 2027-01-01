@@ -173,6 +173,7 @@ export const makeComputer = Effect.fn("makeComputer")(function* (
   return {
     id: descriptor.environmentId,
     context,
+    main: () => main,
     pairs,
     memory: Context.get(context, MemorySync.MemorySync),
     until,

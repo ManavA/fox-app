@@ -275,7 +275,7 @@ function AgentChoices({ view, saving, change }: StepProps) {
             dimmed
             title={
               online.length === 0
-                ? m(msg("None of these environments is connected. What you entered is kept."))
+                ? m(msg("None of these computers is connected. What you entered is kept."))
                 : pending
                   ? m(msg("Searching the registry..."))
                   : m(msg("No compatible agents found"))
@@ -297,8 +297,8 @@ export function AddProviderDetailsScreen() {
       <SheetPage title={view.title}>
         <Note key="gone">
           {view.several
-            ? m(msg("None of these environments is connected. What you entered is kept."))
-            : m(msg("The environment is not connected. Reconnect it and try again."))}
+            ? m(msg("None of these computers is connected. What you entered is kept."))
+            : m(msg("The computer is not connected. Reconnect it and try again."))}
         </Note>
       </SheetPage>
     );
@@ -385,7 +385,7 @@ function ProviderDetails(
               )
             : m(
                 msg(
-                  "Adding it downloads the agent onto each environment you chose, which can take a few minutes.",
+                  "Adding it downloads the agent onto each computer you chose, which can take a few minutes.",
                 ),
               ),
       )}

@@ -53,7 +53,7 @@ export function ConnectOnboardingScreen() {
                 items: [
                   {
                     id: "refresh",
-                    title: m(msg("Refresh environments")),
+                    title: m(msg("Refresh computers")),
                     systemImage: "arrow.clockwise",
                   },
                 ],

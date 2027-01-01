@@ -55,7 +55,15 @@ import {
 const RETRY_BASE_DELAY_MS = 1_000;
 const LEARNED_ROUTE_SAVE_RETRY_DELAY_MS = 1_000;
 const RETRY_MAX_DELAY_MS = 300_000;
+// Somebody is looking at a session that worked before, and a network that returns without
+// a signal is only found by trying.
+const VISIBLE_RETRY_MAX_DELAY_MS = 5_000;
 const SESSION_LOSS_RETRY_DELAY_MS = 250;
+// A dial sent into a dead network repeats its handshake ever more rarely, so it can hang for
+// many seconds after the network is back. A host that answers meanwhile gets a new dial.
+const STUCK_DIAL_CHECK_AFTER = "2 seconds";
+const STUCK_DIAL_CHECK_EVERY = "1 second";
+const STUCK_DIAL_MIN_GRACE_NANOS = Duration.toNanosUnsafe("1 second");
 // Someone is approving this device on the host; check back soon rather than climbing the ladder.
 const APPROVAL_PENDING_RETRY_DELAY_MS = 4_000;
 // A request lives 10 minutes; past that nobody is approving, so a forgotten device backs off.
@@ -97,6 +105,8 @@ const UNANSWERED_REQUEST_CHECK_NANOS = Duration.toNanosUnsafe("1 second");
 const REMOTE_SILENT_SOCKET_MIN_NANOS = Duration.toNanosUnsafe("1 second");
 const REMOTE_SILENT_SOCKET_HOST_CHECKS = 5n;
 const REMOTE_SILENT_SOCKET_MAX_NANOS = Duration.toNanosUnsafe("2500 millis");
+// A busy host can answer a fresh request before a probe that waits in its queue.
+const FOREGROUND_SILENT_SOCKET_NANOS = Duration.toNanosUnsafe("3 seconds");
 const BACKOFF_RESET_AFTER_MS = 30_000;
 // Long enough for a message sent right before leaving the app, or once its upload is done.
 const CONNECTS_AFTER_USE_MS = 30_000;
@@ -232,7 +242,8 @@ type EstablishmentEvent =
       readonly exit: Exit.Exit<EstablishedLease, TracedAttemptFailure>;
     }
   | { readonly _tag: "Interrupted"; readonly resetRetry: boolean }
-  | { readonly _tag: "TimedOut" };
+  | { readonly _tag: "TimedOut" }
+  | { readonly _tag: "DialStuck" };
 
 export interface EnvironmentSupervisorOptions {
   readonly initiallyDesired?: boolean;
@@ -253,8 +264,12 @@ export interface EnvironmentSupervisorOptions {
   readonly rememberConnectedRoute?: (routeId: string) => Effect.Effect<void>;
 }
 
-function retryDelayMs(failureCount: number, random: number): number {
-  const ceiling = Math.min(RETRY_MAX_DELAY_MS, RETRY_BASE_DELAY_MS * 2 ** (failureCount + 1));
+function retryDelayMs(
+  failureCount: number,
+  random: number,
+  maxDelayMs = RETRY_MAX_DELAY_MS,
+): number {
+  const ceiling = Math.min(maxDelayMs, RETRY_BASE_DELAY_MS * 2 ** (failureCount + 1));
   return Math.round(ceiling / 2 + (ceiling / 2) * random);
 }
 
@@ -419,6 +434,8 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   let unusedSinceMs: number | null = null;
   let backgroundWorkChanged = false;
   const { appState } = wakeups;
+  const isVisible = () =>
+    wakeups.isVisible?.() ?? (appState !== undefined && appState.current() !== "background");
   if (appState !== undefined) {
     const clock = yield* Clock.Clock;
     let closed = appState.current() === "background";
@@ -1323,6 +1340,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     lease: ConnectedLease,
     routeKind: ConnectionRouteKind | undefined,
     longResume: boolean,
+    foreground: boolean,
   ) {
     const startedAt = yield* Clock.monotonicTimeNanos;
     yield* Effect.sleep(SILENT_SOCKET_CHECK_AFTER);
@@ -1334,6 +1352,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     // Frames that queued while the app was suspended have drained by now, so
     // a later frame shows the path still works.
     const framesBefore = yield* lease.session.inboundFrames;
+    if (lease.session.ping !== undefined) yield* lease.session.ping;
     const socketSilent = lease.session.inboundFrames.pipe(
       Effect.map((frames) => frames === framesBefore),
     );
@@ -1351,13 +1370,16 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         yield* Effect.sleep(SILENT_SOCKET_RECHECK_EVERY);
         checkedAt = yield* Clock.monotonicTimeNanos;
       }
-      if (!answersQuickly(routeKind) && !longResume) {
+      if (foreground || (!answersQuickly(routeKind) && !longResume)) {
         const answeredAt = yield* Clock.monotonicTimeNanos;
         const scaled =
           REMOTE_SILENT_SOCKET_MIN_NANOS +
           REMOTE_SILENT_SOCKET_HOST_CHECKS * (answeredAt - checkedAt);
-        const silentAfter =
-          scaled < REMOTE_SILENT_SOCKET_MAX_NANOS ? scaled : REMOTE_SILENT_SOCKET_MAX_NANOS;
+        const silentAfter = foreground
+          ? FOREGROUND_SILENT_SOCKET_NANOS
+          : scaled < REMOTE_SILENT_SOCKET_MAX_NANOS
+            ? scaled
+            : REMOTE_SILENT_SOCKET_MAX_NANOS;
         const remaining = silentAfter - (answeredAt - startedAt);
         if (remaining > 0n) yield* Effect.sleep(Duration.nanos(remaining));
       }
@@ -1436,15 +1458,14 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       let longResume = isLongResume(next);
       let resuming = isResume(next);
       const startSilentSocketCheck = Effect.gen(function* () {
-        silentSocket = yield* Effect.forkChild(awaitSilentSocket(lease, routeKind, longResume));
+        silentSocket = yield* Effect.forkChild(
+          awaitSilentSocket(lease, routeKind, longResume, toleratesMiss),
+        );
         recheck = false;
       });
-      // The web and desktop foreground probe allows a busy host 15 seconds,
-      // and a busy host can answer a fresh request before a queued probe.
       const armSilentSocketCheck = Effect.fnUntraced(function* (signal: ConnectedLeaseSignal) {
-        if (isForegroundProbe(signal)) return;
         if (silentSocket !== undefined) {
-          recheck = true;
+          recheck ||= !isForegroundProbe(signal);
           return;
         }
         yield* startSilentSocketCheck;
@@ -1582,6 +1603,36 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     }
   });
 
+  let lastConnected: PreparedConnection | undefined;
+  // Never set twice in a row, so a dial that is only slow gets its full time.
+  let redialed = false;
+  const dialStuck = Effect.fnUntraced(function* (
+    host: PreparedConnection,
+    setup: EstablishmentProgress,
+  ) {
+    yield* Effect.sleep(STUCK_DIAL_CHECK_AFTER);
+    for (;;) {
+      const askedAt = yield* Clock.monotonicTimeNanos;
+      const check = yield* driver.checkHost(host);
+      if (check === "answered") {
+        const took = (yield* Clock.monotonicTimeNanos) - askedAt;
+        const grace = 2n * took;
+        yield* Effect.sleep(
+          Duration.nanos(grace > STUCK_DIAL_MIN_GRACE_NANOS ? grace : STUCK_DIAL_MIN_GRACE_NANOS),
+        );
+        // SSH setup has its own limits and may download a server release.
+        if (setup.preparingTarget?._tag === "SshConnectionTarget") return yield* Effect.never;
+        const opening = yield* SubscriptionRef.get(openingSession);
+        const opened =
+          Option.isSome(opening) && opening.value.opened !== undefined
+            ? yield* opening.value.opened
+            : false;
+        return yield* opened ? Effect.never : Effect.void;
+      }
+      yield* Effect.sleep(STUCK_DIAL_CHECK_EVERY);
+    }
+  });
+
   // Advanced as a session goes live and kept across loop restarts, so no two sessions share one.
   let generation = 0;
   const runAttempt = Effect.fnUntraced(function* (
@@ -1635,6 +1686,13 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           resetRetry,
         })),
       ),
+      (adopting === undefined &&
+      !redialed &&
+      lastConnected !== undefined &&
+      lastConnected.target._tag !== "SshConnectionTarget"
+        ? dialStuck(lastConnected, setupProgress)
+        : Effect.never
+      ).pipe(Effect.map((): EstablishmentEvent => ({ _tag: "DialStuck" }))),
       // Each route may use the full setup time before the next is tried, and
       // each route that reaches synchronizing adds its own snapshot budget, so
       // a route that fails late does not eat the next route's time.
@@ -1679,6 +1737,18 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       stalledSshRouteIds.clear();
     }
 
+    redialed = establishment._tag === "DialStuck";
+    if (establishment._tag === "DialStuck") {
+      if (lastConnected !== undefined) {
+        yield* Ref.set(lastRouteId, Option.some(connectionRouteId(lastConnected.target)));
+      }
+      return {
+        _tag: "Interrupted",
+        established: false,
+        stable: false,
+        resetRetry: true,
+      } satisfies AttemptOutcome;
+    }
     if (establishment._tag === "Interrupted") {
       return {
         _tag: "Interrupted",
@@ -1754,6 +1824,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     );
     const connectedAt = yield* Clock.currentTimeMillis;
     generation = nextGeneration;
+    lastConnected = connectedLease.prepared;
     yield* Ref.set(activeLease, Option.some(connectedLease));
     yield* setLease(prepared, Option.some(connectedLease.prepared));
     yield* setLease(session, Option.some(connectedLease.session));
@@ -2024,6 +2095,12 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         backoffFailures > 1 &&
         error.httpStatus === undefined &&
         (error.reason === "network" || error.reason === "transport" || error.reason === "timeout");
+      const maxDelayMs =
+        isVisible() &&
+        error.httpStatus !== 429 &&
+        (lastConnected !== undefined || target._tag === "PrimaryConnectionTarget")
+          ? VISIBLE_RETRY_MAX_DELAY_MS
+          : RETRY_MAX_DELAY_MS;
       const delayMs = awaitingApproval
         ? APPROVAL_PENDING_RETRY_DELAY_MS
         : firstLoss
@@ -2033,7 +2110,11 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
                 APPROVAL_PENDING_RETRY_DELAY_MS,
                 retryDelayMs(backoffFailures - 1, yield* Random.next),
               )
-            : retryDelayMs(retryAfterWake ? 0 : backoffFailures - 1, yield* Random.next);
+            : retryDelayMs(
+                retryAfterWake ? 0 : backoffFailures - 1,
+                yield* Random.next,
+                maxDelayMs,
+              );
       pendingRetry = Option.map(attemptSpan, (previousAttempt) => ({
         previousAttempt,
         failureCount,

@@ -1,9 +1,9 @@
+import { motionTiming } from "../../motion";
 import { observeResize } from "~/lib/observeResize";
 import { shouldAnimateComposerRestingTransition } from "../composerFooterLayout";
 import { useEffect, useLayoutEffect, useRef } from "react";
 
 const COMPOSER_RESTING_TRANSITION_CLEANUP_BUFFER_MS = 50;
-const COMPOSER_RESTING_TRANSITION_EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
 const COMPOSER_RESTING_CONTROLS_ARRIVAL_DRIFT_PX = 4;
 
 export function useComposerRestingTransition(
@@ -129,6 +129,7 @@ export function useComposerRestingTransition(
     }
     clearTransitionStyles();
 
+    const { easing } = motionTiming("move");
     const nextRect = element.getBoundingClientRect();
     const nextHeight = nextRect.height;
     // The chat view resize-observes the overlay to place the timeline
@@ -197,7 +198,7 @@ export function useComposerRestingTransition(
         [{ height: `${previousHeight}px` }, { height: `${nextHeight}px` }],
         {
           duration,
-          easing: COMPOSER_RESTING_TRANSITION_EASING,
+          easing,
           fill: "both",
         },
       );
@@ -236,7 +237,7 @@ export function useComposerRestingTransition(
             [{ transform: `translate(${offsetX}px, ${offset}px)` }, { transform: "none" }],
             {
               duration,
-              easing: COMPOSER_RESTING_TRANSITION_EASING,
+              easing,
             },
           ),
         );
@@ -278,7 +279,7 @@ export function useComposerRestingTransition(
               ],
               {
                 duration,
-                easing: COMPOSER_RESTING_TRANSITION_EASING,
+                easing,
               },
             ),
           );
@@ -301,7 +302,7 @@ export function useComposerRestingTransition(
                 duration: nextIsCollapsed ? duration : duration / 2,
                 delay: nextIsCollapsed ? 0 : duration / 2,
                 fill: "backwards",
-                easing: COMPOSER_RESTING_TRANSITION_EASING,
+                easing,
               },
             ),
           );
@@ -320,7 +321,7 @@ export function useComposerRestingTransition(
               duration: nextIsCollapsed ? duration : duration / 2,
               delay: nextIsCollapsed ? 0 : duration / 2,
               fill: "backwards",
-              easing: COMPOSER_RESTING_TRANSITION_EASING,
+              easing,
             }),
           );
         }

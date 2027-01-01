@@ -698,9 +698,7 @@ export async function resolveFileAttachmentUrl(input: {
   if (result._tag === "Failure") throw squashAtomCommandFailure(result);
   const url = resolveAssetUrl(input.httpBaseUrl, result.value.relativeUrl);
   if (url === null)
-    throw new Error(
-      (await getMessages())(msg("The environment returned an invalid attachment URL.")),
-    );
+    throw new Error((await getMessages())(msg("The computer returned an invalid attachment URL.")));
   return url;
 }
 
@@ -729,8 +727,7 @@ export async function prepareRevertedMessageAttachments(input: {
       });
       if (result._tag === "Failure") throw squashAtomCommandFailure(result);
       const url = resolveAssetUrl(input.httpBaseUrl, result.value.relativeUrl);
-      if (url === null)
-        throw new Error(m(msg("The environment returned an invalid attachment URL.")));
+      if (url === null) throw new Error(m(msg("The computer returned an invalid attachment URL.")));
       const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
       if (!response.ok)
         throw new Error(m(msg`Could not restore attachment: ${{ name: attachment.name }}`));

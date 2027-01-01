@@ -383,7 +383,7 @@ describe("PiProvider", () => {
       );
       assert.deepEqual(descriptors("columbia-codex/gpt-6.1-sol")[1], {
         id: "serviceTier",
-        label: "Service Tier",
+        label: "Speed",
         type: "select",
         options: [
           { id: "default", label: "Standard", isDefault: true },
@@ -398,7 +398,7 @@ describe("PiProvider", () => {
       );
       assert.deepEqual(descriptors("anthropic/claude-opus-5-5")[1], {
         id: "serviceTier",
-        label: "Service Tier",
+        label: "Speed",
         type: "select",
         options: [
           { id: "default", label: "Standard", isDefault: true },

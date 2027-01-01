@@ -46,7 +46,7 @@ test(
     t3.trackProject(projectId);
 
     await t3.open();
-    await screen.getByRole("button", /^Repositories in the new worktree/).focus();
+    await screen.getByRole("button", /^Repositories in the new folder copy/).focus();
     await browser.keyboard.press("Enter");
     const filter = browser.locator('[placeholder="Filter repositories"]');
     await filter.waitFor();

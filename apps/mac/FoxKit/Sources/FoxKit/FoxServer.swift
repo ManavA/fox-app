@@ -33,6 +33,7 @@ public struct ServerInfo: Sendable, Equatable {
   package var commandOutputStreaming = false
   package var activityLines = false
   package var requiredWorktreeBootstrap = false
+  package var plans = false
 }
 
 public enum ConnectionState: Sendable, Equatable {
@@ -122,6 +123,7 @@ public struct Chat: Codable, Sendable, Identifiable, Equatable {
   package var limit: ChatLimit?
   package var handoff: ChatHandoff?
   package var guestMessages: Int?
+  package var need: Need?
   public var needsYou: Bool { status == .needsYou }
 }
 
@@ -207,6 +209,7 @@ public struct ChatMessage: Codable, Sendable, Identifiable, Equatable {
   package var runState: String?
   package var runStartedAt: Date?
   package var runCompletedAt: Date?
+  package var queue: QueuedTurn?
   package var computerStep: ComputerStep?
   package var stepLine: StepLine?
   package var stepPictures: Int?
@@ -332,17 +335,21 @@ public struct FirstMessage: Codable, Sendable, Equatable {
     let type: String
     let branch, baseRef, worktreePath: String?
     let startFromOrigin: Bool?
+    /// The copy starts from the present files of the project folder, uncommitted ones included.
+    let includeChanges: Bool?
     package let repositories: [Repository]?
     package struct Repository: Codable, Sendable, Equatable { let path: String }
 
     package init(worktree: Bool, branch: String?, worktreePath: String? = nil, startFromOrigin: Bool? = nil,
-      repositories: [String]? = nil
+      repositories: [String]? = nil,
+      includeChanges: Bool? = nil
     ) {
       type = worktreePath != nil ? "existing_worktree" : worktree ? "worktree" : "root"
       self.worktreePath = worktreePath
       self.branch = type == "worktree" ? nil : branch
       baseRef = type == "worktree" ? branch : nil
       self.startFromOrigin = type == "worktree" ? startFromOrigin : nil
+      self.includeChanges = type == "worktree" ? includeChanges : nil
       self.repositories = type == "worktree" ? repositories?.map { Repository(path: $0) } : nil
     }
   }
@@ -397,7 +404,12 @@ public enum FoxCommand: Sendable {
   case implementPlan(ChatID, planID: String, markdown: String)
   case deliver(ChatID, text: String, attachments: [Attachment] = [], mode: Delivery = .immediate, freshContext: Bool? = nil, context: TerminalMessageContext? = nil)
   case resume(ChatID, runID: String)
-  case editQueued(ChatID, runID: String, text: String)
+  /// `expected` is the text when the edit began. The server refuses the edit when it has changed since.
+  case editQueued(ChatID, runID: String, text: String, expected: String? = nil)
+  case resumeQueue(ChatID)
+  case moveQueued(ChatID, runID: String, before: String?)
+  case joinQueued(ChatID, runIDs: [String])
+  case splitQueued(ChatID, runID: String)
   case steerQueued(ChatID, runID: String, targetRunID: String)
   case dismissQuestion(ChatID, requestID: String)
   case approve(ChatID, requestID: String, decision: ApprovalDecision, feedback: String? = nil)

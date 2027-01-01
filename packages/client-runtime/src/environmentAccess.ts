@@ -10,6 +10,7 @@ import {
   type AuthEnvironmentScope,
   AuthFilesystemReadScope,
   type AuthGrantScope,
+  AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   type AuthPairingLink,
   AuthRelayConfigureScope,
@@ -21,11 +22,16 @@ import {
   sessionGrantsScope,
 } from "@t3tools/contracts/auth";
 import type { AuthSessionId, EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { AdvertisedEndpoint } from "@t3tools/contracts/remoteAccess";
 import type { ServerDirectEndpoint } from "@t3tools/contracts/server";
 import { createAdvertisedEndpoint } from "@t3tools/shared/advertisedEndpoint";
 import { isLocalLoopbackHost, isWildcardHost } from "@t3tools/shared/hostClassification";
-import { setPairingTokenOnUrl } from "@t3tools/shared/remote";
+import {
+  setPairingTokenOnUrl,
+  type RelayInvitation,
+  setRelayInvitationOnUrl,
+} from "@t3tools/shared/remote";
 import { parseUrl } from "@t3tools/shared/url";
 import { sessionPermissionsUnavailableMessage } from "@t3tools/shared/authScopeOptions";
 import * as DateTime from "effect/DateTime";
@@ -231,7 +237,7 @@ export function revokeClientConsequence(
   if (session.pairedComputer === true) {
     return resolve(
       msg(
-        "It signs in again by itself. To end its access, remove it in Settings → Environments → Paired computers.",
+        "It signs in again by itself. To end its access, remove it in Settings → Computers → Paired computers.",
       ),
     );
   }
@@ -266,7 +272,7 @@ export function accessUnavailableMessage(
   resolve: M = mSource,
 ): string | null {
   const { connected, session, sessionFailed } = input;
-  if (!connected) return resolve(msg("Connect this environment to manage who can access it."));
+  if (!connected) return resolve(msg("Connect this computer to manage who can access it."));
   if (sessionFailed || session === null || !session.authenticated) {
     return sessionPermissionsUnavailableMessage(
       {
@@ -467,10 +473,50 @@ export function selectPairingEndpoint(
   );
 }
 
-export function resolveDirectPairingUrl(endpointUrl: string, credential: string): string {
+export type SessionHandoffTarget = ScopedThreadRef & { readonly terminalId?: string | undefined };
+
+export function sessionHandoffScopes(
+  kind: "chat" | "terminal",
+  access: "watch" | "control",
+): ReadonlyArray<AuthGrantScope> {
+  if (kind === "terminal") {
+    return access === "control"
+      ? [AuthOrchestrationReadScope, AuthTerminalReadScope, AuthTerminalOperateScope]
+      : [AuthOrchestrationReadScope, AuthTerminalReadScope];
+  }
+  return access === "control"
+    ? [AuthOrchestrationReadScope, AuthOrchestrationOperateScope]
+    : [AuthOrchestrationReadScope];
+}
+
+export function resolveDirectPairingUrl(
+  endpointUrl: string,
+  credential: string,
+  target?: SessionHandoffTarget,
+): string {
   const url = new URL(endpointUrl);
   url.pathname = "/pair";
+  if (target !== undefined) {
+    url.searchParams.set("session", JSON.stringify(target));
+  }
   return setPairingTokenOnUrl(url, credential).toString();
+}
+
+/** A pairing URL for a browser in another network, which goes through the relay. */
+export function resolveRelayPairingUrl(
+  way: RelayInvitation & { readonly page: string },
+  credential: string,
+  target?: SessionHandoffTarget,
+): string {
+  const url = new URL(resolveDirectPairingUrl(way.page, credential));
+  const { relay, secret, door, computer } = way;
+  return setRelayInvitationOnUrl(url, {
+    relay,
+    secret,
+    door,
+    computer,
+    ...(target === undefined ? {} : { session: JSON.stringify(target) }),
+  }).toString();
 }
 
 /** The hosted app's pairing URL, or null for an address it cannot reach: it is served over HTTPS. */
@@ -546,7 +592,7 @@ function endpointShareHint(endpoint: AdvertisedEndpoint, url: string, resolve: M
     case "public":
       return resolve(msg("Reachable from anywhere"));
     case "loopback":
-      return resolve(msg("Clients on this machine"));
+      return resolve(msg("Clients on this computer"));
   }
 }
 

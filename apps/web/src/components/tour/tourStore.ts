@@ -1,0 +1,79 @@
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import * as Schema from "effect/Schema";
+import { create } from "zustand";
+
+import {
+  readLocalStorageValue,
+  useLocalStorage,
+  writeLocalStorageValue,
+} from "../../hooks/useLocalStorage";
+import { readThreadShells } from "../../state/entities";
+import { nextStep, placeAfter, type TourFact, type TourPlace, TOUR_STEPS } from "./tour.logic";
+
+const TOUR_KEY = "fox:sample-tour:v1";
+const OFFER_KEY = "fox:sample-tour-offered:v1";
+
+const Tour = Schema.NullOr(
+  Schema.Struct({
+    environmentId: EnvironmentId,
+    projectId: ProjectId,
+    /** The steps of this walk, fixed when it began. */
+    steps: Schema.Array(Schema.Literals(TOUR_STEPS)),
+    /** A recorded run answers instead of an agent of the person. */
+    example: Schema.Boolean,
+    step: Schema.Literals(TOUR_STEPS),
+    part: Schema.Number,
+    /** The chats of the sample when this part began, so that a new one stands out. */
+    chats: Schema.Array(ThreadId),
+    /** The chat in which the agent looks for the error. */
+    chat: Schema.NullOr(ThreadId),
+    /** The new chat of this part, with its message ready. */
+    draft: Schema.NullOr(Schema.String),
+    isOpen: Schema.Boolean,
+  }),
+);
+export type Tour = NonNullable<typeof Tour.Type>;
+
+/** The sample is being made or opened, so no page may offer another start. */
+export const usePreparingSample = create(() => false);
+
+export const useTour = () => useLocalStorage(TOUR_KEY, null, Tour)[0];
+export const readTour = () => readLocalStorageValue(TOUR_KEY, null, Tour);
+export const saveTour = (tour: Tour | null) =>
+  writeLocalStorageValue(TOUR_KEY, tour, null, Tour, { keepRejected: true });
+
+const change = (update: (tour: Tour) => Tour) => {
+  const tour = readTour();
+  if (tour !== null) saveTour(update(tour));
+};
+
+export const chatsOf = ({ environmentId, projectId }: Pick<Tour, "environmentId" | "projectId">) =>
+  readThreadShells().filter(
+    (thread) => thread.environmentId === environmentId && thread.projectId === projectId,
+  );
+
+const goTo = (tour: Tour, place: TourPlace): Tour =>
+  place.step === tour.step && place.part === tour.part
+    ? tour
+    : { ...tour, ...place, draft: null, chats: chatsOf(tour).map(({ id }) => id) };
+
+/** Says what the person just did. Costs nothing while no walk is open. */
+export function tellTour(fact: TourFact) {
+  const tour = readTour();
+  if (tour?.isOpen) saveTour(goTo(tour, placeAfter(tour, fact, tour.steps)));
+}
+
+export const askFirst = () => change((tour) => goTo(tour, { step: "ask", part: 0 }));
+export const skipTourStep = () => change((tour) => goTo(tour, nextStep(tour.step, tour.steps)));
+export const closeTour = () => change((tour) => ({ ...tour, isOpen: false }));
+export const openTour = () => change((tour) => ({ ...tour, isOpen: true }));
+export const rememberTourDraft = (draft: string | null) => change((tour) => ({ ...tour, draft }));
+export const rememberTourChat = (chat: ThreadId) => change((tour) => ({ ...tour, chat }));
+
+/** False once the sample was offered in setup, tried, or waved away. */
+export function useTourOffer(): readonly [boolean, () => void] {
+  const [wasOffered, setWasOffered] = useLocalStorage(OFFER_KEY, false, Schema.Boolean);
+  return [!wasOffered, () => setWasOffered(true)];
+}
+export const markTourOffered = () =>
+  writeLocalStorageValue(OFFER_KEY, true, false, Schema.Boolean, { keepRejected: true });

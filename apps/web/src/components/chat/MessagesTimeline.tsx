@@ -1,9 +1,12 @@
+import { isMotionReduced } from "../../motion";
+import { useReducedMotion } from "../../hooks/useReducedMotion";
 import type { terminalRunSummaries } from "./terminalSession.logic";
+import { useNewRowFade } from "./newRowFade";
 import { TerminalTurnSummary } from "./TimelineAssistantRows";
-import { clashRowsByAnchor, clashesForThread } from "@t3tools/client-runtime/state/orchestration";
+import { clashesForThread } from "@t3tools/client-runtime/state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
 import { orchestrationEnvironment } from "../../state/orchestration";
-import { CollisionRow } from "../fox/CollisionRows";
+import { ClashLine } from "../fox/CollisionRows";
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
 import { readAloudController } from "../../speech/readAloud";
 import { setReadAloudRevealer } from "../../speech/readAloudHighlight";
@@ -30,6 +33,7 @@ import { AudioPreviewUnmountContext } from "../files/AudioPreview";
 import { ThreadFindTimelineContext } from "./ThreadFindProvider";
 import { MarkdownFindContext } from "./markdownFindContext";
 import { ChatCanvasTimelineContext } from "./ChatCanvasContext";
+import { useScrollToStep, useStepEntryId, useStepShown } from "./steps/useStepReveal";
 import { WorkLogBlock, WorkLogRow } from "./WorkLog";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
@@ -138,7 +142,6 @@ import { useThreadFindNavigation } from "./useThreadFindNavigation";
 import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
-import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
@@ -195,11 +198,11 @@ import { ThreadActivityAnnouncer } from "./ThreadActivityAnnouncer";
 import { useStableHandoffRuns, useIncrementalTimelineRows, useStableRows } from "./useTimelineRows";
 import { useTerminalViewStore } from "../../terminalViewStore";
 import {
-  getClientSettings,
-  subscribeClientSettings,
+  readChatDetail,
+  subscribeChatDetail,
   useChatDetailPreference,
-  useClientSettings,
-} from "../../hooks/useSettings";
+} from "../../chatDetailStore";
+import { useClientSettings } from "../../hooks/useSettings";
 import { useAtomValue } from "@effect/atom-react";
 import { serverEnvironment } from "../../state/server";
 
@@ -443,12 +446,13 @@ export function MessagesTimeline(props: MessagesTimelineProps) {
   );
   const find = useContext(ThreadFindTimelineContext);
   const findOpen = find?.findOpen ?? props.findOpen;
+  const stepShown = useStepShown(props.routeThreadKey);
   return (
     <McpServerIconsProvider environmentId={props.activeThreadEnvironmentId}>
       <ConversationTimeline
         {...props}
         {...find}
-        liveFollowEnabled={!findOpen && props.liveFollowEnabled}
+        liveFollowEnabled={!findOpen && !stepShown && props.liveFollowEnabled}
       />
     </McpServerIconsProvider>
   );
@@ -570,7 +574,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const terminalView = threadTerminalView || look === "terminal";
   const terminalLook = useClientSettings((settings) => settings.terminalLook) || terminalView;
   const monospaceChat = look === "monospace" || terminalView;
-  const detailPreference = useChatDetailPreference();
+  const detailPreference = useChatDetailPreference(routeThreadKey);
   const terminalSession = look === "terminal";
   const terminalShortcutRoot = useRef<HTMLDivElement>(null);
   const [terminalExpansion, setTerminalExpansion] = useState<string | null>(null);
@@ -630,7 +634,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
   const restoringThreadPosition = positionedThreadKey !== listIdentityKey;
   const [alignedThreadKey, setAlignedThreadKey] = useState<string | null>(null);
-  const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const prefersReducedMotion = useReducedMotion();
   const [settlingListIdentity, setSettlingListIdentity] = useState<string | null>(listIdentityKey);
   const [playingAudioRows, setPlayingAudioRows] = useState<ReadonlyMap<HTMLAudioElement, string>>(
     () => new Map(),
@@ -672,6 +676,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const visibleMinimapStrips = useRef(new Set<HTMLSpanElement>());
   const normalizedFindQuery = findQuery.trim();
   const findActive = findExpanded;
+  const stepEntryId = useStepEntryId(routeThreadKey, timelineEntries);
 
   const preserveDisclosurePosition = useStableCallback(
     (anchorKey: string, pauseLiveFollow = false) => {
@@ -751,26 +756,30 @@ const ConversationTimeline = memo(function ConversationTimeline({
     (settings) => settings.screenReaderAnnouncements,
   );
   const toolCallVisibility =
-    findActive && preferredToolCallVisibility === "zen" ? "hideAll" : preferredToolCallVisibility;
+    (findActive || stepEntryId !== undefined) && preferredToolCallVisibility === "zen"
+      ? "hideAll"
+      : preferredToolCallVisibility;
   const revealedMessageId = citationRequest?.citation.messageId ?? null;
   // Imported turns and post-steer work fold under synthetic keys, not the entries' run ids.
-  const findFoldRunIds = findActive
-    ? timelineTurnFoldRunIdsByEntryId(
-        {
-          timelineEntries,
-          latestRun,
-          runningRunId,
-          isWorking,
-          runlessWorkActive,
-          toolCallVisibility,
-          foldBackgroundUpdates,
-          revealedMessageId,
-        },
-        m,
-      )
-    : null;
+  const revealedEntryId = stepEntryId ?? (findActive ? activeFindMatch?.entryId : undefined);
+  const findFoldRunIds =
+    findActive || stepEntryId !== undefined
+      ? timelineTurnFoldRunIdsByEntryId(
+          {
+            timelineEntries,
+            latestRun,
+            runningRunId,
+            isWorking,
+            runlessWorkActive,
+            toolCallVisibility,
+            foldBackgroundUpdates,
+            revealedMessageId,
+          },
+          m,
+        )
+      : null;
   const activeFindRunId =
-    findActive && activeFindMatch ? findFoldRunIds?.get(activeFindMatch.entryId) : undefined;
+    revealedEntryId === undefined ? undefined : findFoldRunIds?.get(revealedEntryId);
   const [expandedFindRunId, setExpandedFindRunId] = useState<RunId | undefined>();
   if (expandedFindRunId !== activeFindRunId) {
     setExpandedFindRunId(activeFindRunId);
@@ -839,8 +848,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
     ? expandRunFold(paintedRunFolds, activeFindRunId)
     : paintedRunFolds;
 
-  const activeFindAttemptId = activeFindMatch
-    ? timelineEntries.find((entry) => entry.id === activeFindMatch.entryId)?.attempt?.id
+  const activeFindAttemptId = revealedEntryId
+    ? timelineEntries.find((entry) => entry.id === revealedEntryId)?.attempt?.id
     : undefined;
   const isVisiblePendingApproval = (approval: PendingApproval) =>
     !heldApprovalRequestIds?.has(approval.requestId);
@@ -884,7 +893,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
         : collapsedRunIds,
     foldBackgroundUpdates,
     revealedMessageId,
-    revealedWorkEntryId: findActive ? activeFindMatch?.entryId : undefined,
+    revealedWorkEntryId: revealedEntryId,
   });
   const rows = useStableRows(rawRows, listIdentityKey);
   const { data: swarm } = useEnvironmentQuery(
@@ -895,22 +904,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
           input: { threadId: citationThreadRef.threadId },
         }),
   );
-  const clashScanPending =
+  const clashing =
     citationThreadRef !== null &&
-    swarm?.clashScanPendingThreadIds?.includes(citationThreadRef.threadId) === true;
-  const groupClashes =
-    citationThreadRef === null ? [] : clashesForThread(swarm, citationThreadRef.threadId, true);
-  const clashesByRow =
-    groupClashes.length === 0
-      ? undefined
-      : clashRowsByAnchor(
-          groupClashes,
-          rows.flatMap((row) =>
-            row.kind === "event" && row.projectedItem.item.type === "subagent"
-              ? [{ id: row.id, items: row.subagents ?? [row.projectedItem] }]
-              : [],
-          ),
-        );
+    clashesForThread(swarm, citationThreadRef.threadId, true).length > 0;
   // A long turn can page its user message out; that thread opens at the end like any other.
   const anchorLastUserMessage =
     openAtLastUserMessage &&
@@ -941,7 +937,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
         if (index === -1) return false;
         void listRef.current?.scrollToIndex({
           index,
-          animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+          animated: !isMotionReduced(),
           viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
         });
         return true;
@@ -1006,8 +1002,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     !isWorking &&
     parentThreadLink === null &&
     historyControls === undefined &&
-    !clashScanPending &&
-    clashesByRow?.has(null) !== true &&
+    !clashing &&
     footer === null;
   const [listOpening, setListOpening] = useState<TimelineListOpening>(() =>
     nextListOpening({ mounted: false }, !empty, listIdentityKey),
@@ -1024,6 +1019,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
   // release follow where nothing listens.
   const [attachedViewport, setAttachedViewport] = useState<TimelineViewport | null>(null);
   const navigateTimeline = () => viewportRef.current?.navigate({ releasesFollow: true });
+  const leaveEnd = useStableCallback(navigateTimeline);
+  useScrollToStep(rows, stepEntryId, listRef, leaveEnd);
   const restoreReady = restoringThreadPosition && rows.length > 0;
   const reportLeftEnd = useStableCallback(() => onIsAtEndChange(false));
   const [heldRowTarget, setHeldRowTarget] = useState<{
@@ -1033,7 +1030,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const preserveDetailAnchor = useStableCallback(() => {
     if (
       (threadTerminalView && !terminalSession) ||
-      getClientSettings().chatDetail === detailPreference.detail
+      readChatDetail(routeThreadKey) === detailPreference.detail
     )
       return;
     const list = listRef.current;
@@ -1060,7 +1057,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     }
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- capture the visible row before a shared preference update changes list geometry
-  useLayoutEffect(() => subscribeClientSettings(preserveDetailAnchor), [preserveDetailAnchor]);
+  useLayoutEffect(() => subscribeChatDetail(preserveDetailAnchor), [preserveDetailAnchor]);
   // Another thread, a sent message or a citation jump owns the position from then on.
   if (
     heldRowTarget &&
@@ -1732,6 +1729,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       if (viewportElement) measureTimelineGutter(viewportElement, lane);
     });
   };
+  useNewRowFade(rows, listIdentityKey, timelineViewportElement);
   const attachTimelineViewportElement = (viewportElement: HTMLDivElement | null) => {
     setTimelineViewportElement(viewportElement);
     if (!viewportElement) return;
@@ -1755,7 +1753,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const sharedState: TimelineRowSharedState = {
     chatDetail,
     terminalRunSummaries,
-    ...(clashesByRow === undefined ? {} : { clashesByRow }),
     pendingApprovals: pendingApprovalsByRequestId,
     respondingRequestIds,
     canOperateThread,
@@ -1801,6 +1798,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onToggleWorkEntry,
     onCancelWorktreeSetup: onCancelWorktreeSetup ?? null,
     retryableWorkspacePreparationRunIds,
+    setupCardRetryRunId:
+      onRetryWorkspacePreparation &&
+      (worktreeSetup?.phase === "failed" || worktreeSetup?.phase === "cancelled")
+        ? ([...retryableWorkspacePreparationRunIds].at(-1) ?? null)
+        : null,
     onRetryWorkspacePreparation: onRetryWorkspacePreparation ?? null,
     onWorktreeSetupWorkLocally: onWorktreeSetupWorkLocally ?? null,
     onOpenWorktreeSetupTerminal: onOpenWorktreeSetupTerminal ?? null,
@@ -2076,7 +2078,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
     <TimelineRowCtx value={sharedState}>
       {gapControls(item.id)}
       <div
-        className="messages-timeline-row-frame"
+        className={cn(
+          "messages-timeline-row-frame",
+          item.id === stepEntryId &&
+            "relative after:pointer-events-none after:absolute after:inset-y-0 after:start-0 after:w-1 after:rounded-full after:bg-primary",
+        )}
+        data-step-shown={item.id === stepEntryId ? "" : undefined}
         onPlayCapture={(event) => onAudioPlaybackChange(item.id, event)}
         onPauseCapture={(event) => onAudioPlaybackChange(item.id, event)}
         onEndedCapture={(event) => onAudioPlaybackChange(item.id, event)}
@@ -2096,6 +2103,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const listExtraData = {
     identity: listIdentityKey,
     sharedState,
+    stepEntryId,
     gapRowsKey,
     gapLoading: gapSeamsByRow.size > 0 && historyLoading,
   };
@@ -2115,25 +2123,16 @@ const ConversationTimeline = memo(function ConversationTimeline({
       </div>
       {gapControls(null)}
       {footer}
-      {clashScanPending ? (
+      {clashing && citationThreadRef !== null ? (
         <div className="messages-timeline-row-frame">
-          <div className="chat-content-lane px-2 text-xs text-muted-foreground">
-            <T>Clash scan incomplete</T>
+          <div className="chat-content-lane">
+            <ClashLine
+              environmentId={citationThreadRef.environmentId}
+              threadId={citationThreadRef.threadId}
+            />
           </div>
         </div>
       ) : null}
-      {citationThreadRef !== null &&
-        clashesByRow?.get(null)?.map((clash) => (
-          <div key={clash.id} className="messages-timeline-row-frame">
-            <div className="chat-content-lane">
-              <CollisionRow
-                environmentId={citationThreadRef.environmentId}
-                threadId={citationThreadRef.threadId}
-                clash={clash}
-              />
-            </div>
-          </div>
-        ))}
       {unmatchedPendingApprovals.length > 0 ? (
         <TimelineRowCtx value={sharedState}>
           <div className="messages-timeline-row-frame">
@@ -2289,7 +2288,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
                         navigateTimeline();
                         void listRef.current?.scrollToIndex({
                           index: item.rowIndex,
-                          animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+                          animated: !isMotionReduced(),
                           viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
                         });
                       }}
@@ -2565,6 +2564,8 @@ function WorktreeSetupTimelineRow({
   const terminalId = row.snapshot.setupScript?.terminalId ?? null;
   const openTerminal = ctx.onOpenWorktreeSetupTerminal;
   const onOpenTerminal = openTerminal && terminalId ? () => openTerminal(terminalId) : null;
+  const retry = ctx.onRetryWorkspacePreparation;
+  const retryRunId = ctx.setupCardRetryRunId;
   return (
     <WorktreeSetupCard
       environmentId={ctx.activeThreadEnvironmentId}
@@ -2576,6 +2577,7 @@ function WorktreeSetupTimelineRow({
         !row.embedded && row.snapshot.phase === "running" ? ctx.onWorktreeSetupWorkLocally : null
       }
       onOpenTerminal={onOpenTerminal}
+      onRetry={retry && retryRunId !== null ? () => retry(retryRunId) : null}
     />
   );
 }

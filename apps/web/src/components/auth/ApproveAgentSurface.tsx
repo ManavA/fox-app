@@ -59,7 +59,7 @@ function connectTransport(
         kind: "error",
         message: isUnavailable(failure)
           ? failure.message
-          : m(msg("Could not reach this environment. Try again.")),
+          : m(msg("Could not reach this computer. Try again.")),
       };
     }
     onEnvironment({
@@ -167,7 +167,7 @@ export function ApproveAgentSurface() {
     return (
       <Message
         title={gt`Sign in to approve`}
-        description={gt`Sign in to Fox Connect with the account this environment is linked to.`}
+        description={gt`Sign in to Fox Connect with the account this computer is linked to.`}
       >
         <div className="mt-6">
           <Button type="button" onClick={openSignIn}>

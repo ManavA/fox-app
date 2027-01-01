@@ -37,20 +37,21 @@ test(
     try {
       const { host, token } = await second.ready;
       await t3.open("/settings/connections");
-      await screen.getByRole("button", "Add environment").tap();
+      await screen.getByRole("button", "Add a computer").tap();
+      await screen.getByRole("menuitem", "With an address").tap();
       const pairing = screen.getByRole("dialog");
       await pairing.getByPlaceholder("backend.example.com").fill(host);
       await pairing.getByPlaceholder("PAIRCODE").fill(token);
-      await pairing.getByRole("button", "Add environment").tap();
+      await pairing.getByRole("button", "Add computer").tap();
       await screen.getByRole("dialog", "Backend added").waitFor();
 
       await app.open("/");
       await browser.locator("[data-draft-project-trigger]").tap();
       await screen.getByRole("option", "demo", { exact: true }).tap();
       await screen.getByRole("combobox", "Run on", { exact: true }).tap();
-      await screen.getByRole("option", "Add to another machine", { exact: true }).tap();
+      await screen.getByRole("option", "Add to another computer", { exact: true }).tap();
 
-      const dialog = screen.getByRole("dialog", "Add to another machine");
+      const dialog = screen.getByRole("dialog", "Add to another computer");
       await dialog.getByRole("searchbox", "Search ignored files").fill(targetFile);
       const result = dialog.getByText(/^(z-local\.secret|No ignored files match\.)$/, {
         exact: true,

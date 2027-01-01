@@ -1,7 +1,8 @@
 import { AgentInlineMarkdown } from "./AgentInlineMarkdown";
 import type { RaceAction, Swarm, SwarmWorker } from "@t3tools/contracts/swarm";
-import { T, useGT } from "gt-react";
+import { part, plural, T, useGT } from "gt-react";
 import { CheckIcon } from "lucide-react";
+import type { ReactNode } from "react";
 import { Button } from "../ui/button";
 
 export function RaceCard({
@@ -9,15 +10,21 @@ export function RaceCard({
   canKeep,
   busy,
   error,
+  fit,
+  onStop,
   onAction,
   onSeeChanges,
+  onOpen,
 }: {
   readonly group: Swarm;
   readonly canKeep: boolean;
   readonly busy: boolean;
   readonly error?: string | undefined;
+  readonly fit?: ReactNode;
+  readonly onStop: () => void;
   readonly onAction: (action: RaceAction["action"]) => void;
   readonly onSeeChanges: (worker: SwarmWorker) => void;
+  readonly onOpen: (worker: SwarmWorker) => void;
 }) {
   const gt = useGT();
   const { race } = group;
@@ -26,7 +33,7 @@ export function RaceCard({
     queued: gt`Waiting`,
     working: gt`Working`,
     blocked: gt`Needs a reply`,
-    done: gt`Done`,
+    done: gt`Finished`,
     failed: gt`Failed`,
     stopped: gt`Stopped`,
   };
@@ -68,7 +75,7 @@ export function RaceCard({
     "cannot-start": gt`Could not run tests`,
     "timed-out": gt`Tests timed out`,
     "needs-permission": gt`Tests need permission`,
-    "checkout-changed": gt`Tests changed the checkout`,
+    "checkout-changed": gt`Tests changed the folder`,
   };
   return (
     <section
@@ -76,8 +83,15 @@ export function RaceCard({
       aria-label={gt`Race results`}
       className="mb-4 overflow-hidden rounded-lg border bg-background text-sm"
     >
-      <div className="border-b px-3 py-2 font-medium">
-        <T>Race</T> · <AgentInlineMarkdown text={group.title} />
+      <div className="flex min-h-10 items-center gap-2 border-b px-3 py-1.5">
+        <span className="min-w-0 flex-1 truncate font-medium">
+          <T>Race</T> · <AgentInlineMarkdown text={group.title} />
+        </span>
+        {!finished && canKeep ? (
+          <Button size="xs" variant="secondary" disabled={busy} onClick={onStop}>
+            <T>Stop</T>
+          </Button>
+        ) : null}
       </div>
       <ul className="divide-y">
         {group.workers.map((worker) => {
@@ -105,6 +119,9 @@ export function RaceCard({
             worker.threadId !== null &&
             (canSelect || selected) &&
             (evidence?.files ?? worker.changedFiles?.count ?? 0) > 0;
+          const keptFiles = race.keptFolders?.find(
+            ({ workerId }) => workerId === worker.workerId,
+          )?.files;
           const showCleanup = selected && race.cleanupPending && canKeep;
           const showKeep =
             canKeep &&
@@ -122,7 +139,17 @@ export function RaceCard({
                 }
               >
                 <span className={active ? "max-w-[50%] truncate font-medium" : "font-medium"}>
-                  <AgentInlineMarkdown text={worker.title} />
+                  {worker.threadId === null ? (
+                    <AgentInlineMarkdown text={worker.title} />
+                  ) : (
+                    <button
+                      type="button"
+                      className="cursor-pointer hover:underline"
+                      onClick={() => onOpen(worker)}
+                    >
+                      <AgentInlineMarkdown text={worker.title} />
+                    </button>
+                  )}
                   {worker.effort ? ` · ${worker.effort.label}` : null}
                 </span>
                 <span className="shrink-0 text-muted-foreground">{states[worker.state]}</span>
@@ -179,9 +206,19 @@ export function RaceCard({
                             : gt`Could not run tests`}
                   </span>
                   <span>
-                    {evidence.files === 1
-                      ? gt`1 file, ${{ lines: evidence.lines }} lines changed`
-                      : gt`${{ files: evidence.files }} files, ${{ lines: evidence.lines }} lines changed`}
+                    {gt`${plural(
+                      { count: evidence.files },
+                      {
+                        one: part`${{ count: evidence.files }} file`,
+                        other: part`${{ count: evidence.files }} files`,
+                      },
+                    )}, ${plural(
+                      { lines: evidence.lines },
+                      {
+                        one: part`${{ lines: evidence.lines }} line changed`,
+                        other: part`${{ lines: evidence.lines }} lines changed`,
+                      },
+                    )}`}
                   </span>
                   {!evidence.callers ? null : (
                     <span>{gt`${{ callers: evidence.callers }} callers missed`}</span>
@@ -190,6 +227,11 @@ export function RaceCard({
               ) : worker.state === "done" ? (
                 <p className="text-muted-foreground">
                   {evidence === null ? gt`Comparison unavailable` : gt`Waiting for checks`}
+                </p>
+              ) : null}
+              {keptFiles ? (
+                <p className="text-muted-foreground">
+                  {gt`Folder kept. Only it has: ${{ files: keptFiles.join(", ") }}`}
                 </p>
               ) : null}
               {showChanges || showCleanup || showKeep ? (
@@ -233,6 +275,7 @@ export function RaceCard({
           <AgentInlineMarkdown text={error} />
         </p>
       ) : null}
+      {fit}
       {race.canUndo || race.undone ? (
         <div className="border-t px-3 py-2">
           {race.undone ? (

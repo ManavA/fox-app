@@ -4,6 +4,7 @@ import FoxTerm
 
 extension Workspace {
   func runKeyboardCommand(_ id: String) -> Bool {
+    if let answer = coveredKeyboardCommand(id) { return answer }
     let chat = focused
     if id.hasPrefix("thread.jump."), let number = Int(id.dropFirst("thread.jump.".count)) {
       let chats = sidebar.entries.compactMap(\.chat)

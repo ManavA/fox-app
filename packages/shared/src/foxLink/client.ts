@@ -5,11 +5,14 @@ import {
   LINK_CLOSE,
   LINK_PATH,
   LINK_PROTOCOL,
+  LINK_REGISTRATION_PATH,
   encodeLinkClaim,
+  encodeLinkRegistration,
   fromBase64Url,
   linkBodyHash,
   linkKeyId,
   linkMarkAnswer,
+  linkRegistrationSigningInput,
   linkSigningInput,
   toBase64Url,
   type LinkAction,
@@ -17,6 +20,7 @@ import {
   type LinkClaim,
   type LinkNotice,
   type LinkPhoneBody,
+  type LinkRate,
   type LinkRoom,
 } from "./protocol.ts";
 import { Streams, type ByteStream } from "./streams.ts";
@@ -65,8 +69,15 @@ export interface RelayOptions {
   readonly identity: LinkIdentity;
   readonly room: LinkRoom;
   readonly invite?: string;
+  /** Lets in the other device, which has no access to the relay of its own. */
+  readonly vouch?: true;
+  /** This device has none; the other one vouches for it. */
+  readonly guest?: true;
   readonly platform: LinkPlatform;
 }
+
+/** `quietMs` is the time since a stream last sent or got something. */
+type PingEvery = (quietMs: number) => number;
 
 export type RelayStop = "ended" | "replaced" | "refused" | "stopped";
 export type RelayState =
@@ -97,11 +108,15 @@ const LAST_RETRY_MS = 5 * 60_000;
 const LAST_OFFLINE_RETRY_MS = 60_000;
 /** When there is a reason to doubt a connection. Also the shortest time between two such tries. */
 const DOUBT_MS = 5_000;
+/** The longest somebody waits who opens the app while the connections do not last. */
+const LONGEST_URGED_MS = 60_000;
 /** An answer waits behind what was sent within this time. */
 const BUSY_MS = 60_000;
 const BUSY_BYTES = 16 * 1024;
 /** A connection that lasted this long was a good one; the next retry is quick again. */
 const STEADY_MS = 5 * 60_000;
+/** However soon the relay says, and with a clock that is wrong. */
+const SHORTEST_PAUSE_MS = 60_000;
 /** Also keeps the time within what a timer can hold. */
 const LONGEST_PAUSE_MS = 24 * 3_600_000;
 /** For TLS over the relay, with opening the stream. */
@@ -121,10 +136,25 @@ const fieldsOf = (value: unknown): Record<string, unknown> =>
 const isTime = (value: unknown): value is number =>
   typeof value === "number" && value > 1_577_836_800_000 && value < 4_102_444_800_000;
 
+const readRate = (value: unknown): LinkRate | null => {
+  const { messagesPerSecond, messagesAtOnce, bytesPerSecond, bytesAtOnce } = fieldsOf(value);
+  const all = { messagesPerSecond, messagesAtOnce, bytesPerSecond, bytesAtOnce };
+  return Object.values(all).every((each) => typeof each === "number" && each >= 1)
+    ? (all as LinkRate)
+    : null;
+};
+
 /** Null for anything a relay of this protocol does not say. */
 const readNotice = (text: string): LinkNotice | null => {
-  const { peer, mark, close, reason, now } = fieldsOf(parse(text));
-  if (typeof peer === "boolean") return { peer };
+  const { peer, mark, close, reason, now, expiresAt, rate } = fieldsOf(parse(text));
+  if (typeof peer === "boolean") {
+    const known = readRate(rate);
+    return {
+      peer,
+      ...(isTime(expiresAt) ? { expiresAt } : {}),
+      ...(known === null ? {} : { rate: known }),
+    };
+  }
   if (typeof mark === "string") return { mark };
   if (!Number.isInteger(close) || typeof reason !== "string" || !isTime(now)) return null;
   const waits = close === LINK_CLOSE.limit;
@@ -132,7 +162,7 @@ const readNotice = (text: string): LinkNotice | null => {
 };
 
 const credential = async (
-  { relay, identity, room, invite, platform }: RelayOptions,
+  { relay, identity, room, invite, vouch, guest, platform }: RelayOptions,
   action: LinkAction,
   body: string,
   clockOffset: number,
@@ -146,6 +176,8 @@ const credential = async (
     nonce: toBase64Url(platform.random(16)),
     ...(body === "" ? {} : { body: linkBodyHash(body) }),
     ...(invite === undefined ? {} : { invite }),
+    ...(vouch === undefined ? {} : { vouch }),
+    ...(guest === undefined ? {} : { guest }),
   };
   const payload = encodeLinkClaim(claim);
   return `${payload}.${toBase64Url(await identity.sign(linkSigningInput(payload)))}`;
@@ -153,9 +185,10 @@ const credential = async (
 
 /** The line of one pair to the relay. It stays connected so that the other device can reach this one. */
 export class RelayLine {
-  readonly #options: RelayOptions;
+  readonly #options: RelayOptions & { readonly pingEveryMs?: PingEvery };
   readonly #onStream: ((stream: ByteStream) => void) | undefined;
   readonly #onState: ((state: RelayState) => void) | undefined;
+  readonly #onLease: ((expiresAt: number) => void) | undefined;
   readonly #side: 0 | 1;
   readonly #waiting = new Set<() => void>();
   #state: RelayState = { at: "connecting" };
@@ -173,19 +206,25 @@ export class RelayLine {
   #urgedAt = -Infinity;
   #sentMuchAt = -Infinity;
   #clockOffset = 0;
+  /** When a stream last sent or got something. */
+  #passedAt = -Infinity;
 
   /** Connects at once. `onStream` gets what the other device opens; its key is not proven yet. */
   constructor(
     options: RelayOptions & {
       readonly onStream?: (stream: ByteStream) => void;
       readonly onState?: (state: RelayState) => void;
+      readonly onLease?: (expiresAt: number) => void;
       /** Only with a code: the computer that shows it is `host`, the one that types it `guest`. */
       readonly role?: "host" | "guest";
+      /** How long to wait before asking whether the connection still works. */
+      readonly pingEveryMs?: PingEvery;
     },
   ) {
     this.#options = options;
     this.#onStream = options.onStream;
     this.#onState = options.onState;
+    this.#onLease = options.onLease;
     const first =
       "peer" in options.room
         ? linkKeyId(options.identity.publicKey) < options.room.peer
@@ -251,8 +290,12 @@ export class RelayLine {
       since(this.#urgedAt),
       socket === undefined ? since(this.#dialedAt) : Infinity,
     );
-    if (last < DOUBT_MS) {
-      if (this.#socket === undefined) this.#retryIn(DOUBT_MS - last);
+    // Each try costs the relay something once it is reached, so tries that do not last grow apart.
+    const pause = this.#reached
+      ? Math.min(Math.max(DOUBT_MS, this.#retry), LONGEST_URGED_MS)
+      : DOUBT_MS;
+    if (last < (socket === undefined ? pause : DOUBT_MS)) {
+      if (this.#socket === undefined) this.#retryIn(pause - last);
       return;
     }
     this.#urgedAt = platform.now();
@@ -261,7 +304,7 @@ export class RelayLine {
       return this.#ask(socket, busy ? ANSWER_WITHIN_MS : DOUBT_MS);
     }
     this.#drop();
-    this.#retry = FIRST_RETRY_MS;
+    if (!this.#reached) this.#retry = FIRST_RETRY_MS;
     void this.#connect();
   }
 
@@ -324,6 +367,7 @@ export class RelayLine {
       start: new DataView(platform.random(4).slice().buffer).getUint32(0),
       send: (frame) => {
         if (socket !== this.#socket) return;
+        this.#passedAt = platform.now();
         if (frame.length >= BUSY_BYTES) this.#sentMuchAt = platform.now();
         socket.send(frame as Uint8Array<ArrayBuffer>);
       },
@@ -341,6 +385,7 @@ export class RelayLine {
 
   #receive(socket: LinkSocket, data: unknown) {
     this.#reached = true;
+    if (typeof data !== "string") this.#passedAt = this.#options.platform.now();
     this.#alive(socket);
     if (typeof data !== "string") {
       return this.#streams?.receive(new Uint8Array(data as ArrayBuffer));
@@ -350,6 +395,8 @@ export class RelayLine {
     if (notice === null) return this.#closed(1006, "");
     if ("mark" in notice) return socket.send(linkMarkAnswer(notice.mark));
     if ("close" in notice) return this.#closed(notice.close, notice.reason, notice.now);
+    if (notice.rate !== undefined) this.#streams?.slowTo(notice.rate);
+    if (notice.expiresAt !== undefined) this.#onLease?.(notice.expiresAt);
     this.#connectedAt ??= this.#options.platform.now();
     this.#streams?.failAll("The other device was away.");
     this.#set({ at: notice.peer ? "ready" : "alone" });
@@ -359,8 +406,10 @@ export class RelayLine {
     if (socket !== this.#socket) return;
     this.#asked = false;
     this.#cancelTimer?.();
-    this.#cancelTimer = this.#options.platform.after(PING_EVERY_MS, () =>
-      this.#ask(socket, ANSWER_WITHIN_MS),
+    const quietMs = Math.abs(this.#options.platform.now() - this.#passedAt);
+    const wait = this.#options.pingEveryMs?.(quietMs) ?? PING_EVERY_MS;
+    this.#cancelTimer = this.#options.platform.after(wait, () =>
+      this.#ask(socket, Math.min(wait * 2, ANSWER_WITHIN_MS)),
     );
   }
 
@@ -417,7 +466,9 @@ export class RelayLine {
 
   #pause(asked: number) {
     const { platform } = this.#options;
-    const wait = Math.min(Math.max(asked, LAST_RETRY_MS), LONGEST_PAUSE_MS);
+    const wait = Math.min(Math.max(asked, SHORTEST_PAUSE_MS, this.#retry), LONGEST_PAUSE_MS);
+    // One that is cut again and again must not use up the day.
+    this.#retry = Math.min(Math.max(this.#retry, SHORTEST_PAUSE_MS) * 2, LAST_RETRY_MS);
     this.#set({ at: "paused", until: platform.now() + wait });
     this.#cancelTimer = platform.after(wait + platform.random(1)[0]! * 1_000, () => {
       this.#cancelTimer = undefined;
@@ -452,6 +503,49 @@ const ask = async (options: RelayOptions, action: LinkAction, input?: object) =>
     status,
     reason: String(answer.reason ?? answer.error ?? "unknown"),
   } satisfies RelayAnswer;
+};
+
+export type RegistrationAnswer =
+  | { readonly ok: true; readonly expiresAt: number }
+  | {
+      readonly ok: false;
+      readonly status: number;
+      readonly reason: string;
+      readonly until?: number;
+    };
+
+export const registerLink = async ({
+  relay,
+  identity,
+  platform,
+}: Pick<RelayOptions, "relay" | "identity" | "platform">): Promise<RegistrationAnswer> => {
+  const url = new URL(LINK_REGISTRATION_PATH, relay);
+  const send = async (at: number) => {
+    const payload = encodeLinkRegistration({
+      host: url.host,
+      key: toBase64Url(identity.publicKey),
+      at,
+      nonce: toBase64Url(platform.random(16)),
+    });
+    const signature = await identity.sign(linkRegistrationSigningInput(payload));
+    const { status, text } = await platform.post(url.href, {
+      authorization: `Fox ${payload}.${toBase64Url(signature)}`,
+      body: "",
+    });
+    return { status, answer: fieldsOf(parse(text)) };
+  };
+  let { status, answer } = await send(platform.now());
+  if (answer.reason === "clock" && isTime(answer.now)) {
+    ({ status, answer } = await send(answer.now));
+  }
+  return status === 200 && isTime(answer.expiresAt)
+    ? { ok: true, expiresAt: answer.expiresAt }
+    : {
+        ok: false,
+        status,
+        reason: String(answer.reason ?? "unknown"),
+        ...(isTime(answer.until) ? { until: answer.until } : {}),
+      };
 };
 
 /** Ends the pair's room for both. Either device can, also for one that is lost. */

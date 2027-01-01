@@ -2,6 +2,7 @@ import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
+import type { WorkPlace } from "@t3tools/shared/projectSettings";
 import { mSource, msg } from "gt-react";
 
 import { resolveEffectiveDefaultModelSelection } from "../../modelSelection";
@@ -59,7 +60,13 @@ export function resolveDefaultModelSettingsPresentation(
 }
 
 function providerNote(entry: ProviderInstanceEntry | undefined, resolve: MessageResolver): string {
-  if (!entry) return resolve(msg("This provider is not available on this environment."));
+  if (!entry) return resolve(msg("This provider is not available on this computer."));
   if (!entry.enabled) return resolve(msg`${{ provider: entry.displayName }} is turned off.`);
   return resolve(msg`${{ provider: entry.displayName }} is unavailable.`);
 }
+
+export const WORK_PLACE_LABELS: Record<WorkPlace, string> = {
+  folder: msg("Project folder"),
+  copyWhenTaken: msg("Project folder, or a copy when it is in use"),
+  copy: msg("New folder copy"),
+};

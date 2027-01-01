@@ -69,6 +69,9 @@ final class ComposerSuggestions: Surface {
       let folder = (String(path) as NSString).deletingLastPathComponent
       return Entry(symbol: "doc", name: (String(path) as NSString).lastPathComponent, detail: folder)
     }
+    if value.hasPrefix(Conversation.promptPrefix) {
+      return Entry(symbol: "text.bubble", name: label ?? value, detail: description ?? "")
+    }
     let skill = value.hasPrefix("$") || value.hasPrefix("/skill:")
     return Entry(symbol: skill ? "sparkles" : "terminal", name: label ?? value, detail: description ?? "")
   }
@@ -219,6 +222,7 @@ extension Conversation {
     guard !editor.hasMarkedText(), selection.length == 0,
       let (token, range) = Self.suggestionToken(snapshot, at: selection.location)
     else {
+      promptsFresh = false
       if let repeats { explainRepeat(repeats) }
       if force { report?("Type / for commands, $ for skills or @ for files.") }
       return
@@ -237,6 +241,20 @@ extension Conversation {
         replaceSuggestion("", range: range)
         draft.freshContext = true
         refresh()
+      } else if value == "/save-prompt" {
+        replaceSuggestion("", range: range)
+        dismissSuggestions()
+        savePrompt(draft.text)
+        return
+      } else if value.hasPrefix(Self.promptPrefix) {
+        guard let prompt = knownPrompts.first(where: { Self.promptValue($0) == value }) else { return }
+        dismissSuggestions()
+        use(prompt) { [weak self] text in
+          guard let self, editor.string == snapshot else { return }
+          replaceSuggestion(text, range: range)
+          window?.makeFirstResponder(editor)
+        }
+        return
       } else if value == "/model" {
         replaceSuggestion("", range: range)
         dismissSuggestions()
@@ -255,21 +273,26 @@ extension Conversation {
     }
     if token.hasPrefix("/") || token.hasPrefix("$") {
       let skillOnly = token.hasPrefix("$")
+      if !skillOnly { loadPrompts() }
       let skills = (skillOnly || showSkillsInSlashMenu)
         ? (provider?.skills ?? []).filter { $0.enabled != false && $0.userInvocable != false } : []
       let skillPrefix = skillOnly ? "$" : "/skill:"
       let commands = skillOnly ? [] : provider?.slashCommands ?? []
       var entries = commands.map { ("/" + $0.name, $0.description ?? "Agent command") }
       if !skillOnly {
-        if !working { entries.insert(("/clear", "Start with fresh context"), at: 0) }
+        if !working { entries.insert(("/clear", NativeStrings.text("Start with fresh context")), at: 0) }
         if mayRepeat { entries.insert(("/schedule", NativeStrings.text("Repeat a task, for example every weekday 9:00")), at: 0) }
         if lastAnswer != nil, online, draft.newChat == nil { entries.insert(("/fork", NativeStrings.text("Continue in a copy of this chat")), at: 0) }
-        if !modelControl.isHidden && modelControl.isEnabled { entries.insert(("/model", "Choose a model"), at: 0) }
+        if savedPrompts != nil { entries.append(("/save-prompt", NativeStrings.text("Save this message as a prompt"))) }
+        if !modelControl.isHidden && modelControl.isEnabled { entries.insert(("/model", NativeStrings.text("Choose a model")), at: 0) }
       }
       entries += skills.map { (skillPrefix + $0.name, $0.shortDescription ?? $0.description ?? "Run provider skill") }
-      let labels = Dictionary(skills.map { (skillPrefix + $0.name, $0.displayName ?? $0.name) },
-        uniquingKeysWith: { first, _ in first })
-      let descriptions = Dictionary(entries, uniquingKeysWith: { first, _ in first })
+      let prompts = skillOnly || savedPrompts == nil ? [] : SavedPrompt.matching(knownPrompts, String(token.dropFirst()))
+      let labels = Dictionary(skills.map { (skillPrefix + $0.name, $0.displayName ?? $0.name) }
+        + prompts.map { (Self.promptValue($0), "/" + $0.name) }, uniquingKeysWith: { first, _ in first })
+      let descriptions = Dictionary(entries + prompts.map {
+        (Self.promptValue($0), $0.place.title + " · " + String($0.text.prefix(200)).split(whereSeparator: \.isNewline).joined(separator: " "))
+      }, uniquingKeysWith: { first, _ in first })
       let query = String(token.dropFirst())
       var known = Set<String>()
       let found = entries.map(\.0).filter {
@@ -279,7 +302,11 @@ extension Conversation {
       let ranked = ComposerSuggestions.ranked(found, query: query) { value in
         [String(value.dropFirst(value.hasPrefix("/skill:") ? 7 : 1)), labels[value]].compactMap { $0 }
       }
-      suggestions.show(ranked, query: query, descriptions: descriptions, labels: skillOnly ? labels : [:])
+      // An empty search leaves room for a few prompts below the commands.
+      let room = query.isEmpty ? max(4, 7 - prompts.count) : ranked.count
+      let shown = ranked.prefix(room) + prompts.map(Self.promptValue) + ranked.dropFirst(room)
+      suggestions.show(Array(shown), query: query, descriptions: descriptions,
+        labels: skillOnly ? labels : labels.filter { $0.key.hasPrefix(Self.promptPrefix) })
     } else if fileNames != nil || server is any ComposerServer {
       let names = fileNames
       suggestionTask = Task { [weak self] in
@@ -305,6 +332,21 @@ extension Conversation {
           if force, !Task.isCancelled { self?.report?(error.localizedDescription) }
         }
       }
+    }
+  }
+
+  /// Reads the prompts once for each word that begins with "/".
+  private func loadPrompts() {
+    guard let savedPrompts else { knownPrompts = []; return }
+    guard !promptsFresh else { return }
+    promptsFresh = true
+    Task { [weak self] in
+      let prompts = try? await savedPrompts.list()
+      guard let self else { return }
+      guard let prompts else { promptsFresh = false; return }
+      guard prompts != knownPrompts else { return }
+      knownPrompts = prompts
+      if Self.suggestionToken(editor.string, at: editor.selectedRange().location)?.0.hasPrefix("/") == true { updateSuggestions() }
     }
   }
 

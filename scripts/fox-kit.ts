@@ -151,7 +151,7 @@ export const generate = Effect.gen(function* () {
       record(
         "ShellCapabilities",
         document(env.ExecutionEnvironmentCapabilities),
-        "shellOlderSettled shellThreadFamilies commandOutputStreaming activityLines requiredWorktreeBootstrap",
+        "shellOlderSettled shellThreadFamilies commandOutputStreaming activityLines requiredWorktreeBootstrap plans",
       ),
       record(
         "Descriptor",
@@ -231,18 +231,35 @@ export const generate = Effect.gen(function* () {
         "id summary createdAt kind",
         { kind: "String" },
       ),
-      "struct WireBackgroundTask: Codable, Sendable {\n  let kind: String\n}",
+      [
+        "struct WireBackgroundTask: Codable, Sendable {",
+        "  struct Place: Codable, Sendable { let label: String }",
+        "  let kind: String",
+        "  let description: String?",
+        "  let needsUserAction: Bool?",
+        "  let needsUserActionAt: String?",
+        "  let asksThere: Place?",
+        "}",
+      ].join("\n"),
       record(
         "Thread",
         {
           ...shapes.Thread,
           required:
             shapes.Thread.required?.filter(
-              (k) => !["modelSelection", "createdAt", "settledAt"].includes(k),
+              (k) =>
+                ![
+                  "modelSelection",
+                  "createdAt",
+                  "settledAt",
+                  "interactionMode",
+                  "hasActionableProposedPlan",
+                ].includes(k),
             ) ?? [],
         },
-        "id projectId title status updatedAt lineage pendingRuntimeRequest worktreePath branch linkedPullRequest pullRequests branchPullRequest issues modelSelection activeRunId lastVisitedAt snoozedUntil settledOverride latestRunId latestRunCompletedAt latestUserAuthoredMessageAt latestUserMessageAt latestRunQuiet lastResultAt group snoozedAt archivedAt pendingBackgroundTasks pinnedAt pinOrderKey activeOrderKey settledAt unsettledAt createdAt lastErrorClass usageLimitResetAt limitRecovery handoff pendingGuestMessageCount",
+        "id projectId title status updatedAt lineage pendingRuntimeRequest worktreePath branch linkedPullRequest pullRequests branchPullRequest issues modelSelection activeRunId lastVisitedAt snoozedUntil settledOverride latestRunId latestRunCompletedAt latestUserAuthoredMessageAt latestUserMessageAt latestRunQuiet lastResultAt group snoozedAt archivedAt pendingBackgroundTasks pinnedAt pinOrderKey activeOrderKey settledAt unsettledAt createdAt lastErrorClass usageLimitResetAt limitRecovery handoff pendingGuestMessageCount pendingGuestMessageAt interactionMode hasActionableProposedPlan latestRunPermissionDenied latestRunStopRequested lastError",
         {
+          interactionMode: "String",
           lastErrorClass: "String",
           limitRecovery: "LimitRecovery",
           handoff: "ChatHandoff",
@@ -286,10 +303,16 @@ export const generate = Effect.gen(function* () {
       }),
       record(
         "Run",
-        document(o.OrchestrationV2Run),
-        "id status userMessageId activeAttemptId startedAt completedAt",
+        {
+          ...document(o.OrchestrationV2Run),
+          required: ["id", "status", "userMessageId"],
+        },
+        "id status userMessageId activeAttemptId startedAt completedAt ordinal queuePosition queueHeld queueHeldReason joinedFrom providerInstanceId modelSelection freshContext waitsForUpdate outputSchema",
         {
           status: "String",
+          joinedFrom: "WireMark",
+          modelSelection: "JSONValue",
+          outputSchema: "WireMark",
         },
       ),
       record(
@@ -330,10 +353,19 @@ export const generate = Effect.gen(function* () {
         "Message",
         {
           ...shapes.Message,
-          required: shapes.Message.required?.filter((k) => k !== "attachments") ?? [],
+          required:
+            shapes.Message.required?.filter((k) => !["attachments", "createdBy"].includes(k)) ?? [],
         },
-        "id role text streaming createdAt runId attachments scheduledTaskId",
-        { attachments: "[Attachment]" },
+        "id role text streaming createdAt runId attachments scheduledTaskId createdBy delegatedCompletion notification senderThreadId linkedSender idleCompaction context",
+        {
+          attachments: "[Attachment]",
+          createdBy: "String",
+          delegatedCompletion: "WireMark",
+          notification: "WireMark",
+          linkedSender: "WireMark",
+          idleCompaction: "WireMark",
+          context: "WireMessageContext",
+        },
       ),
       record(
         "Option",

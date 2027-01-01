@@ -1,13 +1,29 @@
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
-const audio = { currentTime: 0, frequencies: [] as number[] };
+const audio = {
+  currentTime: 0,
+  frequencies: [] as number[],
+  sounding: [] as Array<() => void>,
+  state: "suspended",
+};
+const endSounds = () => {
+  audio.currentTime += 1;
+  for (const end of audio.sounding.splice(0)) end();
+};
 class FakeAudioContext {
-  state = "running";
+  get state() {
+    return audio.state;
+  }
   destination = {};
   get currentTime() {
     return audio.currentTime;
   }
   resume() {
+    audio.state = "running";
+    return Promise.resolve();
+  }
+  suspend() {
+    audio.state = "suspended";
     return Promise.resolve();
   }
   createGain() {
@@ -21,7 +37,9 @@ class FakeAudioContext {
     const oscillator = {
       frequency: { value: 0 },
       connect: (destination: unknown) => destination,
+      onended: () => {},
       start() {
+        audio.sounding.push(() => oscillator.onended());
         audio.frequencies.push(oscillator.frequency.value);
       },
       stop() {},
@@ -35,6 +53,8 @@ beforeEach(() => {
   vi.resetModules();
   audio.currentTime = 0;
   audio.frequencies = [];
+  audio.sounding = [];
+  audio.state = "suspended";
   vi.stubGlobal("AudioContext", FakeAudioContext);
 });
 
@@ -43,14 +63,34 @@ afterEach(() => vi.unstubAllGlobals());
 it("plays distinct tones for each alert and skips overlapping or disabled sounds", async () => {
   const { playNotificationSound, unlockNotificationAudio } = await import("./threadNotifications");
   unlockNotificationAudio();
+  await Promise.resolve();
   await playNotificationSound("input", () => true);
   await playNotificationSound("failed", () => true);
   expect(audio.frequencies).toEqual([660, 880]);
-  audio.currentTime += 1;
+  endSounds();
   await playNotificationSound("failed", () => false);
   expect(audio.frequencies).toEqual([660, 880]);
   await playNotificationSound("failed", () => true);
-  audio.currentTime += 1;
+  endSounds();
   await playNotificationSound("completion", () => true);
   expect(audio.frequencies).toEqual([660, 880, 392, 294, 523, 659, 784]);
+});
+
+it("opens the sound output only while a tone plays", async () => {
+  const { playNotificationSound, unlockNotificationAudio } = await import("./threadNotifications");
+  await playNotificationSound("input", () => true);
+  expect(audio.frequencies).toEqual([]);
+
+  unlockNotificationAudio();
+  await Promise.resolve();
+  expect(audio.state).toBe("suspended");
+
+  await Promise.all([
+    playNotificationSound("input", () => true),
+    playNotificationSound("failed", () => true),
+  ]);
+  expect(audio.frequencies).toEqual([660, 880]);
+  expect(audio.state).toBe("running");
+  endSounds();
+  expect(audio.state).toBe("suspended");
 });

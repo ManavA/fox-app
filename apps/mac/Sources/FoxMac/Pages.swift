@@ -200,7 +200,7 @@ class WorkspacePage: Surface, NSTableViewDataSource, NSTableViewDelegate, NSSear
   private var share: CGFloat = 0.52
   var maximized = false { didSet { needsLayout = true } }
   var leading: CGFloat = 20 { didSet { needsLayout = true } }
-  lazy var leave = PageControl.icon(s, "Back", "arrow.left") { [weak self] in self?.workspace?.closePage() }
+  lazy var leave = PageControl.icon(s, NativeStrings.text("Back"), "arrow.left") { [weak self] in self?.workspace?.closePage() }
   private var searchTask: Task<Void, Never>?
   private(set) var loadTask: Task<Void, Never>?
   private var clock: Task<Void, Never>?
@@ -288,7 +288,7 @@ class WorkspacePage: Surface, NSTableViewDataSource, NSTableViewDelegate, NSSear
     field.stringValue = query
     loadingNote.font = s.font(-1)
     loadingNote.textColor = s.muted
-    leave = PageControl.icon(s, "Back", "arrow.left") { [weak self] in self?.workspace?.closePage() }
+    leave = PageControl.icon(s, NativeStrings.text("Back"), "arrow.left") { [weak self] in self?.workspace?.closePage() }
     tools = toolbar()
     subviews = [heading, leave, fieldSurface, glass, field] + tools + [scroll, loadingNote, headerRule, tabStrip, splitter]
     if let shown { addSubview(shown) }
@@ -565,7 +565,7 @@ class PageDetail: Surface {
   func appeared() {}
 }
 
-enum PageKind: CaseIterable { case pulls, issues, workflows }
+enum PageKind: CaseIterable { case pulls, issues, workflows, commander }
 
 extension Workspace {
   var pageSources: [PageSource] {
@@ -608,6 +608,7 @@ extension Workspace {
     case .pulls: return PullRequestsPage(s, workspace: self, sources: sources, cache: pageCache)
     case .issues: return IssuesPage(s, workspace: self, sources: sources, cache: pageCache)
     case .workflows: return WorkflowsPage(s, workspace: self, sources: sources, cache: nil)
+    case .commander: return CommanderPage(s, workspace: self) { [weak self] in self?.planSources ?? [] }
     }
   }
 
@@ -628,6 +629,7 @@ extension Workspace {
       draft.newChat?.branch = folder == nil ? nil : branch
       draft.newChat?.worktree = folder != nil
       draft.newChat?.worktreePath = folder
+      draft.worktreeManuallyChosen = true
     }
   }
 }

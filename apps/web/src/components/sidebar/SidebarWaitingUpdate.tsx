@@ -1,3 +1,5 @@
+import { Link } from "@tanstack/react-router";
+import { DesktopUpdateTiming } from "../DesktopUpdateTiming";
 import { waitingUpdateNoticeAt } from "@t3tools/client-runtime/waiting-update";
 import { T } from "gt-react";
 
@@ -11,7 +13,9 @@ import { Button } from "../ui/button";
 
 /** One line for an update that has waited a day, or that only the person can finish. */
 export function SidebarWaitingUpdate() {
-  const desktop = useDesktopUpdateState()?.waiting;
+  const state = useDesktopUpdateState();
+  const desktop = state?.waiting;
+  const schedule = state?.schedule;
   const servers = [...useServerConfigs()].flatMap(([environmentId, config]) =>
     config.waitingUpdate === undefined
       ? []
@@ -42,6 +46,16 @@ export function SidebarWaitingUpdate() {
               waiting: server.waiting,
             }),
         };
+  if (schedule && (schedule.required || schedule.countdownUntil !== undefined)) {
+    return (
+      <div className="mx-(--sidebar-row-content-inset) flex flex-wrap items-center gap-2 text-muted-foreground">
+        <DesktopUpdateTiming schedule={schedule} />
+        <Link to="/settings/about" className="text-xs underline">
+          <T>Update</T>
+        </Link>
+      </div>
+    );
+  }
   if (!notice) return null;
   return (
     <div className="mx-(--sidebar-row-content-inset) flex items-center gap-2">

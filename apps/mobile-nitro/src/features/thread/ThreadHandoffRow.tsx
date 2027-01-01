@@ -163,7 +163,7 @@ export function ThreadMovedDivider(props: {
         >
           {from === undefined ? (
             <Text fontSize={12} color={theme.muted}>
-              {m(msg("from another machine"))}
+              {m(msg("from another computer"))}
             </Text>
           ) : (
             endpoint(from)

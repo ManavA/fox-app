@@ -78,7 +78,7 @@ export function SettingsProviderSessionsRouteScreen({
           <Text className="px-2 text-base text-foreground-muted">
             {online && provider !== undefined
               ? gt`Add a project before importing sessions.`
-              : gt`Connect an environment to change its settings.`}
+              : gt`Connect a computer to change its settings.`}
           </Text>
         </SessionsPage>
       ) : (

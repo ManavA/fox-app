@@ -4,7 +4,7 @@ Fox integrates with GitHub, GitLab, Forgejo, Gitea, Bitbucket Cloud and Data Cen
 
 ## Connect an account
 
-Install Git and authenticate on the machine running your Fox server (for remote environments, do this on the remote machine), then click **Rescan** in **Settings → Source control & issues**.
+Install Git and authenticate on the computer running your Fox server (for another computer, do this there), then click **Rescan** in **Settings → Source control & issues**.
 
 | Host                      | Setup                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -52,7 +52,10 @@ Select **Cancel** during **Push** or **Commit & push** to stop the action. This 
 
 ## Start, clone, or publish a project
 
-- **New project**: Run **New project** from the command palette (`Cmd/Ctrl+K`) or **Add Project** to initialize a new Git repo in `~/.fox/projects/<slug>` with a README, icon, and first commit (optionally creating a private GitHub repo).
+- **New project**: On the page of a new chat, open the project button and choose **New project…**, or run **New project** from the command palette (`Cmd/Ctrl+K`). Type a name and press Return. The line below the name shows the folder and the computer the project is made on; **Change** picks another. Fox makes the folder with a README, an icon, and a first Git commit, and keeps what you typed in the chat. A name that is taken shows a message and changes nothing. Type a word no project has in the menu's search to use it as the name.
+- **New private repository**: Use **Add Project** to also create a private GitHub repository for the new project.
+- **Open a folder**: Choose **Open a folder…** in the same menu to use a folder you already have.
+- **Projects without chats**: A new or added project shows in the sidebar at once, on every connected window. Grouped by project, it has its own row with **New chat** under it. Otherwise it stands under **Projects**, newest first, until its first chat. Click it to start a chat; its menu also opens a terminal or the folder. **Remove from the list** hides the project and never deletes its folder; to bring it back, use **Undo** or **Unarchive** in the project's settings.
 - **Clone**: Use **Add Project** to pick a host (enable non-GitHub hosts in **Settings → Source control & issues**) or paste a Git URL or web page URL. Cloning runs in the background so you can draft your first prompt immediately; falls back to HTTPS if SSH auth fails, and to SSH if GitHub HTTPS auth fails. Enable **Clone into host folders** (**Settings → Agent defaults**, or **Source control** on mobile) for `ghq`-style `<host>/<owner>/<repo>` paths.
 - **Publish**: For a local repo without a remote, choose **Publish Repository** in [Git actions](#show-git-actions) to create the remote, add `origin`, and push commits.
 
@@ -70,7 +73,7 @@ A turn's diff shows only that turn's own edits, commits, and conflict fixes—ex
 - **Review**: Open **Pull requests** to inspect diffs, comments, checks, commits, and request reviewers. Draft line comments stay local until submitted. If new commits are pushed while you review, click **Load new commits** before merging or submitting.
 - **Saved views**: Save and update filter/sort setups under **Views → Save current view** (stored per device).
 - **Mark files viewed**: Check off files in the **Code** tab to collapse them (reopens as **Changed** on new pushes). Syncs natively with GitHub; stored on your Fox server for other hosts.
-- **Mobile**: Open **Pull requests** across environments (cached lists, details, guides, and diffs stay readable offline). Tap **Work on PR** to start a worktree chat on the PR's branch.
+- **Mobile**: Open **Pull requests** across computers (cached lists, details, guides, and diffs stay readable offline). Tap **Work on PR** to start a chat in a folder copy on the PR's branch.
 - **Quick actions & options**:
   - Enable **Remove agent credits when merging** in **Settings → Source control & issues** to strip recognized agent co-author/generated-by trailers on GitHub merge/squash commits (keeps human co-authors).
   - Hold `Shift` in the GitHub PR list (web/desktop) to drag-close multiple PRs (`Esc` cancels).
@@ -79,15 +82,15 @@ A turn's diff shows only that turn's own edits, commits, and conflict fixes—ex
 
 ### Review guides (beta)
 
-Turn on **Settings → Source control & issues → Review guides** to add a **Guide** tab to pull requests. Click **Write guide** to have Claude or Codex read the PR in a temporary read-only checkout and produce an ordered tour of the change (highlighting **Look closely** spots and grouping mechanical changes at the end).
+Turn on **Settings → Source control & issues → Review guides** to add a **Guide** tab to pull requests. Click **Write guide** to have Claude or Codex read the PR in a temporary read-only folder and produce an ordered tour of the change (highlighting **Look closely** spots and grouping mechanical changes at the end).
 
 - Customize emphasis/ordering via **Review guide instructions** in **Settings → Source control & issues** (project-overridable).
 - On web, select lines in any stop to add review comments or ask an agent about that stop.
 - Agents can also generate guides for multiple PRs when asked. Choose **Rewrite guide** from the PR's **⋯** menu after new pushes.
 
-### Pull request sharing across environments
+### Pull request sharing across computers
 
-Disabled by default. In **Settings → Environments → Pull request sharing** (**Pull request routing** on mobile), opt in trusted environments to **Read PRs** or **Read and act** so review reads/actions can route through another connected environment signed into the same account on the same host (credentials never leave their machines). Enable on both source and target environments; only grant **Read and act** to environments you control.
+Disabled by default. In **Settings → Computers → Pull request sharing** (**Pull request routing** on mobile), opt in trusted computers to **Read PRs** or **Read and act** so review reads/actions can route through another connected computer signed into the same account on the same host (credentials never leave their computers). Enable on both source and target computers; only grant **Read and act** to computers you control.
 
 ## Linked pull requests and watching
 
@@ -97,15 +100,15 @@ Without a supported hosting integration, the link is saved but its status cannot
 
 - **Agent PR tools**: Agents can read, open, update, comment on, and merge PRs in the chat's repo using your configured sign-in (refusing merges if the head moved since last read).
 - **Watch / babysit a PR**: Ask an agent to watch or babysit a PR (or toggle it in **Linked items** / click the eye icon in chat details). The server checks watched PRs every 2 minutes. On hosts like Forgejo that offer separate check results but no live updates, it also polls running checks every 30 seconds. It wakes the agent when a check fails or needs maintainer approval, required checks pass, someone else comments or reviews, a conflict appears, the PR leaves the merge queue, or the PR merges or closes.
-  - Watched chats stay in the **Working** section while checks run (or until merge/close if the agent is waiting to act) and never auto-settle.
-  - Watching stops automatically on merge/close, Stop, settle/archive, 10 comment-only wakes in a row, or 8 consecutive read failures. Subagents cannot watch PRs—the parent chat watches instead.
+  - Watched chats stay in the **Working** section while checks run (or until merge/close if the agent is waiting to act) and never become done by themselves.
+  - Watching stops automatically on merge/close, Stop, done/archive, 10 comment-only wakes in a row, or 8 consecutive read failures. Subagents cannot watch PRs—the parent chat watches instead.
 
 ## GitHub stacks
 
 The Pull requests page displays stack layer positions and navigation:
 
 - **Merge stack**: Merges the selected PR and every open layer below it together, respecting branch rules and merge queues.
-- **Rebase stack**: Updates remote branches bottom-to-top without modifying your local checkout (may rewrite history and restart checks).
+- **Rebase stack**: Updates remote branches bottom-to-top without modifying your local folder (may rewrite history and restart checks).
 
 ## Issues
 

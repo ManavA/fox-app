@@ -50,6 +50,8 @@ export class ConnectionWakeups extends Context.Service<
     readonly changes: Stream.Stream<ConnectionWakeup>;
     /** Absent on web and desktop, which count as open for as long as they run. */
     readonly appState?: AppStateSource;
+    /** Whether somebody can see the app. Decides how eagerly a lost connection is retried. */
+    readonly isVisible?: () => boolean;
   }
 >()("@t3tools/client-runtime/connection/wakeups/ConnectionWakeups") {}
 

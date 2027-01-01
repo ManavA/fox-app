@@ -94,7 +94,7 @@ export function PreviewUnreachable({ url, code, description, onReload, move }: P
               </li>
               {move ? (
                 <li>
-                  <T>Opening it in the environment&rsquo;s browser, which reaches its network</T>
+                  <T>Opening it on the computer&rsquo;s browser, which reaches its network</T>
                 </li>
               ) : null}
               <li>

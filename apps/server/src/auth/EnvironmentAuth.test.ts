@@ -1,3 +1,11 @@
+import * as PlanStore from "../commander/PlanStore.ts";
+import * as SqlClient from "effect/sql/SqlClient";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import * as RpcTest from "effect/rpc/RpcTest";
+import * as DecisionEngine from "../decisionEngine/DecisionEngine.ts";
+import { DecisionWsRpcGroup, layerDecisionWsRpc } from "../ws.ts";
+import { makeRpcInstrumentationLayer } from "../observability/RpcInstrumentation.ts";
+import * as RpcAuthorization from "./RpcAuthorization.ts";
 import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -99,6 +107,41 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           makeBearerRequest(app.access_token),
         );
         expect(EnvironmentAuth.isPersonsClient(session)).toBe(true);
+        expect(session.scopes).toContain(AuthSettingsWriteScope);
+        expect(EnvironmentAuth.mayManageLocalModels(session)).toBe(false);
+        const modelService = DecisionEngine.layer.pipe(Layer.provide(layerServerConfig()));
+        const client = yield* RpcTest.makeClient(DecisionWsRpcGroup).pipe(
+          Effect.provide(
+            layerDecisionWsRpc(session).pipe(
+              Layer.provide(modelService),
+              Layer.merge(RpcAuthorization.layer(session.scopes)),
+              Layer.merge(
+                makeRpcInstrumentationLayer({ userAgent: undefined, surface: undefined }),
+              ),
+            ),
+          ),
+        );
+        const refused = yield* Effect.flip(
+          client[WS_METHODS.decisionAction]({
+            action: "download",
+            modelId: "clef-flash",
+          }),
+        );
+        expect(refused).toMatchObject({
+          _tag: "DecisionSettingsError",
+          message: "Manage local models from the host’s desktop app or startup link.",
+        });
+        const startup = yield* serverAuth.issueStartupPairingCredential();
+        const host = yield* serverAuth.exchangeBootstrapCredentialForAccessToken(
+          startup.credential,
+          undefined,
+          requestMetadata,
+        );
+        const owner = yield* serverAuth.authenticateHttpRequest(
+          makeBearerRequest(host.access_token),
+        );
+        expect(EnvironmentAuth.mayManageLocalModels(owner)).toBe(true);
+        expect(EnvironmentAuth.mayManageLocalModels({ ...owner, scopes: [] })).toBe(false);
         const origin = { sessionId: "pair", label: "Laptop" };
         expect(EnvironmentAuth.isPersonsClient({ ...session, origin })).toBe(false);
         expect(EnvironmentAuth.isPersonsClient({ ...session, deviceType: "bot" })).toBe(false);
@@ -110,6 +153,158 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           expect(EnvironmentAuth.isPersonsClient(script)).toBe(false);
         }
       }).pipe(Effect.provide(layerEnvironmentAuth())),
+    );
+
+    it.effect("lets no session that a command can make say yes to a plan", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const signIn = Effect.fnUntraced(function* (credential: string) {
+          const { access_token } = yield* serverAuth.exchangeBootstrapCredentialForAccessToken(
+            credential,
+            undefined,
+            requestMetadata,
+          );
+          return yield* serverAuth.authenticateHttpRequest(makeBearerRequest(access_token));
+        });
+        const linkFrom = (callerSessionId: AuthSessionId) =>
+          Effect.map(
+            serverAuth.createPairingLink({
+              callerSessionId,
+              scopes: AuthAdministrativeClientScopes,
+            }),
+            ({ credential }) => credential,
+          );
+        const may = EnvironmentAuth.mayApprovePlans;
+
+        // What `fox-app serve` prints, an agent can read.
+        const printed = yield* signIn(
+          (yield* serverAuth.issueStartupPairingCredential()).credential,
+        );
+        expect(may(printed)).toBe(false);
+        expect(may(yield* signIn(yield* linkFrom(printed.sessionId)))).toBe(false);
+
+        // From before Fox kept who made a link.
+        const old = yield* signIn(
+          (yield* serverAuth.createPairingLink({ scopes: AuthAdministrativeClientScopes }))
+            .credential,
+        );
+        expect(old.subject).toBe("one-time-token");
+        expect(may(old)).toBe(false);
+        expect(may(yield* signIn(yield* linkFrom(old.sessionId)))).toBe(false);
+
+        const host = yield* signIn("desktop-bootstrap-token");
+        expect(may(host)).toBe(true);
+        const phone = yield* signIn(yield* linkFrom(host.sessionId));
+        expect(may(phone)).toBe(true);
+        expect(may(yield* signIn(yield* linkFrom(phone.sessionId)))).toBe(true);
+
+        // `fox-app pair` and `auth pairing create`.
+        const command = yield* serverAuth.createPairingLink({
+          scopes: AuthAdministrativeClientScopes,
+          subject: EnvironmentAuth.COMMAND_PAIRING_SUBJECT,
+        });
+        const paired = yield* signIn(command.credential);
+        expect(EnvironmentAuth.isPersonsClient(paired)).toBe(true);
+        expect(may(paired)).toBe(false);
+        // Nor does a link that such an app makes in turn.
+        expect(may(yield* signIn(yield* linkFrom(paired.sessionId)))).toBe(false);
+
+        // `auth session issue`, and a link asked for with its token.
+        for (const subject of ["cli", "desktop-bootstrap", "one-time-token"]) {
+          const { token } = yield* serverAuth.issueSession({
+            scopes: AuthAdministrativeClientScopes,
+            subject,
+          });
+          const script = yield* serverAuth.authenticateHttpRequest(makeBearerRequest(token));
+          expect(may(script)).toBe(false);
+          expect(may(yield* signIn(yield* linkFrom(script.sessionId)))).toBe(false);
+        }
+      }).pipe(
+        Effect.provide(layerEnvironmentAuth({ desktopBootstrapToken: "desktop-bootstrap-token" })),
+      ),
+    );
+
+    it.effect("revoking a device's newest sign-in ends its right to approve plans", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const store = yield* PlanStore.PlanStore;
+        const sql = yield* SqlClient.SqlClient;
+        const signIn = Effect.fnUntraced(function* () {
+          const { credential } = yield* serverAuth.createPairingLink({
+            subject: EnvironmentAuth.COMMAND_PAIRING_SUBJECT,
+          });
+          const { access_token } = yield* serverAuth.exchangeBootstrapCredentialForAccessToken(
+            credential,
+            undefined,
+            requestMetadata,
+            { proofKeyThumbprint: "phone" },
+          );
+          const [row] = yield* sql<{ readonly id: AuthSessionId }>`
+            SELECT session_id AS id FROM auth_sessions ORDER BY rowid DESC LIMIT 1
+          `;
+          expect(access_token).not.toBe("");
+          return row!.id;
+        });
+        const first = yield* signIn();
+        yield* store.allow({ sessionId: first, proofKey: "phone", label: "Phone" });
+        yield* sql`UPDATE auth_sessions SET expires_at = '2000-01-01T00:00:00.000Z'`;
+        const second = yield* signIn();
+        expect(yield* store.isAllowed(second, "phone")).toBe(true);
+        const host = yield* serverAuth.issueSession({ label: "Owner" });
+        expect(yield* serverAuth.revokeClientSession(host.sessionId, second)).toBe(true);
+        expect(yield* store.isAllowed(yield* signIn(), "phone")).toBe(false);
+      }).pipe(Effect.provide(PlanStore.layer.pipe(Layer.provideMerge(layerEnvironmentAuth())))),
+    );
+
+    it.effect("takes no server that an agent started for the Fox window", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const { access_token } = yield* serverAuth.exchangeBootstrapCredentialForAccessToken(
+          "chosen-by-the-agent",
+          undefined,
+          requestMetadata,
+        );
+        const session = yield* serverAuth.authenticateHttpRequest(makeBearerRequest(access_token));
+        expect(EnvironmentAuth.isFoxWindow(session)).toBe(false);
+        expect(EnvironmentAuth.mayApprovePlans(session)).toBe(false);
+        expect(EnvironmentAuth.isPersonsClient(session)).toBe(true);
+      }).pipe(
+        Effect.provide(
+          layerEnvironmentAuth({
+            desktopBootstrapToken: "chosen-by-the-agent",
+            startedByAgent: true,
+          }),
+        ),
+      ),
+    );
+
+    it.effect("lets no session of the reusable dev token say yes to a plan", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const signIn = Effect.fnUntraced(function* (credential: string) {
+          const { access_token } = yield* serverAuth.exchangeBootstrapCredentialForAccessToken(
+            credential,
+            undefined,
+            requestMetadata,
+          );
+          return yield* serverAuth.authenticateHttpRequest(makeBearerRequest(access_token));
+        });
+        const session = yield* signIn("reusable-dev-auth-token-that-is-long-enough");
+        expect(EnvironmentAuth.mayApprovePlans(session)).toBe(false);
+        const link = yield* serverAuth.createPairingLink({
+          callerSessionId: session.sessionId,
+          scopes: AuthAdministrativeClientScopes,
+        });
+        expect(EnvironmentAuth.mayApprovePlans(yield* signIn(link.credential))).toBe(false);
+      }).pipe(
+        Effect.provide(
+          layerEnvironmentAuth({
+            mode: "web",
+            devUrl: new URL("http://127.0.0.1:5173"),
+            devAuthToken: Redacted.make("reusable-dev-auth-token-that-is-long-enough"),
+          }),
+        ),
+      ),
     );
 
     it.effect("exchanges the reusable dev token for a local scoped OAuth session", () =>

@@ -335,9 +335,9 @@ export function ArchiveScreen() {
   const symbolOf = useEnvironmentSymbol();
   const menu = filterMenu([
     filterGroup(
-      m(msg({ context: "filter menu heading" })`Environment`),
+      m(msg({ context: "filter menu heading" })`Computer`),
       [
-        { value: "all", label: m(msg("All environments")) },
+        { value: "all", label: m(msg("All computers")) },
         ...environments.map((entry) => ({
           value: entry.environmentId,
           label: entry.label,
@@ -389,7 +389,7 @@ export function ArchiveScreen() {
               </Text>
               <Text fontSize={15} color={theme.secondary}>
                 {filtered
-                  ? m(msg("Try another search or environment."))
+                  ? m(msg("Try another search or computer."))
                   : m(msg("Chats you archive will appear here."))}
               </Text>
             </View>

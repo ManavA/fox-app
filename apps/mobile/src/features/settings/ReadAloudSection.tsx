@@ -84,7 +84,7 @@ export function ReadAloudSection() {
   const catalogError =
     catalogState.key === catalogKey && catalogState.version === catalogVersion
       ? catalogState.failed
-        ? gt`Could not load speech models. Check the environment connection and speech server setup.`
+        ? gt`Could not load speech models. Check the computer connection and speech server setup.`
         : catalog.error || ""
       : "";
   const model = settings.model || catalog.defaultModel;
@@ -208,7 +208,7 @@ export function ReadAloudSection() {
         setError(
           action === "download"
             ? (speechModelDownloadErrorDetail(cause) ??
-                gt`Could not download the model. Check the environment’s connection and disk space.`)
+                gt`Could not download the model. Check the computer’s connection and disk space.`)
             : gt`Could not change the model. Try again.`,
         );
       })
@@ -272,13 +272,13 @@ export function ReadAloudSection() {
     <>
       <ListSection
         title={gt`Read aloud`}
-        footer={gt`Hosted providers receive response text through your selected environment, use API billing, and share keys with dictation. A local model runs on that environment. Playback stops when you leave the chat.`}
+        footer={gt`Hosted providers receive response text through your selected computer, use API billing, and share keys with dictation. A local model runs on that computer. Playback stops when you leave the chat.`}
       >
         <ListActionRow
           label={gt`Speech provider`}
           detail={
             settings.provider === "local"
-              ? (providerEnvironment?.label ?? gt`Unavailable environment`)
+              ? (providerEnvironment?.label ?? gt`Unavailable computer`)
               : settings.provider === "off"
                 ? gt({ context: "read aloud disabled" })`Off`
                 : settings.provider === "system"
@@ -349,7 +349,7 @@ export function ReadAloudSection() {
       {install && prepared && selectedModel && (
         <ListSection
           title={gt`Local model`}
-          footer={gt`Runs on the selected environment, so replies are read without leaving it.`}
+          footer={gt`Runs on the selected computer, so replies are read without leaving it.`}
         >
           {downloading ? (
             <ListActionRow
@@ -539,7 +539,7 @@ export function ReadAloudSection() {
                   ))}
                 </ListSection>
                 {environments.length > 0 && (
-                  <ListSection title={gt`On an environment`}>
+                  <ListSection title={gt`On a computer`}>
                     {environments.map((environment) => (
                       <ListChoiceRow
                         key={environment.environmentId}

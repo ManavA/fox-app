@@ -339,7 +339,7 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
   var values: [Command] { root.commands.filter { !$0.valueName.isEmpty } }
   func matching(_ query: String) -> [Command] {
     level.commands.filter { item in
-      PaletteMatch.rank(item.title, query, also: [item.group, item.subtitle, item.searchTerms]) != nil
+      PaletteMatch.rank(item.title, query, also: [item.group, item.subtitle, item.searchTerms, NativeStrings.text(item.title), NativeStrings.text(item.group)]) != nil
     }
   }
 

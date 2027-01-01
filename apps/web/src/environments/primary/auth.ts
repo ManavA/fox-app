@@ -68,7 +68,7 @@ export class PrimaryEnvironmentRequestError extends Schema.TaggedError<PrimaryEn
 
   get i18nMessage(): MarkedText {
     return [
-      msg`Primary environment request failed during ${{ operation: this.operation }} (HTTP ${{ status: this.status }}).`,
+      msg`Primary computer request failed during ${{ operation: this.operation }} (HTTP ${{ status: this.status }}).`,
     ];
   }
 }

@@ -58,7 +58,7 @@ describe("runLinkBatch", () => {
       c: new PeerLinkError({ reason: "unreachable", message: "c did not answer." }),
       d: new PeerLinkError({
         reason: "unreachable",
-        message: "d answered as another environment, Impostor.",
+        message: "d answered as another computer, Impostor.",
         answeredAs: "Impostor",
       }),
     };
@@ -100,7 +100,7 @@ describe("runLinkBatch", () => {
       [id("d")]: {
         kind: "failed",
         failure: "wrong_environment",
-        detail: "d answered as another environment, Impostor.",
+        detail: "d answered as another computer, Impostor.",
       },
       [id("e")]: { kind: "failed", failure: "no_code", detail: null },
     });

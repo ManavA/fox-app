@@ -1,5 +1,8 @@
+import { continueEverything, stopEverything, stoppedChatsAtom } from "./stopEverything";
 import { environmentSession, sessionHasScope } from "../../state/session";
 import { AuthTerminalReadScope } from "@t3tools/contracts/auth";
+import type { AskKind } from "@t3tools/client-runtime/ask";
+import { rankPaletteResults } from "@t3tools/client-runtime/ask-palette";
 import {
   createTerminalSearchMetadata,
   searchThreadTerminals,
@@ -33,7 +36,7 @@ import {
 import { searchMatchHintLabel } from "@t3tools/shared/paletteSearchCopy";
 import { POP_DIRECTIONAL_ISOLATE, textDirectionIsolate } from "@t3tools/shared/textDirection";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { T, useGT, useMessages } from "gt-react-native";
+import { msg, T, useGT, useMessages } from "gt-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
@@ -142,6 +145,21 @@ function itemIcon(item: CommandPaletteItem): AppSymbolName {
   return ACTION_ICONS[item.key] ?? "ellipsis";
 }
 
+const SOURCES: Readonly<Record<AskKind, string>> = {
+  action: msg("Action"),
+  setting: msg("Setting"),
+  chat: msg("Chat"),
+  file: msg("File"),
+  code: msg("Code"),
+  note: msg("Note"),
+  terminal: msg("Terminal"),
+  page: msg("Page"),
+  help: msg("Help"),
+  skill: msg("Skill"),
+  project: msg("Project"),
+  task: msg("Task"),
+};
+
 function PaletteRow(props: {
   readonly item: CommandPaletteResult;
   readonly index: number;
@@ -243,6 +261,11 @@ function PaletteRow(props: {
               </Text>
             ) : null}
           </View>
+          {props.item.source === undefined ? null : (
+            <Text className={cn("shrink-0 ps-2 text-sm", mutedForegroundClassName)}>
+              {m(SOURCES[props.item.source])}
+            </Text>
+          )}
         </View>
         {detail ? <View className="ps-10">{detail}</View> : null}
       </View>
@@ -320,13 +343,15 @@ export function CommandPalette(props: {
         : undefined,
     [environments.length, savedConnectionsById, searchEnvironmentIds],
   );
-  const search = useThreadSearch(
-    searchEnvironmentIds,
-    query.startsWith(">") ? "" : query,
-    environmentLabels === undefined ? {} : { environmentLabels },
-  );
   // Without providers, so a provider status push leaves the palette alone.
   const serverConfigs = useAtomValue(environmentPresentations.serverConfigsAtom);
+  const plainWords = searchEnvironmentIds.every(
+    (id) => serverConfigs.get(id)?.environment.capabilities.plainWordSearch === true,
+  );
+  const search = useThreadSearch(searchEnvironmentIds, query.startsWith(">") ? "" : query, {
+    ...(environmentLabels === undefined ? {} : { environmentLabels }),
+    ...(plainWords ? { plainWords: true } : {}),
+  });
   const startTriage = useStartTriage();
   const draftEnvironmentId = useActiveNewTaskEnvironmentId();
   const triageEnvironmentId = pickTriageEnvironment({
@@ -353,6 +378,7 @@ export function CommandPalette(props: {
       ),
     [search.matches],
   );
+  const stoppedCount = useAtomValue(stoppedChatsAtom).length;
   const items = useMemo(() => {
     const actions: CommandPaletteItem[] = [
       {
@@ -402,7 +428,7 @@ export function CommandPalette(props: {
       {
         key: "environments",
         kind: "action",
-        title: gt`Manage environments`,
+        title: gt`Manage computers`,
         searchTerms: ["connections", "server", "remote"],
         run: () => openSettings(navigation, "SettingsEnvironments"),
       },
@@ -470,9 +496,26 @@ export function CommandPalette(props: {
         detail:
           triageEnvironmentLabel !== undefined
             ? gt`On ${{ environment: triageEnvironmentLabel }}`
-            : gt`On this machine`,
+            : gt`On this computer`,
         searchTerms: ["triage", "bug", "issue", "report", "broken", "debug", "help", "support"],
         run: () => void startTriage(triageEnvironmentId),
+      });
+    }
+    actions.push({
+      key: "stopEverything",
+      kind: "action",
+      title: gt`Stop everything`,
+      searchTerms: ["stop all agents", "halt", "interrupt", "pause everything"],
+      run: () => void stopEverything(),
+    });
+    if (stoppedCount > 0) {
+      actions.push({
+        key: "continueStopped",
+        kind: "action",
+        title: gt`Continue everything that I stopped`,
+        detail: String(stoppedCount),
+        searchTerms: ["continue all", "resume all", "go on"],
+        run: () => void continueEverything(),
       });
     }
     const projectByKey = new Map(
@@ -553,7 +596,7 @@ export function CommandPalette(props: {
         actions.push({
           key: "continueElsewhere",
           kind: "action",
-          title: gt`Continue on another machine`,
+          title: gt`Continue on another computer`,
           searchTerms: ["continue", "move", "hand off", "handoff", "machine", "environment"],
           run: () => navigation.navigate("ThreadHandoff", activeThreadRef),
         });
@@ -626,6 +669,7 @@ export function CommandPalette(props: {
     activeThread,
     activeThreadRef,
     boringSidebarEnabled,
+    stoppedCount,
     savePreferences,
     environments.length,
     canTriage,
@@ -740,7 +784,12 @@ export function CommandPalette(props: {
       });
     },
   }));
-  const results = terminalResults.length ? [...threadResults, ...terminalResults] : threadResults;
+  const results: ReadonlyArray<CommandPaletteResult> = rankPaletteResults(
+    query,
+    items,
+    terminalResults.length ? [...threadResults, ...terminalResults] : threadResults,
+    contentMatchByKey,
+  );
   const runResult = (item: CommandPaletteResult) => {
     const thread =
       item.kind === "thread" && query.trim() && !query.startsWith(">")
@@ -770,10 +819,8 @@ export function CommandPalette(props: {
     }
     item.run();
   };
-  const selectedIndex = Math.max(
-    0,
-    results.findIndex((item) => item.key === selection),
-  );
+  const foundIndex = results.findIndex((item) => item.key === selection);
+  const selectedIndex = foundIndex === -1 ? 0 : foundIndex;
   const selectedKey = results[selectedIndex]?.key;
   // The native list follows the highlighted row. Key presses move it, but so do
   // live thread updates and late message matches that reorder or drop the
@@ -877,8 +924,8 @@ export function CommandPalette(props: {
                   />
                   <TextInput
                     ref={inputRef}
-                    accessibilityLabel={gt`Search commands, projects, and chats`}
-                    placeholder={gt`Search commands, projects, and chats…`}
+                    accessibilityLabel={gt`Find or do anything`}
+                    placeholder={gt`Find or do anything…`}
                     placeholderTextColorClassName="accent-placeholder"
                     autoCorrect={false}
                     autoCapitalize="none"
@@ -934,7 +981,10 @@ export function CommandPalette(props: {
                 }
                 renderItem={({ item, index }) => (
                   <>
-                    {item.fromMessages && !item.leads && !results[index - 1]?.fromMessages ? (
+                    {item.source === undefined &&
+                    item.fromMessages &&
+                    !item.leads &&
+                    (!results[index - 1]?.fromMessages || results[index - 1]?.source) ? (
                       <Text
                         className="px-5 pt-2 text-xs text-foreground-muted"
                         style={{ minHeight: 26 }}
@@ -942,7 +992,9 @@ export function CommandPalette(props: {
                         <T>In messages</T>
                       </Text>
                     ) : null}
-                    {item.kind === "terminal" && results[index - 1]?.kind !== "terminal" ? (
+                    {item.source === undefined &&
+                    item.kind === "terminal" &&
+                    (results[index - 1]?.kind !== "terminal" || results[index - 1]?.source) ? (
                       <Text className="px-5 pt-2 text-xs text-foreground-muted">
                         <T>Terminals</T>
                       </Text>

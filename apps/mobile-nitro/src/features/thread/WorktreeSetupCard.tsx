@@ -29,6 +29,7 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { Shimmer } from "../../ui/Shimmer.tsx";
 import { useTheme } from "../../ui/theme.ts";
+import { WorktreeCopyFiles } from "./WorktreeCopyFiles.tsx";
 import { resolveWorktreeSetupSnapshot, worktreeSetupCardMode } from "./worktreeSetupState.ts";
 
 export interface WorktreeSetupCardProps {
@@ -180,7 +181,7 @@ export function openWorktreeSetupDetails(props: WorktreeSetupCardProps) {
   }
   uikit().presentSheet(
     detailsSheet,
-    mNow(msg("Worktree setup")),
+    mNow(msg("Folder copy setup")),
     "",
     () => {},
     () => {
@@ -223,14 +224,14 @@ function WorktreeSetupHeaderCard(props: WorktreeSetupCardProps) {
   const failed =
     snapshot.phase === "failed" || snapshot.stages.some((stage) => stage.status === "failed");
   const label = running
-    ? m(msg("Setting up worktree…"))
+    ? m(msg("Setting up folder copy…"))
     : snapshot.phase === "cancelled"
-      ? m(msg("Worktree setup cancelled"))
+      ? m(msg("Folder copy setup cancelled"))
       : snapshot.phase === "failed"
-        ? m(msg("Worktree setup failed"))
+        ? m(msg("Folder copy setup failed"))
         : failed
           ? m(msg("Setup script failed"))
-          : m(msg("Worktree ready"));
+          : m(msg("Folder copy ready"));
 
   return (
     <View layout={{ paddingLeft: 16, paddingRight: 16, paddingTop: 4, paddingBottom: 4 }}>
@@ -333,10 +334,10 @@ function WorktreeSetupSummaryRow(props: WorktreeSetupCardProps) {
   const m = useMessages();
   const label =
     snapshot.phase === "failed"
-      ? m(msg("Worktree setup failed"))
+      ? m(msg("Folder copy setup failed"))
       : snapshot.phase === "cancelled"
-        ? m(msg("Worktree setup cancelled"))
-        : m(msg("Worktree ready, setup script failed"));
+        ? m(msg("Folder copy setup cancelled"))
+        : m(msg("Folder copy ready, setup script failed"));
 
   return (
     <Pressable
@@ -401,7 +402,7 @@ export function WorktreePreparingHeader() {
           paddingRight: 4,
         }}
       >
-        <SetupLabel label={m(msg("Setting up worktree…"))} color={theme.muted} running />
+        <SetupLabel label={m(msg("Setting up folder copy…"))} color={theme.muted} running />
       </View>
       <View layout={{ height: 1 }} style={{ background: theme.border }} />
       <View layout={{ paddingTop: 4, paddingBottom: 8 }}>
@@ -455,6 +456,7 @@ function SetupDetailsSheet(props: WorktreeSetupCardProps & { readonly onClose: (
           {snapshot.error}
         </Text>
       ) : null}
+      <WorktreeCopyFiles environmentId={props.environmentId} snapshot={snapshot} />
       {canCancel ? (
         <View layout={{ marginTop: 12, gap: 12 }}>
           <View layout={{ height: 1 }} style={{ background: theme.border }} />

@@ -170,7 +170,7 @@ function SecretCheckButton(props: {
 
   if (!supported) return null;
   const description = !canCheck
-    ? gt`You cannot check secrets on this environment`
+    ? gt`You cannot check secrets on this computer`
     : state === undefined
       ? gt`Check that the secret resolves`
       : state.status === "checking"

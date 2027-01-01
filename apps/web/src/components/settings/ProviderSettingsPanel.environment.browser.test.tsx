@@ -270,8 +270,35 @@ describe("EnvironmentProviderSettings routing", () => {
     await expect
       .element(page.getByRole("navigation").getByRole("button", { name: /Antigravity/ }))
       .toBeVisible();
-    await expect.element(screen.getByText(/needs a paid Grok Build plan/i)).toBeVisible();
+    await expect.element(screen.getByText(/a paid Grok Build plan/i)).toBeVisible();
     await expect.element(screen.getByRole("link", { name: "Sign in to Grok Build" })).toBeVisible();
+  });
+
+  it("lists OpenCode before it is added, with one way to set it up", async () => {
+    await setup();
+    await setProviders([
+      provider(),
+      {
+        ...provider(),
+        instanceId: ProviderInstanceId.make("opencode"),
+        driver: ProviderDriverKind.make("opencode"),
+        enabled: false,
+        installed: false,
+        status: "disabled",
+        setup: { canInstall: true, canAuthenticate: false },
+      },
+    ]);
+    state.searchTargetId = "provider-opencode";
+    await using screen = await render(panel());
+
+    const link = screen.getByRole("link", { name: "Set up OpenCode" });
+    await expect.element(link).toBeVisible();
+    expect(screen.getByRole("button", { name: /Install/ }).elements()).toEqual([]);
+    const pressed = vi.fn((event: Event) => event.preventDefault());
+    link.element().addEventListener("click", pressed);
+    (link.element() as HTMLElement).focus();
+    await userEvent.keyboard(" ");
+    expect(pressed).toHaveBeenCalledOnce();
   });
 
   it("updates one provider instance without sending a stale whole map", async () => {

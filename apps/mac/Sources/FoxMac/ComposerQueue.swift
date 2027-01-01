@@ -11,7 +11,7 @@ final class ComposerQueue: Surface {
   private struct State: Equatable {
     let items: [ChatMessage]
     let edit: QueuedPromptEdit?
-    let expanded, online, sending: Bool
+    let expanded, online, sending, changing, joins: Bool
   }
 
   init(_ chat: Conversation) {
@@ -29,7 +29,8 @@ final class ComposerQueue: Surface {
     let s = chat.s
     var items = chat.queuedComposerItems
     let edit = chat.draft.queueEdit
-    let next = State(items: items, edit: edit, expanded: expanded, online: chat.online, sending: chat.draft.sending)
+    let next = State(items: items, edit: edit, expanded: expanded, online: chat.online, sending: chat.draft.sending,
+      changing: chat.draft.changesQueue, joins: chat.queueJoins)
     guard next != state else { return }
     state = next
     if let edit, !items.contains(where: { $0.runID == edit.run }) {
@@ -40,6 +41,7 @@ final class ComposerQueue: Surface {
     }
     let limited = !expanded && items.count > 3 ? Array(items.prefix(2)) : items
     var rows = limited.enumerated().map { row($1, position: $0 + 1, of: items.count, editing: $1.runID == edit?.run) }
+    if let bar = bar(chat.queuedComposerItems, editing: edit != nil) { rows.insert(bar, at: 0) }
     if items.count > 3 {
       let title = expanded ? "Show fewer" : "Show \(items.count - 2) more"
       let more = s.button(title) { [weak self] in
@@ -59,6 +61,54 @@ final class ComposerQueue: Surface {
     rule.paint(s.composerLine)
     subviews = rows + [rule]
     needsLayout = true
+  }
+
+  func drop(run: String, by distance: CGFloat) {
+    guard let chat, let from = chat.queuedComposerItems.firstIndex(where: { $0.runID == run }) else { return }
+    let last = (expanded || chat.queuedComposerItems.count <= 3 ? chat.queuedComposerItems.count : 2) - 1
+    chat.moveQueued(from, to: min(last, max(0, from + Int((distance / Measures.composerQueueRow).rounded()))))
+  }
+
+  private static func pause(_ reason: String?) -> String {
+    switch reason {
+    case "stopped": NativeStrings.text("Paused because you stopped the agent")
+    case "failed": NativeStrings.text("Paused because the last turn failed")
+    case "limit": NativeStrings.text("Paused because the usage limit is reached")
+    case "restarted": NativeStrings.text("Paused because Fox restarted")
+    case "provider_off": NativeStrings.text("Paused because this agent is turned off")
+    case "folder_missing": NativeStrings.text("Paused because the folder copy is not ready")
+    case "background_work": NativeStrings.text("Paused because the agent still has work in the background")
+    default: NativeStrings.text("Paused")
+    }
+  }
+
+  private func word(_ title: String, _ symbol: String? = nil, _ run: @escaping () -> Void) -> (NSView, CGFloat) {
+    guard let chat else { return (NSView(), 0) }
+    let button = chat.s.button(NativeStrings.text(title)) { run() }
+    button.isEnabled = chat.online && !chat.draft.sending && !chat.draft.changesQueue
+    button.setInteraction(hover: chat.s.hover, pressed: chat.s.pressed)
+    button.contentTintColor = chat.s.muted
+    return (button, ceil(button.intrinsicContentSize.width) + 12)
+  }
+
+  /// Why the queue waits, and what can happen to all of it.
+  private func bar(_ items: [ChatMessage], editing: Bool) -> QueueRow? {
+    guard let chat else { return nil }
+    let held = items.first { $0.queue?.held == true }?.queue
+    let joins = !editing && chat.queueJoins && items.joinableRuns.count > 1
+    guard held != nil || joins else { return nil }
+    let line = QueueRow()
+    if let held {
+      let label = chat.s.label(Self.pause(held.heldReason), -2, chat.s.muted)
+      label.toolTip = label.stringValue
+      line.label = label
+      line.icon = NSImageView(image: chat.s.symbol("pause.circle", size: Measures.compactSymbol) ?? NSImage())
+      line.icon?.contentTintColor = chat.s.muted
+      line.trailing.append(word("Resume") { [weak chat] in chat?.resumeQueue() })
+    }
+    if joins { line.trailing.append(word("Send all as one") { [weak chat] in chat?.joinQueued() }) }
+    line.build()
+    return line
   }
 
   private func row(_ item: ChatMessage, position: Int, of total: Int, editing: Bool) -> QueueRow {
@@ -87,7 +137,17 @@ final class ComposerQueue: Surface {
         control("Edit queued message", "pencil") { [weak chat] in chat?.beginQueueEdit(item) },
         control("Remove queued message", "trash") { [weak chat] in chat?.changeQueuedRun(run, action: .remove) },
       ]
+      if item.queue?.joined == true, chat.queueJoins {
+        line.lasting = word("Undo") { [weak chat] in chat?.splitQueued(run) }
+      }
       line.menu = chat.queueControlMenu(for: item)
+      if total > 1, chat.online {
+        line.step = { [weak chat] in chat?.stepQueued(run, by: $0) }
+        line.drop = { [weak self] in self?.drop(run: run, by: $0) }
+        line.setAccessibilityCustomActions([("Move up", -1), ("Move down", 1)].map { name, by in
+          NSAccessibilityCustomAction(name: NativeStrings.text(name)) { [weak chat] in chat?.stepQueued(run, by: by); return true }
+        })
+      }
       line.quiet = true
       line.open = { [weak chat] in chat?.beginQueueEdit(item) }
     }
@@ -109,16 +169,24 @@ final class QueueRow: Surface {
   var icon: NSImageView?
   var label: NSTextField?
   var trailing = [(NSView, CGFloat)]()
+  /// Stays visible after the controls.
+  var lasting: (NSView, CGFloat)?
   var leads = false
   /// The controls appear under the pointer or when the keyboard reaches them.
   var quiet = false
   var open: (() -> Void)?
+  /// One place up or down.
+  var step: ((Int) -> Void)?
+  /// Dropped this far from its place.
+  var drop: ((CGFloat) -> Void)?
+  private var pressedAt: CGFloat?
+  private var moved: CGFloat = 0
   private var pointed = false
   private var focused = Set<ObjectIdentifier>()
   var showsTools: Bool { !quiet || pointed || !focused.isEmpty }
 
   func build() {
-    subviews = [icon, label].compactMap { $0 } + trailing.map(\.0)
+    subviews = [icon, label].compactMap { $0 } + trailing.map(\.0) + [lasting?.0].compactMap { $0 }
     guard quiet else { return }
     for (view, _) in trailing {
       view.alphaValue = 0
@@ -156,18 +224,49 @@ final class QueueRow: Surface {
   override func mouseEntered(with event: NSEvent) { point(true) }
   override func mouseExited(with event: NSEvent) { point(false) }
   override func mouseDown(with event: NSEvent) {
-    if event.clickCount == 2, let open { open() } else { super.mouseDown(with: event) }
+    if event.clickCount == 2, let open { open(); return }
+    guard drop != nil else { super.mouseDown(with: event); return }
+    pressedAt = event.locationInWindow.y
+    moved = 0
+  }
+  override func mouseDragged(with event: NSEvent) {
+    guard let pressedAt, let host = superview else { super.mouseDragged(with: event); return }
+    let distance = pressedAt - event.locationInWindow.y
+    guard moved != 0 || abs(distance) > 4 else { return }
+    let by = (distance - moved) * (host.isFlipped ? 1 : -1)
+    moved = distance
+    setFrameOrigin(NSPoint(x: frame.minX, y: frame.minY + by))
+    alphaValue = 0.8
+  }
+  override func mouseUp(with event: NSEvent) {
+    guard pressedAt != nil else { super.mouseUp(with: event); return }
+    pressedAt = nil
+    alphaValue = 1
+    superview?.needsLayout = true
+    let distance = moved
+    moved = 0
+    if distance != 0 { drop?(distance) }
+  }
+  override func keyDown(with event: NSEvent) {
+    guard let step, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+      let by = [125: 1, 126: -1][Int(event.keyCode)] else { super.keyDown(with: event); return }
+    step(by)
   }
 
   override func layout() {
     super.layout()
     let inset = Measures.composerTextInset
-    var right = bounds.width - 10
+    var edge = bounds.width - 10
+    if let (view, width) = lasting {
+      put(view, edge - width, 2, width, 24)
+      edge -= width + 4
+    }
+    var right = edge
     for (view, width) in trailing.reversed() {
       put(view, leads ? inset + 18 : right - width, 2, width, 24)
       right -= width + 4
     }
-    if !showsTools { right = bounds.width - 10 }
+    if !showsTools { right = edge }
     if let icon { put(icon, inset, 7, 14, 14) }
     if let label {
       let height = ceil(label.fittingSize.height)

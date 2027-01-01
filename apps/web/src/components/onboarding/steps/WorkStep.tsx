@@ -1,16 +1,16 @@
+import { importFailures } from "./importFailures";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { msg, part, plural, T, useGT, useMessages } from "gt-react";
 import type { ReactNode } from "react";
 
-import { openImport } from "../../../importDialogStore";
 import type { useProjectScans } from "../../../onboarding/useProjectScans";
 import { ImportCandidateList, useImportSourcesLabel } from "../../import/ImportCandidateList";
-import { ImportOutcomeText } from "../../import/importParts";
+import { ImportOutcomeText, UnreadHomesNote, useImportErrorText } from "../../import/importParts";
 import { Button } from "../../ui/button";
 import { ScrollArea } from "../../ui/scroll-area";
 import { Spinner } from "../../ui/spinner";
-import { PhonePairing } from "../PhonePairing";
 import { SetupCard } from "./SetupCard";
+import type { SetupAction } from "./SetupFrame";
 import type { ProjectImportResult, useProjectImport } from "./useProjectImport";
 
 const SCAN_LIMIT_MESSAGE = msg(
@@ -86,6 +86,7 @@ function ImportResults({
   readonly onChoose: () => void;
 }) {
   const gt = useGT();
+  const errorText = useImportErrorText();
   const failed = results.filter((result) => result.failed);
   const sum = (count: (result: ProjectImportResult) => number) =>
     results.reduce((total, result) => total + count(result), 0);
@@ -118,9 +119,16 @@ function ImportResults({
           ))}
       </ul>
       {failed.length === 0 ? null : (
-        <p role="alert" className="text-sm text-destructive">
-          {gt`Could not import ${{ projects: failed.map(({ title }) => title).join(", ") }}.`}
-        </p>
+        <div role="alert" className="space-y-1 text-sm text-destructive wrap-anywhere">
+          {importFailures(failed, errorText).map(({ projects, chatsOnly, reason }) => (
+            <p key={projects}>
+              {chatsOnly
+                ? gt`Could not import chats from ${{ projects }}.`
+                : gt`Could not import ${{ projects }}.`}
+              {reason === null ? null : ` ${reason}`}
+            </p>
+          ))}
+        </div>
       )}
       {leftOut === 0 && failed.length === 0 ? null : (
         <Row
@@ -145,7 +153,7 @@ function ImportResults({
   );
 }
 
-/** Projects and chats from the history of the agents on this computer, and pairing a phone. */
+/** Projects and chats from the history of the agents on this computer. */
 export function WorkStep({
   environmentId,
   scan,
@@ -154,7 +162,7 @@ export function WorkStep({
   onChoose,
   projectImport,
   isImporting,
-  offersPhone,
+  importAction,
 }: {
   readonly environmentId: EnvironmentId;
   readonly scan: ReturnType<typeof useProjectScans>[number] | undefined;
@@ -164,7 +172,8 @@ export function WorkStep({
   readonly onChoose: () => void;
   readonly projectImport: ReturnType<typeof useProjectImport>;
   readonly isImporting: boolean;
-  readonly offersPhone: boolean;
+  /** Null where the page itself has the button. */
+  readonly importAction: SetupAction | null;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -238,7 +247,7 @@ export function WorkStep({
   };
 
   return (
-    <SetupCard>
+    <SetupCard {...(importAction === null ? {} : { title: gt`From other apps` })}>
       <div id={`projects:${environmentId}`}>
         {status()}
         {scan?.data?.truncated ? (
@@ -246,31 +255,22 @@ export function WorkStep({
             {m(SCAN_LIMIT_MESSAGE)}
           </p>
         ) : null}
+        <UnreadHomesNote homes={scan?.data?.unreadHomes} />
         {scan !== undefined && visibleImportError ? (
           <p className="pt-1 text-sm text-destructive">{m(visibleImportError)}</p>
         ) : null}
       </div>
-      <div className="mt-2 divide-y divide-border/60 border-t border-border/60">
-        <Row
-          action={
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={isImporting}
-              onClick={() => openImport(environmentId)}
-            >
-              <T>Import more chats</T>
-            </Button>
-          }
+      {importAction === null ? null : (
+        <Button
+          className="my-1.5"
+          size="sm"
+          variant="outline"
+          disabled={importAction.disabled}
+          onClick={importAction.onClick}
         >
-          <T>Older chats, and chats from the ChatGPT and Claude websites</T>
-        </Row>
-        {offersPhone ? (
-          <Row action={<PhonePairing environmentId={environmentId} />}>
-            <T>Optional: use Fox in the browser of your phone</T>
-          </Row>
-        ) : null}
-      </div>
+          {importAction.label}
+        </Button>
+      )}
     </SetupCard>
   );
 }

@@ -134,7 +134,7 @@ export const PairingRelay = Schema.Struct({
   address: Schema.String,
   hasWord: Schema.Boolean,
   state: Schema.Literals([
-    /** Not wanted, or no computer is paired. */
+    /** Not wanted, or nothing uses it. */
     "off",
     "connecting",
     /** Connected, but no paired computer is. */
@@ -150,6 +150,10 @@ export const PairingRelay = Schema.Struct({
   ]),
   /** When it goes on after a pause. */
   until: Schema.NullOr(Schema.DateTimeUtc),
+  /** Set when a browser in another network can come in this way too. */
+  browsers: Schema.optionalKey(Schema.Literal(true)),
+  /** Set when they could, once it is on. Then the switch is of use without a paired computer. */
+  browserPage: Schema.optionalKey(Schema.Literal(true)),
 });
 export type PairingRelay = typeof PairingRelay.Type;
 
@@ -162,6 +166,39 @@ export const PairingRelayInput = Schema.Struct({
   ),
 });
 export type PairingRelayInput = typeof PairingRelayInput.Type;
+
+/**
+ * How a browser in another network reaches this computer: the QR opens `page` with `relay` and
+ * the rest behind `#`. Null when that does not work, and `why` says what a person can do about it.
+ */
+export const BrowserLinkOffer = Schema.Struct({
+  way: Schema.NullOr(
+    Schema.Struct({
+      relay: Schema.String,
+      secret: Schema.String,
+      door: Schema.String,
+      computer: Schema.String,
+      page: Schema.String,
+    }),
+  ),
+  why: Schema.optionalKey(
+    Schema.Literals([
+      "off",
+      /** The relay wants an invite word, or refused the one it got. */
+      "word",
+      /** This computer has all the browsers it takes. */
+      "full",
+      /** The relay asked to wait, mostly because a daily limit is reached. */
+      "limit",
+      "unreachable",
+    ]),
+  ),
+});
+export type BrowserLinkOffer = typeof BrowserLinkOffer.Type;
+export const BrowserLinkInput = Schema.Struct({ pairingLinkId: TrimmedNonEmptyString });
+/** Whether a device has used the code on show. After that the code is of no use to another one. */
+export const BrowserLinkProgress = Schema.Literals(["waiting", "connecting", "used"]);
+export type BrowserLinkProgress = typeof BrowserLinkProgress.Type;
 
 export const PairingSnapshot = Schema.Struct({
   step: PairingStep,

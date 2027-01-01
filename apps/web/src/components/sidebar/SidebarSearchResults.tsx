@@ -8,6 +8,7 @@ import { createStore, useStore } from "zustand";
 
 import { cn } from "~/lib/utils";
 import { textDirection } from "../../textDirection";
+import type { CommandPaletteActionItem } from "../CommandPalette.logic";
 import { SidebarMenuButton } from "../ui/sidebar";
 import { SidebarSearchResultRow } from "./SidebarThreadRow";
 
@@ -174,6 +175,53 @@ export function SidebarThreadSearchResults({
             onContextMenu={props.onContextMenu}
             onFileDropThreads={props.onFileDropThreads}
           />
+        );
+      })}
+    </ul>
+  );
+}
+
+/** What else the words stand for: actions and settings, below the chats. */
+export function SidebarMoreSearchResults(props: {
+  items: ReadonlyArray<CommandPaletteActionItem>;
+  resultKeys: ReadonlyArray<string>;
+  highlightsFirst: boolean;
+  highlight: SearchHighlight;
+  onHighlight: (index: number) => void;
+  onSelect: (item: CommandPaletteActionItem) => void;
+}) {
+  const gt = useGT();
+  const { key, isKeyboard } = useStore(props.highlight);
+  const activeIndex = activeSearchResultIndex(props.resultKeys, key, !props.highlightsFirst);
+  const first = props.resultKeys.length - props.items.length;
+  return (
+    <ul
+      id="sidebar-more-search-results"
+      role="listbox"
+      aria-label={gt`Actions and settings`}
+      className="mt-2 flex flex-col gap-px"
+    >
+      {props.items.map((item, offset) => {
+        const index = first + offset;
+        const isActive = activeIndex === index;
+        return (
+          <li key={item.value} role="presentation">
+            <SidebarMenuButton
+              type="button"
+              role="option"
+              tabIndex={-1}
+              id={searchResultElementId(index)}
+              aria-selected={isActive}
+              isActive={isActive}
+              ref={isActive && isKeyboard ? scrollRecentSearchIntoView : undefined}
+              onMouseMove={() => props.onHighlight(index)}
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={() => props.onSelect(item)}
+            >
+              {item.icon}
+              <span className="min-w-0 flex-1 truncate">{item.title}</span>
+            </SidebarMenuButton>
+          </li>
         );
       })}
     </ul>

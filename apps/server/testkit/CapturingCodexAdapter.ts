@@ -45,6 +45,7 @@ export const makeCapturingCodexAdapter = (
     readonly modelSelection: ModelSelection;
     /** Holds each turn open until this completes, so a test can act mid-turn. */
     readonly holdTurn?: Effect.Effect<void>;
+    readonly prepareTurn?: ProviderAdapter.ProviderAdapterSessionRuntime["prepareTurn"];
   },
 ) =>
   ({
@@ -180,6 +181,7 @@ export const makeCapturingCodexAdapter = (
               } satisfies OrchestrationV2ProviderThread;
             }),
           resumeThread: ({ providerThread }) => Effect.succeed(providerThread),
+          ...(options.prepareTurn === undefined ? {} : { prepareTurn: options.prepareTurn }),
           startTurn: (turnInput) =>
             Effect.gen(function* () {
               yield* Ref.update(capturedTurns, (turns) => [

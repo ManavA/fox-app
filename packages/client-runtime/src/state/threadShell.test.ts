@@ -64,7 +64,7 @@ function makeHarness(environmentIds: ReadonlyArray<EnvironmentId> = [environment
         {
           target: new PrimaryConnectionTarget({
             environmentId: id,
-            label: "Environment",
+            label: "Computer",
             httpBaseUrl: "https://example.test",
             wsBaseUrl: "wss://example.test",
           }),
@@ -466,7 +466,7 @@ describe("v2 thread shell lists", () => {
     const disposeNavigation = registry.mount(threads.navigationThreadShellsAtom);
     const withRequest = (
       kind: "user_input" | "command",
-      options: { readonly blocking?: boolean } = {},
+      options: { readonly blocking?: boolean; readonly summary?: string } = {},
     ) =>
       registry.set(snapshotAtom(environmentId), {
         ...v2ShellSnapshot,
@@ -477,7 +477,7 @@ describe("v2 thread shell lists", () => {
             pendingRuntimeRequest: {
               ...request,
               kind,
-              ...(options.blocking === undefined ? {} : { blocking: options.blocking }),
+              ...options,
             },
           },
         ],
@@ -495,6 +495,15 @@ describe("v2 thread shell lists", () => {
 
     withRequest("command");
     expect(registry.get(parent)?.pendingSubagentRequest).toBe("approval");
+    expect(registry.get(parent)?.pendingSubagentAsk).toBeUndefined();
+
+    withRequest("command", { summary: "pnpm test" });
+    expect(registry.get(parent)?.pendingSubagentAsk).toMatchObject({
+      kind: "command",
+      summary: "pnpm test",
+    });
+    withRequest("command", { summary: "pnpm build" });
+    expect(registry.get(parent)?.pendingSubagentAsk?.summary).toBe("pnpm build");
     expect(childThreadInputsTitle(registry.get(inputs))).toBe("Side chat needs approval");
 
     const helper = {
@@ -817,6 +826,9 @@ describe("v2 thread shell lists", () => {
     const asking = registry.get(inputs);
     expect(asking.map((thread) => thread.id)).toEqual([grandchild.id]);
     expect(childThreadInputsTitle(asking)).toBe("Subagent needs approval");
+    expect(childThreadInputsTitle(asking, undefined, true)).toBe(
+      `${grandchild.title} needs approval`,
+    );
 
     // Its own background agent can ask after the helper's run ended.
     const ended = {

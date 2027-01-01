@@ -5,8 +5,15 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
-import { createModelSelection, normalizeSelectionOptions } from "@t3tools/shared/model";
-import { useMessages } from "gt-react";
+import {
+  createModelSelection,
+  getProviderOptionDescriptors,
+  normalizeSelectionOptions,
+} from "@t3tools/shared/model";
+import { carryThinkingToFewerSteps } from "@t3tools/client-runtime/model-traits";
+import { getProviderModelCapabilities } from "../../providerModels";
+import { announce } from "../../lib/announce";
+import { msg, useMessages } from "gt-react";
 import type { Dispatch } from "react";
 import type { ComposerThreadTarget, DraftSessionState } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
@@ -218,10 +225,36 @@ export function useComposerSelection(input: ComposerSelectionInput) {
             )
           ? threadSelection.options
           : undefined;
+    const targetCaps = entry?.models.find(
+      (candidate) => candidate.slug === resolvedModel,
+    )?.capabilities;
+    const shownEntry = providerStatuses.find(
+      (candidate) => candidate.instanceId === shownInstanceId,
+    );
+    const thinking =
+      shownEntry && targetCaps
+        ? carryThinkingToFewerSteps(
+            getProviderOptionDescriptors({
+              caps: getProviderModelCapabilities(
+                shownEntry.models,
+                shownSelection.model,
+                shownEntry.driver,
+              ),
+              selections: shownSelection.options,
+            }),
+            getProviderOptionDescriptors({ caps: targetCaps, selections: pickOptions }),
+          )
+        : null;
+    const nextOptions = thinking
+      ? [
+          ...(pickOptions ?? []).filter(({ id }) => id !== thinking.id),
+          { id: thinking.id, value: thinking.value },
+        ]
+      : pickOptions;
     const nextModelSelection = normalizeSelectionOptions(
-      createModelSelection(instanceId, resolvedModel, pickOptions),
+      createModelSelection(instanceId, resolvedModel, nextOptions),
       entry?.driver,
-      entry?.models.find((candidate) => candidate.slug === resolvedModel)?.capabilities,
+      targetCaps,
     );
     const modelChangeBlockReason = getStartedThreadModelChangeBlockReason(
       {
@@ -247,6 +280,13 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       replaceOptions: true,
     });
     setStickyComposerModelSelection(nextModelSelection);
+    if (thinking && thinking.previousLabel !== thinking.label) {
+      const changed = messages(
+        msg`Thinking changed from ${{ from: thinking.previousLabel }} to ${{ to: thinking.label }} for this model.`,
+      );
+      announce(changed, "model-picker");
+      toastManager.add({ type: "info", title: changed });
+    }
     if (!isLocalDraftThread) applyThreadModelPick(composerDraftTarget);
     if (options?.focusComposer !== false) scheduleComposerFocus();
   };

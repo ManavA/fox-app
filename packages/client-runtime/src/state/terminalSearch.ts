@@ -94,7 +94,7 @@ const terminalSearchStatus = {
   blocked: msg("Needs you"),
   error: msg("Failed"),
   working: msg("Working"),
-  done: msg("Done"),
+  done: msg("New result"),
 };
 
 export function terminalSearchDescription(

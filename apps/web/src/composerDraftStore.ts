@@ -43,6 +43,7 @@ import {
   ProviderOptionSelections,
 } from "@t3tools/contracts/model";
 import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { EXAMPLE_AGENT_INSTANCE_ID } from "@t3tools/contracts/sampleProject";
 import { ThreadGroup, sameThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import {
   defaultInstanceIdForDriver,
@@ -520,6 +521,7 @@ const PersistedDraftThreadState = Schema.Struct({
       }),
     ),
   ),
+  startFailed: Schema.optionalKey(Schema.Boolean),
 });
 type PersistedDraftThreadState = typeof PersistedDraftThreadState.Type;
 
@@ -627,6 +629,8 @@ export interface DraftSessionState {
    */
   group?: ThreadGroup;
   promotedTo?: ScopedThreadRef | null;
+  /** Its last send was refused, so a chat the server already made for it is not starting. */
+  startFailed?: boolean;
 }
 
 export type DraftThreadState = DraftSessionState;
@@ -2004,6 +2008,7 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     checkoutPullRequestsEqual(left.checkoutPullRequest, right.checkoutPullRequest) &&
     worktreeRepositoriesEqual(left.worktreeRepositories, right.worktreeRepositories) &&
     sameThreadGroup(left.group, right.group) &&
+    left.startFailed === right.startFailed &&
     scopedThreadRefsEqual(left.promotedTo, right.promotedTo)
   );
 }
@@ -2199,6 +2204,7 @@ function normalizePersistedDraftThreads(
             }
           : {}),
         ...(isThreadGroup(candidateDraftThread.group) ? { group: candidateDraftThread.group } : {}),
+        ...(candidateDraftThread.startFailed === true ? { startFailed: true } : {}),
         promotedTo,
       };
     }
@@ -2809,6 +2815,11 @@ function normalizeCurrentPersistedComposerDraftStoreState(
   };
 }
 
+const withoutExample = ({
+  [EXAMPLE_AGENT_INSTANCE_ID]: _example,
+  ...own
+}: Partial<Record<ProviderInstanceId, ModelSelection>>) => own;
+
 function readPersistedAttachmentsFromStorage(
   threadKey: string,
 ): ReadonlyArray<PersistedComposerImageAttachment> {
@@ -3051,6 +3062,10 @@ function toHydratedDraftThreadState(
       ? { worktreeRepositories: persistedDraftThread.worktreeRepositories }
       : {}),
     ...(persistedDraftThread.group ? { group: persistedDraftThread.group } : {}),
+    // No send outlives the page, so a draft from storage starts nothing.
+    ...(persistedDraftThread.startFailed || persistedDraftThread.promotedTo
+      ? { startFailed: true }
+      : {}),
     promotedTo: persistedDraftThread.promotedTo
       ? scopeThreadRef(
           persistedDraftThread.promotedTo.environmentId as EnvironmentId,
@@ -3355,6 +3370,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               ...(checkoutPullRequest ? { checkoutPullRequest } : {}),
               ...(worktreeRepositories ? { worktreeRepositories } : {}),
               ...(existing.group ? { group: existing.group } : {}),
+              ...(existing.startFailed ? { startFailed: true } : {}),
               promotedTo: existing.promotedTo ?? null,
             };
             const isUnchanged =
@@ -3519,7 +3535,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
         setStickyModelSelection: (modelSelection) => {
           const normalized = normalizeModelSelection(modelSelection);
           set((state) => {
-            if (!normalized) {
+            if (!normalized || normalized.instanceId === EXAMPLE_AGENT_INSTANCE_ID) {
               return state;
             }
             const current = state.stickyModelSelectionByProvider[normalized.instanceId];
@@ -3736,7 +3752,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             let nextStickyMap = state.stickyModelSelectionByProvider;
             let nextOptionsByModel = state.stickyOptionsByModelByProvider;
             let nextStickyActiveProvider = state.stickyActiveProvider;
-            if (options?.persistSticky === true) {
+            if (options?.persistSticky === true && instanceKey !== EXAMPLE_AGENT_INSTANCE_ID) {
               nextStickyMap = { ...state.stickyModelSelectionByProvider };
               const stickyBase =
                 nextStickyMap[instanceKey] ??
@@ -4971,9 +4987,15 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
           draftThreadsByThreadKey,
           logicalProjectDraftThreadKeyByLogicalProjectKey:
             normalizedPersisted.logicalProjectDraftThreadKeyByLogicalProjectKey,
-          stickyModelSelectionByProvider: normalizedPersisted.stickyModelSelectionByProvider ?? {},
+          // Older versions saved a picked example, which would play it in place of a real agent.
+          stickyModelSelectionByProvider: withoutExample(
+            normalizedPersisted.stickyModelSelectionByProvider ?? {},
+          ),
           stickyOptionsByModelByProvider: normalizedPersisted.stickyOptionsByModelByProvider ?? {},
-          stickyActiveProvider: normalizedPersisted.stickyActiveProvider ?? null,
+          stickyActiveProvider:
+            normalizedPersisted.stickyActiveProvider === EXAMPLE_AGENT_INSTANCE_ID
+              ? null
+              : (normalizedPersisted.stickyActiveProvider ?? null),
         };
       },
     },
@@ -5295,14 +5317,15 @@ export function useComposerDraftModelState(
 }
 
 /** Threads a sent draft is launching into: from their shell's arrival until the server owns the send. */
-export function usePromotingDraftThreadKeys(): ReadonlyArray<string> {
-  return useComposerDraftStore(
-    useShallow((state) =>
-      Object.values(state.draftThreadsByThreadKey).flatMap((draft) =>
-        draft.promotedTo ? [scopedThreadKey(draft.promotedTo)] : [],
-      ),
-    ),
+export const promotingDraftThreadKeys = (
+  state: Pick<ComposerDraftStoreState, "draftThreadsByThreadKey">,
+): ReadonlyArray<string> =>
+  Object.values(state.draftThreadsByThreadKey).flatMap((draft) =>
+    draft.promotedTo && !draft.startFailed ? [scopedThreadKey(draft.promotedTo)] : [],
   );
+
+export function usePromotingDraftThreadKeys(): ReadonlyArray<string> {
+  return useComposerDraftStore(useShallow(promotingDraftThreadKeys));
 }
 
 export function markPromotedDraftThreadByRef(threadRef: ScopedThreadRef): void {
@@ -5330,6 +5353,7 @@ export function restoreFailedDraftThread(
         threadId,
         ...(threadId !== draftThread.threadId ? { createdAt: new Date().toISOString() } : {}),
         promotedTo: null,
+        startFailed: true,
       },
     },
   }));

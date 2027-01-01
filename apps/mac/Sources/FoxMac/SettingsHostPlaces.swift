@@ -454,6 +454,12 @@ extension Settings {
         ])
       }
     #endif
+    if let app = workspace.owner?.root {
+      rows.item("Walkthrough", "The first steps and what else Fox can do.", controls: [
+        host.button("Show the walkthrough", for: "Fox") { [weak app] in app?.tour.startWalk() },
+        host.button("See what else Fox can do", for: "walkthrough") { [weak app] in app?.tour.openFromMenu() },
+      ])
+    }
     if let phone = phoneServer(host) {
       hostState.polls = true
       phoneMarks(rows, PhoneDevices(access: host.answer("subscribeAuthAccess")?["payload"]))
@@ -552,6 +558,7 @@ extension Settings {
     let tasks = answer?["tasks"]?.elements ?? []
     let projects = host.target?.shell.projects ?? []
     let editable = host.can("orchestration:operate")
+    let offered = Self.scheduleOffers(host)
     rows.section("Scheduled tasks", headerAction: host.button("New task", for: "schedule", enabled: editable && !projects.isEmpty) { [weak self] in
       self?.editSchedule(host, task: nil, draft: nil)
     })
@@ -576,6 +583,11 @@ extension Settings {
         },
         host.button("Run now", for: title, enabled: editable) { host.call("scheduledTasks.runNow", ["id": id]) },
       ]
+      if offered.contains("scheduledTaskWhenAsleep") {
+        controls.append(host.button("History", for: title) { [weak self] in
+          self?.showScheduleHistory(host, task: task, title: title)
+        })
+      }
       if !webhook {
         controls.append(host.button("Edit", for: title, enabled: editable) { [weak self] in
           self?.editSchedule(host, task: task, draft: nil)
@@ -607,8 +619,18 @@ extension Settings {
     rows.item("As a chat", "It lands in the sidebar as a chat, like any other run.")
   }
 
+  private static func scheduleOffers(_ host: HostPage) -> Set<String> {
+    let capabilities = host.config["environment"]?["capabilities"]?.fields ?? [:]
+    return Set(["scheduledTaskGateScripts", "scheduledTaskCheckChoice", "scheduledTaskWhenAsleep"].filter { capabilities[$0] == .bool(true) })
+  }
+
   private func editSchedule(_ host: HostPage, task: JSONValue?, draft: ScheduleText.Example?) {
-    guard let window, let target = host.target else { return }
+    guard let window, let (form, save) = scheduleForm(host, task: task, draft: draft) else { return }
+    form.present(on: window, save: save)
+  }
+
+  func scheduleForm(_ host: HostPage, task: JSONValue?, draft: ScheduleText.Example?) -> (SettingsForm, () -> String?)? {
+    guard let target = host.target else { return nil }
     let projects = target.shell.projects
     let models = ProjectSettingsValues.models(
       providers: hostState.configs[target.id]?.providers ?? [], settings: host.settings)
@@ -616,7 +638,7 @@ extension Settings {
       host.confirm("No agent is ready", "Set up an agent under Providers, then add a task.", "Open Providers", destructive: false) {
         [weak self] in self?.select(.agents)
       }
-      return
+      return nil
     }
     let schedule = task?["schedule"] ?? draft?.schedule ?? .object(["type": .string("fixed_time"), "timeOfDay": .string("09:00")])
     let form = SettingsForm(workspace.s, title: task == nil ? "New task" : "Edit task",
@@ -640,7 +662,20 @@ extension Settings {
       keeps ? 2 : strategy?["type"]?.string == "worktree" ? 1 : 0)
     let time = ScheduleTime(schedule, style: workspace.s)
     form.add("When", time, height: ScheduleTime.height)
-    form.present(on: window) {
+    let options = ScheduleOptions(task, offers: Self.scheduleOffers(host), style: workspace.s)
+    options.show(daily: time.isDaily)
+    form.block(options, height: options.wanted)
+    options.changed = { [weak options, weak form] in if let options { form?.resize(options, to: options.wanted) } }
+    time.switched = { [weak options, weak time] in if let options, let time { options.show(daily: time.isDaily) } }
+    options.run = { [weak host = target.host as AnyObject?] input in
+      guard let host = host as? any ProjectSettingsHost else { throw FoxClientError.disconnected }
+      return try await host.projectSettingsRequest("scheduledTasks.tryCheck", input)
+    }
+    options.tryButton.run = { [weak options] in
+      Task { await options?.tryNow(project: projects[project.indexOfSelectedItem].id, thread: task?["threadId"],
+        strategy: place.indexOfSelectedItem == 2 ? strategy : nil) }
+    }
+    return (form, {
       let title = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
       let text = prompt.string.trimmingCharacters(in: .whitespacesAndNewlines)
       guard !title.isEmpty, !text.isEmpty else { return "Add a title, prompt, project, and model." }
@@ -657,6 +692,7 @@ extension Settings {
         "interactionMode": task?["interactionMode"] ?? .string("default"),
       ]
       let same = selection?["instanceId"]?.string == chosen.provider.instanceId && selection?["model"]?.string == chosen.model.slug
+      input.merge(options.fields) { $1 }
       input["modelSelection"] = same ? selection : .object([
         "instanceId": .string(chosen.provider.instanceId), "model": .string(chosen.model.slug)])
       if let id = task?["id"] {
@@ -675,7 +711,7 @@ extension Settings {
         _ = try await server.projectSettingsRequest("scheduledTasks.upsert", task)
       }
       return nil
-    }
+    })
   }
 
   // MARK: Worktrees

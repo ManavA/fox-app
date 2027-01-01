@@ -92,6 +92,7 @@ import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
+import * as DesktopHandoff from "../desktopHandoff.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import { ROLLBACK_FAILED_MESSAGE } from "./CheckpointRollbackService.ts";
 import * as EffectWorker from "./EffectWorker.ts";
@@ -4564,10 +4565,16 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         branch: null,
         worktreePath: process.cwd(),
       });
-      const send = (key: string, createdBy: "user" | "agent", start: boolean) =>
+      const send = (
+        key: string,
+        createdBy: "user" | "agent",
+        start: boolean,
+        senderThreadId?: ThreadId,
+      ) =>
         orchestrator.dispatch({
           type: "message.dispatch",
           createdBy,
+          ...(senderThreadId === undefined ? {} : { senderThreadId }),
           creationSource: createdBy === "user" ? "web" : "server",
           commandId: CommandId.make(`${threadId}:message:${key}`),
           threadId,
@@ -4690,6 +4697,167 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         });
       return { send, runFor, end, startedRunIds, releasedAfter, awaitHeld };
     });
+
+  it.effect(
+    "keeps new turns queued for an update, except delegated ones, and then starts them",
+    () => {
+      const gate = DesktopHandoff.make();
+      return Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const chat = yield* queueTestThread(ThreadId.make("runtime-layer-update-gap"));
+        const empty = yield* queueTestThread(ThreadId.make("runtime-layer-update-gap-empty"));
+        const workerId = ThreadId.make("runtime-layer-update-gap-worker");
+        const worker = yield* queueTestThread(workerId);
+        const { thread } = yield* orchestrator.getThreadProjection(workerId);
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make(`${workerId}:delegated`),
+              type: "thread.metadata-updated",
+              threadId: workerId,
+              occurredAt: yield* DateTime.now,
+              payload: {
+                ...thread,
+                lineage: {
+                  ...thread.lineage,
+                  parentThreadId: ThreadId.make("runtime-layer-update-gap"),
+                  relationshipToParent: "subagent",
+                },
+              },
+            },
+          ],
+        });
+        yield* chat.send("running", "user", true);
+        yield* chat.send("follow-up", "user", false);
+
+        yield* gate.hold;
+        yield* worker.send("task", "agent", true);
+        yield* worker.send("next task", "agent", false);
+        yield* chat.end("running", "completed");
+        // One listener handles every completion in order, so the worker's start means the chat's
+        // completion was handled too.
+        yield* worker.end("task", "completed");
+        assert.equal(
+          yield* Queue.take(worker.startedRunIds),
+          (yield* worker.runFor("next task")).id,
+        );
+        yield* empty.send("first", "user", true);
+        for (const run of [yield* chat.runFor("follow-up"), yield* empty.runFor("first")]) {
+          assert.equal(run.status, "queued");
+          assert.isNotTrue(run.queueHeld);
+        }
+
+        yield* TestClock.adjust("62 seconds");
+        assert.equal(yield* Queue.take(chat.startedRunIds), (yield* chat.runFor("follow-up")).id);
+        assert.equal(yield* Queue.take(empty.startedRunIds), (yield* empty.runFor("first")).id);
+      }).pipe(
+        Effect.provide(
+          layerTest.pipe(Layer.provide(Layer.succeed(DesktopHandoff.DesktopHandoff, gate))),
+          {
+            local: true,
+          },
+        ),
+      );
+    },
+  );
+
+  const withGate = (gate: ReturnType<typeof DesktopHandoff.make>) =>
+    Effect.provide(
+      layerTest.pipe(Layer.provide(Layer.succeed(DesktopHandoff.DesktopHandoff, gate))),
+      { local: true },
+    );
+
+  it.effect("a chat that a running turn waits for starts while an update holds the others", () => {
+    const gate = DesktopHandoff.make();
+    return Effect.gen(function* () {
+      const id = (name: string) => ThreadId.make(`runtime-layer-update-wait-${name}`);
+      const [asking, asked, awaited, last, idle] = [
+        yield* queueTestThread(id("asking")),
+        yield* queueTestThread(id("asked")),
+        yield* queueTestThread(id("awaited")),
+        yield* queueTestThread(id("last")),
+        yield* queueTestThread(id("idle")),
+      ];
+      yield* asking.send("work", "user", true);
+      yield* gate.hold;
+      yield* idle.send("later", "user", true);
+      yield* idle.send("from an ended turn", "agent", true, id("last"));
+      yield* awaited.send("from the person", "user", true);
+      assert.equal((yield* awaited.runFor("from the person")).status, "queued");
+
+      // The answer to a message that a running turn sent is what that turn can wait for.
+      yield* asked.send("question", "agent", true, id("asking"));
+      assert.equal((yield* asked.runFor("question")).status, "starting");
+      // A chain of waits starts to its end, also behind a message of the person.
+      yield* gate.needsWhile(
+        id("awaited"),
+        Effect.gen(function* () {
+          yield* TestClock.adjust("2 seconds");
+          assert.equal(
+            yield* Queue.take(awaited.startedRunIds),
+            (yield* awaited.runFor("from the person")).id,
+          );
+          yield* last.send("next", "agent", true, id("awaited"));
+          assert.equal((yield* last.runFor("next")).status, "starting");
+        }),
+      );
+      assert.equal((yield* idle.runFor("later")).status, "queued");
+      assert.isTrue((yield* idle.runFor("later")).waitsForUpdate);
+    }).pipe(withGate(gate));
+  });
+
+  it.effect("no hold lasts for ever, whatever the running turn waits for", () => {
+    const gate = DesktopHandoff.make();
+    return Effect.gen(function* () {
+      const running = yield* queueTestThread(ThreadId.make("runtime-layer-update-limit-running"));
+      const held = yield* queueTestThread(ThreadId.make("runtime-layer-update-limit-held"));
+      yield* running.send("work", "user", true);
+      yield* gate.hold;
+      yield* held.send("message", "user", true);
+      for (let asked = 1; asked < 240; asked++) {
+        yield* TestClock.adjust("30 seconds");
+        yield* gate.hold;
+      }
+      assert.equal((yield* held.runFor("message")).status, "queued");
+      yield* TestClock.adjust("30 seconds");
+      yield* gate.hold;
+      yield* TestClock.adjust("2 seconds");
+      assert.equal(yield* Queue.take(held.startedRunIds), (yield* held.runFor("message")).id);
+      assert.isUndefined((yield* held.runFor("message")).waitsForUpdate);
+      yield* gate.hold;
+      assert.isFalse(yield* gate.holding);
+      yield* TestClock.adjust("5 minutes");
+      yield* gate.hold;
+      assert.isTrue(yield* gate.holding);
+    }).pipe(withGate(gate));
+  });
+
+  it.effect("a person can start a message that waits for an update", () => {
+    const gate = DesktopHandoff.make();
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = ThreadId.make("runtime-layer-update-by-hand");
+      const chat = yield* queueTestThread(threadId);
+      yield* chat.send("first", "user", true);
+      yield* chat.send("second", "user", false);
+      yield* gate.hold;
+      assert.isUndefined((yield* chat.runFor("second")).waitsForUpdate);
+      yield* chat.end("first", "completed");
+      yield* TestClock.adjust("2 seconds");
+      assert.isTrue((yield* chat.runFor("second")).waitsForUpdate);
+      yield* orchestrator.dispatch({
+        type: "queued-run.start",
+        commandId: CommandId.make(`${threadId}:start`),
+        threadId,
+        runId: (yield* chat.runFor("second")).id,
+      });
+      const started = yield* chat.runFor("second");
+      assert.equal(started.status, "starting");
+      assert.isUndefined(started.waitsForUpdate);
+      assert.isTrue(yield* gate.holding);
+    }).pipe(withGate(gate));
+  });
 
   it.effect("keeps held agent messages while the thread's worktree setup is unresolved", () =>
     Effect.gen(function* () {
@@ -4945,6 +5113,37 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         const { runs } = yield* orchestrator.getThreadProjection(threadId);
         assert.equal(runs[0]?.status, "cancelled");
       }).pipe(Effect.provide(Layer.fresh(layerTest))),
+  );
+
+  it.effect.each([true, false])("continues chats by itself after a computer reboot: %s", (on) =>
+    Effect.gen(function* () {
+      yield* (yield* ServerSettings.ServerSettingsService).updateSettings({
+        continueThreadsAfterServerUpdate: on,
+      });
+      const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const manual = ThreadId.make("reboot-offered");
+      const automatic = ThreadId.make("restart-automatic");
+      const lost = ThreadId.make("reboot-cannot-go-on");
+      yield* queueTestThread(manual);
+      yield* queueTestThread(automatic);
+      yield* queueTestThread(lost);
+      yield* outbox.enqueue(
+        [manual, automatic].map((threadId) => ({
+          id: `effect:restart-continuation:${threadId}`,
+          commandId: CommandId.make(`command:restart-prepare:${threadId}`),
+          threadId,
+          request: {
+            type: "provider-runtime.continue",
+            sourceRunId: RunId.make(`run:${threadId}`),
+          },
+        })),
+      );
+      const { continues } = yield* recovery.recoverAfterReboot([manual, lost]);
+      assert.deepEqual(continues, on ? [manual] : []);
+      assert.equal(yield* outbox.hasPendingRestartContinuation(manual), on);
+      assert.isTrue(yield* outbox.hasPendingRestartContinuation(automatic));
+    }).pipe(Effect.provide(Layer.fresh(layerTest))),
   );
 
   it.effect("[#60350] a planned restart sends the first message once, up to three attempts", () =>
@@ -5333,6 +5532,61 @@ it.layer(layerSharedApplicationDataPlaneTest)("workflow agent steps", (it) => {
         ),
       ),
   );
+
+  it.effect("an update lets the chat run that a workflow step waits for", () => {
+    const gate = DesktopHandoff.make();
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const agents = yield* WorkflowAgents;
+      const projects = yield* ProjectService.ProjectService;
+      const threadId = ThreadId.make("workflow-update-hold");
+      const projectId = ProjectId.make("workflow-update-hold");
+      yield* projects.create({
+        commandId: CommandId.make(`${projectId}:project`),
+        projectId,
+        title: "Workflow hold",
+        workspaceRoot: `/tmp/${projectId}`,
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:thread`),
+        threadId,
+        projectId,
+        title: "Workflow hold",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      const turn = yield* agents.start({
+        key: "workflow-update-hold/step/0",
+        origin: { runId: "workflow-update-hold", workflow: "hold", step: "step" },
+        title: "Step",
+        prompt: "Do the step.",
+        outputSchema: undefined,
+        model: modelSelection,
+        project: undefined,
+        environment: undefined,
+        thread: threadId,
+      });
+      const waiting = yield* Effect.forkChild(agents.result(turn, undefined), {
+        startImmediately: true,
+      });
+      assert.isTrue(gate.isNeeded(threadId));
+      yield* Fiber.interrupt(waiting);
+      assert.isFalse(gate.isNeeded(threadId));
+      assert.equal((yield* orchestrator.getThreadShell(threadId))?.latestRunId, turn.turnId);
+    }).pipe(
+      Effect.provide(
+        layerWorkflowAgentThreads.pipe(
+          Layer.provide(Layer.succeed(DesktopHandoff.DesktopHandoff, gate)),
+        ),
+      ),
+    );
+  });
 
   it.effect("starts a step without a model on a visible one when the default is hidden", () =>
     Effect.gen(function* () {

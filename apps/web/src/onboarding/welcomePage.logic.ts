@@ -1,3 +1,4 @@
+import { EXAMPLE_AGENT_INSTANCE_ID } from "@t3tools/contracts/sampleProject";
 import {
   managedCapabilityDenial,
   type ManagedPolicySummary,
@@ -50,13 +51,19 @@ const FIRST_CLASS_AGENT_DRIVERS = ["claudeAgent", "codex", "antigravity", "curso
 /** Grok Build ships with the server, so setting it up is only a sign-in. */
 export const isBundledAgent = (driver: string) => driver === "cursor";
 
+const NOTES: Readonly<Record<string, string>> = {
+  claudeAgent: msg("Needs a Claude subscription or an Anthropic Console account."),
+  codex: msg("Needs a ChatGPT account or an OpenAI API key."),
+  antigravity: msg("Runs Gemini models. Needs a Google account."),
+  cursor: msg("Needs a Cursor account with a paid Grok Build plan."),
+  githubCopilot: msg("Needs a GitHub account with a Copilot plan."),
+  opencode: msg("Free models with a limit. No account needed."),
+  kiro: msg("Needs a Kiro account."),
+  pi: msg("Uses the models that you set up in Pi."),
+};
+
 /** What a user has to know before setting the agent up: the models it runs, or the plan it needs. */
-export function welcomeAgentNote(driver: string): string | null {
-  if (driver === "antigravity") return msg("Use Gemini models with your Google account.");
-  if (driver === "cursor")
-    return msg("Runs on Cursor. Sign in with your Cursor account; needs a paid Grok Build plan.");
-  return null;
-}
+export const welcomeAgentNote = (driver: string): string | null => NOTES[driver] ?? null;
 
 const firstClassAgents = (allowed: ReadonlyArray<ServerProvider>) =>
   FIRST_CLASS_AGENT_DRIVERS.flatMap((driver) => {
@@ -76,18 +83,29 @@ export const welcomeGuidesSignIn = (provider: ServerProvider) =>
   provider.auth.status === "unauthenticated" &&
   provider.setup?.canAuthenticate === true;
 
+const OPENCODE_DRIVER = ProviderDriverKind.make("opencode");
+
+/** An OpenCode this computer can install. It needs no account, so installing is its whole setup. */
+export const welcomeGuidesInstall = (provider: ServerProvider) =>
+  provider.driver === OPENCODE_DRIVER &&
+  !provider.installed &&
+  provider.setup?.canInstall === true &&
+  isProviderAvailable(provider);
+
 /**
- * Whether the Welcome page guides this instance's setup. It guides the first-class rows and a
- * signed-out Copilot, so a second account of a first-class agent, such as `codex-work`, is set up
+ * Whether the Welcome page guides this instance's setup. It guides the first-class rows, a
+ * signed-out Copilot and an OpenCode to install, so a second account of a first-class agent, such as `codex-work`, is set up
  * in Settings instead.
  */
 export const welcomeGuidesInstance = (
   allowed: ReadonlyArray<ServerProvider>,
   instanceId: ProviderInstanceId,
 ) =>
-  [...firstClassAgents(allowed), ...allowed.filter(welcomeGuidesSignIn)].some(
-    (provider) => provider.instanceId === instanceId,
-  );
+  [
+    ...firstClassAgents(allowed),
+    ...allowed.filter(welcomeGuidesSignIn),
+    ...allowed.filter(welcomeGuidesInstall),
+  ].some((provider) => provider.instanceId === instanceId);
 
 /**
  * Splits allowed providers into first-class agents (each driver's default instance, else its
@@ -103,7 +121,9 @@ export function groupWelcomeAgents(
 ) {
   const found: Array<{ readonly provider: ServerProvider; readonly state: FoundState }> = [];
   const available: ServerProvider[] = [];
-  const allowed = (providers ?? []).filter(isAllowed);
+  const allowed = (providers ?? []).filter(
+    (provider) => provider.instanceId !== EXAMPLE_AGENT_INSTANCE_ID && isAllowed(provider),
+  );
   const firstClass = firstClassAgents(allowed);
   let checking = providers == null;
   let readyCount = 0;

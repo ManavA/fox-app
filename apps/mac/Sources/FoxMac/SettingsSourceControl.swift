@@ -425,7 +425,7 @@ struct SourceControlScope {
   func save(
     _ key: String, _ value: JSONValue?, inheritFields: [String] = [],
     eligible: ((Settings.SourceTarget, String?) -> Bool)? = nil,
-    clearing: [String: [String]]? = nil
+    clearing: [String: [String]]? = nil, with extra: [String: JSONValue] = [:]
   ) {
     guard reason(key) == nil else { return }
     let operations = destinations.compactMap { target -> ((any ProjectSettingsHost), [String])? in
@@ -448,7 +448,7 @@ struct SourceControlScope {
           let settings: [String: JSONValue] = ids.isEmpty ? [:]
             : try await server.projectSettingsRequest("server.getSettings", [:]).fields
           let patch = SourceControlSettingsValues.patch(key, value: value, projects: ids, in: settings,
-            inheritFields: inheritFields)
+            inheritFields: inheritFields, with: extra)
           _ = try await server.projectSettingsRequest("server.updateSettings", ["patch": .object(patch)])
         } catch { failed = true }
       }
@@ -538,6 +538,47 @@ struct SourceControlScope {
       reset: inheritance(key, title: label, field: field, fallback: fallback, relatedFields: field == "mode" ? ["customInstructions"] : []) { value in
         choices.first { $0.1 == value }?.0 ?? "Default"
       })
+  }
+}
+
+extension WorkPlace {
+  var title: String {
+    switch self {
+    case .folder: "Project folder"
+    case .copyWhenTaken: "Project folder, or a copy when it is in use"
+    case .copy: "New folder copy"
+    }
+  }
+
+  /// A server from before the choice does not know the middle one.
+  static func offered(_ settings: [[String: JSONValue]]) -> [WorkPlace] {
+    settings.allSatisfy { $0[own] != nil } ? allCases : [.folder, .copy]
+  }
+}
+
+extension SourceControlScope {
+  func workPlace(_ detail: String) {
+    let key = "defaultThreadEnvMode", label = "Where a chat works"
+    let all = zip(values(key, default: .null), values(WorkPlace.own, default: .null)).map { WorkPlace(mode: $0.string, ownCopy: $1) }
+    let offered = WorkPlace.offered(destinations.compactMap { configs[$0.id]?.settings })
+    let first = all.first ?? .folder, mixed = all.contains { $0 != first }
+    let reason = reason(key) ?? self.reason(WorkPlace.own)
+    let titles = offered.map(\.title)
+    let control = SourceSettingsChoice(label, mixed ? ["Mixed"] + titles : titles, mixed ? "Mixed" : first.title, width: 224) { name in
+      guard let place = offered.first(where: { $0.title == name }) else { return }
+      save(key, .string(place.mode), with: place.fields)
+    }
+    control.isEnabled = reason == nil
+    if mixed { control.item(at: 0)?.isEnabled = false }
+    var controls: [NSView] = [control]
+    let usual: WorkPlace = offered.contains(.copyWhenTaken) ? .copyWhenTaken : .folder
+    if reason == nil, group == nil ? all.contains(where: { $0 != usual }) : hasOverride(key) || hasOverride(WorkPlace.own) {
+      controls.insert(rows.action(group == nil ? "Reset" : "Inherit", for: label) {
+        let own: [String: JSONValue] = offered.contains(.copyWhenTaken) ? [WorkPlace.own: group == nil ? .bool(true) : .null] : [:]
+        save(key, group == nil ? .string("local") : nil, with: own)
+      }, at: 0)
+    }
+    rows.item(label, detail, icon: "", controls: controls, status: reason)
   }
 }
 

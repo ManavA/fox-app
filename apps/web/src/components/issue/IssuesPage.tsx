@@ -105,6 +105,7 @@ import { isRightPanelShortcutBlockedByContextMenu } from "~/shortcuts/rightPanel
 import { isTerminalFocused } from "~/lib/terminalFocus";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import { usePanelAnimationSettings, usePanelPresence } from "~/panelAnimations";
+import { GlideScope, SIDE_PANEL_GLIDES } from "~/motion";
 import {
   ISSUES_PANEL_REF,
   isRightPanelOpen,
@@ -449,6 +450,7 @@ export function IssuesPage() {
       ? selectedSurface
       : null;
   const { active: panelAnimationsActive, durationMs } = usePanelAnimationSettings();
+  const layoutRef = useRef<HTMLDivElement>(null);
   const presenceValue = { activeSurface: panelSurface, surfaces: rightPanelState.surfaces };
   const presence = usePanelPresence(
     rightPanelState.isOpen && panelSurface !== null,
@@ -622,7 +624,7 @@ export function IssuesPage() {
     <PullRequestsUnavailableState
       icon={<IssueGlyph.issue />}
       title={gt`Issues unavailable`}
-      error={gt`Update this environment's Fox server to browse issues.`}
+      error={gt`Update this computer's Fox server to browse issues.`}
     />
   ) : noneAnswered && list.awaitingFirstAnswer ? (
     <PullRequestListGhost ariaLabel={gt`Loading issues`} />
@@ -779,7 +781,12 @@ export function IssuesPage() {
       {...workspaceAreaProps("issues", 1)}
       className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
     >
-      <div className="relative flex min-h-0 flex-1">
+      <div ref={layoutRef} className="relative flex min-h-0 flex-1 overflow-clip">
+        <GlideScope
+          root={layoutRef}
+          select={SIDE_PANEL_GLIDES}
+          layout={`${presence.present && rightPanelState.isOpen}`}
+        />
         <div className="@container/issue-list flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden bg-background">
           <WorkspacePageHeader
             electron={isElectron}

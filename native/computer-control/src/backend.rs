@@ -149,6 +149,10 @@ pub trait Backend {
     fn displays(&mut self) -> Result<Vec<Rect>>;
     fn window_at(&mut self, point: Point) -> Result<Option<Window>>;
     fn tree(&mut self, window: &Window) -> Result<RawNode<Self::Handle>>;
+    /// How many rows a table has, where `tree` may leave out those that are scrolled away.
+    fn row_count(&mut self, _table: &Self::Handle) -> Option<usize> {
+        None
+    }
     /// With `full`, in the display's own pixels, for zooming in. Otherwise it may be smaller.
     fn capture_window(&mut self, window: &Window, full: bool) -> Result<Frame>;
     fn capture_display(&mut self, display: usize, own_pids: &[i32], full: bool) -> Result<Frame>;

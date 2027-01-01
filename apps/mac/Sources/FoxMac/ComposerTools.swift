@@ -24,6 +24,8 @@ struct QueuedPromptEdit: Codable, Equatable {
   let run: String
   let previousText: String
   let text: String
+  /// Only in a saved edit, where `text` has the new words: the words of the message when the edit began.
+  var original: String? = nil
 }
 
 enum ComposerAvailability: Equatable {
@@ -272,7 +274,7 @@ extension Conversation {
     Task {
       defer { draft.sending = false; draft.visible?.refresh() }
       do {
-        try await server.send(.editQueued(id, runID: edit.run, text: text))
+        try await server.send(.editQueued(id, runID: edit.run, text: text, expected: edit.text))
         if draft.queueEdit?.run == edit.run, draft.text == text {
           draft.queueEdit = nil
           draft.text = edit.previousText
@@ -337,7 +339,50 @@ extension Conversation {
     menu.chatAction("Send now", enabled: online) { [weak self] in self?.changeQueuedRun(run, action: .start) }
     menu.chatAction("Edit queued message", enabled: online) { [weak self] in self?.beginQueueEdit(item) }
     menu.chatAction("Remove queued message", enabled: online) { [weak self] in self?.changeQueuedRun(run, action: .remove) }
+    guard queuedComposerItems.count > 1, let index = queuedComposerItems.firstIndex(where: { $0.runID == run }) else { return menu }
+    menu.addItem(.separator())
+    menu.chatAction(NativeStrings.text("Move up"), enabled: online && index > 0) { [weak self] in self?.stepQueued(run, by: -1) }
+    menu.chatAction(NativeStrings.text("Move down"), enabled: online && index + 1 < queuedComposerItems.count) { [weak self] in
+      self?.stepQueued(run, by: 1)
+    }
     return menu
+  }
+
+  var queueJoins: Bool { workspace?.facts(for: id).workspaceCapabilities?.queueJoin == true }
+
+  func stepQueued(_ run: String, by step: Int) {
+    guard let from = queuedComposerItems.firstIndex(where: { $0.runID == run }) else { return }
+    moveQueued(from, to: from + step)
+  }
+
+  func moveQueued(_ from: Int, to place: Int) {
+    let runs = queuedComposerItems.compactMap(\.runID)
+    guard runs.indices.contains(from), runs.indices.contains(place), from != place else { return }
+    let after = place > from ? place + 1 : place
+    sendQueue(.moveQueued(id, runID: runs[from], before: after < runs.count ? runs[after] : nil))
+  }
+
+  func resumeQueue() { sendQueue(.resumeQueue(id)) }
+  func splitQueued(_ run: String) { sendQueue(.splitQueued(id, runID: run)) }
+
+  /// One message from all that can be one. With no agent at work it goes out at once.
+  func joinQueued() {
+    let runs = queuedComposerItems.joinableRuns
+    guard runs.count > 1 else { return }
+    sendQueue(.joinQueued(id, runIDs: runs), then: working || activeRunID != nil ? nil : .resumeQueue(id))
+  }
+
+  private func sendQueue(_ command: FoxCommand, then next: FoxCommand? = nil) {
+    guard online, !draft.changesQueue else { return }
+    draft.changesQueue = true
+    queueList.update()
+    Task {
+      defer { draft.changesQueue = false; (draft.visible ?? self).queueList.update() }
+      do {
+        try await server.send(command)
+        if let next { try await server.send(next) }
+      } catch { report?(error.localizedDescription) }
+    }
   }
 
   func changeQueuedRun(_ run: String, action: QueuedRunAction) {

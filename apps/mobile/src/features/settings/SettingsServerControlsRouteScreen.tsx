@@ -1,3 +1,4 @@
+import { WORK_PLACE_SETTINGS, type WorkPlace, workPlace } from "@t3tools/shared/projectSettings";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { ENVIRONMENT_MACHINE_SYMBOLS } from "../../components/EnvironmentMachineSymbol";
 import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react-native";
@@ -5,7 +6,7 @@ import { useNavigation } from "@react-navigation/native";
 import { SettingsRow } from "./components/SettingsRow";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { ThreadEnvMode, WorktreeSubmodules } from "@t3tools/contracts/environment";
+import type { WorktreeSubmodules } from "@t3tools/contracts/environment";
 import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import {
   codexMcpToolApprovalKey,
@@ -65,13 +66,14 @@ type SettingsPage = "threads" | "source-control" | "worktrees" | "maintenance";
 const PAGE_TITLES: Record<SettingsPage, string | Msg> = {
   threads: msg({ context: "settings page title" })`Chats`,
   "source-control": msg("Source control & issues"),
-  worktrees: msg("Worktrees"),
+  worktrees: msg("Folder copies"),
   maintenance: msg("Maintenance"),
 };
 
 const PAGE_PROJECT_KEYS: Record<SettingsPage, readonly ProjectScopedServerSettingKey[]> = {
   threads: [
     "defaultThreadEnvMode",
+    "secondChatOwnCopy",
     "defaultRuntimeMode",
     "responseStreamingMode",
     "enableAgentBrowserAccess",
@@ -116,25 +118,36 @@ const SUBMODULE_CHOICES: ReadonlyArray<{
   },
 ];
 
+/** null while the computer's own default decides. */
+const placeOf = (settings: ServerSettings | undefined): WorkPlace | null =>
+  settings === undefined || settings.defaultThreadEnvMode === null
+    ? null
+    : workPlace({ ...settings, defaultThreadEnvMode: settings.defaultThreadEnvMode });
+
 const WORKSPACE_CHOICES: ReadonlyArray<{
-  readonly mode: ThreadEnvMode | null;
+  readonly mode: WorkPlace | null;
   readonly label: string | Msg;
   readonly description: string;
 }> = [
   {
     mode: null,
     label: msg({ context: "use the inherited value" })`Inherit`,
-    description: msg("Use the repository's t3.json, or the current checkout."),
+    description: msg("Use the repository's t3.json, or the current folder."),
   },
   {
-    mode: "local",
-    label: msg("Current checkout"),
+    mode: "folder",
+    label: msg("Project folder"),
     description: msg("Start new chats in the existing workspace."),
   },
   {
-    mode: "worktree",
-    label: msg("New worktree"),
-    description: msg("Give each new chat a separate checkout."),
+    mode: "copyWhenTaken",
+    label: msg("Project folder, or a copy when it is in use"),
+    description: msg("The copy starts with the files as they are now."),
+  },
+  {
+    mode: "copy",
+    label: msg("New folder copy"),
+    description: msg("Give each new chat a separate folder."),
   },
 ];
 
@@ -235,6 +248,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
   const isMixed = (key: keyof ServerSettings) =>
     reference === null ||
     displayTargets.some((entry) => entry.settings[key] !== reference.settings[key]);
+  const mixedPlace = isMixed("defaultThreadEnvMode") || isMixed("secondChatOwnCopy");
   const writeSettings = useSettingsWriter();
   const [approvalsOpen, setApprovalsOpen] = useState(false);
   const rememberedApprovals =
@@ -326,8 +340,8 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
             {scopeConfigPending
               ? gt`Loading…`
               : projectSelected
-                ? gt`Select a project with a checkout on a connected environment.`
-                : gt`Use the filter above to select a connected environment.`}
+                ? gt`Select a project with a folder on a connected computer.`
+                : gt`Use the filter above to select a connected computer.`}
           </Text>
         ) : (
           <>
@@ -346,10 +360,10 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
             {props.page === "threads" ? (
               <>
                 <SettingsSection
-                  title={gt`Default workspace`}
+                  title={gt`Work in`}
                   footer={managed("defaultThreadEnvMode")}
                   trailing={
-                    pendingWrites === 0 && isMixed("defaultThreadEnvMode") ? (
+                    pendingWrites === 0 && mixedPlace ? (
                       <MixedValuesLabel projectSelected={projectSelected} />
                     ) : null
                   }
@@ -361,13 +375,16 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                       key={choice.mode ?? "inherit"}
                       label={m(choice.label)}
                       description={m(choice.description)}
-                      selected={
-                        !isMixed("defaultThreadEnvMode") &&
-                        uniform("defaultThreadEnvMode") === choice.mode
-                      }
+                      selected={!mixedPlace && placeOf(reference?.settings) === choice.mode}
                       separated={index > 0}
                       disabled={disabledFor("defaultThreadEnvMode")}
-                      onPress={() => write({ defaultThreadEnvMode: choice.mode })}
+                      onPress={() =>
+                        write(
+                          choice.mode === null
+                            ? { defaultThreadEnvMode: null }
+                            : WORK_PLACE_SETTINGS[choice.mode],
+                        )
+                      }
                     />
                   ))}
                 </SettingsSection>
@@ -600,7 +617,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
 
             {props.page === "worktrees" ? (
               <>
-                <SettingsSection title={gt`New worktrees`}>
+                <SettingsSection title={gt`New folder copies`}>
                   <SettingsSwitchRow
                     icon="arrow.triangle.branch"
                     label={gt`Start from remote`}
@@ -614,7 +631,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                   />
                 </SettingsSection>
                 <SettingsSection
-                  title={gt`Worktree submodules`}
+                  title={gt`Folder copy submodules`}
                   footer={managed("worktreeSubmodules")}
                   trailing={
                     pendingWrites === 0 && isMixed("worktreeSubmodules") ? (
@@ -665,7 +682,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                   />
                 ) : null}
                 {!projectSelected ? (
-                  <SettingsSection title={gt`Manage environments`}>
+                  <SettingsSection title={gt`Manage computers`}>
                     {selectedTargets.map((target) => (
                       <SettingsRow
                         key={target.environmentId}
@@ -829,8 +846,8 @@ function MixedValuesLabel(props: { readonly projectSelected: boolean }) {
     <Text
       accessibilityLabel={
         props.projectSelected
-          ? gt`Selected project checkouts use different values`
-          : gt`Selected environments use different values`
+          ? gt`Selected project folders use different values`
+          : gt`Selected computers use different values`
       }
       className="px-2 text-sm text-foreground-muted android:px-4"
     >

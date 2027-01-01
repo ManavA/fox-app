@@ -18,7 +18,7 @@
       "id": "notifications",
       "source": "app",
       "name": "Notifications",
-      "purpose": "Fox tells you when an agent needs you or is done.",
+      "purpose": "Fox tells you when an agent needs you or has a new result.",
       "symbol": "bell.badge",
       "page": "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.example.fox",
       "granted": false,

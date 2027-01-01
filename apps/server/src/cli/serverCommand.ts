@@ -4,6 +4,8 @@ import {
   SERVER_EXIT_CODE_INCOMPATIBLE_DATABASE,
 } from "@t3tools/contracts/desktopBootstrap";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { formatNewerDatabase } from "@t3tools/shared/databaseUse";
+import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -18,6 +20,7 @@ import * as CliError from "effect/cli/CliError";
 import { awaitServiceLauncherStop } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
 import { stopOnLauncherLoss } from "../launcherWatch.ts";
+import { NewerDatabaseError } from "../persistence/databaseUse.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { readPersistedServerRuntimeState } from "../serverRuntimeState.ts";
 import { runServer } from "../serverStartup.ts";
@@ -39,6 +42,9 @@ class IncompatibleDatabaseError extends Schema.TaggedError<IncompatibleDatabaseE
   override readonly [Runtime.errorExitCode] = SERVER_EXIT_CODE_INCOMPATIBLE_DATABASE;
   override get message() {
     return "This build cannot use the database's migration history.";
+  }
+  override get [CliError.userMessage]() {
+    return this.cause instanceof Error ? this.cause.message : this.message;
   }
 }
 
@@ -104,7 +110,7 @@ const runServerCommand = Effect.fnUntraced(
       ),
       awaitServiceLauncherStop().pipe(Effect.andThen(Effect.interrupt)),
     );
-    if (config.mode !== "desktop" || config.desktopBootstrapToken === undefined) return yield* run;
+    const desktop = config.mode === "desktop" && config.desktopBootstrapToken !== undefined;
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const keep = path.join(config.stateDir, `${NATIVE_ENGINE_KEEP_FILE}-${process.pid}`);
@@ -113,8 +119,8 @@ const runServerCommand = Effect.fnUntraced(
       Effect.orElseSucceed(() => false),
       Effect.tap(() => forgetKeep),
     );
-    if (config.desktopKeepWorking) yield* forgetKeep;
-    const supervised = config.desktopKeepWorking
+    if (desktop && config.desktopKeepWorking) yield* forgetKeep;
+    const supervised = !desktop ? run : config.desktopKeepWorking
       ? Effect.raceFirst(
           stopOnLauncherLoss(run, { keepRunning }),
           awaitNativeStop(config).pipe(Effect.andThen(Effect.interrupt)),
@@ -122,8 +128,13 @@ const runServerCommand = Effect.fnUntraced(
       : stopOnLauncherLoss(run);
     return yield* supervised.pipe(
       Effect.catchTags({
-        MigrationError: (cause) =>
-          Effect.fail(cause.kind === "BadState" ? new IncompatibleDatabaseError({ cause }) : cause),
+        MigrationError: (cause) => {
+          if (cause.kind !== "BadState") return Effect.fail(cause);
+          const refused = Effect.fail(new IncompatibleDatabaseError({ cause }));
+          return desktop && cause instanceof NewerDatabaseError
+            ? Console.error(formatNewerDatabase(cause.newer)).pipe(Effect.andThen(refused))
+            : refused;
+        },
       }),
     );
   },

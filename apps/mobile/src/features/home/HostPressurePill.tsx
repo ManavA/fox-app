@@ -353,7 +353,7 @@ function HostPressureAgentRow(props: {
       {threadId !== null && canMove ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt`Move ${{ name }} to another machine`}
+          accessibilityLabel={gt`Move ${{ name }} to another computer`}
           onPress={() => {
             collapseWarning();
             navigation.navigate("ThreadHandoff", { environmentId: props.environmentId, threadId });

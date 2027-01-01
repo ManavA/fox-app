@@ -151,6 +151,12 @@ export const DesktopComputerEvent = Schema.Union([
   /** The indicator with its Stop button is on the screen. */
   Schema.Struct({ type: Schema.Literal("indicatorShown") }),
   Schema.Struct({ type: Schema.Literal("stop") }),
+  /** The sign that Fox records is on the screen. */
+  Schema.Struct({ type: Schema.Literal("recordingShown") }),
+  Schema.Struct({
+    type: Schema.Literal("recording"),
+    action: Schema.Literals(["pause", "resume", "stop"]),
+  }),
   Schema.Struct({
     type: Schema.Literal("approval"),
     approved: Schema.Boolean,
@@ -182,6 +188,10 @@ export const DesktopComputerCommand = Schema.Union([
   /** Fox waits while the person moves the pointer. */
   Schema.Struct({ type: Schema.Literal("setPaused"), paused: Schema.Boolean }),
   Schema.Struct({ type: Schema.Literal("hideIndicator") }),
+  /** Shows that Fox writes down what the person does, with Pause and Stop. */
+  Schema.Struct({ type: Schema.Literal("showRecording") }),
+  Schema.Struct({ type: Schema.Literal("setRecording"), paused: Schema.Boolean }),
+  Schema.Struct({ type: Schema.Literal("hideRecording") }),
   Schema.Struct({
     type: Schema.Literal("helpWithPermission"),
     ...ComputerPermissionInput.fields,

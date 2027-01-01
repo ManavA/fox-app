@@ -64,6 +64,10 @@ type RpcMethod<TTag extends EnvironmentRpcTag> = WsRpcProtocolClient[TTag];
 
 export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.swarmSubscribe
+  | typeof WS_METHODS.goalSubscribe
+  | typeof WS_METHODS.planSubscribe
+  | typeof WS_METHODS.runStepsSubscribe
+  | typeof WS_METHODS.runStepsSearchSubscribe
   | typeof WS_METHODS.providerAuthSubscribe
   | typeof WS_METHODS.providerInstallSubscribe
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribeShell
@@ -71,6 +75,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.peerLinksSubscribeThread
   | typeof WS_METHODS.pairingSubscribe
   | typeof WS_METHODS.pairingNearby
+  | typeof WS_METHODS.pairingBrowserLinkProgress
   | typeof WS_METHODS.pairingMemorySubscribe
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribeActivityLines
@@ -87,9 +92,11 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.serverGetStorageCleanupReport
   | typeof WS_METHODS.serverGetDatabaseStorage
   | typeof WS_METHODS.subscribeTerminalMetadata
+  | typeof WS_METHODS.pageChangesSubscribe
   | typeof WS_METHODS.subscribePreviewEvents
   | typeof WS_METHODS.subscribeHtmlPreviewTheme
   | typeof WS_METHODS.subscribeDiscoveredLocalServers
+  | typeof WS_METHODS.taughtTasksSubscribe
   | typeof WS_METHODS.subscribeDeviceState
   | typeof WS_METHODS.subscribeResourceTelemetry
   | typeof WS_METHODS.pullRequestsSubscribeRefreshes

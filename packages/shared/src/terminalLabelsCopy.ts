@@ -43,7 +43,7 @@ export function terminalProgramStatusLabel(
             msg({ context: "program in a terminal" })`Working, ${{ progress: status.progress }}%`,
           );
     case "done":
-      return resolve(msg({ context: "program in a terminal" })`Done`);
+      return resolve(msg({ context: "program in a terminal" })`New result`);
     case "error":
       return resolve(msg({ context: "program in a terminal" })`Failed`);
     case "blocked":

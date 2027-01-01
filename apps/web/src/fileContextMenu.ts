@@ -44,6 +44,12 @@ export interface FileContextMenuTarget {
   readonly isDirectory?: boolean;
 }
 
+/** One more entry, for what only the surface with the file can do. */
+interface FileContextMenuExtra {
+  readonly label: string;
+  readonly run: () => void;
+}
+
 function resolveFileContextMenuAbsolutePath(target: FileContextMenuTarget): string | null {
   const workspaceFilePath = resolveDiffPathForWorkspace({
     filePath: target.filePath,
@@ -199,6 +205,7 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
     target: FileContextMenuTarget,
     position?: { x: number; y: number },
     source?: ContextMenuSource,
+    extra?: FileContextMenuExtra,
   ): Promise<void> => {
     const api = readLocalApi();
     const items = buildFileContextMenuItems({
@@ -212,10 +219,15 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
     const menu = [
       ...items,
       ...(canCopy ? [{ id: "copy-file" as const, label: resolve(msg("Copy file")) }] : []),
+      ...(extra ? [{ id: "extra" as const, label: extra.label }] : []),
     ];
     if (menu.length === 0 || api === undefined) return;
     const clicked = await api.contextMenu.show(menu, position, source);
     if (clicked === null) return;
+    if (clicked === "extra") {
+      extra?.run();
+      return;
+    }
     if (clicked === "copy-file") {
       if (canCopy) copyFile(target.workspaceRoot ?? absolutePath, absolutePath);
       return;
@@ -242,11 +254,13 @@ export function useFileContextMenuHandler(environmentId: EnvironmentId | null) {
   return (
     target: FileContextMenuTarget,
     event?: Pick<MouseEvent, "type" | "button" | "detail" | "clientX" | "clientY">,
+    extra?: FileContextMenuExtra,
   ) => {
     void contextMenu.show(
       target,
       event ? { x: event.clientX, y: event.clientY } : undefined,
       event ? contextMenuSourceOf(event) : undefined,
+      extra,
     );
   };
 }

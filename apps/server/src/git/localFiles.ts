@@ -39,7 +39,10 @@ const TOOL_FILES = /^(?:\.DS_Store|\.eslintcache|.+\.tsbuildinfo|.+\.py[co])$/;
 const OWN_FILES =
   /^(?:\.git|\.env.*|.+\.env|.+\.(?:db|sqlite3?|sql|dump|bak|pem|key|p12|pfx|jks|keystore|mobileprovision|csv|xlsx?|docx?|psd|zip)|.*(?:secret|credential|password).*)$/i;
 const SCAN_LIMIT = 20_000;
+/** A bigger file counts as different, so that nothing large is read twice. */
+const SAME_BYTES = 1024 * 1024;
 const SHOWN = 50;
+const LIST_BYTES = 16 * 1024 * 1024;
 
 export interface LocalFiles {
   readonly files: ReadonlyArray<string>;
@@ -48,7 +51,10 @@ export interface LocalFiles {
   readonly revision: string;
 }
 
-/** The ignored files of a folder copy that no build tool makes again. In doubt a file is listed. */
+/**
+ * The ignored files of a folder copy that no build tool makes again and that the main project
+ * folder does not hold with the same content. In doubt a file is listed.
+ */
 export const find = Effect.fn("GitLocalFiles.find")(function* (root: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -106,7 +112,15 @@ export const find = Effect.fn("GitLocalFiles.find")(function* (root: string) {
     function* (entry: string) {
       const name = path.basename(entry);
       if (entry.includes("\uFFFD")) return false;
-      if (!entry.endsWith("/")) return TOOL_FILES.test(name);
+      if (!entry.endsWith("/"))
+        // What a link points at stays.
+        return (
+          TOOL_FILES.test(name) ||
+          (yield* fs.readLink(path.join(root, entry)).pipe(
+            Effect.as(true),
+            Effect.orElseSucceed(() => false),
+          ))
+        );
       // Git also lists a folder that only happens to hold ignored files, and then those files too.
       if (!ruled.has(entry.slice(0, -1))) return holders.has(entry);
       const folder = path.join(root, entry);
@@ -123,12 +137,62 @@ export const find = Effect.fn("GitLocalFiles.find")(function* (root: string) {
 
   const files: Array<string> = [];
   for (const entry of list) if (!(yield* again(entry))) files.push(entry);
+  const main = files.length === 0 ? null : yield* mainFolder(root);
+  const own = main === null ? files : yield* Effect.filter(files, isOther(root, main));
   return {
-    files: files.slice(0, SHOWN),
-    count: files.length,
-    revision: fileContentRevision(files.join("\0")),
+    files: own.slice(0, SHOWN),
+    count: own.length,
+    revision: fileContentRevision(own.join("\0")),
   } satisfies LocalFiles;
 });
+
+/** The project folder that a folder copy belongs to. A bare repository and a submodule have none. */
+const mainFolder = Effect.fnUntraced(
+  function* (root: string) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const git = yield* GitVcsDriver.GitVcsDriver;
+    const { stdout } = yield* git.execute({
+      operation: "GitLocalFiles.mainFolder",
+      cwd: root,
+      args: ["rev-parse", "--git-common-dir"],
+    });
+    const common = yield* fs.realPath(path.resolve(root, stdout.replace(/\r?\n$/, "")));
+    const main = path.dirname(common);
+    return path.basename(common) === ".git" && main !== (yield* fs.realPath(root)) ? main : null;
+  },
+  Effect.orElseSucceed(() => null),
+);
+
+const isOther = (root: string, main: string) =>
+  Effect.fnUntraced(
+    function* (entry: string) {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const realRoot = yield* fs.realPath(root);
+      const waiting = [entry.replace(/\/$/, "")];
+      let seen = 0;
+      for (let next = waiting.pop(); next !== undefined; next = waiting.pop()) {
+        seen += 1;
+        const mine = path.join(realRoot, next);
+        const theirs = path.join(main, next);
+        // A link in the project could lead back into this copy.
+        if (seen > SCAN_LIMIT || (yield* fs.realPath(theirs)) !== theirs) return true;
+        const info = yield* fs.lstat(mine);
+        const other = yield* fs.lstat(theirs);
+        if (info.type !== other.type) return true;
+        if (info.type === "Directory") {
+          for (const name of yield* fs.readDirectory(mine)) waiting.push(path.join(next, name));
+          continue;
+        }
+        if (info.type !== "File" || info.size > SAME_BYTES || info.size !== other.size) return true;
+        const [left, right] = [yield* fs.readFile(mine), yield* fs.readFile(theirs)];
+        if (Buffer.compare(left, right) !== 0) return true;
+      }
+      return false;
+    },
+    Effect.orElseSucceed(() => true),
+  );
 
 /** Whether a tracked file that Git was told not to look at is on disk; it can hold edits. */
 export const hidesEdits = Effect.fn("GitLocalFiles.hidesEdits")(function* (root: string) {

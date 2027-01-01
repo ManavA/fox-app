@@ -1,5 +1,6 @@
 import { Collapsible as CollapsiblePrimitive } from "@base-ui/react/collapsible";
 
+import { observeFold } from "~/fold";
 import { cn } from "~/lib/utils";
 
 function Collapsible({ ...props }: CollapsiblePrimitive.Root.Props) {
@@ -23,10 +24,11 @@ function CollapsiblePanel({
 }: CollapsiblePrimitive.Panel.Props & { animate?: boolean }) {
   return (
     <CollapsiblePrimitive.Panel
+      ref={animate ? observeFold : undefined}
       className={cn(
         "overflow-hidden",
         animate &&
-          "h-(--collapsible-panel-height) transition-[height] duration-200 motion-reduce:transition-none data-ending-style:h-0 data-starting-style:h-0 data-open:data-ending-style:[height:var(--collapsible-panel-height)]",
+          "transition-[clip-path] motion-move [clip-path:inset(0)] data-starting-style:[clip-path:inset(0_0_100%_0)] data-closed:data-ending-style:mb-[calc(var(--collapsible-panel-height)*-1)] data-closed:data-ending-style:[clip-path:inset(0_0_100%_0)]",
         className,
       )}
       data-slot="collapsible-panel"

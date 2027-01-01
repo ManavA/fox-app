@@ -44,6 +44,38 @@
 @custom-variant terminal-view (&:is([data-terminal-view], [data-terminal-view] *));
 @custom-variant wco (&:is(.wco, .wco *));
 
+/* Off in Appearance and Reduce Motion of the system are the same state. */
+@custom-variant motion-reduce {
+  @media (prefers-reduced-motion: reduce) {
+    @slot;
+  }
+  &:is(:root[data-motion="off"] *) {
+    @slot;
+  }
+}
+@custom-variant motion-safe {
+  @media (prefers-reduced-motion: no-preference) {
+    &:not(:root[data-motion="off"] *) {
+      @slot;
+    }
+  }
+}
+
+/* The values come from motion.ts. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-move: 0ms !important;
+    --motion-fade: 0ms !important;
+  }
+}
+
+@utility motion-move {
+  --tw-duration: var(--motion-move, 0ms);
+  --tw-ease: var(--motion-move-ease, linear);
+  transition-duration: var(--motion-move, 0ms);
+  transition-timing-function: var(--motion-move-ease, linear);
+}
+
 /* Secondary hovering pointers reveal sidebar actions on touch-primary devices. */
 @custom-variant any-hover {
   @media (any-hover: hover) {
@@ -218,6 +250,11 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   );
 }
 
+/* The bar for a waiting request sits above the page, so the fixed title bar controls move down. */
+:root[data-page-marks~="attention-bar"] {
+  --workspace-controls-top: 2.75rem;
+}
+
 .workspace-titlebar {
   background-image: linear-gradient(var(--input), var(--input));
   background-position: bottom;
@@ -227,15 +264,6 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 
 .workspace-pane {
   position: relative;
-}
-
-.workspace-pane[data-focused-workspace-pane]::after {
-  position: absolute;
-  z-index: 10;
-  inset: 0 0 auto;
-  border-top: 2px solid var(--ring);
-  pointer-events: none;
-  content: "";
 }
 
 html[data-theme-id="fox-hacker"] body {
@@ -283,11 +311,10 @@ html[data-theme-id="fox-hacker"] body {
   --text-4xs--line-height: 1;
   --text-5xs: 0.4375rem;
   --text-5xs--line-height: 1;
-  /* Motion. drawer is the decelerating curve for surfaces that slide or pop in
-     (composer context, pills). */
+  --default-transition-duration: var(--motion-fade, 0ms);
+  --default-transition-timing-function: var(--motion-fade-ease, linear);
   --inset-shadow-control-highlight: 0 1px rgb(255 255 255 / 16%);
   --inset-shadow-control-pressed: 0 1px rgb(0 0 0 / 8%);
-  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   /* Stepped, not linear: a linear spinner hands the compositor a new frame every vsync for as
      long as an agent works. */
   --animate-setup-switch-on: setup-switch-on 3.2s ease-in-out 4;
@@ -326,6 +353,7 @@ html[data-theme-id="fox-hacker"] body {
   /* Duty-cycled indicator animations: long holds with stepped ramps, so the
      compositor updates discrete frames instead of every vsync. */
   --animate-status-pulse: status-pulse 2s infinite;
+  --animate-working-turn: working-turn 6s linear infinite;
   --animate-status-ping: status-ping 2s infinite;
   /* Stash pulses hold a highlight for 1.2s; the row then eases back over 200ms, the count snaps.
      The row alternates two identical keyframes so each stash restarts it without a remount. */
@@ -333,11 +361,11 @@ html[data-theme-id="fox-hacker"] body {
   --animate-stash-pulse-row-alt: stash-pulse-row-alt 1400ms;
   --animate-stash-pulse-count: stash-pulse-count 1400ms step-start;
   /* One-off arrivals in a workflow run's timeline; nothing here loops. */
-  --animate-step-in: step-in 180ms ease-out;
-  --animate-step-ping: step-ping 520ms ease-out;
-  --animate-check-draw: check-draw 200ms ease-out;
+  --animate-step-in: step-in var(--motion-move) var(--motion-move-ease);
+  --animate-step-ping: step-ping var(--motion-move) var(--motion-fade-ease);
+  --animate-check-draw: check-draw var(--motion-move) var(--motion-move-ease);
   /* The voice level's bars grow in once when its capsule appears. */
-  --animate-voice-level-in: voice-level-in 240ms ease-out;
+  --animate-voice-level-in: voice-level-in var(--motion-fade) var(--motion-fade-ease);
   --color-warning-foreground: var(--warning-foreground);
   --color-warning: var(--warning);
   --color-warning-surface: var(--warning-surface);
@@ -374,6 +402,12 @@ html[data-theme-id="fox-hacker"] body {
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
+  /* Moves away from the text color, so a pointed-at button reads better, never worse. */
+  --color-primary-hover: color-mix(
+    in oklab,
+    var(--primary) 90%,
+    oklch(from var(--primary-foreground) calc(1 - l) 0 0)
+  );
   --color-popover-foreground: var(--contrast-popover-foreground);
   --color-popover: var(--popover);
   --color-card-foreground: var(--contrast-card-foreground);
@@ -435,6 +469,12 @@ html[data-theme-id="fox-hacker"] body {
     from,
     85.7% {
       color: var(--color-primary);
+    }
+  }
+  /* Turns instead of fading, so the mark keeps its contrast. */
+  @keyframes working-turn {
+    to {
+      rotate: 1turn;
     }
   }
   @keyframes status-pulse {
@@ -726,6 +766,45 @@ html[data-theme-id="fox-hacker"] body {
   }
 }
 
+/* A control that waits for the pointer or the focus in its region, marked `data-calm`.
+   Without a mouse it is always there. */
+@media (hover: hover) and (pointer: fine) {
+  [data-calm-reveal] {
+    opacity: 0;
+    transition: opacity var(--motion-fade, 0ms) var(--motion-fade-ease, linear);
+  }
+  [data-calm]:hover [data-calm-reveal],
+  [data-calm]:has(:focus-visible) [data-calm-reveal],
+  [data-calm]:has([data-popup-open]) [data-calm-reveal],
+  [data-calm-reveal]:has([data-tour-target]),
+  [data-calm-reveal][aria-expanded="true"] {
+    opacity: 1;
+  }
+}
+
+/* A page and its panes keep drawing the part that has yet to glide into their new edges. */
+[data-slot="sidebar-wrapper"] {
+  overflow: clip;
+}
+[data-glide="page"],
+[data-pane-split] {
+  overflow: clip !important;
+  overflow-clip-margin: 100vw;
+}
+
+/* Menus and pickers appear from 98 % of their size. */
+@utility popup-motion {
+  transition:
+    opacity var(--motion-fade, 0ms) var(--motion-fade-ease, linear),
+    scale var(--motion-fade, 0ms) var(--motion-fade-ease, linear);
+  will-change: scale;
+  &[data-starting-style],
+  &[data-ending-style] {
+    opacity: 0;
+    scale: 0.98;
+  }
+}
+
 @utility dropdown-glass {
   background-color: var(--popover);
   background-color: oklch(from var(--popover) l c h / 1);
@@ -819,6 +898,15 @@ html[data-theme-id="fox-hacker"] body {
   }
 }
 
+/* The one sign of work: drawn by the compositor, paused while it is out of view. */
+@utility working-mark {
+  animation: var(--animate-working-turn);
+  animation-play-state: var(--visible-animation-state, paused);
+  @variant motion-reduce {
+    animation: none;
+  }
+}
+
 @utility visible-animate-spin {
   animation: var(--animate-spin);
   animation-play-state: var(--visible-animation-state, paused);
@@ -878,7 +966,12 @@ html[data-theme-id="fox-hacker"] body {
   animation-play-state: var(--visible-animation-state, paused);
   will-change: var(--visible-animation-will-change, auto);
 
-  @media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  @media (forced-colors: active) {
+    animation: none;
+    opacity: 0;
+    will-change: auto;
+  }
+  @variant motion-reduce {
     animation: none;
     opacity: 0;
     will-change: auto;
@@ -891,7 +984,11 @@ html[data-theme-id="fox-hacker"] body {
   animation-play-state: var(--visible-animation-state, paused);
   will-change: var(--visible-animation-will-change, auto);
 
-  @media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  @media (forced-colors: active) {
+    animation: none;
+    will-change: auto;
+  }
+  @variant motion-reduce {
     animation: none;
     will-change: auto;
   }
@@ -1216,7 +1313,7 @@ html[data-theme-id="fox-hacker"] body {
 
   [data-settings-page-scroll] div.settings-search-target-pulse,
   [data-settings-page-scroll] section.settings-search-target-pulse > div:first-child {
-    animation: settings-search-target-pulse 650ms ease-in-out 2;
+    animation: settings-search-target-pulse 650ms var(--motion-fade-ease) 2;
     border-radius: 0.75rem;
   }
 
@@ -1297,8 +1394,8 @@ html[data-theme-id="fox-hacker"] body {
     background: var(--background);
     box-shadow: 0 1px 2px color-mix(in srgb, var(--contrast-foreground) 12%, transparent);
     transition:
-      transform 120ms ease,
-      box-shadow 120ms ease;
+      transform var(--motion-fade, 0ms) var(--motion-fade-ease, linear),
+      box-shadow var(--motion-fade, 0ms) var(--motion-fade-ease, linear);
   }
 
   .settings-slider::-moz-range-thumb {
@@ -1309,8 +1406,8 @@ html[data-theme-id="fox-hacker"] body {
     background: var(--background);
     box-shadow: 0 1px 2px color-mix(in srgb, var(--contrast-foreground) 12%, transparent);
     transition:
-      transform 120ms ease,
-      box-shadow 120ms ease;
+      transform var(--motion-fade, 0ms) var(--motion-fade-ease, linear),
+      box-shadow var(--motion-fade, 0ms) var(--motion-fade-ease, linear);
   }
 
   .settings-slider:hover::-webkit-slider-thumb {
@@ -1614,7 +1711,7 @@ html[data-theme-id="fox-hacker"] body {
 
 /* A diff header's copy button shows on file hover or focus. */
 @media (hover: hover) {
-  diffs-container:not(:hover) [data-diff-copy-path]:not(:focus-within) {
+  diffs-container:not(:hover) [data-diff-copy-path]:not(:focus-within, :has([data-tour-target])) {
     opacity: 0;
   }
 }
@@ -2755,7 +2852,7 @@ code {
   .chat-markdown[data-streaming] > *,
   .chat-markdown[data-streaming] .chat-markdown-shiki,
   .chat-markdown[data-streaming] .chat-markdown-mermaid {
-    transition: opacity 600ms ease-out;
+    transition: opacity var(--motion-fade, 0ms) var(--motion-fade-ease, linear);
 
     @starting-style {
       opacity: 0;
@@ -2838,8 +2935,8 @@ code {
 :root {
   --diff-addition: var(--success);
   --diff-deletion: var(--destructive);
-  --diff-addition-foreground: light-dark(var(--color-emerald-700), var(--color-emerald-400));
-  --diff-deletion-foreground: light-dark(var(--color-red-700), var(--color-red-400));
+  --diff-addition-foreground: light-dark(var(--color-emerald-800), var(--color-emerald-300));
+  --diff-deletion-foreground: light-dark(var(--color-red-800), var(--color-red-300));
 }
 
 .sidebar-action-overlay {
@@ -2949,6 +3046,12 @@ code {
 .chat-markdown code[data-inline-syntax="path"] {
   color: var(--info-foreground);
 }
+.chat-markdown-chip-punctuation:has(
+  [data-slot="context-chip-label"],
+  code[data-inline-syntax="command"]
+) {
+  white-space: nowrap;
+}
 .chat-markdown code[data-inline-syntax="command"] {
   display: inline-block;
   max-width: 100%;
@@ -3030,8 +3133,8 @@ code {
   opacity: 0;
   transform: scaleX(1);
   transition:
-    transform 150ms ease-out,
-    opacity 150ms ease-out 220ms;
+    transform var(--motion-move) var(--motion-move-ease),
+    opacity var(--motion-fade) var(--motion-fade-ease) 220ms;
 }
 
 .preview-loading-progress[data-loading="true"] {
@@ -3052,9 +3155,9 @@ code {
 }
 
 /* Let the sortable rows open label clearance before painting the dividers.
-   This runs once per pickup; rows retain dnd-kit's normal 200ms transitions. */
+   This runs once per pickup; rows keep their own transitions. */
 .sidebar-drag-boundary-label {
-  animation: sidebar-drag-label-reveal 200ms step-end;
+  animation: sidebar-drag-label-reveal var(--motion-move, 0ms) step-end;
 }
 
 @keyframes sidebar-drag-label-reveal {
@@ -3320,18 +3423,6 @@ code {
   color: var(--muted-foreground);
 }
 
-:root:not([data-chat-width="comfortable"], [data-chat-width="full"])
-  [data-chat-canvas]
-  [data-chat-user-row] {
-  align-items: flex-start;
-}
-
-:root:not([data-chat-width="comfortable"], [data-chat-width="full"])
-  [data-chat-canvas]
-  [data-user-message-bubble] {
-  max-inline-size: 100%;
-}
-
 @container chat (min-width: 640px) {
   :root:not([data-chat-width="comfortable"], [data-chat-width="full"], [data-app-look="terminal"])
     [data-chat-canvas]
@@ -3352,15 +3443,20 @@ code {
 }
 
 /* An inline panel can use up to 70% of the viewport. */
-:root:has([data-notification-panel="open"])
-  [data-slot="toast-viewport"][data-position="top-right"] {
+:root[data-page-marks~="panel-open"] [data-slot="toast-viewport"][data-position="top-right"] {
   right: auto;
   left: var(--toast-inset);
-  max-width: min(22.5rem, calc(30vw - 2 * var(--toast-inset)));
+  max-width: clamp(18rem, calc(30vw - 2 * var(--toast-inset)), 22.5rem);
 }
 
-:root:has([data-notification-panel="maximized"])
-  [data-slot="toast-viewport"][data-position="top-right"] {
+/* Too little is left beside the panel here, so a notice lies over it. */
+@media (width < 40rem) {
+  :root[data-page-marks~="panel-open"] [data-slot="toast-viewport"][data-position="top-right"] {
+    max-width: 22.5rem;
+  }
+}
+
+:root[data-page-marks~="panel-maximized"] [data-slot="toast-viewport"][data-position="top-right"] {
   top: calc(var(--toast-inset) + 2 * var(--toast-header-offset));
   right: auto;
   left: var(--toast-inset);

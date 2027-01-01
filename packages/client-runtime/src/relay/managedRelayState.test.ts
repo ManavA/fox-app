@@ -25,7 +25,7 @@ let registry = AtomRegistry.make();
 
 const environment = {
   environmentId: EnvironmentId.make("environment-1"),
-  label: "Main environment",
+  label: "Main computer",
   endpoint: {
     httpBaseUrl: "https://environment.example.test",
     wsBaseUrl: "wss://environment.example.test",

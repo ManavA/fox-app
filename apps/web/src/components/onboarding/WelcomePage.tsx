@@ -1,11 +1,11 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { useBlocker } from "@tanstack/react-router";
 import { T, useGT, plural, part } from "gt-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { isWindowsPlatform } from "../../lib/utils";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { completeOnboarding } from "../../onboarding/firstRun";
@@ -18,13 +18,20 @@ import {
   type WelcomeImportSelection,
   welcomeImportSelectionKey,
 } from "../../onboarding/welcomeState";
+import { useSampleOffered } from "../../state/sample";
+import { markTourOffered, useTour } from "../tour/tourStore";
+import { useSampleTour } from "../tour/useSampleTour";
+import { SampleFolder } from "./steps/SampleFolder";
+import type { SampleProject } from "@t3tools/contracts/sampleProject";
 import { useProjects } from "../../state/entities";
 import { useEnvironmentIdentities, usePrimaryEnvironmentId } from "../../state/environments";
 import { useImportSourcesLabel } from "../import/ImportCandidateList";
+import { QuitActionSetting } from "../settings/QuitActionSetting";
 import { toastManager } from "../ui/toast";
-import { useOffersPhonePairing } from "./PhonePairing";
 import { AgentsStep } from "./steps/AgentsStep";
-import { FoxAgentProblem } from "../fox/FoxAgentProblem";
+import { FolderChooser, type ChosenFolder } from "./steps/FolderChooser";
+import { PermissionChoice, usePermissionChoice } from "./steps/PermissionChoice";
+import { useOpenFolder } from "./steps/useOpenFolder";
 import { MacPermissionsTile, useOffersMacPermissions } from "./steps/MacPermissionsTile";
 import { LookStep } from "./steps/LookStep";
 import { AgentsDrawing } from "./steps/SetupDrawings";
@@ -38,6 +45,7 @@ import { WorkStep } from "./steps/WorkStep";
 const WIDTH = {
   look: "tiles",
   agents: "list",
+  try: "tiles",
   work: "tiles",
 } as const satisfies Record<SetupStep, string>;
 
@@ -51,28 +59,52 @@ export function WelcomePage({
   onCancel,
   reviewProjects = false,
   setupInstanceId,
+  connectAgent = false,
+  startsChat = false,
 }: {
   readonly environmentId: EnvironmentId;
-  readonly onDone: (projectRef?: ScopedProjectRef) => void | Promise<void>;
+  /** Opens the project, a chat in a folder of its own, or the way to copy a project. */
+  readonly onDone: (
+    target?:
+      | ScopedProjectRef
+      | "new-chat"
+      | "without-folder"
+      | "clone"
+      | { readonly sample: SampleProject },
+  ) => void | Promise<void>;
   // Leaves without importing or finishing setup, such as back to Settings.
   readonly onCancel?: (() => void) | undefined;
   readonly reviewProjects?: boolean;
   // An agent to start setting up on arrival, such as from a chat banner's Set up button.
   readonly setupInstanceId?: ProviderInstanceId | undefined;
+  /** Shows the agents alone, for a person who has none yet. */
+  readonly connectAgent?: boolean;
+  /** Done opens a new chat once the first agent is ready, in place of the page before. */
+  readonly startsChat?: boolean;
 }) {
   const environments = useEnvironmentIdentities();
   const gt = useGT();
   const label =
     environments.find((environment) => environment.environmentId === environmentId)?.label ??
     gt`this computer`;
-  const { readyCount, firstClass } = useWelcomeAgents(environmentId);
+  const { readyCount, checking, firstClass, found, available, serverConfig } =
+    useWelcomeAgents(environmentId);
+  const offersOpenCode = [...found, ...available].some(({ driver }) => driver === "opencode");
   const agentReady = readyCount > 0;
+  // Undefined until this computer has said which agents it has.
+  const [hadAgent, setHadAgent] = useState<boolean>();
+  if (hadAgent === undefined && (agentReady || !checking)) setHadAgent(agentReady);
   const { count: sourceCount } = useImportSourcesLabel(environmentId);
   // `fox-app` on PATH belongs to the primary computer, so only it offers that.
   const isPrimary = usePrimaryEnvironmentId() === environmentId;
-  const showPhone = useOffersPhonePairing(environmentId);
   const offersPermissions = useOffersMacPermissions(environmentId, isPrimary);
-  const onlyStep = reviewProjects ? "work" : setupInstanceId === undefined ? null : "agents";
+  const onlyStep = reviewProjects
+    ? "work"
+    : setupInstanceId === undefined && !connectAgent
+      ? null
+      : "agents";
+  const { chosen: permission } = usePermissionChoice(environmentId);
+  const wasSampleTried = useTour() !== null;
   const ghostty = useGhosttyLook(onlyStep === null);
   const [storedStep, storeStep] = useLocalStorage(
     setupStepKey(environmentId),
@@ -81,8 +113,12 @@ export function WelcomePage({
   );
   // As with the choices below, a failed write cannot hold setup on a step.
   const [savedStep, setSavedStep] = useState(storedStep);
-  const steps: ReadonlyArray<SetupStep> = onlyStep === null ? SETUP_STEPS : [onlyStep];
-  const step = onlyStep ?? savedStep ?? "look";
+  const sampleOffered = useSampleOffered(environmentId);
+  const steps: ReadonlyArray<SetupStep> =
+    onlyStep === null
+      ? SETUP_STEPS.filter((candidate) => candidate !== "try" || sampleOffered)
+      : [onlyStep];
+  const step = onlyStep ?? (savedStep === "try" && !sampleOffered ? "work" : savedStep) ?? "look";
   const nextStep = steps[steps.indexOf(step) + 1];
   const previousStep = steps[steps.indexOf(step) - 1];
   const goTo = (next: SetupStep) => {
@@ -134,7 +170,7 @@ export function WelcomePage({
   // import a quit cut short.
   const keepChoicesRef = useRef(false);
   const completionErrorToastIdRef = useRef<ReturnType<typeof toastManager.add> | null>(null);
-  const finish = (projectRef?: ScopedProjectRef) => {
+  const finish = (target?: Parameters<typeof onDone>[0]) => {
     if (finishingPromiseRef.current !== null) return finishingPromiseRef.current;
     if (completionErrorToastIdRef.current !== null) {
       toastManager.close(completionErrorToastIdRef.current);
@@ -143,6 +179,7 @@ export function WelcomePage({
 
     holdPageRef.current = true;
     setIsFinishing(true);
+    if (onlyStep === null) markTourOffered();
     const completion = completeOnboarding({
       throughSetup: true,
       passedPermissions: step !== "look",
@@ -154,7 +191,7 @@ export function WelcomePage({
         }
         // Release before onDone so its own navigation is not blocked.
         holdPageRef.current = false;
-        await onDone(projectRef);
+        await onDone(target);
         storeStep(null);
         if (!keepChoicesRef.current) setImportSelection(null);
         return true;
@@ -213,22 +250,65 @@ export function WelcomePage({
     setScanRequested(true);
     setIsChoosing(true);
   };
-  const importAll = () => {
+  const importAll = useStableCallback(() => {
     setScanRequested(true);
     importWhenReadRef.current = true;
-  };
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the one Import button waits for the history to be read, then imports what is recent
   useEffect(() => {
     if (!importWhenReadRef.current || scan === undefined || isLooking) return;
     importWhenReadRef.current = false;
     if (scan.error === null && selected.length > 0) runImport();
   }, [isLooking, runImport, scan, selected.length]);
-  const landing =
-    broughtIn ?? (projects[0] ? scopeProjectRef(environmentId, projects[0].id) : undefined);
-  const leave = useStableCallback((projectRef?: ScopedProjectRef) => {
-    keepUnreadChoices();
-    void finish(projectRef);
+  const { make } = useSampleTour();
+  const [sampleParent, setSampleParent] = useState<string | null>(null);
+  const [sampleProblem, setSampleProblem] = useState<string | null>(null);
+  const [isMakingSample, setIsMakingSample] = useState(false);
+  const trySample = useStableCallback(async () => {
+    setIsMakingSample(true);
+    setSampleProblem(null);
+    const sample = await make(
+      environmentId,
+      sampleParent === null ? {} : { parentPath: sampleParent },
+    ).catch(() => gt`The sample project could not be opened. Try again.`);
+    if (typeof sample === "string") {
+      setSampleProblem(sample);
+      if (onlyStep === null) goTo("try");
+      else toastManager.add({ type: "error", title: gt`Sample project`, description: sample });
+    } else {
+      keepUnreadChoices();
+      await finish({ sample });
+    }
+    setIsMakingSample(false);
   });
+  const [folder, setFolder] = useState<ChosenFolder | null>(null);
+  const leave = useStableCallback((target?: Parameters<typeof onDone>[0]) => {
+    keepUnreadChoices();
+    void finish(target);
+  });
+  const os = serverConfig?.environment.platform.os;
+  const openFolder = useOpenFolder(environmentId, os ?? "");
+  const [isOpening, setIsOpening] = useState(false);
+  const open = async ({ path }: Pick<ChosenFolder, "path">) => {
+    setIsOpening(true);
+    const projectRef = await openFolder(path);
+    setIsOpening(false);
+    if (projectRef !== null) leave(projectRef);
+  };
+  const pickFolder = window.desktopBridge?.pickFolder;
+  // A Windows app over a Linux server would hand it a path that the server cannot read.
+  const picksNative =
+    isPrimary &&
+    pickFolder !== undefined &&
+    isWindowsPlatform(navigator.platform) === (os === "windows");
+  const pickNative = async () => {
+    const path = await pickFolder?.().catch(() => null);
+    if (path) await open({ path });
+  };
+  const recent = projects
+    .filter(({ archivedAt }) => archivedAt == null)
+    .slice(0, 5)
+    .map((project) => ({ path: project.workspaceRoot, name: project.title }));
   const close =
     onCancel === undefined
       ? undefined
@@ -255,16 +335,41 @@ export function WelcomePage({
         : null;
 
   const start: SetupAction = {
-    label: isFinishing
-      ? gt`Starting…`
-      : agentReady && landing !== undefined
-        ? gt`Start a new chat`
-        : gt({ context: "verb, finishes setup" })`Start`,
-    onClick: () => leave(landing),
+    label:
+      isFinishing || isOpening
+        ? gt`Starting…`
+        : folder !== null
+          ? gt`Open ${{ folder: folder.name }}`
+          : broughtIn !== null
+            ? gt`Start a new chat`
+            : gt`Start without a folder`,
+    onClick: () => (folder !== null ? void open(folder) : leave(broughtIn ?? "without-folder")),
+    disabled: isOpening,
   };
   const hasResults = projectImport.results !== null && !isChoosing;
   const canImport =
     scan === undefined ? sourceCount > 0 : isLooking || (!hasResults && selected.length > 0);
+
+  const importAction: SetupAction | null = isImporting
+    ? { label: gt`Importing…`, onClick: runImport, disabled: true }
+    : canImport
+      ? {
+          label:
+            scan === undefined || isLooking
+              ? gt`Import projects and chats`
+              : newCount === 0
+                ? gt`Import chats`
+                : gt`${plural(
+                    { count: newCount },
+                    {
+                      one: part`Import ${{ count: newCount }} project`,
+                      other: part`Import ${{ count: newCount }} projects`,
+                    },
+                  )}`,
+          onClick: scan === undefined ? importAll : runImport,
+          disabled: isLooking,
+        }
+      : null;
 
   const views: Record<
     SetupStep,
@@ -273,12 +378,13 @@ export function WelcomePage({
       readonly sentence: string;
       readonly drawing: ReactNode;
       readonly main: SetupAction;
+      readonly second?: SetupAction;
       readonly skip: SetupAction | null;
     }
   > = {
     look: {
       title: gt`Welcome to Fox`,
-      sentence: gt`Pick how it looks. You can change everything later in Settings.`,
+      sentence: gt`Tell an agent what to change in your code. See every change, keep it or undo it. First, pick how Fox looks.`,
       drawing: null,
       main: next,
       skip: { label: gt`Skip setup`, onClick: close ?? (() => leave()) },
@@ -298,9 +404,11 @@ export function WelcomePage({
               other: part`${{ count: readyCount }} agents are ready. You can add more now or later.`,
             },
           )}`
-        : gt`This is the one step you need for chatting. Fox works with the agents you already pay for.`,
+        : offersOpenCode
+          ? gt`An agent is a program that reads and changes your code when you ask. Connect one with your own account, or start free with OpenCode.`
+          : gt`An agent is a program that reads and changes your code when you ask. Connect one with your own account.`,
       drawing: offersPermissions ? null : (
-        <div className="[@media(max-height:740px)]:hidden">
+        <div className="max-md:hidden [@media(max-height:740px)]:hidden">
           <AgentsDrawing agents={firstClass} />
         </div>
       ),
@@ -309,9 +417,22 @@ export function WelcomePage({
           ? { ...next, disabled: !agentReady }
           : {
               label: gt({ context: "button, ends agent setup" })`Done`,
-              onClick: close ?? (() => leave()),
+              onClick:
+                startsChat && hadAgent === false
+                  ? () => leave("new-chat")
+                  : (close ?? (() => leave())),
               disabled: !agentReady,
             },
+      ...(agentReady || !sampleOffered || (onlyStep !== null && wasSampleTried)
+        ? {}
+        : {
+            second: {
+              label: isMakingSample
+                ? gt`Preparing the sample…`
+                : gt`Try a sample first, no account needed`,
+              onClick: () => void trySample(),
+            },
+          }),
       skip: agentReady
         ? null
         : onlyStep === null
@@ -320,32 +441,41 @@ export function WelcomePage({
             ? { label: gt`Start without an agent`, onClick: () => leave() }
             : null,
     },
-    work: {
-      title: gt`Bring your work`,
-      sentence: gt`Continue the projects and chats you started in other apps.`,
+    try: {
+      title: gt`Try Fox with a sample project`,
+      sentence: agentReady
+        ? gt`A small made-up web page with one error. It takes about four minutes.`
+        : gt`A small made-up web page with one error. No agent is ready, so you see a recorded example.`,
       drawing: null,
-      main: isImporting
-        ? { label: gt`Importing…`, onClick: runImport, disabled: true }
-        : canImport
-          ? {
-              label:
-                scan === undefined || isLooking
-                  ? gt`Import projects and chats`
-                  : newCount === 0
-                    ? gt`Import chats`
-                    : gt`${plural(
-                        { count: newCount },
-                        {
-                          one: part`Import ${{ count: newCount }} project`,
-                          other: part`Import ${{ count: newCount }} projects`,
-                        },
-                      )}`,
-              onClick: scan === undefined ? importAll : runImport,
-              disabled: isLooking,
-            }
-          : start,
-      skip: canImport ? { ...start, label: gt`Start without importing` } : null,
+      main: {
+        label: isMakingSample ? gt`Preparing the sample…` : gt`Try the sample project`,
+        onClick: () => void trySample(),
+      },
+      second: { label: gt`Open my own project`, onClick: () => goTo("work") },
+      skip: { label: gt`Not now`, onClick: () => leave() },
     },
+    work:
+      onlyStep === "work"
+        ? {
+            title: gt`Bring your work`,
+            sentence: gt`Continue the projects and chats you started in other apps.`,
+            drawing: null,
+            main: importAction ?? {
+              label: gt({ context: "button, ends the import" })`Done`,
+              onClick: () => leave(broughtIn ?? undefined),
+            },
+            skip: null,
+          }
+        : {
+            title: gt`Open a folder`,
+            sentence: gt`Agents work in the folder you open.`,
+            drawing: null,
+            main: start,
+            skip:
+              folder === null && broughtIn === null
+                ? null
+                : { label: gt`Start without a folder`, onClick: () => leave("without-folder") },
+          },
   };
   const view = views[step];
 
@@ -354,7 +484,7 @@ export function WelcomePage({
       steps={steps}
       step={step}
       onStep={goTo}
-      busy={isImporting || isFinishing}
+      busy={isImporting || isFinishing || isOpening || isMakingSample}
       title={view.title}
       sentence={view.sentence}
       drawing={view.drawing}
@@ -362,6 +492,12 @@ export function WelcomePage({
       back={back}
       skip={view.skip}
       main={view.main}
+      second={view.second}
+      note={
+        onlyStep === null && permission && (step === "look" || step === "agents") && view.skip
+          ? gt`What agents may do if you skip: ${{ mode: permission.label }}. ${{ meaning: permission.description }}`
+          : null
+      }
       canClose={!isImporting && !isFinishing}
       onClose={onlyStep === null ? close : undefined}
       // Skipping all of setup takes the button; Escape only ever leaves one step.
@@ -370,25 +506,47 @@ export function WelcomePage({
       }
     >
       {step === "look" ? <LookStep ghostty={ghostty} /> : null}
-      {step === "work" ? (
-        <WorkStep
+      {step === "try" ? (
+        <SampleFolder
           environmentId={environmentId}
-          scan={scan}
-          isLooking={isLooking}
-          isChoosing={isChoosing}
-          onChoose={choose}
-          projectImport={projectImport}
-          isImporting={isImporting}
-          offersPhone={showPhone && onlyStep === null}
+          parentPath={sampleParent}
+          problem={sampleProblem}
+          disabled={isMakingSample || isFinishing}
+          onChange={setSampleParent}
         />
+      ) : null}
+      {step === "work" ? (
+        <>
+          {onlyStep === null ? (
+            <FolderChooser
+              environmentId={environmentId}
+              recent={recent}
+              disabled={isImporting || isFinishing || isOpening}
+              onChange={setFolder}
+              onOpen={(chosen) => void open(chosen)}
+              onPickNative={picksNative ? () => void pickNative() : null}
+              onClone={() => leave("clone")}
+            />
+          ) : null}
+          <WorkStep
+            environmentId={environmentId}
+            scan={scan}
+            isLooking={isLooking}
+            isChoosing={isChoosing}
+            onChoose={choose}
+            projectImport={projectImport}
+            isImporting={isImporting}
+            importAction={onlyStep === null ? importAction : null}
+          />
+        </>
       ) : null}
       {/* Stays mounted, so installs and sign-ins go on while the person is on another step. */}
       {onlyStep === "work" ? null : (
         <div
           hidden={step !== "agents"}
           className={
-            offersPermissions && onlyStep === null
-              ? "grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_16rem]"
+            onlyStep === null
+              ? "grid grid-cols-1 items-start gap-4 md:grid-cols-[minmax(0,1fr)_16rem]"
               : "mx-auto max-w-xl"
           }
         >
@@ -400,12 +558,15 @@ export function WelcomePage({
               setupInstanceId={setupInstanceId}
               onImportSourceEnabled={() => scans[0]?.refresh()}
             />
-            <div className="mt-4 empty:hidden">
-              <FoxAgentProblem environmentId={environmentId} />
-            </div>
+            {isPrimary && onlyStep === null ? (
+              <QuitActionSetting setupEnvironmentId={environmentId} />
+            ) : null}
           </div>
-          {offersPermissions && onlyStep === null ? (
-            <MacPermissionsTile environmentId={environmentId} />
+          {onlyStep === null ? (
+            <div className="space-y-4 max-md:order-first">
+              <PermissionChoice environmentId={environmentId} />
+              {offersPermissions ? <MacPermissionsTile environmentId={environmentId} /> : null}
+            </div>
           ) : null}
         </div>
       )}

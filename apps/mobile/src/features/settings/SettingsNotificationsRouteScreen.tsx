@@ -99,7 +99,7 @@ const updateEnvironmentPreference = Effect.fn("updateEnvironmentPreference")(fun
   if (Exit.isSuccess(exit)) return exit.value;
   return yield* toCloudEnvironmentLinkError(
     Cause.squash(exit.cause),
-    resolveMessage(msg("Could not update the environment's Live Activity preference.")),
+    resolveMessage(msg("Could not update the computer's Live Activity preference.")),
   );
 });
 
@@ -117,7 +117,7 @@ const linkEnvironmentWithPreference = Effect.fn("linkEnvironmentWithPreference")
   if (Exit.isSuccess(exit)) return;
   return yield* toCloudEnvironmentLinkError(
     Cause.squash(exit.cause),
-    resolveMessage(msg("Could not configure environment relay access.")),
+    resolveMessage(msg("Could not configure computer relay access.")),
   );
 });
 
@@ -259,7 +259,7 @@ function ConfiguredSettingsNotificationsRouteScreen() {
   >;
   const alertRows = [
     { key: "needsYouAlert", label: gt`Needs you` },
-    { key: "doneAlert", label: gt`Done` },
+    { key: "doneAlert", label: gt`New result` },
     { key: "failedAlert", label: gt`Failed` },
   ] as const;
   const canClearLiveActivitiesPreference =
@@ -450,15 +450,15 @@ function ConfiguredSettingsNotificationsRouteScreen() {
     // Environment linking can precede device registration; only registered devices can receive Live Activities.
     if (updateResult.value) {
       Dialog.alert(
-        gt`Some environments need an update`,
-        gt`The device preference was saved. Update older environment servers to apply the setting there.`,
+        gt`Some computers need an update`,
+        gt`The device preference was saved. Update older computer servers to apply the setting there.`,
       );
     } else if (getAgentAwarenessRegistrationStatus() === "registered") {
       Dialog.alert(
         Platform.OS === "android" ? gt`Ongoing activity enabled` : gt`Live Activities enabled`,
         environmentCount > 0
-          ? gt`Agent activity updates are enabled for eligible environments.`
-          : gt`Agent activity updates are enabled. Add an environment to start receiving updates.`,
+          ? gt`Agent activity updates are enabled for eligible computers.`
+          : gt`Agent activity updates are enabled. Add a computer to start receiving updates.`,
       );
     } else {
       Dialog.alert(
@@ -539,8 +539,8 @@ function ConfiguredSettingsNotificationsRouteScreen() {
     setLiveActivityStatus("disabled");
     if (updateResult.value) {
       Dialog.alert(
-        gt`Some environments need an update`,
-        gt`The device preference was saved. Update older environment servers to apply the setting there.`,
+        gt`Some computers need an update`,
+        gt`The device preference was saved. Update older computer servers to apply the setting there.`,
       );
     }
   }
@@ -549,7 +549,7 @@ function ConfiguredSettingsNotificationsRouteScreen() {
     if (!isLiveActivityEnvironmentUpdateError(error)) return false;
     refreshManagedRelayEnvironments();
     Dialog.alert(
-      gt`Some environments were updated`,
+      gt`Some computers were updated`,
       gt`The device setting was not saved. The new setting was applied to: ${{ environments: error.updatedEnvironments.join(", ") }}.`,
     );
     return true;

@@ -4,7 +4,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
+import { AuthProvidersManageScope, AuthTerminalOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { DisconnectedFolder } from "@t3tools/contracts/filesystem";
 import type { FoxdbSelection } from "@t3tools/contracts/rpc";
@@ -13,8 +13,10 @@ import { useGT, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { foxdbStatus, projectEnvironment } from "../../state/projects";
+import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { AgentInstallTerminal } from "../AgentInstallTerminal";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { installCommand } from "./installCommand";
@@ -66,8 +68,49 @@ export const useMissingFoxdbFolder = (environmentId: EnvironmentId) => {
 };
 
 /** How to get foxdb on a host: from the app that brings it, or with a command elsewhere. */
-export function FoxdbInstallHelp({ environmentId }: { readonly environmentId: EnvironmentId }) {
-  return <FoxdbInstallText bundled={useFoxdbSelection(environmentId).selection !== null} />;
+export function FoxdbInstallHelp({
+  environmentId,
+  onCheck,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly onCheck?: (() => void) | undefined;
+}) {
+  const { selection, refresh } = useFoxdbSelection(environmentId);
+  const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const canRun = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
+  const [installing, setInstalling] = useState(false);
+  const check = () => {
+    refresh();
+    onCheck?.();
+  };
+  return (
+    <>
+      <FoxdbInstallText
+        bundled={selection !== null}
+        onInstall={canRun && config !== null && !installing ? () => setInstalling(true) : null}
+        onCheck={check}
+      />
+      {installing && config !== null ? (
+        <div className="w-full">
+          <AgentInstallTerminal
+            session={{
+              environmentId,
+              agent: "FoxDB",
+              cwd: config.cwd,
+              command: installCommand,
+              runAtOnce: true,
+              keybindings: config.keybindings,
+            }}
+            onCommandFinished={check}
+            onClose={() => {
+              setInstalling(false);
+              check();
+            }}
+          />
+        </div>
+      ) : null}
+    </>
+  );
 }
 
 const MISSING_FOLDER_CHECK_MS = 5_000;
@@ -102,19 +145,39 @@ export function FoxdbMissingFolder({
   );
 }
 
-export function FoxdbInstallText({ bundled }: { readonly bundled: boolean }) {
+export function FoxdbInstallText({
+  bundled,
+  onInstall,
+  onCheck,
+}: {
+  readonly bundled: boolean;
+  /** Null where this device may not run commands on that computer. */
+  readonly onInstall: (() => void) | null;
+  readonly onCheck: () => void;
+}) {
   const gt = useGT();
-  if (bundled) {
-    return (
-      <p>{gt`Fox brings foxdb with it but could not set it up. Restart Fox on that computer. If this message stays, read the server log there.`}</p>
-    );
-  }
   return (
     <>
-      <p>{gt`Run this command on the computer that hosts your project, then check again.`}</p>
-      <pre className="w-full whitespace-pre-wrap rounded-md border bg-muted/40 p-2 text-xs wrap-anywhere">
-        <code>{installCommand}</code>
-      </pre>
+      <p>
+        {bundled
+          ? gt`FoxDB could not start. Restart Fox on that computer.`
+          : gt`FoxDB lets agents find code at once and remember what you tell them.`}
+      </p>
+      {bundled || onInstall !== null ? null : (
+        <pre className="w-full whitespace-pre-wrap rounded-md border bg-muted/40 p-2 text-xs wrap-anywhere">
+          <code>{installCommand}</code>
+        </pre>
+      )}
+      <div className="flex gap-2">
+        {bundled || onInstall === null ? null : (
+          <Button size="sm" onClick={onInstall}>
+            {gt`Install FoxDB`}
+          </Button>
+        )}
+        <Button size="sm" variant="outline" onClick={onCheck}>
+          {gt`Check again`}
+        </Button>
+      </div>
     </>
   );
 }

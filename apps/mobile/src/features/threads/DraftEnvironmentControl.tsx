@@ -22,9 +22,9 @@ export function DraftEnvironmentControl(props: {
       accessibilityRole="button"
       accessibilityLabel={
         props.showsOffline
-          ? gt`Choose environment, ${{ label: props.label }}, Offline`
+          ? gt`Choose computer, ${{ label: props.label }}, Offline`
           : props.connected
-            ? gt`Choose environment, ${{ label: props.label }}, Connected`
+            ? gt`Choose computer, ${{ label: props.label }}, Connected`
             : undefined
       }
       disabled={props.disabled}

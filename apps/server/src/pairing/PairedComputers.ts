@@ -274,6 +274,7 @@ const make = Effect.gen(function* () {
   /** Keys of the computers that only the relay reaches, and when they were last greeted over it. */
   const far = new Map<string, number>();
   let lookOutUntil = 0;
+  let alone = false;
   /** When each computer last greeted this one directly. It does so once per `contact`. */
   const reachedUs = new Map<EnvironmentId, number>();
   const reachedLately = (computer: EnvironmentId, now: number) =>
@@ -546,9 +547,12 @@ const make = Effect.gen(function* () {
     let lookedAt = 0;
     let contactAt = 0;
     yield* Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      // With no paired computer and no line for a browser, nobody waits for the network.
+      const unused = alone && (yield* relay.view).state === "off";
+      if (unused && now >= lookedAt && now < contactAt) return;
       const before = network;
       network = (yield* door.addresses).join();
-      const now = yield* Clock.currentTimeMillis;
       const late =
         Math.abs(now - lookedAt) > Duration.toMillis(timing.watch) + Duration.toMillis(SLEPT);
       const woke = late || network !== before;
@@ -557,7 +561,8 @@ const make = Effect.gen(function* () {
         yield* relay.retryNow;
       }
       if (now >= contactAt || woke) {
-        if ((yield* rows).length > 0) yield* greetAll(!woke);
+        alone = (yield* rows).length === 0;
+        if (!alone) yield* greetAll(!woke);
         contactAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(timing.contact);
       } else if (
         now < lookOutUntil ||
@@ -807,6 +812,7 @@ const make = Effect.gen(function* () {
   yield* relay.serve({
     onStream: (fingerprint, stream) => door.accept(stream, fingerprint),
     onState: lineChanged,
+    onGuestState: publish,
   });
   yield* memory.serve((row, body) =>
     ask(row, PairDoor.MEMORY_ROUTE, body, { limits: PairDoor.MEMORY_LIMITS }),
@@ -997,6 +1003,7 @@ const make = Effect.gen(function* () {
         ),
       ),
     );
+    alone = false;
     for (const room of rooms) if (room !== null) yield* relay.leave(room, Effect.void);
     for (const row of known.filter(drops)) {
       if (row.environmentId !== environmentId) {

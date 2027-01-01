@@ -180,6 +180,6 @@ export function matchComposerEnvironmentItems(
       environmentId: environment.environmentId,
       machine: environment.machine,
       label: environment.label,
-      description: resolve(msg({ context: "noun, search result type" })`Machine`),
+      description: resolve(msg({ context: "noun, search result type" })`Computer`),
     }));
 }

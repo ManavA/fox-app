@@ -20,7 +20,7 @@ const PROTOCOL = 1;
  * them for the person in its settings, so what Fox itself was started with must not count. fox-db
  * still refuses when an agent is among the parent processes.
  */
-const NO_AGENT = {
+export const NO_AGENT = {
   CLAUDECODE: "",
   CLAUDE_CODE_SESSION_ID: "",
   CODEX_SESSION_ID: "",

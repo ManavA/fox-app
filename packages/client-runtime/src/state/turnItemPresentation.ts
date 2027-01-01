@@ -10,7 +10,7 @@ import {
 
 import type { ThreadStructureTurnItem } from "./models.ts";
 
-const WORKSPACE_PREPARATION_INPUT = "Preparing workspace";
+export const WORKSPACE_PREPARATION_INPUT = "Preparing workspace";
 
 export function turnItemIsWorkspacePreparation(item: OrchestrationV2TurnItem): boolean {
   return (

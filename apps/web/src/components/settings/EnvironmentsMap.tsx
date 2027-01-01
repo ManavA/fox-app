@@ -162,8 +162,7 @@ const NO_SELECTION: ReadonlySet<string> = new Set();
 const FOUND_MIN_SCALE = 0.85;
 
 /** What an opened stack adds fades in over the same time the view takes to make room for it. */
-const APPEAR =
-  "transition-opacity duration-200 ease-out starting:opacity-0 motion-reduce:transition-none";
+const APPEAR = "transition-opacity starting:opacity-0 motion-reduce:transition-none";
 
 /** Dashes repeat a link's health without colour, one pattern per kind of trouble. */
 function healthDash(health: PeerLinkHealth): string | undefined {
@@ -911,8 +910,8 @@ function FleetCanvas({
               role="searchbox"
               enterKeyHint="search"
               value={query}
-              aria-label={gt`Find a machine on the map`}
-              placeholder={gt`Find a machine`}
+              aria-label={gt`Find a computer on the map`}
+              placeholder={gt`Find a computer`}
               spellCheck={false}
               autoComplete="off"
               onChange={(event) => setQuery(event.target.value)}
@@ -938,7 +937,7 @@ function FleetCanvas({
           {matches === null
             ? null
             : matchIds.length === 0
-              ? gt`No machine by that name`
+              ? gt`No computer by that name`
               : gt({ context: "how many machines a search by name found" })`${plural(
                   { count: matchIds.length },
                   {
@@ -1008,14 +1007,14 @@ function FleetCanvas({
             />
             <PopoverPopup align="end" width="sm" padding="compact">
               <ul className="list-disc space-y-1 pl-4 text-xs text-muted-foreground">
-                <li>{gt`Select a machine to manage it.`}</li>
+                <li>{gt`Select a computer to manage it.`}</li>
                 {sources.length === 0 ? null : (
                   <>
-                    <li>{gt`Drag a plus onto a machine to link them.`}</li>
+                    <li>{gt`Drag a plus onto a computer to link them.`}</li>
                     <li>{selectSeveral}</li>
                   </>
                 )}
-                <li>{gt`A link reaches one machine and stops there.`}</li>
+                <li>{gt`A link reaches one computer and stops there.`}</li>
               </ul>
             </PopoverPopup>
           </Popover>
@@ -1033,7 +1032,7 @@ function FleetCanvas({
         ref={setCanvas}
         data-dragging={dragging || undefined}
         data-glide={glide || undefined}
-        className="relative min-h-45 cursor-grab touch-none overflow-clip bg-background/50 select-none data-dragging:cursor-grabbing data-glide:transition-[height,background-size,background-position] data-glide:duration-200 data-glide:ease-out motion-reduce:transition-none"
+        className="relative min-h-45 cursor-grab touch-none overflow-clip bg-background/50 select-none data-dragging:cursor-grabbing data-glide:transition-[height,background-size,background-position] data-glide:motion-move motion-reduce:transition-none"
         style={
           view === null || size === null
             ? undefined
@@ -1060,7 +1059,7 @@ function FleetCanvas({
         {view === null ? null : (
           <div
             data-fleet-scene
-            className="absolute top-0 left-0 origin-top-left in-data-dragging:will-change-transform in-data-glide:transition-transform in-data-glide:duration-200 in-data-glide:ease-out motion-reduce:transition-none"
+            className="absolute top-0 left-0 origin-top-left in-data-dragging:will-change-transform in-data-glide:transition-transform in-data-glide:motion-move motion-reduce:transition-none"
             style={{
               width: layout.width,
               height: layout.height,
@@ -1207,7 +1206,7 @@ function environmentStatusText(
     case "error":
       return gt`Links could not be loaded`;
     case "off":
-      return gt`Linked environments is off`;
+      return gt`Linked computers is off`;
     case "unknown":
       return gt`Links not readable from here`;
     case "loaded":
@@ -1313,8 +1312,8 @@ const needsCodeText = (count: number, gt: GT) =>
   gt`${plural(
     { count },
     {
-      one: part`${n} machine needs a pairing code`,
-      other: part`${n} machines each need a pairing code`,
+      one: part`${n} computer needs a pairing code`,
+      other: part`${n} computers each need a pairing code`,
     },
   )}`;
 
@@ -1325,8 +1324,8 @@ function actionText(action: FleetLinkAction | null, target: string, gt: GT): str
     return gt`${plural(
       { count: action.environmentIds.length },
       {
-        one: part`Link to ${n} machine`,
-        other: part`Link to ${n} machines`,
+        one: part`Link to ${n} computer`,
+        other: part`Link to ${n} computers`,
       },
     )}`;
   }
@@ -1360,8 +1359,8 @@ function foldGroupLabel(group: FleetFoldGroup, gt: GT): string {
 
 const COLUMN_TITLES = (gt: GT): Record<FleetColumn, string> => ({
   client: gt`This app`,
-  environments: gt`Environments`,
-  targets: gt`Linked machines`,
+  environments: gt`Computers`,
+  targets: gt`Linked computers`,
 });
 
 interface LinkDrag {
@@ -1425,21 +1424,21 @@ const FleetScene = memo(function FleetScene({
     selection?.kind === kind && selection.id === id;
   const fade = (dimmed: boolean) =>
     cn(
-      "transition-opacity duration-150 motion-reduce:transition-none",
+      "transition-opacity motion-reduce:transition-none",
       dimmed && "opacity-40 forced-colors:opacity-60",
     );
   // Lines run the length of the map and cross each other, so one out of focus fades further
   // than a machine does.
   const fadeLine = (dimmed: boolean) =>
     cn(
-      "transition-opacity duration-150 motion-reduce:transition-none",
+      "transition-opacity motion-reduce:transition-none",
       dimmed && "opacity-25 forced-colors:opacity-40",
     );
   // A name on a line stays solid when out of focus, so the lines under it never show through:
   // its text and outline step back instead.
   const fadeName = (dimmed: boolean) =>
     cn(
-      "transition-colors duration-150 motion-reduce:transition-none",
+      "transition-colors motion-reduce:transition-none",
       dimmed && "border-border/50 font-normal text-muted-foreground/45",
     );
   const routeLit = (edge: FleetRouteEdge) => lit === null || lit.edges.has(edge.id);
@@ -1607,8 +1606,8 @@ const FleetScene = memo(function FleetScene({
   return (
     <div
       role="group"
-      aria-label={gt`Map of your machines`}
-      aria-description={gt`Arrow keys move between machines. Enter opens a machine's details, with its routes and links. Space selects a machine for linking several at once. Tab from an environment reaches its link button. Plus and minus zoom, zero fits the map.`}
+      aria-label={gt`Map of your computers`}
+      aria-description={gt`Arrow keys move between computers. Enter opens a computer's details, with its routes and links. Space selects a computer for linking several at once. Tab from a computer reaches its link button. Plus and minus zoom, zero fits the map.`}
       onKeyDown={onKeyDown}
     >
       {layout.columns.map((column) => (
@@ -1861,11 +1860,11 @@ const FleetScene = memo(function FleetScene({
             ? range
             : stack.sources.length === 1 && only !== undefined
               ? gt`${{ access: m(accessConfig[only.access].label) }}. ${{ reachable: stack.reachable }} of ${{ count }} reachable`
-              : gt`${{ reachable: stack.reachable }} of ${{ count }} reachable, from ${{ sources: stack.sources.length }} environments`;
+              : gt`${{ reachable: stack.reachable }} of ${{ count }} reachable, from ${{ sources: stack.sources.length }} computers`;
         const spoken =
           group !== null
-            ? gt`${{ group }}: ${{ count }} environments with no links, ${{ range }}`
-            : gt`${{ range }}, ${{ count }} machines linked from ${{
+            ? gt`${{ group }}: ${{ count }} computers with no links, ${{ range }}`
+            : gt`${{ range }}, ${{ count }} computers linked from ${{
                 sources: stack.sources
                   .map((source) => nodeById.get(source.sourceId)?.label ?? "")
                   .join(", "),
@@ -1889,7 +1888,7 @@ const FleetScene = memo(function FleetScene({
                   height: face.height,
                 }}
                 className={cn(
-                  "absolute rounded-lg border border-border bg-card transition-opacity duration-200 ease-out motion-reduce:transition-none",
+                  "absolute rounded-lg border border-border bg-card transition-opacity motion-reduce:transition-none",
                   group !== null && "border-dashed",
                   stack.expanded && "opacity-0",
                 )}
@@ -1942,8 +1941,8 @@ const FleetScene = memo(function FleetScene({
                       {gt`${plural(
                         { machines: count },
                         {
-                          one: part`${n} machine`,
-                          other: part`${n} machines`,
+                          one: part`${n} computer`,
+                          other: part`${n} computers`,
                         },
                       )}`}
                     </span>
@@ -1984,10 +1983,10 @@ const FleetScene = memo(function FleetScene({
               tabIndex={stack.id === tabStop ? 0 : -1}
               aria-label={
                 stack.expanded
-                  ? gt`Collapse these machines`
+                  ? gt`Collapse these computers`
                   : hidden > 0
-                    ? gt`Show the first ${{ shown: stack.shownIds.length }} machines on the map`
-                    : gt`Show each machine on the map`
+                    ? gt`Show the first ${{ shown: stack.shownIds.length }} computers on the map`
+                    : gt`Show each computer on the map`
               }
               aria-expanded={stack.expanded}
               style={{
@@ -2263,7 +2262,7 @@ const FleetScene = memo(function FleetScene({
                 type="button"
                 data-fleet-item=""
                 tabIndex={node.id === tabStop ? 0 : -1}
-                aria-label={gt`Link ${{ label: node.label }} to another machine`}
+                aria-label={gt`Link ${{ label: node.label }} to another computer`}
                 style={{ left: handle.x - 9, top: handle.y - 9 }}
                 onFocus={(event) => {
                   // Its own bounds: it straddles the card's edge, so the card can be in view
@@ -2273,7 +2272,7 @@ const FleetScene = memo(function FleetScene({
                   }
                 }}
                 className={cn(
-                  "absolute flex size-4.5 cursor-crosshair touch-none items-center justify-center rounded-full bg-primary text-primary-foreground outline-none hover:scale-110 focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-inset motion-safe:transition-transform motion-safe:duration-150 forced-colors:border",
+                  "absolute flex size-4.5 cursor-crosshair touch-none items-center justify-center rounded-full bg-primary text-primary-foreground outline-none hover:scale-110 focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-inset motion-safe:transition-transform motion-safe:motion-move forced-colors:border",
                   fade(nodeDimmed(node.id)),
                 )}
                 {...handleProps(node.id)}
@@ -2309,7 +2308,7 @@ const FleetScene = memo(function FleetScene({
         <DragHint x={linkDrag.x} y={linkDrag.y}>
           {dragOver !== null
             ? actionText(dragAction(dragOver), nodeById.get(dragOver)?.label ?? "", gt)
-            : gt`Drop on a machine to link`}
+            : gt`Drop on a computer to link`}
         </DragHint>
       ) : null}
     </div>

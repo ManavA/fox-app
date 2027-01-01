@@ -505,7 +505,7 @@ export function ProviderInstanceDetail({
           <p className="text-xs text-muted-foreground">
             <T>
               Turning it on or off applies to this project. Everything below applies to the whole
-              environment.
+              computer.
             </T>
           </p>
         ) : null}
@@ -515,7 +515,7 @@ export function ProviderInstanceDetail({
           <Alert variant="info" role="note">
             <InfoIcon />
             <AlertDescription>
-              {gt`${{ provider: name }} is off for this environment. Turn it on there to install it or sign in.`}
+              {gt`${{ provider: name }} is off for this computer. Turn it on there to install it or sign in.`}
             </AlertDescription>
             <AlertAction>
               <ManagedControl reason={enableDenial}>

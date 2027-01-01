@@ -77,7 +77,7 @@ extension Style {
 @MainActor final class SoftButton: ActionButton {
   enum Kind { case primary, second, plain }
 
-  private let style: Style
+  private var style: Style
   let kind: Kind
   private let arrow: NSImage?
   private let side: CGFloat
@@ -99,9 +99,7 @@ extension Style {
     super.init(frame: .zero)
     self.title = title
     isBordered = false
-    squareCorners = style.terminal
-    font = style.soft(points, kind == .plain ? .medium : .semibold)
-    contentTintColor = kind == .primary ? style.onAccent : kind == .second ? style.softAccentInk : style.accent
+    restyle(style)
     run = action
     target = self
     self.action = #selector(ActionButton.invoke)
@@ -116,6 +114,16 @@ extension Style {
   }
 
   required init?(coder: NSCoder) { fatalError() }
+
+  func restyle(_ style: Style) {
+    self.style = style
+    let points: CGFloat = side >= Self.large ? 16 : side < Self.height ? 12 : kind == .plain ? 13 : 14
+    squareCorners = style.terminal
+    font = style.soft(points, kind == .plain ? .medium : .semibold)
+    contentTintColor = kind == .primary ? style.onAccent : kind == .second ? style.softAccentInk : style.accent
+    invalidateIntrinsicContentSize()
+    needsDisplay = true
+  }
 
   override var title: String {
     didSet { invalidateIntrinsicContentSize(); needsDisplay = true }

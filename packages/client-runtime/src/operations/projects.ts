@@ -506,13 +506,13 @@ export function resolveAddProjectPath(
   if (isUnsupportedWindowsProjectPath(rawPath, input.platform)) {
     return {
       ok: false,
-      error: resolve(msg("Windows-style paths are only supported on Windows environments.")),
+      error: resolve(msg("Windows-style paths are only supported on Windows computers.")),
     };
   }
   if (isExplicitRelativeProjectPath(rawPath) && !input.currentProjectCwd) {
     return {
       ok: false,
-      error: resolve(msg("Relative paths require an active project in this environment.")),
+      error: resolve(msg("Relative paths require an active project on this computer.")),
     };
   }
   const path = resolveProjectPathForDispatch(rawPath, input.currentProjectCwd, input.platform);

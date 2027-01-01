@@ -5,6 +5,7 @@ import {
   type ListTextGeneratorModelsResult,
   type TextGeneratorConfig,
   type TextGeneratorModel,
+  LOCAL_TEXT_GENERATOR_MODEL,
   TextGeneratorError,
   textGeneratorForSelection,
 } from "@t3tools/contracts/settings";
@@ -17,6 +18,7 @@ import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as HttpClient from "effect/http/HttpClient";
 
+import * as DecisionEngine from "../decisionEngine/DecisionEngine.ts";
 import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
 import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -49,6 +51,7 @@ interface CachedModels {
 /** The generator's name for messages: its label, else the host it reaches. */
 const generatorLabel = (config: TextGeneratorConfig) => {
   if (config.label) return config.label;
+  if (config.kind === "local") return "On this computer";
   try {
     return new URL(config.baseUrl).host;
   } catch {
@@ -57,7 +60,11 @@ const generatorLabel = (config: TextGeneratorConfig) => {
 };
 
 /** @public */
-export const make = Effect.gen(function* () {
+export type GenerateLocalText = (input: { prompt: string }, signal: AbortSignal) => Promise<string>;
+
+const makeWithLocalGeneration = Effect.fn("TextGenerators.make")(function* (
+  generateText?: GenerateLocalText,
+) {
   const settingsService = yield* ServerSettings.ServerSettingsService;
   const secrets = yield* SecretResolver.SecretResolver;
   const http = yield* HttpClient.HttpClient;
@@ -87,16 +94,42 @@ export const make = Effect.gen(function* () {
     return { baseUrl: config.baseUrl, apiKey, label } satisfies TextGeneratorConnection;
   });
 
+  const generateLocally = (model: string, prompt: string) =>
+    Effect.tryPromise({
+      try: (signal) => {
+        if (model !== LOCAL_TEXT_GENERATOR_MODEL.id) {
+          throw new Error("Choose Qwen3.5-4B for this text generator.");
+        }
+        if (generateText === undefined) {
+          throw new Error("Text generation on this computer is unavailable.");
+        }
+        return generateText({ prompt }, signal);
+      },
+      catch: (cause) =>
+        new TextGeneratorRequestError({
+          detail: cause instanceof Error ? cause.message : "The local model did not respond.",
+          cause,
+        }),
+    });
   const runnerFor =
     (config: TextGeneratorConfig): TextGenerationOperations.Runner =>
     (request) => {
-      const driver = TEXT_GENERATOR_DRIVERS[config.kind];
       const label = generatorLabel(config);
-      return connect(config).pipe(
-        Effect.flatMap((connection) =>
-          driver.generate(connection, request.modelSelection.model, request.prompt),
-        ),
-        Effect.provideService(HttpClient.HttpClient, http),
+      const { kind } = config;
+      const text =
+        kind === "local"
+          ? generateLocally(request.modelSelection.model, request.prompt)
+          : connect(config).pipe(
+              Effect.flatMap((connection) =>
+                TEXT_GENERATOR_DRIVERS[kind].generate(
+                  connection,
+                  request.modelSelection.model,
+                  request.prompt,
+                ),
+              ),
+              Effect.provideService(HttpClient.HttpClient, http),
+            );
+      return text.pipe(
         Effect.mapError(
           (error) =>
             new TextGenerationError({
@@ -148,6 +181,13 @@ export const make = Effect.gen(function* () {
           detail: "That text generator no longer exists.",
         });
       }
+      if (config.kind === "local") {
+        const models = [LOCAL_TEXT_GENERATOR_MODEL];
+        if (input.test !== true) return { models };
+        const model = input.model ?? LOCAL_TEXT_GENERATOR_MODEL.id;
+        yield* generateLocally(model, "Reply with OK.");
+        return { models, testedModel: model };
+      }
       // Checking unsaved settings, or testing, must reach the API rather than trust the cache.
       const fresh = input.config !== undefined || input.test === true;
       const cached = (yield* Ref.get(modelCache)).get(input.id);
@@ -195,6 +235,15 @@ export const make = Effect.gen(function* () {
   return TextGenerators.of({ runner, listModels });
 });
 
-export const layer = Layer.effect(TextGenerators, make).pipe(
-  Layer.provide(SecretResolverLayer.layer),
+/** @public */
+export const make = makeWithLocalGeneration();
+export const layerWithLocalGeneration = (generateText?: GenerateLocalText) =>
+  Layer.effect(TextGenerators, makeWithLocalGeneration(generateText)).pipe(
+    Layer.provide(SecretResolverLayer.layer),
+  );
+export const layer = layerWithLocalGeneration();
+export const layerWithDecisionEngine = Layer.unwrap(
+  Effect.map(DecisionEngine.DecisionEngine, (engine) =>
+    layerWithLocalGeneration(engine.generateText),
+  ),
 );

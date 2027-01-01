@@ -1438,6 +1438,17 @@ export const layer: Layer.Layer<
           const pendingBackgroundTasks = yield* input.loadPendingBackgroundTasks();
           return { ...input.providerThread, pendingBackgroundTasks };
         });
+        // Overlaps the folder snapshot; reading context changes nothing in the folder.
+        const earlyContext = yield* Effect.forkChild(
+          input.resume === true
+            ? Effect.succeed([])
+            : foxContext({
+                ...input,
+                threadId: input.run.threadId,
+                runOrdinal: input.run.ordinal,
+              }),
+          { startImmediately: true },
+        );
         const responseStreamingMode = yield* Effect.gen(function* () {
           const responseStreamingMode = yield* serverSettings.getSettings.pipe(
             Effect.map(
@@ -1498,6 +1509,7 @@ export const layer: Layer.Layer<
           ),
         );
         if (responseStreamingMode === null) {
+          yield* Fiber.interrupt(earlyContext);
           return;
         }
         const terminalEvent = yield* Ref.make<ProviderTerminalEvent | null>(null);
@@ -2945,13 +2957,7 @@ export const layer: Layer.Layer<
               const [notes, found] = yield* Effect.all(
                 [
                   McpAppModelContext.forProvider(mcpAppModelContext, input.run.threadId),
-                  input.resume === true
-                    ? Effect.succeed([])
-                    : foxContext({
-                        ...input,
-                        threadId: input.run.threadId,
-                        runOrdinal: input.run.ordinal,
-                      }),
+                  Fiber.join(earlyContext),
                 ],
                 { concurrency: "unbounded" },
               );
@@ -2969,12 +2975,12 @@ export const layer: Layer.Layer<
                       prompt: input.message.text,
                     })
                   : [];
-              const context = [...found, ...hints];
+              const addedContext = [...found, ...hints];
               const takesNotes = FoxNotes.adapterTakesNotes(input.session.driver);
-              const appContext = takesNotes ? [...notes, ...context] : notes;
+              const appContext = takesNotes ? [...notes, ...addedContext] : notes;
               const message = takesNotes
                 ? input.message
-                : { ...input.message, text: FoxNotes.withNotes(input.message.text, context) };
+                : { ...input.message, text: FoxNotes.withNotes(input.message.text, addedContext) };
 
               const providerThread = yield* loadProviderThread;
               yield* Ref.update(latestProviderThread, (latest) =>

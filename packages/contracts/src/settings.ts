@@ -195,8 +195,8 @@ export const AppearanceContrast = Schema.Int.check(
 );
 export type AppearanceContrast = typeof AppearanceContrast.Type;
 const DEFAULT_APPEARANCE_CONTRAST: AppearanceContrast = 100;
-export const MIN_PANEL_ANIMATION_DURATION_MS = 0;
-export const MAX_PANEL_ANIMATION_DURATION_MS = 400;
+const MIN_PANEL_ANIMATION_DURATION_MS = 0;
+const MAX_PANEL_ANIMATION_DURATION_MS = 400;
 export const PanelAnimationDurationMs = Schema.Int.check(
   Schema.isBetween({
     minimum: MIN_PANEL_ANIMATION_DURATION_MS,
@@ -405,7 +405,7 @@ export type ToolCallVisibility = typeof ToolCallVisibility.Type;
 export const CodeTheme = Schema.Literals(["fox", "github", "one", "catppuccin", "pierre"]);
 export type CodeTheme = typeof CodeTheme.Type;
 
-/** How much of the agent's work the chat shows: folded groups, one line per step, or every step opened. */
+/** How much of the agent's work the chat shows: "Answer first", "Every step" or "Full output". */
 export const ChatDetail = Schema.Literals(["brief", "normal", "everything"]);
 export type ChatDetail = typeof ChatDetail.Type;
 
@@ -503,6 +503,9 @@ export const chosenTelemetryTier = (saved: {
 export const TerminalOptionAsAlt = Schema.Literals(["off", "left", "right", "both"]);
 export type TerminalOptionAsAlt = typeof TerminalOptionAsAlt.Type;
 
+export const MotionStyle = Schema.Literals(["snappy", "natural", "off"]);
+export type MotionStyle = typeof MotionStyle.Type;
+
 const WindowLayout = Schema.Literals(["classic", "tabs"]);
 export const PinnedWorkspacePane = Schema.Literals([
   "none",
@@ -581,7 +584,8 @@ export const ClientSettingsFields = Schema.Struct({
   appearanceContrast: AppearanceContrast.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_APPEARANCE_CONTRAST)),
   ),
-  // Zero avoids per-frame layout work from width/height transitions.
+  motion: MotionStyle.pipe(Schema.withDecodingDefault(Effect.succeed("snappy" as const))),
+  // Older clients read this one; `motion` replaces it.
   panelAnimationDurationMs: PanelAnimationDurationMs.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_PANEL_ANIMATION_DURATION_MS)),
   ),
@@ -666,6 +670,10 @@ export const ClientSettingsFields = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
   ),
   terminalCursorBlink: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  terminalCursorTrail: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  terminalSmoothScrolling: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** One band of light over text copied from a terminal. */
+  terminalCopyLight: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   fontFamilyCode: FontFamilyPreference.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   fontFamilyComposer: FontFamilyPreference.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   fontFamilySans: FontFamilyPreference.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
@@ -714,6 +722,17 @@ export const ClientSettingsFields = Schema.Struct({
   boringSidebarEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Groups sidebar threads by what their agent is doing instead of by project. */
   sidebarAgentsByState: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Groups sidebar threads by the day of their last activity. Agents by state goes first. */
+  sidebarByDate: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Set once a view was picked. Until then a window with tabs lists agents by state. */
+  sidebarViewPicked: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** The picked sort per way to organize the sidebar. A missing one keeps the order it starts with. */
+  sidebarSortBy: Schema.Record(Schema.String, Schema.String).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
+  sidebarShowFinished: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  sidebarShowHelpers: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  sidebarShowEmptyProjects: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   boringSidebarMultilineRows: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
@@ -728,7 +747,11 @@ export const ClientSettingsFields = Schema.Struct({
   look: AppLook.pipe(Schema.withDecodingDefault(Effect.succeed("standard" as const))),
   /** Kept on disk for older clients. */
   monospaceChat: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  chatDetail: ChatDetail.pipe(Schema.withDecodingDefault(Effect.succeed("normal" as const))),
+  chatDetail: ChatDetail.pipe(Schema.withDecodingDefault(Effect.succeed("brief" as const))),
+  /** Marks settings saved since "brief" became the default. */
+  chatDetailDefault: Schema.Literal("brief").pipe(
+    Schema.withDecodingDefault(Effect.succeed("brief" as const)),
+  ),
   foldBackgroundUpdates: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   openThreadsAtLastUserMessage: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
@@ -824,6 +847,11 @@ export function upgradeSavedClientSettings<Saved extends Record<string, unknown>
           : "sound";
   return {
     ...saved,
+    // Clients saved every setting, so an older "normal" is the former default, not a choice.
+    chatDetail:
+      saved.chatDetail === "normal" && saved.chatDetailDefault === undefined
+        ? undefined
+        : saved.chatDetail,
     look: saved.look ?? (saved.monospaceChat ? "monospace" : "standard"),
     needsYouAlert: saved.needsYouAlert ?? legacyAlert,
     doneAlert: saved.doneAlert ?? (saved.notificationsOnlyWhenNeeded ? "off" : legacyAlert),
@@ -1234,8 +1262,10 @@ export const UsageLimitSourceConfig = Schema.Struct({
 });
 export type UsageLimitSourceConfig = typeof UsageLimitSourceConfig.Type;
 
-export const TextGeneratorKind = Schema.Literals(["openaiCompatible", "anthropic"]);
+export const TextGeneratorKind = Schema.Literals(["openaiCompatible", "anthropic", "local"]);
 export type TextGeneratorKind = typeof TextGeneratorKind.Type;
+
+export const LOCAL_TEXT_GENERATOR_MODEL = { id: "qwen3.5-4b", name: "Qwen3.5-4B" } as const;
 
 const TextGeneratorBaseUrl = TrimmedNonEmptyString.check(
   Schema.isMaxLength(2048),
@@ -1259,10 +1289,14 @@ const TextGeneratorBaseUrl = TrimmedNonEmptyString.check(
 export const TextGeneratorConfig = Schema.Struct({
   kind: TextGeneratorKind,
   label: Schema.optional(TrimmedNonEmptyString),
-  baseUrl: TextGeneratorBaseUrl,
+  baseUrl: Schema.Union([TextGeneratorBaseUrl, Schema.Literal("")]),
   apiKey: SettingsSecretValue.pipe(Schema.withDecodingDefault(Effect.succeed("")), secretSetting),
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-});
+}).check(
+  Schema.makeFilter(({ kind, baseUrl, apiKey }) =>
+    kind === "local" ? baseUrl === "" && (apiKey === "" || apiKey === undefined) : baseUrl !== "",
+  ),
+);
 export type TextGeneratorConfig = typeof TextGeneratorConfig.Type;
 
 /** Replaces a generator only while it exists, so an edit cannot bring back one removed meanwhile. */
@@ -1475,6 +1509,7 @@ export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
   "defaultRuntimeMode",
   "defaultThreadEnvMode",
   "newWorktreesStartFromOrigin",
+  "secondChatOwnCopy",
   "worktreeSubmodules",
   "defaultAutoPull",
   "defaultProjectScripts",
@@ -1515,6 +1550,7 @@ export const ProjectSettingsOverrides = Schema.Struct({
   defaultRuntimeMode: Schema.optionalKey(RuntimeMode),
   defaultThreadEnvMode: Schema.optionalKey(ThreadEnvMode),
   newWorktreesStartFromOrigin: Schema.optionalKey(Schema.Boolean),
+  secondChatOwnCopy: Schema.optionalKey(Schema.Boolean),
   worktreeSubmodules: ForwardCompatibleOptional(WorktreeSubmodules),
   defaultAutoPull: Schema.optionalKey(Schema.Boolean),
   defaultProjectScripts: Schema.optionalKey(Schema.Array(ProjectScript)),
@@ -1575,6 +1611,25 @@ const NULLABLE_PROJECT_SETTINGS_OVERRIDES: ReadonlySet<ProjectScopedServerSettin
 /** Free bytes from which a database is worth reclaiming, offline or by faster automatic shrinking. */
 export const DATABASE_COMPACTION_RECOMMENDED_BYTES = 1024 ** 3;
 
+/** The copies that Fox saves of its database before an update changes it. */
+export const SafetyCopies = Schema.Struct({
+  count: Schema.Number,
+  bytes: Schema.Number,
+  /** What Fox would remove now: past the newest three, 14 days old, and needed by no way back. */
+  oldCount: Schema.Number,
+  oldBytes: Schema.Number,
+});
+export type SafetyCopies = typeof SafetyCopies.Type;
+
+export class SafetyCopiesError extends Schema.TaggedError<SafetyCopiesError>()(
+  "SafetyCopiesError",
+  { reason: Schema.String },
+) {
+  override get message() {
+    return this.reason;
+  }
+}
+
 export const DatabaseStorageStatus = Schema.Struct({
   databaseBytes: Schema.Number,
   /** Free pages inside the file that an offline VACUUM (or incremental auto_vacuum) returns to disk. */
@@ -1589,6 +1644,7 @@ export const DatabaseStorageStatus = Schema.Struct({
   canReclaimIncremental: Schema.optionalKey(Schema.Boolean),
   /** Why the last repair started from Settings failed. */
   reclaimFailure: Schema.optionalKey(Schema.String),
+  safetyCopies: Schema.optionalKey(SafetyCopies),
 });
 export type DatabaseStorageStatus = typeof DatabaseStorageStatus.Type;
 
@@ -1949,6 +2005,8 @@ export const ServerSettings = Schema.Struct({
   newWorktreesStartFromOrigin: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
   ),
+  /** A new chat gets its own copy while another chat works in the project folder. */
+  secondChatOwnCopy: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Null inherits t3.json, then recursive; unknown values decode to null for older clients. */
   worktreeSubmodules: ForwardCompatibleNullable(WorktreeSubmodules).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
@@ -1974,7 +2032,7 @@ export const ServerSettings = Schema.Struct({
   branchNamingMode: BranchNamingMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("static" as const)),
   ),
-  branchNamePrefix: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed("t3"))),
+  branchNamePrefix: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed("fox"))),
   branchNameInstructions: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   removeAgentCreditsOnMerge: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   sourceControlWritingStyle: SourceControlWritingStyleSetting.pipe(
@@ -2719,6 +2777,7 @@ export const ServerSettingsPatch = Schema.Struct({
   environmentName: Schema.optionalKey(EnvironmentName),
   defaultThreadEnvMode: Schema.optionalKey(Schema.NullOr(ThreadEnvMode)),
   newWorktreesStartFromOrigin: Schema.optionalKey(Schema.Boolean),
+  secondChatOwnCopy: Schema.optionalKey(Schema.Boolean),
   worktreeSubmodules: Schema.optionalKey(Schema.NullOr(WorktreeSubmodules)),
   addProjectBaseDirectory: Schema.optionalKey(TrimmedString),
   ghqCloneLayout: Schema.optionalKey(Schema.Boolean),

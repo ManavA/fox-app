@@ -46,6 +46,9 @@ export interface BootstrapGrant {
   readonly expiresAt: DateTime.DateTime;
 }
 
+/** The sign-in of a server that an agent started with a desktop secret of its own. */
+export const AGENT_DESKTOP_SUBJECT = "agent-desktop-bootstrap";
+
 export class UnknownBootstrapCredentialError extends Schema.TaggedError<UnknownBootstrapCredentialError>()(
   "UnknownBootstrapCredentialError",
   {},
@@ -411,6 +414,8 @@ const make = Effect.gen(function* () {
 
   // Accept tokens derived from the rotating desktop secret; older desktops send only a token.
   const desktopBootstrapSecret = config.desktopBootstrapSecret;
+  const desktopSubject =
+    config.startedByAgent === true ? AGENT_DESKTOP_SUBJECT : "desktop-bootstrap";
   const mac = yield* Mac.Mac;
   const consumeRotatingDesktopToken = (credential: string, nowMs: number) =>
     desktopBootstrapSecret === undefined
@@ -424,7 +429,7 @@ const make = Effect.gen(function* () {
     yield* seedGrant(config.desktopBootstrapToken, {
       method: "desktop-bootstrap",
       scopes: AuthAdministrativeClientScopes,
-      subject: "desktop-bootstrap",
+      subject: desktopSubject,
       expiresAt: DateTime.add(now, {
         milliseconds: Duration.toMillis(DESKTOP_BOOTSTRAP_TTL_HOURS),
       }),
@@ -560,7 +565,7 @@ const make = Effect.gen(function* () {
         return {
           method: "desktop-bootstrap",
           scopes: AuthAdministrativeClientScopes,
-          subject: "desktop-bootstrap",
+          subject: desktopSubject,
           expiresAt: DateTime.add(now, {
             milliseconds: DESKTOP_BOOTSTRAP_TOKEN_WINDOW_MS,
           }),

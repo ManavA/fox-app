@@ -1,6 +1,16 @@
+import { describeRequestKind } from "@t3tools/client-runtime/state/thread-requests";
 import { workspaceNotificationsMuted } from "../workspace/workspaceTabPreferences";
-import { attentionItemsAtom } from "../state/attention";
-import { attentionReasonLabel, chatAttentionReason } from "../state/attention.logic";
+import {
+  attentionItemsAtom,
+  chatNeedsAtom,
+  type ChatNeed,
+  type ChatNeeds,
+} from "../state/attention";
+import { allGoalsAtom } from "./goal/threadGoals";
+import { isGoalOver, type Goal } from "@t3tools/contracts/goal";
+import { redactSecrets } from "@t3tools/shared/redactSecrets";
+import { sidebarRaceStatusesAtom } from "../state/raceStatuses";
+import { attentionReasonLabel, type AttentionReason } from "../state/attention.logic";
 import { openAttentionChat } from "../lib/openAttention";
 import { showAttentionList } from "./peek/attentionListNavigation";
 import { DesktopApprovalCommand, DesktopApprovalDirectory } from "@t3tools/contracts/ipc";
@@ -14,10 +24,11 @@ import { getMessages, msg, mSource } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
 import {
   type EnvironmentThreadShell,
-  type PendingSubagentRequest,
+  type SubagentRequest,
   presentThreadShell,
 } from "@t3tools/client-runtime/state/models";
-import { askedOnComputer, resolveAgentListState } from "@t3tools/client-runtime/state/agent-list";
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { askedOnComputer, firstTextLine } from "@t3tools/client-runtime/state/agent-list";
 import {
   createAttentionAlerts,
   type AttentionAlertKind,
@@ -82,10 +93,13 @@ const isApprovalDirectory = Schema.is(DesktopApprovalDirectory);
 
 interface NotificationState extends ThreadNotificationObservation {
   readonly raw: OrchestrationV2ThreadShell;
+  readonly need: ChatNeed | undefined;
   readonly child: boolean;
-  readonly rolledUpRequest: PendingSubagentRequest | null;
+  readonly rolledUpRequest: SubagentRequest | null;
   readonly thread: EnvironmentThreadShell;
   readonly status: ThreadListStatus;
+  readonly reason: AttentionReason | null;
+  readonly goal: Goal | undefined;
 }
 
 type AlertNotification = Pick<Notification, "close">;
@@ -131,6 +145,8 @@ interface WatchedEnvironment {
   /** Side chats at rest since first seen. Their rows stay underived until a new run shows. */
   readonly restingSideChats: Map<ThreadId, OrchestrationV2ThreadShell>;
   reconnecting: boolean;
+  /** What the last look at the chats read. */
+  needs?: ChatNeeds;
   readonly gate: ReturnType<typeof createThreadNotificationGate<ThreadId>>;
 }
 
@@ -333,7 +349,7 @@ export function startThreadNotifications(
     group: readonly AlertDelivery[],
     clash = false,
   ) => {
-    const { thread, status } = state;
+    const { thread, status, reason } = state;
     if (
       !inProjectScope(environmentId, thread) ||
       registry
@@ -341,35 +357,59 @@ export function startThreadNotifications(
         .has(threadKey({ environmentId, threadId: thread.id }))
     )
       return;
-    const { inAppNotificationsEnabled } = getClientSettings();
+    const isInApp =
+      !clash &&
+      getClientSettings().inAppNotificationsEnabled &&
+      document.visibilityState === "visible" &&
+      document.hasFocus() &&
+      // The main window has only a placeholder for a popped-out thread.
+      (!isOnScreen(environmentId, thread) ||
+        isThreadPoppedOut({ environmentId, threadId: thread.id }));
     const alertKind =
-      kind === "completion" ? "done" : status === "failed" && !clash ? "failed" : "needs-you";
+      kind === "completion" ? "done" : reason === "failed" && !clash ? "failed" : "needs-you";
     const mode = alertMode(getClientSettings(), alertKind);
     if (mode === "off") return;
     const grouped = group.length > 1;
-    const reason = chatAttentionReason(status);
     const askedOn = askedOnComputer(status, thread);
     const projects = registry.get(environmentProjects.projectsAtom);
     const projectFor = (id: EnvironmentId, chat: EnvironmentThreadShell) =>
       projects.find((project) => project.environmentId === id && project.id === chat.projectId);
     const project = projectFor(environmentId, thread);
-    const context = (id: EnvironmentId, chat: EnvironmentThreadShell) =>
-      [
+    // A system notification can show on a lock screen, so it names the kind of request only.
+    const context = (id: EnvironmentId, chat: EnvironmentThreadShell) => {
+      const request = chat.source?.pendingRuntimeRequest;
+      const child = request == null ? chat.pendingSubagentAsk : undefined;
+      if (!isInApp) {
+        const kind = child?.kind ?? request?.kind;
+        return [projectFor(id, chat)?.title, child?.title, kind && m(describeRequestKind(kind))]
+          .filter(Boolean)
+          .join(" · ");
+      }
+      return [
         projectFor(id, chat)?.title,
-        chat.source?.pendingRuntimeRequest?.summary,
-        chat.source?.pendingRuntimeRequest == null ? chat.runtime?.lastError : null,
+        child ? `${child.title}: ${child.summary}` : request?.summary,
+        request == null && chat.pendingSubagentRequest == null && chat.runtime?.lastError
+          ? firstTextLine(redactSecrets(chat.runtime.lastError))
+          : null,
       ]
         .filter(Boolean)
         .join(" · ");
+    };
     const title = grouped
       ? m(msg`${{ count: group.length }} chats have updates`)
       : clash
         ? m(msg`${{ name: thread.title }}: Code clash`)
         : kind === "completion"
           ? m(msg`${{ name: thread.title }} completed`)
-          : reason !== null
-            ? attentionReasonLabel(reason, thread.title, m, askedOn)
-            : m(msg`${{ name: thread.title }} needs input`);
+          : reason === "goal"
+            ? m(msg`${{ name: thread.title }}: Goal not reached`)
+            : reason === "guest"
+              ? m(msg`${{ name: thread.title }}: A guest sent a message`)
+              : reason === "choice"
+                ? m(msg`${{ name: thread.title }}: Choose a result`)
+                : reason !== null
+                  ? attentionReasonLabel(reason, thread.title, m, askedOn)
+                  : m(msg`${{ name: thread.title }} needs input`);
     const threadRef = { environmentId, threadId: thread.id };
     const description = grouped
       ? group
@@ -408,14 +448,7 @@ export function startThreadNotifications(
           remaining,
         );
     };
-    if (
-      !clash &&
-      inAppNotificationsEnabled &&
-      document.visibilityState === "visible" &&
-      document.hasFocus() &&
-      // The main window has only a placeholder for a popped-out thread.
-      (!isOnScreen(environmentId, thread) || isThreadPoppedOut(threadRef))
-    ) {
+    if (isInApp) {
       const toastId: ToastId = toastManager.add({
         onRemove: (): void => {
           refreshToast.delete(toastId);
@@ -425,7 +458,7 @@ export function startThreadNotifications(
               toastId,
             );
         },
-        type: kind === "completion" ? "success" : status === "failed" ? "error" : "warning",
+        type: kind === "completion" ? "success" : reason === "failed" ? "error" : "warning",
         title,
         description,
         data: {
@@ -433,11 +466,11 @@ export function startThreadNotifications(
           leadingIcon:
             kind === "completion" ? (
               <CircleCheckIcon aria-hidden className="size-4 text-success-foreground" />
-            ) : status === "approval" ? (
+            ) : reason === "permission" ? (
               <ShieldQuestionIcon aria-hidden className="size-4 text-warning-foreground" />
-            ) : status === "limited" ? (
+            ) : reason === "limit" ? (
               <CircleAlertIcon aria-hidden className="size-4 text-warning-foreground" />
-            ) : status === "failed" ? (
+            ) : reason === "failed" ? (
               <CircleAlertIcon aria-hidden className="size-4 text-destructive-foreground" />
             ) : (
               <MessageCircleQuestionIcon aria-hidden className="size-4 text-info-foreground" />
@@ -667,7 +700,7 @@ export function startThreadNotifications(
     state.thread.archivedAt === null &&
     (kind === "done"
       ? state.settled
-      : state.attention !== null && (state.status === "failed") === (kind === "failed")) &&
+      : state.attention !== null && (state.reason === "failed") === (kind === "failed")) &&
     alertMode(getClientSettings(), kind) !== "off" &&
     inProjectScope(environmentId, state.thread) &&
     !registry
@@ -687,6 +720,8 @@ export function startThreadNotifications(
       environmentThreadShells.rolledUpAlertRequestsAtom(environmentId),
     );
     const delegatedUnderParent = registry.get(environmentThreadShells.delegatedUnderParentAtom);
+    const needs = registry.get(chatNeedsAtom(environmentId));
+    entry.needs = needs;
     const changed: Array<[ThreadNotificationObservation | undefined, NotificationState]> = [];
     const withdrawn = new Set<string>();
     let restingCount = 0;
@@ -712,11 +747,14 @@ export function startThreadNotifications(
         entry.restingSideChats.delete(rawThread.id);
       }
       const rolledUpRequest = rolledUpRequests.get(rawThread.id) ?? null;
+      const ref = { environmentId, threadId: rawThread.id };
+      const need = needs.byId.get(rawThread.id);
       if (
         !entry.reconnecting &&
         prior?.raw === rawThread &&
         prior.child === child &&
-        prior.rolledUpRequest === rolledUpRequest
+        prior.rolledUpRequest === rolledUpRequest &&
+        prior.need === need
       ) {
         next.set(rawThread.id, prior);
         continue;
@@ -734,18 +772,25 @@ export function startThreadNotifications(
         connectionPhase: "connected",
         ...(sideChat ? { pendingGuestMessageCount: 0 } : {}),
       });
-      const needsAttention =
-        (!child || ownsChildRequest || rolledUpRequest !== null) &&
-        resolveAgentListState(thread) === "needs-you" &&
-        (!sideChat || status === "failed" || status === "limited");
+      const { reason = null, goal, told } = need ?? {};
+      const needsAttention = reason !== null;
       const requestId = needsAttention ? resolveBackgroundThreadRequest(thread).requestId : null;
       // Queued messages become the latest run while a request stays pending, so a request
       // with an id is keyed by that id alone and announces once.
       const attention = !needsAttention
         ? null
-        : requestId !== null
-          ? `${status}:${requestId}`
-          : `${thread.latestRun?.runId ?? ""}:${status}`;
+        : goal !== undefined
+          ? `goal:${goal.goalId}`
+          : requestId !== null
+            ? `${status}:${requestId}`
+            : `${thread.latestRun?.runId ?? ""}:${reason}`;
+      // A goal or a comparison that was over when this window first heard of it is no news.
+      const heardLate =
+        // The chat above already said so, and may be gone since.
+        told === "alert" ||
+        (prior?.need?.told !== undefined && prior.raw === rawThread) ||
+        (reason === "goal" && !startedGoals.has(goal?.goalId ?? "")) ||
+        (reason === "choice" && !startedRaces.has(scopedThreadKey(ref)));
       const completed = status === "ready" && thread.latestRun?.status === "completed";
       // A run that ended on blocked tool calls asks for the user, so it is not also done.
       const settled =
@@ -754,18 +799,22 @@ export function startThreadNotifications(
       const completedAt = Number.isFinite(parsedCompletedAt) ? parsedCompletedAt : null;
       const state = {
         raw: rawThread,
+        need,
         child,
         rolledUpRequest,
         thread,
         status,
+        reason,
+        goal,
         attention,
         requestId,
         settled,
-        completedAt: settled ? completedAt : null,
+        // What a plan or a blocked call asks for replaces the news that the run is done.
+        completedAt: settled || (needsAttention && completed) ? completedAt : null,
         backgroundWake: rawThread.latestRunBackgroundWake === true,
       };
       next.set(thread.id, state);
-      changed.push([newResult ? NOTHING_ANNOUNCED : prior, state]);
+      changed.push([heardLate ? state : newResult ? NOTHING_ANNOUNCED : prior, state]);
       if (prior?.attention != null && prior.attention !== attention) {
         const key = threadKey({ environmentId, threadId: thread.id });
         alerts.remove(key);
@@ -800,11 +849,25 @@ export function startThreadNotifications(
         quiet:
           state.raw.latestRunStopRequested === true ||
           state.raw.latestRunQuiet === true ||
+          isGoalOpen(environmentId, state.thread.id) ||
           !inProjectScope(environmentId, state.thread),
         snoozed: isSnoozedForNotification(state.thread, state.completedAt, now),
       });
     }
   };
+
+  const openGoals = new Map<string, string>();
+  const startedGoals = new Set<string>();
+  const startedRaces = new Set<string>();
+  const observeRaces = registry.subscribe(
+    sidebarRaceStatusesAtom,
+    (statuses) => {
+      for (const [key, status] of statuses) if (status === "working") startedRaces.add(key);
+    },
+    { immediate: true },
+  );
+  const isGoalOpen = (environmentId: EnvironmentId, threadId: ThreadId) =>
+    openGoals.has(scopedThreadKey({ environmentId, threadId }));
 
   const watchEnvironment = (environmentId: EnvironmentId): WatchedEnvironment => {
     const entry: WatchedEnvironment = {
@@ -816,7 +879,7 @@ export function startThreadNotifications(
         const state = entry.previous.get(threadId);
         if (!state) return;
         const alertKind =
-          kind === "completion" ? "done" : state.status === "failed" ? "failed" : "needs-you";
+          kind === "completion" ? "done" : state.reason === "failed" ? "failed" : "needs-you";
         if (!isEligible(environmentId, state, alertKind)) return;
         const key = threadKey({ environmentId, threadId });
         if (
@@ -883,6 +946,10 @@ export function startThreadNotifications(
       environmentThreadShells.delegatedUnderParentAtom,
       reobserve,
     );
+    // Goals, comparisons and the end of a snooze change what a chat needs without a new row.
+    const unsubscribeNeeds = registry.subscribe(chatNeedsAtom(environmentId), (needs) => {
+      if (needs !== entry.needs) reobserve();
+    });
     let seenClashes: ReadonlySet<string> | undefined;
     const clashAtom = orchestrationEnvironment.swarm.subscribe({
       environmentId,
@@ -919,6 +986,7 @@ export function startThreadNotifications(
       unsubscribeShell();
       unsubscribeRequests();
       unsubscribeDelegated();
+      unsubscribeNeeds();
       unsubscribeClashes();
       entry.gate.clear();
     };
@@ -1030,6 +1098,33 @@ export function startThreadNotifications(
     registry.subscribe(environmentThreadShells.anyEnvironmentHidingAtom, closeHiddenPending),
     registry.subscribe(environmentThreadShells.threadRefsAtom, closeHiddenPending),
   ];
+  // A turn of a goal is no end; the goal's own end is.
+  const unsubscribeGoals = registry.subscribe(
+    allGoalsAtom,
+    (goals) => {
+      for (const [key, goal] of goals) {
+        const before = openGoals.get(key);
+        if (!isGoalOver(goal.status)) {
+          openGoals.set(key, goal.goalId);
+          startedGoals.add(goal.goalId);
+          continue;
+        }
+        if (before !== goal.goalId) continue;
+        openGoals.delete(key);
+        // One that was not reached needs the person, which the chat itself reports.
+        if (goal.status === "stopped") continue;
+        const ref = parseScopedThreadKey(key);
+        if (ref === null) continue;
+        const { environmentId } = ref;
+        const eligible = () => {
+          const state = watched.get(environmentId)?.previous.get(goal.threadId);
+          return state !== undefined && isEligible(environmentId, state, "done");
+        };
+        if (eligible()) alerts.add(threadKey(ref), "done", eligible);
+      }
+    },
+    { immediate: true },
+  );
   const unsubscribeAttention = window.desktopBridge
     ? registry.subscribe(
         attentionItemsAtom,
@@ -1058,6 +1153,8 @@ export function startThreadNotifications(
     unsubscribeEnvironmentIds();
     for (const unsubscribe of unsubscribeHidden) unsubscribe();
     unsubscribeRoute();
+    unsubscribeGoals();
+    observeRaces();
     unsubscribeAttention();
     unsubscribePanel();
     for (const entry of watched.values()) entry.unsubscribe();

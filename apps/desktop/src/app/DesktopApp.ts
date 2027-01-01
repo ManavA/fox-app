@@ -1,3 +1,4 @@
+import { PreviewManager } from "../preview/Manager.ts";
 import * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
 import * as Deferred from "effect/Deferred";
@@ -43,6 +44,7 @@ import { replaceOutdatedService } from "../backend/DesktopServiceReplacement.ts"
 import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
+import * as OlderFoxNotice from "./OlderFoxNotice.ts";
 import * as DesktopStartupRecovery from "./DesktopStartupRecovery.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as DesktopRemoteUpdates from "../updates/DesktopRemoteUpdates.ts";
@@ -282,7 +284,7 @@ const startLocalBackend = Effect.gen(function* () {
       }
     } else {
       yield* dialog.showErrorBox(
-        m(msg("This T3 home is unavailable")),
+        m(msg("This Fox data folder is unavailable")),
         DesktopHomeOwner.homeOwnedMessage(owner, environment.baseDir),
       );
     }
@@ -446,6 +448,7 @@ const startup = Effect.gen(function* () {
   const previewPasskeys = yield* PreviewPasskeys.PreviewPasskeys;
   const notifications = yield* ElectronNotifications.ElectronNotifications;
 
+  yield* updates.noteStartup;
   yield* shellEnvironment.installIntoProcess;
   const hasCommandLinePasswordStore =
     preReadyElectronOptions.linuxPasswordStoreCommandLine !== null;
@@ -486,11 +489,18 @@ const startup = Effect.gen(function* () {
   }
 
   yield* appIdentity.configure;
+  const backgroundService = yield* DesktopBackgroundService.DesktopBackgroundService;
   yield* lifecycle.register(
     updates.isInstallActive,
-    (yield* DesktopBackgroundService.DesktopBackgroundService).confirmQuit(
+    backgroundService.confirmQuit(
       readServiceActivity.pipe(Effect.provideContext(yield* serviceActivityContext)),
     ),
+    // The person's choice comes first: what goes on and what stops. Then the update installs.
+    ({ beforeStop, afterStop }) =>
+      updates.installOnQuit({
+        beforeStop: beforeStop.pipe(Effect.andThen(backgroundService.prepareQuit)),
+        afterStop: backgroundService.finishQuit.pipe(Effect.andThen(afterStop)),
+      }),
   );
   const languageReady = yield* Deferred.make<void>();
   const lifecycleContext =
@@ -516,12 +526,15 @@ const startup = Effect.gen(function* () {
   }
   yield* appIdentity.configure;
   // Sets canInstallUpdates, which the backend bootstrap payload reads.
+  yield* updates.setRecordingCheck((yield* PreviewManager).hasActiveRecording);
   yield* updates.configure;
   yield* DesktopRemoteUpdates.listen;
   const backendPool = yield* DesktopBackendPool.DesktopBackendPool;
   yield* DesktopStartupRecovery.listen(
     Effect.suspend(() => backendPool.primary.pipe(Effect.flatMap((primary) => primary.start))),
+    Effect.suspend(() => backendPool.primary.pipe(Effect.flatMap((primary) => primary.stop()))),
   );
+  yield* OlderFoxNotice.listen;
   // Resolve the saved frontend alongside the backend so the first window usually loads it.
   const frontendStarted = yield* Effect.forkScoped(
     (yield* DesktopCustomFrontend.DesktopCustomFrontend).start,
@@ -541,7 +554,32 @@ const startup = Effect.gen(function* () {
   yield* bootstrap(backendStarted).pipe(
     Effect.catchCause((cause) => fatalStartupCause("bootstrap", cause)),
   );
+  const readiness = yield* backendPool.primary;
+  yield* Effect.gen(function* () {
+    if (backendStarted) {
+      yield* awaitStableBackend(readiness.snapshot).pipe(Effect.timeout("3 minutes"));
+    }
+    if (!(yield* Ref.get((yield* DesktopState.DesktopState).quitting)))
+      yield* updates.markStartupHealthy;
+  }).pipe(Effect.ignore, Effect.forkScoped);
 }).pipe(Effect.withSpan("desktop.startup"));
+
+type BackendReadiness = Pick<DesktopBackendManager.DesktopBackendSnapshot, "ready" | "activePid">;
+
+/** A server that ends soon after it was ready is a failed start, not a good one. */
+export const awaitStableBackend = Effect.fnUntraced(function* (
+  snapshot: Effect.Effect<BackendReadiness>,
+) {
+  let readyFor = 0;
+  let pid: number | undefined;
+  while (readyFor < DesktopBackendManager.STABLE_RUN_MS) {
+    yield* Effect.sleep("1 second");
+    const { ready, activePid } = yield* snapshot;
+    const same = ready && Option.getOrUndefined(activePid) === pid;
+    readyFor = same ? readyFor + 1_000 : 0;
+    pid = Option.getOrUndefined(activePid);
+  }
+});
 
 const scopedProgram = Effect.scoped(
   Effect.gen(function* () {

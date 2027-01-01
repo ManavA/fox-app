@@ -169,26 +169,12 @@ final class Workspace: Surface {
     }
   }
 
-  func sidebarAttentionMenu() -> NSMenu {
-    let menu = NSMenu()
-    menu.appearance = appearance
-    for chat in sidebar.attentionChats {
-      menu.chatAction(chat.title) { [weak self] in self?.open(chat.id) }
-      if let item = menu.items.last as? ChatMenuItem {
-        let project = shell.projects.first { $0.id == chat.projectID && !isScratch($0) }
-        item.detail = [markStyle(for: chat.id)?.name, project?.name, chat.sidebarAttentionReason ?? chat.pendingSummary ?? "Needs you"].compactMap { $0 }.joined(separator: " · ")
-      }
-    }
-    return menu
-  }
-
-  private func showSidebarAttention() {
-    let menu = sidebarAttentionMenu()
-    if menu.items.count == 1 {
-      (menu.items.first as? ChatMenuItem)?.invokeChatAction()
-    } else if !menu.items.isEmpty, needsAttention.window != nil {
-      showSidebarPopup(menu, anchor: needsAttention, width: 280)
-    }
+  /// Opens the list at the button that counts, or at the sidebar while the button is away.
+  func showSidebarAttention() {
+    guard let app = owner else { return }
+    let button = needsAttention.isHidden ? sidebarFilter : needsAttention
+    let local = button.convert(button.bounds, to: nil)
+    app.root.attention.showNeeds(window?.convertToScreen(local) ?? local)
   }
 
   lazy var sidebarFilter = s.button("Filter chats", "line.3.horizontal.decrease") { [weak self] in
@@ -580,12 +566,14 @@ final class Workspace: Surface {
   var pages = [PageKind: WorkspacePage]()
   var pageKind: PageKind?
   var pageTab: String?
+  /// The last search ended with a choice, and not with Escape.
+  var choseInSearch = false
   var page: WorkspacePage? { pageKind.flatMap { pages[$0] } }
   private var pageCovers = [NSView]()
   var usageSheet: UsageSheet?
   var peek: ChatPeek?
   lazy var pageBack = {
-    let back = SidebarAction("Back", "arrow.left", s) { [weak self] in self?.closePage() }
+    let back = SidebarAction(NativeStrings.text("Back"), "arrow.left", s) { [weak self] in self?.closePage() }
     back.trailingInset = 6
     return back
   }()
@@ -927,6 +915,7 @@ final class Workspace: Surface {
     sidebar.dockShelves = true
     sidebar.scrolled = { [weak self] in self?.placeAttention(); self?.placeFade() }
     configureFileDrops()
+    sidebar.isMuted = { [weak self] id in self?.isTabMuted(.chat(id)) == true }
     sidebar.isReachable = { [weak self] id in self?.facts(for: id).connected == true }
     sidebar.nextAttention = { [weak self] in self?.openNextAttention() }
     sidebar.workspaceTerminalTabs = { [weak self] in
@@ -1345,6 +1334,7 @@ final class Workspace: Surface {
       (sidebarFilterPopover?.contentViewController?.view as? WindowFrameMenu)?.refreshActions()
     }
     focused?.refreshAwayChats()
+    drafts.values.forEach { refreshStartPlace(of: $0) }
     if projectsChanged, let settings = (owner?.preferences as? SettingsWindow)?.settings {
       if settings.page == .projects { settings.redrawProjectSettings() }
       if settings.page == .sourceControl { settings.refreshSourceControlEnvironments() }
@@ -1571,7 +1561,8 @@ final class Workspace: Surface {
     let draft = Draft(p)
     let project = shell.projects.first { $0.id == selected }
     let defaults = newProjectChatDefaults(project, on: computer)
-    draft.newChat = NewChatChoices(projectID: selected, permission: newChatPermission(project), worktree: defaults.worktree, group: group)
+    draft.newChat = NewChatChoices(projectID: selected, permission: newChatPermission(project), group: group)
+    draft.newChat?.start(defaults.place)
     draft.selection = defaults.model ?? facts(for: id).defaultModel(root.p)
     drafts[id] = draft
     owner?.root.workspace.drafts[id] = draft
@@ -1678,10 +1669,11 @@ final class Workspace: Surface {
   }
   private var restingHeaderActions: [NSView] {
     let shown = [pinnedChatPane, rightPanel] + Array(workspaceShortcuts.values) + [foxMenu, details, undoClose, split]
+    let taught = owner?.root.tour.guide?.step.place == .split
     let visible = shown.filter { !$0.isHidden && $0.superview === self }
     let panel = visible.first { $0 !== details && $0 !== undoClose && $0 !== split }
     panel?.alphaValue = 1
-    return visible.filter { $0 !== panel }
+    return visible.filter { $0 !== panel && !(taught && $0 === split) }
   }
   var lastTabViewport: CGFloat = 0
   var scrollActiveTab = true
@@ -2423,7 +2415,7 @@ final class Workspace: Surface {
       palette.place(in: self, width: width, leading: x)
     }
     if let page {
-      page.leading = sw > 0 ? 20 : lights + toggleRoom + (isTerminalWindow ? 0 : 16)
+      page.leading = sw > 0 ? 20 : nav
       put(page, sw, 0, room, h)
       let kept: [NSView] = [page, shade, rail, divider, toggle] + [palette, usageSheet].compactMap { $0 }
       pageCovers = subviews.filter { view in !view.isHidden && !kept.contains { $0 === view } }

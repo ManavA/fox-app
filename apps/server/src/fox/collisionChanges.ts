@@ -339,6 +339,7 @@ export function changedCode(
       lines.push({
         path,
         baseFile,
+        baseText: before,
         range: { start, end: oldRange?.end ?? anchor },
         before: oldRange?.text ?? "",
         after: replacement,

@@ -6,6 +6,7 @@ import {
   terminalSequenceStateAfter,
   type TerminalSessionSnapshot,
 } from "@t3tools/contracts/terminal";
+import { fitPromptsToAnyWidth } from "@t3tools/shared/terminalPromptRedraws";
 
 export interface TerminalOutputChunk {
   readonly startOffset: number;
@@ -468,7 +469,7 @@ export function withoutTerminalQueries(output: TerminalOutputState): TerminalOut
 /** Everything a fresh emulator replays: retained output from outside any control sequence. */
 export function terminalOutputReplay(output: TerminalOutputState): string {
   const text = output.chunks.map((chunk) => chunk.data).join("");
-  return text.slice(terminalSequenceEnd(output.sequenceState, text));
+  return fitPromptsToAnyWidth(text.slice(terminalSequenceEnd(output.sequenceState, text)));
 }
 
 /** The output as plain text, for surfaces that do not interpret escape sequences. */
@@ -500,7 +501,8 @@ export function readTerminalOutputUpdate(
     const start = terminalSequenceEnd(output.sequenceState, text);
     return {
       type: "reset",
-      data: text.slice(start),
+      // A new view can have another width than the one the shell drew these prompts at.
+      data: fitPromptsToAnyWidth(text.slice(start)),
       cursor: {
         ...position,
         sequenceState: terminalSequenceStateAfter(output.sequenceState, text, 0, start),

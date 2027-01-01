@@ -107,7 +107,7 @@ export function PullRequestLabelsScreen() {
       : !permissions.connected
         ? m(msg("Reconnect to change labels."))
         : !permissions.canSetLabels
-          ? m(msg("This device isn't allowed to change source control on this environment."))
+          ? m(msg("This device isn't allowed to change source control on this computer."))
           : pr.capabilities.labels !== true
             ? m(msg("This provider doesn't support changing labels."))
             : m(msg("Changing labels needs triage access on this repository."));

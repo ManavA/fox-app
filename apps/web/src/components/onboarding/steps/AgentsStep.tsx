@@ -17,14 +17,16 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { Link } from "@tanstack/react-router";
-import { ChevronDownIcon, PlusIcon, TerminalIcon } from "lucide-react";
+import { ChevronDownIcon, ExternalLinkIcon, PlusIcon, TerminalIcon } from "lucide-react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { usePersistEnvironmentProviderInstanceMutation } from "../../../hooks/useSettings";
 import { resolveOnboardingProviderLoginCommand } from "../../../onboarding/providerReadiness.logic";
 import {
   isBrokenVersion,
+  welcomeGuidesInstall,
   welcomeGuidesSignIn,
+  welcomeAgentNote,
   welcomeAgentState,
 } from "../../../onboarding/welcomePage.logic";
 import { openSetupAgent, welcomeSetupStep } from "../../../onboarding/welcomeSetup.logic";
@@ -77,9 +79,11 @@ function terminalCommandFor(provider: ServerProvider, serverConfig: WelcomeServe
 }
 
 const CLAUDE_DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
+const OPENCODE_DRIVER_KIND = ProviderDriverKind.make("opencode");
+const OPENCODE_INSTALL_PAGE = "https://opencode.ai";
 const ACP_REGISTRY_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
 
-/** The agents, with Set up all: one guided agent open at a time. */
+/** The agents: one guided agent open at a time. */
 export function AgentsStep({
   environmentId,
   label,
@@ -94,9 +98,13 @@ export function AgentsStep({
   // The project scan only reads agents that are on, so turning one on can find more history.
   readonly onImportSourceEnabled: () => void;
 }) {
-  const { serverConfig, checking, readyCount, firstClass, found, available } =
+  const { serverConfig, checking, readyCount, firstClass, found, ...agents } =
     useWelcomeAgents(environmentId);
-  const guided = [...firstClass, ...found.filter(welcomeGuidesSignIn)];
+  const guided = [
+    ...firstClass,
+    ...found.filter(welcomeGuidesSignIn),
+    ...agents.available.filter(welcomeGuidesInstall),
+  ];
   const unguided = found.filter((provider) => !welcomeGuidesSignIn(provider));
   const gt = useGT();
   const managedPolicy = useManagedPolicy(environmentId);
@@ -112,7 +120,7 @@ export function AgentsStep({
   const [moreOpen, setMoreOpen] = useState<boolean | null>(null);
   const [addingProvider, setAddingProvider] = useState(false);
   const everyVendor = new Set(
-    [...found, ...available].flatMap((provider) => provider.vendor ?? []),
+    [...found, ...agents.available].flatMap((provider) => provider.vendor ?? []),
   );
   const [addingVendor, setAddingVendor] = useState<ModelVendorId | null>(null);
   const vendors = offeredModelVendors(serverConfig, managedPolicy).filter(
@@ -237,6 +245,13 @@ export function AgentsStep({
       ) || unguided.some((provider) => provider.instanceId === instanceId),
     onCancel: closeTerminalFor,
   });
+  // The one with free models stands in view while the person has no agent, and while it is set up.
+  const free = agents.available.filter(
+    ({ driver, instanceId }) =>
+      driver === OPENCODE_DRIVER_KIND && (readyCount === 0 || setup.queue.includes(instanceId)),
+  );
+  const available = agents.available.filter((provider) => !free.includes(provider));
+  const openCode = [...unguided, ...free].find(({ driver }) => driver === OPENCODE_DRIVER_KIND);
   const canSetUp = canManageProviders && serverConfig !== null;
   const toSetUp = guided.filter((provider) => stepOf(provider) !== "done");
   const needsWork = (instanceId: ProviderInstanceId) =>
@@ -270,12 +285,59 @@ export function AgentsStep({
     </Button>
   );
 
+  // Where Fox cannot install OpenCode, it looks again when the person comes back from the page.
+  const getOpenCode = (
+    <Button
+      size="xs"
+      variant="outline"
+      render={<a href={OPENCODE_INSTALL_PAGE} target="_blank" rel="noreferrer noopener" />}
+      onClick={() =>
+        window.addEventListener(
+          "focus",
+          () => void refreshProviders({ environmentId, input: {} }),
+          { once: true },
+        )
+      }
+    >
+      <ExternalLinkIcon className="size-3.5" />
+      {gt`Get OpenCode`}
+    </Button>
+  );
+
   // One action per agent, the same in the list and in the grid.
   const actionFor = (provider: ServerProvider) => {
     const state = stateOf(provider);
     const name = agentName(provider);
-    if (state === "disabled") {
+    const isOpenCode = provider.driver === OPENCODE_DRIVER_KIND;
+    if (welcomeGuidesInstall(provider) && state !== "checking") {
       return (
+        <Button
+          size="xs"
+          variant="outline"
+          aria-label={gt`Set up ${{ agent: name }}`}
+          disabled={!canSetUp}
+          onClick={() => setup.start([provider.instanceId])}
+        >
+          <T>Set up</T>
+        </Button>
+      );
+    }
+    if (isOpenCode && state === "install") {
+      return (
+        <span className="flex gap-1 max-sm:flex-col">
+          {getOpenCode}
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() => void refreshProviders({ environmentId, input: {} })}
+          >
+            {gt`Check again`}
+          </Button>
+        </span>
+      );
+    }
+    if (state === "disabled") {
+      const turnOnButton = (
         <Button
           size="xs"
           variant="outline"
@@ -285,6 +347,15 @@ export function AgentsStep({
         >
           <T>Turn on</T>
         </Button>
+      );
+      // The computer does not look for an agent that is off, so both ways stay open.
+      return isOpenCode ? (
+        <span className="flex gap-1 max-sm:flex-col">
+          {getOpenCode}
+          {turnOnButton}
+        </span>
+      ) : (
+        turnOnButton
       );
     }
     // Settings updates a broken CLI the way it was installed, including a custom binary path.
@@ -311,7 +382,7 @@ export function AgentsStep({
     );
   };
 
-  const everyAgent = [...firstClass, ...found, ...available];
+  const everyAgent = [...firstClass, ...found, ...free, ...available];
   // With rows above it, the fold only adds agents; alone, it is where setup starts.
   const listsAgents = firstClass.length > 0 || found.length > 0;
   const notes = [
@@ -329,32 +400,34 @@ export function AgentsStep({
   return (
     <>
       <SetupCard>
-        {guided.map((provider) => (
-          <SetupAgentRow
-            key={provider.instanceId}
-            environmentId={environmentId}
-            environmentLabel={label}
-            provider={provider}
-            settings={settings}
-            phase={stepOf(provider)}
-            open={openId === provider.instanceId}
-            waiting={
-              openId !== provider.instanceId &&
-              setup.queue.includes(provider.instanceId) &&
-              needsWork(provider.instanceId)
-            }
-            primary={readyCount === 0 && toSetUp[0] === provider && openId === null}
-            canSetUp={canSetUp}
-            terminalAvailable={
-              canOperateTerminal && terminalCommandFor(provider, serverConfig) !== null
-            }
-            platform={serverConfig?.environment.platform.os ?? "unknown"}
-            setup={setup}
-            onOpenTerminal={() => openTerminal(provider)}
-            settingsLink={(actionLabel) => settingsAction(provider, actionLabel)}
-          />
-        ))}
-        {unguided.map((provider) => (
+        {guided
+          .filter((provider) => !available.includes(provider))
+          .map((provider) => (
+            <SetupAgentRow
+              key={provider.instanceId}
+              environmentId={environmentId}
+              environmentLabel={label}
+              provider={provider}
+              settings={settings}
+              phase={stepOf(provider)}
+              open={openId === provider.instanceId}
+              waiting={
+                openId !== provider.instanceId &&
+                setup.queue.includes(provider.instanceId) &&
+                needsWork(provider.instanceId)
+              }
+              primary={readyCount === 0 && toSetUp[0] === provider && openId === null}
+              canSetUp={canSetUp}
+              terminalAvailable={
+                canOperateTerminal && terminalCommandFor(provider, serverConfig) !== null
+              }
+              platform={serverConfig?.environment.platform.os ?? "unknown"}
+              setup={setup}
+              onOpenTerminal={() => openTerminal(provider)}
+              settingsLink={(actionLabel) => settingsAction(provider, actionLabel)}
+            />
+          ))}
+        {[...unguided, ...free.filter((provider) => !guided.includes(provider))].map((provider) => (
           <AgentRow
             key={provider.instanceId}
             provider={provider}
@@ -362,6 +435,18 @@ export function AgentsStep({
             action={actionFor(provider)}
           />
         ))}
+        {openCode ? (
+          <p className="pl-8 text-xs text-muted-foreground">
+            {guided.includes(openCode)
+              ? null
+              : stateOf(openCode) === "disabled"
+                ? `${gt`First get OpenCode and install it, then turn it on.`} `
+                : stateOf(openCode) === "install"
+                  ? `${gt`OpenCode is not installed yet. Get it, then press Check again.`} `
+                  : null}
+            {gt`Some free models may learn from what you send. Do not use them for private code.`}
+          </p>
+        ) : null}
         {checking && firstClass.length === 0 && found.length === 0 ? (
           <p className="text-sm leading-10 text-muted-foreground">
             <T>
@@ -391,19 +476,6 @@ export function AgentsStep({
               {showMore ? null : <AgentLogoStack providers={available} acp={acpAllowed} />}
               <ChevronDownIcon className="ml-auto size-4 text-muted-foreground group-data-panel-open:rotate-180" />
             </CollapsibleTrigger>
-            {toSetUp.length > 1 ? (
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={
-                  !canSetUp ||
-                  toSetUp.every((provider) => setup.queue.includes(provider.instanceId))
-                }
-                onClick={() => setup.start(toSetUp.map((provider) => provider.instanceId))}
-              >
-                <T>Set up all</T>
-              </Button>
-            ) : null}
           </div>
           <CollapsiblePanel>
             <div className="grid grid-cols-1 gap-x-8 sm:grid-cols-2">
@@ -609,22 +681,27 @@ function AgentRow({
   readonly provider: ServerProvider;
   readonly state: ReturnType<typeof welcomeAgentState>;
   readonly action?: ReactNode;
-  // A row in the "Add more agents" grid: the button carries the state, so no detail line.
+  // A row in the "Add more agents" grid: the button carries the state.
   readonly compact?: boolean;
 }) {
   const messages = useMessages();
   const brokenMessage = isBrokenVersion(provider)
     ? (provider.compatibilityAdvisory?.message ?? null)
     : null;
+  const note = welcomeAgentNote(provider.driver);
   const detail =
-    compact || state === "ready" || state === "checking"
+    state === "ready" || state === "checking"
       ? null
-      : state === "attention"
-        ? (provider.unavailableReason ??
-          brokenMessage ??
-          provider.message ??
-          getProviderSummary(provider, messages).headline)
-        : (brokenMessage ?? getProviderSummary(provider, messages).headline);
+      : note !== null && state !== "attention" && brokenMessage === null
+        ? messages(note)
+        : compact
+          ? null
+          : state === "attention"
+            ? (provider.unavailableReason ??
+              brokenMessage ??
+              provider.message ??
+              getProviderSummary(provider, messages).headline)
+            : (brokenMessage ?? getProviderSummary(provider, messages).headline);
   return (
     <AgentRowLayout
       provider={provider}

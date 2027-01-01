@@ -1,4 +1,3 @@
-import { CollisionRow } from "../fox/CollisionRows";
 import { useGT } from "gt-react";
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import { WorkLogBlock } from "./WorkLog";
@@ -19,6 +18,7 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
     visibility === "local" &&
     item.type === "run_interrupt_result" &&
     item.runId !== null &&
+    item.runId !== ctx.setupCardRetryRunId &&
     ctx.retryableWorkspacePreparationRunIds.has(item.runId)
       ? item.runId
       : null;
@@ -34,15 +34,6 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
           runs={ctx.runs}
           onOpenThread={ctx.onOpenThread}
         />
-        {ctx.clashesByRow?.get(row.id)?.map((clash) => (
-          <div key={clash.id} className="ps-7">
-            <CollisionRow
-              environmentId={ctx.activeThreadEnvironmentId}
-              threadId={item.threadId}
-              clash={clash}
-            />
-          </div>
-        ))}
         {disclosure ? (
           <button
             type="button"

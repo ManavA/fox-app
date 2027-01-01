@@ -46,6 +46,7 @@ import type { connectCommand, statusCommand, upCommand } from "./cli/up.ts";
 import type { updateCommand } from "./cli/update.ts";
 import type { usageCommand } from "./cli/usage.ts";
 import type { learningCommand } from "./cli/learning.ts";
+import type { planCommand } from "./cli/plan.ts";
 import type { workflowCommand } from "./cli/workflow.ts";
 import { isServerRunning } from "./cli/serverStop.ts";
 import { hasCloudPublicConfig } from "./cloud/hasCloudPublicConfig.ts";
@@ -139,6 +140,7 @@ type LoadedCliSubcommand =
   | typeof feedbackCommand
   | typeof learningCommand
   | typeof usageCommand
+  | typeof planCommand
   | typeof workflowCommand
   | typeof swarmCommand
   | typeof terminalCommand
@@ -257,6 +259,11 @@ function makeSubcommandEntries(
       name: "learning",
       description: "Find tasks that learning can test on, and test a rule on them.",
       load: () => import("./cli/learning.ts").then((m) => m.learningCommand),
+    },
+    {
+      name: "plan",
+      description: "Draft, read and stop plans that carry a change into several projects.",
+      load: () => import("./cli/plan.ts").then((m) => m.planCommand),
     },
     {
       name: "workflow",

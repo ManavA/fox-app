@@ -2,9 +2,11 @@ import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { FoxdbDiagnostics } from "@t3tools/contracts/rpc";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 
+import { bareReason } from "../../lib/bareReason";
 import { foxdbDiagnostics } from "../../state/projects";
+import { formatEnvironmentQueryError } from "../../state/query";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -71,12 +73,12 @@ export function FoxdbDiagnosticRows({ diagnostics }: { diagnostics: FoxdbDiagnos
           : null,
     ],
     [
-      gt`Current worktree index`,
-      worktreeIndex === null ? gt`No worktree selected` : indexLabel[worktreeIndex],
+      gt`Current folder copy index`,
+      worktreeIndex === null ? gt`No folder copy selected` : indexLabel[worktreeIndex],
       worktreeIndex === null
-        ? gt`Open Settings from a chat in a worktree.`
+        ? gt`Open Settings from a chat in a folder copy.`
         : worktreeIndex === "unindexed"
-          ? gt`Use a FoxDB MCP tool from this worktree to index it.`
+          ? gt`Use a FoxDB MCP tool from this folder copy to index it.`
           : worktreeIndex === "unavailable"
             ? worktreeIndexHint === undefined
               ? retry
@@ -127,6 +129,7 @@ export function FoxdbCheckoutDiagnostics({
   workspaceRoot: string;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const atom = foxdbDiagnostics({
     environmentId,
     input: { projectId, ...(threadId ? { threadId } : {}) },
@@ -152,7 +155,7 @@ export function FoxdbCheckoutDiagnostics({
       ) : (
         <p className="text-sm text-muted-foreground">
           {result._tag === "Failure"
-            ? gt`Could not load FoxDB diagnostics. Refresh to try again.`
+            ? gt`Could not load FoxDB diagnostics: ${{ reason: bareReason(formatEnvironmentQueryError(result.cause, m)) }}. Refresh to try again.`
             : gt`Checking FoxDB on this host…`}
         </p>
       )}

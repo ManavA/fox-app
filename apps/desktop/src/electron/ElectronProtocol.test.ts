@@ -3,6 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import { assert, describe, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import { packAsset } from "@t3tools/shared/packedAsset";
 import {
   DESKTOP_FRONTEND_HEADER,
   DESKTOP_FRONTEND_HEARTBEAT_MS,
@@ -89,6 +90,14 @@ describe("ElectronProtocol", () => {
       const script = yield* request("/app.js?v=1");
       assert.equal(yield* Effect.promise(() => script.text()), "export default 1;");
       assert.include(script.headers.get("content-type") ?? "", "javascript");
+
+      yield* fileSystem.writeFile(
+        `${directory}/engine.wasm.gz`,
+        packAsset(new TextEncoder().encode("engine")),
+      );
+      const engine = yield* request("/engine.wasm");
+      assert.equal(yield* Effect.promise(() => engine.text()), "engine");
+      assert.equal(engine.headers.get("content-type"), "application/wasm");
 
       assert.equal((yield* request("/missing.js")).status, 404);
       assert.equal((yield* request("/%2e%2e%2fsecret.txt")).status, 404);

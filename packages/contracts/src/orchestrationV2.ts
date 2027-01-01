@@ -793,6 +793,11 @@ export const RUN_STOPPED_BY_PROVIDER_REASON = "Stopped by the provider";
 
 /** The notice of a run that offers to go on after a restart. Clients show these translated. */
 export const RESTART_CUT_NOTICE = "Fox restarted while this was running.";
+/** The same for a chat that waited for the person when an update took the gap between turns. */
+export const UPDATE_CLOSED_REQUEST_NOTICE =
+  "An update ended this turn and closed its request. The agent can ask again when the chat goes on.";
+export const UPDATE_KEPT_QUESTION_NOTICE =
+  "An update ended this turn. Its question stays open: your answer starts the next turn.";
 export const RESTART_CONTINUED_SUMMARY = "Fox restarted and continued.";
 export const RESTART_STOPPED_WORK_SUMMARY = "Fox restarted and stopped background work";
 
@@ -1019,6 +1024,10 @@ const WorktreeLaunchStrategy = Schema.Struct({
   ),
   /** `repositories` were picked for an agent that could not name them: a discovered one that fails is skipped. */
   discoveredOptional: Schema.optional(Schema.Boolean),
+  /** Starts from the project folder's present files instead of `baseRef`, uncommitted ones included. */
+  includeChanges: Schema.optional(Schema.Boolean),
+  /** The commit Fox made of those files earlier, for copies that must all start alike. */
+  snapshot: Schema.optional(GitRefName),
 });
 
 const ExistingWorkspaceLaunchStrategies = [
@@ -1051,6 +1060,15 @@ export const OrchestrationV2RunOutput = Schema.Struct({
 });
 export type OrchestrationV2RunOutput = typeof OrchestrationV2RunOutput.Type;
 
+export type QueueHeldReason =
+  | "stopped"
+  | "failed"
+  | "limit"
+  | "restarted"
+  | "provider_off"
+  | "folder_missing"
+  | "background_work";
+
 export const OrchestrationV2Run = Schema.Struct({
   id: RunId,
   threadId: ThreadId,
@@ -1064,6 +1082,19 @@ export const OrchestrationV2Run = Schema.Struct({
   status: OrchestrationV2RunStatus,
   queuePosition: Schema.optional(Schema.NullOr(PositiveInt)),
   queueHeld: Schema.optional(Schema.Boolean),
+  /** Why, as a `QueueHeldReason`. Read only while `queueHeld` is true. */
+  queueHeldReason: Schema.optionalKey(Schema.String),
+  /** Queued messages this one carries, and its own content before that, until it starts. */
+  joinedFrom: Schema.optionalKey(
+    Schema.Struct({
+      runIds: Schema.Array(RunId),
+      text: Schema.String,
+      attachments: Schema.Array(ChatAttachment),
+      context: Schema.optionalKey(OrchestrationMessageContext),
+    }),
+  ),
+  /** Queued only until an update is installed, and not behind another turn. */
+  waitsForUpdate: Schema.optionalKey(Schema.Literal(true)),
   /** The sender asked for a separate turn; it holds back later auto sends only once it has waited a while. */
   explicitQueue: Schema.optional(Schema.Literal(true)),
   steerWhenReadyRunId: Schema.optional(RunId),
@@ -3012,6 +3043,8 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   pendingRuntimeRequest: Schema.NullOr(OrchestrationV2PendingRuntimeRequestSummary),
   /** Guest messages waiting for the owner to send or dismiss. Absent from older servers. */
   pendingGuestMessageCount: Schema.optional(NonNegativeInt),
+  /** When the oldest of them came. Absent when there is none, or from older servers. */
+  pendingGuestMessageAt: Schema.optional(IsoDateTime),
   latestVisibleMessage: Schema.NullOr(OrchestrationV2LatestVisibleMessageSummary),
   latestUserMessageAt: Schema.NullOr(Schema.DateTimeUtc),
   /** Excludes wakes and agent messages that advance latestUserMessageAt through the user role. */
@@ -3121,6 +3154,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
     OrchestrationV2ThreadShell.fields.pendingRuntimeRequest,
   ),
   pendingGuestMessageCount: OrchestrationV2ThreadShell.fields.pendingGuestMessageCount,
+  pendingGuestMessageAt: OrchestrationV2ThreadShell.fields.pendingGuestMessageAt,
   latestVisibleMessage: Schema.optionalKey(OrchestrationV2ThreadShell.fields.latestVisibleMessage),
   latestUserMessageAt: Schema.optionalKey(OrchestrationV2ThreadShell.fields.latestUserMessageAt),
   latestUserAuthoredMessageAt: OrchestrationV2ThreadShell.fields.latestUserAuthoredMessageAt,
@@ -4282,6 +4316,18 @@ export const OrchestrationV2Command = Schema.Union([
     beforeRunId: Schema.NullOr(RunId),
   }),
   Schema.Struct({
+    type: Schema.Literal("queued-runs.join"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runIds: Schema.Array(RunId),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("queued-run.split"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+  }),
+  Schema.Struct({
     type: Schema.Literal("queued-run.cancel"),
     commandId: CommandId,
     threadId: ThreadId,
@@ -4295,6 +4341,8 @@ export const OrchestrationV2Command = Schema.Union([
     threadId: ThreadId,
     runId: RunId,
     text: Schema.String,
+    /** The text when the edit began. Another window may have joined or changed it since. */
+    expectedText: Schema.optional(Schema.String),
     // Replaces all attachments; absent preserves them for older clients editing text.
     attachments: Schema.optional(Schema.Array(ChatAttachment)),
   }),
@@ -4797,12 +4845,39 @@ export const OrchestrationV2CommandOutputFrame = Schema.Struct({
 });
 export type OrchestrationV2CommandOutputFrame = typeof OrchestrationV2CommandOutputFrame.Type;
 
+/**
+ * What a running step is about, for the client to put into words. `kind` is open, so an older
+ * client shows the plain line for a kind it does not know.
+ */
+export const OrchestrationV2ActivityStep = Schema.Struct({
+  kind: Schema.String,
+  /** The file, the words looked for, the skill or a title. Never typed text or a full address. */
+  text: Schema.optional(Schema.String),
+  /** The folder or the website. */
+  place: Schema.optional(Schema.String),
+  /** What a step does on the computer or in the browser. */
+  actions: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        kind: Schema.String,
+        app: Schema.optional(Schema.String),
+        site: Schema.optional(Schema.String),
+        target: Schema.optional(Schema.String),
+        keys: Schema.optional(Schema.String),
+        count: Schema.optional(Schema.Number),
+      }),
+    ),
+  ),
+});
+export type OrchestrationV2ActivityStep = typeof OrchestrationV2ActivityStep.Type;
+
 /** The newest line of what an agent does, as plain text for one row. Never persisted. */
 export const OrchestrationV2ActivityLine = Schema.Struct({
   threadId: ThreadId,
   kind: Schema.Literals(["output", "command", "thinking", "edit", "tool"]),
   text: Schema.String,
   output: Schema.optional(Schema.String),
+  step: Schema.optional(OrchestrationV2ActivityStep),
   /** A line from before the thread's present turn is out of date. */
   at: IsoDateTime,
 });

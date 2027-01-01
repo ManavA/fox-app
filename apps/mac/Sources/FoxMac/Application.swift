@@ -33,6 +33,7 @@ import FoxKit
   let main: NSWindow
   var preferences: NSWindow?
   var firstRun: FirstRunPage?
+  lazy var tour = Tour(self)
   #if !FOX_STORE
     var phoneNetworkURL: (() -> URL?)?
     var allowPhoneNetwork: (() async throws -> Void)?
@@ -45,6 +46,7 @@ import FoxKit
     var portNote: String?
   #endif
   private var pendingFirstRun: FirstRunProgress?
+  private var pendingWalk = false
   @objc private func rememberComposerActivity() {
     guard NSApp.keyWindow === main else { return }
     workspace.awayLastActive = .now
@@ -58,10 +60,12 @@ import FoxKit
       localSetup?.permissions.returned()
     #endif
   }
-  func offerFirstRun(upgraded: Bool = false) {
-    let progress = FirstRunProgress(.standard)
+  func offerFirstRun(upgraded: Bool = false, progress: FirstRunProgress = FirstRunProgress(.standard)) {
     if upgraded && !progress.hasRecord { progress.finish() }
-    guard !progress.isComplete else { return }
+    guard !progress.isComplete else {
+      if workspace.hasShell && !workspace.shell.stale { tour.resume() } else { pendingWalk = true }
+      return
+    }
     if progress.isPaused { offerPausedSetup() }
     else if progress.hasRecord { showFirstRun(progress: progress) }
     else if workspace.hasShell && !workspace.shell.stale {
@@ -70,13 +74,14 @@ import FoxKit
       pendingFirstRun = progress
     }
   }
-  private func openFirstRunIfFresh(_ progress: FirstRunProgress, shell: ShellState) {
+  func openFirstRunIfFresh(_ progress: FirstRunProgress, shell: ShellState) {
     pendingFirstRun = nil
     if progress.shouldOpen(for: shell) {
       progress.move(to: .welcome)
       showFirstRun(progress: progress)
     } else {
       progress.finish()
+      tour.startAfterSetup()
     }
   }
   private func offerPausedSetup() {
@@ -93,6 +98,7 @@ import FoxKit
     let state = progress ?? FirstRunProgress(.standard)
     if progress == nil, !state.isPaused { state.project = nil; state.move(to: .welcome) }
     state.move(to: state.step)
+    tour.makeRoom()
     preferences?.close()
     let page = FirstRunPage(self, progress: state)
     firstRun = page
@@ -116,9 +122,11 @@ import FoxKit
     main.contentView = workspace
     if project != nil || !agentSetupReturns && workspace.focused?.draft.newChat == nil { workspace.newChat(project) }
     else { workspace.focus(workspace.selected) }
+    let setupEnded = !agentSetupReturns && workspace.live && FirstRunProgress(.standard).isComplete
     agentSetupReturns = false
     refreshProviders()
     save()
+    if setupEnded { tour.startAfterSetup() }
   }
   private var agentSetupReturns = false
 
@@ -339,6 +347,7 @@ import FoxKit
       settings?.remoteSetup?.applyAppearance(workspace.s)
     #endif
     firstRun?.updateAppearance(workspace.s)
+    tour.updateAppearance(workspace.s)
     if refreshSettings { settings?.render() }
   }
   private var quickEntry: QuickEntry?
@@ -355,6 +364,8 @@ import FoxKit
     quickEntry = nil
   }
   let attention = Attention()
+  /// What the person stopped since Fox started, for "Continue everything that I stopped".
+  var stoppedRuns = Set<StoppedRun>()
   private let quitShortcutMonitor = QuitShortcutMonitor()
   lazy var deviceTelemetryFleet: GeneralTelemetryFleet = {
     let fleet = GeneralTelemetryFleet()
@@ -509,6 +520,10 @@ import FoxKit
           }
           if let self {
             if let pendingFirstRun, !shell.stale { openFirstRunIfFresh(pendingFirstRun, shell: shell) }
+            if pendingWalk, !shell.stale {
+              pendingWalk = false
+              tour.resume()
+            }
             #if !FOX_STORE
               if persistImportedDrafts != nil { save() }
               if !shell.stale {
@@ -816,7 +831,7 @@ import FoxKit
       }
       items.append(
         Command(group, title, key, flags) { [weak self] in
-          guard let self else { return }
+          guard let self, mayRun(group, title) else { return }
           action(self, self.workspace)
         })
     }
@@ -860,6 +875,8 @@ import FoxKit
       add("View", "Sidebar: " + filter.rawValue) { _, workspace in workspace.sidebar.filter = filter }
     }
     add("View", "Issues") { _, w in w.openPage(.issues) }
+    add("View", "Needs you") { _, w in w.showSidebarAttention() }
+    add("View", "Commander") { _, w in w.openPage(.commander) }
     add("View", "Workflows") { _, w in w.openPage(.workflows) }
     #if !FOX_STORE
       add("View", "Paired computers") { _, w in w.openWorkLibrary(.paired) }
@@ -937,6 +954,8 @@ import FoxKit
     #endif
     add("File", "Add Project…") { _, w in w.addProject() }
     add("Chat", "Stop Agent Group…") { _, w in if let id = w.selected?.chatID { w.stopGroup(id) } }
+    add("Chat", "Stop everything") { _, w in w.askToStopEverything() }
+    add("Chat", "Continue everything that I stopped") { _, w in w.askToContinueStopped() }
     add("Chat", "Rename Chat…") { _, w in
       if let chat = w.shell.chats.first(where: { $0.id == w.selected?.chatID }) { w.rename(chat) }
     }
@@ -965,6 +984,8 @@ import FoxKit
       if NSApp.currentEvent?.isKeyRepeat == true { return }
       if let key = NSApp.keyWindow, key !== a.main {
         key.performClose(nil)
+      } else if a.main.contentView !== w {
+        if let page = a.root.tour.page { page.pressedClose() } else { a.main.close() }
       } else if w.palette != nil {
         w.hidePalette()
       } else if w.overlay {
@@ -1243,6 +1264,8 @@ import FoxKit
       if root.destination == nil { items.removeAll { $0.title == "Sign Out" } }
     #endif
     add("Help", "Set Up Fox…") { a, _ in a.root.showFirstRun() }
+    add("Help", "Show the walkthrough") { a, _ in a.root.tour.startWalk() }
+    add("Help", "See what else Fox can do") { a, _ in a.root.tour.openFromMenu() }
     add("Pane", "Close Split", "w", [.option, .command]) { _, w in w.showPanel(nil) }
     let shared = workspace.sharedKeybindings.map { KeyboardShortcutRows.resolved($0) } ?? []
     let byTitle = Dictionary(grouping: shared) { workspace.keybindingCommand($0.command) }

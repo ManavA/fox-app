@@ -149,7 +149,8 @@ function CommandDialogPopup({
           className={cn(
             DIALOG_POPUP_CLASS,
             COMMAND_POPUP_CLASS,
-            "data-ending-style:pointer-events-none",
+            // The first time it opens it mounts already open, without a starting style of its own.
+            "data-ending-style:pointer-events-none starting:scale-98 starting:opacity-0",
             className,
           )}
           data-slot="command-dialog-popup"

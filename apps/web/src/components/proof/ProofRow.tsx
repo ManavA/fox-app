@@ -22,6 +22,7 @@ export function useProofLabels() {
     checks: results,
   };
   return {
+    check: (result: "passed" | "failed") => (result === "passed" ? gt`Passed` : gt`Failed`),
     result: (proof: TurnProof) => {
       if (proof.result !== "passed" && proof.result !== "failed") return results[proof.result];
       const verified = proof.checks.filter(
@@ -37,12 +38,15 @@ export function useProofLabels() {
 
 export function ProofRow({
   proof,
+  changedSince = false,
   callers,
   preview,
   onRunChecks,
   running = false,
 }: {
   readonly proof: TurnProof;
+  /** The files changed after this result. */
+  readonly changedSince?: boolean;
   readonly callers?: FoxReadyResult["callers"] | undefined;
   readonly preview?: ReactNode;
   readonly onRunChecks?: (() => void) | undefined;
@@ -52,7 +56,11 @@ export function ProofRow({
   const labels = useProofLabels();
   const { files, additions, deletions } = proof.totals;
   const [open, setOpen] = useState(false);
-  const tone = proof.result === "passed" ? "text-muted-foreground" : "text-warning-foreground";
+  const old = changedSince && proof.result === "passed";
+  const tone =
+    (proof.result === "passed" && !old) || proof.result === "incomplete"
+      ? "text-muted-foreground"
+      : "text-warning-foreground";
   return (
     <details
       className="group/proof my-2 rounded-md border px-2 text-xs"
@@ -61,9 +69,11 @@ export function ProofRow({
       <summary className="flex cursor-pointer list-none items-center gap-1.5 py-2 [&::-webkit-details-marker]:hidden">
         <ChevronRightIcon aria-hidden className="size-3 shrink-0 group-open/proof:rotate-90" />
         <strong className="shrink-0">
-          <T>Proof</T>
+          <T>Checks and files</T>
         </strong>
-        <span className={`truncate ${tone}`}>{labels.result(proof)}</span>
+        <span className={`truncate ${tone}`}>
+          {old ? gt`${{ result: labels.result(proof) }}, changed since` : labels.result(proof)}
+        </span>
         <span className="ms-auto shrink-0 text-muted-foreground">
           {additions !== null && deletions !== null
             ? gt`${plural({ count: files }, { one: part`${{ count: files }} file`, other: part`${{ count: files }} files` })} · +${{ additions }} −${{ deletions }}`
@@ -78,11 +88,15 @@ export function ProofRow({
                 <li key={check.id} className="wrap-anywhere">
                   {check.result === "passed" || check.result === "failed" ? (
                     <>
-                      <span>{gt`Exit code ${{ code: check.exitCode }}`}</span>{" "}
+                      <span>
+                        {check.exitCode === null
+                          ? labels.check(check.result)
+                          : gt`Exit code ${{ code: check.exitCode }}`}
+                      </span>{" "}
                       <code dir="auto">{check.command}</code>
                     </>
                   ) : (
-                    <code dir="auto">{gt`${{ command: check.command }}: exit ${{ code: check.exitCode }}`}</code>
+                    <code dir="auto">{gt`${{ command: check.command }}: exit ${{ code: check.exitCode ?? "" }}`}</code>
                   )}
                 </li>
               ))}
@@ -109,7 +123,7 @@ export function ProofRow({
           ) : null}
           {(callers?.untouched ?? 0) > 0 ? (
             <div>
-              <p>{gt`${plural({ count: callers?.untouched ?? 0 }, { one: part`${{ count: callers?.untouched ?? 0 }} caller still uses changed code in this checkout.`, other: part`${{ count: callers?.untouched ?? 0 }} callers still use changed code in this checkout.` })}`}</p>
+              <p>{gt`${plural({ count: callers?.untouched ?? 0 }, { one: part`${{ count: callers?.untouched ?? 0 }} caller still uses changed code in this folder.`, other: part`${{ count: callers?.untouched ?? 0 }} callers still use changed code in this folder.` })}`}</p>
               <ul>
                 {callers?.rows.map((row) => (
                   <li key={`${row.path}:${row.line}`} dir="auto" className="wrap-anywhere">

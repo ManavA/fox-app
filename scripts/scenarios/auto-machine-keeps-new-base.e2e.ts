@@ -69,11 +69,12 @@ test(
         .waitFor();
       const draftPath = new URL(await browser.url()).pathname;
       await app.open("/settings/connections");
-      await screen.getByRole("button", "Add environment").tap();
+      await screen.getByRole("button", "Add a computer").tap();
+      await screen.getByRole("menuitem", "With an address").tap();
       const dialog = screen.getByRole("dialog");
       await dialog.getByPlaceholder("backend.example.com").fill(host);
       await dialog.getByPlaceholder("PAIRCODE").fill(token);
-      await dialog.getByRole("button", "Add environment").tap();
+      await dialog.getByRole("button", "Add computer").tap();
 
       await screen.getByRole("switch", "Automatically balance load").tap();
       await screen.getByRole("button", /^Load balancing/).tap();
@@ -105,10 +106,12 @@ test(
         .getByRole("combobox", /^Branch: (From )?main/)
         .first()
         .waitFor();
-      await screen.getByRole("combobox", "Workspace").getByText("New worktree").waitFor();
+      await screen.getByRole("combobox", "Workspace").getByText("New folder copy").waitFor();
       await screen.getByRole("textbox").fill("Plan the next change");
       await screen.getByRole("button", "Submit message").tap();
-      await screen.getByRole("button", /^Changes vs /).waitFor();
+      await screen
+        .getByText("This turn is a replay.", { exact: false })
+        .waitFor({ timeout: 60_000 });
       await app.screenshot("worktree-after-automatic-routing");
       const { stdout } = await git("worktree", "list", "--porcelain", "-z");
       const worktree = stdout

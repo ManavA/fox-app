@@ -75,7 +75,7 @@ export function SaveMark({
           <span
             aria-hidden
             className={cn(
-              "inline-flex items-center gap-1 text-muted-foreground transition-opacity duration-200",
+              "inline-flex items-center gap-1 text-muted-foreground transition-opacity",
               status !== "saved" && "invisible opacity-0 transition-[opacity,visibility]",
             )}
           >

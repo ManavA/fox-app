@@ -165,8 +165,8 @@ function NewConnectDeviceToast({ hosts }: { readonly hosts: ReadonlyArray<Manage
               msg`New device signed in to ${plural(
                 { count: notice.hosts.length },
                 {
-                  one: part`${{ count: notice.hosts.length }} environment`,
-                  other: part`${{ count: notice.hosts.length }} environments`,
+                  one: part`${{ count: notice.hosts.length }} computer`,
+                  other: part`${{ count: notice.hosts.length }} computers`,
                 },
               )}`,
             ),

@@ -1,3 +1,4 @@
+import { isMotionReduced } from "../../motion";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import type { MessageId } from "@t3tools/contracts/baseSchemas";
 import { CHAT_LIST_ANCHOR_OFFSET } from "@t3tools/shared/chatList";
@@ -358,7 +359,7 @@ export function useTimelineFollow(input: TimelineFollowInput) {
       if (!list || isCancelled()) return;
       void Promise.resolve(
         list.scrollToEnd?.({
-          animated: animated && !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+          animated: animated && !isMotionReduced(),
         }),
       ).then(() =>
         settleListScroll(
@@ -504,7 +505,7 @@ export function useTimelineFollow(input: TimelineFollowInput) {
         void list
           .scrollToIndex({
             index: anchorIndex,
-            animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+            animated: !isMotionReduced(),
             viewPosition: 0,
             viewOffset: CHAT_LIST_ANCHOR_OFFSET,
           })

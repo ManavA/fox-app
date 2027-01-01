@@ -157,6 +157,18 @@ import FoxKit
       sections.flatMap(\.items).map { "\($0.label) \(body.convert($0.bounds, from: $0))" }
     }
 
+    /// Where a row or a heading lies in the document.
+    func place(of title: String) -> NSRect? {
+      if let row = sections.lazy.flatMap(\.items).first(where: { !$0.off && $0.names.contains(title) }) {
+        return body.convert(row.bounds, from: row)
+      }
+      let local = NativeStrings.text(title)
+      if let button = sections.lazy.compactMap({ $0.headerAction as? ActionButton }).first(where: { [title, local].contains($0.title) }) {
+        return body.convert(button.bounds, from: button)
+      }
+      return sections.lazy.map(\.title).first { !$0.isHidden && [title, local].contains($0.stringValue) }?.frame
+    }
+
     func reveal(_ title: String) -> Bool {
       let all = sections.flatMap(\.items)
       guard let row = all.first(where: { !$0.off && $0.names.contains(title) }) else { return false }

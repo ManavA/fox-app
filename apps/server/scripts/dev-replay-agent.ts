@@ -75,6 +75,8 @@ export const SCENARIOS = [
   },
   // scripts/metrics/web/client-metrics.ts: a heavy timeline that seeds fast, and a turn that streams for minutes.
   { id: "bench-heavy", name: "Heavy turn", file: "./dev-replay/bench_heavy_transcript.ndjson" },
+  // Its one tool call and message repeat with new ids until the turn has BENCH_ROWS of them.
+  { id: "bench-rows", name: "Many rows", file: "./dev-replay/bench_rows_transcript.ndjson" },
   { id: "bench-stream", name: "Long stream", file: "./dev-replay/bench_stream_transcript.ndjson" },
 ] as const;
 
@@ -88,6 +90,25 @@ export const V2_SCENARIOS = [
     file: "./dev-replay/v2_background_shell_transcript.ndjson",
   },
 ] as const;
+
+/** Rows one `bench-rows` turn adds to a chat. */
+export const BENCH_ROWS = 2_000;
+
+/** Repeats a turn's frames, each time with tool call ids of their own, up to `rows` frames. */
+export function repeatFrames(turn: ReplayTurn, rows: number): ReplayTurn {
+  return {
+    ...turn,
+    frames: Array.from({ length: rows }, (_, index) => {
+      const recorded = turn.frames[index % turn.frames.length]!;
+      return {
+        ...recorded,
+        frame: JSON.parse(
+          JSON.stringify(recorded.frame).replaceAll("<row>", `${index}`),
+        ) as LogicalFrame,
+      };
+    }),
+  };
+}
 
 const PROTOCOL_V2 = process.argv.includes("--acp-v2");
 
@@ -236,8 +257,10 @@ function runAgent(): void {
       NodeFS.readFileSync(new URL(scenario.file, import.meta.url), "utf8"),
       PROTOCOL_V2,
     );
-    turnsByScenario.set(scenarioId, turns);
-    return turns;
+    const played =
+      scenarioId === "bench-rows" ? turns.map((turn) => repeatFrames(turn, BENCH_ROWS)) : turns;
+    turnsByScenario.set(scenarioId, played);
+    return played;
   };
 
   const sessions = new Map<

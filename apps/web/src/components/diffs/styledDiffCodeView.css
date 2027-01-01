@@ -169,7 +169,7 @@
 
 [data-title] {
   cursor: pointer;
-  transition: color 120ms ease;
+  transition: color var(--motion-fade, 0ms) var(--motion-fade-ease, linear);
   font-family: var(--font-sans) !important;
 }
 
@@ -177,12 +177,11 @@
   color: color-mix(in srgb, var(--code-foreground) 84%, var(--primary)) !important;
 }
 
-/* Expanding a file mounts its body all at once; easing it in matches the 200ms the app's
-   collapsibles take. Appearance only: the viewer owns geometry, so height cannot animate.
+/* Expanding a file mounts its body all at once; it fades in. Appearance only: the viewer owns geometry, so height cannot animate.
    Departing content cuts, the same one-way rule the pull request chrome fold follows. */
 [data-diff],
 [data-file] {
-  transition: opacity 200ms ease-out;
+  transition: opacity var(--motion-fade, 0ms) var(--motion-fade-ease, linear);
 }
 
 @starting-style {

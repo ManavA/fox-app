@@ -318,7 +318,7 @@ export function mapCodexModelCapabilities(model: CodexSchema.V2Model): ModelCapa
   if (serviceTiers.length > 0) {
     optionDescriptors.push({
       id: "serviceTier",
-      label: "Service Tier",
+      label: "Speed",
       type: "select",
       options: [
         {
