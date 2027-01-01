@@ -5,25 +5,27 @@ import FoxKit
 final class Welcome: Surface {
   lazy var field: NSSecureTextField = {
     let field = NSSecureTextField()
-    field.placeholderString = "Paste a pairing link"
-    field.setAccessibilityLabel("Pairing link")
+    field.placeholderString = NativeStrings.text("Paste pairing link")
+    field.setAccessibilityLabel(NativeStrings.text("Pairing link"))
     field.target = submit
     field.action = #selector(ActionButton.invoke)
     field.controlSize = .large
     return field
   }()
-  static let introduction =
-    "Work with coding agents, review changes and run terminals side by side."
+  static var introduction: String {
+    NativeStrings.text("Work with coding agents, review changes and run terminals side by side.")
+  }
   let note = MaskingLabel(wrappingLabelWithString: Welcome.introduction)
   let local, pair, submit, back: ActionButton
   let heading: NSTextField
   private let canvas: NSColor
   let log: ActionButton
-  var showLog = false {
-    didSet {
-      heading.stringValue = showLog ? "Fox couldn’t start" : "Fox"
-      needsLayout = true
-    }
+  var showLog = false { didSet { nameState() } }
+  /// The computer has not answered yet, and Fox goes on trying.
+  var stalled = false { didSet { nameState() } }
+  private func nameState() {
+    heading.stringValue = showLog ? NativeStrings.text("Fox couldn’t start") : stalled ? NativeStrings.text("Still connecting") : "Fox"
+    needsLayout = true
   }
   var starting = false {
     didSet {
@@ -44,14 +46,16 @@ final class Welcome: Surface {
   let logo = NSImageView()
   var pairing = false { didSet { needsLayout = true } }
   init(_ s: Style, iconFile: String? = nil) {
-    local = s.button("Use Fox on this Mac") {}
+    local = s.button(NativeStrings.text("Use Fox on this Mac")) {}
     pair = s.button(NativeStrings.text("Connect to another computer")) {}
-    submit = s.button("Connect") {}
-    back = s.button("Back") {}
+    submit = s.button(NativeStrings.text("Connect")) {}
+    back = s.button(NativeStrings.text("Back")) {}
     heading = s.label("Fox", 11, nil, .semibold)
-    log = s.button("Show log") {}
+    log = s.button(NativeStrings.text("Show log")) {}
     canvas = s.canvas
     super.init(frame: .zero)
+    field.font = s.font(-1)
+    appearance = s.appearance
     paint(s.canvas)
     let path = iconFile ?? Bundle.main.resourceURL?.appending(path: "AppIcon.icns").path
     logo.image = path.flatMap(NSImage.init(contentsOfFile:)) ?? NSApp?.applicationIconImage
@@ -59,7 +63,7 @@ final class Welcome: Surface {
     progress.font = s.font(-1)
     progress.alignment = .center
     progress.textColor = s.text
-    progress.setAccessibilityLabel("Starting Fox")
+    progress.setAccessibilityLabel(NativeStrings.text("Starting Fox…"))
 
     note.font = s.font(-1)
     note.alignment = .center
@@ -80,7 +84,7 @@ final class Welcome: Surface {
     let x = floor(bounds.midX - 150)
     let y = floor(bounds.midY - 170)
     put(logo, bounds.midX - 45, y - 8, 90, 90)
-    put(heading, x, y + 81, 300, 36)
+    put(heading, x - 80, y + 81, 460, 36)
     put(note, x - 80, y + 122, 460, 55)
     local.isHidden = pairing || starting
     progress.isHidden = pairing || !showProgress
@@ -93,7 +97,10 @@ final class Welcome: Surface {
     put(pair, x, y + 234, 300, 40)
     log.isHidden = !showLog || pairing
     put(log, x + 90, y + 282, 120, 32)
-    if pairing { put(field, x, y + 184, 300, 36) }
+    if pairing {
+      let height = min(36, ceil(field.intrinsicContentSize.height))
+      put(field, x, y + 184 + floor((36 - height) / 2), 300, height)
+    }
     put(back, x, y + 232, 99, 38)
     put(submit, x + 108, y + 232, 192, 38)
   }
@@ -102,7 +109,8 @@ final class Welcome: Surface {
 #if !FOX_STORE
 @MainActor final class Launcher: NSObject, NSApplicationDelegate {
   let main: NSWindow
-  let welcome = Welcome(Style(Preferences()))
+  private(set) var welcome: Welcome
+  private var dress: Data?
   let store: PatientKeys
   private var noteBeforeKeychain: String?
   private var waitsForKeychain = false
@@ -146,6 +154,8 @@ final class Welcome: Surface {
   }
   init(store: any WorkspaceKeyStore = NativeKeychain(), window: NSWindow? = nil) {
     self.store = PatientKeys(store)
+    dress = UserDefaults.standard.data(forKey: "appearance")
+    welcome = Welcome(Style(Preferences.saved(dress)))
     main = window ?? NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 620, height: 510),
       styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
@@ -194,7 +204,10 @@ final class Welcome: Surface {
     main.isReleasedWhenClosed = false
     main.contentMinSize = NSSize(width: 500, height: 430)
     main.center()
-    if waitingApp == nil, !lastScreen || !showLastScreen() { main.contentView = welcome }
+    if waitingApp == nil, !lastScreen || !showLastScreen() {
+      main.appearance = welcome.appearance
+      main.contentView = welcome
+    }
     main.makeKeyAndOrderFront(nil)
     main.displayIfNeeded()
     CATransaction.flush()
@@ -204,6 +217,20 @@ final class Welcome: Surface {
   func openFirstWindow() {
     if Bundle.main.bundleURL.pathExtension == "app" { crashNote = CrashNote.begin() }
     openMain()
+    wireWelcome()
+    Task { @MainActor [weak self] in self?.startAfterFirstWindow() }
+  }
+
+  /// The first window wears the look and the language that the person chose in the workspace.
+  private func dressWelcome() {
+    let now = UserDefaults.standard.data(forKey: "appearance")
+    guard now != dress else { return }
+    dress = now
+    welcome = Welcome(Style(Preferences.saved(now)))
+    wireWelcome()
+  }
+
+  func wireWelcome() {
     welcome.local.run = { [weak self] in
       guard let self else { return }
       engine.resetRetryLimit()
@@ -218,14 +245,13 @@ final class Welcome: Surface {
       guard let self else { return }
       let value = welcome.field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
       welcome.field.stringValue = ""
-      guard let url = URL(string: value), value.utf8.count < 16384 else {
-        welcome.note.stringValue = "Check the link and try again."
+      guard let url = URL(string: value), value.utf8.count < 16384, (try? Destination.origin(url)) != nil else {
+        welcome.note.stringValue = NativeStrings.text("Check the link and try again.")
         return
       }
       connect(local: false, link: url)
     }
     welcome.back.run = { [weak self] in self?.showWelcome() }
-    Task { @MainActor [weak self] in self?.startAfterFirstWindow() }
   }
   private func showLastScreen() -> Bool {
     guard let destination = saved, let appearance = UserDefaults.standard.data(forKey: "appearance"),
@@ -278,8 +304,12 @@ final class Welcome: Surface {
     updater?.start()
     engine.computerWindow = { [weak self] in self?.app?.main }
     engine.computerPermissions = { [weak self] in self?.app?.localSetup?.explainComputerPermissions() }
-    let previous = saved
-    guard let previous else {
+    goBack()
+  }
+
+  /// To the computer of the last time.
+  func goBack() {
+    guard let previous = saved else {
       if handoffSettings?.localEnvironmentEnabled != false { connect(local: true) }
       return
     }
@@ -302,15 +332,17 @@ final class Welcome: Surface {
     replacing = false
     closeApplication()
     localHost = nil
+    dressWelcome()
     welcome.showLog = false
+    welcome.stalled = false
     welcome.starting = false
-    welcome.local.title = "Use Fox on this Mac"
+    welcome.local.title = NativeStrings.text("Use Fox on this Mac")
     main.styleMask.remove(.fullSizeContentView)
     main.titleVisibility = .visible
     main.title = clientName
     main.subtitle = ""
     NSApp.appearance = nil
-    main.appearance = nil
+    main.appearance = welcome.appearance
     main.contentView = welcome
     if welcome.pairing {
       welcome.field.stringValue = ""
@@ -344,9 +376,10 @@ final class Welcome: Surface {
     if waitingApp != nil { showWelcome() }
     main.contentView = welcome
     welcome.pairing = true
+    welcome.stalled = false
     welcome.starting = false
-    welcome.local.title = "Use Fox on this Mac"
-    welcome.note.stringValue = "Paste a fresh pairing link from the other computer."
+    welcome.local.title = NativeStrings.text("Use Fox on this Mac")
+    welcome.note.stringValue = NativeStrings.text("Paste a fresh pairing link from the other computer.")
     welcome.layoutSubtreeIfNeeded()
     main.makeFirstResponder(welcome.field)
   }
@@ -355,8 +388,9 @@ final class Welcome: Surface {
     task?.cancel()
     self.replacing = replacing
     welcome.showLog = false
+    welcome.stalled = false
     welcome.starting = local
-    welcome.note.stringValue = local ? Welcome.introduction : "Connecting…"
+    welcome.note.stringValue = local ? Welcome.introduction : NativeStrings.text("Connecting…")
     noteBeforeKeychain = nil
     if waitsForKeychain { keychainWaits(true) }
     task = Task { [self] in
@@ -598,7 +632,7 @@ final class Welcome: Surface {
             if local { showEngineError("Fox couldn’t open its local session. Try again.") }
             else {
               askForLink()
-              if link != nil { welcome.note.stringValue = "That link couldn’t be used. Create a fresh pairing link." }
+              if link != nil { welcome.note.stringValue = NativeStrings.text("That link couldn’t be used. Create a fresh pairing link.") }
             }
             return
           case .failed(let text):
@@ -606,14 +640,17 @@ final class Welcome: Surface {
             return
           case .waiting:
             waitingApp?.connection(state)
-            welcome.note.stringValue = "Server unavailable. Retrying…"
+            welcome.stalled = true
+            welcome.note.stringValue = local ? NativeStrings.text("Server unavailable. Retrying…")
+              : NativeStrings.format("%@ can’t be reached. Check that it is on and that this Mac is on its network.",
+                Destination(base: base, environmentID: "", local: false).name)
           case .connecting, .ready: break
           }
         }
       } catch {
         guard !Task.isCancelled else { return }
         if self.replacing { restartEngine() }
-        else if local { showEngineError(error.localizedDescription) }
+        else if local { showEngineError((error as? EngineError)?.words ?? error.localizedDescription) }
         else { showConnectionError(error.localizedDescription) }
       }
     }
@@ -652,13 +689,14 @@ final class Welcome: Surface {
   func showEngineError(_ message: String) {
     showConnectionError(message)
     welcome.starting = false
-    welcome.local.title = "Try again"
+    welcome.local.title = NativeStrings.text("Try again")
     welcome.showLog = true
   }
   private func showConnectionError(_ message: String) {
     if waitingApp != nil { showWelcome() }
     main.contentView = welcome
-    welcome.note.stringValue = message
+    welcome.stalled = false
+    welcome.note.stringValue = NativeStrings.text(message)
   }
   func restartEngine() {
     guard app?.destination?.local == true || localHost != nil else { return }
@@ -817,7 +855,7 @@ final class Welcome: Surface {
         if move != nil { finishMove(sender, restarts: true) } else { sender.reply(toApplicationShouldTerminate: true) }
       } catch {
         app?.front.workspace.report(error.localizedDescription)
-        if app == nil { showEngineError(error.localizedDescription) }
+        if app == nil { showEngineError((error as? EngineError)?.words ?? error.localizedDescription) }
         stayOpen(failed: true)
         sender.reply(toApplicationShouldTerminate: false)
       }

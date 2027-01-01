@@ -20,6 +20,10 @@
       case .stopping: "Fox couldn’t shut down the local server. Show the log and try again."
       }
     }
+    @MainActor var words: String {
+      if case .exited(let code) = self { return NativeStrings.format("Fox stopped (exit %@).", "\(code)") }
+      return NativeStrings.text(localizedDescription)
+    }
   }
 
   private final class EngineNoRedirect: NSObject, URLSessionTaskDelegate {

@@ -15,7 +15,7 @@
     var style: Style { s }
     private let fox, tile: SoftPicture
     private let card: Surface
-    private let dots = Surface()
+    let dots = Surface()
     let heading, instructions, note: NSTextField
     private var waitsForKeychain = false
     let method = NSSegmentedControl(
@@ -124,6 +124,10 @@
         let url = Bundle.main.url(forResource: "privacy-page", withExtension: "txt"),
         let policy = try? String(contentsOf: url, encoding: .utf8)
       else { return }
+      privacy(style, text: policy, on: window)
+    }
+
+    static func privacy(_ style: Style, text policy: String, on window: NSWindow) {
       let dialog = GeneralDialog(style)
       dialog.note("Privacy Policy", heading: true)
       let scroll = NSTextView.scrollableTextView()
@@ -293,6 +297,7 @@
         #endif
         middle(sample, y + 36 + M.underButtons + more)
         middle(policy, y + 36 + M.underButtons + 34 + more)
+        dots.isHidden = dots.frame.intersects(policy.frame)
         return
       }
       instructions.stringValue = hint
@@ -337,6 +342,7 @@
         y += 34
       }
       middle(policy, y)
+      dots.isHidden = dots.isHidden || dots.frame.intersects(policy.frame)
     }
   }
 #endif
