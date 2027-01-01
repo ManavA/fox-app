@@ -634,7 +634,9 @@
     @Test func onlyALoginThatEndsInTheBrowserGoesOnWithoutThePage() throws {
       for (kind, goesOn) in [("antigravity", false), ("antigravity-browser", true), ("cursor", true), ("claude", false), ("codex", true),
         ("device", true), ("consent", false), ("key", false), ("storage", false), ("terminal", false)] {
-        #expect(try Self.waiting(kind).finishesInBrowser == goesOn, "\(kind)")
+        #expect(try Self.waiting(kind).finishesInBrowser(here: true) == goesOn, "\(kind)")
+        // On another computer the last page does not load, so its address has to come back to Fox.
+        #expect(try Self.waiting(kind).finishesInBrowser(here: false) == (goesOn && kind != "antigravity-browser"), "\(kind), another computer")
       }
     }
 

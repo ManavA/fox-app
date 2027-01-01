@@ -568,7 +568,7 @@
       let row = focused
       let flow = auth?.running == true ? auth?.flowId : nil
       let cancelGitHub = row?.driver == "github" && busy && device == nil
-      let browser = auth?.finishesInBrowser == true, prompt = device
+      let browser = auth?.finishesInBrowser(here: local) == true, prompt = device
       let sending = flow != nil && answering == flow
       let past = sending || answered || auth?.phase == "verifying" || unsure != nil && unsure == flow
       let question = auth?.interaction?.id
