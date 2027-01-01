@@ -152,6 +152,30 @@
     },
     {
       "bundles": ["desktop", "web"],
+      "license": "MIT",
+      "name": "Everforest color theme",
+      "sourceUrl": "https://github.com/sainnhe/everforest",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) 2019 sainnhe"]
+        }
+      ]
+    },
+    {
+      "bundles": ["desktop", "web"],
+      "license": "MIT",
+      "name": "Ayu color theme",
+      "sourceUrl": "https://github.com/ayu-theme/vscode-ayu",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) 2016 Ike Kurghinyan"]
+        }
+      ]
+    },
+    {
+      "bundles": ["desktop", "web"],
       "license": "AGPL-3.0-or-later",
       "name": "foxdb",
       "sourceUrl": "https://github.com/ManavA/fox-db",

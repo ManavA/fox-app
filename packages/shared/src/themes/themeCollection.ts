@@ -11,6 +11,7 @@ import { readableTerminalColors } from "../themeColors.ts";
 import * as accessible from "./accessible.ts";
 import { BASIC_THEME, FOX_THEME } from "./basic.ts";
 import * as classics from "./classics.ts";
+import * as quiet from "./quiet.ts";
 import * as terminal from "./terminal.ts";
 import { readableTheme, seedSyntax, type ThemeSeed } from "./themeSeed.ts";
 import * as vivid from "./vivid.ts";
@@ -131,7 +132,13 @@ export type ThemeGroupId = (typeof THEME_GROUP_IDS)[number];
 
 /** The bundled themes in picker order. */
 export const THEME_GROUPS: Readonly<Record<ThemeGroupId, ReadonlyArray<ThemeDefinition>>> = {
-  fox: [FOX_THEME, BASIC_THEME].map(readableTheme),
+  fox: [
+    FOX_THEME,
+    BASIC_THEME,
+    quiet.MIDNIGHT_THEME,
+    quiet.ESPRESSO_THEME,
+    quiet.GRAPHITE_THEME,
+  ].map(readableTheme),
   "t3-code": [T3_CODE_THEME, ...BUILT_IN_THEMES].map(readableTheme),
   classics: [
     classics.CATPPUCCIN_THEME,
@@ -144,6 +151,8 @@ export const THEME_GROUPS: Readonly<Record<ThemeGroupId, ReadonlyArray<ThemeDefi
     classics.KANAGAWA_THEME,
     classics.ROSE_PINE_THEME,
     classics.VESPER_THEME,
+    classics.EVERFOREST_THEME,
+    classics.AYU_THEME,
   ].map(readableTheme),
   vivid: [
     vivid.SYNTHWAVE_THEME,
@@ -153,6 +162,9 @@ export const THEME_GROUPS: Readonly<Record<ThemeGroupId, ReadonlyArray<ThemeDefi
     vivid.GAMING_THEME,
     vivid.RETRO_GAMING_THEME,
     vivid.FUTURISTIC_THEME,
+    vivid.SAKURA_THEME,
+    vivid.AURORA_THEME,
+    vivid.VAPORWAVE_THEME,
   ].map(readableTheme),
   terminal: [
     terminal.AMBER_THEME,
