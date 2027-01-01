@@ -901,6 +901,7 @@ export interface WorkflowDefinition<P = never, A = unknown> {
   readonly triggers: ReadonlyArray<ScheduleTrigger | WebhookTrigger | OpenedTrigger>;
   /** The kinds of question it asks, each with the label a list shows, in the order to show them. */
   readonly asks: AskKinds;
+  readonly plannedSteps?: ReadonlyArray<string>;
   /** How many of its runs may go on at once; undefined for no limit. */
   readonly concurrency: number | undefined;
   /** Fails with the reason as text: by here nothing reads the error but a person. */
@@ -1022,6 +1023,8 @@ export const workflow = <P, PI, A = void, AI = void, EndError = never>(
      * listed as Other.
      */
     readonly asks?: AskKinds;
+    /** Names of the steps this workflow will run, in order. */
+    readonly steps?: ReadonlyArray<string>;
     /** How many runs of this workflow go on at once, across its versions. Later ones queue. */
     readonly concurrency?: number;
     /**
@@ -1043,6 +1046,7 @@ export const workflow = <P, PI, A = void, AI = void, EndError = never>(
     "resumeAfter",
     "triggers",
     "asks",
+    "steps",
     "concurrency",
     "onEnd",
   ]);
@@ -1063,6 +1067,21 @@ export const workflow = <P, PI, A = void, AI = void, EndError = never>(
     durationOf(`workflow("${name}")'s resumeAfter`, rest);
   checkTriggers(name, options.triggers ?? []);
   checkAskKinds(name, options.asks);
+  const steps = options.steps;
+  if (
+    steps !== undefined &&
+    (!Array.isArray(steps) ||
+      steps.some(
+        (step) =>
+          typeof step !== "string" ||
+          step.trim() === "" ||
+          step === END_STEP ||
+          step.startsWith(PLACE_PREFIX),
+      ) ||
+      new Set(steps).size !== steps.length)
+  ) {
+    throw new Error(`workflow("${name}")'s \`steps\` must list distinct, nonempty step names.`);
+  }
   return definitionOf(name, options, body);
 };
 
@@ -1081,6 +1100,7 @@ const definitionOf = <P, PI, A, AI, EndError>(
   resumeAfter: options.resumeAfter ?? DEFAULT_RESUME_AFTER,
   triggers: options.triggers ?? [],
   asks: checkAskKinds(name, options.asks),
+  ...(options.steps === undefined ? {} : { plannedSteps: [...options.steps] }),
   concurrency: options.concurrency,
   onEnd:
     options.onEnd === undefined
