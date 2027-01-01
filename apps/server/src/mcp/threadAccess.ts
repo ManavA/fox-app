@@ -309,11 +309,14 @@ export function assertLiveCaller({ caller, scope }: Caller) {
       );
 }
 
-const runsInFullAccess = (context: Caller) =>
-  context.limits.runtimeMode === "full-access" || context.scope.superAgent === true;
+const runsInFullAccess = (runtimeMode: RuntimeMode, superAgent: boolean | undefined) =>
+  runtimeMode === "full-access" || superAgent === true;
+
+export const permitsFullAccessTools = (limits: CallerLimits, superAgent: boolean | undefined) =>
+  runsInFullAccess(limits.runtimeMode, superAgent) && limits.interactionMode === "default";
 
 export const assertFullAccess = (context: Caller, message: string) =>
-  runsInFullAccess(context) && context.limits.interactionMode === "default"
+  permitsFullAccessTools(context.limits, context.scope.superAgent)
     ? Effect.void
     : Effect.fail(new OrchestratorMcpFailure({ code: "capability_denied", message }));
 
@@ -323,7 +326,8 @@ export const assertFullAccess = (context: Caller, message: string) =>
  */
 export const assertBroadestAccess = (context: Caller, what: string) => {
   const broadest = context.scope.runtimeModeCeiling ?? "full-access";
-  return (runsInFullAccess(context) || !isRuntimeModeAbove(broadest, context.limits.runtimeMode)) &&
+  return (runsInFullAccess(context.limits.runtimeMode, context.scope.superAgent) ||
+    !isRuntimeModeAbove(broadest, context.limits.runtimeMode)) &&
     context.limits.interactionMode === "default"
     ? Effect.void
     : Effect.fail(

@@ -69,6 +69,7 @@ import {
 import { advertisedJsonSchema, pairedAdvertisementName } from "./advertisedJsonSchema.ts";
 import * as McpClientInput from "./McpClientInput.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
+import { permitsFullAccessTools } from "./threadAccess.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolExposure from "./McpToolExposure.ts";
 import * as ToolFailures from "./ToolFailures.ts";
@@ -431,7 +432,11 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     );
   });
   const callerFacts = Effect.fnUntraced(
-    function* (thread: McpInvocationContext.McpThreadCaller, depthLimit: number) {
+    function* (
+      thread: McpInvocationContext.McpThreadCaller,
+      depthLimit: number,
+      superAgent: boolean,
+    ) {
       if (Option.isNone(projections)) return {};
       const store = projections.value;
       const own = yield* store.getThread(thread.threadId);
@@ -446,7 +451,10 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
         depth += 1;
         above = yield* store.getThread(above.lineage.parentThreadId);
       }
-      return { fullAccess: own.runtimeMode === "full-access", deepestWorker: depth >= depthLimit };
+      return {
+        fullAccess: permitsFullAccessTools(own, superAgent),
+        deepestWorker: depth >= depthLimit,
+      };
     },
     Effect.orElseSucceed(() => ({})),
   );
@@ -640,6 +648,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       limited.thread !== undefined &&
       (yield* providerSessions.usesOwnComputerControl(limited.thread.threadId));
     const toolExposure = parseMcpToolExposureMode(request.headers[MCP_TOOL_EXPOSURE_HEADER]);
+    const callerSuperAgent =
+      limited.thread !== undefined && (yield* superAgentCovers(limited.thread.threadId));
     return {
       ...limited,
       questionCursor:
@@ -653,9 +663,10 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       computerControl:
         limited.thread !== undefined && computerControl(limited.thread) && !ownComputerControl,
       ownComputerControl,
-      ...(limited.thread === undefined ? {} : yield* callerFacts(limited.thread, swarmDepthLimit)),
-      superAgent:
-        limited.thread !== undefined && (yield* superAgentCovers(limited.thread.threadId)),
+      ...(limited.thread === undefined
+        ? {}
+        : yield* callerFacts(limited.thread, swarmDepthLimit, callerSuperAgent)),
+      superAgent: callerSuperAgent,
       origin,
       ...(forge === undefined ? {} : { forge }),
       ...(toolExposure === undefined ? {} : { toolExposure }),
