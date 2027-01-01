@@ -66,7 +66,7 @@ final class TranscriptQuestionCard: Surface, NSTextFieldDelegate {
     put(title, 14, 8, width - 28, 28)
     var y: CGFloat = 41
     if state.expanded {
-      let prompt = NSTextField(wrappingLabelWithString: question.text)
+      let prompt = MaskingLabel(wrappingLabelWithString: question.text)
       prompt.font = style.font()
       prompt.textColor = style.text
       prompt.isSelectable = true
@@ -99,7 +99,7 @@ final class TranscriptQuestionCard: Surface, NSTextFieldDelegate {
         put(button, 14, y, measure, 24)
         y += 25
         if let description = choice.description, !description.isEmpty {
-          let detail = NSTextField(wrappingLabelWithString: description)
+          let detail = MaskingLabel(wrappingLabelWithString: description)
           detail.font = style.font(-2)
           detail.textColor = style.muted
           let available = max(1, measure - 22)

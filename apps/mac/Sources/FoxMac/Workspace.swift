@@ -652,6 +652,7 @@ final class Workspace: Surface {
     self.tabs = tabs
     self.live = live
     if live { NativeStrings.choice = p.language }
+    if live { ScreenMask.on = p.broadcastMode == true }
     let style = Style(p)
     s = style
     sidebar = SourceList(style)
@@ -1203,6 +1204,7 @@ final class Workspace: Surface {
   func apply(_ value: Preferences, refreshSettings: Bool = true, appearancePreview: Preferences? = nil) {
     updateLayoutPreferences(value)
     if live { NativeStrings.choice = value.language }
+    if live { ScreenMask.on = value.broadcastMode == true }
     s = Style(appearancePreview ?? value)
     configure()
     owner?.applyChromeAppearance(refreshSettings: refreshSettings)

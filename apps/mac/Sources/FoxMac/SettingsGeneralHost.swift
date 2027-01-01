@@ -170,6 +170,9 @@ extension Settings {
   func generalPrivacyRows(_ rows: SettingsRows) {
     rows.section("Privacy & telemetry")
     generalTelemetryRows(rows)
+    generalToggle(rows, "Hide private details",
+      "Hides detected emails, IP addresses, amounts and keys on screen. Some may still show. Sent and copied text stays unchanged.",
+      value: workspace.p.broadcastMode == true, key: \.broadcastMode, defaultValue: false)
 
     superAgentRow(rows)
   }

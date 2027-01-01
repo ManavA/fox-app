@@ -101,7 +101,7 @@ final class PageNote: NSTextField, Fitted {
   }
 }
 
-final class PageMarkdown: NSTextView, NSTextViewDelegate, Fitted {
+final class PageMarkdown: MaskingText, NSTextViewDelegate, Fitted {
   private var measured: (width: CGFloat, height: CGFloat)?
 
   static func make(_ text: String, _ style: Style) -> PageMarkdown {

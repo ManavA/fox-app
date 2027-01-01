@@ -217,7 +217,7 @@ final class DiffCell: Surface {
     paragraph.alignment = .right
     return paragraph
   }()
-  private let text = NSTextField(labelWithString: "")
+  private let text = MaskingLabel(labelWithString: "")
   private(set) var plus: DiffCommentButton?
   weak var owner: ChangesInlineDiff?
   var grab: ((Bool) -> Void)?

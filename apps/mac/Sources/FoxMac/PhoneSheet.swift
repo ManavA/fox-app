@@ -270,11 +270,11 @@ final class PhoneSheet {
     }
     dialog.note(session == nil ? "Use Fox on your phone" : "Open on another device", heading: true)
     if session == nil { for device in earlier.prefix(3) { dialog.add(PhoneMark(device, style: style), height: 36) } }
-    if base != nil { dialog.note(session == nil ? "Scan this with the Fox app or the camera." : "Scan this with the camera of the other device.") }
+    if base != nil, !ScreenMask.on { dialog.note(session == nil ? "Scan this with the Fox app or the camera." : "Scan this with the camera of the other device.") }
     if permissions.contains("access:write") {
       if session != nil { access() }
       way()
-      if base != nil { picture() } else { missing() }
+      if base == nil { missing() } else if ScreenMask.on { dialog.note(Self.hiddenCode) } else { picture() }
     } else {
       dialog.note("This connection may not add devices. Open this page on the computer that runs Fox.")
     }
@@ -314,6 +314,7 @@ final class PhoneSheet {
   }
 
   private static let side: CGFloat = 196
+  static let hiddenCode = "The code is hidden. Turn off “Hide private details” in Settings to scan it."
 
   private func picture() {
     let row = Surface(), side = Self.side, edge = side + 24

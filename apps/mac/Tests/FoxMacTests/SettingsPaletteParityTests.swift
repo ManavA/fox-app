@@ -130,6 +130,7 @@ struct SettingsPaletteParityTests {
         "alerts": true, "alertKinds": ["requests": false],
         "alertSound": "Glass", "terminalColors": "Dark", "needsYouAlert": "off",
         "doneAlert": "off", "failedAlert": "off", "confirmThreadDelete": false,
+        "broadcastMode": true,
         "optionMeta": true, "diffLayout": "split",
         "confirmThreadUnpin": true, "confirmThreadArchive": true, "sidebarProjectSortOrder": "manual",
         "confirmQuit": "direct", "hiddenNavigationEntries": ["usage"],

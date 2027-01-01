@@ -138,7 +138,7 @@ import FoxKit
 }
 
 /// Source text with its line numbers drawn beside it, so the text itself stays as in the file.
-final class SourceText: NSTextView {
+final class SourceText: MaskingText {
   private var starts = [0]
   private var numberStyle: [NSAttributedString.Key: Any] = [:]
   private(set) var gutter: CGFloat = 0

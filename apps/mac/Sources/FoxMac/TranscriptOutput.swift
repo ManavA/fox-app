@@ -37,7 +37,7 @@ extension MessageRow {
     let inset = Self.outputInset
     var y: CGFloat = s.terminal ? 0 : 6
     if state.showCommand, let command {
-      let label = NSTextField(wrappingLabelWithString: "")
+      let label = MaskingLabel(wrappingLabelWithString: "")
       label.attributedStringValue = s.highlight(command, language: language, inlineShell: language == "shell")
       label.isSelectable = true
       let height = ceil(label.cell!.cellSize(

@@ -37,7 +37,7 @@ import UniformTypeIdentifiers
   }
 }
 
-final class Editor: NSTextView {
+final class Editor: MaskingText {
   override var acceptsFirstResponder: Bool { super.acceptsFirstResponder && !isHiddenOrHasHiddenAncestor }
   var intake: ((NSPasteboard) -> Bool)?
   var mention: ((String, String) -> Bool)?

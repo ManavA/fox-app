@@ -128,6 +128,7 @@ struct Preferences: Codable {
   var doneAlert: AlertMode?
   var failedAlert: AlertMode?
   var confirmThreadDelete: Bool?
+  var broadcastMode: Bool?
   var confirmTerminalClose: Bool?
   var paneHeadersOnHover: Bool?
   var confirmThreadUnpin: Bool?
@@ -321,7 +322,7 @@ struct Preferences: Codable {
       || browserSearchEngine != other.browserSearchEngine || browserCustomSearchUrl != other.browserCustomSearchUrl
       || hiddenNavigationEntries != other.hiddenNavigationEntries
       || sidebarProjectGroupingMode != other.sidebarProjectGroupingMode
-      || usageLimitsShowUsed != other.usageLimitsShowUsed
+      || usageLimitsShowUsed != other.usageLimitsShowUsed || broadcastMode != other.broadcastMode
       || density != other.density
       || sidebarAgentsByState != other.sidebarAgentsByState
       || chatDetail != other.chatDetail

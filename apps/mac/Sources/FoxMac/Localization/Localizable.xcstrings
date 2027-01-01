@@ -1,6 +1,42 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Hide private details": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Private Angaben verbergen"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Ocultar datos privados"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Masquer les informations privées"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "個人情報を隠す"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "개인 정보 가리기"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Ukryj prywatne dane"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Ocultar dados privados"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Скрывать личные данные"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Dölj privata uppgifter"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "隐藏私人信息"}}
+    } },
+    "Hides detected emails, IP addresses, amounts and keys on screen. Some may still show. Sent and copied text stays unchanged.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Verbirgt erkannte E-Mail-Adressen, IP-Adressen, Beträge und Schlüssel auf dem Bildschirm. Einige können sichtbar bleiben. Gesendeter und kopierter Text bleibt unverändert."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Oculta en pantalla los correos, direcciones IP, importes y claves detectados. Algunos pueden seguir visibles. El texto enviado y copiado no cambia."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Masque à l’écran les e-mails, adresses IP, montants et clés détectés. Certains peuvent rester visibles. Le texte envoyé et copié reste inchangé."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "検出したメールアドレス、IPアドレス、金額、キーを画面上で隠します。一部は表示されることがあります。送信やコピーする文章は変わりません。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "감지된 이메일, IP 주소, 금액, 키를 화면에서 가립니다. 일부는 계속 보일 수 있습니다. 보내거나 복사한 텍스트는 바뀌지 않습니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Ukrywa na ekranie wykryte adresy e-mail, adresy IP, kwoty i klucze. Niektóre mogą pozostać widoczne. Wysłany i skopiowany tekst się nie zmienia."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Oculta na tela e-mails, endereços IP, valores e chaves detectados. Alguns ainda podem aparecer. O texto enviado e copiado não muda."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Скрывает на экране найденные адреса почты, IP-адреса, суммы и ключи. Некоторые могут остаться видны. Отправленный и скопированный текст не меняется."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Döljer upptäckta e-postadresser, IP-adresser, belopp och nycklar på skärmen. Vissa kan fortfarande synas. Skickad och kopierad text ändras inte."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "在屏幕上隐藏检测到的邮箱、IP 地址、金额和密钥。部分内容仍可能显示。发送和复制的文字保持不变。"}}
+    } },
+    "The code is hidden. Turn off “Hide private details” in Settings to scan it.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Der Code ist verborgen. Schalte „Private Angaben verbergen“ in den Einstellungen aus, um ihn zu scannen."}},
+      "es": {"stringUnit": {"state": "translated", "value": "El código está oculto. Desactiva «Ocultar datos privados» en Ajustes para escanearlo."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Le code est masqué. Désactivez « Masquer les informations privées » dans les réglages pour le scanner."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "コードは隠れています。読み取るには、設定で「個人情報を隠す」をオフにしてください。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "코드가 가려져 있습니다. 스캔하려면 설정에서 ‘개인 정보 가리기’를 끄세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Kod jest ukryty. Wyłącz „Ukryj prywatne dane” w Ustawieniach, aby go zeskanować."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "O código está oculto. Desative “Ocultar dados privados” nos Ajustes para escaneá-lo."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Код скрыт. Чтобы отсканировать его, выключите «Скрывать личные данные» в настройках."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Koden är dold. Stäng av ”Dölj privata uppgifter” i Inställningar för att skanna den."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "二维码已隐藏。请在设置中关闭“隐藏私人信息”后再扫描。"}}
+    } },
     "It can sign back in through Fox Connect, because approval is off.": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Er kann sich über Fox Connect wieder anmelden, weil die Genehmigung deaktiviert ist."}},
       "es": {"stringUnit": {"state": "translated", "value": "Puede volver a iniciar sesión con Fox Connect, porque la aprobación está desactivada."}},

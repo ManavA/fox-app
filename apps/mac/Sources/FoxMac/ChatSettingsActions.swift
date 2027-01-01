@@ -514,7 +514,7 @@ extension Inspector {
   }
 }
 
-final class ChatLinkLabel: NSTextField {
+final class ChatLinkLabel: MaskingLabel {
   var openLink: ((ChatLink, Bool) -> Void)?
 
   override func draw(_ dirtyRect: NSRect) {

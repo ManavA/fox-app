@@ -90,14 +90,14 @@ final class CenteredLines: NSObject, NSLayoutManagerDelegate, Sendable {
 }
 
 @MainActor
-final class TranscriptLabel: NSTextField {
+final class TranscriptLabel: MaskingLabel {
   override func draw(_ dirtyRect: NSRect) {
     NSGraphicsContext.withoutFontSmoothing { super.draw(dirtyRect) }
   }
 }
 
 @MainActor
-final class TranscriptText: NSTextView, NSTextViewDelegate {
+final class TranscriptText: MaskingText, NSTextViewDelegate {
   var chipRadius = Measures.highlightRadius
   var openFile: ((TranscriptFileLink) -> Void)?
   var openLink: ((ChatLink, Bool) -> Void)?

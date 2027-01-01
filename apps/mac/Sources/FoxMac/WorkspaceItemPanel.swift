@@ -79,7 +79,7 @@ final class WorkspaceItemPanel: Surface {
       icon.setAccessibilityRole(.checkBox)
       icon.setAccessibilityLabel(step.text)
       icon.setAccessibilityValue(complete)
-      let label = NSTextField(wrappingLabelWithString: step.text)
+      let label = MaskingLabel(wrappingLabelWithString: step.text)
       label.font = style.font()
       label.textColor = style.text
       let width = max(0, tasks.bounds.width - 31)
