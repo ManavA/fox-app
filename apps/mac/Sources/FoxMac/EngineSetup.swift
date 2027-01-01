@@ -68,7 +68,8 @@
       if local || server === controller.workspace.server as? RemoteServer {
         model.openSettings = { [weak self, weak controller] row in
           self?.window.close()
-          controller?.openSettings(.agents, target: "Providers", provider: row.id)
+          controller?.openSettings(.agents, target: "Providers", provider: row.id,
+            environment: controller?.homeID)
         }
       }
       model.runCommand = { [weak self] command, row in self?.run(command, title: row.title, row: row) }
@@ -92,6 +93,7 @@
       if let onSummary { embeddedSummary = onSummary }
       fromSettings = false
       model.style = controller?.workspace.s
+      model.hidePrivateDetails = controller?.workspace.p.broadcastMode == true
       return NSHostingView(rootView: AgentSetupPage(model: model, embedded: true, onSummary: embeddedSummary))
     }
 
@@ -113,13 +115,15 @@
       else { displayPage() }
     }
 
-    func manage(_ row: SetupRow, github: GitHubSetup? = nil, computer: String? = nil) {
+    func manage(_ row: SetupRow, github: GitHubSetup? = nil, computer: String? = nil,
+      question: AgentSetupModel.Question? = nil) {
       guard terminal == nil else { return }
       let main = server === controller?.workspace.server as? RemoteServer
       if let name = computer ?? (main ? controller?.homeName : nil), !name.isEmpty { model.computer = name }
       fromSettings = true
       if row.driver == "github" { model.github = github }
-      model.select(row, signIn: true)
+      model.select(row, signIn: question == nil)
+      model.confirming = question
       displayPage()
       window.makeKeyAndOrderFront(nil)
     }
@@ -130,6 +134,7 @@
 
     private func displayPage() {
       model.style = controller?.workspace.s
+      model.hidePrivateDetails = controller?.workspace.p.broadcastMode == true
       window.appearanceSource = controller?.main
       window.title = fromSettings ? model.focused?.title ?? "Agents" : "Agents"
       window.contentView = NSHostingView(

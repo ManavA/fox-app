@@ -637,6 +637,7 @@ import FoxKit
           workspace.providers = try await workspace.server.providers()
         }
         if let owner = workspace.owner { owner.children.forEach(owner.sync) }
+        (preferences as? SettingsWindow)?.settings.refreshAgentAvailability()
         if workspace.hasShell { workspace.displayTab() }
         refillLaunchMenus()
       } catch {
@@ -841,6 +842,10 @@ import FoxKit
     let window = (preferences as? SettingsWindow) ?? SettingsWindow(workspace)
     preferences = window
     let settings = window.settings
+    if page == .agents {
+      settings.hostState.requiresExactProvider = provider != nil
+      settings.hostState.exactProviderEnvironment = provider == nil ? nil : environment
+    }
     if let provider { settings.hostState.provider = provider }
     if let environment { settings.sourceControl.environment = environment }
     if let page {

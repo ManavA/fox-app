@@ -33,6 +33,7 @@ sockets.on("connection", (connection) => {
   const subscribers = new Map();
   let flow = 0;
   let failCancel = false;
+  let failLogout = false;
   let stopping = false;
   let method;
   let failSettings = false;
@@ -172,6 +173,10 @@ sockets.on("connection", (connection) => {
       publish({});
       return exit(id, {});
     }
+    if (tag === "fixture.failLogout") {
+      failLogout = true;
+      return exit(id, {});
+    }
     if (tag === "fixture.failCancel") {
       failCancel = true;
       return exit(id, {});
@@ -275,6 +280,7 @@ sockets.on("connection", (connection) => {
       case "sourceControl.signInWait":
         return;
       case "provider.auth.logout":
+        if (failLogout) return refuse(id, "The agent refused sign-out.");
         if (payload.instanceId === "slow") return setTimeout(() => exit(id, state), 33_000);
         publish({
           phase: "idle",

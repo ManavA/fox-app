@@ -33,6 +33,8 @@ final class Settings: Surface, NSSearchFieldDelegate {
     #if !FOX_STORE
       case snapshots = "Snapshots"
     #endif
+
+    var title: String { self == .agents ? "Agents & accounts" : rawValue }
   }
   var generalShortcutStatus: String?
   let generalHostAPI: (any GeneralHostAPI)?
@@ -116,6 +118,15 @@ final class Settings: Surface, NSSearchFieldDelegate {
   let clearSearch = ActionButton()
   private var sidebarButtons: [(page: Page?, button: SettingsSidebarButton)] = []
   private weak var serverRow: SettingsSidebarButton?
+  private var showedAgentNotice = false
+  private var needsAgentNotice: Bool {
+    workspace.connected && !workspace.awaitsAgents
+      && !workspace.places.contains { $0.facts.connected && $0.facts.providers.contains(where: \.acceptsMessages) }
+  }
+
+  func refreshAgentAvailability() {
+    if showedAgentNotice != needsAgentNotice { renderSelection() }
+  }
   var targetRow: String?
   private var activeResult = 0
   var projectSettings = ProjectSettingsState()
@@ -195,6 +206,10 @@ final class Settings: Surface, NSSearchFieldDelegate {
       keyboardWhenPopover?.close()
     }
     page = item
+    if item == .agents, target == nil {
+      hostState.requiresExactProvider = false
+      hostState.exactProviderEnvironment = nil
+    }
     if item == .scheduling, target?.hasPrefix("scheduled-task:") == true { hostState.scheduleProject = nil }
     if target == "Show skills in the / menu" { composerAdvancedExpanded = true }
     if item == .appearance {
@@ -348,7 +363,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
     window?.tintTitleBar(workspace.s.settingsGround)
-    window?.title = NativeStrings.text(page.rawValue)
+    window?.title = NativeStrings.text(page.title)
     if window == nil { endAppearancePreview() }
   }
   override func cancelOperation(_ sender: Any?) {
@@ -443,6 +458,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     selection.paint(s.sidebar)
     selection.setAccessibilityLabel(NativeStrings.text("Settings sections"))
     let width = navigationWidth
+    showedAgentNotice = needsAgentNotice
     var y: CGFloat = 0
     var selectedButton: NSView?
     func addItem(
@@ -450,6 +466,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
       action: @escaping () -> Void
     ) {
       let title = server ? title : NativeStrings.text(title)
+      let needsAgent = page == .agents && !searching && showedAgentNotice
       let button = SettingsSidebarButton()
       button.title = ""
       button.isBordered = false
@@ -457,7 +474,8 @@ final class Settings: Surface, NSSearchFieldDelegate {
       button.action = #selector(ActionButton.invoke)
       button.run = action
       button.move = { [weak self] in self?.moveSidebarFocus($0) }
-      button.setAccessibilityLabel([title, subtitle].compactMap { $0 }.joined(separator: ", "))
+      button.setAccessibilityLabel([title, subtitle, needsAgent ? NativeStrings.text("No agent is ready") : nil]
+        .compactMap { $0 }.joined(separator: ", "))
       button.setAccessibilitySelected(selected)
       if selected { selectedButton = button }
       button.paint(selected ? s.sidebarSelected : .clear, s.corner(9))
@@ -481,7 +499,13 @@ final class Settings: Surface, NSSearchFieldDelegate {
       let label = s.label(title, -2, s.sidebarText, selected || server ? .semibold : .medium)
       label.setAccessibilityElement(false)
       let tall = ceil(label.intrinsicContentSize.height)
-      button.put(label, left, subtitle == nil ? floor((32 - tall) / 2) : 5, width - left - 26, tall)
+      button.put(label, left, subtitle == nil ? floor((32 - tall) / 2) : 5, width - left - (needsAgent ? 34 : 26), tall)
+      if needsAgent {
+        let mark = NSImageView(image: NSImage(systemSymbolName: "exclamationmark.circle.fill", accessibilityDescription: nil) ?? NSImage())
+        mark.contentTintColor = s.amber
+        mark.setAccessibilityElement(false)
+        button.put(mark, width - 44, 9, 14, 14)
+      }
       if let subtitle {
         let detail = s.label(subtitle, -4, s.sidebarMuted)
         detail.setAccessibilityElement(false)
@@ -509,7 +533,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
           if !advancedExpanded { continue }
         }
         for item in group.pages where pageIsAvailable(item) {
-          addItem(item.rawValue, icon: item.icon, selected: item == page.sidebarPage, page: item) {
+          addItem(item.title, icon: item.icon, selected: item == page.sidebarPage, page: item) {
             [weak self] in self?.select(item)
           }
         }
@@ -523,7 +547,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
       for (index, item) in searchResults.enumerated() {
         addItem(
           item.title, icon: item.page.icon, selected: index == activeResult, page: item.page,
-          subtitle: item.row == nil ? nil : NativeStrings.text(item.page.rawValue)
+          subtitle: item.row == nil ? nil : NativeStrings.text(item.page.title)
         ) { [weak self] in
           self?.select(item.page, target: item.row)
         }
@@ -553,7 +577,9 @@ final class Settings: Surface, NSSearchFieldDelegate {
   private var serverStatus: String { NativeStrings.text(workspace.connected ? "Running" : "Not connected") }
 
   func refreshServerRow() {
-    guard serverRow?.accessibilityLabel() != serverName + ", " + serverStatus else { return }
+    guard serverRow?.accessibilityLabel() != serverName + ", " + serverStatus else {
+      return refreshAgentAvailability()
+    }
     renderSelection()
     if workspace.live, workspace.connected { Task { await checkOfferedPages() } }
   }
@@ -636,7 +662,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     addSubview(navigationFade)
     navigationTopFade.show(s.sidebar, solid: .top)
     addSubview(navigationTopFade)
-    let name = NativeStrings.text(page.rawValue)
+    let name = NativeStrings.text(page.title)
     window?.title = name
     title.stringValue = name
     title.font = s.font(5, .semibold)

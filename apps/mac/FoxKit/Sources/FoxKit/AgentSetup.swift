@@ -4,6 +4,9 @@ package struct SetupAgent: Decodable, Sendable, Identifiable {
   package struct Auth: Decodable, Sendable {
     package let status: String
     package let canLogout: Bool?
+    package let email: String?
+    package let type: String?
+    package var usesAPIKey: Bool { ["apiKey", "api-key", "api_key"].contains(type ?? "") }
   }
   package struct Capabilities: Decodable, Sendable {
     package let canAuthenticate: Bool
@@ -31,6 +34,7 @@ package struct SetupAgent: Decodable, Sendable, Identifiable {
 package struct AgentSignIn: Decodable, Sendable {
   package struct Method: Decodable, Sendable, Identifiable {
     package let id, name: String
+    package let accountEmail: String?
   }
   package struct Interaction: Decodable, Sendable {
     package struct Field: Decodable, Sendable {

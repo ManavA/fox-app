@@ -226,6 +226,15 @@
       #expect(shown.contains { $0.contains("Switch account") }, "\(shown)")
     }
 
+    @Test func aSignedInAccountRespectsPrivateDetails() throws {
+      let model = AgentSetupModel(server: nil)
+      var row = try Self.row("codex", auth: "authenticated")
+      row.accountEmail = "reader@example.test"
+      #expect(model.accountEmail(row) == "reader@example.test")
+      model.hidePrivateDetails = true
+      #expect(model.accountEmail(row) == nil)
+    }
+
     @Test func aLaterSignOutIsNotShownAsSignedIn() async throws {
       let model = AgentSetupModel(server: nil)
       model.focused = try Self.row("codex")
@@ -453,7 +462,7 @@
         model.select(try Self.row("codex", auth: "authenticated", name: "Codex"))
         try await wait("No methods.") { model.auth != nil }
         model.confirming = .signOut
-        #expect(try await page(model).contains { $0.contains("Sign out of Codex on") })
+        #expect(try await page(model).contains { $0.contains("Sign out of Codex?") })
         #expect(try await calls(server, "provider.auth.logout").isEmpty)
         model.signOut()
         try await wait("It did not finish.") { model.confirming == nil && !model.busy }
@@ -649,6 +658,31 @@
       model.start(row, method: "chatgpt")
       try await wait("It did not start.") { model.auth?.phase == "waiting" && !model.busy }
       model.clear()
+    }
+
+    @Test(.enabled(if: fixture), arguments: [false, true])
+    func browserCompletionKeepsTheSelectedAgentUntilContinue(_ setUpAll: Bool) async throws {
+      try await withServer { server in
+        let model = AgentSetupModel(server: server)
+        let codex = try Self.row("codex", name: "Codex")
+        let later = try Self.row("claudeAgent", name: "Claude Code")
+        model.agents = [codex, later]
+        model.loaded = true
+        model.openURL = { _ in true }
+        if setUpAll { model.onboardingQueue = [later] }
+        model.select(codex)
+        try await wait("No sign-in methods.") { model.auth != nil }
+        model.start(codex, method: "chatgpt")
+        try await wait("It did not start.") { model.auth?.phase == "waiting" && !model.busy }
+        try await finish(server, "succeeded")
+        try await wait("It did not complete.") { model.auth?.phase == "succeeded" }
+        model.agents = [try Self.row("codex", auth: "authenticated", name: "Codex"), later]
+        #expect(model.focused?.id == codex.id)
+        #expect(model.onboardingQueue.map(\.id) == (setUpAll ? [later.id] : []))
+        let shown = try await page(model, embedded: true)
+        #expect(shown.contains { $0.contains("Signed in") }, "\(shown)")
+        #expect(shown.contains("Next agent") == setUpAll, "\(shown)")
+      }
     }
 
     @Test(.enabled(if: fixture)) func aBrowserLoginGoesOnWithoutThePage() async throws {
@@ -895,6 +929,26 @@
       }
     }
 
+    @Test(.enabled(if: fixture), arguments: [false, true])
+    func switchingWaitsForSignOutAndKeepsTheAccountOnFailure(_ denied: Bool) async throws {
+      try await withServer { server in
+        if denied { let _: [String: String] = try await server.read("fixture.failLogout", [String: String]()) }
+        let model = AgentSetupModel(server: server)
+        let row = try Self.row("antigravity", auth: "authenticated")
+        model.openURL = { _ in true }
+        model.select(row)
+        try await wait("No methods.") { model.auth != nil }
+        model.confirming = .switchAccount
+        #expect(try await calls(server, "provider.auth.logout").isEmpty)
+        model.signOut(switchAccount: true)
+        try await wait("Switching did not finish.") { !model.busy }
+        let used = try await calls(server, "provider.auth.logout", "provider.auth.start")
+        #expect(used.map(\.tag) == (denied ? ["provider.auth.logout"] : ["provider.auth.logout", "provider.auth.start"]))
+        #expect(model.signedIn(row) == denied)
+        #expect(model.failure == (denied ? "The agent refused sign-out." : nil))
+      }
+    }
+
     @Test(.enabled(if: fixture)) func aSignOutThatIsNotConfirmedSaysSo() async throws {
       try await withServer { server in
         let model = AgentSetupModel(server: server)
@@ -941,15 +995,15 @@
     }
 
     @Test(arguments: [("claudeAgent", "Claude Code"), ("codex", "Codex"), ("githubCopilot", "Copilot")])
-    func signOutNamesTheComputerAndTheTerminalProgram(_ driver: String, _ name: String) async throws {
+    func signOutNamesTheAgentAndTheTerminalProgram(_ driver: String, _ name: String) async throws {
       let model = AgentSetupModel(server: nil)
       model.computer = "Studio Mac"
       model.focused = try Self.row(driver, auth: "authenticated", name: "Work", canLogout: true)
       model.auth = .idle
       model.confirming = .signOut
       let text = try await page(model).joined(separator: " ")
-      #expect(text.contains("Sign out of Work on Studio Mac?"), "\(text)")
-      #expect(text.contains("This also signs out \(name) in the terminal"), "\(text)")
+      #expect(text.contains("Sign out of Work?"), "\(text)")
+      #expect(text.contains("This may also sign you out of \(name) in the command line"), "\(text)")
     }
 
     @Test func lostModelsAreNotReplacedWithoutThePerson() throws {
@@ -1017,8 +1071,8 @@
         model.focused = try Self.row(driver, auth: auth, canAuthenticate: can, canLogout: allowed)
         model.auth = .idle
         let text = try await page(model)
-        #expect(text.contains("Sign out") == offered, "\(driver) \(auth): \(text)")
-        #expect(text.contains { $0.contains("GitHub CLI") } == (driver == "githubCopilot" && allowed == false), "\(text)")
+        #expect(text.contains(where: { $0.hasSuffix("Sign out") }) == offered, "\(driver) \(auth): \(text)")
+        #expect(text.contains { $0.contains("GitHub manages this sign-in") } == (driver == "githubCopilot" && allowed == false), "\(text)")
       }
     }
 
@@ -1073,7 +1127,7 @@
       #expect(question.contains("Copilot found no system keychain on Studio Mac"), "\(question)")
       model.take(.idle)
       model.confirming = .signOut
-      #expect(try await page(model).joined(separator: " ").contains("Sign out of Copilot on Studio Mac?"))
+      #expect(try await page(model).joined(separator: " ").contains("Sign out of Copilot?"))
     }
 
     @Test func modelsSayWhatTheyCost() throws {
@@ -1139,27 +1193,33 @@
         ("storage", "codex", try Self.waiting("storage"), true),
         ("links", "antigravity", try Self.waiting("antigravity"), true),
         ("signedin", "codex", try Self.state("idle", methods: Self.codexWays), true),
+        ("all-signedin", "codex", try Self.state("idle", methods: Self.codexWays), true),
         ("signout", "codex", try Self.state("idle", methods: Self.codexWays), true),
         ("savedkey", "kiro", .idle, true),
         ("vendor", "deepseek", .idle, true),
         ("list", "", .idle, true),
       ]
+      let selectedStates = env["FOX_SIGNIN_STATES"]?.split(separator: ",").map(String.init)
       NativeStrings.choice = env["FOX_SIGNIN_LANGUAGE"]
       defer { NativeStrings.choice = nil }
       for dark in [false, true] {
         var preferences = Preferences()
         preferences.mode = dark ? .dark : .light
-        for (name, driver, state, opens) in states {
+        for (name, driver, state, opens) in states where selectedStates?.contains(name) != false {
           func prepare(_ model: AgentSetupModel) {
             model.openURL = { _ in opens }
             model.openSettings = { _ in }
             model.computer = "Studio Mac"
             model.focused = model.agents.first { $0.id == driver }
             model.wantsPage = true
-            if ["signedin", "signout", "savedkey", "vendor"].contains(name),
-              let row = try? Self.row(driver == "deepseek" ? "claudeAgent" : driver, auth: "authenticated", canAuthenticate: driver == "codex",
+            if ["signedin", "all-signedin", "signout", "savedkey", "vendor"].contains(name),
+              var row = try? Self.row(driver == "deepseek" ? "claudeAgent" : driver, auth: "authenticated", canAuthenticate: driver == "codex",
                 name: ["codex": "Codex", "kiro": "Kiro"][driver] ?? "DeepSeek", vendor: driver == "deepseek" ? driver : nil)
             {
+              if driver == "codex" { row.accountEmail = "reader@example.test" }
+              if name == "all-signedin", let next = try? Self.row("claudeAgent", name: "Claude Code") {
+                model.onboardingQueue = [next]
+              }
               model.focused = row
               model.agents = [row]
             }
@@ -1209,6 +1269,33 @@
           view.layoutSubtreeIfNeeded()
           try await Task.sleep(for: .milliseconds(80))
           try OverlayPictures.save(OverlayPictures.picture(view), to: root.appending(path: "window-\(name)-\(dark ? "dark" : "light").png"))
+        }
+        if Self.fixture {
+          try await withServer { server in
+            let app = Application(server: server, live: false)
+            defer { app.main.close() }
+            preferences.language = env["FOX_SIGNIN_LANGUAGE"]
+            app.workspace.apply(preferences)
+            app.workspace.connected = true
+            app.workspace.permissions = ["providers:manage"]
+            let settings = Settings(app.workspace)
+            let target = try #require(settings.projectTargets.first)
+            let fixture = try JSONDecoder().decode(JSONValue.self, from: Data(
+              #"{"providers":[{"instanceId":"codex","displayName":"Codex","driver":"codex","status":"ready","installed":true,"enabled":true,"auth":{"status":"authenticated","email":"reader@example.test","canLogout":true},"setup":{"canAuthenticate":true},"models":[{"slug":"test-model","name":"Test model"}]}]}"#.utf8))
+            app.workspace.providers = (fixture["providers"]?.elements ?? []).compactMap { $0.decode(Provider.self) }
+            settings.hostState.answers[HostQuery("server.getConfig").key(target.id)] = fixture
+            settings.hostState.loaded.insert(target.id)
+            let size = settings.idealSize
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            window.contentView = settings
+            settings.select(.agents)
+            settings.layoutSubtreeIfNeeded()
+            try OverlayPictures.save(OverlayPictures.picture(settings),
+              to: root.appending(path: "settings-accounts-\(dark ? "dark" : "light").png"))
+          }
         }
         let vendor = try JSONDecoder().decode(OnboardingVendor.self, from: Data(
           #"{"status":"ok","models":[],"plan":"go","plans":[{"plan":"go","models":[{"slug":"a","name":"Model A","contextWindowTokens":128000},{"slug":"b","name":"Model B","contextWindowTokens":1048576}]},{"plan":"payg","models":[]}]}"#.utf8))

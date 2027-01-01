@@ -1339,9 +1339,10 @@ extension Workspace {
           vendor: provider?.vendor ?? chat.rememberedModel?.vendor)
         chat.transcript.root = info?.worktreePath ?? chat.existingCheckout?.worktreePath
         ?? shell.projects.first { $0.id == info?.projectID }?.path
-        chat.openAgentSettings = { [weak self] in
-          guard let self, let owner else { return }
-          owner.showAgentOnboarding()
+        chat.openAgentSettings = { [weak self, weak chat] instance in
+          guard let owner = self?.owner?.root, let chat else { return }
+          owner.openSettings(.agents, target: instance.map { _ in "Account" }, provider: instance,
+            environment: ComputerID.computer(chat.id) ?? owner.homeID)
         }
         chat.configureModels(place.providers, info?.model ?? (chat.draft.newChat != nil
           ? chat.draft.selection ?? place.defaultModel(root.p) : nil))

@@ -574,12 +574,13 @@ struct ModelPickerSection: Identifiable {
           if online && (catalog.isEmpty || sections.contains(where: { $0.status != nil })
             || provider?.models.isEmpty == true || provider?.updateRequiredModels?.isEmpty == false) {
             if let provider, signsIn(provider) {
-              linkRow(signInTitle(provider), "person.crop.circle") {
+              linkRow("Open agent settings", "person.crop.circle") {
                 close()
                 signIn?(provider)
               }
+            } else {
+              setupRow("Open agent settings", "arrow.up.right")
             }
-            setupRow("Open agent settings", "arrow.up.right")
           }
           else if online && !searching { setupRow("Set up another agent", "plus") }
         }
@@ -597,11 +598,6 @@ struct ModelPickerSection: Identifiable {
 
   func signsIn(_ agent: Provider) -> Bool {
     signIn != nil && canSignIn(agent) && !searching && agent.auth?.status == "unauthenticated" && agent.enabled != false && agent.installed != false
-  }
-
-  private func signInTitle(_ agent: Provider) -> String {
-    agent.driver == "codex" ? "Sign in with ChatGPT"
-      : NativeStrings.text("Sign in to %@").replacingOccurrences(of: "%@", with: agent.title)
   }
 
   @ViewBuilder private func setupRow(_ title: String, _ symbol: String) -> some View {

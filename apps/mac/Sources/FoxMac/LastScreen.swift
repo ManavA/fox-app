@@ -10,6 +10,7 @@ struct LastScreen: Codable {
     var traits: [String]
     var title, driver: String
     var vendor: String?
+    var instanceID: String? = nil
   }
   struct Screen: Codable {
     var rows, requests: [ChatMessage]
@@ -149,7 +150,7 @@ extension Conversation {
     let speed = model.speed(selection)
     return .init(common: model.triggerName(driver: provider.driver),
       traits: [model.effort(selection), speed].compactMap { $0 },
-      title: provider.title, driver: provider.driver, vendor: provider.vendor)
+      title: provider.title, driver: provider.driver, vendor: provider.vendor, instanceID: provider.instanceId)
   }
 
   func recall(_ saved: LastScreen.Screen) {

@@ -96,8 +96,8 @@ extension Settings {
     private static let snapshotPages: [Page] = [.snapshots]
   #endif
   static let navGroups = [
-    NavGroup(pages: [.general, .appearance, .chat, .keyboard, .voice]),
-    NavGroup(heading: "Agents", pages: [.agents, .threads, .tools, .learning, .localModels, .decisionEngine, .permissions]),
+    NavGroup(pages: [.general, .agents, .appearance, .chat, .keyboard, .voice]),
+    NavGroup(heading: "Agents", pages: [.threads, .tools, .learning, .localModels, .decisionEngine, .permissions]),
     NavGroup(heading: "Projects & computers", pages: [.projects, .sourceControl, .computers]),
     NavGroup(pages: [.archived, .about]),
     NavGroup(advanced: true, pages: [.browser, .scheduling] + snapshotPages + [.worktrees, .secrets, .maintenance, .labs]),
@@ -250,7 +250,7 @@ extension Settings {
       .row(.agents, "Show in Usage", "provider session history limits"),
       SearchResult(.agents, "Launch settings", "provider command config account folder arguments", row: "Command"),
       .row(.agents, "Environment variables", "API key base URL"),
-      .row(.agents, "Account", "provider sign in manage"),
+      .row(.agents, "Account", "providers login sign in manage switch account sign out"),
       .row(.agents, "fox-db for every agent", "code index memory"),
       .row(.agents, "Fox skills", "planning building checking"),
       .row(.agents, "Saved skills", "save as skill"),
@@ -329,7 +329,7 @@ extension Settings {
       seen.insert(rule.command).inserted
         ? SearchResult.row(.keyboard, rule.label, rule.shortcut.source + " " + rule.command) : nil
     } ?? []
-    let all = searchableRows + shortcuts + pages.map { SearchResult($0, $0.rawValue) }
+    let all = searchableRows + shortcuts + pages.map { SearchResult($0, $0.title, $0 == .agents ? "providers login sign in account" : "") }
     return all.filter { item in
       if !terminals, notInTheSandbox.contains(item.title) { return false }
       var words = [item.title, item.page.rawValue, item.keywords]

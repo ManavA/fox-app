@@ -10,7 +10,7 @@ The Welcome page sets up Fox in four short screens on a fresh local installation
 **Skip setup** on the first screen goes straight to the app. The line below it says what agents may do then. The round arrow goes back, and a click on the progress bar at the top jumps to a screen. On the keyboard, **Enter** presses the main button, **Escape** goes to the next screen, and the left and right arrows move between screens, or between choices inside a group. If you close or restart Fox, setup opens at the same screen.
 
 - Reopen it anytime: open the command palette and choose **Open setup** (searching for "tour" or "import" finds it too), or use **Settings → About → Welcome page → Open**.
-- Everything in it is also in Settings: **Appearance**, **Providers**, **Computer control**, **Projects** for imports, and **Sharing & access** for a phone. [Connect to T3 Connect](./remote-access.md) from the bottom of the Settings sidebar.
+- Everything in it is also in Settings: **Appearance**, **Agents & accounts** on Mac, **Computer control**, **Projects** for imports, and **Sharing & access** for a phone. [Connect to T3 Connect](./remote-access.md) from the bottom of the Settings sidebar.
 - To import more projects later, or chats from the ChatGPT and Claude websites, see [Import projects and chats](./import-chats.md).
 - Hosted `app.t3.codes` skips this page and prompts you to sign in to T3 Connect and run `fox-app connect` on your computer instead.
 
@@ -36,13 +36,13 @@ Claude Code, Codex, Antigravity, and Grok Build are always listed first. Antigra
 Codex on another device shows a code instead: copy it, then enter it on the page that **Open** shows. **Other ways to sign in** lists other methods, such as an API key, and a terminal. **Cancel** stops the agent's install or sign-in.
 
 - **Older servers**: When the computer cannot install or sign in for you, the step opens a terminal with the command typed in.
-- **Outdated or other agents**: **Update** or selecting the agent opens its page in **Settings → Providers**. **Browse** opens the ACP Registry.
+- **Outdated or other agents**: **Update** or selecting the agent opens its page in **Settings → Agents & accounts**. **Browse** opens the ACP Registry.
 - **Desktop CLI**: Click **Add to PATH** if the `fox-app` command isn't yet on your shell `PATH`.
 - **From a chat**: Without a ready agent, the message box says **Connect an agent first**, and **Connect an agent** opens this page. When an agent is not installed or not signed in, its banner offers **Set up**, which opens this page with that agent's setup started.
 
-Installs and sign-ins go on while you look at other steps. **Continue** works once one agent is ready. **Skip this step** goes on without one.
+On Mac, signing in keeps you on the current agent. Choose **Next agent** to move through **Set up all**, or **Continue** to leave the agents page. Find account controls later in **Settings → Agents & accounts**. Installs and sign-ins go on while you look at other steps. **Continue** works once one agent is ready. **Skip this step** goes on without one.
 
-Every supported agent gets FoxDB and the Fox skills by itself, with no question and no change to the agent's own configuration files. This also holds after **Skip setup**. If FoxDB is not on this computer, **Install FoxDB** installs it. If Fox could not save its skills, **Settings → Providers** says so and tells you what to do. Turn either off in **Settings → Providers**.
+Every supported agent gets FoxDB and the Fox skills by itself, with no question and no change to the agent's own configuration files. This also holds after **Skip setup**. If FoxDB is not on this computer, **Install FoxDB** installs it. If Fox could not save its skills, **Settings → Agents & accounts** says so and tells you what to do. Turn either off in **Settings → Agents & accounts**.
 
 ## Permissions of this Mac
 

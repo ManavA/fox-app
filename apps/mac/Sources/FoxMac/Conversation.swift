@@ -470,7 +470,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     return button
   }()
   let chooseAgent: ActionButton
-  var openAgentSettings: (() -> Void)?
+  var openAgentSettings: ((String?) -> Void)?
   var noticeNow: () -> Date = { .now }
   #if !FOX_STORE
     let speech = ComposerDictation()
@@ -656,7 +656,15 @@ final class Conversation: Surface, NSTextViewDelegate {
     stop.isHidden = true
     chooseAgent.run = { [weak self] in
       guard let self else { return }
-      if workspace?.setupWay(for: id) == nil { openAgentSettings?() } else { AgentSignInWindow.open("codex", from: self) }
+      if let instance = draft.selection?.instanceId ?? rememberedModel?.instanceID {
+        openAgentSettings?(instance)
+      } else if workspace?.setupWay(for: id) == nil {
+        openAgentSettings?(nil)
+      } else {
+        #if FOX_STORE_ENGINE
+          AgentSignInWindow.open(from: self)
+        #endif
+      }
     }
     heroHeading.alignment = .center
     refresh()
@@ -947,9 +955,10 @@ final class Conversation: Surface, NSTextViewDelegate {
     hint.isHidden = !draft.text.isEmpty
     chooseAgent.isHidden = !catalog.isEmpty || workspace?.awaitsAgents == true
     if !chooseAgent.isHidden {
-      chooseAgent.isEnabled = workspace?.canSignIn("codex", for: id) != false
+      let hasAgent = draft.selection != nil || rememberedModel?.instanceID != nil
+      chooseAgent.isEnabled = hasAgent || workspace?.canSignIn("codex", for: id) != false
       chooseAgent.toolTip = workspace?.setupWay(for: id)
-      chooseAgent.title = NativeStrings.text(isHero ? "Set up an agent" : "Connect an agent")
+      chooseAgent.title = NativeStrings.text(hasAgent ? "Open agent settings" : isHero ? "Set up an agent" : "Connect an agent")
       chooseAgent.attributedTitle = NSAttributedString(
         string: chooseAgent.title, attributes: [.font: s.font(-2, .medium),
           .foregroundColor: s.muted.readable(on: [s.boxFill], minimum: 4.55)])
