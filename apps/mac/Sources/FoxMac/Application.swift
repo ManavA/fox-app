@@ -1268,8 +1268,9 @@ import FoxKit
         }
       }
       add("Pane", "Reload Preview", "r") { _, w in
-        if let key = w.selected { (w.panes[key]?.content as? Browser)?.page?.reload() }
+        w.focusedBrowser?.refresh()
       }
+      add("Pane", "Reload Without Cache", "r", [.command, .shift]) { _, w in w.focusedBrowser?.refresh(fresh: true) }
       add("Pane", "Back in Browser", "[") { _, w in w.focusedBrowser?.back.performClick(nil) }
       add("Pane", "Forward in Browser", "]") { _, w in w.focusedBrowser?.forward.performClick(nil) }
 

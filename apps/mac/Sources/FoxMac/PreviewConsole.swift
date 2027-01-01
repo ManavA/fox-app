@@ -51,7 +51,6 @@
     weak var browser: Browser?
 
     func configure(_ settings: WKWebViewConfiguration) {
-      settings.websiteDataStore = .nonPersistent()
       settings.userContentController.add(self, name: Self.name)
       settings.userContentController.addUserScript(
         WKUserScript(
@@ -89,21 +88,21 @@
       _ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
       decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
     ) {
-      if action.targetFrame?.isMainFrame == false {
-        decisionHandler(.allow)
-        return
-      }
-      let allowed = action.request.url.flatMap(PreviewConsole.origin) != nil
-      if allowed, action.targetFrame == nil {
+      let url = action.request.url, allowed = url.flatMap(PreviewConsole.origin) != nil
+      if allowed, let url, action.navigationType == .linkActivated, action.modifierFlags.contains(.command),
+        let child = browser?.openChild?(.tab(background: !action.modifierFlags.contains(.shift)))
+      {
         decisionHandler(.cancel)
-        webView.load(action.request)
+        child.open(url)
         return
       }
-      decisionHandler(allowed ? .allow : .cancel)
+      decisionHandler(allowed || action.targetFrame?.isMainFrame == false ? .allow : .cancel)
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
       browser?.picker.stop()
+      browser?.endDialogs()
+      browser?.stopped = false
       browser?.clearConsole()
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -114,6 +113,7 @@
       browser?.serverWatch?.cancel()
       browser?.returnToPlace()
       browser?.previewError(nil)
+      browser?.finished()
       browser?.titleChanged?()
       browser?.needsLayout = true
     }
@@ -134,6 +134,7 @@
       }
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+      browser?.endDialogs()
       browser?.previewError("Preview closed unexpectedly. Reload to try again.")
     }
   }

@@ -1978,10 +1978,32 @@ final class Browser: Surface, NSSearchFieldDelegate {
   var titleChanged: (() -> Void)?
   let servers = BrowserServers()
   var serverOpened: ((TerminalDiscoveredServer) -> Void)?
+  var previewStyle: Style?
+  let more: ActionButton
+  let progress = Surface()
+  let recents = BrowserRecents()
+  let sound = PageSound()
+  private let pageHost = PageHost()
+  private var watches = [NSKeyValueObservation]()
+  var loading = false
+  var stopped = false { didSet { if stopped != oldValue { showLoading() } } }
+  var awaitsTitle = false
+  var dialogs = [PageDialog]()
+  var dialog: PageDialog? { dialogs.first }
+  /// Sign-ins stay after a restart.
+  var keepsData = false
+  /// A small window that a page opened, such as a sign-in.
+  var isPopup = false
+  /// The project whose list gets the pages.
+  var project: String?
+  var openChild: ((PageOpening) -> Browser?)?
+  var closed: (() -> Void)?
+  var clearing: Task<Void, Never>?
+  var chooseFiles = Browser.chooseWithPanel
+  var copyPicture = Browser.copyToPasteboard
   #if FOX_STORE
     var allowsChatPreview = false
   #else
-    var previewStyle: Style?
     var console = PreviewConsole()
     var consoleOpen = false
     var consoleView: NSScrollView?
@@ -2008,6 +2030,7 @@ final class Browser: Surface, NSSearchFieldDelegate {
     findNext = s.button(NativeStrings.text("Next Match"), "chevron.down") {}
     closeFind = s.button(NativeStrings.text("Close Find"), "xmark") {}
     go = s.button(NativeStrings.text("Open page"), "arrow.right") {}
+    more = s.button(NativeStrings.text("More"), "ellipsis") {}
     empty = s.label(NativeStrings.text("Enter a web address to begin"), -1, s.muted)
     tryAgain = SoftButton(NativeStrings.text("Try again"), style: s) {}
     tryAgain.isHidden = true
@@ -2023,7 +2046,14 @@ final class Browser: Surface, NSSearchFieldDelegate {
     address.target = self
     address.action = #selector(loadPage)
     go.run = { [weak self] in self?.loadPage() }
-    reload.run = { [weak self] in self?.page?.reload() }
+    reload.run = { [weak self] in
+      guard let self else { return }
+      if loading { stop() } else { refresh() }
+    }
+    more.run = { [weak self] in
+      guard let self else { return }
+      pageMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: more.bounds.height + 4), in: more)
+    }
     reload.isEnabled = false
     back.run = { [weak self] in self?.page?.goBack() }
     forward.run = { [weak self] in self?.page?.goForward() }
@@ -2039,8 +2069,8 @@ final class Browser: Surface, NSSearchFieldDelegate {
     closeFind.run = { [weak self] in self?.showFind(false) }
     findResult.textColor = s.muted
     findResult.font = s.font(-3)
+    previewStyle = s
     #if !FOX_STORE
-      previewStyle = s
       toolbarRule.paint(s.line.withAlphaComponent(0.3))
       drawerRule.paint(s.line.withAlphaComponent(0.3))
       let log = NSTextView.scrollableTextView()
@@ -2072,13 +2102,15 @@ final class Browser: Surface, NSSearchFieldDelegate {
     paint(style.canvas)
     empty.textColor = style.muted
     empty.font = style.font(-1)
-    for button in [back, forward, go, reload, findPrevious, findNext, closeFind] {
+    recents.isHidden = true
+    showRecents(BrowserHistory.shown, force: true)
+    for button in [back, forward, go, reload, more, findPrevious, findNext, closeFind] {
       button.contentTintColor = style.text
     }
     findResult.textColor = style.muted
     findResult.font = style.font(-3)
+    previewStyle = style
     #if !FOX_STORE
-      previewStyle = style
       toolbarRule.paint(style.line.withAlphaComponent(0.3))
       drawerRule.paint(style.line.withAlphaComponent(0.3))
       for button in [consoleButton, sendButton].compactMap({ $0 }) {
@@ -2099,6 +2131,7 @@ final class Browser: Surface, NSSearchFieldDelegate {
     if window == nil { servers.reset() } else { needsLayout = true }
   }
   @objc func loadPage() {
+    stopped = false
     #if FOX_STORE
       guard allowsChatPreview else { return }
       guard let url = webAddress(address.stringValue) else {
@@ -2107,7 +2140,7 @@ final class Browser: Surface, NSSearchFieldDelegate {
         page?.isHidden = true
         return
       }
-      if page == nil { page = WKWebView() }
+      if page == nil { startPage() }
       empty.isHidden = true
       tryAgain.isHidden = true
       page?.isHidden = false
@@ -2123,22 +2156,7 @@ final class Browser: Surface, NSSearchFieldDelegate {
         page?.isHidden = true
         return
       }
-      if page == nil {
-        if usesPreviewControls {
-          let config = WKWebViewConfiguration()
-          let observer = PreviewObserver()
-          observer.browser = self
-          observer.configure(config)
-          let browser = WKWebView(frame: .zero, configuration: config)
-          browser.navigationDelegate = observer
-          previewObserver = observer
-          page = browser
-        } else {
-          page = WKWebView()
-        }
-        applyBrowserDefaults()
-        needsLayout = true
-      }
+      if page == nil { startPage() }
       empty.isHidden = true
       tryAgain.isHidden = true
       page?.isHidden = false
@@ -2147,7 +2165,68 @@ final class Browser: Surface, NSSearchFieldDelegate {
       page?.load(URLRequest(url: url))
     #endif
   }
+  /// A page that another page opened keeps its bond with it, which sign-ins need.
+  func adopt(_ configuration: WKWebViewConfiguration, _ url: URL) -> WKWebView {
+    let view = startPage(configuration)
+    address.stringValue = url.absoluteString
+    empty.isHidden = true
+    tryAgain.isHidden = true
+    reload.isEnabled = true
+    #if !FOX_STORE
+      wanted = url
+    #endif
+    return view
+  }
+
+  @discardableResult
+  private func startPage(_ opened: WKWebViewConfiguration? = nil) -> WKWebView {
+    let settings = opened ?? WKWebViewConfiguration()
+    #if FOX_STORE
+      let own = true
+    #else
+      let own = usesPreviewControls
+    #endif
+    if opened != nil {
+      settings.userContentController = WKUserContentController()
+    } else if own {
+      settings.websiteDataStore = BrowserData.store(keeps: keepsData)
+    }
+    if own {
+      settings.preferences.javaScriptCanOpenWindowsAutomatically = false
+      sound.configure(settings.userContentController)
+    }
+    #if !FOX_STORE
+      let observer = own ? PreviewObserver() : nil
+      observer?.browser = self
+      observer?.configure(settings)
+      previewObserver = observer
+    #endif
+    let view = WKWebView(frame: .zero, configuration: settings)
+    pageHost.browser = self
+    view.uiDelegate = pageHost
+    #if FOX_STORE
+      view.navigationDelegate = pageHost
+    #else
+      view.navigationDelegate = observer
+    #endif
+    let changed: @Sendable () -> Void = { [weak self] in MainActor.assumeIsolated { self?.showLoading() } }
+    watches = [
+      view.observe(\.isLoading) { _, _ in changed() },
+      view.observe(\.estimatedProgress) { _, _ in changed() },
+      view.observe(\.canGoBack) { _, _ in changed() },
+      view.observe(\.canGoForward) { _, _ in changed() },
+      view.observe(\.title) { [weak self] _, _ in MainActor.assumeIsolated { self?.named() } },
+    ]
+    page = view
+    #if !FOX_STORE
+      applyBrowserDefaults()
+    #endif
+    needsLayout = true
+    return view
+  }
+
   private func placeEmpty(_ middle: CGFloat) {
+    empty.alignment = .center
     let width = bounds.width - 20
     let words = ceil(empty.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 400)).height ?? 24)
     put(empty, 10, floor(middle - max(24, words) / 2), width, max(24, words))
@@ -2201,8 +2280,13 @@ final class Browser: Surface, NSSearchFieldDelegate {
     if servers.superview == nil { addSubview(servers) }
     watchServers()
     put(back, 6, 7, 26, 26)
+    /// A narrow pane shows Forward only when there is a page to go to.
+    let tight = width < 365 && page?.canGoForward != true
+    forward.isHidden = tight
     put(forward, 34, 7, 26, 26)
-    put(reload, 62, 7, 26, 26)
+    put(reload, tight ? 34 : 62, 7, 26, 26)
+    let start: CGFloat = tight ? 64 : 92
+    more.isHidden = isPopup
     back.isEnabled = page?.canGoBack == true
     forward.isEnabled = page?.canGoForward == true
     for view in [findField, findResult, findPrevious, findNext, closeFind] { view.isHidden = !finding }
@@ -2225,19 +2309,22 @@ final class Browser: Surface, NSSearchFieldDelegate {
             width < 365
             ? String(console.entries.count) : "Console (\(console.entries.count))"
           consoleButton.isHidden = console.entries.isEmpty && !consoleOpen
-          put(consoleButton, width - consoleWidth - 39, 7, consoleWidth, 26)
+          put(consoleButton, width - consoleWidth - (isPopup ? 10 : 67), 7, consoleWidth, 26)
         }
         if let sendButton {
           sendButton.isEnabled = page?.url != nil
           paintPicker()
-          put(sendButton, width - 34, 7, 26, 26)
+          sendButton.isHidden = isPopup
+          put(sendButton, width - 62, 7, 26, 26)
         }
+        put(more, width - 34, 7, 26, 26)
         go.isHidden = true
-        put(address, 92, 8, width - 137 - (consoleButton?.isHidden == false ? consoleWidth : 0), 24)
+        put(address, start, 8, width - start - (isPopup ? 10 : 73) - (consoleButton?.isHidden == false ? consoleWidth : 0), 24)
         placeEmpty((header + height - logHeight) / 2)
         placeServers(from: header, to: height - logHeight)
         if let page { put(page, 0, header, width, height - header - logHeight) }
         put(toolbarRule, 0, header - 1, width, 1)
+        placeOver(header)
         if let consoleView {
           consoleView.isHidden = logHeight == 0
           drawerRule.isHidden = logHeight == 0
@@ -2249,12 +2336,25 @@ final class Browser: Surface, NSSearchFieldDelegate {
         return
       }
     #endif
-    put(address, 92, 8, width - 128, 24)
-    put(go, width - 32, 7, 26, 26)
+    var end: CGFloat = 36
+    #if FOX_STORE
+      if !isPopup { end = 64 }
+    #else
+      more.isHidden = true
+    #endif
+    put(address, start, 8, width - start - end, 24)
+    put(go, width - end + 4, 7, 26, 26)
+    put(more, width - 32, 7, 26, 26)
     placeEmpty(bounds.midY + 12)
     placeServers(from: header, to: height)
     if let page { put(page, 0, header, width, height - header) }
+    placeOver(header)
+  }
 
+  private func placeOver(_ header: CGFloat) {
+    progress.isHidden = !loading
+    put(progress, 0, header - 2, floor(bounds.width * max(0.04, page?.estimatedProgress ?? 0)), 2)
+    if let dialog { put(dialog, 0, header, bounds.width, bounds.height - header) }
   }
 }
 

@@ -1026,6 +1026,7 @@ extension Workspace {
       host = PaneView(content, surface.title, s)
     case .web, .browser:
       let browser = Browser(s)
+      browser.keepsData = live
       #if FOX_STORE
         browser.allowsChatPreview = p.pinnedWorkspacePane == .preview
       #else
@@ -1181,6 +1182,8 @@ extension Workspace {
       terminal.placeItems = { [weak host] in host?.workspace?.terminalPlaceItems(key) ?? [] }
     }
     if let browser = host.content as? Browser {
+      browser.openChild = { [weak host] opening in host?.workspace?.openPageChild(opening, from: key) }
+      browser.closed = { [weak host] in host?.workspace?.closePane(key) }
       browser.titleChanged = { [weak host] in
         guard let host, let workspace = host.workspace else { return }
         host.name(
