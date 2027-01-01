@@ -5,6 +5,7 @@ import Testing
 @testable import FoxKit
 @testable import FoxMac
 
+#if !FOX_STORE
 /// A phone that pairs with a real server with empty data. FOX_REAL_PHONE names a program that pairs with the link
 /// it gets and stays connected, for example one built from the client of an older phone app.
 @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["FOX_REAL_PHONE"] != nil))
@@ -134,7 +135,7 @@ import Testing
 
     let settings = Settings(app.workspace)
     settings.frame = NSRect(x: 0, y: 0, width: 1080, height: 760)
-    for section in [Settings.Page.access, .general, .about] {
+    for section in [Settings.Page.general, .about] {
       settings.select(section)
       try await wait("settings \(section)") { texts(settings).contains("Your phone is connected") }
       #expect(!texts(settings).contains { $0.contains("Fox Native") }, "\(section)")

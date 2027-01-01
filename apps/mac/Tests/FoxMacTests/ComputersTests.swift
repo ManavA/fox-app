@@ -325,10 +325,10 @@ extension ComputersTests {
     func button(_ label: String) -> NSButton? {
       all(settings).compactMap { $0 as? NSButton }.first { $0.accessibilityLabel() == label }
     }
-    try await eventually("computers page") { texts().contains("Laptop") && button("Disconnect Laptop") != nil }
-    #expect(texts().filter { $0 == "Computers in this window" }.count == 1)
-    #expect(!texts().contains("Paired computers"))
-    #expect(button("Forget Laptop") != nil)
+    try await eventually("computers page") { texts().contains("Laptop") && button("Details Laptop") != nil }
+    try #require(button("Details Laptop")).performClick(nil)
+    #expect(button("Disconnect Laptop") != nil && button("Remove Laptop") != nil)
+    #expect(button("Remove Studio") == nil)
     let fresh = Settings(w)
     fresh.select(.projects)
     #expect(fresh.projectTargets.last?.label == "Laptop")
@@ -482,5 +482,62 @@ extension ComputersTests {
     #expect(!w.plainMark.isHidden && w.plainMark.stringValue == "Not encrypted: " + laptop.name)
     #expect(w.plainMark.frame.maxY <= w.status.frame.minY + 1)
     laptop.detach()
+  }
+}
+
+extension ComputersTests {
+  @MainActor @Test(.timeLimit(.minutes(2))) func connectionsShowTheDevicesOfEveryComputer() async throws {
+    let a = try await ComputerServer("computer-a", "Studio"), b = try await ComputerServer("computer-b", "Laptop")
+    defer { a.stop(); b.stop() }
+    for server in [a, b] { try await server.ask("devices") }
+    let window = try OneWindow(a, "computer-a")
+    defer { window.close() }
+    let app = window.app
+    let laptop = try window.add(b, "computer-b")
+    try await eventually("both connected") { app.workspace.connected && laptop.current && app.connections.devices.count == 1 }
+    app.renameComputer("computer-a", "Studio")
+    let settings = Settings(app.workspace)
+    settings.frame.size = SettingsWindow.initialSize
+    let sheet = SheetWindow(settings)
+    func texts() -> [String] { lookViews(settings).compactMap { ($0 as? NSTextField)?.stringValue } }
+    func press(_ name: String) throws {
+      try #require(lookViews(settings).compactMap { $0 as? NSButton }.first { $0.accessibilityLabel() == name }, Comment(rawValue: name)).performClick(nil)
+    }
+    settings.sourceControl.environment = "computer-b"
+    settings.select(.computers)
+    try await eventually("devices of both") { texts().contains("Studio phone") && texts().contains("Laptop phone") }
+
+    try press("Details Laptop phone")
+    try press("Remove Laptop phone")
+    #expect(sheet.texts.contains("Remove Laptop phone from Laptop?"))
+    try sheet.press("Remove")
+    try await eventually("removed on the laptop") { try await b.requests("auth.revoke").count == 1 }
+    #expect(try await a.requests("auth.revoke").isEmpty)
+
+    try press("Open Sharing & access")
+    try await eventually("sharing page") { lookViews(settings).contains { ($0 as? NSButton)?.accessibilityLabel()?.hasPrefix("Sign out others") == true } }
+    try press("Sign out others every device but this one")
+    #expect(sheet.texts.contains("Sign out all other devices of Studio?"))
+    try sheet.press("Sign out")
+    try await eventually("signed out on the studio") { try await a.requests("auth.revoke").count == 1 }
+    #expect(try await b.requests("auth.revoke").count == 1)
+  }
+
+  @MainActor @Test(.timeLimit(.minutes(2))) func connectionsStayOnTheirComputerWhenItIsAway() async throws {
+    let a = try await ComputerServer("computer-a", "Studio"), b = try await ComputerServer("computer-b", "Laptop")
+    defer { a.stop(); b.stop() }
+    for server in [a, b] { try await server.ask("devices") }
+    let window = try OneWindow(a, "computer-a")
+    defer { window.close() }
+    let app = window.app
+    let laptop = try window.add(b, "computer-b")
+    try await eventually("both connected") { app.workspace.connected && laptop.current && app.connections.devices.count == 1 }
+    try await a.ask("drop")
+    try await eventually("studio away") { !app.workspace.connected }
+    let settings = Settings(app.workspace)
+    settings.frame.size = SettingsWindow.initialSize
+    settings.select(.computers)
+    #expect(settings.hostPage(SettingsRows(app.workspace.s)).target?.id == "computer-a")
+    #expect(lookViews(settings).contains { ($0 as? NSTextField)?.stringValue == "Studio phone" })
   }
 }

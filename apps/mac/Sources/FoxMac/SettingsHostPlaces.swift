@@ -4,112 +4,251 @@ import FoxKit
 import UserNotifications
 
 extension Settings {
-  // MARK: Environments
+  // MARK: Connections
 
-  func environmentsPage(_ host: HostPage) {
-    windowComputers(host)
-    pairedComputers(host)
+  static func connectionFold(_ id: String) -> String { Page.computers.rawValue + "|" + id }
+
+  /// The live list of this app's own computer. The lists of other computers are read again and again.
+  private func access(_ host: HostPage, on target: SourceTarget?) -> (list: AccessList, live: Connections?) {
+    if let root = workspace.owner?.root, target?.id == root.homeID, root.connections.access.received {
+      return (root.connections.access, root.connections)
+    }
+    if target?.host != nil { hostState.polls = true }
+    var list = AccessList()
+    if let answer = host.answer("subscribeAuthAccess", on: target?.id) { list.apply(answer) }
+    return (list, nil)
   }
 
-  private func windowComputers(_ host: HostPage) {
+  func environmentsPage(_ host: HostPage) {
+    let (access, live) = access(host, on: host.target)
+    let online = live?.online ?? true
+    let pairing = live?.paired ?? host.answer("pairing.subscribe")
+    let paired = pairing?["computers"]?.elements ?? []
+    let devices = access.devices.filter { !$0.current }
+    connectedDevices(host, access, devices.filter { $0.kind != .app && $0.kind != .desktop }, online: online,
+      empty: devices.isEmpty && paired.isEmpty && host.environments.count < 2)
+    for (title, kind) in [("Fox on other computers", ConnectedDevice.Kind.desktop), ("Other apps", .app)] {
+      let some = devices.filter { $0.kind == kind }
+      if !some.isEmpty { host.rows.section(title) }
+      for device in some { deviceRows(host, device, online: online, twins: some) }
+    }
+    computerRows(host, paired: paired, known: pairing != nil)
+    for target in host.environments where target.id != host.target?.id && target.host != nil { devicesElsewhere(host, target) }
+    #if !FOX_STORE
+      if let root = workspace.owner?.root, root.closePhoneRoute != nil { waysIn(host, root) }
+    #endif
+    memoryRows(host, computers: paired)
+    host.rows.section("")
+    host.rows.item("Sharing & access", "Links, shared chats and other apps.", controls: [
+      host.button("Open", for: "Sharing & access") { [weak self] in
+        self?.sourceControl.environment = host.target?.id
+        self?.select(.access)
+      },
+    ])
+  }
+
+  /// The devices that are signed in on another computer of this window.
+  private func devicesElsewhere(_ host: HostPage, _ target: SourceTarget) {
+    let (access, _) = access(host, on: target), devices = access.devices.filter { !$0.current }
+    let reason = access.received ? nil : host.failure("subscribeAuthAccess", on: target.id)
+    guard !devices.isEmpty || reason != nil else { return }
+    host.rows.section(NativeStrings.format("Signed in on %@", target.label))
+    if let reason { host.unavailable("Couldn't check who has access", reason) }
+    for device in devices { deviceRows(host, device, online: true, twins: devices, on: target) }
+  }
+
+  private func connectedDevices(_ host: HostPage, _ access: AccessList, _ devices: [ConnectedDevice], online: Bool, empty: Bool) {
     let rows = host.rows
-    let app = workspace.owner?.root
-    let ready = app?.pairedSessionStore != nil || host.can("access:write") && host.answer("pairing.subscribe") != nil
-    rows.section("Computers in this window", headerAction: host.button("Add a computer", for: "Fox", enabled: ready) {
-      [weak self, weak rows] in
+    var actions = [ActionButton]()
+    if let phone = phoneServer(host) {
+      actions.append(host.button("Connect a phone", for: "Fox", enabled: host.can("access:write")) { [weak self] in self?.pairPhone(phone) })
+    }
+    rows.section("Phones, tablets and browsers", headerAction: actions.first)
+    if !access.received {
+      if let reason = host.failure("subscribeAuthAccess") { host.unavailable("Couldn't check who has access", reason) }
+      else { rows.item(host.target?.host == nil ? "Not connected" : "Checking who has access…") }
+    } else if empty {
+      rows.item("Nothing is connected yet", "Use Fox from your phone, or let two computers work together.")
+    } else if devices.isEmpty { rows.item("No phone or browser yet", "Use Fox from your phone or from a browser on another device.") }
+    for device in devices { deviceRows(host, device, online: online, twins: devices) }
+  }
+
+  private func details(_ host: HostPage, _ id: String, for name: String) -> (open: Bool, button: ActionButton) {
+    let key = Self.connectionFold(id), open = hostState.open.contains(key)
+    let button = host.button(open ? "Hide details" : "Details", for: name) { [weak self] in
+      if self?.hostState.open.remove(key) == nil { self?.hostState.open.insert(key) }
+      self?.redrawHostPage()
+    }
+    button.setAccessibilityExpanded(open)
+    return (open, button)
+  }
+
+  private func deviceRows(_ host: HostPage, _ device: ConnectedDevice, online: Bool, twins: [ConnectedDevice], on target: SourceTarget? = nil) {
+    let rows = host.rows, marks = device.marks(among: twins), id = (target.map { $0.id + "|" } ?? "") + device.id
+    let spoken = ([device.name] + marks).joined(separator: ", ")
+    let more = details(host, id, for: spoken)
+    rows.item(device.name, ([device.state(online: online)] + marks).joined(separator: " · "),
+      image: device.computerKind.image(workspace.s, connected: online && device.connected), controls: [more.button])
+    rows.mark(Self.connectionFold(id))
+    guard more.open else { return }
+    if !device.session.isEmpty {
+      rows.item("Access", device.access, details: [NativeStrings.text("To change this, remove it and pair again.")])
+    }
+    let question = host.environments.count < 2 ? NativeStrings.format("Remove %@?", spoken)
+      : NativeStrings.format("Remove %1$@ from %2$@?", spoken, (target ?? host.target)?.label ?? "")
+    rows.item("Paired", [device.system, device.browser, device.paired.map { settingsMoment($0, time: .omitted) },
+      device.address.map { NativeStrings.format("Last address %@", $0) }].compactMap { $0 }.joined(separator: " · "), controls: [
+      host.button("Remove", for: spoken, enabled: host.can("access:write", on: target), destructive: true) {
+        host.confirm(question, NativeStrings.text("It is disconnected now and must pair again."), "Remove") {
+          host.mutate(on: target) { try await $0.signOut { $0.id == device.id } }
+        }
+      },
+    ])
+  }
+
+  private func computerRows(_ host: HostPage, paired: [JSONValue], known: Bool) {
+    let rows = host.rows
+    let ready = workspace.owner?.root.pairedSessionStore != nil || host.can("access:write")
+    rows.section("Computers", headerAction: host.button("Add a computer", for: "Fox", enabled: ready) { [weak self, weak rows] in
       self?.workspace.addComputer(over: self?.window) {
         guard let self, let rows, self.page == .computers else { return }
         self.loadHostPage(rows, forced: true)
       }
     })
     for (index, target) in host.environments.enumerated() {
-      let environment = host.answer("server.getConfig", on: target.id)?["environment"]
-      let name = target.label
-      let peer = app?.computers.first { $0.id == target.id }
-      let home = target.id == (app?.homeID ?? target.id) && index == 0
-      let known = app != nil && (peer != nil || home)
-      let shared = target.host != nil && host.can("settings:write", on: target)
-      var controls: [NSView] = []
-      if let app, known, peer != nil || app.destination?.local == false && !app.computers.isEmpty {
-        controls.append(host.button("Forget", for: name, destructive: true) { [weak self] in
+      windowComputer(host, target, first: index == 0, pair: paired.first { $0["environmentId"]?.string == target.id })
+    }
+    let shown = Set(host.environments.map(\.id))
+    for pair in paired where !shown.contains(pair["environmentId"]?.string ?? "") { pairedComputer(host, pair) }
+    if !known, let reason = host.failure("pairing.subscribe") { host.unavailable("Could not load paired computers", reason) }
+  }
+
+  private func windowComputer(_ host: HostPage, _ target: SourceTarget, first: Bool, pair: JSONValue?) {
+    let rows = host.rows, app = workspace.owner?.root, name = target.label
+    let environment = host.answer("server.getConfig", on: target.id)?["environment"]
+    let peer = app?.computers.first { $0.id == target.id }
+    let home = first && target.id == (app?.homeID ?? target.id)
+    let connected = target.host != nil
+    let mayLeave = app != nil && (peer != nil || home && app?.destination?.local == false && app?.computers.isEmpty == false)
+    let more = details(host, target.id, for: name)
+    var controls: [NSView] = [more.button]
+    if let app, peer != nil || home, !connected {
+      controls.append(host.button("Connect", for: name) { [weak app] in app?.connectAgain(target.id) })
+    }
+    let state = home && connected ? NativeStrings.text("This window") : connected ? NativeStrings.text("Connected")
+      : peer.map { $0.paused || $0.state == .needsPairing || $0.lastSeen == nil ? NativeStrings.text($0.label) : Connections.away($0.lastSeen) }
+        ?? NativeStrings.text("Offline")
+    let system = environment?["platform"]?["os"]?.string ?? pair?["os"]?.string
+    rows.item(name, state, image: ComputerKind(system: system, name: name).image(workspace.s, connected: connected && !home), controls: controls,
+      status: pair.flatMap(Self.pairTrouble))
+    rows.mark(Self.connectionFold(target.id))
+    guard more.open else { return }
+    let shared = connected && host.can("settings:write", on: target)
+    if shared || peer != nil || home && app != nil {
+      let field = host.field(NativeStrings.format("Name of %@", name), value: name, width: 176) { [weak app] text in
+        if shared {
+          host.call("server.updateSettings", ["patch": .object(["environmentName": .string(text)])], on: target)
+        }
+        app?.renameComputer(target.id, text)
+      }
+      field.accepts = { !$0.isEmpty && $0.count <= 60 }
+      rows.item("Name", controls: [field])
+    }
+    var leave: [NSView] = []
+    if mayLeave {
+      leave.append(host.button("Remove", for: name, destructive: true) { [weak self] in
+        guard let pair, host.can("access:write") else {
           self?.workspace.confirmForget(target.id, name: name, over: self?.window)
-        })
-        if target.host != nil {
-          controls.append(host.button("Disconnect", for: name) { [weak app] in app?.pauseComputer(target.id) })
+          return
         }
-      }
-      if let app, known, target.host == nil {
-        controls.append(host.button("Connect", for: name) { [weak app] in app?.connectAgain(target.id) })
-      }
-      if shared || known {
-        let field = host.field(NativeStrings.format("Name of %@", name), value: name, width: 176) { [weak app] text in
-          if shared {
-            host.call("server.updateSettings", ["patch": .object(["environmentName": .string(text)])], on: target)
-          }
-          app?.renameComputer(target.id, text)
+        host.confirm(NativeStrings.format("Remove %@?", name), Self.removal(pair) + " "
+          + NativeStrings.format("Its chats leave this window and stay on %@. Unsent drafts return when you pair again.", name), "Remove") {
+          host.call("pairing.remove", ["environmentId": .string(target.id)])
+          app?.forgetComputer(target.id)
         }
-        field.accepts = { !$0.isEmpty && $0.count <= 60 }
-        controls.append(field)
-      }
-      let version = environment?["serverVersion"]?.string.map { "Fox " + $0 }
-      rows.item(name, [home ? NativeStrings.text("This window") : nil, target.address, version].compactMap { $0 }.joined(separator: " · "),
-        image: ComputerKind(system: environment?["platform"]?["os"]?.string, name: name).image(workspace.s),
-        controls: controls, status: target.host == nil ? peer?.label ?? "Offline" : nil)
+      })
+      if connected { leave.append(host.button("Disconnect", for: name) { [weak app] in app?.pauseComputer(target.id) }) }
+    }
+    let version = environment?["serverVersion"]?.string.map { "Fox " + $0 }
+    rows.item("Address", [target.address, version].compactMap { $0 }.joined(separator: " · "), controls: leave)
+    if let pair { sharedWork(host, pair, name: name, removes: !mayLeave) }
+  }
+
+  private func pairedComputer(_ host: HostPage, _ pair: JSONValue) {
+    let name = pair["label"]?.string ?? NativeStrings.text("Computer"), on = host.target?.host != nil && pair["status"]?.string == "on"
+    let more = details(host, pair["environmentId"]?.string ?? "", for: name)
+    let state = on ? NativeStrings.text("Connected") : Self.pairTrouble(pair)
+      ?? settingsDate(pair["lastSeenAt"]?.string).map { Connections.away($0) } ?? NativeStrings.text("Offline")
+    host.rows.item(name, state, image: ComputerKind(system: pair["os"]?.string, name: name).image(workspace.s, connected: on),
+      controls: [more.button])
+    host.rows.mark(Self.connectionFold(pair["environmentId"]?.string ?? ""))
+    if more.open { sharedWork(host, pair, name: name, removes: true) }
+  }
+
+  private static func pairTrouble(_ pair: JSONValue) -> String? {
+    switch pair["status"]?.string {
+    case "removed": NativeStrings.text("It no longer knows this computer. Pair again.")
+    case "other_version": NativeStrings.text("The two Fox versions do not match. Update both.")
+    default: nil
     }
   }
 
-  private func pairedComputers(_ host: HostPage) {
-    let rows = host.rows
-    let snapshot = host.answer("pairing.subscribe")
-    let editable = host.can("access:write") && snapshot != nil
-    let computers = snapshot?["computers"]?.elements ?? []
-    if computers.isEmpty {
-      if let reason = host.failure("pairing.subscribe") { host.unavailable("Could not load paired computers", reason) }
-      else { rows.item("Share memory and workers", "Add a computer to use both together.") }
-    } else { rows.section("Paired computers") }
-    let access = [("Memory only", "memory"), ("Memory and workers", "workers"), ("Full access", "full-access")]
-    for computer in computers {
-      let id = computer["environmentId"] ?? .null, name = computer["label"]?.string ?? "Computer"
-      let system = ["darwin": "macOS", "linux": "Linux", "windows": "Windows"][computer["os"]?.string ?? ""]
-      let seen = settingsRelativeDate(computer["lastSeenAt"]?.string)
-      let status = switch computer["status"]?.string {
-      case "on": "On"
-      case "removed": "It no longer knows this computer. Pair again."
-      case "other_version": "The two Fox versions do not match. Update both."
-      default: seen.map { NativeStrings.format("Off. Last seen %@", $0) } ?? "Off"
-      }
-      let was = computer["pairedAs"]?.string
-      let current = computer["access"]?.string
-      rows.item(name, ([NativeStrings.text(status), system] + [computer["version"]?.string.map { "Fox " + $0 }]).compactMap { $0 }.joined(separator: " · "),
-        image: ComputerKind(system: computer["os"]?.string, name: name).image(workspace.s),
-        details: [was != nil && was != name ? NativeStrings.format("You paired it as %@.", was ?? "") : nil, Self.pairAccessText(current, here: name),
-          Self.pairAccessText(computer["theirAccess"]?.string, there: name)]
-          .compactMap { $0 },
-        controls: [
-          host.button("Remove", for: name, enabled: editable, destructive: true) {
-            host.confirm(NativeStrings.format("Remove %@?", name), NativeStrings.text("Neither computer can use the other one afterwards. Its work here stops.")
-              + (current == "full-access" ? " " + NativeStrings.text("It had full access, so also check Sharing & access for devices it added.") : ""), "Remove") {
-              host.call("pairing.remove", ["environmentId": id])
-            }
-          },
-          host.choice(NativeStrings.format("What %@ may do here", name), access, selected: current, enabled: editable) { value in
-            let label = access.first { $0.1 == value }?.0 ?? value
-            host.confirm(NativeStrings.format("Change access for %@?", name), NativeStrings.format("Its access on this computer: %@.", NativeStrings.text(label)), "Change access", destructive: false) {
-              host.call("pairing.setAccess", ["environmentId": id, "access": .string(value)])
-            }
-          },
-        ])
-      host.toggle(NativeStrings.format("My work may go to %@", name), on: computer["sendsWork"]?.bool == true, enabled: editable) {
-        host.call("pairing.setSendsWork", ["environmentId": id, "sendsWork": .bool($0)])
-      }
-      if current != "memory", let answers = computer["answersWork"]?.bool {
-        host.toggle(NativeStrings.format("%@ may answer for the workers it starts here", name), on: answers, enabled: editable) {
-          host.call("pairing.setAnswersWork", ["environmentId": id, "answersWork": .bool($0)])
+  private static func removal(_ pair: JSONValue) -> String {
+    NativeStrings.text("Neither computer can use the other one afterwards. Its work here stops.")
+      + (pair["access"]?.string == "full-access"
+        ? " " + NativeStrings.text("It had full access, so also check Connections for devices it added.") : "")
+  }
+
+  /// What the two computers may do with each other.
+  private func sharedWork(_ host: HostPage, _ pair: JSONValue, name: String, removes: Bool) {
+    let id = pair["environmentId"] ?? .null, editable = host.can("access:write")
+    let choices = [("Memory only", "memory"), ("Memory and workers", "workers"), ("Full access", "full-access")]
+    let current = pair["access"]?.string, was = pair["pairedAs"]?.string
+    let system = ["darwin": "macOS", "linux": "Linux", "windows": "Windows"][pair["os"]?.string ?? ""]
+    host.rows.item(NativeStrings.format("What %@ may do here", name),
+      [system, pair["version"]?.string.map { "Fox " + $0 }].compactMap { $0 }.joined(separator: " · "),
+      details: [was != nil && was != name ? NativeStrings.format("You paired it as %@.", was ?? "") : nil,
+        Self.pairAccessText(current, here: name), Self.pairAccessText(pair["theirAccess"]?.string, there: name)].compactMap { $0 },
+      controls: (removes ? [host.button("Remove", for: name, enabled: editable, destructive: true) {
+        host.confirm(NativeStrings.format("Remove %@?", name), Self.removal(pair), "Remove") {
+          host.call("pairing.remove", ["environmentId": id])
         }
+      }] : []) + [
+        host.choice(NativeStrings.format("What %@ may do here", name), choices, selected: current, enabled: editable) { value in
+          let label = choices.first { $0.1 == value }?.0 ?? value
+          host.confirm(NativeStrings.format("Change access for %@?", name), NativeStrings.format("Its access on this computer: %@.", NativeStrings.text(label)), "Change access", destructive: false) {
+            host.call("pairing.setAccess", ["environmentId": id, "access": .string(value)])
+          }
+        },
+      ])
+    host.toggle(NativeStrings.format("My work may go to %@", name), on: pair["sendsWork"]?.bool == true, enabled: editable) {
+      host.call("pairing.setSendsWork", ["environmentId": id, "sendsWork": .bool($0)])
+    }
+    if current != "memory", let answers = pair["answersWork"]?.bool {
+      host.toggle(NativeStrings.format("%@ may answer for the workers it starts here", name), on: answers, enabled: editable) {
+        host.call("pairing.setAnswersWork", ["environmentId": id, "answersWork": .bool($0)])
       }
     }
-    memoryRows(host, computers: computers)
   }
+
+  #if !FOX_STORE
+    private func waysIn(_ host: HostPage, _ app: Application) {
+      host.rows.section("Ways in", subtitle: "How other devices reach this computer. Only devices you pair get in.")
+      for (title, route, on) in [("Same Wi-Fi", PhoneSheet.Route.local, app.sharedRoutes.local), ("Tailscale", .anywhere, app.sharedRoutes.tailscale)] {
+        let closing = app.closingRoutes.contains(route)
+        let button = on ? host.button("Turn off", for: title, enabled: host.can("access:write")) { [weak self, weak app] in
+          Task {
+            do { try await app?.closePhoneRoute?(route) } catch { self?.workspace.report(error.localizedDescription) }
+          }
+          Task { self?.redrawHostPage() }
+        } : host.button("Turn on", for: title, enabled: host.can("access:write")) { [weak self] in
+          if let self, let phone = phoneServer(host) { pairPhone(phone, route: route) }
+        }
+        host.rows.item(title, on ? NativeStrings.text("On") + ". " + NativeStrings.text("Turning this off restarts Fox’s server.") : "Off",
+          controls: closing ? [] : [button], status: closing ? "Turns off as soon as no agent is working." : on ? app.portNote : nil)
+      }
+    }
+  #endif
 
   static func pairAccessText(_ access: String?, here name: String) -> String? {
     switch access {
@@ -178,46 +317,24 @@ extension Settings {
     let rows = host.rows
     let editable = host.can("access:write")
     let base = host.target?.address.flatMap(URL.init)
-    let snapshot = host.answer("subscribeAuthAccess")?["payload"]
-    rows.section("Clients", subtitle: "Every device and browser that can connect, and when each computer last saw it.",
-      headerAction: SettingsActions([
-        host.button("Sign out others", for: "every client but this one",
-          enabled: editable && snapshot?["clientSessions"]?.elements.contains { $0["current"]?.bool != true } == true) {
-          host.confirm("Sign out all other clients?", "Each one must pair again. Paired computers stay.", "Sign out") {
-            let others = (snapshot?["clientSessions"]?.elements ?? []).filter {
-              $0["current"]?.bool != true && $0["pairedComputer"]?.bool != true
-            }
-            host.mutate { server in
-              for client in others {
-                _ = try await server.projectSettingsRequest("auth.revoke", ["sessionId": client["sessionId"] ?? .null])
-              }
-            }
-          }
-        },
-        host.button("Create link", for: "a new client", enabled: editable && base != nil) { [weak self] in
-          self?.createLink(host)
-        },
-      ]))
-    #if !FOX_STORE
-      if let app = workspace.owner?.root, app.closePhoneRoute != nil, host.target?.id == app.destination?.environmentID {
-        openRoutes(host, app)
-      }
-    #endif
-    let clients = (snapshot?["clientSessions"]?.elements ?? []).filter { $0["pairedComputer"]?.bool != true }
-    if snapshot == nil {
+    let access = access(host, on: host.target).list
+    let question = host.environments.count < 2 ? NativeStrings.text("Sign out all other devices?")
+      : NativeStrings.format("Sign out all other devices of %@?", host.target?.label ?? "")
+    rows.section("Links", subtitle: "A link lets one more device or computer in. It works once.", headerAction: SettingsActions([
+      host.button("Sign out others", for: "every device but this one", enabled: editable && access.devices.contains { !$0.current }) {
+        host.confirm(question, "Each one must pair again. Paired computers stay.", "Sign out") {
+          host.mutate { try await $0.signOut { _ in true } }
+        }
+      },
+      host.button("Create link", for: "a new device", enabled: editable && base != nil) { [weak self] in
+        self?.createLink(host)
+      },
+    ]))
+    if !access.received {
       if let reason = host.failure("subscribeAuthAccess") { host.unavailable("Couldn't check who has access", reason) }
       else { rows.item("Checking who has access…") }
-    } else if clients.isEmpty { rows.item("No clients", "Devices appear here after pairing.") }
-    for client in SettingsClientRow.all(clients) {
-      rows.item(client.name, client.detail, controls: client.current ? [] : [
-        host.button("Revoke", for: client.name + ", " + client.detail, enabled: editable, destructive: true) {
-          host.confirm(NativeStrings.format("Revoke access for %@?", client.name), NativeStrings.format("%@. It must pair again.", client.detail), "Revoke") {
-            host.call("auth.revoke", ["sessionId": .string(client.id)])
-          }
-        },
-      ])
-    }
-    for link in snapshot?["pairingLinks"]?.elements ?? [] {
+    } else if access.links.isEmpty { rows.item("No open links") }
+    for link in access.links {
       let name = link["label"]?.string ?? "Pairing link"
       rows.item(name, settingsDate(link["expiresAt"]?.string).map {
         NativeStrings.format("Expires %@", settingsMoment($0, day: .omitted))
@@ -227,13 +344,6 @@ extension Settings {
     rows.section(name)
     let version = host.config["environment"]?["serverVersion"]?.string
     rows.item("Version", [version, host.target?.address].compactMap { $0 }.joined(separator: " · "))
-    hostState.polls = true
-    if let phone = phoneServer(host) {
-      phoneMarks(rows, PhoneDevices(access: snapshot))
-      rows.item("Phone or tablet", "Scan a code to use Fox in the browser of your phone.", controls: [
-        host.button("Pair a phone or tablet", for: name, enabled: editable) { [weak self] in self?.pairPhone(phone) },
-      ])
-    }
     if let mcp = base?.appending(path: "mcp") {
       rows.item("MCP URL", NativeStrings.format("Give this URL to an agent running on this computer: %@", mcp.absoluteString), controls: [
         host.button("Copy", for: "MCP URL") {
@@ -288,26 +398,6 @@ extension Settings {
     workspace.presentPhone(host, permissions: peer?.facts.permissions ?? workspace.permissions,
       routes: workspace.phoneRoutes(peer), route: route, on: window) { [weak self] in self?.showPhoneAlertsSetup() }
   }
-
-  #if !FOX_STORE
-    private func openRoutes(_ host: HostPage, _ app: Application) {
-      let shared = app.sharedRoutes
-      for (title, route, on) in [("Fox is open to your network", PhoneSheet.Route.local, shared.local),
-        ("Fox is open to your Tailscale devices", .anywhere, shared.tailscale)] where on {
-        let closing = app.closingRoutes.contains(route)
-        host.rows.item(title, "Only devices you pair get in. Turning this off restarts Fox’s server.", controls: closing ? [] : [
-          host.button("Turn off", for: title, enabled: host.can("access:write")) { [weak self, weak app] in
-            Task {
-              do { try await app?.closePhoneRoute?(route) } catch {
-                self?.workspace.report(error.localizedDescription)
-              }
-            }
-            Task { self?.redrawHostPage() }
-          },
-        ], status: closing ? "Turns off as soon as no agent is working." : app.portNote)
-      }
-    }
-  #endif
 
   private func createLink(_ host: HostPage) {
     guard let server = host.target?.host, let address = host.target?.address else { return }
@@ -1055,9 +1145,11 @@ extension Settings {
       if status == nil, let reason = host.failure("computerControl.status") { host.unavailable("Could not check permissions", reason) }
       if let status, status["approved"]?.bool != true, status["availability"]?.string == "ready" {
         rows.section("Not on yet")
-        rows.item("Needs your answer in the desktop app",
+        let home = workspace.owner?.root.destination
+        let here = home?.local == true && host.target?.id == home?.environmentID
+        rows.item(here ? "Fox may not use this Mac yet" : "Needs your answer in the desktop app",
           "The setting is on, but nobody has allowed it on this computer. Agents cannot use it until then.",
-          controls: [host.button("Ask in the desktop app", for: "computer control", enabled: editable) { turnOn() }])
+          controls: [host.button(here ? "Allow" : "Ask in the desktop app", for: "computer control", enabled: editable) { turnOn() }])
       }
       if let controller = status?["controller"], controller != .null {
         rows.section("Now")
@@ -1203,32 +1295,6 @@ struct CleanupRules {
     }
     controls.append(SettingsSwitch(title, on: current != nil, enabled: enabled) { save(field, $0 ? .number(30) : .null) })
     host.rows.item(title, detail, controls: controls, status: mixed(field) ? "Mixed" : host.scope.reason(key))
-  }
-}
-
-struct SettingsClientRow {
-  let id, name, detail: String
-  let current: Bool
-
-  @MainActor static func all(_ sessions: [JSONValue], now: Date = .now) -> [Self] {
-    sessions.map { session in
-      let client = session["client"]
-      let os = client?["os"]?.string, browser = client?["browser"]?.string
-      let kind = client?["deviceType"]?.string ?? "unknown"
-      let system = [os, browser].compactMap { $0 }.joined(separator: " · ")
-      let current = session["current"]?.bool == true
-      let used = session["connected"]?.bool == true ? NativeStrings.text("Now")
-        : settingsRelativeDate(session["lastConnectedAt"]?.string, now: now).map { NativeStrings.format("Last used %@", $0) } ?? NativeStrings.text("Never used")
-      let signed = settingsDate(session["issuedAt"]?.string).map {
-        NativeStrings.format("Added %@", settingsMoment($0))
-      }
-      let address = client?["ipAddress"]?.string
-      let device = PhoneDevices.Device(session)
-      let label = device.flatMap { $0.name == nil && $0.kind == .phone ? NativeStrings.text("Phone") : nil } ?? client?["label"]?.string ?? (os.map { $0 + (kind == "mobile" ? " phone" : "") } ?? "Client")
-      return (session["sessionId"]?.string ?? "", label, [current ? NativeStrings.text("This device") : nil, system.isEmpty ? nil : system,
-        address, used, signed].compactMap { $0 }.joined(separator: " · "), current)
-    }.map { Self(id: $0.0, name: $0.1, detail: $0.2, current: $0.3) }
-      .sorted { $0.current && !$1.current }
   }
 }
 

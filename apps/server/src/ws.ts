@@ -441,7 +441,11 @@ import * as VcsProjectConfig from "./vcs/VcsProjectConfig.ts";
 import * as PairingGrantStore from "./auth/PairingGrantStore.ts";
 import * as SessionStore from "./auth/SessionStore.ts";
 import { failEnvironmentAuthInvalid, failEnvironmentInternal } from "./auth/http.ts";
-import { isDirectRouteRequest, isTailscalePeerRequest } from "./auth/utils.ts";
+import {
+  isDirectRouteRequest,
+  isTailscalePeerRequest,
+  resolveConnectionRoute,
+} from "./auth/utils.ts";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import { isSameOrInsideProjectPath, isNetworkPath } from "@t3tools/shared/path";
 import * as RelayClient from "@t3tools/shared/relayClient";
@@ -6252,8 +6256,9 @@ export const makeWsRoute = <E, R>(
           }),
         ),
       );
+      const route = resolveConnectionRoute(request);
       return yield* Effect.acquireUseRelease(
-        sessions.markConnected(session.sessionId),
+        sessions.markConnected(session.sessionId, route),
         () =>
           Effect.raceFirst(
             framedRpcWebSocketHttpEffect,
@@ -6265,7 +6270,7 @@ export const makeWsRoute = <E, R>(
               }),
             ),
           ),
-        () => sessions.markDisconnected(session.sessionId),
+        () => sessions.markDisconnected(session.sessionId, route),
       );
     }).pipe(
       Effect.catchTags({

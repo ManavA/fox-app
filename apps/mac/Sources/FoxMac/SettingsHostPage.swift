@@ -69,8 +69,8 @@ struct HostPage {
     page.hostMutation(rows) { _ = try await host.projectSettingsRequest(method, input) }
   }
 
-  func mutate(_ run: @escaping (any ProjectSettingsHost) async throws -> Void) {
-    guard let host = target?.host else { return }
+  func mutate(on environment: Settings.SourceTarget? = nil, _ run: @escaping (any ProjectSettingsHost) async throws -> Void) {
+    guard let host = (environment ?? target)?.host else { return }
     page.hostMutation(rows) { try await run(host) }
   }
 
@@ -189,7 +189,7 @@ struct HostPage {
 extension Settings {
   var hostScope: HostPageScope {
     switch page {
-    case .agents, .tools, .learning, .localModels, .decisionEngine, .permissions, .secrets, .scheduling,
+    case .access, .agents, .tools, .learning, .localModels, .decisionEngine, .permissions, .secrets, .scheduling,
       .diagnostics, .voice, .archived: .environment
     case .threads, .worktrees, .maintenance, .labs, .browser: .projects
     default: .none
@@ -237,7 +237,9 @@ extension Settings {
 
   func hostPage(_ rows: SettingsRows) -> HostPage {
     let targets = projectTargets
-    let chosen = sourceControl.environment.flatMap { id in targets.first { $0.id == id } }
+    let home = workspace.owner?.root.homeID
+    let chosen = page == .computers ? targets.first { $0.id == home } ?? targets.first
+      : sourceControl.environment.flatMap { id in targets.first { $0.id == id } }
     let target = chosen ?? targets.first { $0.host != nil } ?? targets.first
     let single = hostScope != .projects
     let active = (single ? [target].compactMap { $0 } : targets.filter { chosen == nil || $0.id == chosen?.id })
@@ -258,7 +260,7 @@ extension Settings {
       rows.clear()
       hostState.polls = false
       let host = hostPage(rows)
-      if hostScope != .none { settingsScope(rows, single: hostScope == .environment) }
+      if hostScope != .none, page != .access || host.environments.count > 1 { settingsScope(rows, single: hostScope == .environment) }
       if hostScope != .none, page != .browser, page != .labs, host.target?.host == nil {
         rows.section("", framed: false, gapAfter: 18)
         rows.item("Computer disconnected", host.target?.label ?? "",

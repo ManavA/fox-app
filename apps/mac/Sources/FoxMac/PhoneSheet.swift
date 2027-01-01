@@ -84,6 +84,7 @@ final class PhoneSheet {
   private var problem: String?
   private var device: PhoneDevices.Device?
   private var connected: Bool { device?.connected == true }
+  var shownDevice: String? { device?.id }
   private var before: Set<String>?
   private var earlier: [PhoneDevices.Device] = []
   private weak var countdown: NSTextField?
@@ -255,7 +256,7 @@ final class PhoneSheet {
       dialog.note(title, heading: true)
       if let name = device.name, !title.contains(name) { dialog.note(name) }
       if !device.connected { dialog.note("Waiting for it to connect. Keep Fox open on it.") }
-      dialog.note("You can remove it at any time in Settings, under Sharing & access.")
+      dialog.note("You can remove it at any time in Settings, under Connections.")
       if let alerts {
         dialog.button("Set up alerts", footer: true) { [weak self] in
           self?.dialog.close()
@@ -459,7 +460,11 @@ extension Workspace {
     let sheet = PhoneSheet(s, language: p.language, host: host, routes: routes, permissions: permissions,
       session: session, route: route, alerts: alerts)
     phoneSheet = sheet
-    sheet.present(on: window) { [weak self] in self?.phoneSheet = nil }
+    sheet.present(on: window) { [weak self] in
+      let shown = self?.phoneSheet?.shownDevice
+      self?.phoneSheet = nil
+      self?.owner?.root.connections.sheetClosed(showed: shown)
+    }
   }
 
   /// A phone whose browser asks for the desktop page says that it is a computer. It used the code of a phone, so it is one.

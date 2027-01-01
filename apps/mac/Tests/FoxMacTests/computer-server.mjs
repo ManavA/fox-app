@@ -121,6 +121,17 @@ const config = () => ({
 });
 const log = [];
 const connections = new Set();
+const watchers = new Set();
+let devices = null;
+const device = (id, name) => ({
+  sessionId: id,
+  client: { label: name, deviceType: "mobile", os: "iOS" },
+  scopes: ["orchestration:operate"],
+  issuedAt: "2026-12-28T09:00:00.000Z",
+  lastConnectedAt: "2026-12-30T10:00:00.000Z",
+  connected: true,
+  current: false,
+});
 let revoked = false;
 let quiet = false;
 let index = "ready";
@@ -157,6 +168,10 @@ const http = NodeHttp.createServer((incoming, response) => {
     for (const connection of connections) connection.terminate();
     return reply(200, {});
   }
+  if (path === "/test/devices") {
+    devices = [device(`${environment}-phone`, `${label} phone`)];
+    return reply(200, {});
+  }
   if (quiet) return incoming.socket.destroy();
   if (path === "/.well-known/t3/environment")
     return reply(200, {
@@ -175,6 +190,19 @@ const http = NodeHttp.createServer((incoming, response) => {
       sessionId: "session-1",
     });
   if (path.startsWith("/api/auth/websocket-ticket")) return reply(200, { ticket: "fixture" });
+  if (path === "/api/auth/clients/revoke") {
+    let text = "";
+    incoming.on("data", (part) => (text += part));
+    incoming.on("end", () => {
+      const payload = JSON.parse(text);
+      log.push({ tag: "auth.revoke", payload });
+      const revoked = devices.some((entry) => entry.sessionId === payload.sessionId);
+      devices = devices.filter((entry) => entry.sessionId !== payload.sessionId);
+      for (const { chunk, id } of watchers) chunk(id, { type: "clientRemoved", payload });
+      reply(200, { revoked });
+    });
+    return;
+  }
   if (path === "/oauth/token")
     return reply(200, { access_token: "fixture", token_type: "DPoP", expires_in: 3600 });
   return reply(404, {});
@@ -233,6 +261,13 @@ sockets.on("connection", (connection) => {
               ? [{ id: "request-1", responseCapability: { type: "live" } }]
               : [],
           },
+        });
+      case "subscribeAuthAccess":
+        if (devices === null) break;
+        watch(watchers, { chunk, id });
+        return chunk(id, {
+          type: "snapshot",
+          payload: { pairingLinks: [], clientSessions: devices },
         });
       case "subscribeServerConfig":
         return chunk(id, { type: "snapshot", config: config() });
@@ -421,16 +456,15 @@ sockets.on("connection", (connection) => {
             cause: [{ _tag: "Fail", error: { _tag: "FoxError", reason: "unindexed" } }],
           },
         });
-      default:
-        return send({
-          _tag: "Exit",
-          requestId: id,
-          exit: {
-            _tag: "Failure",
-            cause: [{ _tag: "Fail", error: { message: "Not in this sample" } }],
-          },
-        });
     }
+    return send({
+      _tag: "Exit",
+      requestId: id,
+      exit: {
+        _tag: "Failure",
+        cause: [{ _tag: "Fail", error: { message: "Not in this sample" } }],
+      },
+    });
   });
 });
 http.listen(Number(fixedPort), "127.0.0.1", () => console.log(http.address().port));

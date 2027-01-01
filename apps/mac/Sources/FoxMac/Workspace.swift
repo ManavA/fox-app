@@ -491,6 +491,11 @@ final class Workspace: Surface {
     }
   }
   var connectionNotice = ""
+  var connectionActions = [(title: String, run: () -> Void)]()
+  var deviceNote = ""
+  var deviceNoteTimer: Task<Void, Never>?
+  lazy var connectionsButton = s.button("Connections", "laptopcomputer.and.iphone") { [weak self] in self?.showConnections() }
+  let connectionsDot = Surface()
   var chatNotices = [String: String]()
   var noticeTimers = [String: Task<Void, Never>]()
   var noticeLifetime = Duration.seconds(8)
@@ -808,7 +813,7 @@ final class Workspace: Surface {
     showSidebarPopup(sidebarFilterMenu(), anchor: sidebarFilter, width: 280, searchProjects: true)
   }
 
-  private func showSidebarPopup(_ menu: NSMenu, anchor: NSView, width: CGFloat, searchProjects: Bool = false,
+  func showSidebarPopup(_ menu: NSMenu, anchor: NSView, width: CGFloat, searchProjects: Bool = false,
     reload: (() -> NSMenu?)? = nil) {
     sidebarFilterPopover?.close()
     let content = WindowFrameMenu(menu, style: s, width: width, searchProjects: searchProjects)
@@ -1085,7 +1090,7 @@ final class Workspace: Surface {
     sidebarSearchIcon.menu = sidebarHistoryMenu()
     sidebarSearchIcon.imagePosition = .imageOnly
     sidebarClear.contentTintColor = s.sidebarMuted
-    let chrome = [toggle, split, settings, newTab, undoClose, moreChrome, compactTabs, back, forward, sidebarFilter, foxMenu,
+    let chrome = [toggle, split, settings, connectionsButton, newTab, undoClose, moreChrome, compactTabs, back, forward, sidebarFilter, foxMenu,
       details, rightPanel, projectMenu, revealTerminal] + footerButtons + Array(workspaceShortcuts.values)
     projectChevron.image = s.symbol("chevron.down", size: Measures.foldSymbol)
     projectChevron.contentTintColor = s.muted
@@ -1097,7 +1102,7 @@ final class Workspace: Surface {
       button.setInteraction(hover: s.hover, pressed: s.pressed)
       button.setChromeFocus(s.accent)
     }
-    for button in [settings] + footerButtons {
+    for button in [settings, connectionsButton] + footerButtons {
       button.image = button.image?.withSymbolConfiguration(.init(pointSize: Measures.utilitySymbol, weight: Measures.symbolWeight))
     }
     foxMenu.contentTintColor = s.muted
@@ -2119,7 +2124,8 @@ final class Workspace: Surface {
     if page != nil { footerButtons.forEach { $0.isHidden = true } }
     settings.isHidden = page != nil
     pageBack.isHidden = page == nil
-    let footerControls = page != nil ? [] : [settings] + footerButtons.filter { !$0.isHidden }
+    placeConnections(owner?.root.connections)
+    let footerControls = page != nil ? [] : ([settings, connectionsButton] + footerButtons).filter { !$0.isHidden }
     let footerPitch = footerSize + 6
     let footerY = h - footerSize - Measures.sidebarFooterInset
     for (index, button) in footerControls.enumerated() {

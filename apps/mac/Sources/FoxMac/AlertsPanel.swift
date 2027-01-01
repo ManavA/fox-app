@@ -52,6 +52,11 @@ final class AlertsPanel: NSPanel, NSWindowDelegate {
       self?.orderOut(nil)
       app?.attention.open(id)
     }
+    list.openConnections = { [weak self, weak app] in
+      self?.orderOut(nil)
+      app?.openSettings(.computers)
+      NSApp.activate()
+    }
     self.list = list
     appearance = app.workspace.s.appearance
     contentView = list
@@ -111,6 +116,8 @@ final class AlertsList: Surface {
   private(set) var card: ComposerRequestCard
   private(set) var fullHeight: CGFloat = 60
   var resized: (() -> Void)?
+  var openConnections: (() -> Void)?
+  private(set) var connections: ActionButton
 
   let onlyNeeds: Bool
 
@@ -120,6 +127,7 @@ final class AlertsList: Surface {
     self.onlyNeeds = onlyNeeds
     style = workspace.s
     card = ComposerRequestCard(style, standalone: true)
+    connections = style.button("") {}
     empty = style.label(NativeStrings.text(onlyNeeds ? "No agent needs you" : "No agent updates"), -1, style.overlayMuted)
     empty.alignment = .center
     super.init(frame: NSRect(x: 0, y: 0, width: Self.width, height: 60))
@@ -129,6 +137,11 @@ final class AlertsList: Surface {
     scroller.documentView = document
     addSubview(scroller)
     addSubview(empty)
+    connections.run = { [weak self] in self?.openConnections?() }
+    connections.alignment = .left
+    connections.font = style.font(-2)
+    connections.contentTintColor = style.overlayMuted
+    connections.setInteraction(hover: style.hover, pressed: style.pressed)
     setAccessibilityRole(.list)
     setAccessibilityLabel(NativeStrings.text("Alerts"))
     card.changed = { [weak self] in self?.arrange() }
@@ -376,7 +389,15 @@ final class AlertsList: Surface {
       y += 4
     }
     empty.isHidden = !order.isEmpty
-    let content = order.isEmpty ? 60 : y + 4
+    var content = order.isEmpty ? 60 : y + 4
+    let count = onlyNeeds ? 0 : workspace.owner?.root.connections.count ?? 0
+    connections.isHidden = count == 0
+    if count > 0 {
+      connections.title = Connections.words(count)
+      connections.setAccessibilityLabel(connections.title)
+      document.put(connections, 4, content, width - 8, 28)
+      content += 36
+    }
     document.frame.size = NSSize(width: width, height: content)
     fullHeight = min(Self.maximum, content)
     if frame.height != fullHeight, window == nil { frame.size.height = fullHeight }
@@ -387,7 +408,7 @@ final class AlertsList: Surface {
   override func layout() {
     super.layout()
     put(scroller, 8, 0, bounds.width - 16, bounds.height)
-    put(empty, 12, floor((bounds.height - 18) / 2), bounds.width - 24, 18)
+    put(empty, 12, 21, bounds.width - 24, 18)
   }
 }
 

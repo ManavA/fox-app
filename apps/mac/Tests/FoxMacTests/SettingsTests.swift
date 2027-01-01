@@ -75,7 +75,7 @@ struct NativeSettingsTests {
       #expect(settings.page == .sourceControl)
       #expect(settings.targetRow == "GitHub")
       settings.search.stringValue = "Sharing & access"
-      #expect(settings.visiblePages == [.access])
+      #expect(settings.visiblePages == [.computers, .access])
       settings.search.stringValue = "keep awake"
       settings.openSearchResult()
       #expect(settings.page == .maintenance)

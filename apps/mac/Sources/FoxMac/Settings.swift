@@ -20,7 +20,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     case learning = "Learning"
     case localModels = "Local models"
     case decisionEngine = "Decision engine"
-    case computers = "Computers"
+    case computers = "Connections"
     case tools = "Tools"
     case sourceControl = "Git and issues"
     case threads = "Agent defaults"
@@ -130,7 +130,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
   var composerAdvancedExpanded = false
   static let mainPages = navGroups.filter { !$0.advanced }.flatMap(\.pages)
   static let advancedPages = navGroups.filter(\.advanced).flatMap(\.pages)
-  static let pages = mainPages + advancedPages + [.diagnostics, .licenses]
+  static let pages = mainPages + advancedPages + [.access, .diagnostics, .licenses]
   var visiblePages: [Page] {
     if search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
       return (Self.mainPages + (advancedExpanded ? Self.advancedPages : [])).filter(pageIsAvailable)

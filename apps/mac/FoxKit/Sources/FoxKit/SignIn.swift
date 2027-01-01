@@ -264,6 +264,13 @@ actor SignIn {
       "api/auth/clients/revoke", token: grant.token, json: JSONEncoder().encode(["sessionId": id]))
     guard result.revoked else { throw FoxClientError.rejected("Session") }
   }
+  func revokeDevice(_ key: String) async throws {
+    struct Revoked: Decodable { let revoked: Bool }
+    guard let grant else { throw FoxClientError.disconnected }
+    let result: Revoked = try await fetch(
+      "api/auth/connect-devices/revoke", token: grant.token, json: JSONEncoder().encode(["proofKeyThumbprint": key]))
+    guard result.revoked else { throw FoxClientError.rejected("Device") }
+  }
   func refresh() async throws -> SessionGrant {
     if let renewal { return try await renewal.value }
     guard let grant, !signedOut else { throw FoxClientError.needsPairing }

@@ -142,6 +142,7 @@ export class AuthSessionRepository extends Context.Service<
     readonly revokeAllExcept: (
       input: RevokeOtherAuthSessionsInput,
     ) => Effect.Effect<ReadonlyArray<AuthSessionId>, AuthSessionRepositoryError>;
+    /** Also for the other sessions of its device key, as a socket outlives the session it began with. */
     readonly setLastConnectedAt: (
       input: SetAuthSessionLastConnectedAtInput,
     ) => Effect.Effect<void, AuthSessionRepositoryError>;
@@ -369,7 +370,12 @@ export const make = Effect.gen(function* () {
       sql`
         UPDATE auth_sessions
         SET last_connected_at = ${lastConnectedAt}
-        WHERE session_id = ${sessionId}
+        WHERE (
+            session_id = ${sessionId}
+            OR proof_key_thumbprint = (
+              SELECT proof_key_thumbprint FROM auth_sessions WHERE session_id = ${sessionId}
+            )
+          )
           AND revoked_at IS NULL
       `,
   });

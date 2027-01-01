@@ -135,6 +135,7 @@ import FoxKit
   var shellTask: Task<Void, Never>?
   var terminalTask: Task<Void, Never>?
   let liveLines = LiveLines()
+  lazy var connections = Connections(self)
   private var keybindingsTask: Task<Void, Never>?
   private var providersTask: Task<Void, Never>?
   private var appearanceThemesTask: Task<Void, Never>?
@@ -679,9 +680,13 @@ import FoxKit
       w.needsLayout = true
       w.reportConnection("")
       refreshProviders()
-      if parent == nil, w.live { activityReport.report() }
+      if parent == nil, w.live {
+        activityReport.report()
+        if let remote = w.server as? RemoteServer { connections.follow(remote) }
+      }
     } else {
       w.connected = false
+      if parent == nil, w.live { connections.lost() }
       #if !FOX_STORE
         hasTerminalList = false
         paletteForwards.stopAll()
@@ -892,9 +897,6 @@ import FoxKit
     add("View", "Needs you") { _, w in w.showSidebarAttention() }
     add("View", "Commander") { _, w in w.openPage(.commander) }
     add("View", "Workflows") { _, w in w.openPage(.workflows) }
-    #if !FOX_STORE
-      add("View", "Paired computers") { _, w in w.openWorkLibrary(.paired) }
-    #endif
     add("View", "Usage") { _, w in w.openUsage() }
     add("Chat", "Chat Outline") { _, w in w.showChatOutline() }
     add(clientName, "About \(clientName)") { a, _ in a.root.openSettings(.about) }
@@ -927,7 +929,8 @@ import FoxKit
     }
     add("File", "Connect to Server…") { a, _ in a.disconnect?() }
     add("File", "Add Computer…") { _, w in w.addComputer() }
-    add("File", "Computers…") { _, w in w.showComputersMenu() }
+    add("File", "Connections…") { a, _ in a.root.openSettings(.computers) }
+    add("File", "Connect a Phone…") { _, w in w.openOnDevice() }
     if ConnectJoinNotices.configuration() != nil {
       add("File", "Fox Connect…") { app, _ in app.root.connectJoinNotices.showAccount() }
     }

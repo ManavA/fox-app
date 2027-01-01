@@ -76,7 +76,7 @@ extension Settings.Page {
     case .tools: "powerplug.fill"
     case .learning: "graduationcap.fill"
     case .projects, .worktrees: "folder.fill"
-    case .computers: "desktopcomputer"
+    case .computers: "laptopcomputer.and.iphone"
     case .localModels: "cpu.fill"
     case .scheduling: "calendar"
     case .maintenance, .diagnostics: "wrench.and.screwdriver.fill"
@@ -266,7 +266,7 @@ extension Style {
 }
 
 enum ComputerKind {
-  case laptop, desktop, server, pc, phone, browser
+  case laptop, desktop, server, pc, phone, tablet, browser, app
 
   init(system: String?, name: String = "", browser: String? = nil) {
     let system = (system ?? "").lowercased(), name = name.lowercased()
@@ -285,19 +285,28 @@ enum ComputerKind {
     case .server: "server.rack"
     case .pc: "pc"
     case .phone: "iphone"
-    case .browser: "macwindow"
+    case .tablet: "ipad"
+    case .browser: "globe"
+    case .app: "app.connected.to.app.below.fill"
     }
   }
 
-  @MainActor func image(_ style: Style) -> NSImage? {
+  @MainActor func image(_ style: Style, connected: Bool = false) -> NSImage? {
     guard let symbol = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
       .withSymbolConfiguration(.init(pointSize: 14, weight: .regular).applying(.init(paletteColors: [style.text]))) else { return nil }
-    let fill = style.settingsControlFill, corner = style.corner(8)
+    let fill = style.settingsControlFill, corner = style.corner(8), dot = style.green
     return NSImage(size: NSSize(width: 28, height: 28), flipped: false) { frame in
       fill.setFill()
       NSBezierPath(roundedRect: frame, xRadius: corner, yRadius: corner).fill()
       let size = symbol.size
       symbol.draw(in: NSRect(x: (28 - size.width) / 2, y: (28 - size.height) / 2, width: size.width, height: size.height))
+      if connected {
+        NSGraphicsContext.current?.compositingOperation = .clear
+        NSBezierPath(ovalIn: NSRect(x: 18, y: 0, width: 10, height: 10)).fill()
+        NSGraphicsContext.current?.compositingOperation = .sourceOver
+        dot.setFill()
+        NSBezierPath(ovalIn: NSRect(x: 19.5, y: 1.5, width: 7, height: 7)).fill()
+      }
       return true
     }
   }

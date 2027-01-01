@@ -58,7 +58,7 @@ package struct PhoneDevices: Sendable {
       self.added = added
     }
 
-    private static let appNames: Set = ["Fox Native", "Fox on this device"]
+    static let appNames: Set = ["Fox Native", "Fox on this device"]
   }
   package var devices: [Device]
   package var openCodes: Set<String>

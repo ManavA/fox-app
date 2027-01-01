@@ -250,7 +250,7 @@
           view.note.stringValue = "Fox didn’t start in time."
         case "pairing":
           view.pairing = true
-          view.note.stringValue = "Paste a fresh link from Fox Settings → Sharing & access."
+          view.note.stringValue = "Paste a fresh link from Fox Settings → Connections → Sharing & access."
         default: break
         }
         try capture(name, view: view, width: 620, height: 510)

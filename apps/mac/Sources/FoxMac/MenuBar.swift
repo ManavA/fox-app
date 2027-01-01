@@ -27,7 +27,7 @@ enum MenuEntry: ExpressibleByStringLiteral, Sendable {
     ("File", [
       "New Chat…", "New Tab", "New Window", "Add Project…", "Quick Entry…", "-",
       "Find File…", "Open in Favorite Editor", "Open Prompt Link…", "Recovered Drafts…", "-",
-      .sub("Computers", ["Computers…", "Add Computer…", "Connect to Server…", "Fox Connect…", "-", "Sign Out"]), "-",
+      .sub("Connections", ["Connections…", "Connect a Phone…", "Add Computer…", "Connect to Server…", "Fox Connect…", "-", "Sign Out"]), "-",
       "Reopen Closed Tab", "Close Tab", "Close", "Close Window",
     ]),
     ("Edit", edit),
@@ -38,7 +38,7 @@ enum MenuEntry: ExpressibleByStringLiteral, Sendable {
         + ["-", "Unified Diff", "Side-by-Side Diff", "-", "Changes Actions…"]),
       "Files",
       "Needs you",
-      .sub("Pages", ["Paired computers", "Pull requests", "Issues", "Commander", "Project Issues…", "Workflows", "Usage", "FoxDB"]), "-",
+      .sub("Pages", ["Pull requests", "Issues", "Commander", "Project Issues…", "Workflows", "Usage", "FoxDB"]), "-",
       "Larger Text", "Smaller Text", "Actual Size",
     ]),
     ("Chat", [

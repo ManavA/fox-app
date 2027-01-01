@@ -112,19 +112,6 @@ struct SettingsPagesTests {
     #expect(sent?["baseUrl"]?.string == "http://localhost:11434/v1")
   }
 
-  @Test func clientsWithOneNameShowComputerAndLastUse() throws {
-    let now = try #require(settingsDate("2026-12-30T10:00:00Z"))
-    let rows = SettingsClientRow.all([
-      try value(#"{"sessionId":"b","client":{"label":"Chrome","os":"macOS","browser":"Chrome","ipAddress":"192.168.1.20"},"lastConnectedAt":"2026-12-29T10:00:00Z","connected":false}"#),
-      try value(#"{"sessionId":"c","client":{"label":"Chrome","os":"Linux","browser":"Chrome"},"lastConnectedAt":null,"connected":false}"#),
-      try value(#"{"sessionId":"a","client":{"label":"Studio Mac"},"connected":true,"current":true}"#),
-    ], now: now)
-    #expect(rows.map(\.id) == ["a", "b", "c"])
-    #expect(rows[1].detail == "macOS · Chrome · 192.168.1.20 · Last used 1d ago")
-    #expect(rows[2].detail == "Linux · Chrome · Never used")
-    #expect(rows[0].detail == "This device · Now")
-  }
-
   @Test func thisComputerHasItsNameInPlaceOfAnAddress() async throws {
     let fixture = try SettingsPagesFixture()
     await fixture.open(.computers)

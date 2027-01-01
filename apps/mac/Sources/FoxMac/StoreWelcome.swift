@@ -208,8 +208,8 @@
     @objc func change() {
       address.isHidden = method.selectedSegment == 0
       hint = address.isHidden
-        ? NativeStrings.text("In Fox on your computer, open Settings, then Sharing & access. Choose Create pairing link and paste it here.")
-        : NativeStrings.text("Enter the address of your computer and the one-time code from Settings, Sharing & access.")
+        ? NativeStrings.text("In Fox on your computer, open Settings, then Connections and Sharing & access. Choose Create link and paste it here.")
+        : NativeStrings.text("Enter the address of your computer and the one-time code from Settings, Connections, Sharing & access.")
       address.stringValue = ""
       secret.stringValue = ""
       let prompt = NativeStrings.text(address.isHidden ? "Paste pairing link" : "Pairing code")

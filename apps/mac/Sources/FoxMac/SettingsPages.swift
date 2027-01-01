@@ -247,6 +247,9 @@ import FoxKit
       needsLayout = true
     }
 
+    /// Lets `reveal` find the newest row by a name that only it has.
+    func mark(_ name: String) { sections.last?.items.last?.names.append(name) }
+
     func text(_ value: String, heading: Bool = false) {
       if heading { section(value) } else { item(value, icon: "info.circle", multilineTitle: true) }
     }
