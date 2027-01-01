@@ -37,7 +37,7 @@
           await EnginePermissions.check(helper, environment: ["HOME": home.path])?.allowsControl
             == true
         },
-        ask: { _ in
+        ask: { _, _ in
           approvals += 1
           return true
         },

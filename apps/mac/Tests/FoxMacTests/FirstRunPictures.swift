@@ -6,6 +6,66 @@ import Testing
 
 /// Draws every page of the first start into files. No window is shown.
 @Suite(.serialized) struct FirstRunPictures {
+  #if !FOX_STORE
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_FIRST_RUN_PAGES"] != nil))
+    @MainActor func superAgentPlaces() async throws {
+      let root = URL(filePath: try #require(ProcessInfo.processInfo.environment["FOX_FIRST_RUN_PAGES"]))
+      try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+      func save(_ name: String, _ view: NSView) throws {
+        view.layoutSubtreeIfNeeded()
+        let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: rep)
+        try #require(rep.representation(using: .png, properties: [:])).write(to: root.appending(path: name + ".png"))
+      }
+      for mode in [Mode.light, .dark] {
+        var preferences = Preferences()
+        preferences.mode = mode
+        for (name, state) in [
+          ("off", SuperAgentState(available: true, here: true)),
+          ("waiting", SuperAgentState(available: true, here: true, waiting: true)),
+          ("on", SuperAgentState(on: true, available: true, here: true)),
+          ("refused", SuperAgentState(available: true, here: true, message: "Super agent mode is still off. What you allowed stays allowed.")),
+        ] {
+          for width in [CGFloat(640), 1000] {
+            let fixture = try SettingsPagesFixture(preferences)
+            fixture.settings.frame.size = NSSize(width: width, height: 760)
+            await fixture.open(.permissions)
+            let window = NSWindow(contentRect: fixture.settings.frame, styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            window.appearance = fixture.workspace.s.appearance
+            window.contentView = fixture.settings
+            let rows = try fixture.rows
+            fixture.settings.superAgentRow(rows, state) { _ in }
+            fixture.settings.permissionRows(fixture.settings.hostPage(rows), answers: ["accessibility": "Granted",
+              "screen-recording": name == "on" ? "Granted" : "Not granted", "full-disk-access": name == "on" ? "Granted" : "Not granted",
+              "notifications": "Refused", "microphone": "Granted"], setup: nil)
+            fixture.settings.layoutSubtreeIfNeeded()
+            rows.layoutSubtreeIfNeeded()
+            rows.contentView.scroll(to: NSPoint(x: 0, y: max(0, (rows.documentView?.frame.height ?? 0) - rows.contentView.bounds.height)))
+            try save("places-\(mode)-\(Int(width))-settings-\(name)", fixture.settings)
+          }
+          let app = Application(server: FixtureServer(), live: false)
+          app.workspace.apply(preferences)
+          app.workspace.update(.init())
+          app.workspace.newChat()
+          let chat = try #require(app.workspace.focused)
+          chat.superAgent = state
+          let menu = chat.makeDraftPermissions()
+          let host = Surface(frame: NSRect(origin: .zero, size: menu.frame.size))
+          host.appearance = app.workspace.s.appearance
+          menu.frame.origin = .zero
+          host.addSubview(menu)
+          try save("places-\(mode)-menu-\(name)", host)
+        }
+        for untilQuit in [false, true] {
+          let prompt = EngineComputerChannel.approvalPrompt(Style(preferences), superAgent: true, untilQuit: untilQuit) { _ in }
+          try save("places-\(mode)-question-\(untilQuit ? "until-quit" : "kept")", try #require(prompt.panel.contentView))
+        }
+      }
+    }
+  #endif
+
   @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_FIRST_RUN_PAGES"] != nil))
   @MainActor func pages() async throws {
     NSApplication.shared.setActivationPolicy(.prohibited)
@@ -79,6 +139,23 @@ import Testing
           permissions.showPermissionPreview(system: system,
             granted: ["accessibility", "screen-recording", "notifications", "microphone"])
           try await shot("4-permissions-all", permissions)
+          let every: Set = ["accessibility", "screen-recording", "notifications", "microphone", "full-disk-access"]
+          permissions.showPermissionPreview(system: system, granted: ["accessibility"], waiting: "screen-recording",
+            superAgent: .init(available: true, here: true, waiting: true))
+          try await shot("4-super-waiting", permissions)
+          permissions.showPermissionPreview(system: system, granted: every,
+            superAgent: .init(available: true, asking: true, here: true))
+          try await shot("4-super-asking", permissions)
+          permissions.showPermissionPreview(system: system, granted: every, superAgent: .init(on: true, available: true, here: true))
+          try await shot("4-super-on", permissions)
+          permissions.showPermissionPreview(system: system, granted: every,
+            superAgent: .init(on: true, available: true, untilQuit: true, here: true))
+          try await shot("4-super-until-quit", permissions)
+          permissions.showPermissionPreview(system: system, granted: ["accessibility", "screen-recording"],
+            superAgent: .init(available: true, here: true, message: "Super agent mode is still off. What you allowed stays allowed."))
+          try await shot("4-super-refused", permissions)
+          permissions.showPermissionPreview(system: system, superAgent: .init(here: true))
+          try await shot("4-super-joined", permissions)
         #endif
         #if !FOX_STORE
           let work = try page(.work)
@@ -111,6 +188,11 @@ import Testing
         workspace.update(.init())
         workspace.newChat()
         try await shot("8-start", workspace)
+        #if !FOX_STORE
+          workspace.superAgentOn = true
+          try await shot("8-super-mark", workspace)
+          workspace.superAgentOn = false
+        #endif
         let trail = Project(id: "trail", name: "trail-map", path: "/sample/trail-map")
         workspace.update(.init(projects: [trail]))
         workspace.focused?.draft.newChat?.projectID = nil

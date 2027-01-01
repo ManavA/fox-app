@@ -157,7 +157,7 @@ import SwiftUI
     let (page, _, _) = try setupPage(.permissions)
     let helper = StandInPermissionCard()
     page.permissionHelper = helper
-    page.showPermissionPreview()
+    page.showPermissionPreview(system: .init(majorVersion: 27, minorVersion: 2, patchVersion: 0))
     func shown(_ label: String) -> Bool {
       allViews(page).contains { view in
         (view.accessibilityLabel() == label || (view as? NSTextField)?.stringValue == label)
@@ -165,7 +165,7 @@ import SwiftUI
       }
     }
     func settle() async { for _ in 0..<20 { await Task.yield(); try? await Task.sleep(for: .milliseconds(5)) } }
-    let control = EnginePermissions.rows()[0].name
+    let control = EnginePermissions.rows(system: .init(majorVersion: 27, minorVersion: 2, patchVersion: 0))[0].name
     try pressSetup("Allow: " + control, on: page)
     #expect(shown("Waiting for you in System Settings") && shown("Show again: " + control))
     #expect(allViews(page).filter { $0 is WorkingSign && !$0.isHiddenOrHasHiddenAncestor }.count == 1)
@@ -217,11 +217,46 @@ import SwiftUI
     #expect(!allViews(page).contains { $0.accessibilityLabel()?.hasSuffix(": Allowed") == true && !$0.isHiddenOrHasHiddenAncestor })
   }
 
+  @Test @MainActor func thePhoneSheetOpensOverThisPage() throws {
+    let (page, _, _) = try setupPage(.phone)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 640), styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    window.contentView = page
+    var opened: NSWindow?
+    page.openPhone = { opened = $0 }
+    try pressSetup("Connect a phone", on: page)
+    #expect(opened === window)
+  }
+
+  @Test @MainActor func fullDiskAccessAndSuperAgentModeStandBelowAllowAll() throws {
+    let (page, _, _) = try setupPage(.permissions)
+    let helper = StandInPermissionCard()
+    page.permissionHelper = helper
+    let new = OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0)
+    page.showPermissionPreview(system: new, granted: ["accessibility", "screen-recording", "notifications", "microphone"])
+    #expect(!allViews(page).contains { ($0 as? NSButton)?.title == "Allow all" && !$0.isHiddenOrHasHiddenAncestor })
+    try pressSetup("Allow: Full Disk Access", on: page)
+    #expect(helper.requested == ["full-disk-access"] && helper.onward == [false])
+    func shown(_ text: String) -> Bool {
+      allViews(page).contains { ($0 as? NSTextField)?.stringValue.contains(text) == true && !$0.isHiddenOrHasHiddenAncestor }
+    }
+    #expect(shown("press +, then drag the fox"))
+    page.showPermissionPreview(system: new, waiting: "accessibility")
+    #expect(shown("Press +, then drag the fox"))
+    page.showPermissionPreview(system: .init(majorVersion: 27, minorVersion: 2, patchVersion: 0), waiting: "accessibility")
+    #expect(!shown("drag the fox") && shown("Waiting for you in System Settings"))
+    let toggle = try #require(allViews(page).compactMap { $0 as? SettingsSwitch }
+      .first { $0.accessibilityLabel() == "Super agent mode" })
+    #expect(toggle.state == .off && toggle.isEnabled)
+    #expect(!shown("only in the Fox desktop app"))
+  }
+
   @Test @MainActor func aYesFromThePageAsksNoSecondQuestion() async {
     var asked = 0, checked = 0
     var events = [[String: Any]]()
     let control = EngineComputerControl(.init(
-      permissions: { checked += 1; return false }, ask: { _ in asked += 1; return true }, openPermissions: {},
+      permissions: { checked += 1; return false }, ask: { _, _ in asked += 1; return true }, openPermissions: {},
       show: { _, _ in true }, update: { _, _ in }, hide: {}, send: { events.append($0) }))
     let ask = ComputerControlCommand(type: "checkApproval", title: nil, app: nil, ask: true, superAgent: nil, paused: nil)
     let yes = ControlYes()
@@ -242,7 +277,7 @@ import SwiftUI
     var checked = 0
     var events = [[String: Any]]()
     let control = EngineComputerControl(.init(
-      permissions: { checked += 1; return false }, ask: { _ in true }, openPermissions: {},
+      permissions: { checked += 1; return false }, ask: { _, _ in true }, openPermissions: {},
       show: { _, _ in true }, update: { _, _ in }, hide: {}, send: { events.append($0) }))
     var yes: ControlYes? = ControlYes()
     if let yes { control.allowFromPage(yes) }
@@ -616,7 +651,7 @@ actor DraftServerProbe: FoxServer {
 }
 
 @Test @MainActor func theCompactCardSendsTheFoxAndTwoLines() throws {
-  let data = try #require(EnginePermissions.picture(URL(filePath: "/nonexistent"), compact: true))
+  let data = try #require(EnginePermissions.picture())
   let image = try #require(NSBitmapImageRep(data: data))
   #expect(image.pixelsWide >= 176 && image.pixelsWide == image.pixelsHigh)
   #expect(image.colorAt(x: 0, y: 0)?.alphaComponent == 0)
@@ -830,18 +865,6 @@ func messageCopyFitsTheReservedFooter(_ role: ChatMessage.Role) throws {
   #expect(controls.contains { $0.title == "Chat without a project" && !$0.isHiddenOrHasHiddenAncestor })
   #expect(workspace.primary == nil)
 }
-
-#if !FOX_STORE
-  @Test @MainActor func phonePairingOffersRoutesAndDrawsAnAccessibleCode() throws {
-    let style = Style(Preferences())
-    let routes = PhonePairingCard(style: style, tailscaleReady: true)
-    #expect(routes.route == .tailscale)
-    let url = try #require(URL(string: "https://example.invalid/pair#token=preview"))
-    let code = PhonePairingCard(style: style, url: url)
-    #expect(code.code?.accessibilityLabel() == "Phone pairing QR code")
-    #expect(code.code?.image != nil || code.copyLink?.accessibilityLabel() == "Copy pairing link")
-  }
-#endif
 
 @Test @MainActor func firstRunOffersClassicAsASeparatePersistentTheme() throws {
   let classic = try #require(Look(rawValue: "classic"))

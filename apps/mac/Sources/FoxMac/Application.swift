@@ -37,6 +37,9 @@ import FoxKit
     var phoneNetworkURL: (() -> URL?)?
     var allowPhoneNetwork: (() async throws -> Void)?
     var allowPhoneTailscale: ((Int?) async throws -> Void)?
+    /// Ways into this Mac that the person opened. They stay open until the person closes them.
+    var sharedRoutes = (local: false, tailscale: false)
+    var closePhoneRoute: ((PhoneSheet.Route) async throws -> Void)?
   #endif
   private var pendingFirstRun: FirstRunProgress?
   @objc private func rememberComposerActivity() {
@@ -208,6 +211,15 @@ import FoxKit
       composer.replaceComposerPrompt(draft.text)
       workspace.recoveredDrafts.remove(at: index)
       save()
+    }
+
+    func superAgentChanged() {
+      guard let state = localSetup?.superAgent.state else { return }
+      for app in [self] + children {
+        app.workspace.superAgentOn = state.on
+        for host in app.workspace.panes.values { (host.content as? Conversation)?.refresh() }
+      }
+      (preferences?.contentView as? Settings)?.superAgentChanged()
     }
 
     func refreshUpdate() {

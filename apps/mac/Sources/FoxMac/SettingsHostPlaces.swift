@@ -198,6 +198,11 @@ extension Settings {
           self?.createLink(host)
         },
       ]))
+    #if !FOX_STORE
+      if let app = workspace.owner?.root, app.closePhoneRoute != nil, host.target?.id == app.destination?.environmentID {
+        openRoutes(host, app)
+      }
+    #endif
     let clients = (snapshot?["clientSessions"]?.elements ?? []).filter { $0["pairedComputer"]?.bool != true }
     if snapshot == nil {
       if let reason = host.failure("subscribeAuthAccess") { host.unavailable("Couldn't check who has access", reason) }
@@ -272,6 +277,24 @@ extension Settings {
     workspace.presentPhone(host, permissions: peer?.facts.permissions ?? workspace.permissions,
       routes: workspace.phoneRoutes(peer), route: route, on: window) { [weak self] in self?.showPhoneAlertsSetup() }
   }
+
+  #if !FOX_STORE
+    private func openRoutes(_ host: HostPage, _ app: Application) {
+      let shared = app.sharedRoutes
+      for (title, route, on) in [("Devices on your network can reach Fox", PhoneSheet.Route.local, shared.local),
+        ("Your Tailscale devices can reach Fox", .anywhere, shared.tailscale)] where on {
+        host.rows.item(title, "Only devices you pair get in. Turning this off restarts Fox’s server.", controls: [
+          host.button("Turn off", for: title, enabled: host.can("access:write")) { [weak self, weak app] in
+            Task {
+              do { try await app?.closePhoneRoute?(route) } catch {
+                self?.workspace.report(error.localizedDescription)
+              }
+            }
+          },
+        ])
+      }
+    }
+  #endif
 
   private func createLink(_ host: HostPage) {
     guard let server = host.target?.host, let address = host.target?.address else { return }
@@ -1003,7 +1026,9 @@ extension Settings {
     }
     #if !FOX_STORE
       guard let setup = workspace.owner?.root.localSetup, host.target?.id == workspace.owner?.root.destination?.environmentID else { return }
+      superAgentRow(rows, setup.superAgent)
       permissionRows(host, answers: hostState.permissions, setup: setup)
+      setup.permissions.onSettings = { [weak self] in self?.refreshPermissions(again: true) }
       refreshPermissions()
     #endif
   }
@@ -1017,8 +1042,8 @@ extension Settings {
         let state = answers[row.id]
         let granted = state == "Granted"
         host.rows.item(row.name, row.purpose, controls: state == nil || granted || setup == nil ? [] : [
-          host.button("Allow", for: row.name) { setup?.permissionCard(start: row.id) },
-        ], status: state == "Unknown" ? "Could not check" : state)
+          host.button("Allow", for: row.name) { setup?.permissions.walk([row.id]) },
+        ], status: state == "Unknown" ? "Could not check" : granted ? "Allowed" : state == "Refused" ? state : nil)
       }
     }
 

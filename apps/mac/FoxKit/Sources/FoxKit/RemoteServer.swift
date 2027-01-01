@@ -95,16 +95,6 @@ public final class RemoteServer: FoxServer {
     return result.title
   }
 
-  package func phonePairingAddress() async throws -> URL? {
-    struct Address: Decodable, Sendable { let state: String; let url: URL? }
-    let address: Address = try await read("phoneAlerts.address", [String: String]())
-    guard address.state == "ready", let url = address.url, url.scheme == "https",
-      url.host?.hasSuffix(".ts.net") == true, url.user == nil, url.password == nil,
-      url.query == nil, url.fragment == nil
-    else { return nil }
-    return url
-  }
-
   package func phonePairingLink(at base: URL) async throws -> (id: String, url: URL) {
     let code = try await phoneCode(at: base, for: nil)
     return (code.id, code.url)

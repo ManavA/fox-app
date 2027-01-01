@@ -64811,6 +64811,1670 @@
           }
         }
       }
+    },
+    "Full Disk Access": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Festplattenvollzugriff"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acceso total al disco"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accès complet au disque"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フルディスクアクセス"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "전체 디스크 접근 권한"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pełny dostęp do dysku"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acesso Total ao Disco"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Полный доступ к диску"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full skivåtkomst"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完全磁盘访问权限"
+          }
+        }
+      }
+    },
+    "Press +, then drag the fox": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drücke +, dann zieh den Fuchs hinein"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pulsa + y arrastra el zorro"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appuyez sur +, puis faites glisser le renard"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+ を押して、キツネをドラッグ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+를 누른 다음 여우를 드래그하세요"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Naciśnij +, potem przeciągnij lisa"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pressione + e arraste a raposa"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нажмите +, затем перетащите лису"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tryck på + och dra sedan räven"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按 +，然后拖动狐狸"
+          }
+        }
+      }
+    },
+    "The + is below the list and opens a window for it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das + ist unter der Liste und öffnet dafür ein Fenster."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El + está debajo de la lista y abre una ventana para ello."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le + est sous la liste et ouvre une fenêtre pour cela."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+ はリストの下にあり、そのためのウインドウを開きます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+는 목록 아래에 있으며, 드래그할 창을 엽니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Znak + jest pod listą i otwiera okno, do którego go upuścisz."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O + fica abaixo da lista e abre uma janela para isso."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Кнопка + под списком открывает окно для этого."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+ finns under listan och öppnar ett fönster för det."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+ 在列表下方，会打开一个用于拖放的窗口。"
+          }
+        }
+      }
+    },
+    "In System Settings: press +, then drag the fox.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In den Systemeinstellungen: Drücke +, dann zieh den Fuchs hinein."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En Ajustes del Sistema: pulsa + y arrastra el zorro."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dans Réglages Système : appuyez sur +, puis faites glisser le renard."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "システム設定で + を押して、キツネをドラッグします。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시스템 설정에서 +를 누른 다음 여우를 드래그하세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "W Ustawieniach systemowych naciśnij +, potem przeciągnij lisa."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nos Ajustes do Sistema: pressione + e arraste a raposa."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В Системных настройках нажмите +, затем перетащите лису."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I Systeminställningar: tryck på + och dra sedan räven."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在“系统设置”中：按 +，然后拖动狐狸。"
+          }
+        }
+      }
+    },
+    "Super agent mode is still off. What you allowed stays allowed.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Super-Agent-Modus ist weiter aus. Was du erlaubt hast, bleibt erlaubt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El modo superagente sigue desactivado. Lo que permitiste sigue permitido."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le mode super agent est toujours désactivé. Ce que vous avez autorisé reste autorisé."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スーパーエージェントモードはオフのままです。許可したものは許可されたままです。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "슈퍼 에이전트 모드는 계속 꺼져 있습니다. 허용한 항목은 그대로 유지됩니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tryb superagenta jest nadal wyłączony. To, na co pozwolono, pozostaje dozwolone."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O modo superagente continua desativado. O que você permitiu continua permitido."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Режим суперагента по-прежнему выключен. Уже выданные разрешения сохраняются."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Superagentläget är fortfarande av. Det du har tillåtit förblir tillåtet."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "超级智能体模式仍处于关闭状态。你已允许的权限保持不变。"
+          }
+        }
+      }
+    },
+    "When Fox closes, this turns off. Fox asks you again the next time.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn Fox geschlossen wird, schaltet sich das aus. Beim nächsten Mal fragt Fox dich wieder."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al cerrar Fox, esto se desactiva. Fox te volverá a preguntar la próxima vez."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "À la fermeture de Fox, ceci se désactive. Fox vous redemandera la prochaine fois."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox を閉じるとオフになります。次回は Fox がもう一度確認します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox를 닫으면 꺼집니다. 다음번에 Fox가 다시 묻습니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Po zamknięciu Fox to się wyłącza. Następnym razem Fox zapyta ponownie."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando o Fox fecha, isto é desativado. O Fox pergunta de novo na próxima vez."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "При закрытии Fox это выключается. В следующий раз Fox спросит снова."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "När Fox stängs slås detta av. Fox frågar dig igen nästa gång."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭 Fox 时此模式会关闭。下次 Fox 会再次询问你。"
+          }
+        }
+      }
+    },
+    "Devices on your network can reach Fox": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geräte in deinem Netzwerk können Fox erreichen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los dispositivos de tu red pueden acceder a Fox"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les appareils de votre réseau peuvent accéder à Fox"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ネットワーク上のデバイスが Fox に接続できます"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "네트워크의 기기가 Fox에 연결할 수 있음"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Urządzenia w Twojej sieci mogą łączyć się z Fox"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dispositivos na sua rede podem acessar o Fox"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Устройства в вашей сети могут подключаться к Fox"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enheter i ditt nätverk kan nå Fox"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你网络上的设备可以访问 Fox"
+          }
+        }
+      }
+    },
+    "Your Tailscale devices can reach Fox": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Tailscale-Geräte können Fox erreichen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tus dispositivos de Tailscale pueden acceder a Fox"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vos appareils Tailscale peuvent accéder à Fox"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tailscale のデバイスが Fox に接続できます"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tailscale 기기가 Fox에 연결할 수 있음"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Twoje urządzenia Tailscale mogą łączyć się z Fox"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seus dispositivos Tailscale podem acessar o Fox"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваши устройства Tailscale могут подключаться к Fox"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dina Tailscale-enheter kan nå Fox"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的 Tailscale 设备可以访问 Fox"
+          }
+        }
+      }
+    },
+    "Only devices you pair get in. Turning this off restarts Fox’s server.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur gekoppelte Geräte kommen hinein. Beim Ausschalten startet der Fox-Server neu."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo entran los dispositivos que vincules. Al desactivarlo se reinicia el servidor de Fox."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seuls les appareils que vous associez y ont accès. La désactivation redémarre le serveur de Fox."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ペアリングしたデバイスだけが接続できます。オフにすると Fox のサーバーが再起動します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "페어링한 기기만 연결할 수 있습니다. 끄면 Fox 서버가 다시 시작됩니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dostęp mają tylko sparowane urządzenia. Wyłączenie uruchamia ponownie serwer Fox."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Só entram os dispositivos que você emparelhar. Desativar reinicia o servidor do Fox."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Доступ есть только у сопряжённых устройств. При выключении сервер Fox перезапустится."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bara enheter som du parkopplar kommer in. När du stänger av startar Fox server om."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只有你配对的设备才能访问。关闭后 Fox 的服务器会重新启动。"
+          }
+        }
+      }
+    },
+    "Agents can use this Mac now.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agenten können diesen Mac jetzt benutzen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los agentes ya pueden usar este Mac."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les agents peuvent maintenant utiliser ce Mac."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "エージェントがこの Mac を使えるようになりました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이제 에이전트가 이 Mac을 사용할 수 있습니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agenci mogą teraz używać tego Maca."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os agentes já podem usar este Mac."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Теперь агенты могут пользоваться этим Mac."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agenter kan nu använda den här Mac-datorn."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智能体现在可以使用这台 Mac。"
+          }
+        }
+      }
+    },
+    "Agents can read protected folders, such as Mail.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agenten können geschützte Ordner lesen, zum Beispiel Mail."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los agentes pueden leer carpetas protegidas, como Mail."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les agents peuvent lire les dossiers protégés, comme Mail."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "エージェントはメールなどの保護されたフォルダを読めます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "에이전트가 Mail처럼 보호된 폴더를 읽을 수 있습니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agenci mogą czytać chronione foldery, na przykład Mail."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os agentes podem ler pastas protegidas, como Mail."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Агенты могут читать защищённые папки, например Почту."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agenter kan läsa skyddade mappar, till exempel Mail."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智能体可以读取受保护的文件夹，例如“邮件”。"
+          }
+        }
+      }
+    },
+    "Run commands, and read, change and delete any of your files": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Befehle ausführen und jede deiner Dateien lesen, ändern und löschen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ejecutar comandos y leer, cambiar y eliminar cualquiera de tus archivos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exécuter des commandes, et lire, modifier et supprimer n’importe lequel de vos fichiers"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コマンドの実行と、あらゆるファイルの読み取り、変更、削除"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "명령을 실행하고 모든 파일을 읽고 변경하고 삭제"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uruchamiać polecenia oraz czytać, zmieniać i usuwać dowolne Twoje pliki"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Executar comandos e ler, alterar e excluir qualquer um dos seus arquivos"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выполнять команды, а также читать, изменять и удалять любые ваши файлы"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Köra kommandon samt läsa, ändra och ta bort vilka som helst av dina filer"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "运行命令，并读取、更改和删除你的任何文件"
+          }
+        }
+      }
+    },
+    "Paused while you use the pointer": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pausiert, während du den Mauszeiger benutzt"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En pausa mientras usas el puntero"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En pause pendant que vous utilisez le pointeur"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ポインタの使用中は一時停止しています"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "포인터를 사용하는 동안 일시 중지됨"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wstrzymano, gdy używasz wskaźnika"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em pausa enquanto você usa o ponteiro"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пауза, пока вы пользуетесь указателем"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pausat medan du använder pekaren"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你使用指针时已暂停"
+          }
+        }
+      }
+    },
+    "Turn on Super agent mode": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Super-Agent-Modus einschalten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activar el modo superagente"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activer le mode super agent"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スーパーエージェントモードをオンにする"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "슈퍼 에이전트 모드 켜기"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Włącz tryb superagenta"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ativar o modo superagente"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включить режим суперагента"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slå på superagentläget"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启超级智能体模式"
+          }
+        }
+      }
+    },
+    "Fox leaves what they type into apps out of its history. Text that an agent reads in an ordinary field later is kept. The agents' own programs, such as Claude Code and Codex, keep all of it in their history files, passwords too.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox nimmt nicht in seinen Verlauf auf, was sie in Apps eingeben. Text, den ein Agent später in einem normalen Feld liest, wird gespeichert. Die eigenen Programme der Agenten, etwa Claude Code und Codex, speichern alles in ihren Verlaufsdateien, auch Passwörter."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox no incluye en su historial lo que escriben en las aplicaciones. El texto que un agente lea después en un campo normal sí se guarda. Los programas de los propios agentes, como Claude Code y Codex, lo guardan todo en sus archivos de historial, también las contraseñas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox n’inclut pas dans son historique ce qu’ils saisissent dans les applications. Le texte qu’un agent lit ensuite dans un champ ordinaire est conservé. Les programmes des agents, comme Claude Code et Codex, conservent tout dans leurs fichiers d’historique, mots de passe compris."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox は、エージェントがアプリに入力した内容を履歴に残しません。エージェントがあとで通常の欄から読み取った文字は保存されます。Claude Code や Codex などエージェント自身のプログラムは、パスワードも含めてすべてを履歴ファイルに保存します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox는 에이전트가 앱에 입력한 내용을 기록에 남기지 않습니다. 에이전트가 나중에 일반 필드에서 읽은 텍스트는 보관됩니다. Claude Code, Codex 같은 에이전트 자체 프로그램은 비밀번호를 포함해 모든 내용을 기록 파일에 보관합니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox pomija w swojej historii to, co wpisują w aplikacjach. Tekst, który agent później odczyta ze zwykłego pola, jest zachowywany. Programy samych agentów, takie jak Claude Code i Codex, zachowują wszystko w swoich plikach historii, także hasła."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Fox deixa fora do histórico o que eles digitam nos aplicativos. O texto que um agente lê depois em um campo comum é guardado. Os programas dos próprios agentes, como Claude Code e Codex, guardam tudo nos arquivos de histórico, inclusive senhas."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox не записывает в свою историю то, что они вводят в приложениях. Текст, который агент позже прочитает в обычном поле, сохраняется. Собственные программы агентов, например Claude Code и Codex, хранят всё это в файлах истории, включая пароли."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox utelämnar det de skriver i appar ur sin historik. Text som en agent senare läser i ett vanligt fält sparas. Agenternas egna program, som Claude Code och Codex, sparar allt i sina historikfiler, även lösenord."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox 不会将它们在应用中输入的内容写入历史记录。智能体之后从普通输入框读取的文字会被保存。Claude Code、Codex 等智能体自己的程序会将全部内容保存在历史文件中，密码也不例外。"
+          }
+        }
+      }
+    },
+    "It stays on until you turn it off. Next, your Mac asks for Touch ID or your password, so that no program can turn it on for you.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Er bleibt an, bis du ihn ausschaltest. Als Nächstes fragt dein Mac nach Touch ID oder deinem Passwort, damit kein Programm ihn für dich einschalten kann."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sigue activado hasta que lo desactives. A continuación, tu Mac pide Touch ID o tu contraseña, para que ningún programa pueda activarlo por ti."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il reste activé jusqu’à ce que vous le désactiviez. Ensuite, votre Mac demande Touch ID ou votre mot de passe, pour qu’aucun programme ne puisse l’activer à votre place."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オフにするまでオンのままです。次に、プログラムが勝手にオンにできないよう、Mac が Touch ID またはパスワードを求めます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "끌 때까지 켜져 있습니다. 다음으로, 프로그램이 대신 켤 수 없도록 Mac이 Touch ID 또는 암호를 요청합니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pozostaje włączony, dopóki go nie wyłączysz. Teraz Mac poprosi o Touch ID lub hasło, aby żaden program nie mógł włączyć go za ciebie."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ele fica ativado até você desativá-lo. Em seguida, o Mac pede o Touch ID ou sua senha, para que nenhum programa possa ativá-lo por você."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Он остаётся включённым, пока вы его не выключите. Затем Mac запросит Touch ID или ваш пароль, чтобы никакая программа не могла включить его за вас."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Det är på tills du stänger av det. Sedan ber din Mac om Touch ID eller ditt lösenord, så att inget program kan slå på det åt dig."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它会一直开启，直到你将其关闭。接下来，Mac 会要求触控 ID 或你的密码，这样任何程序都无法替你开启它。"
+          }
+        }
+      }
+    },
+    "Sign in, buy, send and delete things in your name": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sich in deinem Namen anmelden, kaufen, senden und löschen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iniciar sesión, comprar, enviar y eliminar cosas en tu nombre"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se connecter, acheter, envoyer et supprimer en votre nom"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "あなたの名前でのサインイン、購入、送信、削除"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사용자 이름으로 로그인, 구매, 전송, 삭제"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Logować się, kupować, wysyłać i usuwać w Twoim imieniu"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entrar em contas, comprar, enviar e excluir coisas em seu nome"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Входить в аккаунты, покупать, отправлять и удалять от вашего имени"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Logga in, köpa, skicka och ta bort saker i ditt namn"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以你的名义登录、购买、发送和删除内容"
+          }
+        }
+      }
+    },
+    "Fox could not delete your saved permission. Restart Fox and turn it off again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox konnte deine gespeicherte Erlaubnis nicht löschen. Starte Fox neu und schalte es noch einmal aus."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox no pudo eliminar tu permiso guardado. Reinicia Fox y desactívalo de nuevo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox n’a pas pu supprimer votre autorisation enregistrée. Redémarrez Fox et désactivez-la de nouveau."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存された許可を Fox が削除できませんでした。Fox を再起動して、もう一度オフにしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox가 저장된 허가를 삭제하지 못했습니다. Fox를 다시 시작한 후 다시 끄세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox nie mógł usunąć zapisanej zgody. Uruchom Foxa ponownie i wyłącz to jeszcze raz."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Fox não conseguiu excluir sua permissão salva. Reinicie o Fox e desative novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox не смог удалить сохранённое разрешение. Перезапустите Fox и выключите ещё раз."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox kunde inte ta bort ditt sparade tillstånd. Starta om Fox och stäng av det igen."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox 无法删除你保存的许可。请重启 Fox，然后再次关闭。"
+          }
+        }
+      }
+    },
+    "Use every app on this computer, also password fields, sign-in and keychain windows, permission requests, system settings, terminals and other computers you are connected to": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jede App auf diesem Computer bedienen, auch Passwortfelder, Anmelde- und Schlüsselbundfenster, Berechtigungsanfragen, Systemeinstellungen, Terminals und andere Computer, mit denen du verbunden bist"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar todas las aplicaciones de este ordenador, también los campos de contraseña, las ventanas de inicio de sesión y del llavero, las solicitudes de permiso, los ajustes del sistema, los terminales y otros ordenadores a los que estés conectado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utiliser toutes les applications de cet ordinateur, y compris les champs de mot de passe, les fenêtres de connexion et de trousseau, les demandes d’autorisation, les réglages du système, les terminaux et les autres ordinateurs auxquels vous êtes connecté"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このコンピュータのすべてのアプリの操作。パスワード欄、サインインとキーチェーンのウィンドウ、権限の確認、システム設定、ターミナル、接続中のほかのコンピュータも含みます"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 컴퓨터의 모든 앱 사용. 비밀번호 필드, 로그인 및 키체인 창, 권한 요청, 시스템 설정, 터미널, 연결된 다른 컴퓨터도 포함"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Używać każdej aplikacji na tym komputerze, także pól haseł, okien logowania i pęku kluczy, próśb o uprawnienia, ustawień systemu, terminali i innych komputerów, z którymi masz połączenie"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar todos os aplicativos deste computador, inclusive campos de senha, janelas de login e das chaves, pedidos de permissão, configurações do sistema, terminais e outros computadores aos quais você está conectado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пользоваться всеми приложениями на этом компьютере, в том числе полями паролей, окнами входа и связки ключей, запросами разрешений, системными настройками, терминалами и другими компьютерами, к которым вы подключены"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Använda alla appar på den här datorn, även lösenordsfält, inloggnings- och nyckelringsfönster, behörighetsfrågor, systeminställningar, terminaler och andra datorer du är ansluten till"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用这台电脑上的所有应用，包括密码框、登录和钥匙串窗口、权限请求、系统设置、终端以及你已连接的其他电脑"
+          }
+        }
+      }
+    },
+    "Super agent mode is on": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Super-Agent-Modus ist an"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El modo superagente está activado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le mode super agent est activé"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スーパーエージェントモードがオンです"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "슈퍼 에이전트 모드가 켜져 있습니다"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tryb superagenta jest włączony"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O modo superagente está ativado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Режим суперагента включён"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Superagentläget är på"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "超级智能体模式已开启"
+          }
+        }
+      }
+    },
+    "On for all chats. The choice above applies again when you turn this off.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für alle Chats aktiviert. Die Auswahl oben gilt wieder, wenn du das ausschaltest."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activado para todos los chats. La opción de arriba vuelve a aplicarse cuando desactives esto."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activé pour tous les chats. Le choix ci-dessus s’applique à nouveau quand vous désactivez ceci."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべてのチャットでオンです。オフにすると、上の選択が再び適用されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모든 채팅에서 켜져 있습니다. 이 설정을 끄면 위의 선택이 다시 적용됩니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Włączone dla wszystkich czatów. Gdy to wyłączysz, znów zadziała wybór powyżej."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ativado para todas as conversas. A opção acima volta a valer quando você desativar isto."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включено для всех чатов. Когда вы это выключите, снова будет действовать выбор выше."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "På för alla chattar. Valet ovan gäller igen när du stänger av det här."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已对所有聊天开启。关闭后，上方的选择会重新生效。"
+          }
+        }
+      }
+    },
+    "turn on Super agent mode in Fox": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "den Super-Agent-Modus in Fox einschalten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "activar el modo superagente en Fox"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "activer le mode super agent dans Fox"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox のスーパーエージェントモードをオンに"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox에서 슈퍼 에이전트 모드 켜기"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "włączyć tryb superagenta w Fox"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ativar o modo superagente no Fox"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "включить режим суперагента в Fox"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "slå på superagentläget i Fox"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Fox 中开启超级智能体模式"
+          }
+        }
+      }
+    },
+    "Turn on Super agent mode?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Super-Agent-Modus einschalten?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Activar el modo superagente?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activer le mode super agent ?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スーパーエージェントモードをオンにしますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "슈퍼 에이전트 모드를 켤까요?"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Włączyć tryb superagenta?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ativar o modo superagente?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включить режим суперагента?"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slå på superagentläget?"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启超级智能体模式？"
+          }
+        }
+      }
+    },
+    "Agents make mistakes, and text on a web page or in a file can mislead them into doing any of this.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agenten machen Fehler, und Text auf einer Webseite oder in einer Datei kann sie zu alldem verleiten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los agentes cometen errores, y un texto en una página web o en un archivo puede engañarlos para que hagan cualquiera de estas cosas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les agents font des erreurs, et un texte sur une page web ou dans un fichier peut les amener à faire tout cela."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "エージェントは間違えることがあり、Web ページやファイル内の文章に惑わされて、これらのどれでも行う可能性があります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "에이전트는 실수를 하며, 웹 페이지나 파일의 글에 속아 이 중 어떤 일이든 할 수 있습니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agenci popełniają błędy, a tekst na stronie internetowej lub w pliku może skłonić ich do każdej z tych rzeczy."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agentes cometem erros, e um texto em uma página da web ou em um arquivo pode induzi-los a fazer qualquer uma dessas coisas."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Агенты ошибаются, а текст на веб-странице или в файле может обманом заставить их сделать что угодно из этого."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agenter gör misstag, och text på en webbsida eller i en fil kan lura dem att göra vad som helst av detta."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智能体会出错，网页或文件中的文字也可能误导它们做出上述任何操作。"
+          }
+        }
+      }
+    },
+    "Every agent, in every chat and project, will do this without asking you, even where the agent's own settings say to ask:": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jeder Agent tut in jedem Chat und Projekt Folgendes, ohne dich zu fragen, auch wenn die eigenen Einstellungen des Agenten eine Nachfrage vorsehen:"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cada agente, en cada chat y proyecto, hará esto sin preguntarte, aunque los ajustes del propio agente digan que pregunte:"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chaque agent, dans chaque chat et projet, fera ceci sans vous demander, même si ses propres paramètres prévoient de demander :"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべてのチャットとプロジェクトで、すべてのエージェントが次のことを確認なしに行います。エージェント自身の設定で確認が必要とされている場合も同じです。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모든 채팅과 프로젝트에서 모든 에이전트가 묻지 않고 다음을 수행합니다. 에이전트 자체 설정이 묻도록 되어 있어도 마찬가지입니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Każdy agent, w każdym czacie i projekcie, będzie robić to bez pytania, nawet jeśli jego własne ustawienia nakazują pytać:"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cada agente, em cada conversa e projeto, fará isto sem perguntar, mesmo que as configurações do próprio agente mandem perguntar:"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Каждый агент в каждом чате и проекте будет делать это, не спрашивая вас, даже если его собственные настройки требуют спрашивать:"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Varje agent, i varje chatt och projekt, gör detta utan att fråga dig, även när agentens egna inställningar säger att den ska fråga:"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在每个聊天和项目中，每个智能体都会不经询问就执行以下操作，即使它自己的设置要求询问："
+          }
+        }
+      }
+    },
+    "It is off now, but it may come back when Fox restarts": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jetzt ist es aus, aber nach einem Neustart von Fox kann es wieder an sein"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ahora está desactivado, pero puede volver a activarse cuando Fox se reinicie"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "C’est désactivé, mais cela peut se réactiver au redémarrage de Fox"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在はオフですが、Fox を再起動するとオンに戻ることがあります"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지금은 꺼져 있지만 Fox를 다시 시작하면 다시 켜질 수 있습니다"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teraz jest wyłączone, ale może włączyć się ponownie po restarcie Foxa"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Está desativado agora, mas pode voltar quando o Fox reiniciar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сейчас выключено, но после перезапуска Fox может снова включиться"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Det är av nu, men kan slås på igen när Fox startas om"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "现在已关闭，但 Fox 重启后可能会再次开启"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

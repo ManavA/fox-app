@@ -434,6 +434,13 @@ extension Conversation {
       s.symbol(NewChatChoices.permissionSymbols[draftPermissionIndex], size: new ? 11 : 12), trailing: 4)
     permission.toolTip = permission.title + " · " + NativeStrings.text(NewChatChoices.permissionDescriptions[draftPermissionIndex])
     permission.setAccessibilityHelp(NativeStrings.text(NewChatChoices.permissionDescriptions[draftPermissionIndex]))
+    #if !FOX_STORE
+      if superAgentFlow?.state.on == true {
+        permission.title = NativeStrings.text("Super agent mode")
+        permission.image = ChromeGlyph.spaced(s.symbol("bolt.fill", size: new ? 11 : 12), trailing: 4)
+        permission.toolTip = NativeStrings.text("On for all chats. The choice above applies again when you turn this off.")
+      }
+    #endif
     permission.setAccessibilityValue(permission.title)
     hint.font = s.hintFont()
     hint.stringValue = if new && !canLaunchDraft {

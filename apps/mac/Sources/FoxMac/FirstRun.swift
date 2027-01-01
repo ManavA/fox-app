@@ -90,6 +90,7 @@ enum FirstRunMeasures {
   private let scroll = OverlayScroll()
   private let document = Surface()
   private var group: NSStackView?
+  private weak var topPicture: NSView?
   private var groupWidth: NSLayoutConstraint?
   private weak var heading: NSTextField?
   private weak var sentence: NSTextField?
@@ -131,6 +132,8 @@ enum FirstRunMeasures {
     private var permissionsRead = false
     private var controlOn = false
     private var permissionWaiting: String?
+    var superAgentFlow: SuperAgentFlow?
+    private var superAgentPreview = SuperAgentState(available: true, here: true)
     private var cameBack = false
     private var controlAvailable = false
     private var controlBusy = false
@@ -143,14 +146,14 @@ enum FirstRunMeasures {
 
     private var permissionRows: [EnginePermissions.Row] {
       let rows = EnginePermissions.rows(system: permissionSystem)
-      return FirstRunPermissionCard.order.compactMap { id in rows.first { $0.id == id } }
+      return (FirstRunPermissionCard.order + FirstRunPermissionCard.extra).compactMap { id in rows.first { $0.id == id } }
     }
     private var missingPermissions: [EnginePermissions.Row] {
-      permissionRows.filter { permissionState[$0.id] != "Granted" }
+      permissionRows.filter { FirstRunPermissionCard.order.contains($0.id) && permissionState[$0.id] != "Granted" }
     }
 
     func showPermissionPreview(system: OperatingSystemVersion? = nil, granted: Set<String> = [],
-      control: Bool? = nil, result: String? = nil, waiting: String? = nil
+      control: Bool? = nil, result: String? = nil, waiting: String? = nil, superAgent: SuperAgentState? = nil
     ) {
       guard preview else { return }
       if let system { permissionSystem = system }
@@ -160,6 +163,7 @@ enum FirstRunMeasures {
       controlOn = control ?? granted.contains("accessibility")
       controlAvailable = true
       testResult = result
+      if let superAgent { superAgentPreview = superAgent }
       if permissionCard?.rows.map(\.name) == permissionRows.map(\.name) { refreshPermissions() } else { render() }
     }
   #endif
@@ -171,6 +175,7 @@ enum FirstRunMeasures {
     #if !FOX_STORE
       let hasPermissions = app.localSetup != nil || preview
       permissionHelper = preview ? nil : app.localSetup?.permissions
+      superAgentFlow = preview ? nil : app.localSetup?.superAgent
     #endif
     #if FOX_STORE
       steps = [.look, .done]
@@ -205,13 +210,15 @@ enum FirstRunMeasures {
     #if !FOX_STORE
       if let helper = permissionHelper as? EnginePermissions {
         helper.onChange = { [weak self] in self?.checkPermissions() }
-        helper.onFinished = { [weak self] in self?.app?.main.makeKeyAndOrderFront(nil) }
         helper.onFocus = { [weak self] id in
           guard let self, self.step == .permissions else { return }
           self.progress.permission = id
           self.wait(for: id)
         }
         helper.onEnd = { [weak self] in self?.permissionWaitEnded() }
+      }
+      superAgentFlow?.observe(self) { page in
+        if page.step == .permissions { page.showPermissions(popping: false) }
       }
     #endif
     render()
@@ -239,6 +246,7 @@ enum FirstRunMeasures {
         permissionTest?.cancel()
         permissionTest = nil
         permissionRefresh?.cancel()
+        superAgentFlow?.cancel()
         permissionHelper?.leave()
         (cameBack, permissionWaiting) = (false, nil)
         controlYes = nil
@@ -279,7 +287,14 @@ enum FirstRunMeasures {
       case 1: text("1 agent is ready.")
       default: text("%d agents are ready.").replacingOccurrences(of: "%d", with: "\(readyAgentCount)")
       }
-    case .permissions: return text("Agents can then use your apps. A Stop button stays on the screen.")
+    case .permissions:
+      let use = text("Agents can then use your apps. A Stop button stays on the screen.")
+      #if !FOX_STORE
+        if EnginePermissions.listNeedsPlus(permissionSystem) {
+          return use + "\n" + text("In System Settings: press +, then drag the fox.")
+        }
+      #endif
+      return use
     case .work: return text("Continue the projects and chats you started in other apps.")
     case .phone: return text("Follow your agents and answer them from your phone or tablet.")
     case .done: return text("Three keys worth knowing.")
@@ -321,6 +336,7 @@ enum FirstRunMeasures {
 
     let picture = picture
     page.addArrangedSubview(picture)
+    topPicture = picture
     page.setCustomSpacing(large ? M.underFox : M.underPicture, after: picture)
     let heading = FirstRunHeading(text(step.title), font: style.soft(large ? M.largeTitle : M.title, .bold), color: style.text)
     page.addArrangedSubview(heading)
@@ -639,6 +655,8 @@ enum FirstRunMeasures {
         self?.setControl(on)
       }, allowAll: { [weak self] in
         self?.allowAll()
+      }, superAgent: { [weak self] on in
+        self?.setSuperAgent(on)
       }, test: { [weak self] in
         self?.runPermissionTest()
       })
@@ -652,7 +670,8 @@ enum FirstRunMeasures {
         controlReady: preview || controlAvailable && !controlBusy,
         controlHint: permissionsRead && !controlAvailable
           ? text("Quit Fox, choose Stop everything, then open it again.") : nil,
-        waiting: permissionWaiting, testing: permissionTest != nil, result: testResult, popping: popping)
+        waiting: permissionWaiting, plus: EnginePermissions.listNeedsPlus(permissionSystem),
+        superAgent: superAgentFlow?.state ?? superAgentPreview, testing: permissionTest != nil, result: testResult, popping: popping)
     }
 
     private func refreshPermissions() {
@@ -674,6 +693,11 @@ enum FirstRunMeasures {
       progress.permission = first.id
       permissionHelper?.allow(first.id, onward: true)
       wait(for: first.id)
+    }
+
+    private func setSuperAgent(_ on: Bool) {
+      if let superAgentFlow { superAgentFlow.set(on) } else { superAgentPreview.on = on }
+      showPermissions(popping: false)
     }
 
     private func wait(for id: String) {
@@ -907,70 +931,10 @@ enum FirstRunMeasures {
   #endif
 
   #if !FOX_STORE
-    func pairPhone(showRoutes: Bool = false) {
-      guard let app, let server = app.workspace.server as? RemoteServer, app.main.attachedSheet == nil
-      else { return }
-      Task {
-        do {
-          let local = app.phoneNetworkURL?()
-          if let local, !showRoutes {
-            try await showPhoneCode(server, address: local)
-            return
-          }
-          let tailscale = try? await server.phonePairingAddress()
-          guard app.firstRun === self, app.main.attachedSheet == nil else { return }
-          let sheet = NSPanel(contentRect: .zero, styleMask: [.titled],
-            backing: .buffered, defer: false)
-          sheet.titleVisibility = .hidden
-          sheet.appearance = appearance
-          let parentWindow = app.main
-          let routes = PhonePairingCard(style: style, tailscaleReady: tailscale != nil,
-            localReady: local != nil, canEnableLocal: app.allowPhoneNetwork != nil,
-            accept: { [weak parentWindow, weak sheet] route in
-              if let sheet { parentWindow?.endSheet(sheet, returnCode: route == .local ? .OK : .continue) }
-            }, close: { [weak parentWindow, weak sheet] in
-              if let sheet { parentWindow?.endSheet(sheet, returnCode: .cancel) }
-            })
-          let size = routes.frame.size
-          sheet.contentView = routes
-          sheet.setContentSize(size)
-          let answer = await app.main.beginSheet(sheet)
-          guard app.firstRun === self else { return }
-          if answer == .OK {
-            if let local { try await showPhoneCode(server, address: local) }
-            else { try await app.allowPhoneNetwork?() }
-          } else if answer == .continue, let tailscale {
-            try await showPhoneCode(server, address: tailscale)
-          }
-        } catch { showPhoneError(error) }
-      }
-    }
+    func pairPhone() { openPhone(window) }
 
-    private func showPhoneCode(_ server: RemoteServer, address: URL) async throws {
-      guard let app, app.firstRun === self, app.main.attachedSheet == nil else { return }
-      let link = try await server.phonePairingLink(at: address)
-      guard app.firstRun === self, app.main.attachedSheet == nil else {
-        try? await server.closePhonePairingLink(link.id)
-        return
-      }
-      let dialog = GeneralDialog(style, width: 496)
-      dialog.add(PhonePairingCard(style: style, url: link.url), height: 475)
-      var back = false
-      dialog.button("Back", footer: true) { [weak dialog] in
-        back = true
-        dialog?.close()
-      }
-      dialog.button("Done", primary: true, footer: true) { [weak dialog] in dialog?.close() }
-      await withCheckedContinuation { closed in dialog.present(on: app.main) { closed.resume() } }
-      try? await server.closePhonePairingLink(link.id)
-      if back { pairPhone(showRoutes: true) }
-    }
-
-    private func showPhoneError(_ error: Error) {
-      guard let app, app.firstRun === self, app.main.attachedSheet == nil else { return }
-      GeneralDialog.ask(style, title: "Could not pair the phone", message: error.localizedDescription,
-        symbol: "exclamationmark.triangle", hue: .orange, buttons: [("OK", .primary)]) { _ in }.present(on: app.main)
-    }
+    /// The workspace has no window yet, so the sheet belongs to the window of this page. A test replaces it.
+    lazy var openPhone: (NSWindow?) -> Void = { [weak self] in self?.app?.workspace.openOnDevice(over: $0) }
 
   #endif
 
@@ -1031,6 +995,11 @@ enum FirstRunMeasures {
     if let closeButton { put(closeButton, bounds.width - 46, 14, 30, 28) }
     if bounds.width > 0 { fitWidth() }
     if let group, bounds.height > 0 {
+      // The buttons matter more than the picture when the window is low.
+      if step == .permissions, let topPicture {
+        topPicture.isHidden = false
+        topPicture.isHidden = group.fittingSize.height > bounds.height - 2 * M.underButtons
+      }
       func rest(_ part: CGFloat) -> CGFloat { bounds.height - 2 * M.dotRoom - group.fittingSize.height + part }
       if let list { list.fit(rest(list.shownHeight)) }
       if let height = terminalHeight { height.constant = min(M.terminal, max(160, rest(height.constant))) }

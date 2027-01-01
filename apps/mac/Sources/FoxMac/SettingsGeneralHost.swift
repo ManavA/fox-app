@@ -162,6 +162,16 @@ extension Settings {
     rows.section("Privacy & telemetry")
     generalTelemetryRows(rows)
 
+    superAgentRow(rows)
+  }
+
+  func superAgentRow(_ rows: SettingsRows) {
+    #if !FOX_STORE
+      if workspace.owner?.destination?.local == true, let flow = workspace.owner?.root.localSetup?.superAgent {
+        superAgentRow(rows, flow)
+        return
+      }
+    #endif
     guard workspace.connected, let mode = generalHost.config?.superAgent else { return }
     rows.section("")
     let localHost: Bool
@@ -186,6 +196,23 @@ extension Settings {
       ], multilineTitle: true)
     }
   }
+
+  #if !FOX_STORE
+    func superAgentRow(_ rows: SettingsRows, _ flow: SuperAgentFlow) {
+      superAgentRow(rows, flow.state) { flow.set($0) }
+    }
+
+    func superAgentRow(_ rows: SettingsRows, _ state: SuperAgentState, set: @escaping (Bool) -> Void) {
+      rows.section("")
+      rows.item("Super agent mode", SuperAgentState.summary,
+        controls: [SettingsSwitch("Super agent mode", on: state.switched, enabled: state.usable && !state.asking, change: set)], status: state.hint)
+    }
+
+    func superAgentChanged() {
+      if page == .general { refreshGeneralHost() }
+      if page == .permissions { redrawHostPage() }
+    }
+  #endif
 
 
 }

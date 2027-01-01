@@ -632,6 +632,8 @@ final class Workspace: Surface {
       }
       return row
     }()
+    var superAgentOn = false { didSet { if superAgentOn != oldValue { needsLayout = true } } }
+    lazy var superAgentRow = SuperAgentPill(s) { [weak self] in self?.owner?.root.localSetup?.superAgent.set(false) }
     var workLibrary: NSWindow?
     var pairedChats = [NSWindow]()
   #endif
@@ -1105,6 +1107,7 @@ final class Workspace: Surface {
     for button in workspaceShortcuts.values { button.font = rightPanel.font }
     #if !FOX_STORE
       updateRow.apply(s)
+      superAgentRow.apply(s)
     #endif
     footerButtons[0].image = Self.footerSymbol(pullRequest: true)
     footerButtons[0].imagePosition = .imageOnly
@@ -2083,8 +2086,11 @@ final class Workspace: Surface {
         updateRow.show(waitingFor: updateBlockers)
         rail.put(updateRow, 8, h - listBottom - UpdatePill.height, rw - 16, UpdatePill.height)
       }
+      let marks = listBottom + (readyUpdate ? UpdatePill.height + 6 : 0)
+      superAgentRow.isHidden = !superAgentOn
+      if superAgentOn { rail.put(superAgentRow, 8, h - marks - SuperAgentPill.height, rw - 16, SuperAgentPill.height) }
       rail.put(sidebar, Measures.sidebarInset, listTop, listWidth,
-        h - listTop - listBottom - (readyUpdate ? UpdatePill.height + 6 : 0))
+        h - listTop - marks - (superAgentOn ? SuperAgentPill.height + 6 : 0))
     #else
       rail.put(sidebar, Measures.sidebarInset, listTop, listWidth,
         h - listTop - listBottom)

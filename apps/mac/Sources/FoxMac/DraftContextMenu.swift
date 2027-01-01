@@ -542,6 +542,9 @@ extension Conversation {
     rule.paint(s.overlayEdge)
     surface.put(rule, 12, bottom, width - 24, Measures.hairline(in: window))
     surface.put(s.label(NativeStrings.text("Super agent mode"), -1), 14, bottom + 8, 238, 20)
+    #if !FOX_STORE
+      if let flow = superAgentFlow { superAgent = flow.state }
+    #endif
     let help = TranscriptLabel(wrappingLabelWithString: NativeStrings.text(superAgent.hint ?? SuperAgentState.summary))
     help.font = s.font(-3)
     help.textColor = s.overlayMuted
@@ -554,19 +557,19 @@ extension Conversation {
         toggleComposerSuperAgent()
       #endif
     }
-    toggle.value = superAgent.on
+    toggle.value = superAgent.switched
     toggle.isEnabled = superAgent.usable && !superAgent.asking
     surface.put(toggle, width - 39, bottom + 26, 25, 20)
     #if !FOX_STORE
-      if workspace?.owner?.root.localSetup != nil, ComputerID.computer(id) == nil, online, let remote = server as? RemoteServer {
-        Task { [weak self, weak toggle, weak help] in
-          guard let mode = try? await remote.generalHostConfiguration().superAgent, let self else { return }
-          superAgent = SuperAgentState(on: mode.on, available: mode.availability == "ready",
-            managed: mode.availability == "managed", asking: superAgent.asking, untilQuit: mode.untilQuit == true)
-          toggle?.value = superAgent.on
-          toggle?.isEnabled = superAgent.usable && !superAgent.asking
+      if let flow = superAgentFlow {
+        flow.observe(toggle) { [weak self, weak help] toggle in
+          guard let self else { return }
+          superAgent = flow.state
+          toggle.value = superAgent.switched
+          toggle.isEnabled = superAgent.usable && !superAgent.asking
           help?.stringValue = NativeStrings.text(superAgent.hint ?? SuperAgentState.summary)
         }
+        Task { await flow.refresh() }
       }
     #endif
     return surface

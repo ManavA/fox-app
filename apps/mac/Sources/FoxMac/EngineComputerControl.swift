@@ -23,12 +23,14 @@
   @MainActor final class EngineComputerControl {
     struct Ports {
       let permissions: () async -> Bool
-      let ask: (_ superAgent: Bool) async -> Bool
+      let ask: (_ superAgent: Bool, _ untilQuit: Bool) async -> Bool
       let openPermissions: () -> Void
       let show: (_ title: String, _ superAgent: Bool) -> Bool
       let update: (_ name: String?, _ paused: Bool) -> Void
       let hide: () -> Void
       let send: (_ event: [String: Any]) -> Void
+      /// Keeps the yes to Super agent mode. Without it nobody can turn the mode on.
+      var superAgent: SuperAgentApproval?
     }
 
     private let ports: Ports
@@ -58,6 +60,7 @@
         superApproval?.cancel()
         superApproval = nil
         superAgent = false
+        if let kept = ports.superAgent { Task { await kept.forget() } }
         stop()
       case "helpWithPermission":
         ports.openPermissions()
@@ -86,7 +89,7 @@
 
     private func check(superAgent: Bool, ask: Bool) {
       if !ask {
-        answer(superAgent: superAgent, ask: false, approved: superAgent ? self.superAgent : allowed)
+        if superAgent { readSuperAgent() } else { answer(superAgent: false, ask: false, approved: allowed) }
         return
       }
       if !superAgent, let yes = pageYes, yes.use() {
@@ -103,7 +106,9 @@
         let permitted = await ports.permissions()
         guard !Task.isCancelled else { return }
         if !permitted { ports.openPermissions() }
-        let approved = permitted ? await ports.ask(superAgent) : false
+        let approved = if !permitted { false }
+          else if !superAgent { await ports.ask(false, true) }
+          else { await ports.superAgent?.ask { [ports] in await ports.ask(true, $0) } ?? false }
         guard !Task.isCancelled else { return }
         if superAgent {
           superApproval = nil
@@ -117,10 +122,20 @@
       if superAgent { superApproval = task } else { approval = task }
     }
 
+    func readSuperAgent() {
+      Task { [weak self] in
+        let on = await self?.ports.superAgent?.read() == true
+        guard let self, superApproval == nil else { return }
+        superAgent = on
+        answer(superAgent: true, ask: false, approved: on)
+      }
+    }
+
     private func answer(superAgent: Bool, ask: Bool, approved: Bool) {
       ports.send([
         "type": superAgent ? "superAgent" : "approval",
-        superAgent ? "on" : "approved": approved, "asked": ask, "untilQuit": true,
+        superAgent ? "on" : "approved": approved, "asked": ask,
+        "untilQuit": superAgent ? ports.superAgent?.untilQuit ?? true : true,
       ])
     }
 
@@ -154,10 +169,11 @@
     var window: (() -> NSWindow?)?
     var openPermissions: (() -> Void)?
     private let helper: URL
+    private let superAgent: SuperAgentApproval?
     private let indicator = EngineControlIndicator()
     private var approvalSheet: NSWindow?
 
-    init?(helper: URL) {
+    init?(helper: URL, superAgent: SuperAgentApproval? = nil) {
       var descriptors = [Int32](repeating: -1, count: 2)
       guard socketpair(AF_UNIX, SOCK_STREAM, 0, &descriptors) == 0 else { return nil }
       var noSignal: Int32 = 1
@@ -172,6 +188,7 @@
       handle = FileHandle(fileDescriptor: descriptors[0], closeOnDealloc: true)
       childOutput = FileHandle(fileDescriptor: descriptors[1], closeOnDealloc: true)
       self.helper = helper
+      self.superAgent = superAgent
     }
 
     func allowFromPage(_ yes: ControlYes) { session?.allowFromPage(yes) }
@@ -192,7 +209,7 @@
       let session = EngineComputerControl(
         .init(
           permissions: { [helper] in await EnginePermissions.check(helper)?.allowsControl == true },
-          ask: { [weak self] in await self?.ask($0) == true },
+          ask: { [weak self] in await self?.ask($0, untilQuit: $1) == true },
           openPermissions: { [weak self] in self?.openPermissions?() },
           show: { [weak self] title, superAgent in
             guard let self, window?()?.isVisible == true else { return false }
@@ -202,8 +219,9 @@
           },
           update: { [weak self] app, paused in self?.indicator.update(app: app, paused: paused) },
           hide: { [weak self] in self?.indicator.hide() },
-          send: { [weak self] in self?.send($0) }))
+          send: { [weak self] in self?.send($0) }, superAgent: superAgent))
       self.session = session
+      superAgent?.onKept = { [weak session] in session?.readSuperAgent() }
       let pipe = AsyncStream<Data>.makeStream()
       frames = pipe.continuation
       handle.readabilityHandler = { file in
@@ -235,14 +253,14 @@
       }
     }
 
-    private func ask(_ superAgent: Bool) async -> Bool {
+    private func ask(_ superAgent: Bool, untilQuit: Bool) async -> Bool {
       guard let main = window?(), main.isVisible else { return false }
       let window = NSApp.keyWindow ?? main
       guard window.isVisible, window.attachedSheet == nil, window.sheetParent == nil else {
         return false
       }
       return await withCheckedContinuation { reply in
-        let prompt = Self.approvalPrompt(main.dialogStyle, superAgent: superAgent) { [weak self] allowed in
+        let prompt = Self.approvalPrompt(main.dialogStyle, superAgent: superAgent, untilQuit: untilQuit) { [weak self] allowed in
           self?.approvalSheet = nil
           reply.resume(returning: allowed)
         }
@@ -251,12 +269,30 @@
       }
     }
 
-    static func approvalPrompt(_ style: Style, superAgent: Bool, answer: @escaping (Bool) -> Void) -> GeneralDialog {
-      GeneralDialog.consent(style, title: superAgent ? "Allow Super Agent mode?" : "Allow agents to control this Mac?",
-        message: superAgent
-          ? "This gives agents broader control of apps on this Mac until you quit Fox."
-          : "Agents can see and operate apps on this Mac until you quit Fox. Fox shows a Stop button while an agent has control.",
-        allow: "Allow Until Quit", decline: "Don’t Allow", symbol: "cursorarrow.click.2", answer: answer)
+    static func approvalPrompt(
+      _ style: Style, superAgent: Bool, untilQuit: Bool = true, answer: @escaping (Bool) -> Void
+    ) -> GeneralDialog {
+      guard superAgent else {
+        return GeneralDialog.consent(style, title: "Allow agents to control this Mac?",
+          message: "Agents can see and operate apps on this Mac until you quit Fox. Fox shows a Stop button while an agent has control.",
+          allow: "Allow Until Quit", decline: "Don’t Allow", symbol: "cursorarrow.click.2", answer: answer)
+      }
+      func text(_ source: String) -> String { NativeStrings.text(source) }
+      let message = [
+        text("Every agent, in every chat and project, will do this without asking you, even where the agent's own settings say to ask:"),
+        "\u{2022} " + text("Run commands, and read, change and delete any of your files"),
+        "\u{2022} " + text("Use every app on this computer, also password fields, sign-in and keychain windows, permission requests, system settings, terminals and other computers you are connected to"),
+        "\u{2022} " + text("Sign in, buy, send and delete things in your name"),
+        "",
+        text("Agents make mistakes, and text on a web page or in a file can mislead them into doing any of this."),
+        "",
+        text("Fox leaves what they type into apps out of its history. Text that an agent reads in an ordinary field later is kept. The agents' own programs, such as Claude Code and Codex, keep all of it in their history files, passwords too."),
+        "",
+        text(untilQuit ? "When Fox closes, this turns off. Fox asks you again the next time."
+          : "It stays on until you turn it off. Next, your Mac asks for Touch ID or your password, so that no program can turn it on for you."),
+      ].joined(separator: "\n")
+      return GeneralDialog.consent(style, title: "Turn on Super agent mode?", message: message,
+        allow: "Turn on Super agent mode", symbol: "bolt.fill", answer: answer)
     }
 
     private func send(_ event: [String: Any]) {

@@ -51,6 +51,22 @@
     private var bootstrap: String?
     var allowLocalNetwork = false
     var tailscalePort: Int?
+    private var readReach = false
+
+    /// How other devices reach this server. A paired phone keeps the address, so the next start uses it again.
+    struct Reach: Codable, Equatable {
+      var port: Int?
+      var localNetwork: Bool?
+      var tailscalePort: Int?
+
+      private static let name = "native-engine-network.json"
+      static func read(_ folder: URL) -> Self {
+        (try? JSONDecoder().decode(Self.self, from: Data(contentsOf: folder.appending(path: name)))) ?? Self()
+      }
+      func save(_ folder: URL) {
+        try? JSONEncoder().encode(self).write(to: folder.appending(path: Self.name), options: .atomic)
+      }
+    }
     private(set) var localNetworkPID: Int32?
 
     static func localNetworkAddress() -> String? {
@@ -85,6 +101,10 @@
     var computerPermissions: (() -> Void)?
     private var computerChannel: EngineComputerChannel?
     var allowsComputerControl: Bool { computerChannel != nil }
+    private(set) lazy var superAgent = SuperAgentApproval(folder: { [weak self] in
+      guard let self else { throw EngineError.unsafeHome }
+      return try data
+    }, secrets: .helper(resources.appending(path: "computer-control/t3-computer-control")))
     func allowControlFromPage(_ yes: ControlYes) { computerChannel?.allowFromPage(yes) }
 
     init(
@@ -200,7 +220,13 @@
       starts.removeAll { $0.duration(to: clock.now) > .seconds(120) }
       guard starts.count < 4 else { throw EngineError.exited(1) }
       starts.append(clock.now)
-      let port = try availablePort()
+      let reach = Reach.read(directory)
+      if !readReach {
+        readReach = true
+        allowLocalNetwork = allowLocalNetwork || reach.localNetwork == true
+        tailscalePort = tailscalePort ?? reach.tailscalePort
+      }
+      let port = try Self.availablePort(last: reach.port, first: environment["FOX_ENGINE_TEST"] == "1" ? 15301 : 3773)
       let secret = UUID().uuidString + UUID().uuidString
       let readiness = UUID().uuidString + UUID().uuidString
       let exposing = allowLocalNetwork && Self.localNetworkAddress() != nil
@@ -229,6 +255,7 @@
               }
             }
             localNetworkPID = exposing ? process.processIdentifier : nil
+            Reach(port: port, localNetwork: allowLocalNetwork, tailscalePort: tailscalePort).save(directory)
             return Host(
               base: base, environmentID: id, pid: process.processIdentifier,
               credential: .desktopBootstrap { Self.token(secret) })
@@ -374,7 +401,7 @@
       ]
       let helper = resources.appending(path: "computer-control/t3-computer-control")
       var computer: EngineComputerChannel?
-      if environment["FOX_ENGINE_TEST"] != "1", let channel = EngineComputerChannel(helper: helper) {
+      if environment["FOX_ENGINE_TEST"] != "1", let channel = EngineComputerChannel(helper: helper, superAgent: superAgent) {
         computer = channel
         channel.window = computerWindow
         channel.openPermissions = computerPermissions
@@ -520,25 +547,31 @@
       return descriptor.environmentId
     }
 
-    private func availablePort() throws -> Int {
-      let first = environment["FOX_ENGINE_TEST"] == "1" ? 15301 : 3773
-      for port in first..<(first + 200) {
+    static func availablePort(last: Int?, first: Int) throws -> Int {
+      let usual = first..<(first + 200)
+      for port in [last].compactMap({ $0 }).filter({ (1024...65535).contains($0) }) + usual where isFree(port) { return port }
+      throw EngineError.occupied
+    }
+
+    /// Connections that just closed keep a port for a minute. The server takes it all the same, so this asks the way it does.
+    private static func isFree(_ port: Int) -> Bool {
+      func with(_ host: String, _ call: (Int32, UnsafePointer<sockaddr>, socklen_t) -> Bool) -> Bool {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
-        guard fd >= 0 else { throw EngineError.occupied }
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        var yes: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, socklen_t(MemoryLayout<Int32>.size))
         var address = sockaddr_in()
         address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         address.sin_family = sa_family_t(AF_INET)
         address.sin_port = UInt16(port).bigEndian
-        address.sin_addr.s_addr = inet_addr("127.0.0.1")
-        let bound = withUnsafePointer(to: &address) {
-          $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-            bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) == 0
-          }
+        address.sin_addr.s_addr = inet_addr(host)
+        return withUnsafePointer(to: &address) {
+          $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { call(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
         }
-        close(fd)
-        if bound { return port }
       }
-      throw EngineError.occupied
+      return !with("127.0.0.1") { connect($0, $1, $2) == 0 }
+        && ["127.0.0.1", "0.0.0.0"].allSatisfy { with($0) { bind($0, $1, $2) == 0 } }
     }
   }
 #endif

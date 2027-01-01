@@ -23,6 +23,28 @@
       return window
     }()
     let permissions = EnginePermissions()
+    private var resuming: Task<Void, Never>?
+    var forgetSuperAgent: (@MainActor () async -> Void)?
+    lazy var superAgent = superAgentFlow()
+
+    private func superAgentFlow() -> SuperAgentFlow {
+      let flow = SuperAgentFlow(.init(
+        mode: { [server] in try await server.generalHostConfiguration().superAgent },
+        turn: { [server] in try await server.setMacSuperAgent($0) },
+        states: { [permissions] in await permissions.states() },
+        walk: { [permissions] in permissions.walk($0, superAgent: true) },
+        leave: { [permissions] in permissions.leave() },
+        front: { [weak self] in
+          NSApp.activate()
+          (NSApp.keyWindow ?? self?.controller?.main)?.makeKeyAndOrderFront(nil)
+        },
+        canAsk: { [weak self] in self?.hasComputerChannel == true },
+        forget: { [weak self] in await self?.forgetSuperAgent?() }))
+      permissions.onWalk = { [weak flow] id in
+        if let id { flow?.cardMoved(to: id) } else { flow?.cardEnded() }
+      }
+      return flow
+    }
     var hasComputerChannel = false
     var allowControlFromPage: ((ControlYes) -> Void)?
     private var terminal: TerminalRef?
@@ -161,7 +183,11 @@
       window.contentView = nil
     }
 
-    func close() { window.close() }
+    func close() {
+      resuming?.cancel()
+      permissions.leave()
+      window.close()
+    }
 
     private func dismissTerminal() {
       guard let ref = terminal else { return }
@@ -261,13 +287,35 @@
     }
 
     func explainComputerPermissions() {
-      guard let main = controller?.main, main.isVisible, main.attachedSheet == nil else { return }
+      guard let main = controller?.main, main.isVisible, main.attachedSheet == nil, !permissions.isOpen else { return }
       Self.missingPermissionsPrompt(controller?.workspace.s ?? main.dialogStyle) { [weak self] in
-        self?.controller?.openSettings(.permissions)
+        guard let self else { return }
+        Task {
+          let states = await self.permissions.states()
+          self.permissions.walk(["accessibility", "screen-recording"].filter { states[$0] != "Granted" })
+        }
       }.present(on: main)
     }
 
-    func permissionCard(start: String? = nil) { permissions.open(start: start) }
+    /// Goes on after the restart that macOS wanted, once the person sees Fox again.
+    func resumePermissions() {
+      guard let walk = permissions.takeWalk() else { return }
+      resuming = Task { [weak self] in
+        while !NSApp.isActive {
+          try? await Task.sleep(for: .milliseconds(200))
+          if Task.isCancelled { return }
+        }
+        guard let self else { return }
+        if walk.superAgent {
+          await superAgent.refresh()
+          superAgent.set(true)
+          return
+        }
+        let states = await permissions.states()
+        let missing = walk.plan.filter { states[$0] != "Granted" }
+        if let first = missing.first(where: { $0 == walk.focus }) ?? missing.first { permissions.walk(missing, from: first) }
+      }
+    }
 
   }
 

@@ -103,6 +103,7 @@ extension Conversation {
       if microphone.isHidden { menu.chatAction(NativeStrings.text("Dictate"), enabled: microphone.isEnabled) { [weak self] in self?.toggleDictation() } }
       if workspace?.owner?.root.localSetup != nil, ComputerID.computer(id) == nil {
         menu.chatAction("Super agent mode…") { [weak self] in self?.toggleComposerSuperAgent() }
+        menu.items.last?.state = superAgentFlow?.state.on == true ? .on : .off
       }
       if draft.newChat == nil {
         menu.chatAction("More chat actions…") { [weak self] in self?.showChatActions() }
@@ -112,22 +113,18 @@ extension Conversation {
   }
 
   #if !FOX_STORE
+    /// Only for chats of this Mac whose server this app runs.
+    var superAgentFlow: SuperAgentFlow? {
+      ComputerID.computer(id) == nil ? workspace?.owner?.root.localSetup?.superAgent : nil
+    }
+
     func toggleComposerSuperAgent() {
-      guard let remote = server as? RemoteServer, workspace?.owner?.root.localSetup != nil,
-        ComputerID.computer(id) == nil else { return }
-      Task {
-        do {
-          let status = try await remote.macControlStatus()
-          guard status.superAgentAvailable || status.superAgentOn else {
-            workspace?.owner?.openSettings(.permissions)
-            return
-          }
-          superAgent.asking = !status.superAgentOn
-          defer { superAgent.asking = false }
-          try await remote.setMacSuperAgent(!status.superAgentOn)
-          superAgent.on = !status.superAgentOn
-        } catch { report?(error.localizedDescription) }
+      guard let flow = superAgentFlow else { return }
+      guard flow.state.usable || flow.state.waiting else {
+        workspace?.owner?.openSettings(.permissions)
+        return
       }
+      flow.set(!flow.state.switched)
     }
   #endif
 

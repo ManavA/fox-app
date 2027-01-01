@@ -491,13 +491,30 @@ final class Welcome: Surface {
                   }
                   try await allowPhonePairing(controller, server: server, destination: destination) { $0.allowLocalNetwork = true }
                 }
+                controller.sharedRoutes = (engine.allowLocalNetwork, engine.tailscalePort != nil)
+                controller.closePhoneRoute = { [weak self, weak controller] route in
+                  guard let self, let controller, app === controller else { throw FoxClientError.disconnected }
+                  try await allowPhonePairing(controller, server: server, destination: destination, pairs: false) {
+                    if route == .local { $0.allowLocalNetwork = false } else { $0.tailscalePort = nil }
+                  }
+                }
                 controller.allowPhoneTailscale = { [weak self, weak controller] port in
                   guard let self, let controller, app === controller else { throw FoxClientError.disconnected }
                   try await allowPhonePairing(controller, server: server, destination: destination) { $0.tailscalePort = port ?? 443 }
                 }
               }
+              if let key { Task { [engine] in await engine.superAgent.unlock(with: key) } }
+              engine.superAgent.warnStillKept = { [weak controller] in
+                controller?.workspace.report(NativeStrings.text("It is off now, but it may come back when Fox restarts") + ". "
+                  + NativeStrings.text("Fox could not delete your saved permission. Restart Fox and turn it off again."))
+              }
+              controller.localSetup?.forgetSuperAgent = { [engine] in await engine.superAgent.forget() }
+              controller.localSetup?.superAgent.observe(controller) { $0.superAgentChanged() }
+              controller.localSetup?.superAgent.start(server.observeGeneralHostConfiguration())
               controller.localSetup?.permissions.restart = { [weak self] in
                 self?.permissionRestart = true
+                // A server that goes on keeps what macOS allowed before, and this app cannot ask through it.
+                self?.quitsEverything = true
                 NSApp.terminate(nil)
               }
             }
@@ -520,6 +537,7 @@ final class Welcome: Surface {
             let upgraded = handoff.completedOnboarding ||
               (defaults.bool(forKey: "nativeDesktopSettingsImported") && defaults.bool(forKey: "nativeSetupOffered"))
             controller.offerFirstRun(upgraded: upgraded)
+            if local { controller.localSetup?.resumePermissions() }
             if resumePhonePairing {
               resumePhonePairing = false
               if let firstRun = controller.firstRun { firstRun.pairPhone() } else { controller.workspace.openOnDevice() }
@@ -571,7 +589,7 @@ final class Welcome: Surface {
     return previous
   }
   private func allowPhonePairing(
-    _ controller: Application, server: RemoteServer, destination: Destination, open: (Engine) -> Void
+    _ controller: Application, server: RemoteServer, destination: Destination, pairs: Bool = true, open: (Engine) -> Void
   ) async throws {
     guard destination.local, engine.ownsRunningHost else { throw FoxClientError.disconnected }
     let handoff = UUID()
@@ -589,7 +607,7 @@ final class Welcome: Surface {
     }
     open(engine)
     engine.resetRetryLimit()
-    resumePhonePairing = true
+    resumePhonePairing = pairs
     showWelcome()
     connect(local: true, previous: destination)
   }
@@ -691,7 +709,8 @@ final class Welcome: Surface {
 
   private func quitReply(_ sender: NSApplication) -> NSApplication.TerminateReply {
     if updatePipe != nil { return .terminateNow }
-    let everything = quitsEverything
+    // macOS itself quits Fox for some permissions, and opens it again.
+    let everything = quitsEverything || app?.localSetup?.permissions.isOpen == true
     quitsEverything = false
     switch QuitStep.next(app?.workspace.p.quitAction ?? .ask, mayStop: engine.mayStopHost, everything: everything,
       work: app?.quitWork ?? QuitWork(known: false)) {

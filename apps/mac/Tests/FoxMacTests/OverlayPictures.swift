@@ -262,12 +262,6 @@ struct OverlayPictures {
       imports.scan()
       await imports.work?.value
       try panel("import", try #require(imports.dialog.panel.contentView))
-      let link = try #require(URL(string: "https://example.invalid/pair#token=preview"))
-      for (name, card) in [("phone-route", PhonePairingCard(style: w.s, tailscaleReady: true, localReady: true)),
-        ("phone-code", PhonePairingCard(style: w.s, url: link))] {
-        card.paint(w.s.overlaySurface, w.s.corner(Overlay.corner))
-        try panel(name, card)
-      }
     #endif
   }
 }
