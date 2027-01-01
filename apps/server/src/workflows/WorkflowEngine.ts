@@ -1730,6 +1730,28 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
       }
     }, Effect.scoped),
     questions,
+    overview: Effect.gen(function* () {
+      const rows = yield* store.runs(undefined, "omit");
+      const ids = rows.map(({ run_id }) => run_id);
+      const progress = yield* store.progress(ids);
+      const requests = yield* store.requestsOf(ids);
+      return {
+        runs: rows.map((row) => {
+          const { runId, title, workflow, status, resumesAt, updatedAt } = toRun(row);
+          const stepProgress = progress.get(runId);
+          return {
+            runId,
+            title,
+            workflow,
+            status,
+            resumesAt,
+            updatedAt,
+            ...(stepProgress === undefined ? {} : { progress: stepProgress }),
+          };
+        }),
+        waitingOn: new Set(requests.map(({ run_id }) => run_id)),
+      };
+    }),
     counts,
     stored: Effect.fn("Workflows.stored")(function* (prefix) {
       return (yield* keyValues.list(prefix)).map((row) => ({

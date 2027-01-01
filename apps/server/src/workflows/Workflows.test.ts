@@ -3405,6 +3405,14 @@ it.effect("questions carry their kind and runs their tags, and both can be filte
         for (const run of [feature, intended, plain]) {
           yield* workflows.waitFor(run.runId, status("waiting"));
         }
+        const overview = yield* workflows.overview;
+        assert.deepStrictEqual(
+          overview.waitingOn,
+          new Set([feature.runId, intended.runId, plain.runId]),
+        );
+        const pending = overview.runs.find(({ runId }) => runId === feature.runId);
+        assert.equal(pending?.progress?.step?.kind, "ask");
+        assert.notProperty(pending, "result");
         const snapshot = Option.getOrThrow(
           yield* Stream.runHead(Workflows.wholeLists(workflows.watch)),
         );

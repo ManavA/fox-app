@@ -42,6 +42,55 @@ const provideToolSession = (call: McpToolSession["call"]) =>
 const threadId = ThreadId.make("thread-1");
 const runId = RunId.make("run-1");
 
+it.effect("overview uses the running server and prints a compact summary", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "fox-thread-overview-" });
+    yield* persistServerRuntimeState({
+      path: path.join(baseDir, "userdata", "server-runtime.json"),
+      state: yield* makePersistedServerRuntimeState({
+        config: { host: "127.0.0.1", devUrl: undefined },
+        port: 3_773,
+      }),
+    });
+    const empty = { total: 0, items: [] };
+    yield* Command.runWith(threadCommand, { version: "0.0.0" })([
+      "overview",
+      "--limit",
+      "2",
+      "--since",
+      "before",
+      "--base-dir",
+      baseDir,
+    ]).pipe(
+      provideToolSession((tool, arguments_) => {
+        assert.equal(tool, "t3_control_overview");
+        assert.deepEqual(arguments_, { limit: 2, cursor: "before" });
+        return Effect.succeed({
+          structuredContent: {
+            cursor: "after",
+            changed: true,
+            changedSections: ["running"],
+            sections: {
+              running: empty,
+              needsPerson: empty,
+              finished: empty,
+              upcoming: empty,
+              pullRequests: empty,
+              pausedWorkflows: empty,
+            },
+          },
+        });
+      }),
+    );
+    assert.include(String((yield* TestConsole.logLines).at(-1)), "Running (0)");
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer)),
+  ),
+);
+
 const listKeepsDelegatedThreads = (knowsFilter: boolean, expectedCalls: number) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;

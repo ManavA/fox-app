@@ -207,6 +207,15 @@ export class Workflows extends Context.Service<
     /** Set a key of the store from outside a run, as a person flipping a switch does. */
     readonly storeSet: (key: string, value: Schema.Json) => Effect.Effect<void, WorkflowInputError>;
     readonly storeDelete: (key: string) => Effect.Effect<void, WorkflowInputError>;
+    readonly overview: Effect.Effect<{
+      readonly runs: ReadonlyArray<
+        Pick<
+          WorkflowStore.WorkflowRun,
+          "runId" | "title" | "workflow" | "status" | "resumesAt" | "updatedAt" | "progress"
+        >
+      >;
+      readonly waitingOn: ReadonlySet<string>;
+    }>;
     /** Recent runs and open questions now, then what changed of them after every change. */
     readonly watch: Stream.Stream<WorkflowRunsUpdate>;
     /** How much is going on, now and again whenever a count changes. */
@@ -257,6 +266,7 @@ export const disabled = Workflows.of({
   }),
   storeSet: refuse,
   storeDelete: refuse,
+  overview: Effect.succeed({ runs: [], waitingOn: new Set<string>() }),
   watch: Stream.concat(Stream.make({ workflows: [], runs: [], questions: [] }), Stream.never),
   counts: Stream.concat(Stream.make({ needsYou: 0, active: 0, total: 0 }), Stream.never),
   sweep: Effect.void,

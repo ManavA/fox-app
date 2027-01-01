@@ -10,6 +10,7 @@ import {
   TrimmedNonEmptyString,
 } from "@t3tools/contracts/baseSchemas";
 import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { ControlOverviewResult } from "@t3tools/contracts/controlOverview";
 import {
   OrchestratorMcpFailure,
   OrchestratorMcpThreadListResult,
@@ -44,6 +45,7 @@ import * as Flag from "effect/cli/Flag";
 import * as GlobalFlag from "effect/cli/GlobalFlag";
 
 import * as ServerConfig from "../config.ts";
+import { formatControlOverview } from "../control/presentation.ts";
 import { mcpToolSession, type McpToolSession } from "../mcp/AcpMcpStdioBridge.ts";
 import { STARTED_BY_USER_HEADER } from "../mcp/McpInvocationContext.ts";
 import { isNativeMaintenanceCommand } from "../orchestration-v2/CommandPolicy.ts";
@@ -1594,9 +1596,56 @@ const makeSettlementCommand = (action: "settle" | "unsettle") =>
     ),
   );
 
+export const withLocalThreadTools: typeof withThreadTools = (flags, run) =>
+  withThreadTools({ ...flags, localTerminal: true }, run);
+
+const threadOverviewCommand = Command.make("overview", {
+  ...projectLocationFlags,
+  project: Flag.String("project").pipe(
+    Flag.withSchema(NonBlankString),
+    Flag.withDescription("Project id or a path inside a project. Defaults to all projects."),
+    Flag.optional,
+  ),
+  limit: Flag.Int("limit").pipe(
+    Flag.withSchema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))),
+    Flag.withDescription("Rows to show in each section."),
+    Flag.optional,
+  ),
+  since: Flag.String("since").pipe(
+    Flag.withDescription("Cursor from an earlier overview."),
+    Flag.optional,
+  ),
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("Show what is running, waiting, finished, and coming up in Fox."),
+  Command.withHandler((flags) =>
+    withThreadTools(
+      flags,
+      Effect.fn("cli.thread.overview")(function* (tools) {
+        const project = Option.isSome(flags.project)
+          ? yield* resolveProject(tools, flags.project.value)
+          : undefined;
+        const overview = yield* tools.call(
+          "t3_control_overview",
+          {
+            ...(project === undefined ? {} : { projectId: project.id }),
+            ...(Option.isNone(flags.limit) ? {} : { limit: flags.limit.value }),
+            ...(Option.isNone(flags.since) ? {} : { cursor: flags.since.value }),
+          },
+          ControlOverviewResult,
+        );
+        return yield* flags.json
+          ? printJson(overview)
+          : Console.log(formatControlOverview(overview));
+      }),
+    ).pipe(reportThreadErrors),
+  ),
+);
+
 export const threadCommand = Command.make("thread").pipe(
   Command.withDescription("Start, message, and read threads on the running server."),
   Command.withSubcommands([
+    threadOverviewCommand,
     threadListCommand,
     threadStartCommand,
     threadSendCommand,

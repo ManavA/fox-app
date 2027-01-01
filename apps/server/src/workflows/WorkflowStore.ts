@@ -509,7 +509,7 @@ export class WorkflowStore extends Context.Service<
     readonly runPruned: (workflow: string, key: string) => Effect.Effect<boolean>;
     readonly runs: (
       status: WorkflowRunStatus | undefined,
-      result?: "preview",
+      result?: "preview" | "omit",
     ) => Effect.Effect<ReadonlyArray<RunSummaryRow>>;
     /** Runs by what they are a run of and what they were started as, newest first. */
     readonly runsWhere: (filter: {
@@ -1906,7 +1906,12 @@ export const make = Effect.gen(function* () {
       `.pipe(Effect.orDie);
     }),
     runs: Effect.fn("WorkflowStore.runs")(function* (status, result) {
-      const columns = result === "preview" ? previewColumns : summaryColumns;
+      const columns =
+        result === "preview"
+          ? previewColumns
+          : result === "omit"
+            ? sql`${runColumns}, NULL AS result_json`
+            : summaryColumns;
       const rows = yield* (
         status === undefined
           ? // Skipped runs are counted apart, so a trigger that skips most of what it brings does
@@ -1926,6 +1931,12 @@ export const make = Effect.gen(function* () {
                   WHERE status = 'skipped' AND parent_run_id IS NULL
                   ORDER BY started_at DESC, rowid DESC LIMIT 500
                 )
+                ${
+                  result === "omit"
+                    ? sql`UNION SELECT ${columns}, rowid AS start_order FROM workflow_runs
+                       WHERE status IN ('running', 'waiting')`
+                    : sql``
+                }
                 UNION
                 SELECT * FROM (
                   SELECT ${columns}, rowid AS start_order FROM workflow_runs

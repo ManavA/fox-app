@@ -1,3 +1,4 @@
+import { ControlOverviewInput, ControlOverviewResult } from "@t3tools/contracts/controlOverview";
 import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import {
   OrchestrationV2StopWorkflowInput,
@@ -248,6 +249,21 @@ const CreateThreadsTool = Tool.make("create_threads", {
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const ControlOverviewTool = Tool.make("t3_control_overview", {
+  description:
+    "See what's running, needs a person, finished, or coming up, plus open pull requests and paused workflows. Defaults to five items per section. Pass a higher limit for more and reuse cursor to check whether anything changed. Inside a chat this defaults to its project.",
+  parameters: ControlOverviewInput.mapFields(
+    Struct.assign({ environmentId: OrchestratorMcpEnvironmentTarget }),
+  ),
+  success: ControlOverviewResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Get Control Fox overview")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
 const ThreadListTool = Tool.make("t3_thread_list", {
   description:
     "Newest first by project or `allProjects`. `clientRequestId` finds your active launch (a miss may be in flight).",
@@ -414,6 +430,7 @@ export const OrchestratorToolkit = Toolkit.make(
   DeleteScheduledTaskTool,
   RequestSecretTool,
   CreateThreadsTool,
+  ControlOverviewTool,
   ThreadListTool,
   ThreadReadTool,
   ThreadUpdateTool,

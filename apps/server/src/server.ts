@@ -128,6 +128,7 @@ import * as ProviderHostPathWatcher from "./provider/ProviderHostPathWatcher.ts"
 import * as ProjectSettingsOverrideSweep from "./provider/ProjectSettingsOverrideSweep.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
 import * as McpHttpServer from "./mcp/McpHttpServer.ts";
+import * as ControlDashboard from "./control/dashboard.ts";
 import * as PeerForwarding from "./peer/PeerForwarding.ts";
 import * as RemoteDelegation from "./peer/RemoteDelegation.ts";
 import * as BotChats from "./bots/BotChats.ts";
@@ -1241,6 +1242,7 @@ const layerMakeRoutes = Layer.mergeAll(
     GuestHttp.layer,
     PhoneAlertsHttp.layer,
     LinkThreadHttp.layer,
+    ControlDashboard.layer,
     LinkAnswerHttp.layer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,

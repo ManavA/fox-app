@@ -183,6 +183,13 @@ const handlers = {
       return yield* service.createThreads(scope, input);
     }),
   ),
+  t3_control_overview: McpToolAccess.readsHistory((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      return yield* service.controlOverview(scope, input);
+    }),
+  ),
   t3_thread_list: McpToolAccess.afterForwarding(
     McpToolAccess.readsHistory((input) =>
       Effect.gen(function* () {

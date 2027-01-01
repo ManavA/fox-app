@@ -17,7 +17,7 @@ import {
   reportThreadErrors,
   type ThreadTools,
   ThreadUsageError,
-  withThreadTools,
+  withLocalThreadTools,
 } from "./thread.ts";
 
 const RunResult = Schema.Struct({ run: WorkflowRun, steps: Schema.Array(WorkflowStep) });
@@ -91,7 +91,7 @@ const startCommand = Command.make("start", {
       if (flags.key.trim() === "") {
         return yield* new ThreadUsageError({ detail: "--key cannot be blank." });
       }
-      yield* withThreadTools(
+      yield* withLocalThreadTools(
         flags,
         Effect.fn("cli.workflow.start")(function* (tools) {
           const started = yield* tools.call(
@@ -174,7 +174,7 @@ const watchCommand = Command.make("watch", {
         });
       }
       const callingThread = (yield* HostProcess.Environment).T3CODE_THREAD_ID?.trim();
-      yield* withThreadTools(
+      yield* withLocalThreadTools(
         flags,
         Effect.fn("cli.workflow.watch")(function* (tools) {
           const started = yield* tools.call(
@@ -236,7 +236,7 @@ const listCommand = Command.make("list", {
 }).pipe(
   Command.withDescription("List workflow runs, newest first."),
   Command.withHandler((flags) =>
-    withThreadTools(
+    withLocalThreadTools(
       flags,
       Effect.fn("cli.workflow.list")(function* (tools) {
         const { runs, more } = yield* tools.call(
@@ -273,7 +273,7 @@ const showCommand = Command.make("show", {
 }).pipe(
   Command.withDescription("Show a run and its steps."),
   Command.withHandler((flags) =>
-    withThreadTools(
+    withLocalThreadTools(
       flags,
       Effect.fn("cli.workflow.show")(function* (tools) {
         yield* printRun(yield* readRun(tools, flags.run), flags.json);
@@ -325,7 +325,7 @@ const resumeCommand = Command.make("resume", {
 }).pipe(
   Command.withDescription("Run a paused run's failed step again."),
   Command.withHandler((flags) =>
-    withThreadTools(flags, (tools) =>
+    withLocalThreadTools(flags, (tools) =>
       steer(tools, "resume", { ...flags, reason: Option.none() }),
     ).pipe(reportThreadErrors),
   ),
@@ -342,7 +342,7 @@ const cancelCommand = Command.make("cancel", {
 }).pipe(
   Command.withDescription("Cancel a run."),
   Command.withHandler((flags) =>
-    withThreadTools(flags, (tools) => steer(tools, "cancel", flags)).pipe(reportThreadErrors),
+    withLocalThreadTools(flags, (tools) => steer(tools, "cancel", flags)).pipe(reportThreadErrors),
   ),
 );
 
@@ -398,7 +398,7 @@ const signalCommand = Command.make("signal", {
       const threadTitle =
         callingThread === undefined || callingThread === ""
           ? undefined
-          : yield* withThreadTools({ ...flags, json: false }, (tools) =>
+          : yield* withLocalThreadTools({ ...flags, json: false }, (tools) =>
               tools.call(
                 "t3_thread_read",
                 { threadId: callingThread, limit: 1, runLimit: 1 },
@@ -408,7 +408,7 @@ const signalCommand = Command.make("signal", {
               Effect.map(({ thread }) => thread.title.trim()),
               Effect.orElseSucceed(() => undefined),
             );
-      yield* withThreadTools(
+      yield* withLocalThreadTools(
         // Named on the answer to a question it sends.
         { ...flags, json: false, clientLabel: threadTitle || "fox-app workflow signal" },
         Effect.fn("cli.workflow.signal")(function* (tools) {
@@ -452,7 +452,7 @@ const withdrawCommand = Command.make("withdraw", {
     "End a run's open question unanswered. The run goes on as if the question timed out.",
   ),
   Command.withHandler((flags) =>
-    withThreadTools(
+    withLocalThreadTools(
       flags,
       Effect.fn("cli.workflow.withdraw")(function* (tools) {
         const { withdrawal, ...result } = yield* tools.call(
@@ -487,7 +487,7 @@ const questionsCommand = Command.make("questions", {
 }).pipe(
   Command.withDescription("List the questions runs are waiting on a person to answer."),
   Command.withHandler((flags) =>
-    withThreadTools(
+    withLocalThreadTools(
       flags,
       Effect.fn("cli.workflow.questions")(function* (tools) {
         const { questions } = yield* tools.call(
@@ -515,7 +515,7 @@ const hooksCommand = Command.make("hooks", {
     "List the URL paths that start runs. Each holds its hook's secret; add the server's origin.",
   ),
   Command.withHandler((flags) =>
-    withThreadTools(
+    withLocalThreadTools(
       flags,
       Effect.fn("cli.workflow.hooks")(function* (tools) {
         const { hooks } = yield* tools.call("t3_workflow", { action: "hooks" }, HooksResult);
@@ -543,7 +543,7 @@ const storeListCommand = Command.make("list", {
 }).pipe(
   Command.withDescription("List what workflows keep in the store."),
   Command.withHandler((flags) =>
-    withThreadTools(
+    withLocalThreadTools(
       flags,
       Effect.fn("cli.workflow.store.list")(function* (tools) {
         const { entries } = yield* tools.call(
@@ -570,7 +570,7 @@ const storeSetCommand = Command.make("set", {
   Command.withHandler((flags) =>
     Effect.gen(function* () {
       const value = yield* jsonArgument(flags.value, "The value");
-      yield* withThreadTools(
+      yield* withLocalThreadTools(
         { ...flags, json: false },
         Effect.fn("cli.workflow.store.set")(function* (tools) {
           yield* tools.call(
@@ -591,7 +591,7 @@ const storeDeleteCommand = Command.make("delete", {
 }).pipe(
   Command.withDescription("Delete a key of the store."),
   Command.withHandler((flags) =>
-    withThreadTools(
+    withLocalThreadTools(
       { ...flags, json: false },
       Effect.fn("cli.workflow.store.delete")(function* (tools) {
         yield* tools.call("t3_workflow", { action: "store_delete", key: flags.key }, StoreResult);
