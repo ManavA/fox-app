@@ -1,3 +1,4 @@
+import { toServerClock } from "@t3tools/client-runtime/clock";
 import { createSwarmLimitGroupsAtom } from "@t3tools/client-runtime/state/thread-execution";
 import { orchestrationEnvironment } from "./orchestration.ts";
 import {
@@ -514,7 +515,11 @@ export function visitThread(input: {
     threadEnvironment.visit,
     {
       environmentId: input.environmentId,
-      input: { threadId: input.threadId, visitedAt: new Date().toISOString(), opened: true },
+      input: {
+        threadId: input.threadId,
+        visitedAt: new Date(toServerClock(input.environmentId, Date.now())).toISOString(),
+        opened: true,
+      },
     },
     { reportFailure: false },
   );

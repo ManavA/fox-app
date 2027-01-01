@@ -5605,18 +5605,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: `Chat ${command.threadId} is deleted.`,
       });
     }
-    const visitedAt = DateTime.make(command.visitedAt);
-    if (Option.isNone(visitedAt)) {
+    const requestedVisit = DateTime.make(command.visitedAt);
+    if (Option.isNone(requestedVisit)) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
         cause: `Chat ${command.threadId} visit time ${command.visitedAt} is not a valid timestamp.`,
       });
     }
+    const occurredAt = yield* DateTime.now;
+    // A device whose clock runs ahead would otherwise mark later results as read.
+    const visitedAt = DateTime.min(requestedVisit.value, occurredAt);
     const movesForward =
       thread.lastVisitedAt === null ||
-      DateTime.toEpochMillis(visitedAt.value) > DateTime.toEpochMillis(thread.lastVisitedAt);
-    const occurredAt = yield* DateTime.now;
+      DateTime.toEpochMillis(visitedAt) > DateTime.toEpochMillis(thread.lastVisitedAt);
     // Opens are timed by the server clock so devices with skewed clocks agree.
     const opens = command.opened
       ? recordThreadOpen(
@@ -5637,7 +5639,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       providerInstanceId: thread.providerInstanceId,
       occurredAt,
       payload: {
-        lastVisitedAt: movesForward ? visitedAt.value : thread.lastVisitedAt,
+        lastVisitedAt: movesForward ? visitedAt : thread.lastVisitedAt,
         ...(opens ? { opens } : {}),
       },
     });
