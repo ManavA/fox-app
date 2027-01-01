@@ -193,7 +193,9 @@ it.layer(layer)("OpenCodeDriver runtime selection", (it) => {
       const instance = yield* create({}, noHttp);
       // Let the startup status check finish so lazy text-generation loading only records its own start.
       yield* Effect.yieldNow;
-      yield* instance.snapshot.refresh;
+      const refresh = yield* Effect.forkChild(instance.snapshot.refresh);
+      yield* TestClock.adjust("30 seconds");
+      yield* Fiber.join(refresh);
       serverStarts.length = 0;
       yield* Effect.flip(
         instance.textGeneration.generateThreadTitle({
@@ -872,7 +874,9 @@ it.layer(layerUpdate)("OpenCodeDriver updates", (it) => {
         // Let the startup status check claim the refresh permit, then wait behind it so it
         // cannot probe after the upgrade below.
         yield* Effect.yieldNow;
-        yield* instance.snapshot.refresh;
+        const refresh = yield* Effect.forkChild(instance.snapshot.refresh);
+        yield* TestClock.adjust("30 seconds");
+        yield* Fiber.join(refresh);
         serverStarts.length = 0;
         const openSession = instance.orchestrationAdapter
           .openSession({
