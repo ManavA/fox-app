@@ -48,6 +48,36 @@
       }
     }
 
+    @MainActor @Test(arguments: [ChangesScope.staged, .unstaged])
+    func aScopeShowsOnlyItsPartOfAFile(_ scope: ChangesScope) async throws {
+      let fixture = try GitFixture()
+      defer { fixture.remove() }
+      for file in ["both.txt", "later.txt"] { try fixture.write(file, "first\n") }
+      try fixture.git(["add", "--", "."])
+      try fixture.git(["commit", "-m", "Initial"])
+      let index = LocalGitIndex(root: fixture.root, branch: "main", homeOverride: fixture.home)
+      try fixture.write("both.txt", "ready\n")
+      try index.stageFile("both.txt", staged: true)
+      try fixture.write("both.txt", "still open\n")
+      try fixture.write("later.txt", "still open\n")
+      let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 700),
+        styleMask: .borderless, backing: .buffered, defer: false)
+      let app = Application(server: WorkspacePictureServer(), live: false, window: window)
+      let panel = Inspector("Changes", "distance", WorkspacePictureServer(), app.workspace)
+      panel.showingChanges = true
+      panel.changesScope = scope
+      (panel.localIndex, panel.staged, panel.unstagedPaths) = (index, try index.stagedPaths(), try index.unstagedPaths())
+      panel.render(try JSONDecoder().decode(Checkout.self, from: Data("""
+        {"isRepo":true,"hasPrimaryRemote":false,"isDefaultRef":true,"refName":"main","workingTree":{"rootPath":"\(fixture.root.path)",
+        "files":[{"path":"both.txt","insertions":1,"deletions":1},{"path":"later.txt","insertions":1,"deletions":1}]}}
+        """.utf8)))
+      #expect(panel.inlineDiff.files.map(\.path) == (scope == .staged ? ["both.txt"] : ["both.txt", "later.txt"]))
+      panel.loadInlinePatch("both.txt")
+      await panel.inlineTasks["both.txt"]?.value
+      let patch = try #require(panel.inlineDiff.patches["both.txt"])
+      #expect(patch.contains("+ready") == (scope == .staged) && patch.contains("+still open") == (scope == .unstaged))
+    }
+
     @Test func commitOnlyTheIndex() throws {
       let fixture = try GitFixture()
       defer { fixture.remove() }

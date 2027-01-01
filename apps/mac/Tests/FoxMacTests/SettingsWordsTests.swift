@@ -75,7 +75,7 @@ struct SettingsWordsTests {
       for text in shown(in: settings).flatMap({ $0.components(separatedBy: " · ") }) {
         let text = text.replacing(" (CODEX_HOME)", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.contains(where: \.isLetter), text != links, !known.contains(text), !Self.names.contains(text), !Self.isFilled(text, known),
-          text.wholeMatch(of: /\d+ px|[\d.,]+ [GM]B|[A-Z]|v?\d+\.\d+\.\d+.*|Fox \d.*|https?:\/\/.*|\/sample\/.*/) == nil else { continue }
+          text.wholeMatch(of: /\d+ px|[\d.,]+\s?(?:[GM]B|[GM]o|[ГМ]Б)|[A-Z]|v?\d+\.\d+\.\d+.*|Fox \d.*|https?:\/\/.*|\/sample\/.*/) == nil else { continue }
         missing.insert(page.rawValue + ": " + text)
       }
     }

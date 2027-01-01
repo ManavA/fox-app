@@ -100,6 +100,9 @@ extension Settings {
     default: break
     }
     if let config {
+      controls.append(host.button("Edit", for: object, enabled: changes) { [weak self] in
+        self?.editTool(host, name, config: config, project: project?.id)
+      })
       controls.append(host.button("Remove", for: object, enabled: changes, destructive: true) {
         host.confirm(NativeStrings.format("Remove %@?", name), [project?.name,
           NativeStrings.text("New agent sessions will stop using this MCP server."),

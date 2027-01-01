@@ -49,9 +49,9 @@ extension Settings {
     case .archived: [HostQuery("orchestration.getArchivedShellSnapshot",
       ["compactShell": .bool(false), "compactIds": .bool(false)])]
     case .scheduling: [HostQuery("scheduledTasks.subscribe")]
-    case .maintenance: [HostQuery("server.getStorageCleanupReport")]
+    case .maintenance: [HostQuery("server.getStorageCleanupReport"), HostQuery("server.getDatabaseStorage")]
     case .diagnostics: [HostQuery("server.getProcessDiagnostics"), HostQuery("server.getResourceTelemetryHistory",
-      ["windowMs": .number(300_000), "bucketMs": .number(30_000)])]
+      ["windowMs": .number(300_000), "bucketMs": .number(30_000)]), HostQuery("server.getTraceDiagnostics")]
     case .voice: [HostQuery("voice.models")]
     default: []
     }
@@ -257,7 +257,9 @@ extension Settings {
     let own = servers.filter { $0["definedBy"]?.string == "settings" }
     toolFailureRows(host, editable: editable)
     projectToolRows(host, editable: editable)
-    rows.section("MCP servers", headerAction: host.button("Add server", for: "MCP", enabled: editable) { [weak self] in
+    let policy = host.target.flatMap { host.scope.configs[$0.id]?.managedPolicy }
+    let adds = editable && policy?.lockedSettings.contains("mcpServers") != true
+    rows.section("MCP servers", headerAction: host.button("Add server", for: "MCP", enabled: adds) { [weak self] in
       self?.editTool(host)
     })
     if listed == nil {
@@ -298,8 +300,8 @@ extension Settings {
       let unsupported = server["unsupported"].map { $0 != .null } ?? false
       var controls: [NSView] = []
       if !already, !unsupported, let transport = server["transport"], transport["type"] != nil {
-        controls.append(host.button("Add", for: name + " to Fox", enabled: editable) {
-          host.patch(["mcpServers": .object([name: .object(["enabled": .bool(true), "transport": transport])])])
+        controls.append(host.button("Add", for: name + " to Fox", enabled: adds && toolLock(name, host) == nil) {
+          host.patch(["mcpServers": .object([name: .object(["enabled": .bool(origins.contains { $0["disabled"]?.bool != true }), "transport": transport])])])
         })
       }
       let off = host.settings["disabledAgentMcpServers"]?.elements ?? []
@@ -323,39 +325,6 @@ extension Settings {
       }
     }
     toolApprovalRows(host)
-  }
-
-  private func editTool(_ host: HostPage) {
-    guard let window else { return }
-    let form = SettingsForm(workspace.s, title: "Add server", language: workspace.p.language)
-    let name = form.field("Name")
-    let kind = Choice("Type", ["HTTP server", "Command server"], "HTTP server") { _ in }
-    form.add("Type", kind, height: 28)
-    let target = form.field("URL or command")
-    let arguments = form.multiline("Arguments, one per line")
-    form.note("Fox runs a command on the connected computer when an agent uses the server.")
-    form.present(on: window) {
-      let title = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-      guard title.range(of: #"^[a-z][a-z0-9_-]*$"#, options: .regularExpression) != nil, title.count <= 48,
-        title != "t3-code", title != "t3-code-direct"
-      else { return "Start the name with a lowercase letter. Use up to 48 letters, numbers, hyphens or underscores." }
-      guard host.settings["mcpServers"]?[title] == nil else { return "Fox already has a server with this name." }
-      let input = target.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-      let transport: [String: JSONValue]
-      if kind.indexOfSelectedItem == 0 {
-        guard let parts = URLComponents(string: input), let url = parts.url, parts.host?.isEmpty == false,
-          ["http", "https"].contains(parts.scheme?.lowercased()), parts.user == nil, parts.password == nil,
-          parts.query == nil, parts.fragment == nil
-        else { return "Enter an HTTP or HTTPS server URL without credentials, a query or a fragment." }
-        transport = ["type": .string("http"), "url": .string(url.absoluteString)]
-      } else {
-        guard !input.isEmpty else { return "Enter the command Fox should run." }
-        let values = arguments.string.split(separator: "\n").map { JSONValue.string(String($0)) }
-        transport = ["type": .string("stdio"), "command": .string(input), "args": .array(values)]
-      }
-      host.patch(["mcpServers": .object([title: .object(["enabled": .bool(true), "transport": .object(transport)])])])
-      return nil
-    }
   }
 
   // MARK: Learning

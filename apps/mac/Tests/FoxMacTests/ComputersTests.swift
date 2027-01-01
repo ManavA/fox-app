@@ -409,6 +409,88 @@ extension ComputersTests {
     #expect(w.newChatPermission(near) == "full-access" && !w.newProjectChatDefaults(near).worktree)
   }
 
+  @MainActor @Test(.timeLimit(.minutes(1))) func aChatOfAComputerThatIsNotAddedCanBeRead() async throws {
+    let a = try await ComputerServer("computer-a", "Studio")
+    defer { a.stop() }
+    let stage = try OneWindow(a, "computer-a")
+    defer { stage.close() }
+    let w = stage.app.workspace
+    try await eventually("chats") { w.shell.chats.count == 3 && w.connected }
+    var shown = [NSWindow]()
+    let show = LinkedChatView.show
+    LinkedChatView.show = { shown.append($0) }
+    defer { LinkedChatView.show = show; shown.forEach { $0.close() } }
+
+    w.openLink(try #require(URL(string: "fox-app://chat/cabin/far")))
+    let window = try #require(shown.first), view = try #require(window.contentView as? LinkedChatView)
+    func texts() -> [String] { view.transcript.items.map(\.displayText) }
+    try await eventually("its first message") { texts() == ["When does the ferry leave?"] }
+    #expect(window.title == "Ferry times")
+    try await eventually("its computer") { view.note.stringValue == "Read only. This chat is on Cabin, shown through Studio." }
+    try await a.ask("linked-answer")
+    try await eventually("the answer") { texts().last == "The ferry leaves at nine." }
+    #expect(!lookViews(view).contains { $0 is Editor }, "There is nothing to write with.")
+    #expect(try await a.requests("orchestration.dispatchCommand").isEmpty)
+    w.apply(Preferences(appLook: .terminal))
+    let again = try #require(window.contentView as? LinkedChatView)
+    try await eventually("the chat in the new look") { again !== view && again.transcript.items.count == 1 }
+
+    w.openLink(try #require(URL(string: "fox-app://chat/cabin/gone")))
+    let other = try #require(shown.last?.contentView as? LinkedChatView)
+    try await eventually("the reason") { other.note.stringValue == "Could not read this chat: The link to Cabin has expired." }
+    #expect(lookViews(other).contains { ($0 as? SoftButton)?.title == "Retry" && !$0.isHidden })
+  }
+
+  @MainActor @Test(.timeLimit(.minutes(1))) func theArchiveShowsEveryComputerAndActsOnTheRightOne() async throws {
+    let a = try await ComputerServer("computer-a", "Studio"), b = try await ComputerServer("computer-b", "Laptop")
+    defer { a.stop(); b.stop() }
+    let window = try OneWindow(a, "computer-a")
+    defer { window.close() }
+    let w = window.app.workspace
+    let laptop = try window.add(b, "computer-b")
+    try await eventually("chats of both") { w.shell.chats.count == 6 && laptop.current && w.connected }
+    let far = ComputerID.join("computer-b", "chat-3")
+    w.performSidebarAction("Archive", chats: try ["chat-3", far].map { id in try #require(w.shell.chats.first { $0.id == id }) }, archiveConfirmed: true)
+    try await eventually("archived on both") { w.shell.chats.count == 4 }
+
+    let place = QuietWindow.main(), settings = Settings(w)
+    place.contentView = settings
+    defer { place.close() }
+    settings.select(.archived)
+    func rows() -> [ArchivedChatRow] { lookViews(settings).compactMap { $0 as? ArchivedChatRow } }
+    func row(_ computer: String) throws -> ArchivedChatRow {
+      try #require(rows().first { $0.accessibilityLabel()?.contains(computer) == true }, Comment(rawValue: computer))
+    }
+    try await eventually("archive of both") { rows().count == 2 }
+    _ = try row("Studio")
+    settings.hostState.archiveQuery = "laptop"
+    settings.redrawHostPage()
+    #expect(try rows().count == 1 && row("Laptop").isEnabled)
+
+    let item = try #require(try row("Laptop").menu?.items.first { $0.title == "Delete…" })
+    func sent(_ server: ComputerServer, _ type: String) async throws -> [String?] {
+      try await server.requests("orchestration.dispatchCommand").filter { $0["type"] as? String == type }.map { $0["threadId"] as? String }
+    }
+    for button in ["Cancel", "Delete"] {
+      _ = (item.target as? NSObject)?.perform(try #require(item.action), with: item)
+      let sheet = try #require(place.attachedSheet?.contentView)
+      try #require(foxViews(sheet).compactMap { $0 as? ActionButton }.first { $0.title == button }).performClick(nil)
+      await settings.hostState.write?.value
+      #expect(try await sent(b, "thread.delete") == (button == "Delete" ? ["chat-3"] : []))
+    }
+    settings.hostState.archiveQuery = ""
+    try await eventually("only the home chat is left") { settings.redrawHostPage(); return rows().count == 1 }
+    try #require(lookViews(settings).compactMap { $0 as? ActionButton }.first { $0.title == "Restore" }).performClick(nil)
+    await settings.hostState.write?.value
+    #expect(try await sent(a, "thread.unarchive") == ["chat-3"])
+    #expect(try await sent(a, "thread.delete").isEmpty)
+
+    try await b.ask("revoke")
+    try await eventually("laptop away") { !laptop.current }
+    settings.redrawHostPage()
+    #expect(lookViews(settings).contains { ($0 as? NSTextField)?.stringValue == "Computer disconnected" })
+  }
+
   @MainActor @Test func forgettingAComputerRemovesItsSealedChats() async throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: "fox-shelf-" + UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }

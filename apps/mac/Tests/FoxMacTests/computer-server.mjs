@@ -177,6 +177,13 @@ const http = NodeHttp.createServer((incoming, response) => {
     indexing?.();
     return reply(200, {});
   }
+  if (path === "/test/linked-answer") {
+    sequence += 1;
+    const payload = { id: "far-2", role: "assistant", text: "The ferry leaves at nine.", streaming: false, createdAt: time(0) };
+    for (const entry of linked)
+      entry.chunk(entry.id, { kind: "event", sequence, event: { type: "message.updated", payload } });
+    return reply(200, {});
+  }
   if (path === "/test/drop") {
     quiet = true;
     for (const connection of connections) connection.terminate();
@@ -232,6 +239,8 @@ const http = NodeHttp.createServer((incoming, response) => {
 });
 const sockets = new WebSocketServer({ server: http });
 const shells = new Set();
+const archived = new Map();
+const linked = new Set();
 const chats = new Set();
 const terminals = new Set();
 const screens = new Map();
@@ -283,6 +292,39 @@ sockets.on("connection", (connection) => {
             runtimeRequests: items(payload.threadId).length
               ? [{ id: "request-1", responseCapability: { type: "live" } }]
               : [],
+          },
+        });
+      case "peerLinks.names":
+        return exit(id, { links: [{ environmentId: "cabin", label: "Cabin" }] });
+      case "peerLinks.subscribeThread":
+        if (payload.environmentId !== "cabin" || payload.threadId !== "far")
+          return send({
+            _tag: "Exit",
+            requestId: id,
+            exit: {
+              _tag: "Failure",
+              cause: [
+                {
+                  _tag: "Fail",
+                  error: {
+                    _tag: "PeerLinkThreadReadError",
+                    reason: "expired",
+                    label: "Cabin",
+                    message: "The link to Cabin has expired.",
+                  },
+                },
+              ],
+            },
+          });
+        watch(linked, { chunk, id });
+        return chunk(id, {
+          kind: "snapshot",
+          snapshotSequence: sequence,
+          projection: {
+            thread: { id: "far", title: "Ferry times" },
+            messages: [{ id: "far-1", role: "user", text: "When does the ferry leave?", streaming: false, createdAt: time(1) }],
+            turnItems: [],
+            runs: [],
           },
         });
       case "subscribeAuthAccess":
@@ -361,6 +403,12 @@ sockets.on("connection", (connection) => {
         });
       case "terminal.returnThread":
         return exit(id, null);
+      case "orchestration.getArchivedShellSnapshot":
+        return exit(id, {
+          snapshotSequence: sequence,
+          projects: [],
+          threads: [...archived.values()],
+        });
       case "orchestration.searchThreads":
         return exit(id, {
           matches: [...threads.values()]
@@ -389,6 +437,8 @@ sockets.on("connection", (connection) => {
             title: payload.title,
             updatedAt: new Date().toISOString(),
           });
+        if (payload.type === "thread.delete" || payload.type === "thread.unarchive")
+          archived.delete(chat);
         const row = threads.get(chat);
         if (!row && payload.type?.startsWith("thread.") && !payload.projectId)
           return exit(id, { sequence });
@@ -426,6 +476,7 @@ sockets.on("connection", (connection) => {
         if (payload.type === "thread.metadata.update" && row && payload.title)
           row.title = payload.title;
         if (payload.type === "thread.archive") {
+          archived.set(chat, { ...row, archivedAt: new Date().toISOString() });
           threads.delete(chat);
           for (const entry of shells)
             entry.chunk(entry.id, {

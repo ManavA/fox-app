@@ -135,6 +135,19 @@ extension ChangesPanelTests {
     #expect(!panel.hidesWhitespace)
   }
 
+  @Test func theWholeChatAsksForEveryTurn() async throws {
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 700),
+      styleMask: .borderless, backing: .buffered, defer: false)
+    let app = Application(server: WorkspacePictureServer(), live: false, window: window)
+    let reader = ChangesReviewFixture()
+    let panel = Inspector("Changes", "distance", reader, app.workspace)
+    panel.showingChanges = true
+    panel.setScope(.chat)
+    await panel.previewTask?.value
+    #expect(panel.inlineDiff.files.map(\.path) == ["field-notes/distance.ts"])
+    #expect(await reader.calls == ["turn:distance:4:true:true"])
+  }
+
   @Test func scopedReviewLoadsMetadataFilesAndCheckpoints() async throws {
     let server = WorkspacePictureServer()
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 700),

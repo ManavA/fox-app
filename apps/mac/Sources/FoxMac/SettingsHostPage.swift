@@ -20,6 +20,7 @@ final class SettingsHostState {
   var licenses: [LicenseEntry]?
   var askedSignIns = Set<String>()
   var showsAllProcesses = false
+  var showsCleanup = false
 }
 
 struct HostQuery: Sendable {
@@ -197,7 +198,7 @@ extension Settings {
   var hostScope: HostPageScope {
     switch page {
     case .access, .agents, .tools, .learning, .localModels, .decisionEngine, .permissions, .secrets, .scheduling,
-      .diagnostics, .voice, .archived: .environment
+      .diagnostics, .voice: .environment
     case .threads, .worktrees, .maintenance, .labs, .browser: .projects
     default: .none
     }

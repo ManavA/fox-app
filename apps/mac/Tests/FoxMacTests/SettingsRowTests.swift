@@ -29,7 +29,7 @@ struct RowCase: Sendable, CustomTestStringConvertible {
     fixture.settings.layoutSubtreeIfNeeded()
   }
 
-  private func act(_ act: RowAct, _ label: String, in fixture: SettingsPagesFixture) throws {
+  func act(_ act: RowAct, _ label: String, in fixture: SettingsPagesFixture) throws {
     switch act {
     case .press:
       guard let control = fixture.views(SettingsSwitch.self).first(where: { $0.accessibilityLabel() == label }) else { return try fixture.press(label) }
@@ -313,7 +313,7 @@ struct RowCase: Sendable, CustomTestStringConvertible {
     "projectSettingsOverrides":{"trail-map":{"mcpServers":{"map-tiles":{"enabled":true,"transport":{"type":"stdio","command":"tiles"}},
     "documentation":{"enabled":false}}}}}
     """
-  private func toolsFixture(_ settings: String, failures: String = "[]", edits: Bool = true) throws -> SettingsPagesFixture {
+  func toolsFixture(_ settings: String, failures: String = "[]", edits: Bool = true) throws -> SettingsPagesFixture {
     try SettingsPagesFixture(changes: [
       "environment": .object(["environmentId": .string("current"), "label": .string("Studio Mac"),
         "capabilities": .object(["projectMcpServerEdits": .bool(edits)])]),
@@ -337,7 +337,7 @@ struct RowCase: Sendable, CustomTestStringConvertible {
     #expect(old.texts.contains("map-tiles") && !old.views(NSButton.self).contains { $0.accessibilityLabel()?.hasPrefix("Remove map-tiles") == true })
   }
 
-  private func windowed(_ fixture: SettingsPagesFixture, _ body: (NSWindow) async throws -> Void) async throws {
+  func windowed(_ fixture: SettingsPagesFixture, _ body: (NSWindow) async throws -> Void) async throws {
     NSApplication.shared.setActivationPolicy(.prohibited)
     let window = QuietWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
@@ -348,14 +348,14 @@ struct RowCase: Sendable, CustomTestStringConvertible {
     }
     try await body(window)
   }
-  private func sheet(_ window: NSWindow) throws -> [NSView] { foxViews(try #require(window.attachedSheet?.contentView)) }
-  private func answer(_ title: String, in window: NSWindow) throws {
+  func sheet(_ window: NSWindow) throws -> [NSView] { foxViews(try #require(window.attachedSheet?.contentView)) }
+  func answer(_ title: String, in window: NSWindow) throws {
     try #require(try sheet(window).compactMap { $0 as? ActionButton }.first { $0.title == title }, Comment(rawValue: title)).performClick(nil)
   }
-  private func patches(_ fixture: SettingsPagesFixture) async -> [JSONValue] {
+  func patches(_ fixture: SettingsPagesFixture) async -> [JSONValue] {
     await fixture.host.requests("server.updateSettings").compactMap { $0["patch"] }
   }
-  private func wait(_ what: Comment, _ check: () async throws -> Bool) async throws {
+  func wait(_ what: Comment, _ check: () async throws -> Bool) async throws {
     for _ in 0..<200 {
       if try await check() { return }
       try await Task.sleep(for: .milliseconds(10))
@@ -534,7 +534,7 @@ struct RowCase: Sendable, CustomTestStringConvertible {
     #expect(await fixture.host.requests("server.getProcessDiagnostics").count > before)
   }
 
-  private func processes(_ count: Int) throws -> JSONValue {
+  func processes(_ count: Int) throws -> JSONValue {
     let rows = (1...count).map { number in
       #"{"pid":\#(number),"ppid":\#(number == 1 ? 4821 : 1),"startTimeMs":\#(number * 10),"name":"tool-\#(number)","command":"tool","cpuPercent":\#(number),"rssBytes":1048576,"elapsed":"00:02"}"#
     }.joined(separator: ",")

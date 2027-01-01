@@ -433,52 +433,64 @@ extension Settings {
 
   // MARK: Archived chats
 
+  /// The archived chats of every connected computer, the newest first.
   func archivedPage(_ host: HostPage) {
     let rows = host.rows
     let method = "orchestration.getArchivedShellSnapshot"
     let input: [String: JSONValue] = ["compactShell": .bool(false), "compactIds": .bool(false)]
-    let answer = host.answer(method, input)
-    let chats = answer?["threads"]?.elements ?? []
+    let several = host.environments.count > 1
     rows.section("Archived chats")
-    if answer == nil {
-      if let reason = host.failure(method, input) { host.unavailable("Could not load archived chats", reason) }
-      else { rows.item("Loading archived chats") }
-      return
+    for target in host.environments where target.host == nil {
+      rows.item("Computer disconnected", target.label, controls: [host.button("Retry", for: target.label) { [weak self] in self?.render() }])
+    }
+    let online = host.environments.filter { $0.host != nil }
+    var chats: [(chat: JSONValue, place: SourceTarget, project: Project?)] = [], answers = 0
+    for target in online {
+      guard let answer = host.answer(method, input, on: target.id) else {
+        if let reason = host.failure(method, input, on: target.id) {
+          host.unavailable(several ? NativeStrings.format("Could not load the archived chats of %@", target.label) : "Could not load archived chats", reason)
+        } else { rows.item("Loading archived chats", several ? target.label : "") }
+        continue
+      }
+      answers += 1
+      chats += (answer["threads"]?.elements ?? []).map { chat in
+        (chat, target, target.shell.projects.first { ComputerID.local($0.id) == chat["projectId"]?.string.map(ComputerID.local) })
+      }
     }
     if chats.isEmpty {
+      guard answers > 0, answers == online.count else { return }
       rows.item("No archived chats", "Chats you archive stay here and can be restored at any time.")
       rows.item("Archive a chat", "From its menu in the sidebar.")
       return
     }
+    chats.sort { ($0.chat["archivedAt"]?.string ?? "") > ($1.chat["archivedAt"]?.string ?? "") }
     let query = hostState.archiveQuery.split(whereSeparator: \.isWhitespace)
     if chats.count > 8 || !query.isEmpty {
       rows.item("Search archived chats", controls: [
-        host.field("Search archived chats", value: hostState.archiveQuery, placeholder: "Title or project") { [weak self] text in
+        host.field("Search archived chats", value: hostState.archiveQuery,
+          placeholder: several ? "Title, project or computer" : "Title or project") { [weak self] text in
           self?.hostState.archiveQuery = text
           self?.hostState.archivedLimit = 100
           self?.redrawHostPage()
         },
       ])
     }
-    let known = host.target?.shell.projects ?? []
-    let projects = Dictionary(known.map { ($0.id, $0.name) }) { first, _ in first }
-    let found = chats.filter { chat in
-      let text = (chat["title"]?.string ?? "") + " " + (projects[chat["projectId"]?.string ?? ""] ?? "")
+    let found = chats.filter { entry in
+      let text = [entry.chat["title"]?.string, entry.project?.name, several ? entry.place.label : nil].compactMap { $0 }.joined(separator: " ")
       return query.allSatisfy { text.localizedStandardContains(String($0)) }
     }
     if found.isEmpty { rows.item("No matching archived chats", "Try another title, project, or computer.") }
-    let editable = host.can("orchestration:operate")
-    let server = host.target?.server
-    for chat in found.prefix(hostState.archivedLimit) {
+    for (chat, place, project) in found.prefix(hostState.archivedLimit) {
       guard let id = chat["id"]?.string else { continue }
       let title = chat["title"]?.string ?? "Untitled chat"
+      let editable = host.can("orchestration:operate", on: place), server = place.server
       func send(_ action: FoxCommand) {
         guard let server else { return }
         hostMutation(rows) { try await server.send(action) }
       }
       let when = settingsRelativeDate(chat["archivedAt"]?.string).map { NativeStrings.format("Archived %@", $0) }
-      let detail = [projects[chat["projectId"]?.string ?? ""], when].compactMap { $0 }.joined(separator: " · ")
-      let window = windowID(id, on: host.target)
+      let detail = [project?.name, several ? place.label : nil, when].compactMap { $0 }.joined(separator: " · ")
+      let window = windowID(id, on: place)
       let open = { [weak self] in
         guard let self else { return }
         workspace.owner?.root.archivedPaletteChats[window] = title
@@ -495,7 +507,7 @@ extension Settings {
       }
       let back = host.button("Restore", for: title, enabled: editable) { send(.unarchive(id)) }
       rows.block(ArchivedChatRow(workspace.s, title: title, detail: detail,
-        mark: known.first { $0.id == chat["projectId"]?.string && !workspace.isScratch($0) }.map { ProjectMark.image($0, style: workspace.s) }, back: back, menu: menu, open: open),
+        mark: project.flatMap { workspace.isScratch($0) ? nil : ProjectMark.image($0, style: workspace.s) }, back: back, menu: menu, open: open),
         height: SettingsMeasures.tallRow, target: title)
     }
     if hostState.archivedLimit < found.count {
@@ -980,14 +992,8 @@ extension Settings {
         }
       },
     ])
-    let report = host.answer("server.getStorageCleanupReport")
-    let counts = report?["counts"]
-    func count(_ key: String) -> Int { Int(counts?[key]?.number ?? 0) }
-    let failed = count("failed")
-    rows.item("Last run", counts == nil ? (host.waiting ? "" : "Cleanup hasn't run yet.")
-      : NativeStrings.format(failed > 0 ? "%1$@ removed, %2$@ kept, %3$@ failed" : "%1$@ removed, %2$@ kept",
-        String(count("removed")), String(count("kept")), String(failed)),
-      details: [settingsRelativeDate(report?["finishedAt"]?.string)].compactMap { $0 })
+    cleanupReportRows(host)
+    databaseRows(host)
     rows.section("Diagnostics")
     scope.choice("agentFeedback", "Agent feedback",
       "Reports about problems. You read them before they are saved on this computer.",
@@ -1007,6 +1013,10 @@ extension Settings {
     let rows = host.rows
     guard host.target?.host != nil else { return }
     liveProcessRows(host)
+    defer {
+      traceRows(host)
+      measurementRows(host)
+    }
     let input: [String: JSONValue] = ["windowMs": .number(300_000), "bucketMs": .number(30_000)]
     let method = "server.getResourceTelemetryHistory"
     let answer = host.answer(method, input)
@@ -1023,11 +1033,10 @@ extension Settings {
       rows.item(process["name"]?.string ?? "Process",
         NativeStrings.format("%1$@ CPU on average, %2$@ memory", percent(process["avgCpuPercent"]?.number ?? 0), memory(process["currentRssBytes"]?.number ?? 0)))
     }
-    measurementRows(host)
   }
 
-  private func memory(_ bytes: Double) -> String { ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .memory) }
-  private func percent(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(1))) + "%" }
+  private func memory(_ bytes: Double) -> String { Int64(bytes).formatted(.byteCount(style: .memory).locale(NativeStrings.locale)) }
+  private func percent(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(1)).locale(NativeStrings.locale)) + "%" }
 
   private func liveProcessRows(_ host: HostPage) {
     let rows = host.rows, method = "server.getProcessDiagnostics"
@@ -1148,7 +1157,7 @@ extension Settings {
       case "downloading": NativeStrings.format("%@ percent downloaded", String(size > 0 ? min(100, Int(done / size * 100)) : 0))
       default: "Not downloaded"
       }
-      let bytes = ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
+      let bytes = Int64(size).formatted(.byteCount(style: .file).locale(NativeStrings.locale))
       rows.item(title ?? name, ([title == nil ? nil : name, bytes, label] + [model["supportsTranslation"]?.bool == true ? "Translate" : nil])
         .compactMap { $0 }.joined(separator: " · "), controls: controls)
     }

@@ -385,6 +385,50 @@ private func saveWindow(_ window: NSWindow, named name: String, to directory: UR
   }
 }
 
+@Test @MainActor func aFullDayOfWorkFitsTheSmallestWindow() async throws {
+  _ = NSApplication.shared
+  let app = Application(server: FixtureServer(), live: false)
+  defer { app.main.close() }
+  let w = app.workspace, now = Date.now
+  let projects = (0..<8).map { Project(id: "project-\($0)", name: "Project \($0) with a long name", path: "/project-\($0)") }
+  w.update(.init(projects: projects, chats: (0..<80).map {
+    Chat(id: "chat-\($0)", projectID: "project-\($0 % 8)", title: "Chat \($0) about a long piece of work that needs a long title",
+      status: $0 % 9 == 0 ? .working : .idle, updatedAt: now.addingTimeInterval(Double(-$0 * 60)))
+  }))
+  w.open("chat-0")
+  let chat = try #require(w.focused)
+  let build = (1...4000).map { "[\($0)/4000] Compiling Module\($0).swift with a path that is far wider than the window" }.joined(separator: "\n")
+  let patch = "@@ -1 +1 @@\n-old\n+" + String(repeating: "new ", count: 90) + "\n"
+  chat.acceptChatUpdate(.snapshot([
+    .init(id: "ask", role: .user, text: "Build it and fix what fails.", createdAt: now),
+    .init(id: "build", role: .tool, text: "swift build", createdAt: now, isCommand: true, state: .completed,
+      detail: .tool(input: "swift build", output: build, exitCode: 0)),
+  ] + (0..<30).map {
+    .init(id: "file-\($0)", role: .diff, text: "Sources/Deep/Folder/With/A/Long/Path/File\($0).swift", createdAt: now, state: .completed,
+      detail: .diff(path: "Sources/Deep/Folder/With/A/Long/Path/File\($0).swift", patch: patch))
+  } + [.init(id: "answer", role: .assistant, text: String(repeating: "All thirty files are changed and the build passes. ", count: 120), createdAt: now)]))
+  var issues = [String]()
+  for size in [NSSize(width: 500, height: 530), NSSize(width: 700, height: 480)] {
+    app.main.setContentSize(size)
+    for sidebar in [false, true] {
+      w.tabs.sidebar = sidebar
+      w.overlay = w.compact && sidebar
+      w.displayTab()
+      w.layoutSubtreeIfNeeded()
+      let context = "\(Int(size.width)) sidebar \(sidebar) "
+      issues += chromeIssues(chat.composer.subviews.filter { $0 is ActionButton && visible($0) }, in: w).map { context + $0 }
+      #expect(chat.composer.frame.maxY <= chat.bounds.height + 0.5 && chat.composer.frame.height < chat.bounds.height / 2, "\(context)composer")
+      #expect(chat.transcript.frame.width <= chat.bounds.width && chat.transcript.contentView.documentRect.width <= chat.transcript.frame.width + 1, "\(context)transcript")
+      if sidebar {
+        #expect(w.sidebar.entries.count { $0.chat?.status == .working } == 6, "\(context)working chats")
+        #expect(w.sidebar.entries.contains { $0.fold != nil && $0.name.contains("3") }, "\(context)the other three are named")
+        #expect(w.sidebar.frame.width <= w.rail.bounds.width + 0.5, "\(context)list")
+      }
+    }
+  }
+  #expect(issues.isEmpty, Comment(rawValue: issues.joined(separator: "\n")))
+}
+
 private struct LayoutTerminal: TerminalSession {
   func events() -> AsyncThrowingStream<TerminalEvent, Error> {
     AsyncThrowingStream { events in

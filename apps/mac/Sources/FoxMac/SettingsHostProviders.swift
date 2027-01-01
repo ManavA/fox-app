@@ -345,22 +345,22 @@ extension Settings {
     }
     let config = host.settings["providerInstances"]?[provider.id]?["config"]?.fields ?? [:]
     let custom = config["customModels"]?.elements ?? []
-    func save(_ models: [JSONValue]) {
+    func save(_ edit: @escaping @Sendable ([JSONValue]) -> [JSONValue]) {
       change(host, provider.id, driver: provider.driver) { instance in
         var config = instance["config"]?.fields ?? [:]
-        config["customModels"] = .array(models)
+        config["customModels"] = .array(edit(config["customModels"]?.elements ?? []))
         instance["config"] = .object(config)
       }
     }
     for model in custom {
       let slug = model.string ?? model["slug"]?.string ?? ""
       rows.item(slug, "Custom model", controls: [
-        host.button("Remove", for: slug, enabled: editable, destructive: true) { save(custom.filter { $0 != model }) },
+        host.button("Remove", for: slug, enabled: editable, destructive: true) { save { $0.filter { $0 != model } } },
       ])
     }
     if ["codex", "claudeAgent", "opencode"].contains(provider.driver) {
       let field = host.field("Add custom model", value: "", placeholder: "Model ID", enabled: editable) { slug in
-        save(custom + [.string(slug)])
+        save { $0 + [.string(slug)] }
       }
       field.accepts = { slug in
         !slug.isEmpty && !models.contains { $0["slug"]?.string == slug } && !custom.contains { ($0.string ?? $0["slug"]?.string) == slug }
