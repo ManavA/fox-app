@@ -52,7 +52,6 @@ export const canMakeProjects = (environment: EnvironmentPresentation) =>
 const PROBLEMS = {
   "name-taken": msg("A folder with this name is already here."),
   "bad-name": msg("Use a letter or a number in the name, and no slash."),
-  "disk-full": msg("This computer’s disk is full."),
   "no-parent": msg("This folder does not exist."),
   "no-git": msg("Git is not installed on this computer."),
   failed: msg("The project could not be made."),
@@ -64,6 +63,9 @@ const isCreateError = Schema.is(ProjectCreateNewError);
 
 export function newProjectProblem(error: unknown, m: M, path: string, computer: string) {
   if (!isCreateError(error)) return { text: m(PROBLEMS.failed), invalidName: false };
+  if (error.folderFailure === "disk-full") {
+    return { text: m(msg("This computer’s disk is full.")), invalidName: false };
+  }
   if (error.reason === "no-permission") {
     return {
       text: m(msg`Fox cannot write to ${{ folder: error.folder ?? path }} on ${{ computer }}.`),

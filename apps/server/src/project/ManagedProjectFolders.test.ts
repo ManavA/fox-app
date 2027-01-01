@@ -677,45 +677,51 @@ it.effect("starts Git in a new folder and leaves a taken name alone", () =>
   ),
 );
 
-it.effect("keeps creation inside an allowed parent after resolving links", () =>
-  withScratch(() =>
-    Effect.gen(function* () {
-      const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const outside = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-folder-outside-" });
-      yield* fileSystem.makeDirectory(folders.namedProjectsRoot);
-      const link = path.join(folders.namedProjectsRoot, "link");
-      yield* fileSystem.symlink(outside, link);
-      const denied = yield* folders
-        .createNamedProject({
-          name: "Inside",
+it.effect(
+  "creates outside home and returns the real path while preserving legacy parent rules",
+  () =>
+    withScratch(() =>
+      Effect.gen(function* () {
+        const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const outside = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-folder-outside-" });
+        yield* fileSystem.makeDirectory(folders.namedProjectsRoot);
+        const link = path.join(folders.namedProjectsRoot, "link");
+        yield* fileSystem.symlink(outside, link);
+        const realOutside = yield* fileSystem.realPath(outside);
+        const direct = yield* folders.createNamedProject({
+          name: "Direct",
+          initializeGit: false,
+          parentPath: outside,
+        });
+        assert.equal(direct.workspaceRoot, path.join(realOutside, "Direct"));
+        const linked = yield* folders.createNamedProject({
+          name: "Linked",
           initializeGit: false,
           parentPath: link,
-        })
-        .pipe(Effect.flip);
-      assert.propertyVal(denied, "reason", "no-permission");
-      assert.propertyVal(denied, "folder", link);
-      const legacyDenied = yield* folders
-        .createNamedProject({
-          name: "Outside",
-          exactName: true,
-          parentPath: link,
-        })
-        .pipe(Effect.flip);
-      assert.propertyVal(legacyDenied, "reason", "no-permission");
-      assert.deepEqual(yield* fileSystem.readDirectory(outside), []);
-      const inside = yield* folders.createNamedProject({
-        name: "Inside",
-        initializeGit: false,
-        parentPath: folders.namedProjectsRoot,
-      });
-      assert.equal(
-        inside.workspaceRoot,
-        path.join(yield* fileSystem.realPath(folders.namedProjectsRoot), "Inside"),
-      );
-    }),
-  ),
+        });
+        assert.equal(linked.workspaceRoot, path.join(realOutside, "Linked"));
+        const legacyDenied = yield* folders
+          .createNamedProject({
+            name: "Outside",
+            exactName: true,
+            parentPath: link,
+          })
+          .pipe(Effect.flip);
+        assert.propertyVal(legacyDenied, "reason", "no-permission");
+        assert.deepEqual((yield* fileSystem.readDirectory(outside)).sort(), ["Direct", "Linked"]);
+        const inside = yield* folders.createNamedProject({
+          name: "Inside",
+          initializeGit: false,
+          parentPath: folders.namedProjectsRoot,
+        });
+        assert.equal(
+          inside.workspaceRoot,
+          path.join(yield* fileSystem.realPath(folders.namedProjectsRoot), "Inside"),
+        );
+      }),
+    ),
 );
 
 it.effect("reports a full disk when the folder cannot be made", () =>
@@ -724,10 +730,13 @@ it.effect("reports a full disk when the folder cannot be made", () =>
       Effect.gen(function* () {
         const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
         const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
         const result = yield* folders
           .createNamedProject({ name: "No space", initializeGit: false })
           .pipe(Effect.flip);
-        assert.propertyVal(result, "reason", "disk-full");
+        assert.propertyVal(result, "reason", "failed");
+        assert.propertyVal(result, "folderFailure", "disk-full");
+        assert.propertyVal(result, "folder", path.join(folders.namedProjectsRoot, "No space"));
         assert.deepEqual(yield* fileSystem.readDirectory(folders.namedProjectsRoot), []);
       }),
     {

@@ -244,7 +244,8 @@ function describeNamedProjectFailure(
     if (literalName && (code === "ENOSPC" || code === "EDQUOT"))
       return new ProjectCreateNewError({
         ...details,
-        reason: "disk-full",
+        reason: "failed",
+        folderFailure: "disk-full",
         message: "The disk is full.",
       });
     if (literalName && code === "ENAMETOOLONG")
@@ -566,6 +567,7 @@ const make = Effect.gen(function* () {
 
   const resolveProjectParent = Effect.fn("ManagedProjectFolders.resolveProjectParent")(function* (
     parentPath: string | undefined,
+    literalName: boolean,
   ) {
     const folderError = (folder: string) => (cause: PlatformError.PlatformError) =>
       new NamedProjectFolderError({ folder, cause });
@@ -575,41 +577,42 @@ const make = Effect.gen(function* () {
         folder,
         message: `Fox cannot write in ${folder}.`,
       });
-    const base = yield* fileSystem.realPath(config.baseDir).pipe(Effect.option);
-    const managed = Option.map(base, (root) => path.join(root, "projects"));
+    let parent: string;
     if (parentPath === undefined) {
-      if (Option.isNone(managed)) return yield* cannotWrite(namedProjectsRoot);
-      const root = managed.value;
-      yield* fileSystem.makeDirectory(root).pipe(
+      yield* fileSystem.makeDirectory(namedProjectsRoot).pipe(
         Effect.catchIf(
           (cause) => cause.reason._tag === "AlreadyExists",
           () => Effect.void,
         ),
-        Effect.mapError(folderError(root)),
+        Effect.mapError(folderError(namedProjectsRoot)),
       );
-      const real = yield* fileSystem.realPath(root).pipe(Effect.mapError(folderError(root)));
-      if (real !== root) return yield* cannotWrite(namedProjectsRoot);
-      return root;
+      parent = yield* fileSystem
+        .realPath(namedProjectsRoot)
+        .pipe(Effect.mapError(folderError(namedProjectsRoot)));
+    } else {
+      const expanded = expandHomePath(parentPath, home);
+      if (!path.isAbsolute(expanded))
+        return yield* new ProjectCreateNewError({
+          reason: "no-parent",
+          folder: parentPath,
+          message: "Choose a folder with a full path.",
+        });
+      parent = yield* fileSystem
+        .realPath(path.resolve(expanded))
+        .pipe(Effect.mapError(folderError(parentPath)));
     }
-
-    const expanded = expandHomePath(parentPath, home);
-    if (!path.isAbsolute(expanded))
-      return yield* new ProjectCreateNewError({
-        reason: "no-parent",
-        folder: parentPath,
-        message: "Choose a folder with a full path.",
-      });
-    const parent = yield* fileSystem
-      .realPath(path.resolve(expanded))
-      .pipe(Effect.mapError(folderError(parentPath)));
-    const info = yield* fileSystem.stat(parent).pipe(Effect.mapError(folderError(parentPath)));
+    const reportedParent = literalName ? parent : (parentPath ?? namedProjectsRoot);
+    const info = yield* fileSystem.stat(parent).pipe(Effect.mapError(folderError(reportedParent)));
     if (info.type !== "Directory")
       return yield* new ProjectCreateNewError({
         reason: "no-parent",
-        folder: parentPath,
+        folder: reportedParent,
         message: "This path is not a folder.",
       });
 
+    if (literalName) return parent;
+    const base = yield* fileSystem.realPath(config.baseDir).pipe(Effect.option);
+    const managed = Option.map(base, (root) => path.join(root, "projects"));
     const within = (root: string) =>
       !isFilesystemRoot(root, path) && isWithinRoot(path, parent, root);
     const withinExisting = (root: string) =>
@@ -625,7 +628,7 @@ const make = Effect.gen(function* () {
     for (const project of registered) {
       if (yield* withinExisting(project.workspaceRoot)) return parent;
     }
-    return yield* cannotWrite(parentPath);
+    return yield* cannotWrite(reportedParent);
   });
 
   const claimNamedFolder = Effect.fn("ManagedProjectFolders.claimNamedFolder")(function* (
@@ -636,7 +639,7 @@ const make = Effect.gen(function* () {
   ) {
     const parent =
       literalName || parentPath !== undefined
-        ? yield* resolveProjectParent(parentPath)
+        ? yield* resolveProjectParent(parentPath, literalName)
         : namedProjectsRoot;
     if (!literalName && parentPath === undefined) {
       yield* fileSystem

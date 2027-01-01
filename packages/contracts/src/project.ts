@@ -585,15 +585,26 @@ export const ProjectEnsureScratchResult = Schema.Struct({
 });
 export type ProjectEnsureScratchResult = typeof ProjectEnsureScratchResult.Type;
 
-export const ProjectCreateNewInput = Schema.Struct({
-  name: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+const projectCreateNewLocation = {
   /** Makes the folder in this existing one instead of `newProjectsRoot`. */
   parentPath: Schema.optionalKey(TrimmedNonEmptyString),
   /** A taken or unusable name fails with `ProjectCreateNewError` instead of being changed. */
   exactName: Schema.optionalKey(Schema.Boolean),
-  /** When present, use the literal folder name and only start Git if true. */
-  initializeGit: Schema.optionalKey(Schema.Boolean),
-});
+};
+
+export const ProjectCreateNewInput = Schema.Union([
+  Schema.Struct({
+    ...projectCreateNewLocation,
+    name: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+    initializeGit: Schema.optionalKey(Schema.Never),
+  }),
+  Schema.Struct({
+    ...projectCreateNewLocation,
+    name: Schema.String.check(Schema.isMaxLength(200)),
+    /** Creates a literal folder name and controls whether Git and starter files are added. */
+    initializeGit: Schema.Boolean,
+  }),
+]);
 export type ProjectCreateNewInput = typeof ProjectCreateNewInput.Type;
 
 /** The requested project was not registered. */
@@ -606,11 +617,11 @@ export class ProjectCreateNewError extends Schema.TaggedError<ProjectCreateNewEr
       "no-permission",
       "no-parent",
       "no-git",
-      "disk-full",
       "failed",
     ]),
     message: TrimmedNonEmptyString,
-    folder: Schema.optionalKey(TrimmedNonEmptyString),
+    folderFailure: Schema.optionalKey(Schema.Literal("disk-full")),
+    folder: Schema.optionalKey(Schema.NonEmptyString),
   },
 ) {}
 
