@@ -427,6 +427,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   }()
   let chooseAgent: ActionButton
   var openAgentSettings: (() -> Void)?
+  var noticeNow: () -> Date = { .now }
   #if !FOX_STORE
     let speech = ComposerDictation()
     var pendingVoiceDownload: String?
@@ -599,7 +600,10 @@ final class Conversation: Surface, NSTextViewDelegate {
     stop.run = { [weak self] in self?.stopRun() }
     stop.contentTintColor = s.red
     stop.isHidden = true
-    chooseAgent.run = { [weak self] in self?.openAgentSettings?() }
+    chooseAgent.run = { [weak self] in
+      guard let self else { return }
+      if workspace?.setupWay(for: id) == nil { openAgentSettings?() } else { AgentSignInWindow.open("codex", from: self) }
+    }
     heroHeading.alignment = .center
     refresh()
     if draft.newChat == nil { Quiet.attach(self) { [weak self] in self.map { $0.isHero ? [] : [$0.draftFolder] } ?? [] } }
@@ -830,6 +834,8 @@ final class Conversation: Surface, NSTextViewDelegate {
     hint.isHidden = !draft.text.isEmpty
     chooseAgent.isHidden = !catalog.isEmpty || workspace?.awaitsAgents == true
     if !chooseAgent.isHidden {
+      chooseAgent.isEnabled = workspace?.canSignIn("codex", for: id) != false
+      chooseAgent.toolTip = workspace?.setupWay(for: id)
       chooseAgent.title = NativeStrings.text(isHero ? "Set up an agent" : "Choose agent")
       chooseAgent.attributedTitle = NSAttributedString(
         string: chooseAgent.title, attributes: [.font: s.font(-2, .medium),
@@ -861,7 +867,7 @@ final class Conversation: Surface, NSTextViewDelegate {
         || (canLaunchDraft && currentModel != nil && draftManagedPermissionDenial(draftPermissionIndex) == nil))
       && (draft.pendingLaunch || !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         || !draft.files.isEmpty || draft.loadingFiles > 0)
-    if isMovedAway { send.isEnabled = false }
+    if isMovedAway || lacksAgent && !draft.pendingLaunch { send.isEnabled = false }
     if draft.newChat != nil, isSignedOut, online, !draft.sending, !draft.pendingLaunch, draft.loadingFiles == 0,
       !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { send.isEnabled = true }
     let approval = composerRequest.canDecline

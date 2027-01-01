@@ -19,6 +19,7 @@ final class ScheduleOptions: Surface, NSTextFieldDelegate {
   private let labels: [NSTextField]
   private let hint: NSTextField
   private var daily = false
+  private var webhook = false
   private var checking = false
 
   init(_ task: JSONValue?, offers: Set<String>, style: Style) {
@@ -64,14 +65,15 @@ final class ScheduleOptions: Surface, NSTextFieldDelegate {
   required init?(coder: NSCoder) { fatalError() }
 
   private var command: String { script.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
-  private var checks: Bool { offers.contains("scheduledTaskGateScripts") }
+  private var checks: Bool { !webhook && offers.contains("scheduledTaskGateScripts") }
   private var chooses: Bool { checks && offers.contains("scheduledTaskCheckChoice") && !command.isEmpty }
   private var sleeps: Bool { daily && offers.contains("scheduledTaskWhenAsleep") }
 
   /// Only a daily or weekly time can be slept through.
-  func show(daily: Bool) {
-    guard daily != self.daily else { return }
+  func show(daily: Bool, webhook: Bool = false) {
+    guard daily != self.daily || webhook != self.webhook else { return }
     self.daily = daily
+    self.webhook = webhook
     refresh()
   }
 

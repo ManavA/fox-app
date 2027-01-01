@@ -657,7 +657,7 @@ extension Settings {
     let tasks = answer?["tasks"]?.elements ?? []
     let projects = host.target?.shell.projects ?? []
     let editable = host.can("orchestration:operate")
-    let offered = Self.scheduleOffers(host)
+    let offered = Self.scheduleOffers(host), zone = Self.scheduleZone(host)
     rows.section("Scheduled tasks", headerAction: host.button("New task", for: "schedule", enabled: editable && !projects.isEmpty) { [weak self] in
       self?.editSchedule(host, task: nil, draft: nil)
     })
@@ -680,26 +680,25 @@ extension Settings {
             host.call("scheduledTasks.delete", ["id": id])
           }
         },
-        host.button("Run now", for: title, enabled: editable) { host.call("scheduledTasks.runNow", ["id": id]) },
+        webhook ? host.button("Deliveries", for: title) { [weak self] in self?.showDeliveries(host, task: task, title: title) }
+          : host.button("Run now", for: title, enabled: editable) { host.call("scheduledTasks.runNow", ["id": id]) },
       ]
       if offered.contains("scheduledTaskWhenAsleep") {
         controls.append(host.button("History", for: title) { [weak self] in
           self?.showScheduleHistory(host, task: task, title: title)
         })
       }
-      if !webhook {
-        controls.append(host.button("Edit", for: title, enabled: editable) { [weak self] in
-          self?.editSchedule(host, task: task, draft: nil)
-        })
-      }
+      controls.append(host.button("Edit", for: title, enabled: editable) { [weak self] in
+        self?.editSchedule(host, task: task, draft: nil)
+      })
       controls.append(SettingsSwitch(NativeStrings.format("Enable %@", title), on: on, enabled: editable) {
         host.call("scheduledTasks.setEnabled", ["id": id, "enabled": .bool($0)])
       })
-      rows.item(title, [NativeStrings.text(ScheduleText.timing(task["schedule"] ?? .null)), project].compactMap { $0 }.joined(separator: " · "),
+      rows.item(title, [NativeStrings.text(ScheduleText.timing(task["schedule"] ?? .null, zone: zone)), project].compactMap { $0 }.joined(separator: " · "),
         details: [!on ? "Paused" : webhook ? "Listening" : next.map { NativeStrings.format("Next run %@", $0) } ?? "Not scheduled",
           state.map { last == nil ? $0 : NativeStrings.format($0 + " %@", last!) } ?? "Never run",
-          task["blockedByPolicy"]?.string ?? task["lastRunError"]?.string].compactMap { $0 },
-        controls: controls)
+          task["blockedByPolicy"]?.string ?? task["lastRunError"]?.string.map(ScheduleText.failure)].compactMap { $0 },
+        controls: controls, target: id.string.map { "scheduled-task:" + $0 })
     }
     guard tasks.isEmpty else { return }
     rows.item("No scheduled tasks yet",
@@ -718,9 +717,14 @@ extension Settings {
     rows.item("As a chat", "It lands in the sidebar as a chat, like any other run.")
   }
 
+  private static func scheduleZone(_ host: HostPage) -> TimeZone? {
+    host.answer("scheduledTasks.subscribe")?["timeZone"]?.string.flatMap(TimeZone.init(identifier:))
+  }
+
   private static func scheduleOffers(_ host: HostPage) -> Set<String> {
     let capabilities = host.config["environment"]?["capabilities"]?.fields ?? [:]
-    return Set(["scheduledTaskGateScripts", "scheduledTaskCheckChoice", "scheduledTaskWhenAsleep"].filter { capabilities[$0] == .bool(true) })
+    return Set(["scheduledTaskGateScripts", "scheduledTaskCheckChoice", "scheduledTaskWhenAsleep",
+      "scheduledTaskThreadModes", "scheduledTaskSendMode"].filter { capabilities[$0] == .bool(true) })
   }
 
   private func editSchedule(_ host: HostPage, task: JSONValue?, draft: ScheduleText.Example?) {
@@ -733,7 +737,7 @@ extension Settings {
     let projects = target.shell.projects
     let models = ProjectSettingsValues.models(
       providers: hostState.configs[target.id]?.providers ?? [], settings: host.settings)
-    guard !projects.isEmpty, !models.isEmpty else {
+    guard !projects.isEmpty, !models.isEmpty || task != nil else {
       host.confirm("No agent is ready", "Set up an agent under Providers, then add a task.", "Open Providers", destructive: false) {
         [weak self] in self?.select(.agents)
       }
@@ -752,62 +756,176 @@ extension Settings {
     }
     let project = picker("Project", projects.map(\.name), projects.firstIndex { $0.id == task?["projectId"]?.string })
     let selection = task?["modelSelection"] ?? host.settings["defaultModelSelection"]
-    let model = picker("Model", models.map { $0.provider.title + " · " + $0.model.name }, models.firstIndex {
-      $0.provider.instanceId == selection?["instanceId"]?.string && $0.model.slug == selection?["model"]?.string
-    })
-    let strategy = task?["workspaceStrategy"]
-    let keeps = strategy != nil && !["root", "worktree"].contains(strategy?["type"]?.string)
-    let place = picker("Workspace", ["Use the project folder", "Create a new folder copy"] + (keeps ? ["Keep its folder"] : []),
-      keeps ? 2 : strategy?["type"]?.string == "worktree" ? 1 : 0)
-    let time = ScheduleTime(schedule, style: workspace.s)
+    var choices = models.map { entry in
+      (name: entry.provider.title + " · " + entry.model.name, value: JSONValue.object([
+        "instanceId": .string(entry.provider.instanceId), "model": .string(entry.model.slug)]))
+    }
+    var chosenModel = choices.firstIndex { $0.value["instanceId"] == selection?["instanceId"] && $0.value["model"] == selection?["model"] }
+    if let chosenModel, let selection { choices[chosenModel].value = selection }
+    // A saved model that is hidden, or whose agent is away for now, stays the model of the task.
+    if chosenModel == nil, let saved = task?["modelSelection"], let agent = saved["instanceId"]?.string, let slug = saved["model"]?.string {
+      let provider = hostState.configs[target.id]?.providers?.first { $0.instanceId == agent }
+      choices.insert(((provider?.title ?? agent) + " · " + (provider?.models.first { $0.slug == slug }?.name ?? slug), saved), at: 0)
+      chosenModel = 0
+    }
+    guard !choices.isEmpty else { return nil }
+    let model = picker("Model", choices.map(\.name), chosenModel)
+    /// A new task runs while nobody looks, so it stays out of the folder that the person works in.
+    let strategy = task == nil ? .object(["type": .string("worktree"), "startFromOrigin": .bool(true)]) : task?["workspaceStrategy"]
+    let offers = Self.scheduleOffers(host)
+    let place = picker("Workspace", ["Use the project folder", "Create a new folder copy", "Use another folder"],
+      ScheduleFolder.place(strategy).rawValue)
+    let server = target.host
+    let folder = ScheduleFolder(strategy, kept: task != nil, style: workspace.s) { path in
+      guard let server else { throw FoxClientError.disconnected }
+      let (refs, isRepo) = try await ScheduleFolder.answer(path, from: server)
+      guard isRepo == false, let id = projects.first(where: { $0.path == path })?.id else { return ScheduleFolder.Source(refs: refs) }
+      let inside = try? await server.projectSettingsRequest("workspace.listFolders", ["projectId": .string(id)])
+      return ScheduleFolder.Source(refs: refs, copies: inside.map { $0["folders"]?.elements.contains { $0["state"] == .string("git") } == true })
+    }
+    func stack(_ rows: FormRows) {
+      form.block(rows, height: rows.wanted)
+      rows.changed = { [weak rows, weak form] in if let rows { form?.resize(rows, to: rows.wanted) } }
+    }
+    stack(folder)
+    let address = WebhookAddressRow(task, base: target.address, host: server, enabled: host.can("orchestration:operate"), style: workspace.s)
+    let webhook = schedule["type"]?.string == "webhook"
+    let denied = host.config["managedPolicy"]?["limits"]?["webhookTasks"] == .bool(false)
+    let time = ScheduleTime(schedule, webhook: denied && !webhook ? nil : address == nil ? "The URL appears after you save." : "",
+      saved: task != nil, paused: task?["enabled"] == .bool(false), zone: Self.scheduleZone(host), style: workspace.s)
     form.add("When", time, height: ScheduleTime.height)
-    let options = ScheduleOptions(task, offers: Self.scheduleOffers(host), style: workspace.s)
-    options.show(daily: time.isDaily)
+    address?.replaced = { [weak self] endpoint in
+      self?.hostChange("scheduledTasks.subscribe", on: target.id) { answer in
+        var fields = answer.fields
+        fields["tasks"] = .array((answer["tasks"]?.elements ?? []).map { entry in
+          guard entry["id"] == task?["id"] else { return entry }
+          return .object(entry.fields.merging(["webhook": endpoint]) { $1 })
+        })
+        return .object(fields)
+      }
+    }
+    let hook = FormRows(workspace.s)
+    if let address { hook.nest(address) { [weak time] in time?.isWebhook == true } }
+    stack(hook)
+    let options = ScheduleOptions(task, offers: offers, style: workspace.s)
     form.block(options, height: options.wanted)
     options.changed = { [weak options, weak form] in if let options { form?.resize(options, to: options.wanted) } }
-    time.switched = { [weak options, weak time] in if let options, let time { options.show(daily: time.isDaily) } }
+    let first = projects[project.indexOfSelectedItem]
+    let destination = !offers.contains("scheduledTaskThreadModes") ? nil : ScheduleDestination(task, project: first.id,
+      sendsModes: offers.contains("scheduledTaskSendMode"), style: workspace.s, chats: { [weak self] in
+        self?.projectTargets.first { $0.id == target.id }?.shell.chats ?? target.shell.chats
+      }, search: { query in
+        try await server?.projectSettingsRequest("orchestration.searchThreads", ["query": .string(query), "titlesOnly": .bool(true),
+          "projectIds": .array(projects.map { .string($0.id) }), "limit": .number(30)]) ?? .null
+      })
+    let advanced = ScheduleAdvanced(task, destination: destination, style: workspace.s)
+    stack(advanced)
+    func follow() { model.isEnabled = destination?.thread == nil }
+    destination?.switched = follow
+    follow()
+    let saved = address != nil
+    time.switched = { [weak form, weak options, weak time, weak advanced, weak hook, weak prompt] in
+      guard let options, let time else { return }
+      options.show(daily: time.isDaily, webhook: time.isWebhook)
+      advanced?.show(webhook: time.isWebhook)
+      hook?.refresh()
+      let height = time.isWebhook && saved ? 28 : time.wanted
+      time.setFrameSize(NSSize(width: time.frame.width, height: height))
+      if let row = time.superview { form?.resize(row, to: 22 + height) }
+      if time.isWebhook, prompt?.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true {
+        prompt?.string = "Handle this webhook:\n{{body}}"
+      }
+    }
+    time.switched()
+    place.choose = { [weak folder, weak place, weak project] _ in
+      guard let place, let project else { return }
+      folder?.show(ScheduleFolder.Place(rawValue: place.indexOfSelectedItem) ?? .project, in: projects[project.indexOfSelectedItem].path)
+    }
+    place.autoenablesItems = false
+    let style = workspace.s
+    folder.learned = { [weak folder, weak place] in
+      guard let folder, let place, let copy = place.item(at: ScheduleFolder.Place.copy.rawValue) else { return }
+      copy.isEnabled = folder.canCopy
+      copy.attributedTitle = NSAttributedString(string: copy.title, attributes: [
+        .font: style.settingsRowFont, .foregroundColor: folder.canCopy ? style.text : style.muted])
+      place.selectItem(at: folder.place.rawValue)
+      place.needsDisplay = true
+    }
+    folder.show(folder.place, in: first.path)
+    destination?.left = { [weak folder] in
+      guard let folder, folder.place == .project else { return }
+      folder.forget()
+      folder.show(.copy, in: projects[project.indexOfSelectedItem].path)
+    }
+    var current = first.id
+    project.choose = { [weak folder, weak place, weak project, weak destination] _ in
+      guard let folder, let place, let project, projects[project.indexOfSelectedItem].id != current else { return }
+      let next = projects[project.indexOfSelectedItem]
+      current = next.id
+      let home = next.id == task?["projectId"]?.string
+      let bound = destination?.thread != nil
+      destination?.move(to: next.id, saved: home)
+      if home { folder.restore(strategy, kept: true) } else {
+        folder.forget()
+        if bound, folder.place == .project { folder.show(.copy, in: next.path) }
+      }
+      folder.show(folder.place, in: next.path)
+    }
     options.run = { [weak host = target.host as AnyObject?] input in
       guard let host = host as? any ProjectSettingsHost else { throw FoxClientError.disconnected }
       return try await host.projectSettingsRequest("scheduledTasks.tryCheck", input)
     }
     options.tryButton.run = { [weak options] in
-      Task { await options?.tryNow(project: projects[project.indexOfSelectedItem].id, thread: task?["threadId"],
-        strategy: place.indexOfSelectedItem == 2 ? strategy : nil) }
+      Task { await options?.tryNow(project: projects[project.indexOfSelectedItem].id,
+        thread: destination.map { $0.thread.map(JSONValue.string) ?? .null } ?? task?["threadId"],
+        strategy: folder.strategy) }
     }
-    return (form, {
-      let title = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-      let text = prompt.string.trimmingCharacters(in: .whitespacesAndNewlines)
-      guard !title.isEmpty, !text.isEmpty else { return "Add a title, prompt, project, and model." }
-      guard let timing = time.value else { return time.problem }
-      let chosen = models[model.indexOfSelectedItem]
+    /// Everything that the dialog shows now, without a check.
+    func shown() -> [String: JSONValue] {
       var input: [String: JSONValue] = [
-        "commandId": .string(UUID().uuidString), "title": .string(title), "prompt": .string(text),
-        "enabled": task?["enabled"] ?? .bool(true), "schedule": timing,
+        "title": .string(name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)),
+        "prompt": .string(prompt.string.trimmingCharacters(in: .whitespacesAndNewlines)),
+        "enabled": task?["enabled"] ?? .bool(true),
+        "schedule": time.isWebhook ? advanced.webhook.schedule(whole: !webhook) : time.value ?? .null,
         "projectId": .string(projects[project.indexOfSelectedItem].id),
-        "workspaceStrategy": place.indexOfSelectedItem == 2 ? strategy ?? .null
-          : place.indexOfSelectedItem == 1 && strategy?["type"]?.string == "worktree" ? strategy ?? .null
-          : .object(["type": .string("root")]),
+        "workspaceStrategy": folder.strategy,
+        "modelSelection": choices[model.indexOfSelectedItem].value,
         "runtimeMode": task?["runtimeMode"] ?? host.settings["defaultRuntimeMode"].flatMap { $0 == .null ? nil : $0 } ?? .string("full-access"),
         "interactionMode": task?["interactionMode"] ?? .string("default"),
       ]
-      let same = selection?["instanceId"]?.string == chosen.provider.instanceId && selection?["model"]?.string == chosen.model.slug
       input.merge(options.fields) { $1 }
-      input["modelSelection"] = same ? selection : .object([
-        "instanceId": .string(chosen.provider.instanceId), "model": .string(chosen.model.slug)])
-      if let id = task?["id"] {
-        input["id"] = id
-        input["requireExisting"] = .bool(true)
+      input.merge(destination?.fields ?? [:]) { $1 }
+      return input
+    }
+    let opened = shown()
+    return (form, { [weak form] in
+      let title = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+      let text = prompt.string.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !title.isEmpty, !text.isEmpty else { return "Add a title, prompt, project, and model." }
+      if let problem = time.value == nil ? time.problem : folder.problem { return problem }
+      if time.isWebhook, let problem = advanced.webhook.problem {
+        advanced.reveal()
+        return problem
       }
-      let folder = projects[project.indexOfSelectedItem].path
-      let branches = place.indexOfSelectedItem == 1 && strategy?["type"]?.string != "worktree"
-      let task = input
-      host.mutate { server in
-        var task = task
-        if branches {
-          let refs = try await server.projectSettingsRequest("vcs.listRefs", ["cwd": .string(folder)])["refs"]?.elements ?? []
-          task["workspaceStrategy"] = .object(["type": .string("worktree"), "baseRef": .string(ScheduleText.base(refs))])
+      let now = shown(), command = UUID().uuidString
+      let path = projects[project.indexOfSelectedItem].path
+      let whole = advanced.webhook.schedule(whole: true)
+      form?.send = { [weak self] in
+        guard let server else { throw FoxClientError.disconnected }
+        var input = now
+        if let id = task?["id"] {
+          let tasks = try await server.projectSettingsRequest("scheduledTasks.subscribe", [:])["tasks"]?.elements ?? []
+          if let live = tasks.first(where: { $0["id"] == id }) { input = ScheduleText.changes(from: opened, to: now, on: live, webhook: whole) }
+          input["id"] = id
+          input["requireExisting"] = .bool(true)
         }
-        _ = try await server.projectSettingsRequest("scheduledTasks.upsert", task)
+        if input["workspaceStrategy"]?["type"] == .string("worktree"), input["workspaceStrategy"]?["baseRef"] == nil {
+          let refs = try await ScheduleFolder.answer(path, from: server).refs
+          input["workspaceStrategy"] = .object((input["workspaceStrategy"]?.fields ?? [:]).merging(["baseRef": .string(ScheduleText.base(refs))]) { $1 })
+        }
+        input["commandId"] = .string(command)
+        _ = try await server.projectSettingsRequest("scheduledTasks.upsert", input)
+        if let self, page == .scheduling, let rows = subviews.compactMap({ $0 as? SettingsRows }).first { loadHostPage(rows, forced: true) }
       }
       return nil
     })
@@ -1323,9 +1441,45 @@ enum ScheduleText {
       schedule: .object(["type": .string("interval"), "everyMs": .number(21_600_000)])),
   ]
 
-  static func base(_ refs: [JSONValue]) -> String {
-    let names = refs.compactMap { $0["name"]?.string }
-    return refs.first { $0["isDefault"]?.bool == true }?["name"]?.string
+  /// The server names a missing folder copy with the folder and a technical word.
+  @MainActor static func failure(_ error: String) -> String {
+    if error.wholeMatch(of: #/Project ".*" \(.*\) is not a Git repository\./#) != nil {
+      return NativeStrings.text("No folder copy was made: this project has no Git repository.")
+    }
+    if let match = error.wholeMatch(of: #/Base ref "(.*?)" does not resolve to a commit in project .*/#) {
+      return said("No folder copy was made: the branch %1$@ is missing.", String(match.output.1))
+    }
+    return error
+  }
+
+  /// What a person changed in the dialog, put on the task as the computer has it now.
+  static func changes(from opened: [String: JSONValue], to now: [String: JSONValue], on live: JSONValue, webhook: JSONValue) -> [String: JSONValue] {
+    var input = now
+    func keep(_ keys: [String]) {
+      guard keys.allSatisfy({ opened[$0] == now[$0] }) else { return }
+      for key in keys { input[key] = live[key] ?? (key == "threadId" ? .null : now[key]) }
+    }
+    for key in ["title", "prompt", "enabled", "workspaceStrategy", "modelSelection", "runtimeMode", "interactionMode"] { keep([key]) }
+    keep(["projectId", "threadId"] + (now["threadMode"] == nil ? [] : ["threadMode"]))
+    for key in ["gateScript", "gateWhen", "whenAsleep"] where opened[key] == now[key] { input[key] = nil }
+    guard let saved = live["schedule"], let before = opened["schedule"], let after = now["schedule"] else { return input }
+    if before == after {
+      // Left out, the computer keeps the keys and filters that it has.
+      input["schedule"] = saved["type"] == .string("webhook") ? .object(saved.fields.filter { !["dedupe", "filters"].contains($0.key) }) : saved
+    } else if after["type"] == .string("webhook"), saved["type"] != .string("webhook") {
+      input["schedule"] = webhook
+    } else if before["type"] == after["type"], saved["type"] == after["type"] {
+      var fields = after.fields
+      for key in Set(before.fields.keys).union(fields.keys).union(saved.fields.keys)
+      where !["dedupe", "filters"].contains(key) && before[key] == after[key] { fields[key] = saved[key] }
+      input["schedule"] = .object(fields)
+    }
+    return input
+  }
+
+  static func base(_ refs: [Branch]) -> String {
+    let names = refs.map(\.name)
+    return refs.first { $0.isDefault == true }?.name
       ?? ["main", "master"].lazy.compactMap { name in names.first { $0 == name || $0 == "origin/" + name } }.first ?? "main"
   }
 
@@ -1333,16 +1487,18 @@ enum ScheduleText {
     Array(Set((schedule["weekdays"]?.elements ?? []).compactMap(\.number).map { Int($0) })).filter { (0...6).contains($0) }.sorted()
   }
 
-  @MainActor static func timing(_ schedule: JSONValue) -> String {
+  @MainActor static func timing(_ schedule: JSONValue, zone: TimeZone? = nil) -> String {
     switch schedule["type"]?.string {
-    case "interval": return NativeStrings.format("Every %@", Settings.duration(max(1, Int((schedule["everyMs"]?.number ?? 60_000) / 60_000))))
+    case "interval":
+      let seconds = Int((schedule["everyMs"]?.number ?? 60_000) / 1000)
+      return NativeStrings.format("Every %@", Settings.duration(max(1, seconds / 60), seconds: seconds < 60 ? 0 : seconds % 60))
     case "once": return settingsDate(schedule["runAt"]?.string).map { NativeStrings.format("Once, %@", settingsMoment($0)) } ?? "Once"
     case "webhook": return "On webhook"
     default:
       let time = schedule["timeOfDay"]?.string ?? "", chosen = weekdays(schedule)
       let when = chosen.isEmpty || chosen.count == 7 ? "Daily" : chosen == [1, 2, 3, 4, 5] ? "Weekdays"
         : chosen == [0, 6] ? "Weekends" : short(chosen)
-      return NativeStrings.format("%1$@ at %2$@", NativeStrings.text(when), time)
+      return NativeStrings.format("%1$@ at %2$@", NativeStrings.text(when), time) + (Self.zone(zone).map { " (" + $0 + ")" } ?? "")
     }
   }
 }

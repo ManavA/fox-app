@@ -526,7 +526,7 @@ extension NSMenuItem {
 extension Workspace {
   func paneTitle(_ pane: Pane) -> String {
     switch pane {
-    case .chat(let id): return shell.chats.first { $0.id == id }?.title ?? owner?.root.archivedPaletteChats[id] ?? tabs.draftTitles[id] ?? "New chat"
+    case .chat(let id): return shell.chats.first { $0.id == id }?.title ?? owner?.root.archivedPaletteChats[id] ?? tabs.draftTitles[id] ?? NativeStrings.text("New chat")
     case .terminal(let chat, let id):
       if let host = panes[pane] ?? parked[pane], host.terminalStopped { return host.program }
       return terminals.first { $0.threadId == chat && $0.terminalId == id }?.label

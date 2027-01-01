@@ -235,14 +235,14 @@ extension Settings {
     }
   }
 
-  static func duration(_ minutes: Int) -> String {
+  static func duration(_ minutes: Int, seconds: Int = 0) -> String {
     let units = DateComponentsFormatter()
     var calendar = Calendar.current
     calendar.locale = NativeStrings.locale
     units.calendar = calendar
     units.unitsStyle = .full
-    units.allowedUnits = minutes.isMultiple(of: 1440) ? .day : minutes.isMultiple(of: 60) ? .hour : .minute
-    return units.string(from: TimeInterval(minutes * 60)) ?? ""
+    units.allowedUnits = seconds > 0 ? [.hour, .minute, .second] : minutes.isMultiple(of: 1440) ? .day : minutes.isMultiple(of: 60) ? .hour : .minute
+    return units.string(from: TimeInterval(minutes * 60 + seconds)) ?? ""
   }
 
   // MARK: Tools

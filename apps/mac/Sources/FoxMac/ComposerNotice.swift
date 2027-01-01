@@ -23,13 +23,15 @@ extension ChatLimit {
   /// Names the agent and when it works again.
   @MainActor func words(_ agent: String, clock: TimestampFormat, now: Date = .now) -> String {
     guard let resetsAt, resetsAt > now else { return said("%1$@ limit reached", agent) }
-    let time = clock.clock(resetsAt)
-    guard !Calendar.current.isDate(resetsAt, inSameDayAs: now) else {
-      return said("%1$@ limit reached, free again at %2$@", agent, time)
-    }
-    let day = resetsAt.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)
-      .locale(Locale(identifier: NativeStrings.resolvedLanguage(for: NativeStrings.choice))))
-    return said("%1$@ limit reached, free again on %2$@", agent, day + ", " + time)
+    return clock.isToday(resetsAt, now: now) ? said("%1$@ limit reached, free again at %2$@", agent, clock.clock(resetsAt))
+      : said("%1$@ limit reached, free again on %2$@", agent, clock.dayAndClock(resetsAt))
+  }
+
+  /// Says when Fox goes on, or nothing once that time is over.
+  @MainActor func continues(clock: TimestampFormat, now: Date = .now) -> String? {
+    guard retryAt > now else { return nil }
+    return clock.isToday(retryAt, now: now) ? said("Continues at %1$@", clock.clock(retryAt))
+      : said("Continues on %1$@", clock.dayAndClock(retryAt))
   }
 }
 
@@ -100,6 +102,8 @@ final class ComposerNotice: Surface {
       symbol.image = style.symbol(next.symbol, size: 13)
       symbol.contentTintColor = ink
       words.stringValue = next.text
+      words.lineBreakMode = wrapsWords ? .byWordWrapping : .byTruncatingTail
+      words.maximumNumberOfLines = wrapsWords ? 0 : 1
       words.textColor = next.tone == .failed ? style.red : style.text
       words.toolTip = next.text
       cover.isHidden = next.open == nil
@@ -156,7 +160,17 @@ final class ComposerNotice: Surface {
     }
   }
   private var spans: [CGFloat] { buttons.map { ceil($0.intrinsicContentSize.width) } }
-  private var wordWidth: CGFloat { ceil(words.intrinsicContentSize.width) + 8 }
+  private var wrapsWords: Bool {
+    #if FOX_STORE
+      notice?.kind == .signIn
+    #else
+      false
+    #endif
+  }
+
+  private var wordWidth: CGFloat {
+    ceil(wrapsWords ? words.attributedStringValue.size().width : words.intrinsicContentSize.width) + 8
+  }
 
   private func stacks(_ width: CGFloat) -> Bool {
     guard !buttons.isEmpty else { return false }
@@ -164,23 +178,42 @@ final class ComposerNotice: Surface {
     return room < min(wordWidth, notice?.kind == .guest || notice?.kind == .unsent ? 150 : 1000)
   }
 
-  func height(for width: CGFloat) -> CGFloat { isHidden ? 0 : stacks(width) ? line + 32 : line }
+  private func wordsWidth(_ width: CGFloat, stacked: Bool) -> CGFloat {
+    if stacked || buttons.isEmpty { return max(0, min(wordWidth, width - 46)) }
+    let buttonsWidth = spans.reduce(0) { $0 + $1 + 6 }
+    return max(0, min(wordWidth, width - 42 - buttonsWidth))
+  }
+
+  private func wordsHeight(_ width: CGFloat) -> CGFloat {
+    if wrapsWords, width < wordWidth, width > 0,
+      let cell = words.cell {
+      return ceil(cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 1000)).height)
+    }
+    return ceil(words.intrinsicContentSize.height)
+  }
+
+  func height(for width: CGFloat) -> CGFloat {
+    guard !isHidden else { return 0 }
+    let stacked = stacks(width)
+    let main = wrapsWords ? max(line, wordsHeight(wordsWidth(width, stacked: stacked)) + 12) : line
+    return main + (stacked ? 32 : 0)
+  }
 
   override func layout() {
     super.layout()
     let stacked = stacks(bounds.width)
+    let width = wordsWidth(bounds.width, stacked: stacked)
+    let height = wordsHeight(width)
+    let main = wrapsWords ? max(line, height + 12) : line
     put(symbol, 12, floor((line - 16) / 2), 16, 16)
     var x = stacked ? 34 : bounds.width - 6
     if !stacked { x -= spans.reduce(0) { $0 + $1 + 6 } - 6 }
-    let start = x
-    let y = stacked ? line : floor((line - 24) / 2)
+    let y = stacked ? main : floor((main - 24) / 2)
     for (button, span) in zip(buttons, spans) {
       put(button, x, y, max(0, min(span, bounds.width - x - 6)), 24)
       x += span + 6
     }
-    let end = stacked || buttons.isEmpty ? bounds.width - 12 : start - 8
-    let height = ceil(words.intrinsicContentSize.height)
-    put(words, 34, floor((line - height) / 2), max(0, min(wordWidth, end - 34)), height)
+    put(words, 34, floor((main - height) / 2), width, height)
     if !cover.isHidden { cover.frame = bounds }
   }
 }
@@ -318,7 +351,7 @@ extension Conversation {
   }
 
   private func currentNotice() -> ChatNotice? {
-    let now = Date.now
+    let now = noticeNow()
     let row = row
     if let reason = draft.notSent {
       return ChatNotice(kind: .unsent, text: said("Not sent: %1$@", reason), symbol: "exclamationmark.circle",
@@ -334,7 +367,10 @@ extension Conversation {
           }])
     }
     if let notice = programNotice() { return notice }
-    if let notice = signInNotice() { return notice }
+    if draft.newChat != nil, catalog.isEmpty, workspace?.awaitsAgents != true, let way = workspace?.setupWay(for: id) {
+      return ChatNotice(kind: .signIn, text: way, symbol: "exclamationmark.circle")
+    }
+    if let notice = setupNotice() ?? signInNotice() { return notice }
     guard let row else { return nil }
     if let limit = row.limit, noticeState.continuedRun != limit.runID { return limitNotice(limit, now: now) }
     if let move = row.handoff, noticeState.stoppedMove != move.handoffId { return handoffNotice(move) }
@@ -350,7 +386,8 @@ extension Conversation {
     }
     guard let share else { return planNotice() }
     wake(at: share.expires)
-    return ChatNotice(kind: .shared, text: said("Shared with a guest until %1$@", clockStyle.clock(share.expires)),
+    return ChatNotice(kind: .shared, text: said("Shared with a guest until %1$@",
+      clockStyle.isToday(share.expires, now: now) ? clockStyle.clock(share.expires) : clockStyle.dayAndClock(share.expires)),
       symbol: "person.2", actions: [.init(title: NativeStrings.text("Stop sharing")) { [weak self] in
         guard let self, let server = noticeServer else { return }
         noticeState.share = nil
@@ -446,6 +483,28 @@ extension Conversation {
     }
   }
 
+  /// The chosen agent of a new chat has no program on its computer.
+  var lacksAgent: Bool { draft.newChat != nil && provider?.installed == false && provider?.enabled != false && !isAgentPending }
+
+  /// Until its first check ends, the computer calls an agent missing and says so only in its message.
+  private var isAgentPending: Bool {
+    guard provider?.status == "warning", let message = provider?.message else { return false }
+    return message.contains("has not been checked") || message.hasPrefix("Checking ")
+  }
+
+  func canSignIn(_ agent: Provider) -> Bool { workspace?.canSignIn(agent.instanceId, for: id) == true }
+
+  private func setupNotice() -> ChatNotice? {
+    guard lacksAgent else { return nil }
+    let place = workspace?.markStyle(for: id)?.name
+    let text = place.map { said("%1$@ is not set up on %2$@", agentName, $0) } ?? said("%1$@ is not set up", agentName)
+    guard let provider, canSignIn(provider) else {
+      return ChatNotice(kind: .signIn, text: text + ". " + (workspace?.setupWay(for: id, else: "Set it up with Fox on that computer, or choose another agent.") ?? ""),
+        symbol: "exclamationmark.circle")
+    }
+    return ChatNotice(kind: .signIn, text: text, symbol: "exclamationmark.circle", actions: [.init(title: NativeStrings.text("Set up"), primary: true) { [weak self] in self?.signIn() }])
+  }
+
   private func signInNotice() -> ChatNotice? {
     guard isSignedOut else {
       if let waiting = noticeState.waitsForSignIn, provider?.acceptsMessages == true {
@@ -457,16 +516,18 @@ extension Conversation {
     }
     let waits = noticeState.waitsForSignIn != nil && noticeState.waitsForSignIn == draft.text
     let place = workspace?.markStyle(for: id)?.name
+    let works = provider.map(canSignIn) == true
     let text = waits ? said("Sends when %1$@ is signed in", agentName)
       : place.map { said("%1$@ is signed out on %2$@", agentName, $0) } ?? said("%1$@ is signed out", agentName)
-    var actions = [ChatNotice.Action(title: NativeStrings.text("Sign in"), primary: true) { [weak self] in self?.signIn() }]
+    var actions = works ? [ChatNotice.Action(title: NativeStrings.text("Sign in"), primary: true) { [weak self] in self?.signIn() }] : []
     if waits {
       actions.append(.init(title: NativeStrings.text("Cancel")) { [weak self] in
         self?.noticeState.waitsForSignIn = nil
         self?.refreshNotice()
       })
     }
-    return ChatNotice(kind: .signIn, text: text, symbol: "person.crop.circle.badge.exclamationmark", actions: actions)
+    return ChatNotice(kind: .signIn, text: works ? text : text + ". " + (workspace?.setupWay(for: id, else: AgentSignInWindow.way) ?? ""),
+      symbol: "person.crop.circle.badge.exclamationmark", actions: actions)
   }
 
   var isSignedOut: Bool {
@@ -495,8 +556,7 @@ extension Conversation {
       ask({ try await server.setLimitWait(self.id, limit: limit, waits: value) }) { $0.noticeState.limitChoice = nil }
     }
     if waits {
-      let text = limit.retryAt > now ? said("Continues at %1$@", clockStyle.clock(limit.retryAt))
-        : NativeStrings.text("Continues in a moment")
+      let text = limit.continues(clock: clockStyle, now: now) ?? NativeStrings.text("Continues in a moment")
       return ChatNotice(kind: .limit, text: text, symbol: "clock",
         actions: [.init(title: NativeStrings.text("Cancel")) { wait(false) }])
     }
@@ -649,7 +709,41 @@ extension Conversation {
 }
 
 /// Opens the sign-in page of one agent.
+extension Workspace {
+  /// The App Store edition can only set up its own agent on this Mac; an agent of another computer is set up there.
+  func canSignIn(_ agent: String, for id: String) -> Bool {
+    #if FOX_STORE
+      agent == "codex" && runsOwnAgent(id)
+    #else
+      true
+    #endif
+  }
+
+  /// Names the way where this edition cannot set up every agent.
+  func setupWay(for id: String, else other: String = "Set up agents with Fox on the computer that runs them.") -> String? {
+    #if FOX_STORE
+      NativeStrings.text(runsOwnAgent(id) ? "This edition sets up Codex on this Mac. Other agents run on a connected computer." : other)
+    #else
+      nil
+    #endif
+  }
+
+  #if FOX_STORE
+    private func runsOwnAgent(_ id: String) -> Bool {
+      #if FOX_STORE_ENGINE
+        owner?.root.destination?.local == true && ComputerID.computer(id) == nil
+      #else
+        false
+      #endif
+    }
+  #endif
+}
+
 @MainActor enum AgentSignInWindow {
+  static let way = "Sign in with Fox on that computer, or choose another agent."
+  #if FOX_STORE_ENGINE
+    static var present: (Conversation, NSWindow) -> Void = { StoreSignIn.present($0.s, server: $0.server as? RemoteServer, on: $1) }
+  #endif
   #if !FOX_STORE
     private static var page: EngineSetup?
     private static var task: Task<Void, Never>?
@@ -679,8 +773,8 @@ extension Conversation {
       }
     #endif
     #if FOX_STORE_ENGINE
-      if agent == "codex", let window = chat.window, chat.workspace?.owner?.root.destination?.local == true {
-        StoreSignIn.present(chat.s, server: chat.server as? RemoteServer, on: window)
+      if let window = chat.window, chat.workspace?.canSignIn(agent, for: chat.id) == true {
+        present(chat, window)
         return
       }
     #endif

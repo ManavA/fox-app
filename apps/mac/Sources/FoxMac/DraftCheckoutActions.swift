@@ -28,8 +28,8 @@ extension Conversation {
           }
           favorites.items.last?.state = editor == favorite ? .on : .off
         }
-        editors.addItem(withTitle: "Favorite editor", action: nil, keyEquivalent: "").submenu = favorites
-        menu.addItem(withTitle: "Open In", action: nil, keyEquivalent: "").submenu = editors
+        editors.addItem(withTitle: NativeStrings.text("Favorite editor"), action: nil, keyEquivalent: "").submenu = favorites
+        menu.addItem(withTitle: NativeStrings.text("Open In"), action: nil, keyEquivalent: "").submenu = editors
       }
       if let project = draftProject, let tools = projectTools {
         addProjectScripts(to: menu, tools: tools, fileScripts: fileScripts, project: project, remote: remote, path: path)
@@ -44,6 +44,7 @@ extension Conversation {
     guard machines.count > 1 else { return nil }
     let hosts = NSMenu()
     hosts.autoenablesItems = false
+    hosts.addItem(withTitle: NativeStrings.text("Run on"), action: nil, keyEquivalent: "").isEnabled = false
     let available = placesWithProject
     if available.count > 1 {
       hosts.chatAction("Auto balance") { [weak self] in
@@ -52,8 +53,19 @@ extension Conversation {
       }
       hosts.items.last?.image = NSImage(systemSymbolName: "scalemass", accessibilityDescription: nil)
     }
-    let addTo = NSMenu()
-    for machine in machines.sorted(by: { $0.label.localizedStandardCompare($1.label) == .orderedAscending }) {
+    let addTo = NSMenu(), pins = NSMenu()
+    let pinned = workspace.pinnedDraftMachines
+    let ordered = machines.sorted { first, second in
+      let a = pinned.contains(first.environmentId), b = pinned.contains(second.environmentId)
+      return a == b ? first.label.localizedStandardCompare(second.label) == .orderedAscending : a
+    }
+    for (index, machine) in ordered.enumerated() {
+      if index > 0, pinned.contains(ordered[index - 1].environmentId), !pinned.contains(machine.environmentId) { hosts.addItem(.separator()) }
+      pins.chatAction(machine.label) { [weak workspace] in
+        workspace?.pinnedDraftMachines.formSymmetricDifference([machine.environmentId])
+        workspace?.changed?()
+      }
+      pins.items.last?.state = pinned.contains(machine.environmentId) ? .on : .off
       let current = machine.environmentId == here
       let ready = machine.environmentId == workspace.environment(of: nil)
         || workspace.computers.contains { $0.id == machine.environmentId && $0.facts.connected }
@@ -64,14 +76,15 @@ extension Conversation {
       }
       hosts.items.last?.image = NSImage(systemSymbolName: current ? "desktopcomputer" : "network", accessibilityDescription: nil)
       hosts.items.last?.state = current ? .on : .off
-      if locked { hosts.items.last?.toolTip = "Connect to this computer to run a chat there." }
+      if locked { hosts.items.last?.toolTip = NativeStrings.text("Connect to this computer to run a chat there.") }
       if !current && !locked {
         addTo.chatAction(machine.label) { [weak self] in self?.runDraftOn(machine, addProject: true) }
         addTo.items.last?.image = NSImage(systemSymbolName: "desktopcomputer", accessibilityDescription: nil)
       }
     }
+    hosts.addItem(.separator())
+    hosts.addItem(withTitle: NativeStrings.text("Pinned computers"), action: nil, keyEquivalent: "").submenu = pins
     if !addTo.items.isEmpty {
-      hosts.addItem(.separator())
       hosts.addItem(withTitle: NativeStrings.text("Add project to another computer…"), action: nil, keyEquivalent: "").submenu = addTo
     }
     return hosts
@@ -101,7 +114,7 @@ extension Conversation {
     let root = owner.root
     let project = draftProject
     let id = machine.environmentId
-    showDraftFailure(.notice("Connecting to " + machine.label + "…"))
+    showDraftFailure(.notice(said("Connecting to %1$@…", machine.label)))
     Task {
       do {
         let target = id == root.homeID ? nil : id
@@ -114,7 +127,7 @@ extension Conversation {
                 parts.query == nil, parts.fragment == nil else { return false }
               return Destination.allows(parts)
             }) else {
-            throw FoxClientError.rejected("Add this computer before running a chat there.")
+            throw FoxClientError.rejected(NativeStrings.text("Add this computer before running a chat there."))
           }
           let linked = try RemoteServer(base: base, credential: .pairing(credential),
             model: draft.selection ?? FoxModel(instanceId: "codex", model: ""),
@@ -132,7 +145,7 @@ extension Conversation {
           moveComposer(to: target, matching: nil)
           if let moved = workspace.focused { workspace.chooseDraftFolder(moved) }
         } else {
-          showDraftFailure(.notice("Add this project to " + machine.label + " before running it there."))
+          showDraftFailure(.notice(said("Add this project to %1$@ before running it there.", machine.label)))
           return
         }
         draft.visible?.showDraftFailure(nil)
@@ -143,7 +156,7 @@ extension Conversation {
   func moveComposer(to computer: String?, matching project: Project?, exact: Bool = false) {
     guard !draft.sending, !draft.pendingLaunch, !switchingDraftBranch else { return }
     guard !draft.text.contains("read it inside commands and never print it)") else {
-      showDraftFailure(.notice("Remove host-specific secret references before moving the draft."))
+      showDraftFailure(.notice(NativeStrings.text("Remove host-specific secret references before moving the draft.")))
       return
     }
     guard let workspace, var choices = draft.newChat else { return }
@@ -218,7 +231,7 @@ extension Conversation {
     }
     if !importable.isEmpty {
       if !configured.isEmpty { scripts.addItem(.separator()) }
-      let label = scripts.addItem(withTitle: "From t3.json", action: nil, keyEquivalent: "")
+      let label = scripts.addItem(withTitle: NativeStrings.text("From t3.json"), action: nil, keyEquivalent: "")
       label.isEnabled = false
       for script in importable {
         scripts.chatAction(script.name, enabled: canEdit) { [weak self] in
@@ -232,7 +245,7 @@ extension Conversation {
     scripts.chatAction("Add script…", enabled: canEdit) { [weak self] in
       self?.editDraftScript(nil, project: project, remote: remote)
     }
-    menu.addItem(withTitle: "Project scripts", action: nil, keyEquivalent: "").submenu = scripts
+    menu.addItem(withTitle: NativeStrings.text("Project scripts"), action: nil, keyEquivalent: "").submenu = scripts
   }
 
   func runKeyboardProjectScript(_ id: String) -> Bool {

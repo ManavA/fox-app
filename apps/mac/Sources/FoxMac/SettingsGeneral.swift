@@ -27,6 +27,15 @@ enum TimestampFormat: String, Codable, CaseIterable {
     return day + ", " + clock(date)
   }
 
+  func isToday(_ date: Date, now: Date) -> Bool { Calendar.current.isDate(date, inSameDayAs: now) }
+
+  @MainActor func dayAndClock(_ date: Date) -> String {
+    let format = DateFormatter()
+    format.locale = NativeStrings.locale
+    format.setLocalizedDateFormatFromTemplate("EEEdMMM")
+    return format.string(from: date) + ", " + clock(date)
+  }
+
   func clock(_ date: Date) -> String {
     if self == .locale { return date.formatted(date: .omitted, time: .shortened) }
     let formatter = DateFormatter()

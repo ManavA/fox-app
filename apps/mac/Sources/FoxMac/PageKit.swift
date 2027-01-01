@@ -633,7 +633,7 @@ final class PagePicker: Surface, NSSearchFieldDelegate, NSTableViewDataSource, N
 
   private func reload(quick: Bool = false) {
     task?.cancel()
-    note.stringValue = rows.isEmpty ? "Loading…" : ""
+    note.stringValue = rows.isEmpty ? NativeStrings.text("Loading…") : ""
     let query = field.stringValue.trimmingCharacters(in: .whitespaces)
     task = Task { [weak self] in
       if !quick { try? await Task.sleep(for: .milliseconds(180)) }
@@ -697,7 +697,7 @@ private final class PagePickerRow: Surface {
     self.picked = picked
     super.init(frame: .zero)
     setAccessibilityElement(true)
-    setAccessibilityLabel([row.title, row.detail, row.on ? "Selected" : nil].compactMap { $0 }.joined(separator: ", "))
+    setAccessibilityLabel([row.title, row.detail, row.on ? NativeStrings.text("Selected") : nil].compactMap { $0 }.joined(separator: ", "))
   }
   required init?(coder: NSCoder) { fatalError() }
   override func draw(_ dirtyRect: NSRect) {

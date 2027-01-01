@@ -58,33 +58,8 @@ extension Transcript {
   }
 
   func openAutomation(_ id: String) {
-    #if FOX_STORE
-      guard let destination = conversation?.place.destination,
-        var link = URLComponents(
-          url: destination.base.appending(path: "settings/scheduled-tasks"),
-          resolvingAgainstBaseURL: false)
-      else { return }
-      link.queryItems = [
-        URLQueryItem(name: "environmentId", value: destination.environmentID),
-        URLQueryItem(name: "taskId", value: id),
-      ]
-      if let url = link.url { Outside.open(url) }
-    #else
-      guard let conversation, let owner = conversation.workspace?.owner,
-        let remote = conversation.server as? RemoteServer
-      else { return }
-      Task { [weak owner, weak conversation] in
-        do {
-          guard let schedule = try await remote.schedules().first(where: { $0.id == id }) else {
-            conversation?.report?("This automation is no longer available.")
-            return
-          }
-          owner?.openSettings(.scheduling, target: schedule.title)
-        } catch {
-          conversation?.report?("Could not open automation: " + error.localizedDescription)
-        }
-      }
-    #endif
+    guard let conversation, let owner = conversation.workspace?.owner else { return }
+    owner.openSettings(.scheduling, target: "scheduled-task:" + id, environment: conversation.place.destination?.environmentID)
   }
 }
 

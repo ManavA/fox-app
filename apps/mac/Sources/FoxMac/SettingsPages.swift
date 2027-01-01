@@ -232,7 +232,7 @@ import FoxKit
       details: [String] = [], controls: [NSView] = [], multilineTitle: Bool = false,
       status: String? = nil, link: (String, URL)? = nil, reset: NSView? = nil,
       below: NSView? = nil, stateColor: NSColor? = nil, liveStatus: NSTextField? = nil, searchText: String? = nil,
-      headingDetail: String? = nil, badge: String? = nil
+      headingDetail: String? = nil, badge: String? = nil, target: String? = nil
     ) {
       let section = current
       let item = SettingsItem(
@@ -241,6 +241,7 @@ import FoxKit
         multilineTitle: multilineTitle, general: general, link: link, status: status, reset: reset, below: below,
         stateColor: stateColor, liveStatus: liveStatus, headingDetail: headingDetail, badge: badge, chatPage: chatPage)
       item.searchText = searchText
+      if let target { item.names.append(target) }
       item.fold = sections[sections.count - 1].fold
       section.card.addSubview(item)
       sections[sections.count - 1].items.append(item)

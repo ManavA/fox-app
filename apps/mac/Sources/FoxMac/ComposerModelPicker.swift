@@ -244,6 +244,9 @@ struct ModelPickerSection: Identifiable {
   let choose: (FoxModel) -> Void
   let setUp: () -> Void
   var signIn: ((Provider) -> Void)? = nil
+  var canSignIn: (Provider) -> Bool = { _ in true }
+  /// Said in place of the buttons to the setup where it cannot be done.
+  var setupWay: String?
   let saveFavorites: (Set<String>, String) -> Void
   let saveDefault: (FoxModel, Provider.Model) -> Void
   let savedOptions: (String, String) -> [ModelSetting]?
@@ -334,7 +337,7 @@ struct ModelPickerSection: Identifiable {
     let model = agent?.pickerModel(selection?.model ?? "")
     let rail = CGFloat(showsRail ? shownAgents.count : 0) * 34
     if let agent, agent.pickerStatus != nil, favorites.isEmpty, recent.isEmpty, multiple == nil {
-      let lines = CGFloat((online ? 1 : 0) + (online && signsIn(agent) ? 1 : 0))
+      let lines = CGFloat((online ? setupWay == nil ? 1 : 2 : 0) + (online && signsIn(agent) ? 1 : 0))
       let offline: CGFloat = online ? 0 : 50
       return (showsSearch ? 44 : 5) + max(max(24, style.size + 5) + lines * rowHeight + offline + Overlay.inset, rail)
     }
@@ -576,9 +579,9 @@ struct ModelPickerSection: Identifiable {
                 signIn?(provider)
               }
             }
-            linkRow("Open agent settings", "arrow.up.right")
+            setupRow("Open agent settings", "arrow.up.right")
           }
-          else if online && !searching { linkRow("Set up another agent", "plus") }
+          else if online && !searching { setupRow("Set up another agent", "plus") }
         }
         .padding(.leading, showsRail ? 0 : Overlay.inset)
         .padding(.trailing, Overlay.inset)
@@ -592,13 +595,17 @@ struct ModelPickerSection: Identifiable {
     }
   }
 
-  private func signsIn(_ agent: Provider) -> Bool {
-    signIn != nil && !searching && agent.auth?.status == "unauthenticated" && agent.enabled != false && agent.installed != false
+  func signsIn(_ agent: Provider) -> Bool {
+    signIn != nil && canSignIn(agent) && !searching && agent.auth?.status == "unauthenticated" && agent.enabled != false && agent.installed != false
   }
 
   private func signInTitle(_ agent: Provider) -> String {
     agent.driver == "codex" ? "Sign in with ChatGPT"
       : NativeStrings.text("Sign in to %@").replacingOccurrences(of: "%@", with: agent.title)
+  }
+
+  @ViewBuilder private func setupRow(_ title: String, _ symbol: String) -> some View {
+    if let setupWay { statusRow(setupWay) } else { linkRow(title, symbol) }
   }
 
   private func linkRow(_ title: String, _ symbol: String, action: (() -> Void)? = nil) -> some View {

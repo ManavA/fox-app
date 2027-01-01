@@ -104,6 +104,7 @@ actor NoticeProbe: FoxServer, ChatNoticeServer, FileNameSource, TeamServer, Comp
     window.isReleasedWhenClosed = false
     workspace = try LookFixture.workspace(window, preferences, server: server)
     chat = try #require(workspace.focused)
+    chat.noticeNow = { Self.now }
     state = LookFixture.chats()
     chat.existingCheckout = try JSONDecoder().decode(ComposerCheckout.self,
       from: Data(#"{"branch":"map-legend","runtimeMode":"full-access"}"#.utf8))
@@ -156,7 +157,8 @@ actor NoticeProbe: FoxServer, ChatNoticeServer, FileNameSource, TeamServer, Comp
     for _ in 0..<200 where await !what() { try? await Task.sleep(for: .milliseconds(10)) }
   }
 
-  static let reset: Date = Calendar.current.date(bySettingHour: 23, minute: 58, second: 0, of: .now) ?? .now
+  static let now: Date = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: .now) ?? .now
+  static let reset = now.addingTimeInterval(3600)
   static func limit(waiting: Bool = false) -> ChatLimit {
     ChatLimit(runID: "run", resetsAt: reset,
       retryTime: reset.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)), waiting: waiting)
@@ -167,7 +169,7 @@ actor NoticeProbe: FoxServer, ChatNoticeServer, FileNameSource, TeamServer, Comp
     right: .init(threadIds: ["other"], title: "Round invoices", path: "Sources/total.ts",
       before: "export function total(rows) {\n  return sum(rows);\n}\n", after: "export function total(rows) {\n  return Math.round(sum(rows));\n}\n"))
   static func share(_ text: String? = nil) -> GuestShare {
-    GuestShare(id: "share", expiresAt: Date.now.addingTimeInterval(3600).formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)),
+    GuestShare(id: "share", expiresAt: now.addingTimeInterval(3600).formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)),
       messages: text.map { [.init(id: "guest", text: $0)] } ?? [])
   }
 }

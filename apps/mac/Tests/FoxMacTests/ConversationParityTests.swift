@@ -58,6 +58,20 @@ private func parityViews(_ view: NSView) -> [NSView] {
   #expect(views.contains { $0.accessibilityLabel() == "Copy prompt link" && $0.alphaValue == 0 })
 }
 
+@Test @MainActor func openAutomationShowsScheduledTasksInSettings() throws {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  let app = Application(server: FixtureServer(), live: false)
+  defer { app.preferences?.close(); app.main.close() }
+  app.workspace.update(.init(projects: [Project(id: "trail", name: "Trail", path: "/sample/trail")],
+    chats: [Chat(id: "run", projectID: "trail", title: "Scheduled run", status: .idle, updatedAt: .now)]))
+  app.workspace.open("run")
+  let chat = try #require(app.workspace.focused)
+  chat.transcript.openAutomation("nightly")
+  let settings = try #require((app.preferences as? SettingsWindow)?.settings)
+  #expect(settings.page == .scheduling)
+  #expect(settings.targetRow == "scheduled-task:nightly")
+}
+
 @Test @MainActor func conversationOmitsEmptyStreamingAnswer() {
   let transcript = Transcript(Style(Preferences()))
   transcript.frame = NSRect(x: 0, y: 0, width: 820, height: 480)
