@@ -13,7 +13,10 @@ import FoxKit
   var computers = [Computer]()
   var savedRecords = [ComputerRecord]()
   var computerMarks = [String: SidebarComputerMark]()
-  var homeShell: ShellState?
+  var homeShell: ShellState? {
+    didSet { if homeShell?.stale == false { homeLastSeen = .now } }
+  }
+  private(set) var homeLastSeen: Date?
   var homeTerminals = [TerminalInfo]()
   var mergeTask: Task<Void, Never>?
   var cacheTask: Task<Void, Never>?
@@ -312,6 +315,7 @@ import FoxKit
     super.init()
     if destination != nil { savedRecords = computerRecords }
     workspace.owner = self
+    workspace.sidebar.addComputer = { [weak workspace] in workspace?.addComputer() }
     main.delegate = self
     main.isReleasedWhenClosed = false
     main.contentMinSize = NSSize(width: 500, height: 530)
@@ -689,6 +693,7 @@ import FoxKit
         if let remote = w.server as? RemoteServer { connections.follow(remote) }
       }
     } else {
+      if wasConnected { homeLastSeen = .now }
       w.connected = false
       if parent == nil, w.live { connections.lost() }
       #if !FOX_STORE

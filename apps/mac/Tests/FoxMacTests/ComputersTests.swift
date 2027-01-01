@@ -1,10 +1,43 @@
 import AppKit
 import CryptoKit
 import Foundation
-import FoxKit
 import Testing
 
+@testable import FoxKit
 @testable import FoxMac
+
+@Test @MainActor func awayComputerRestoresKnownChatsAndLastSeen() throws {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  let suite = "FoxAwayComputer." + UUID().uuidString
+  let defaults = try #require(UserDefaults(suiteName: suite))
+  let base = try #require(URL(string: "http://127.0.0.1:9"))
+  let home = Destination(base: base, environmentID: "home", local: true)
+  let peer = Destination(base: base, environmentID: "peer", local: false)
+  let app = Application(server: FixtureServer(), live: false, destination: home,
+    workspaceKey: SymmetricKey(size: .bits256), defaults: defaults)
+  defer { app.main.close(); defaults.removePersistentDomain(forName: suite) }
+  func loadPeer() throws -> Computer {
+    try #require(app.addComputer(peer, paused: true) { throw FoxClientError.disconnected })
+  }
+  let live = try loadPeer()
+  let rows = (0..<300).map { index in
+    Chat(id: String(index), projectID: "project", title: "Sample chat", status: .idle, updatedAt: .now)
+  }
+  app.receive(ShellState(projects: [Project(id: "project", name: "Sample", path: "/sample")], chats: rows), from: live)
+  let seen = try #require(live.lastSeen)
+  app.cacheShells()
+  let away = try loadPeer()
+  #expect(away.shell?.stale == true)
+  #expect(away.shell?.chats.count == 300)
+  #expect(away.lastSeen == seen)
+
+  away.facts.connected = true
+  away.lastSeen = .distantPast
+  let beforePause = Date()
+  app.pauseComputer(away.id)
+  let paused = try loadPeer()
+  #expect(try #require(paused.lastSeen) >= beforePause)
+}
 
 @Suite(.serialized, .enabled(if: ComputerServer.node != nil)) struct ComputersTests {
   @Test(.timeLimit(.minutes(1))) func sameNamesReachTheirOwnComputer() async throws {

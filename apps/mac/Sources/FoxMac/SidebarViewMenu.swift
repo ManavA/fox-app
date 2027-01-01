@@ -51,6 +51,8 @@ extension Workspace {
     heading("Sort by")
     for value in list.organize.sorts { choice(value.title, listSort == value) { $0.sort = value } }
     heading("Show")
+    let grouped = list.groupsComputers(known: sidebar.computerRows?().count ?? 0)
+    choice("Group by computer", grouped) { $0.groupsByComputer = !grouped }
     choice("Finished chats", !list.hidesFinished) { $0.hidesFinished.toggle() }
     choice("Helper agents", !list.hidesHelpers) { $0.hidesHelpers.toggle() }
     choice("Projects without chats", !list.hidesEmptyProjects) { $0.hidesEmptyProjects.toggle() }

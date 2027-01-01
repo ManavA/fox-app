@@ -1,6 +1,9 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Name, address or code": {"localizations": {"de": {"stringUnit": {"state": "translated", "value": "Name, Adresse oder Code"}}, "es": {"stringUnit": {"state": "translated", "value": "Nombre, dirección o código"}}, "fr": {"stringUnit": {"state": "translated", "value": "Nom, adresse ou code"}}, "ja": {"stringUnit": {"state": "translated", "value": "名前、アドレス、またはコード"}}, "ko": {"stringUnit": {"state": "translated", "value": "이름, 주소 또는 코드"}}, "pl": {"stringUnit": {"state": "translated", "value": "Nazwa, adres lub kod"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Nome, endereço ou código"}}, "ru": {"stringUnit": {"state": "translated", "value": "Имя, адрес или код"}}, "sv": {"stringUnit": {"state": "translated", "value": "Namn, adress eller kod"}}, "zh": {"stringUnit": {"state": "translated", "value": "名称、地址或代码"}}}},
+    "Choose a computer.": {"localizations": {"de": {"stringUnit": {"state": "translated", "value": "Wähle einen Computer."}}, "es": {"stringUnit": {"state": "translated", "value": "Elige un ordenador."}}, "fr": {"stringUnit": {"state": "translated", "value": "Choisissez un ordinateur."}}, "ja": {"stringUnit": {"state": "translated", "value": "コンピュータを選んでください。"}}, "ko": {"stringUnit": {"state": "translated", "value": "컴퓨터를 선택하세요."}}, "pl": {"stringUnit": {"state": "translated", "value": "Wybierz komputer."}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Escolha um computador."}}, "ru": {"stringUnit": {"state": "translated", "value": "Выберите компьютер."}}, "sv": {"stringUnit": {"state": "translated", "value": "Välj en dator."}}, "zh": {"stringUnit": {"state": "translated", "value": "请选择一台电脑。"}}}},
+    "No computer found.": {"localizations": {"de": {"stringUnit": {"state": "translated", "value": "Kein Computer gefunden."}}, "es": {"stringUnit": {"state": "translated", "value": "No se encontró ningún ordenador."}}, "fr": {"stringUnit": {"state": "translated", "value": "Aucun ordinateur trouvé."}}, "ja": {"stringUnit": {"state": "translated", "value": "コンピュータが見つかりません。"}}, "ko": {"stringUnit": {"state": "translated", "value": "컴퓨터를 찾을 수 없습니다."}}, "pl": {"stringUnit": {"state": "translated", "value": "Nie znaleziono komputera."}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Nenhum computador encontrado."}}, "ru": {"stringUnit": {"state": "translated", "value": "Компьютер не найден."}}, "sv": {"stringUnit": {"state": "translated", "value": "Ingen dator hittades."}}, "zh": {"stringUnit": {"state": "translated", "value": "未找到电脑。"}}}},
     "Press ⌘K and type what you want, for example “%1$@”.": {"localizations": {"de": {"stringUnit": {"state": "translated", "value": "Drücke ⌘K und tippe, was du suchst, zum Beispiel „%1$@“."}}, "es": {"stringUnit": {"state": "translated", "value": "Pulsa ⌘K y escribe lo que buscas, por ejemplo «%1$@»."}}, "fr": {"stringUnit": {"state": "translated", "value": "Appuyez sur ⌘K et tapez ce que vous cherchez, par exemple « %1$@ »."}}, "ja": {"stringUnit": {"state": "translated", "value": "⌘K を押して、探したいものを入力します。たとえば「%1$@」です。"}}, "ko": {"stringUnit": {"state": "translated", "value": "⌘K를 누르고 찾는 것을 입력하세요. 예: \"%1$@\"."}}, "pl": {"stringUnit": {"state": "translated", "value": "Naciśnij ⌘K i wpisz, czego szukasz, na przykład „%1$@”."}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Pressione ⌘K e digite o que você procura, por exemplo \"%1$@\"."}}, "ru": {"stringUnit": {"state": "translated", "value": "Нажмите ⌘K и введите, что ищете, например «%1$@»."}}, "sv": {"stringUnit": {"state": "translated", "value": "Tryck på ⌘K och skriv det du söker, till exempel ”%1$@”."}}, "zh": {"stringUnit": {"state": "translated", "value": "按下 ⌘K，输入要找的内容，例如“%1$@”。"}}}},
     "Press “%1$@”. The phone opens Fox in its browser, with nothing to install.": {"localizations": {"de": {"stringUnit": {"state": "translated", "value": "Drücke auf „%1$@“. Das Telefon öffnet Fox im Browser, ohne Installation."}}, "es": {"stringUnit": {"state": "translated", "value": "Pulsa «%1$@». El teléfono abre Fox en su navegador, sin instalar nada."}}, "fr": {"stringUnit": {"state": "translated", "value": "Appuyez sur « %1$@ ». Le téléphone ouvre Fox dans son navigateur, sans rien installer."}}, "ja": {"stringUnit": {"state": "translated", "value": "「%1$@」を押します。スマートフォンのブラウザーで Fox が開き、インストールは不要です。"}}, "ko": {"stringUnit": {"state": "translated", "value": "\"%1$@\"을(를) 누르세요. 휴대폰 브라우저에서 Fox가 열리며 설치할 것이 없습니다."}}, "pl": {"stringUnit": {"state": "translated", "value": "Naciśnij „%1$@”. Telefon otworzy Fox w przeglądarce, bez instalowania."}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Pressione \"%1$@\". O telefone abre o Fox no navegador, sem instalar nada."}}, "ru": {"stringUnit": {"state": "translated", "value": "Нажмите «%1$@». Fox откроется в браузере телефона, ничего устанавливать не нужно."}}, "sv": {"stringUnit": {"state": "translated", "value": "Tryck på ”%1$@”. Telefonen öppnar Fox i webbläsaren, utan att något installeras."}}, "zh": {"stringUnit": {"state": "translated", "value": "按下“%1$@”。手机会在浏览器中打开 Fox，无需安装。"}}}},
     "Press “%1$@”. The chats of that computer then stand in this window too.": {"localizations": {"de": {"stringUnit": {"state": "translated", "value": "Drücke auf „%1$@“. Die Chats dieses Computers stehen dann auch in diesem Fenster."}}, "es": {"stringUnit": {"state": "translated", "value": "Pulsa «%1$@». Los chats de ese ordenador aparecen entonces también en esta ventana."}}, "fr": {"stringUnit": {"state": "translated", "value": "Appuyez sur « %1$@ ». Les chats de cet ordinateur apparaissent alors aussi dans cette fenêtre."}}, "ja": {"stringUnit": {"state": "translated", "value": "「%1$@」を押します。そのコンピューターのチャットもこのウインドウに並びます。"}}, "ko": {"stringUnit": {"state": "translated", "value": "\"%1$@\"을(를) 누르세요. 그러면 그 컴퓨터의 채팅도 이 창에 표시됩니다."}}, "pl": {"stringUnit": {"state": "translated", "value": "Naciśnij „%1$@”. Czaty tego komputera też będą wtedy w tym oknie."}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Pressione \"%1$@\". Os chats desse computador também aparecem nesta janela."}}, "ru": {"stringUnit": {"state": "translated", "value": "Нажмите «%1$@». Чаты этого компьютера тоже появятся в этом окне."}}, "sv": {"stringUnit": {"state": "translated", "value": "Tryck på ”%1$@”. Den datorns chattar visas då också i det här fönstret."}}, "zh": {"stringUnit": {"state": "translated", "value": "按下“%1$@”。那台电脑的聊天也会显示在此窗口中。"}}}},
@@ -5779,6 +5782,20 @@
       "sv": {"stringUnit": {"state": "translated", "value": "Fråga vad som helst. @ filer, $ skills, / kommandon"}},
       "zh": {"stringUnit": {"state": "translated", "value": "尽管提问。@ 文件，$ 技能，/ 命令"}}
     } },
+    "New chat here": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Neuer Chat hier" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Nuevo chat aquí" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Nouvelle discussion ici" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ここで新規チャット" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "여기서 새 채팅" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Nowy czat tutaj" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Novo chat aqui" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Новый чат здесь" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Ny chatt här" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "在这里新建聊天" } }
+      }
+    },
     "New chat in %1$@": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Neuer Chat in %1$@"}},
       "es": {"stringUnit": {"state": "translated", "value": "Nuevo chat en %1$@"}},
@@ -21842,6 +21859,20 @@
       }
     },
     "No matching shortcuts": {},
+    "Away": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Abwesend" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Ausente" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Absent" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "離席中" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "자리 비움" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Nieobecny" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Ausente" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Нет на месте" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Borta" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "离开" } }
+      }
+    },
     "Back": {
       "localizations": {
         "zh": {
@@ -47566,6 +47597,20 @@
       "sv": {"stringUnit": {"state": "translated", "value": "Rensa sökning"}},
       "zh": {"stringUnit": {"state": "translated", "value": "清除搜索"}}
     } },
+    "More for %@": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Mehr für %@" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Más opciones para %@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Plus d’options pour %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%@のその他の操作" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%@의 추가 옵션" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Więcej opcji dla %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Mais opções para %@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Другие действия для %@" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Fler alternativ för %@" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "%@的更多选项" } }
+      }
+    },
     "More options": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Weitere Optionen"}},
       "ja": {"stringUnit": {"state": "translated", "value": "その他のオプション"}},
@@ -54850,6 +54895,20 @@
         "ru": { "stringUnit": { "state": "translated", "value": "Действует для всего компьютера. Чтобы изменить, выберите «Все проекты»." } },
         "sv": { "stringUnit": { "state": "translated", "value": "Gäller hela datorn. Välj Alla projekt för att ändra." } },
         "zh": { "stringUnit": { "state": "translated", "value": "适用于整台电脑。选择“所有项目”即可更改。" } }
+      }
+    },
+    "Reconnect": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Erneut verbinden" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Volver a conectar" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Reconnecter" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "再接続" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "다시 연결" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Połącz ponownie" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Reconectar" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Подключиться снова" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Anslut igen" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "重新连接" } }
       }
     },
     "Reconnect the selected computer to change this setting.": {
@@ -63223,6 +63282,20 @@
         "ru": { "stringUnit": { "state": "translated", "value": "Общее значение" } },
         "sv": { "stringUnit": { "state": "translated", "value": "Använd allmän standard" } },
         "zh": { "stringUnit": { "state": "translated", "value": "使用全局默认" } }
+      }
+    },
+    "Group by computer": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Nach Computer gruppieren" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Agrupar por ordenador" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Grouper par ordinateur" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "コンピュータごとに表示" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "컴퓨터별로 묶기" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Grupuj według komputera" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Agrupar por computador" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Группировать по компьютеру" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Gruppera efter dator" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "按电脑分组" } }
       }
     },
     "Group by repository": {

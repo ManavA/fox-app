@@ -368,6 +368,66 @@ struct SettingsPagesTests {
     #expect(sent.count == 1)
   }
 
+  @Test func addComputerFindsNamesAddressesAndCodes() throws {
+    let fixture = try SettingsPagesFixture()
+    var links: [URL] = []
+    let form = PairingForm(fixture.workspace.s, language: nil, link: { links.append($0) }) { _, _ in }
+    func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+    func field(_ label: String) -> NSTextField? {
+      all(form.dialog.panel.contentView!).compactMap { $0 as? NSTextField }.first { $0.accessibilityLabel() == label }
+    }
+    func press(_ title: String) throws {
+      let button = all(form.dialog.panel.contentView!).compactMap { $0 as? ActionButton }.first { $0.title == title }
+      try #require(button, Comment(rawValue: title)).performClick(nil)
+    }
+    func find(_ text: String) throws {
+      let input = try #require(field("Name, address or code"))
+      input.stringValue = text
+      input.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: input))
+      try press("Next")
+    }
+
+    form.render()
+    form.accept([NearbyComputer(id: "laptop", name: "Field laptop", address: "192.168.1.20:4010")])
+    try find(" field LAPTOP ")
+    #expect(field("Code") != nil)
+    #expect(field("Address or pairing link") == nil)
+    try press("Back")
+
+    try find("ABCD-EFGH-JKLM")
+    #expect(field("Code") == nil)
+    try press("It is not here")
+    #expect(field("Address or pairing link") != nil)
+    #expect(field("Code")?.stringValue == "ABCD-EFGH-JKLM")
+    try press("Back")
+
+    try find("ABCD-EFGH-JKLM")
+    try press("Field laptop")
+    #expect(field("Code")?.stringValue == "ABCD-EFGH-JKLM")
+    #expect(field("Address or pairing link") == nil)
+    try press("Back")
+
+    try find("https://laptop.example")
+    #expect(field("Address or pairing link")?.stringValue == "https://laptop.example")
+    #expect(field("Code")?.stringValue == "")
+    try press("Back")
+
+    form.accept([
+      NearbyComputer(id: "laptop", name: "Laptop", address: "laptop.local"),
+      NearbyComputer(id: "other", name: "Laptop", address: "laptop.example"),
+    ])
+    try find("Laptop")
+    #expect(field("Code") == nil)
+    try press("Laptop · laptop.example")
+    #expect(field("Code") != nil)
+    try press("Back")
+
+    try find("https://laptop.example/pair#token=sample")
+    #expect(links.isEmpty)
+    try press("Next")
+    #expect(links.map(\.absoluteString) == ["https://laptop.example/pair#token=sample"])
+  }
+
   @Test func localModelRowOffersOneNextStep() throws {
     let status = try value(#"{"runner":"stopped","hardware":{"platform":"apple-silicon"},"settings":{"kinds":{}},"trials":[],"models":[]}"#)
     func row(_ state: String, _ fit: String = #"{"compatible":true}"#) throws -> LocalModelRow {

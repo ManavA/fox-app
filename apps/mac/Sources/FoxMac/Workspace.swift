@@ -1053,6 +1053,7 @@ final class Workspace: Surface {
     sidebar.mayWrite = { [weak self] in self?.mayOperate($0) == true }
     sidebar.isScratch = { [weak self] in self?.isScratch($0) == true }
     sidebar.computerMark = { [weak self] in self?.markStyle(for: $0) }
+    configureSidebarComputers()
     sidebar.isHere = { [weak self] id in
       guard let self else { return true }
       return facts(for: id).destination?.local ?? (!live && ComputerID.computer(id) == nil)

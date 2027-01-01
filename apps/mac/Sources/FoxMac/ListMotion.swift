@@ -55,10 +55,13 @@ import AppKit
 extension SourceList.Entry {
   var motionKey: String {
     if let chat { return "chat:" + chat.id }
+    if let computer { return "computer:" + computer.id }
     if let project { return "project:" + project.id }
     if let group { return "group:" + group.id }
     if let terminalTab { return "terminal:" + terminalTab }
     if let fold { return "fold:" + fold }
+    if let sectionKey { return "section:" + sectionKey }
+    if let computerID { return "computer-row:" + computerID + ":" + name }
     return shelfSpacer ? "spacer" : "row:" + name
   }
 }

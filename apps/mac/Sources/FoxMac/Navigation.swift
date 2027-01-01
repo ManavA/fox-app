@@ -434,6 +434,10 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   struct Entry {
     let name: String
     var chat: Chat?
+    var computer: SidebarComputerRow?
+    var computerID: String?
+    var computerControl = false
+    var sectionKey: String?
     var project: Project?
     var group: NamedChatGroup?
     var fold: String?
@@ -644,6 +648,9 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   var olderSettledExhausted = false
   private var previousOlderShelf: OlderSettledShelf?
   private var visibleSettledLimit = 6
+  private var computerSettledLimits: [String: Int] = [:]
+  var computerOlderShelf: ((String) -> OlderSettledShelf?)?
+  var loadComputerSettled: ((String) -> Void)?
   var workspaceTerminalTabs: (() -> [ListedTerminal])?
   var activeTerminalTab: (() -> String?)?
   var chooseTerminalTab: ((String) -> Void)?
@@ -746,19 +753,21 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   }
 
   /// Projects without a chat, the newest first. A project leaves with its first chat.
-  func appendBareProjects(_ projects: [Project]) {
-    let used = usedProjects
+  func appendBareProjects(_ projects: [Project], used: Set<String>? = nil, computerID: String? = nil) {
+    let used = used ?? usedProjects
     let made = { (project: Project) in project.createdAt ?? project.updatedAt ?? .distantPast }
     let bare = projects.filter {
       $0.archivedAt == nil && !used.contains($0.id) && (query.isEmpty || $0.name.localizedStandardContains(query))
     }.sorted { made($0) > made($1) }
     guard !bare.isEmpty else { return }
-    let name = "Projects", open = !query.isEmpty || !expandedShelves.contains(foldKey(name))
-    entries.append(Entry(name: name, disclosure: open, count: bare.count, agentSection: true))
+    let name = "Projects"
+    let key = computerID.map { "computer:" + $0 + ":" + name } ?? name
+    let open = !query.isEmpty || filter != .all || !expandedShelves.contains(foldKey(key))
+    entries.append(Entry(name: name, sectionKey: key, disclosure: open, count: bare.count, agentSection: true))
     guard open else { return }
-    let all = !query.isEmpty || expanded.contains(name)
+    let all = !query.isEmpty || expanded.contains(key)
     entries += bare.prefix(all ? bare.count : 5).map { Entry(name: $0.name, project: $0, bareProject: true) }
-    if bare.count > 5, query.isEmpty { entries.append(Entry(name: all ? "Show less" : "Show all", fold: name)) }
+    if bare.count > 5, query.isEmpty { entries.append(Entry(name: all ? "Show less" : "Show all", fold: key)) }
   }
 
   private var usedProjects: Set<String> {
@@ -788,6 +797,15 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   var mayWrite: (String?) -> Bool = { _ in true }
   var isScratch: ((Project) -> Bool)?
   var computerMark: ((String) -> SidebarComputerMark?)?
+  var computerRows: (() -> [SidebarComputerRow])?
+  var computerMenuItems: ((String) -> NSMenu)?
+  var reconnectComputer: ((String) -> Void)?
+  var addComputer: (() -> Void)?
+
+  func toggleComputer(_ id: String) {
+    toggleFold(Self.closedKey("computer:" + id))
+    update(shell, active)
+  }
   private func scratch(_ project: Project) -> Bool { isScratch?(project) ?? (project.path == scratchRoot) }
   var hasRegenerateTitle = false
   var isRegeneratingTitle: ((Chat) -> Bool)?
@@ -1009,6 +1027,16 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     knownProjects = ids
     let projectsByID = Dictionary(projects.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     let view = s.sidebarView, sort = view.sort(for: shell.chats)
+    let projectUse = (view.organize == .project || !view.hidesEmptyProjects) ? usedProjects : []
+    let computers = computerRows?() ?? []
+    let groupsComputers = !computers.isEmpty && view.groupsComputers(known: computers.count)
+    let computerPositions = Dictionary((view.computerOrder ?? []).enumerated().map { ($0.element, $0.offset) },
+      uniquingKeysWith: { first, _ in first })
+    let sortedComputers = computers.enumerated().sorted {
+      (computerPositions[$0.element.id] ?? Int.max, $0.offset)
+        < (computerPositions[$1.element.id] ?? Int.max, $1.offset)
+    }.map(\.element)
+    var currentComputer: SidebarComputerRow?
     let everything = query.isEmpty && filter == .all
     let removed = Set(realProjects.lazy.filter { $0.archivedAt != nil }.map(\.id))
     let sorted = order.sorted(shell.chats, sort.rawValue, key: { .of($0, sort) }).filter { chat in
@@ -1044,11 +1072,17 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     let roots = sorted.filter { !nested.contains($0.id) }
     let snoozed = roots.filter { shelves[$0.id] == .snoozed }
     let settled = settledOrder.sorted(roots.filter { shelves[$0.id] == .settled }, "settled") { .newest($0.settledAt ?? $0.updatedAt) }
-    let older = shell.olderSettled
-    let cut = older.map { OlderSettledCursor(settledAt: $0.before).date } ?? .distantPast
-    let knownOlder = sorted.filter { $0.settledOverride == "settled" && ($0.settledAt ?? .distantFuture) < cut }.count
-    let serverOlder = older?.counts.filter { matchesScope($0.projectId, known: ids) && !(everything && removed.contains($0.projectId)) }.reduce(0) { $0 + $1.count } ?? 0
-    let unloaded = olderSettledExhausted ? 0 : max(0, serverOlder - knownOlder)
+    func unloadedCount(_ shelf: OlderSettledShelf?, chats: [Chat]) -> Int {
+      guard !olderSettledExhausted, let shelf else { return 0 }
+      let cut = OlderSettledCursor(settledAt: shelf.before).date
+      let known = chats.count { $0.settledOverride == "settled" && ($0.settledAt ?? .distantFuture) < cut }
+      let remote = shelf.counts.filter {
+        matchesScope($0.projectId, known: ids) && !(everything && removed.contains($0.projectId))
+      }.reduce(0) { $0 + $1.count }
+      return max(0, remote - known)
+    }
+    let unloaded = unloadedCount(shell.olderSettled, chats: sorted)
+    var currentUnloaded = unloaded
     let ordinary = roots.filter { shelves[$0.id] == nil }
     func needs(_ chat: Chat) -> Bool { chat.needsYou || (children[chat.id] ?? []).contains(where: needs) }
     var keptOpen = visibleChats
@@ -1067,11 +1101,11 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       if summary == chat.title || summary == "" { summary = nil }
       let helpers = children[chat.id] ?? []
       if summary == nil { summary = Self.helperSummary(helpers) }
-      if chat.needsYou, isReachable?(chat.id) == false {
+      if currentComputer == nil, chat.needsYou, isReachable?(chat.id) == false {
         summary = NativeStrings.text("%@ is offline").replacing("%@", with: computerMark?(chat.id)?.name ?? NativeStrings.text("Computer"))
       }
       if view.oneLine, query.isEmpty { summary = nil }
-      entries.append(Entry(name: chat.title, chat: chat, summary: summary, depth: depth,
+      entries.append(Entry(name: chat.title, chat: chat, summary: summary, depth: depth + (currentComputer == nil ? 0 : 1),
         underProject: underProject))
       if view.hidesHelpers, everything {
         for worker in helpers where keptOpen.contains(worker.id) || needs(worker) {
@@ -1099,15 +1133,17 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     func section(_ name: String, _ rows: [Chat], project: Project? = nil, folder: Bool = false,
       shelf: Bool = false, agentSection: Bool = false)
     {
-      if rows.isEmpty && !folder && !(shelf && name == "Settled" && unloaded > 0) { return }
-      let key = project.map { "project:" + $0.id } ?? name
+      if rows.isEmpty && !folder && !(shelf && name == "Settled" && currentUnloaded > 0) { return }
+      let sectionKey = currentComputer.map { "computer:" + $0.id + ":" + name } ?? name
+      let key = project.map { "project:" + $0.id } ?? sectionKey
+      let unloaded = currentUnloaded
       let disclosure = project == nil && (folder || shelf || agentSection)
       let filtering = filter != .all || !query.isEmpty
       let open = filtering || (project.map { opened.contains($0.id) }
-        ?? (shelf ? expandedShelves.contains(foldKey(name)) : agentSection ? !expandedShelves.contains(foldKey(name))
-          : !expandedShelves.contains(Self.closedKey(name))))
+        ?? (shelf ? expandedShelves.contains(foldKey(sectionKey)) : agentSection ? !expandedShelves.contains(foldKey(sectionKey))
+          : !expandedShelves.contains(Self.closedKey(sectionKey))))
       let hiddenProjectChats = project.map { _ in open ? 0 : rows.count(where: { !keptOpen.contains($0.id) }) }
-      entries.append(Entry(name: name, project: project, disclosure: disclosure ? open : nil,
+      entries.append(Entry(name: name, sectionKey: sectionKey, project: project, disclosure: disclosure ? open : nil,
         count: rows.count(where: { name != "Needs you" || isReachable?($0.id) != false }) + (name == "Settled" && query.isEmpty ? unloaded : 0), hiddenProjectChats: hiddenProjectChats, shelf: shelf, agentSection: agentSection))
       if folder {
         let first = !entries.dropLast().contains { $0.gapAbove > 0 }
@@ -1120,26 +1156,28 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         return
       }
       if name == "Settled" && query.isEmpty {
-        rows.prefix(visibleSettledLimit).forEach { appendChat($0) }
-        let more = max(0, rows.count - visibleSettledLimit) + unloaded
+        let computerID = currentComputer?.id
+        let limit = computerID.map { computerSettledLimits[$0, default: 6] } ?? visibleSettledLimit
+        rows.prefix(limit).forEach { appendChat($0) }
+        let hidden = max(0, rows.count - limit)
+        let more = hidden + unloaded
         if more > 0 {
           let label = olderSettledLoading ? "Loading" : olderSettledFailed ? "Could not load older chats. Retry"
             : said("Show %1$@ more", String(min(6, more)))
           entries.append(Entry(name: label, quickAction: { [weak self] in
             guard let self, !olderSettledLoading else { return }
-            if rows.count > visibleSettledLimit {
-              let need = min(6, more) - (rows.count - visibleSettledLimit)
-              visibleSettledLimit += min(6, rows.count - visibleSettledLimit)
-              update(shell, active)
-              if need > 0 { loadOlderSettled?() }
-            } else {
-              loadOlderSettled?()
+            let showing = min(6, hidden)
+            if showing > 0 { showLoadedSettled(showing, computerID: computerID) }
+            if showing < min(6, more) {
+              if let computerID { loadComputerSettled?(computerID) }
+              else { loadOlderSettled?() }
             }
           }, quickActionSymbol: "chevron.down", quickActionEnabled: !olderSettledLoading))
-        } else if visibleSettledLimit > 6 {
+        } else if limit > 6 {
           entries.append(Entry(name: "Show less", quickAction: { [weak self] in
             guard let self else { return }
-            visibleSettledLimit = 6
+            if let computerID { computerSettledLimits[computerID] = nil }
+            else { visibleSettledLimit = 6 }
             update(shell, active)
           }))
         }
@@ -1169,71 +1207,117 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         entries.append(Entry(name: tab.title, terminalTab: tab.id, terminalShown: tab.shown))
       }
     }
-    let waiting = ordinary.filter { (view.organize == .project || !isPinned($0)) && needs($0) }
-    let waitingIDs = Set(waiting.map(\.id))
-    let resting = ordinary.filter { !waitingIDs.contains($0.id) }
-    if view.organize == .project {
-      section("Needs you", waitOrder(waiting), agentSection: dockShelves)
-      let used = usedProjects, waitingProjects = Set(waiting.map(\.projectID))
-      let byProject = Dictionary(grouping: resting) { ids.contains($0.projectID) ? $0.projectID : nil }
-      func pinnedFirst(_ rows: [Chat]) -> [Chat] {
-        SidebarDrop.pinnedOrder(rows.filter { isPinned($0) }) + rows.filter { !isPinned($0) }
-      }
-      if scope == .all || scopeContains(nil) {
-        let scratch = byProject[nil] ?? []
-        if !scratch.isEmpty {
-          section("No project", pinnedFirst(scratch), folder: true)
+    var finished = !settled.isEmpty || unloaded > 0
+    func appendSections(_ ordinary: [Chat], _ projects: [Project], _ snoozed: [Chat], _ settled: [Chat]) {
+      let finished = !settled.isEmpty || currentUnloaded > 0
+      let waiting = ordinary.filter { (view.organize == .project || !isPinned($0)) && needs($0) }
+      let waitingIDs = Set(waiting.map(\.id))
+      let resting = ordinary.filter { !waitingIDs.contains($0.id) }
+      if view.organize == .project {
+        section("Needs you", waitOrder(waiting), agentSection: dockShelves)
+        let waitingProjects = Set(waiting.map(\.projectID))
+        let byProject = Dictionary(grouping: resting) { ids.contains($0.projectID) ? $0.projectID : nil }
+        func pinnedFirst(_ rows: [Chat]) -> [Chat] {
+          SidebarDrop.pinnedOrder(rows.filter { isPinned($0) }) + rows.filter { !isPinned($0) }
         }
-      }
-      for project in projects {
-        let chats = byProject[project.id] ?? []
-        if !chats.isEmpty || filter == .all && project.archivedAt == nil && (!view.hidesEmptyProjects || used.contains(project.id))
-          && (query.isEmpty || project.name.localizedStandardContains(query)) {
-          section(project.name, pinnedFirst(chats), project: project, folder: true)
-          if chats.isEmpty, query.isEmpty, opened.contains(project.id), !waitingProjects.contains(project.id) {
-            entries.append(Entry(name: "New chat", quickAction: { [weak self] in self?.create?(project) },
-              quickActionSymbol: "square.and.pencil", quickActionEnabled: mayWrite(project.id)))
+        if scope == .all || scopeContains(nil) {
+          let scratch = byProject[nil] ?? []
+          if !scratch.isEmpty {
+            section("No project", pinnedFirst(scratch), folder: true)
+          }
+        }
+        for project in projects {
+          let chats = byProject[project.id] ?? []
+          if !chats.isEmpty || filter == .all && project.archivedAt == nil && (!view.hidesEmptyProjects || projectUse.contains(project.id))
+            && (query.isEmpty || project.name.localizedStandardContains(query)) {
+            section(project.name, pinnedFirst(chats), project: project, folder: true)
+            if chats.isEmpty, query.isEmpty, opened.contains(project.id), !waitingProjects.contains(project.id) {
+              entries.append(Entry(name: "New chat", quickAction: { [weak self] in self?.create?(project) },
+                quickActionSymbol: "square.and.pencil", quickActionEnabled: mayWrite(project.id)))
+            }
+          }
+        }
+      } else {
+        let pinned = SidebarDrop.pinnedOrder(ordinary.filter { isPinned($0) })
+        if dockShelves { pinned.forEach { appendChat($0) } }
+        else { section("Pinned", pinned) }
+        section("Needs you", waitOrder(waiting), agentSection: dockShelves)
+        let unpinned = resting.filter { !isPinned($0) }
+        let single = unpinned.filter { $0.namedGroup == nil }
+        let sections = view.organize == .date ? SidebarDays.groups(single, now: now(), calendar: calendar) : settingsInboxSections(single)
+        sections.forEach { section($0.title, $0.chats, agentSection: dockShelves) }
+        let groups = Dictionary(grouping: unpinned.compactMap { chat in
+          chat.namedGroup.map { ($0, chat) }
+        }, by: { $0.0.id })
+        for members in groups.values.sorted(by: {
+          $0[0].0.name.localizedStandardCompare($1[0].0.name) == .orderedAscending
+        }) {
+          let group = members[0].0
+          entries.append(Entry(name: group.name, group: group, count: members.count))
+          for (_, chat) in members where !expandedShelves.contains(foldKey("group:" + group.id)) || keptOpen.contains(chat.id)
+            || !query.isEmpty || filter != .all
+          {
+            appendChat(chat, depth: 1)
           }
         }
       }
-    } else {
-      let pinned = SidebarDrop.pinnedOrder(ordinary.filter { isPinned($0) })
-      if dockShelves { pinned.forEach { appendChat($0) } }
-      else { section("Pinned", pinned) }
-      section("Needs you", waitOrder(waiting), agentSection: dockShelves)
-      let unpinned = resting.filter { !isPinned($0) }
-      let single = unpinned.filter { $0.namedGroup == nil }
-      let sections = view.organize == .date ? SidebarDays.groups(single, now: now(), calendar: calendar) : settingsInboxSections(single)
-      sections.forEach { section($0.title, $0.chats, agentSection: dockShelves) }
-      let groups = Dictionary(grouping: unpinned.compactMap { chat in
-        chat.namedGroup.map { ($0, chat) }
-      }, by: { $0.0.id })
-      for members in groups.values.sorted(by: {
-        $0[0].0.name.localizedStandardCompare($1[0].0.name) == .orderedAscending
-      }) {
-        let group = members[0].0
-        entries.append(Entry(name: group.name, group: group, count: members.count))
-        for (_, chat) in members where !expandedShelves.contains(foldKey("group:" + group.id)) || keptOpen.contains(chat.id)
-          || !query.isEmpty || filter != .all
-        {
-          appendChat(chat, depth: 1)
-        }
+      if view.organize != .project, filter == .all, !view.hidesEmptyProjects { appendBareProjects(projects, used: projectUse, computerID: currentComputer?.id) }
+      section("Snoozed", snoozed, shelf: true)
+      if finished, !view.hidesFinished || !everything {
+        section("Settled", settled, shelf: true)
       }
     }
-    if view.organize != .project, filter == .all, !view.hidesEmptyProjects { appendBareProjects(projects) }
-    section("Snoozed", snoozed, shelf: true)
-    let finished = !settled.isEmpty || unloaded > 0
-    if finished, !view.hidesFinished || !everything {
-      section("Settled", settled, shelf: true)
+    if groupsComputers {
+      let computerKey: (String) -> String = { ComputerID.computer($0) ?? "" }
+      let ordinaryByComputer = Dictionary(grouping: ordinary) { computerKey($0.id) }
+      let projectsByComputer = Dictionary(grouping: projects) { computerKey($0.id) }
+      let snoozedByComputer = Dictionary(grouping: snoozed) { computerKey($0.id) }
+      let settledByComputer = Dictionary(grouping: settled) { computerKey($0.id) }
+      let sortedByComputer = Dictionary(grouping: sorted) { computerKey($0.id) }
+      let filtering = !query.isEmpty || filter != .all || scope != .all
+      let known = Set(computers.map(\.id))
+      let unknown = Set(ordinaryByComputer.keys).union(projectsByComputer.keys)
+        .union(snoozedByComputer.keys).union(settledByComputer.keys).subtracting(known)
+      let missing = unknown.sorted().map { id in
+        let sample = (ordinaryByComputer[id]?.first ?? snoozedByComputer[id]?.first ?? settledByComputer[id]?.first)?.id
+        let name = sample.flatMap { computerMark?($0)?.name ?? environmentNamesByChat[$0] }
+        return SidebarComputerRow(id: id, name: name ?? NativeStrings.text("Computer"),
+          connected: sample.map { isReachable?($0) == true } ?? false)
+      }
+      for computer in sortedComputers + missing {
+        let start = entries.count
+        let folded = !filtering && expandedShelves.contains(Self.closedKey("computer:" + computer.id))
+        currentComputer = computer
+        currentUnloaded = unloadedCount(computerOlderShelf?(computer.id), chats: sortedByComputer[computer.id] ?? [])
+        finished = finished || currentUnloaded > 0
+        entries.append(Entry(name: computer.name, computer: computer, computerID: computer.id, disclosure: !folded,
+          summary: computer.lastSeenDetail))
+        if !folded {
+          appendSections(ordinaryByComputer[computer.id] ?? [], projectsByComputer[computer.id] ?? [],
+            snoozedByComputer[computer.id] ?? [], settledByComputer[computer.id] ?? [])
+        }
+        if filtering, entries.count == start + 1 {
+          entries.removeLast()
+          continue
+        }
+        if !folded, !filtering, known.contains(computer.id), !computer.connected, let reconnectComputer {
+          entries.append(Entry(name: "Reconnect", computerControl: true, quickAction: { reconnectComputer(computer.id) },
+            quickActionSymbol: "arrow.clockwise"))
+        }
+        for index in start..<entries.count { entries[index].computerID = computer.id }
+      }
+      currentComputer = nil
+    } else {
+      appendSections(ordinary, projects, snoozed, settled)
     }
     if filter == .all && query.isEmpty && ordinary.isEmpty && snoozed.isEmpty && settled.isEmpty && unloaded == 0 && !realProjects.isEmpty
-      && !entries.contains(where: { $0.terminalTab != nil || $0.project != nil }) {
+      && !entries.contains(where: { $0.terminalTab != nil || $0.project != nil || $0.computer != nil }) {
       entries.removeAll()
     }
-    if query.isEmpty && filter == .all, !scopeNames.isEmpty, ordinary.isEmpty, snoozed.isEmpty {
+    if query.isEmpty && filter == .all, !scopeNames.isEmpty, ordinary.isEmpty, snoozed.isEmpty, !groupsComputers || !finished {
       let scopeLabel = scopeNames.count == 1 ? scopeNames[0] : NativeStrings.text("these projects")
       let title = settled.isEmpty && unloaded == 0 ? said("No chats in %1$@ yet", scopeLabel) : said("No active chats in %1$@", scopeLabel)
-      entries.removeAll { !$0.shelf && $0.chat == nil && $0.fold == nil && $0.quickAction == nil && !$0.bareProject }
+      entries.removeAll { !$0.shelf && $0.computerID == nil && $0.chat == nil && $0.fold == nil && $0.quickAction == nil && !$0.bareProject }
       entries.insert(contentsOf: [
         Entry(name: title, scopedEmpty: true),
         Entry(name: "Show all projects", quickAction: { [weak self] in self?.clearScope?() }),
@@ -1250,11 +1334,13 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         Entry(name: chat.title, quickAction: { [weak self] in self?.openArchived?(chat) }, quickActionSymbol: "archivebox")
       }
     }
-    if entries.isEmpty, finished, view.hidesFinished {
+    let hasListContent = entries.contains { $0.computer == nil && !$0.computerControl }
+    if !hasListContent, finished, view.hidesFinished {
       entries.append(Entry(name: "Show finished chats", quickAction: { [weak self] in self?.showFinished?() }, quickActionSymbol: "checkmark"))
     }
-    if !entries.isEmpty || removed.isEmpty { showsRemoved = false }
-    if entries.isEmpty, everything, removed.count == realProjects.count, !removed.isEmpty {
+    let hasContentAfterFinished = hasListContent || (finished && view.hidesFinished)
+    if hasContentAfterFinished || removed.isEmpty { showsRemoved = false }
+    if !hasContentAfterFinished, everything, removed.count == realProjects.count, !removed.isEmpty {
       if showsRemoved {
         entries.append(Entry(name: "Removed projects"))
         entries += projects.map { project in
@@ -1262,7 +1348,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
             quickActionSymbol: "arrow.uturn.backward", quickActionEnabled: mayWrite(project.id))
         }
       } else {
-        entries = [Entry(name: "No projects in the list"), Entry(name: "Show removed projects", quickAction: { [weak self] in
+        entries += [Entry(name: "No projects in the list"), Entry(name: "Show removed projects", quickAction: { [weak self] in
           guard let self else { return }
           showsRemoved = true
           update(shell, active)
@@ -1273,7 +1359,10 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       let empty = realProjects.isEmpty ? "No projects yet" : "No chats yet"
       entries.append(Entry(name: query.isEmpty && filter == .all ? empty : "No matching chats"))
     }
-    if dockShelves, let shelf = entries.firstIndex(where: \.shelf) {
+    if let addComputer, everything {
+      entries.append(Entry(name: "Add a computer", quickAction: addComputer, quickActionSymbol: "plus"))
+    }
+    if !groupsComputers, dockShelves, let shelf = entries.firstIndex(where: \.shelf) {
       entries.insert(Entry(name: "", shelfSpacer: true), at: shelf)
     }
     selecting = true
@@ -1340,8 +1429,9 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
     return entries[row].chat != nil || entries[row].bareProject
   }
-  func showLoadedSettled(_ count: Int) {
-    visibleSettledLimit += min(6, count)
+  func showLoadedSettled(_ count: Int, computerID: String? = nil) {
+    if let computerID { computerSettledLimits[computerID, default: 6] += min(6, count) }
+    else { visibleSettledLimit += min(6, count) }
     update(shell, active)
   }
 
@@ -1382,6 +1472,36 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       button.label.textColor = s.sidebarMuted
       button.isEnabled = e.quickActionEnabled
       cell.put(button, 0, 0, w, h)
+      return cell
+    }
+    if let computer = e.computer {
+      let open = e.disclosure == true
+      let button = SidebarAction(computer.name, open ? "chevron.down" : "chevron.right", s) { [weak self] in
+        self?.toggleComputer(computer.id)
+      }
+      button.leadingLabelX = SidebarAction.projectLabelX
+      button.label.font = s.font(-2, .medium)
+      let words = [computer.name, computer.status, computer.lastSeenWords].compactMap { $0 }.joined(separator: ", ")
+      button.setAccessibilityLabel(words)
+      button.setAccessibilityExpanded(open)
+      button.toolTip = words
+      let detailHeight: CGFloat = e.summary == nil ? 0 : s.size
+      cell.put(button, 0, detailHeight, w - 48, h - detailHeight)
+      if let detail = e.summary {
+        let label = s.label(detail, -3.5, s.sidebarMuted)
+        label.setAccessibilityElement(false)
+        cell.put(label, SidebarAction.projectLabelX, 0, w - 66, detailHeight)
+      }
+      let dot = Surface(frame: .zero)
+      dot.paint(computer.connected ? s.green : s.sidebarMuted, 3.5)
+      dot.setAccessibilityElement(false)
+      cell.put(dot, w - 43, (h + detailHeight - 7) / 2, 7, 7)
+      let more = s.button("More", "ellipsis") { [weak self, weak cell] in
+        guard let self, let cell, let menu = computerMenuItems?(computer.id) else { return }
+        menu.popUp(positioning: nil, at: NSPoint(x: cell.bounds.width - 24, y: 0), in: cell)
+      }
+      more.setAccessibilityLabel(NativeStrings.format("More for %@", computer.name))
+      cell.put(more, w - 29, detailHeight + 1, 26, h - detailHeight - 2)
       return cell
     }
     if let terminal = e.terminalTab {
@@ -1458,9 +1578,9 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         if let group = e.group {
           toggleFold(foldKey("group:" + group.id))
         } else if section {
-          toggleFold(foldKey(e.name))
+          toggleFold(foldKey(e.sectionKey ?? e.name))
         } else {
-          toggleFold(Self.closedKey(e.name))
+          toggleFold(Self.closedKey(e.sectionKey ?? e.name))
         }
         update(shell, active)
       }
@@ -1588,6 +1708,8 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     let markAtRight = showStatus && !e.underProject && wake == nil
     let trailing: CGFloat = 9
     var timeWidth: CGFloat = 0
+    let away = (e.computerID != nil || chat.needsYou) && isReachable?(chat.id) == false
+    cell.alphaValue = away ? 0.5 : 1
     if let layout = s.sidebarRowLayout {
       placeCustomChat(chat, layout: layout, in: cell, width: w, selected: selected)
     } else {
@@ -1622,8 +1744,6 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         "\(chat.title), \(chat.failed == true ? "Failed" : chat.status.title)"
           + (selected ? ", focused pane" : inLayout ? ", visible pane" : ""))
       cell.name = label
-      let away = chat.needsYou && isReachable?(chat.id) == false
-      cell.alphaValue = away ? 0.5 : 1
       let titleStart = SidebarAction.projectLabelX + indent
       cell.put(label, titleStart, y, w - titleStart - 12, titleHeight)
       if let summary = e.summary {
@@ -1653,7 +1773,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     }
     let showClock = wake != nil
     var symbolInset: CGFloat = trailing + timeWidth + (showClock ? 10 : 4)
-    let computer = otherComputer(chat.id)
+    let computer = e.computerID == nil ? otherComputer(chat.id) : nil
     if let computer, s.sidebarRowLayout == nil {
       let mark = NSImageView(image: computer.image(s.sidebarMuted))
       mark.imageScaling = .scaleProportionallyUpOrDown
@@ -2419,6 +2539,7 @@ extension SourceList: NSMenuDelegate {
     menu.appearance = appearance
     menu.autoenablesItems = false
     guard entries.indices.contains(row) else { return menu }
+    if let computer = entries[row].computer, let computerMenuItems { return computerMenuItems(computer.id) }
     if let project = entries[row].project, let projectMenuItems { return projectMenuItems(project) }
     populate(menu, entries[row])
     return menu
@@ -2558,7 +2679,11 @@ extension SourceList: NSMenuDelegate {
 
   private func placeTarget(for chat: Chat, row: Int, operation: NSTableView.DropOperation) -> SidebarDrop? {
     guard mayWrite(chat.id), query.isEmpty, (0...entries.count).contains(row), chat.status != .working else { return nil }
+    let grouped = entries.contains { $0.computer != nil }
+    let computer = ComputerID.computer(chat.id) ?? ""
+    if grouped, entries.indices.contains(row), entries[row].computerID != computer { return nil }
     let visible = entries.compactMap(\.chat).filter { $0.id != chat.id
+      && (!grouped || (ComputerID.computer($0.id) ?? "") == computer)
       && !Filter.settled.includes($0) && !Filter.snoozed.includes($0) && $0.status != .working }
     let active = visible.filter { !isPinned($0) }
     let pinned = visible.filter { isPinned($0) }
@@ -2567,7 +2692,9 @@ extension SourceList: NSMenuDelegate {
     }
     let entry = entries[row]
     if operation == .above, pinned.isEmpty, !isPinned(chat),
-      row == entries.firstIndex(where: { $0.chat != nil || $0.agentSection || $0.shelfSpacer })
+      row == entries.firstIndex(where: {
+        (!grouped || $0.computerID == computer) && ($0.chat != nil || $0.agentSection || $0.shelfSpacer)
+      })
     {
       return .pinned([], 0)
     }
@@ -2576,7 +2703,7 @@ extension SourceList: NSMenuDelegate {
     }
     if entry.shelfSpacer { return .active(active, active.count) }
     if entry.agentSection && entry.name != "Working" {
-      let below = entries.dropFirst(row + 1).first(where: { $0.chat != nil })?.chat?.id
+      let below = entries.dropFirst(row + 1).first(where: { $0.chat != nil && (!grouped || $0.computerID == computer) })?.chat?.id
       return .active(active, active.firstIndex { $0.id == below } ?? active.count)
     }
     guard let other = entry.chat, other.id != chat.id, !Filter.snoozed.includes(other),
@@ -2588,18 +2715,26 @@ extension SourceList: NSMenuDelegate {
     return isPinned ? .pinned(eligible, insertion) : .active(eligible, insertion)
   }
 
+  func projectDropAllowed(_ source: String, row: Int) -> Bool {
+    guard entries.indices.contains(row), entries[row].project != nil, !entries[row].bareProject else { return false }
+    return entries[row].computerID.map { $0 == (ComputerID.computer(source) ?? "") } ?? true
+  }
+
   func tableView(_ tableView: NSTableView, validateDrop info: any NSDraggingInfo, proposedRow row: Int,
     proposedDropOperation operation: NSTableView.DropOperation) -> NSDragOperation
   {
     guard info.draggingSource as? NSTableView === table, (0...entries.count).contains(row),
       let value = info.draggingPasteboard.pasteboardItems?.first?.string(forType: Self.dragType) else { return [] }
     let entry = entries.indices.contains(row) ? entries[row] : nil
-    if value.hasPrefix("project:"), entry?.project != nil, entry?.bareProject != true {
+    if value.hasPrefix("project:"),
+      projectDropAllowed(String(value.dropFirst(8)), row: row)
+    {
       tableView.setDropRow(row, dropOperation: .on)
       return .move
     }
     guard value.hasPrefix("chat:"),
       let chat = shell.chats.first(where: { $0.id == value.dropFirst(5) }), mayWrite(chat.id) else { return [] }
+    if let target = entry?.computerID, target != (ComputerID.computer(chat.id) ?? "") { return [] }
     if entry?.group != nil {
       tableView.setDropRow(row, dropOperation: .on)
       return .move
@@ -2617,12 +2752,16 @@ extension SourceList: NSMenuDelegate {
     let values = items.compactMap { $0.string(forType: Self.dragType) }
     let entry = entries.indices.contains(row) ? entries[row] : nil
     if let project = entry?.project, let value = values.first, value.hasPrefix("project:") {
-      projectMoved?(String(value.dropFirst(8)), project.id)
+      let source = String(value.dropFirst(8))
+      guard projectDropAllowed(source, row: row) else { return false }
+      projectMoved?(source, project.id)
       return true
     }
     let ids = Set(values.filter { $0.hasPrefix("chat:") }.map { String($0.dropFirst(5)) })
     let chats = shell.chats.filter { ids.contains($0.id) }
-    guard !chats.isEmpty, chats.allSatisfy({ mayWrite($0.id) }) else { return false }
+    guard !chats.isEmpty, chats.allSatisfy({ chat in
+      mayWrite(chat.id) && (entry?.computerID.map { $0 == (ComputerID.computer(chat.id) ?? "") } ?? true)
+    }) else { return false }
     if let group = entry?.group {
       groupMoved?(chats, group)
       return true

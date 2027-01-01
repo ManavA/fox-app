@@ -34,6 +34,11 @@ struct SidebarView: Codable, Equatable, Sendable {
   var sort: SidebarSort?
   var hidesFinished = false, hidesHelpers = false, hidesEmptyProjects = false, oneLine = false
 
+  var groupsByComputer: Bool?
+  var computerOrder: [String]?
+
+  func groupsComputers(known: Int) -> Bool { groupsByComputer ?? (known >= 2) }
+
   init() {}
   init(from decoder: any Decoder) throws {
     let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -43,6 +48,8 @@ struct SidebarView: Codable, Equatable, Sendable {
     hidesHelpers = (try? values.decode(Bool.self, forKey: .hidesHelpers)) ?? false
     hidesEmptyProjects = (try? values.decode(Bool.self, forKey: .hidesEmptyProjects)) ?? false
     oneLine = (try? values.decode(Bool.self, forKey: .oneLine)) ?? false
+    groupsByComputer = try? values.decode(Bool.self, forKey: .groupsByComputer)
+    computerOrder = try? values.decode([String].self, forKey: .computerOrder)
   }
 
   func sort(for chats: [Chat]) -> SidebarSort {

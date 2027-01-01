@@ -97,8 +97,9 @@ extension Workspace {
   }
 
   /// Older chats come one computer at a time, the one that this window opened with first.
-  private func nextOlderShelf() -> (computer: String, shelf: OlderSettledShelf, projects: [String]?)? {
-    for computer in [""] + computers.map(\.id) where !sidebarOlderDone.contains(computer) {
+  private func nextOlderShelf(on requested: String? = nil) -> (computer: String, shelf: OlderSettledShelf, projects: [String]?)? {
+    let candidates = requested.map { [$0] } ?? ([""] + computers.map(\.id))
+    for computer in candidates where !sidebarOlderDone.contains(computer) {
       let sample = ComputerID.any(computer.isEmpty ? nil : computer)
       guard facts(for: sample).connected, let shelf = olderShelf(for: sample) else { continue }
       let projects = sidebar.scope == .all ? nil : shelf.counts.map(\.projectId).filter { id in
@@ -109,10 +110,10 @@ extension Workspace {
     return nil
   }
 
-  func loadOlderSidebarChats() async {
+  func loadOlderSidebarChats(on requested: String? = nil) async {
     defer { if !Task.isCancelled { sidebarOlderTask = nil } }
     guard !sidebar.olderSettledLoading, let read = sidebarOlderRead,
-      let source = nextOlderShelf() else { return }
+      let source = nextOlderShelf(on: requested) else { return }
     let (computer, shelf, projects) = source
     sidebar.olderSettledLoading = true
     updateSidebar()
@@ -132,7 +133,7 @@ extension Workspace {
       var known = Set(updated.chats.map(\.id))
       for chat in page.chats where known.insert(chat.id).inserted { updated.chats.append(chat) }
       update(updated)
-      sidebar.showLoadedSettled(page.chats.count)
+      sidebar.showLoadedSettled(page.chats.count, computerID: requested)
     } catch {
       guard !Task.isCancelled else { return }
       sidebar.olderSettledLoading = false

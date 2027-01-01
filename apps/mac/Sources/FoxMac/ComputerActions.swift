@@ -58,7 +58,9 @@ extension Application {
     let saved = record(for: peer.environmentID)
     let computer = Computer(peer, name: saved?.customName ?? saved?.name ?? peer.base.host ?? "Computer")
     computer.paused = paused ?? (saved?.paused == true)
-    computer.shell = cachedShell(for: computer.id)
+    let cached = cachedComputer(for: computer.id)
+    computer.shell = cached?.shell
+    computer.lastSeen = cached?.lastSeen
     computer.connect = connect
     if !pairedEnvironments.contains(where: { $0.environmentID == peer.environmentID }) {
       pairedEnvironments.append(peer)
@@ -167,6 +169,10 @@ extension Application {
       changeRecord(computer.id) { $0.name = info.name }
       refreshFacts(of: computer, marked)
     } else {
+      if wasConnected {
+        computer.lastSeen = .now
+        cacheShellsSoon()
+      }
       computer.facts.connected = false
       computer.facts.permissions = []
       computer.facts.canStoreComposerSecret = false
@@ -288,15 +294,24 @@ extension Application {
   }
 }
 
+private struct CachedComputer: Codable {
+  var shell: ShellState
+  var lastSeen: Date?
+}
+
 extension Application {
   private func cacheKey(_ id: String) -> String { "computer.chats." + id }
 
-  func cachedShell(for id: String) -> ShellState? {
+  private func cachedComputer(for id: String) -> CachedComputer? {
     guard let workspaceKey, let data = workspaceDefaults.data(forKey: cacheKey(id)),
-      let bytes = try? AES.GCM.open(.init(combined: data), using: workspaceKey),
-      var shell = try? JSONDecoder().decode(ShellState.self, from: bytes) else { return nil }
-    shell.markStale()
-    return shell.marked(id)
+      let bytes = try? AES.GCM.open(.init(combined: data), using: workspaceKey) else { return nil }
+    let decoder = JSONDecoder()
+    let cache = (try? decoder.decode(CachedComputer.self, from: bytes))
+      ?? (try? decoder.decode(ShellState.self, from: bytes)).map { CachedComputer(shell: $0) }
+    guard var cache else { return nil }
+    cache.shell.markStale()
+    cache.shell = cache.shell.marked(id)
+    return cache
   }
 
   func cacheShellsSoon() {
@@ -311,15 +326,15 @@ extension Application {
 
   func cacheShells() {
     guard let workspaceKey else { return }
-    let shells = workspace.pairedProjectShells.filter { id, _ in computers.contains { $0.id == id } }
-      .map { (cacheKey($0.key), $0.value.1) }
     let defaults = workspaceDefaults
-    for (key, shell) in shells {
-      var kept = shell
-      kept.olderSettled = nil
-      kept.chats = Array(shell.chats.sorted { $0.updatedAt > $1.updatedAt }.prefix(100))
-      guard let bytes = try? JSONEncoder().encode(kept),
+    for computer in computers {
+      guard var shell = workspace.pairedProjectShells[computer.id]?.1 else { continue }
+      shell.olderSettled = nil
+      shell.chats = Array(shell.chats.sorted { $0.updatedAt > $1.updatedAt }.prefix(300))
+      let cache = CachedComputer(shell: shell, lastSeen: computer.lastSeen)
+      guard let bytes = try? JSONEncoder().encode(cache),
         let sealed = try? AES.GCM.seal(bytes, using: workspaceKey).combined else { continue }
+      let key = cacheKey(computer.id)
       defaults.set(sealed, forKey: key)
     }
   }
@@ -432,6 +447,7 @@ extension Application {
       if id == homeID { leaveHome(forgetting: false) }
       return
     }
+    if computer.facts.connected { computer.lastSeen = .now }
     save()
     cacheShells()
     changeRecord(id) { $0.paused = true }
@@ -549,7 +565,8 @@ extension Workspace {
       report("Connect to a computer before adding another one.")
       return
     }
-    let form = PairingForm(s, language: p.language, link: link) { method, input in
+    let width = min(520, max(360, window.contentView?.bounds.width ?? 520))
+    let form = PairingForm(s, language: p.language, link: link, width: width) { method, input in
       guard let host else { throw FoxClientError.disconnected }
       _ = try await host.projectSettingsRequest(method, input)
     }

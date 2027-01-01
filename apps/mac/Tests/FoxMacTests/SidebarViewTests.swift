@@ -279,3 +279,120 @@ extension Workspace {
     }
   }
 }
+
+@Test func computerGroupingDefaultsAndPersistsAnOverride() throws {
+  var view = SidebarView()
+  #expect(!view.groupsComputers(known: 1))
+  #expect(view.groupsComputers(known: 2))
+  view.groupsByComputer = false
+  view.computerOrder = ["peer", ""]
+  let read = try JSONDecoder().decode(SidebarView.self, from: JSONEncoder().encode(view))
+  #expect(!read.groupsComputers(known: 2))
+  #expect(read.computerOrder == ["peer", ""])
+  let old = try JSONDecoder().decode(SidebarView.self, from: Data(#"{"oneLine":true}"#.utf8))
+  #expect(old.groupsComputers(known: 2))
+}
+
+@Test @MainActor func computerGroupingKeepsDuplicateChatNumbersDistinct() {
+  let home = sideChat("42", "Home chat")
+  let peer = sideChat(ComputerID.join("peer", "42"), "Peer chat")
+  let (w, window) = sideStage([home, peer])
+  defer { window.close() }
+  w.sidebar.computerRows = {
+    [.init(id: "", name: "Home", connected: true), .init(id: "peer", name: "Peer", connected: false)]
+  }
+  w.updateSidebar()
+  #expect(w.sidebar.entries.compactMap(\.computer?.id) == ["", "peer"])
+  #expect(shown(w) == [home.id, peer.id])
+  w.sidebar.toggleComputer("peer")
+  #expect(shown(w) == [home.id])
+  w.sidebar.setSearch("Peer chat")
+  #expect(shown(w) == [peer.id])
+  w.sidebar.setSearch("")
+  #expect(shown(w) == [home.id])
+  w.sidebar.toggleComputer("peer")
+  w.changeList { $0.computerOrder = ["peer", ""] }
+  #expect(shown(w) == [peer.id, home.id])
+  w.changeList { $0.groupsByComputer = false }
+  #expect(Set(shown(w)) == [home.id, peer.id])
+}
+
+@Test @MainActor func computerGroupingMetrics() {
+  for count in [1, 2, 6] {
+    let computers = (0..<count).map { index in
+      SidebarComputerRow(id: index == 0 ? "" : "computer-\(index)", name: "Computer \(index + 1)", connected: true)
+    }
+    let chats = (0..<300).map { index -> Chat in
+      let computer = computers[index % count].id
+      return sideChat(ComputerID.join(computer.isEmpty ? nil : computer, String(index / count)),
+        "Chat \(index + 1)", ago: Double(index))
+    }
+    let (w, window) = sideStage([])
+    defer { window.close() }
+    w.sidebar.computerRows = { computers }
+    w.changeList { $0.organize = .list }
+    let clock = ContinuousClock()
+    let start = clock.now
+    w.update(.init(projects: [], chats: chats))
+    let first = start.duration(to: clock.now)
+    let warm = clock.now
+    for _ in 0..<10 { w.updateSidebar() }
+    let mean = warm.duration(to: clock.now) / 10
+    #expect(shown(w).count == chats.count)
+    #expect(w.sidebar.entries.compactMap(\.computer?.id).count == (count > 1 ? count : 0))
+    print("Sidebar computers=\(count) chats=\(chats.count) first=\(first) mean=\(mean)")
+  }
+}
+
+@Test @MainActor func computerGroupingRoutesPeerHistoryAndProjectDrags() throws {
+  let peerID = ComputerID.join("peer", "notes")
+  let home = Project(id: "trail", name: "Home project", path: "/work/trail")
+  let peer = Project(id: peerID, name: "Peer project", path: "/work/notes")
+  let shelf = try JSONDecoder().decode(OlderSettledShelf.self, from: Data("""
+    {"before":"2026-10-10T10:20:00.000Z","asOfSequence":42,
+     "counts":[{"projectId":"notes","count":3}]}
+    """.utf8)).marked("peer")
+  let (w, window) = sideStage([])
+  defer { window.close() }
+  w.sidebar.computerRows = {
+    [.init(id: "", name: "Home", connected: true), .init(id: "peer", name: "Peer", connected: true)]
+  }
+  w.sidebar.computerOlderShelf = { $0 == "peer" ? shelf : nil }
+  var request: String?
+  w.sidebar.loadComputerSettled = { request = $0 }
+  w.changeList { $0.organize = .project }
+  w.update(.init(projects: [home, peer]))
+  let peerRow = try #require(w.sidebar.entries.firstIndex { $0.project?.id == peerID })
+  #expect(w.sidebar.projectDropAllowed(ComputerID.join("peer", "another"), row: peerRow))
+  #expect(!w.sidebar.projectDropAllowed(home.id, row: peerRow))
+  w.sidebar.scope = .project(peerID)
+  w.sidebar.expandedShelves.insert(w.sidebar.foldKey("computer:peer:Settled"))
+  w.updateSidebar()
+  let done = try #require(w.sidebar.entries.first { $0.name == "Settled" })
+  #expect(done.computerID == "peer")
+  #expect(done.count == 3)
+  let load = try #require(w.sidebar.entries.first { $0.name == "Show 3 more" }?.quickAction)
+  load()
+  #expect(request == "peer")
+}
+
+@Test @MainActor func computerGroupingKeepsActionsForHiddenFinishedAndRemovedProjects() throws {
+  let (w, window) = sideStage([])
+  defer { window.close() }
+  w.sidebar.computerRows = {
+    [.init(id: "", name: "Home", connected: true), .init(id: "peer", name: "Peer", connected: false)]
+  }
+  w.sidebar.reconnectComputer = { _ in }
+  var settled = sideChat("42", "Review", .done)
+  settled.settledOverride = "settled"
+  w.changeList { $0.hidesFinished = true }
+  w.update(.init(projects: w.shell.projects, chats: [settled]))
+  #expect(w.sidebar.entries.contains { $0.name == "Show finished chats" })
+  var removed = try #require(w.shell.projects.first)
+  removed.archivedAt = .now
+  w.update(.init(projects: [removed]))
+  let showRemoved = try #require(w.sidebar.entries.first { $0.name == "Show removed projects" }?.quickAction)
+  showRemoved()
+  #expect(w.sidebar.entries.contains { $0.name == removed.name })
+  #expect(w.sidebar.entries.compactMap(\.computer?.id) == ["", "peer"])
+}

@@ -348,3 +348,59 @@ private struct PictureCopies: FolderCopyKeeper {
   func removesFolderCopies() -> Bool { false }
   func removeFolderCopy(_ path: String, of project: String) {}
 }
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_SIDEBAR_COMPUTER_PICTURES"] != nil))
+@MainActor func sidebarComputerPictures() async throws {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  let root = URL(filePath: try #require(ProcessInfo.processInfo.environment["FOX_SIDEBAR_COMPUTER_PICTURES"]))
+  try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+  let chats = [
+    sideChat("42", "Review the invoice", .needsYou),
+    sideChat("43", "Update the customer portal", .working),
+    sideChat(ComputerID.join("studio", "42"), "Check the login form", .done),
+    sideChat(ComputerID.join("studio", "43"), "Draft release notes"),
+  ]
+  for (look, mode, width) in [("light", Mode.light, 1000.0), ("dark-compact", .dark, 800.0)] {
+    let (w, window) = sideStage(chats, width: width)
+    defer { window.close() }
+    var appearance = w.p
+    appearance.mode = mode
+    if look == "dark-compact" { appearance.density = .compact }
+    w.apply(appearance)
+    w.sidebar.computerRows = {
+      [
+        .init(id: "", name: "MacBook", connected: true),
+        .init(id: "studio", name: "Studio · studio.local", connected: false, lastSeen: .now.addingTimeInterval(-3600)),
+      ]
+    }
+    w.sidebar.isReachable = { ComputerID.computer($0) == nil }
+    w.sidebar.reconnectComputer = { _ in }
+    w.sidebar.addComputer = {}
+    func capture(_ name: String, view: NSView? = nil) async throws {
+      let view = view ?? w.rail
+      w.layoutSubtreeIfNeeded()
+      view.layoutSubtreeIfNeeded()
+      try await Task.sleep(for: .milliseconds(350))
+      w.layoutSubtreeIfNeeded()
+      view.layoutSubtreeIfNeeded()
+      let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+      view.cacheDisplay(in: view.bounds, to: rep)
+      let data = try #require(rep.representation(using: .png, properties: [:]))
+      try data.write(to: root.appending(path: look + "-" + name + ".png"))
+    }
+    w.updateSidebar()
+    try await capture("computers")
+    let menu = NSMenu()
+    menu.chatAction("New chat here", enabled: false) {}
+    menu.chatAction("Details") {}
+    menu.chatAction("Reconnect") {}
+    menu.chatAction("Remove…") {}
+    menu.addItem(.separator())
+    menu.chatAction("Move up") {}
+    try await capture("computer-menu", view: WindowFrameMenu(menu, style: w.s, width: 220))
+    w.sidebar.toggleComputer("studio")
+    try await capture("computer-folded")
+    w.changeList { $0.groupsByComputer = false }
+    try await capture("computers-one-list")
+  }
+}
