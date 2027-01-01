@@ -174,7 +174,7 @@ async function explainProblem(problem: ReturnType<typeof tunnelProblems>[number]
 async function explainFailure(environmentId: EnvironmentId, error: unknown) {
   const pressed = await showAlert(
     mNow(msg("Couldn't check Fox Connect")),
-    errorDisplayMessage(error, mNow) ?? mNow(msg("The environment request failed.")),
+    errorDisplayMessage(error, mNow) ?? mNow(msg("The computer request failed.")),
     [
       { title: mNow(msg("Close")), style: "cancel" },
       { title: mNow(msg("Try again")), style: "default" },

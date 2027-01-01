@@ -1,3 +1,4 @@
+import { useMotionSortable } from "../../hooks/useMotionSortable";
 import {
   DndContext,
   type DragEndEvent,
@@ -7,7 +8,7 @@ import {
   useSensors,
 } from "@dnd-kit/core";
 import { restrictToParentElement, restrictToVerticalAxis } from "@dnd-kit/modifiers";
-import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { T, useGT } from "gt-react";
 import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon, XIcon } from "lucide-react";
@@ -103,7 +104,7 @@ function MicrophoneRow(props: {
   const gt = useGT();
   const { name } = props;
   const { listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
-    useSortable({ id: props.id });
+    useMotionSortable({ id: props.id });
   return (
     <li
       ref={setNodeRef}

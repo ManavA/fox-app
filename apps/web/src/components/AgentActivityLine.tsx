@@ -1,3 +1,4 @@
+import { WORKSPACE_PREPARATION_INPUT } from "@t3tools/client-runtime/state/turn-item-presentation";
 import {
   commandDisplayText,
   compoundCommandPreview,
@@ -12,6 +13,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { T, useMessages } from "gt-react";
 import { msg } from "gt-react";
 import { resolveWorkEntryToolPresentation } from "@t3tools/client-runtime/work-log/presentation";
+import { activityStepWords } from "@t3tools/client-runtime/work-log/step-words";
 import { dynamicToolTitle } from "@t3tools/shared/toolActivityCopy";
 
 import { cn } from "../lib/utils";
@@ -64,13 +66,16 @@ export function useAgentActivity(threadRef: ScopedThreadRef | null, since: numbe
   return line !== null && Date.parse(line.at) >= since ? line : null;
 }
 
-type Activity = Pick<OrchestrationV2ActivityLine, "kind" | "text" | "output">;
+type Activity = Pick<OrchestrationV2ActivityLine, "kind" | "text" | "output" | "step">;
 export function agentActivityText(line: Activity, m: ReturnType<typeof useMessages>): string {
   if (line.kind === "command") {
+    if (line.text === WORKSPACE_PREPARATION_INPUT) return m(msg("Preparing the workspace"));
     return `$ ${commandDisplayText(line.text)}${line.output ? ` · ${line.output}` : ""}`;
   }
   if (line.kind === "tool") {
-    return (
+    const words = line.step && activityStepWords(line.step, m);
+    if (words !== undefined) return words;
+    const label =
       resolveWorkEntryToolPresentation(
         {
           label: line.text,
@@ -81,15 +86,24 @@ export function agentActivityText(line: Activity, m: ReturnType<typeof useMessag
         m,
       )?.displayName ??
       dynamicToolTitle(line.text, undefined, undefined, m) ??
-      line.text
-    );
+      line.text;
+    return line.step?.kind === "about" && line.step.text ? `${label} · ${line.step.text}` : label;
   }
   return line.text;
+}
+
+/** A line that also says what happens to a file, for a place without a mark of its own. */
+export function liveLineText(line: Activity, m: ReturnType<typeof useMessages>): string {
+  return line.kind === "edit"
+    ? m(msg`Editing ${{ file: line.text.split(/[\\/]/u).at(-1) ?? line.text }}`)
+    : agentActivityText(line, m);
 }
 
 export function shortAgentActivityText(line: Activity, m: ReturnType<typeof useMessages>): string {
   if (line.kind === "thinking") return m(msg("Thinking"));
   if (line.kind === "output") return m(msg("Running command"));
+  if (line.text === WORKSPACE_PREPARATION_INPUT) return m(msg("Preparing the workspace"));
+  if (line.step !== undefined) return agentActivityText(line, m);
   const compound = line.kind === "command" ? compoundCommandPreview(line.text) : null;
   if (compound !== null) return compound;
   const text = line.kind === "command" ? commandDisplayText(line.text) : agentActivityText(line, m);

@@ -283,8 +283,8 @@ export function formatQueryError(
   const error = Cause.squash(cause);
   return error instanceof Error
     ? (errorDisplayMessage(error, resolve) ??
-        (error.message.trim() || resolve(msg("The environment request failed."))))
-    : resolve(msg("The environment request failed."));
+        (error.message.trim() || resolve(msg("The computer request failed."))))
+    : resolve(msg("The computer request failed."));
 }
 
 /** Null on success; otherwise what to tell the person. */

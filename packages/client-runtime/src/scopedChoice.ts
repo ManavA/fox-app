@@ -39,7 +39,7 @@ export function scopedChoice<Environment extends MatrixEnvironment, Value>(
           ? resolve(stuckFirst.blocked!)
           : stuck.length === 1
             ? resolve(msg`Can't change ${{ environment: stuckFirst.environment.label }}`)
-            : resolve(msg`Can't change ${{ count: stuck.length }} environments`),
+            : resolve(msg`Can't change ${{ count: stuck.length }} computers`),
     disabled: movable.length === 0,
     writes: (value) =>
       movable.flatMap((target) => (target.value === value ? [] : [target.environment])),

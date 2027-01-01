@@ -1,3 +1,5 @@
+import { useMotionSortable } from "../hooks/useMotionSortable";
+import { isMotionReduced } from "../motion";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { CircleAlertIcon } from "lucide-react";
 import { useAttentionItem } from "../state/attention";
@@ -37,7 +39,6 @@ import {
   horizontalListSortingStrategy,
   SortableContext,
   type SortingStrategy,
-  useSortable,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
@@ -1153,7 +1154,7 @@ function RightPanelTab(
     onStartRename,
     onFinishRename,
   } = props;
-  const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+  const { listeners, setNodeRef, transform, transition, isDragging } = useMotionSortable({
     id: surface.id,
     disabled: props.dragDisabled,
   });
@@ -1204,7 +1205,13 @@ function RightPanelTab(
   const reason =
     attention === undefined
       ? null
-      : attentionReasonLabel(attention.reason, attention.name, messages, attention.computer);
+      : attentionReasonLabel(
+          attention.reason,
+          attention.name,
+          messages,
+          attention.computer,
+          attention.stopReason,
+        );
   const tabActivityState = sideChatState ?? subagentsTabState;
   const content = (
     <>
@@ -1425,7 +1432,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
   const scrollTabs = (direction: -1 | 1) => {
     const viewport = tabScrollViewport(tabListRef.current);
     if (!viewport) return;
-    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduceMotion = isMotionReduced();
     viewport.scrollBy({
       left: direction * Math.max(120, viewport.clientWidth * 0.75),
       behavior: reduceMotion ? "auto" : "smooth",

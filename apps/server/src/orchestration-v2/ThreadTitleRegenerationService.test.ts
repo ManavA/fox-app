@@ -17,6 +17,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -613,6 +614,44 @@ describe("ThreadTitleRegenerationService", () => {
           { title: thread.title, status: thread.lastTitleRegeneration?.status },
           { title: "Seed title", status: "failed" },
         );
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("keeps the message as the title without a warning when no provider is ready", () =>
+    Effect.gen(function* () {
+      const harness = makeHarness({
+        generateTitle: () => Effect.succeed({ title: "", noProviderReady: true }),
+      });
+      const warnings: Array<unknown> = [];
+      const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
+        if (logLevel === "Warn" || logLevel === "Error") warnings.push(message);
+      });
+      yield* Effect.gen(function* () {
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const titleRegeneration = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
+        const threadId = yield* createThread({
+          command: "command:title:not-ready:create",
+          thread: "thread:title:not-ready",
+        });
+        yield* dispatchUserMessage({
+          command: "command:title:not-ready:message",
+          threadId,
+          text: "Create hello.txt",
+        });
+        const requestId = yield* armRegeneration({ command: "command:title:not-ready", threadId });
+        const messageId = MessageId.make("command:title:not-ready:message:message");
+        const before = (yield* threads.getThreadProjection(threadId)).thread.title;
+
+        yield* titleRegeneration
+          .execute({ threadId, requestId, kind: { type: "initial", messageId } })
+          .pipe(Effect.provide(Logger.layer([logger])));
+
+        const { thread } = yield* threads.getThreadProjection(threadId);
+        assert.equal(thread.title, before);
+        assert.isNotOk(thread.titleRegeneration);
+        assert.equal(harness.generateThreadTitle.mock.calls.length, 1);
+        assert.deepEqual(warnings, []);
       }).pipe(Effect.provide(harness.layer));
     }),
   );

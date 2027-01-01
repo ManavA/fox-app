@@ -111,8 +111,8 @@ function EmptyMobileClients() {
         </EmptyTitle>
         <EmptyDescription>
           <T>
-            Install T3 Code on your phone and sign in to Fox Connect to get push notifications and
-            Live Activities.
+            Install Fox on your phone and sign in to Fox Connect to get push notifications and Live
+            Activities.
           </T>
         </EmptyDescription>
       </EmptyHeader>
@@ -131,7 +131,7 @@ export function MobileClientsUserProfilePage() {
   return (
     <ClerkUserProfilePage
       title={gt`Mobile clients`}
-      description={gt`Mobile devices that get notifications from your environments.`}
+      description={gt`Mobile devices that get notifications from your computers.`}
       action={
         <ClerkUserProfileRefreshButton
           isPending={devicesState.isPending}

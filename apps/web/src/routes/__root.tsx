@@ -1,3 +1,4 @@
+import { TourHost } from "../components/tour/TourHost";
 import { useTrackFoxActivity } from "../components/proof/foxActivity";
 import { useBroadcastMode } from "~/hooks/useBroadcastMode";
 import { reportClientError } from "~/lib/clientErrorReporting";
@@ -24,6 +25,8 @@ import { CommandPalette } from "../components/CommandPaletteHost";
 import {
   CustomSnoozeDialogHost,
   ImportDialogHost,
+  PromptDialogHost,
+  RememberDialogHost,
   UseInAnotherAppDialogHost,
 } from "../components/LazyRootDialogs";
 import { AddProjectToMachineDialogHost } from "../components/AddProjectToMachineDialog";
@@ -31,6 +34,7 @@ import { ThreadHandoffDialogHost } from "../components/chat/ThreadHandoffDialog"
 import { SaveAsSkillDialogHost } from "../components/skills/SaveAsSkillDialog";
 import { ThreadGroupDialogHost } from "../components/ThreadGroupDialog";
 import { AttentionPanelHost } from "../components/peek/AttentionPanel";
+import { TaughtTaskHost } from "../components/taughtTasks/TaughtTaskHost";
 import { QuickTerminalHost } from "../components/QuickTerminalHost";
 import { ThreadPopoutHost } from "../components/ThreadPopoutHost";
 import { GuestShareDialogHost } from "../components/chat/GuestShareControls";
@@ -69,7 +73,12 @@ import { useUiStateStore } from "../uiStateStore";
 import { configureClientTracing } from "../observability/clientTracing";
 import { resolveInitialServerAuthGateState } from "../environments/primary";
 import { GUEST_PAGE_PATH } from "../guestPage";
-import { hasHostedPairingRequest, isHostedStaticApp } from "../hostedPairing";
+import {
+  dropHostedPairingRequest,
+  lostHostedPairingRequest,
+  takeHostedPairingRequest,
+  isHostedStaticApp,
+} from "../hostedPairing";
 import { useHostedPromptLinkLanding } from "../components/promptLinks/HostedPromptLinkLanding";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
 import { useAtomValue } from "@effect/atom-react";
@@ -87,7 +96,10 @@ let hostedPairingPageOpened = false;
 
 export const Route = createRootRoute({
   beforeLoad: async ({ location }) => {
-    if (location.pathname !== "/pair") hostedPairingPageOpened = false;
+    if (location.pathname !== "/pair") {
+      hostedPairingPageOpened = false;
+      dropHostedPairingRequest();
+    }
     // Guest links open on the owner's tunnel host in a browser with no T3 session, and must
     // not trigger pairing or an environment connection.
     if (location.pathname === GUEST_PAGE_PATH) {
@@ -100,7 +112,7 @@ export const Route = createRootRoute({
 
     if (
       location.pathname === "/pair" &&
-      (hostedPairingPageOpened || hasHostedPairingRequest(new URL(window.location.href)))
+      (hostedPairingPageOpened || takeHostedPairingRequest() !== null || lostHostedPairingRequest())
     ) {
       hostedPairingPageOpened = true;
       return {
@@ -238,12 +250,16 @@ function RootRouteBranch() {
       <ThreadGroupDialogHost />
       <GuestShareDialogHost />
       <SaveAsSkillDialogHost />
+      <PromptDialogHost />
+      <TaughtTaskHost />
       <ThreadHandoffDialogHost />
       <ThreadWorkspaceDialogHost />
       <ProjectCloneToastCoordinator />
       <ConnectDeviceApprovalCoordinator />
       {isElectron ? <DesktopHostRequestNotice /> : null}
       <AddProjectToMachineDialogHost />
+      <RememberDialogHost />
+      <TourHost />
       <ImportDialogHost />
       <UseInAnotherAppDialogHost />
       {import.meta.env.DEV && primaryEnvironmentAuthenticated ? <DevReplayHost /> : null}

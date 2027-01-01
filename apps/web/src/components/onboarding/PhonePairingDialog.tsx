@@ -1,7 +1,19 @@
-import { resolveDirectPairingUrl } from "@t3tools/client-runtime/environment-access";
-import type { AuthAccessSnapshot } from "@t3tools/contracts/auth";
+import {
+  resolveDirectPairingUrl,
+  resolveRelayPairingUrl,
+  sessionHandoffScopes,
+  type SessionHandoffTarget,
+} from "@t3tools/client-runtime/environment-access";
+import {
+  AuthOrchestrationOperateScope,
+  AuthTerminalOperateScope,
+  type AuthAccessSnapshot,
+  type AuthGrantScope,
+} from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { T, useGT } from "gt-react";
+import type { BrowserLinkOffer } from "@t3tools/contracts/pairing";
+import { Link as RouteLink } from "@tanstack/react-router";
+import { T, msg, useGT, useMessages } from "gt-react";
 import {
   CheckIcon,
   MonitorIcon,
@@ -14,6 +26,7 @@ import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 
 import { isElectron } from "../../env";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import { cn } from "../../lib/utils";
 import { readLocalApi } from "../../localApi";
 import {
@@ -23,8 +36,10 @@ import {
   type PhoneWays,
 } from "../../onboarding/phonePairing.logic";
 import { desktopNetworkAccessStateAtom } from "../../state/desktopNetworkAccess";
+import { pairingEnvironment, usePairingHosts } from "../../state/pairing";
 import { phoneAlertsEnvironment } from "../../state/phoneAlerts";
 import { useEnvironmentQuery } from "../../state/query";
+import { useEnvironmentScope } from "../../state/session";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -36,6 +51,7 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { QRCodeSvg } from "../ui/qr-code";
+import { Radio, RadioGroup } from "../ui/radio-group";
 import { Spinner } from "../ui/spinner";
 import { ChoiceTiles } from "./steps/ChoiceTiles";
 import { useAccess, usePairingCode } from "./usePairingCode";
@@ -46,11 +62,13 @@ const TAILSCALE_DNS_URL = "https://login.tailscale.com/admin/dns";
 /** Lets a phone or tablet in: first a way to reach this computer, then a code to scan. */
 export function PhonePairingDialog({
   environmentId,
+  chat,
   resumed,
   onRestart,
   onClose,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly chat?: SessionHandoffTarget | undefined;
   /** The way Fox has just restarted for. */
   readonly resumed: PhoneWayKind | null;
   /** Keeps the way over the restart that opens it, or forgets it when that failed. */
@@ -59,6 +77,13 @@ export function PhonePairingDialog({
 }) {
   const desktop = useEnvironmentQuery(isElectron ? desktopNetworkAccessStateAtom : null);
   const address = useEnvironmentQuery(phoneAlertsEnvironment.address({ environmentId, input: {} }));
+  const offersRelay = usePairingHosts().some((host) => host.environmentId === environmentId);
+  const pairing = useEnvironmentQuery(
+    chat !== undefined && offersRelay
+      ? pairingEnvironment.state({ environmentId, input: {} })
+      : null,
+  );
+  const overRelay = pairing.data?.relay?.browsers === true;
   const exposure = desktop.data?.serverExposureState ?? null;
   const ways = phoneWays({
     exposure,
@@ -78,7 +103,48 @@ export function PhonePairingDialog({
       <DialogPopup className="max-w-md">
         {isLoading ? (
           <Loading />
-        ) : url === null ? (
+        ) : chat !== undefined && url === null && !overRelay ? (
+          <>
+            <DialogHeader>
+              <DialogTitle>
+                <T>Open on another device</T>
+              </DialogTitle>
+              <DialogDescription>
+                {ways.network.state === "closed" ? (
+                  <T>
+                    Only this computer can open Fox now. Allow network access in Sharing & access
+                    first.
+                  </T>
+                ) : ways.network.state === "no-network" ? (
+                  <T>
+                    This computer is on no network. Connect it to the network of the other device,
+                    then try again.
+                  </T>
+                ) : (
+                  <T>
+                    Other devices cannot reach this Fox. Start its server so that your network can
+                    reach it, or share it through Tailscale.
+                  </T>
+                )}
+                {pairing.data?.relay?.browserPage === true ? (
+                  <>
+                    {" "}
+                    <T>
+                      Or switch on "Reach my computers from anywhere" in Sharing & access, which
+                      also works from other networks.
+                    </T>
+                  </>
+                ) : null}
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="outline" onClick={onClose}>
+                <T>Done</T>
+              </Button>
+              <AccessSettingsButton environmentId={environmentId} onClose={onClose} />
+            </DialogFooter>
+          </>
+        ) : url === null && !overRelay ? (
           <WayStep
             environmentId={environmentId}
             ways={ways}
@@ -95,10 +161,12 @@ export function PhonePairingDialog({
         ) : (
           <ScanStep
             key={url}
+            overRelay={overRelay}
             environmentId={environmentId}
+            chat={chat}
             url={url}
             needsTailscale={kind === "tailscale"}
-            onBack={() => setPicking(true)}
+            onBack={chat === undefined ? () => setPicking(true) : undefined}
             onClose={onClose}
           />
         )}
@@ -113,7 +181,7 @@ function Link({ progress }: { readonly progress: "none" | "reachable" | "joined"
   const device = (Icon: LucideIcon, isOn: boolean) => (
     <span
       className={cn(
-        "flex size-14 items-center justify-center rounded-2xl border transition-colors duration-300",
+        "flex size-14 items-center justify-center rounded-2xl border transition-colors",
         isOn ? "border-primary/40 bg-primary/12 text-primary" : "text-muted-foreground",
         done && "border-success/40 bg-success/12 text-success",
       )}
@@ -127,7 +195,7 @@ function Link({ progress }: { readonly progress: "none" | "reachable" | "joined"
       <span className="relative flex w-20 items-center">
         <span
           className={cn(
-            "w-full border-t-2 transition-colors duration-300",
+            "w-full border-t-2 transition-colors",
             progress === "none" ? "border-dashed" : "border-primary/50",
             done && "border-success",
           )}
@@ -595,89 +663,283 @@ function Loading() {
 }
 
 interface ScanStepProps {
+  readonly chat?: SessionHandoffTarget | undefined;
   readonly environmentId: EnvironmentId;
-  readonly url: string;
+  /** Null when only the relay reaches this computer. */
+  readonly url: string | null;
+  readonly overRelay: boolean;
   readonly needsTailscale: boolean;
-  readonly onBack: () => void;
+  readonly onBack?: (() => void) | undefined;
   readonly onClose: () => void;
 }
 
+function AccessSettingsButton({
+  environmentId,
+  onClose,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly onClose: () => void;
+}) {
+  const view = useOwnerWindow();
+  return (
+    <Button
+      render={
+        <RouteLink
+          to="/settings/access"
+          search={{ machine: environmentId }}
+          onClick={() => {
+            if (view !== window) void window.desktopBridge?.revealWindow();
+            onClose();
+          }}
+        />
+      }
+    >
+      <T>Open Sharing & access</T>
+    </Button>
+  );
+}
+
+const NO_RELAY = {
+  off: msg("The relay is switched off."),
+  word: msg("The relay wants an invite word. Enter it in Sharing & access."),
+  full: msg("20 phones and browsers use the relay already. Remove one in Sharing & access."),
+  limit: msg("The relay takes no more for now. Try again later."),
+  unreachable: msg("The relay did not answer. Check the connection, then make a new code."),
+} satisfies Record<NonNullable<BrowserLinkOffer["why"]>, string>;
+
 function ScanStep(props: ScanStepProps) {
   const access = useAccess(props.environmentId);
+  const terminal = props.chat?.terminalId !== undefined;
+  const canControl = useEnvironmentScope(
+    props.environmentId,
+    terminal ? AuthTerminalOperateScope : AuthOrchestrationOperateScope,
+  );
   const [attempt, setAttempt] = useState(0);
+  const gt = useGT();
+  const [picked, setPicked] = useState<"watch" | "control">("watch");
+  const [mode, setMode] = useState<"watch" | "control" | null>(null);
+  const options = [
+    {
+      value: "watch",
+      label: gt`Watch only`,
+      detail: terminal
+        ? gt`Read all chats and watch terminals on this computer. It also sees settings, agent sessions, and the pull requests and issues of your accounts.`
+        : gt`Read all chats on this computer. It also sees settings, agent sessions, and the pull requests and issues of your accounts.`,
+    },
+    ...(canControl
+      ? [
+          {
+            value: "control",
+            label: terminal ? gt`Allow terminal control` : gt`Allow replies`,
+            detail: terminal
+              ? gt`Read chats and run commands in terminals on this computer.`
+              : gt`Manage chats and projects, send messages, and approve requests on this computer.`,
+          },
+        ]
+      : []),
+  ];
+  if (props.chat !== undefined && mode === null) {
+    return (
+      <>
+        <DialogHeader>
+          <DialogTitle>
+            <T>Open on another device</T>
+          </DialogTitle>
+          <DialogDescription>
+            <T>What can this device do on this computer?</T>
+          </DialogDescription>
+        </DialogHeader>
+        <DialogPanel>
+          <RadioGroup
+            aria-label={gt`Access`}
+            value={picked}
+            onValueChange={(next) => setPicked(next as "watch" | "control")}
+          >
+            {options.map((option) => (
+              <label key={option.value} className="flex items-start gap-2 text-sm">
+                <Radio value={option.value} className="mt-0.5" />
+                <span>
+                  {option.label}
+                  <span className="block text-xs text-muted-foreground">{option.detail}</span>
+                </span>
+              </label>
+            ))}
+          </RadioGroup>
+          <p className="mt-3 text-xs text-muted-foreground">
+            <T>
+              If this device is already paired, this choice replaces its access to this computer.
+            </T>
+          </p>
+        </DialogPanel>
+        <DialogFooter variant="bare">
+          <Button onClick={() => setMode(picked)}>
+            <T>Continue</T>
+          </Button>
+        </DialogFooter>
+      </>
+    );
+  }
   if (access === null) return <Loading />;
+  const scopes = mode === null ? null : sessionHandoffScopes(terminal ? "terminal" : "chat", mode);
   return (
     <LiveCode
       key={attempt}
       {...props}
+      onBack={props.chat === undefined ? props.onBack : () => setMode(null)}
       access={access}
+      scopes={scopes}
       onRenew={() => setAttempt((current) => current + 1)}
     />
   );
 }
 
 function LiveCode({
+  chat,
   environmentId,
   url,
+  overRelay,
   needsTailscale,
   onBack,
   onClose,
   access,
+  scopes,
   onRenew,
-}: ScanStepProps & { readonly access: AuthAccessSnapshot; readonly onRenew: () => void }) {
+}: ScanStepProps & {
+  readonly access: AuthAccessSnapshot;
+  readonly scopes: ReadonlyArray<AuthGrantScope> | null;
+  readonly onRenew: () => void;
+}) {
   const gt = useGT();
-  const { credential, pairing } = usePairingCode(environmentId, access);
+  const m = useMessages();
+  const { copyToClipboard, isCopied } = useCopyToClipboard();
+  const { credential, way, why, pairing, secondsLeft } = usePairingCode(
+    environmentId,
+    access,
+    scopes,
+    chat !== undefined,
+    overRelay,
+  );
+  const link =
+    credential === null
+      ? null
+      : way !== null
+        ? resolveRelayPairingUrl(way, credential, chat)
+        : url === null
+          ? null
+          : resolveDirectPairingUrl(url, credential, chat);
   const joined = pairing.state === "joined";
+  const waiting = pairing.state === "waiting";
+  const noWay = waiting && link === null;
+  const settingsHelp = noWay && (why === "off" || why === "word" || why === "full");
+  const countdown =
+    secondsLeft === null
+      ? null
+      : `${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, "0")}`;
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{joined ? gt`Paired` : gt`Open Fox on the phone`}</DialogTitle>
+        <DialogTitle>
+          {joined ? gt`Paired` : chat ? gt`Open on another device` : gt`Open Fox on the phone`}
+        </DialogTitle>
         <DialogDescription>
           {joined
             ? gt`${{ device: pairing.name }} can now use Fox on this computer.`
-            : needsTailscale
-              ? gt`With Tailscale on, scan this with the camera. Fox opens in the browser.`
-              : gt`Scan this with the camera. Fox opens in the browser.`}
+            : !waiting || noWay
+              ? null
+              : chat
+                ? needsTailscale && way === null
+                  ? gt`Connect the other device to your private network, then scan this code.`
+                  : gt`Scan this code on the other device.`
+                : needsTailscale
+                  ? gt`With Tailscale on, scan this with the camera. Fox opens in the browser.`
+                  : gt`Scan this with the camera. Fox opens in the browser.`}
         </DialogDescription>
       </DialogHeader>
       <DialogPanel>
         <div className="flex flex-col items-center gap-5">
-          <Link progress={joined ? "joined" : "reachable"} />
+          {chat === undefined || joined ? (
+            <Link progress={joined ? "joined" : "reachable"} />
+          ) : null}
           {joined ? (
             <p role="status" className="text-center text-sm text-muted-foreground">
               <T>You can remove it at any time in Settings, under Sharing & access.</T>
             </p>
-          ) : pairing.state === "waiting" && credential !== null ? (
+          ) : waiting && link !== null ? (
             <>
               <div data-broadcast-private className="rounded-2xl bg-white p-3">
                 <QRCodeSvg
-                  value={resolveDirectPairingUrl(url, credential)}
+                  value={link}
                   size={196}
-                  level="M"
+                  // The relay's link is longer; fewer spare dots keep it easy to scan.
+                  level={way === null ? "M" : "L"}
                   marginSize={1}
-                  title={gt`Pairing link for the phone`}
+                  title={chat ? gt`Link for the other device` : gt`Pairing link for the phone`}
                 />
               </div>
-              <p role="status" className="text-center text-xs text-muted-foreground">
-                <T>Waiting for the phone. The code works once, for five minutes.</T>
-              </p>
+              {why === null ? null : (
+                <p role="alert" className="text-center text-sm">
+                  {m(NO_RELAY[why])}{" "}
+                  {needsTailscale
+                    ? gt`This code works only through Tailscale.`
+                    : gt`This code works only on the same network.`}
+                </p>
+              )}
+              {chat === undefined ? (
+                <p role="status" className="text-center text-xs text-muted-foreground">
+                  <T>Waiting for the phone. The code works once, for five minutes.</T>
+                </p>
+              ) : (
+                <div className="min-w-0 text-center text-sm">
+                  <p>
+                    {way !== null
+                      ? gt`Works from anywhere through the relay`
+                      : needsTailscale
+                        ? gt`Works through Tailscale`
+                        : gt`Works on the same network`}
+                  </p>
+                  <p dir="ltr" className="break-all text-xs text-muted-foreground">
+                    {new URL(link).host}
+                  </p>
+                  <p className="text-xs text-muted-foreground tabular-nums">
+                    {gt`Works once. Expires in ${{ countdown }}`}
+                  </p>
+                </div>
+              )}
             </>
           ) : (
             <div className="flex h-52 flex-col items-center justify-center gap-3 text-sm">
               {pairing.state === "opening" ? (
                 <Spinner />
+              ) : pairing.state === "connecting" ? (
+                <>
+                  <Spinner />
+                  <p role="status">
+                    <T>A device is connecting. Continue there.</T>
+                  </p>
+                </>
               ) : (
                 <>
-                  <p role="alert">
+                  <p role="alert" className="text-center">
                     {pairing.state === "expired" ? (
                       <T>This code has expired.</T>
+                    ) : pairing.state === "used" ? (
+                      <T>This code was used, but the device did not finish. Make a new one.</T>
+                    ) : noWay && why !== null ? (
+                      m(NO_RELAY[why])
                     ) : (
                       <T>Fox could not make a code.</T>
                     )}
                   </p>
-                  <Button size="sm" onClick={onRenew}>
+                  <Button
+                    size="sm"
+                    variant={settingsHelp ? "outline" : "default"}
+                    onClick={onRenew}
+                  >
                     <T>New code</T>
                   </Button>
+                  {settingsHelp ? (
+                    <AccessSettingsButton environmentId={environmentId} onClose={onClose} />
+                  ) : null}
                 </>
               )}
             </div>
@@ -695,9 +957,27 @@ function LiveCode({
             </Button>
           </>
         ) : (
-          <Button variant="outline" onClick={onBack}>
-            <T context="button, goes to the previous step">Back</T>
-          </Button>
+          <>
+            {onBack ? (
+              <Button variant="outline" onClick={onBack}>
+                <T context="button, goes to the previous step">Back</T>
+              </Button>
+            ) : null}
+            {chat !== undefined && waiting && link !== null ? (
+              <>
+                <Button variant="outline" onClick={() => copyToClipboard(link, undefined)}>
+                  {isCopied ? gt`Copied` : gt`Copy link`}
+                </Button>
+                <Button variant="outline" onClick={onRenew}>
+                  <T>New code</T>
+                </Button>
+              </>
+            ) : pairing.state === "connecting" ? (
+              <Button variant="outline" onClick={onRenew}>
+                <T>New code</T>
+              </Button>
+            ) : null}
+          </>
         )}
       </DialogFooter>
     </>

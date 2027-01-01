@@ -1,3 +1,4 @@
+import { approvalRequestLabel, questionRequestLabel } from "./requestLabel.ts";
 import { visibleWorkBlockSteps } from "./workBlocks.ts";
 import {
   commandApprovalLabel,
@@ -26,6 +27,7 @@ import {
   createSubagentWakeMatcher,
   isMonitorWake,
   waitingOnSubagentsLabel,
+  waitingSubagents,
 } from "../state/subagentRuntime.ts";
 import { extractToolActivityPresentation } from "./toolPresentation.ts";
 import { getQuestionAnswerHistory, getQuestionTextPreview } from "./userInput.ts";
@@ -35,7 +37,7 @@ import {
   turnItemNeedsDetailFetch,
 } from "./itemDetail.ts";
 import { nodesKeepAttempts } from "./attemptNodes.ts";
-import { commandDisplayText, commandProgramName } from "./commandLabel.ts";
+import { commandDisplayText, commandPreview, commandProgramName } from "./commandLabel.ts";
 import {
   agentNotificationRepeatsWorkerRow,
   agentWorkHasWorkerRows,
@@ -118,6 +120,10 @@ import * as DateTime from "effect/DateTime";
 import { mSource, msg, plural, part, type M, type Msg } from "gt-i18n";
 import { notificationLabel, runStopReasonLabel, systemNoticeLabel } from "../contractLabels.ts";
 import { IDLE_COMPACTION_TITLES, IDLE_COMPACTING_LABELS } from "../userMessage.ts";
+
+import { connectedToolWords } from "@t3tools/shared/stepSubjects";
+import { computerStepsOf, type ComputerStep } from "@t3tools/shared/computerSteps";
+import { computerStepWords } from "@t3tools/shared/computerStepsCopy";
 
 export type PendingApproval = ThreadPendingApproval;
 export type PendingUserInput = ThreadPendingUserInput;
@@ -450,6 +456,7 @@ const projectedEntriesCache = new WeakMap<
   {
     readonly attemptId: RunAttemptId | null;
     readonly locale: string | undefined;
+    readonly computerStep?: ComputerStep | undefined;
     readonly entries: ReadonlyArray<RawThreadFeedEntry>;
   }
 >();
@@ -792,9 +799,9 @@ function itemSummary(
     case "web_search":
       return resolve(msg("Searched the web"));
     case "approval_request":
-      return resolve(msg("Approval requested"));
+      return approvalRequestLabel(item, resolve);
     case "user_input_request":
-      return resolve(msg("Input requested"));
+      return questionRequestLabel(item, resolve);
     case "checkpoint":
       return resolve(msg("Checkpoint captured"));
     case "run_interrupt_request":
@@ -859,6 +866,8 @@ function itemPreview(item: OrchestrationV2TurnItem, resolve: M, locale?: string)
     case "approval_request":
       return item.prompt ?? null;
     case "user_input_request":
+      // The label already quotes a single question.
+      if (item.questions.length === 1 && !item.title?.trim()) return null;
       return item.questions.map((question) => question.question).join(" · ") || null;
     case "checkpoint": {
       const count = item.filesTotal?.count ?? item.files.length;
@@ -885,8 +894,9 @@ function itemPreview(item: OrchestrationV2TurnItem, resolve: M, locale?: string)
     case "handoff":
       return item.summary ?? null;
     case "fork":
-    case "thread_created":
       return item.targetThreadId;
+    case "thread_created":
+      return item.title ?? null;
     case "secret_request":
     case "link_request":
       return item.reason || null;
@@ -1192,13 +1202,34 @@ function toFeedActivity(
   attemptId: RunAttemptId | null,
   resolve: M,
   locale: string | undefined,
+  computerStep: ComputerStep | undefined,
 ): ThreadFeedActivity {
   const item = row.item;
   const toolPresentation = itemToolPresentation(item, resolve);
-  const summary = itemSummary(item, toolPresentation, resolve, locale);
+  const computerWords =
+    computerStep === undefined
+      ? undefined
+      : computerStepWords(computerStep, itemLifecycleStatus(item), resolve);
+  const connectedWords =
+    item.type === "dynamic_tool" &&
+    toolPresentation === null &&
+    computerStep === undefined &&
+    !["read", "search"].includes(
+      classifyToolActivity({
+        itemType: "dynamic_tool_call",
+        data: { toolName: item.toolName ?? undefined, input: item.input },
+      }),
+    )
+      ? connectedToolWords(item)
+      : undefined;
+  const summary =
+    computerWords ?? connectedWords ?? itemSummary(item, toolPresentation, resolve, locale);
   const detail = item.type === "notification" ? null : itemPreview(item, resolve, locale);
   const createdAt = DateTime.formatIso(item.startedAt ?? item.updatedAt);
-  const baseWorkEntry = toWorkLogEntry(item, createdAt, summary, detail, resolve);
+  const baseWorkEntry = {
+    ...toWorkLogEntry(item, createdAt, summary, detail, resolve),
+    ...(computerStep === undefined ? {} : { computerStep }),
+  };
   const workEntry = row.commandApproval
     ? { ...baseWorkEntry, commandApproval: row.commandApproval }
     : baseWorkEntry;
@@ -2927,7 +2958,8 @@ export function deriveThreadFeedPresentation(
           row.activities[0]?.projectedItem.item.status === "running"),
     )
   ) {
-    const waitingOn = activeRunId === null ? 0 : runningSubagentsAtRunTail(feed, activeRunId);
+    const waiting = activeRunId === null ? null : runningSubagentsAtRunTail(feed, activeRunId);
+    const waitingOn = waiting?.count ?? 0;
     const providerStartingLabel =
       latestRun?.providerStartingLabelMsg === undefined
         ? latestRun?.providerStartingLabel
@@ -2945,7 +2977,9 @@ export function deriveThreadFeedPresentation(
         thinkingRow(
           activeWorkStartedAt,
           activeRunId,
-          waitingOn > 0 ? waitingOnSubagentsLabel(waitingOn, resolve) : (zenPreview?.line ?? null),
+          waiting && waitingOn > 0
+            ? waitingOnSubagentsLabel(waitingOn, resolve, waiting.title)
+            : (zenPreview?.line ?? null),
           waitingOn > 0,
           providerStartingLabel,
           latestRun?.providerStarting?.driver,
@@ -3041,7 +3075,7 @@ function isWorkLogFeedRow(row: ThreadFeedEntry | undefined): boolean {
 export const LIVE_ACTIVITY_ROW_ID = "live-activity-row";
 
 /** Reads the feed before tool visibility filters it, so hidden newer parent work still counts. */
-function runningSubagentsAtRunTail(feed: ReadonlyArray<ThreadFeedEntry>, runId: RunId): number {
+function runningSubagentsAtRunTail(feed: ReadonlyArray<ThreadFeedEntry>, runId: RunId) {
   const subagents: OrchestrationV2TurnItem[] = [];
   for (let index = feed.length - 1; index >= 0; index -= 1) {
     const entry = feed[index]!;
@@ -3059,7 +3093,7 @@ function runningSubagentsAtRunTail(feed: ReadonlyArray<ThreadFeedEntry>, runId: 
     if (items.some((item) => item.type !== "subagent")) break;
     subagents.push(...items);
   }
-  return countLiveSubagentTurnItems(subagents);
+  return waitingSubagents(subagents);
 }
 
 let cachedLiveRunFoldRow: Extract<ThreadFeedEntry, { readonly type: "run-fold" }> | null = null;
@@ -3479,8 +3513,7 @@ function liveToolActivitySummary(
   if (description) return compactWorkEntryText(description);
   const command = activity.workEntry.command?.trim();
   if (command) {
-    const program = commandProgramName(command, windowsHost);
-    if (program === null || program === undefined) {
+    if (commandProgramName(command, windowsHost) == null) {
       return status === "inProgress"
         ? resolve(msg("Running command"))
         : status === "failed"
@@ -3491,6 +3524,7 @@ function liveToolActivitySummary(
               ? resolve(msg("Stopped command"))
               : resolve(msg("Ran command"));
     }
+    const program = compactWorkEntryText(commandPreview(command));
     return status === "inProgress"
       ? resolve(msg`Running ${{ program }}`)
       : status === "failed"
@@ -3689,6 +3723,7 @@ export function buildThreadFeed(
   const prefix = restart === null ? [] : previous!.feed.slice(0, restart.feedLength);
   const restarts = restart === null ? [] : previous!.restarts.slice(0, restartIndex + 1);
 
+  const computerSteps = computerStepsOf(visibleTurnItems);
   const entries: RawThreadFeedEntry[] = [];
   const entryRows: number[] = [];
   for (let index = restart?.row ?? 0; index < visibleTurnItems.length; index += 1) {
@@ -3724,7 +3759,12 @@ export function buildThreadFeed(
     }
     const attemptId = resolveAttemptId(item);
     const cached = projectedEntriesCache.get(row);
-    if (cached?.attemptId === attemptId && cached.locale === locale) {
+    const computerStep = computerSteps.get(item);
+    if (
+      cached?.attemptId === attemptId &&
+      cached.locale === locale &&
+      cached.computerStep === computerStep
+    ) {
       for (const entry of cached.entries) {
         entries.push(entry);
         entryRows.push(index);
@@ -3828,7 +3868,7 @@ export function buildThreadFeed(
       entryRows.push(index);
       continue;
     }
-    const activity = toFeedActivity(row, attemptId, resolve, locale);
+    const activity = toFeedActivity(row, attemptId, resolve, locale, computerStep);
     const rowEntries: RawThreadFeedEntry[] = [
       { type: "activity", id: activity.id, createdAt, runId: item.runId, activity },
     ];
@@ -3847,7 +3887,7 @@ export function buildThreadFeed(
         app,
       });
     }
-    projectedEntriesCache.set(row, { attemptId, locale, entries: rowEntries });
+    projectedEntriesCache.set(row, { attemptId, locale, computerStep, entries: rowEntries });
     for (const entry of rowEntries) {
       entries.push(entry);
       entryRows.push(index);

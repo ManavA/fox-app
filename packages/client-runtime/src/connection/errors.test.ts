@@ -30,7 +30,7 @@ describe("mapManagedRelayError", () => {
     expect(mapConnectRefusal("managed_endpoint_allocation_not_ready")).toMatchObject({
       _tag: "ConnectionTransientError",
       reason: "endpoint-unavailable",
-      detail: "The environment's Fox Connect tunnel is still being set up.",
+      detail: "The computer's Fox Connect tunnel is still being set up.",
       traceId: "trace-connect-refused",
     });
     expect(mapConnectRefusal("endpoint_provider_not_managed")).toMatchObject({
@@ -58,7 +58,7 @@ describe("mapRemoteEnvironmentError / mapRemoteDpopEnvironmentError", () => {
       _tag: "ConnectionBlockedError",
       reason: "authentication",
       failureCause: "session_expired",
-      detail: "The environment session has expired.",
+      detail: "The computer session has expired.",
       hop: "server",
       via: "direct",
     });
@@ -69,7 +69,7 @@ describe("mapRemoteEnvironmentError / mapRemoteDpopEnvironmentError", () => {
       _tag: "ConnectionBlockedError",
       reason: "authentication",
       failureCause: "session_expired",
-      detail: "The environment session has expired.",
+      detail: "The computer session has expired.",
     });
     expect(mappedDpop.detail).not.toContain("clock skew");
 
@@ -86,7 +86,7 @@ describe("mapRemoteEnvironmentError / mapRemoteDpopEnvironmentError", () => {
       _tag: "ConnectionBlockedError",
       reason: "authentication",
       failureCause: "session_revoked",
-      detail: "The environment session was revoked.",
+      detail: "The computer session was revoked.",
     });
     expect(isHostCredentialRefusal(revoked)).toBe(true);
   });
@@ -105,7 +105,7 @@ describe("mapRemoteEnvironmentError / mapRemoteDpopEnvironmentError", () => {
       _tag: "ConnectionBlockedError",
       reason: "authentication",
       failureCause: "missing_credential",
-      detail: "The environment did not receive credentials for this request.",
+      detail: "The computer did not receive credentials for this request.",
     });
 
     expect(

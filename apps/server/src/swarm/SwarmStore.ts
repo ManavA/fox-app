@@ -6,6 +6,7 @@ import {
   type RaceStatus,
   SwarmPlace,
   SwarmTask,
+  RaceKeptFolder,
 } from "@t3tools/contracts/swarm";
 import type { SwarmRunOn } from "@t3tools/contracts/settings";
 import * as Context from "effect/Context";
@@ -14,6 +15,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+
+import * as DueHint from "../scheduling/DueHint.ts";
 import type * as SqlError from "effect/sql/SqlError";
 
 import type { RaceMember } from "./raceClashes.ts";
@@ -25,6 +28,8 @@ export type EndedState = Extract<WorkerRowState, "done" | "failed" | "stopped">;
 const RaceState = Schema.Struct({
   messageId: Schema.optionalKey(MessageId),
   base: Schema.String,
+  /** `base` holds files that were not committed, so the copies start from it uncommitted. */
+  snapshot: Schema.optionalKey(Schema.Literal(true)),
   kept: Schema.NullOr(
     Schema.Struct({
       workerId: Schema.String,
@@ -32,6 +37,10 @@ const RaceState = Schema.Struct({
       lastMessageAt: Schema.NullOr(Schema.String),
       cleanup: Schema.Array(Schema.String),
       discard: Schema.Boolean,
+      /** Folders that stay for ignored files that exist only there. */
+      keptFolders: Schema.optionalKey(Schema.Array(RaceKeptFolder)),
+      /** The addition to take back. Results kept before Fox noted it cannot be undone. */
+      homeId: Schema.optionalKey(Schema.String),
     }),
   ),
   undone: Schema.Boolean,
@@ -49,6 +58,8 @@ export type RaceResult = typeof RaceResult.Type;
 const StoredTask = SwarmTask.mapFields((fields) => ({
   ...fields,
   startedByUser: Schema.optionalKey(Schema.Literal(true)),
+  /** The agent of the parent chat asked for it, not a person or another program. */
+  startedByAgent: Schema.optionalKey(Schema.Literal(true)),
   /** The model it should get. Set when it starts on another computer, which may lack it. */
   wantedModel: Schema.optionalKey(Schema.String),
 }));
@@ -192,8 +203,11 @@ const now = Effect.map(DateTime.now, DateTime.formatIso);
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const workers = (rows: ReadonlyArray<WorkerRecord>) => rows.map(workerOf);
+  const remoteRunning = DueHint.make();
 
   return {
+    /** Idle while no worker runs on another computer. */
+    remoteRunning,
     addSwarm: (
       swarm: Pick<SwarmRow, "swarmId" | "leadThreadId" | "title"> & { readonly race?: RaceState },
     ) =>
@@ -462,7 +476,7 @@ const make = Effect.gen(function* () {
             state = CASE state WHEN 'starting' THEN 'running' ELSE state END
           WHERE worker_id = ${workerId}
         `,
-      ).pipe(Effect.asVoid),
+      ).pipe(Effect.ensuring(remoteRunning.invalidate), Effect.asVoid),
     /** Only an open worker ends, so a late report cannot change how it ended. */
     ended: (workerId: string, state: EndedState, reason: string | null) =>
       Effect.flatMap(
@@ -479,7 +493,7 @@ const make = Effect.gen(function* () {
         SET state = 'running', task_id = ${taskId}, reason = NULL, ended_at = NULL,
             told = 0, result_checked = 0, returned_branch = NULL
         WHERE worker_id = ${workerId} AND pending_stop = 0 AND task_id IS NOT ${taskId}
-      `.pipe(Effect.asVoid),
+      `.pipe(Effect.ensuring(remoteRunning.invalidate), Effect.asVoid),
     setTask: (workerId: string, task: StoredTask) =>
       sql<{ readonly worker_id: string }>`
         UPDATE swarm_workers SET task_json = ${encodeTask(task)}

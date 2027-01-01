@@ -212,7 +212,7 @@ describe("matchComposerEnvironmentItems", () => {
         environmentId: "env-vps",
         machine: "cloud",
         label: "Hetzner VPS",
-        description: "Machine",
+        description: "Computer",
       },
     ]);
     expect(

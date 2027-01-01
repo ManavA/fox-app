@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import {
   threadUndoLabel,
+  threadUndoNoticeSummary,
   undoLatestThreadAction,
   useThreadUndoNotice,
 } from "../../hooks/showThreadUndoNotice";
@@ -18,8 +19,8 @@ const SHORT_SUMMARY = {
     msg`${plural(
       { count },
       {
-        "=1": "Settled,",
-        other: part`Settled ${{ count }},`,
+        "=1": "Done,",
+        other: part`Done ${{ count }},`,
       },
     )}`,
   Snoozed: ({ count }: { count: number }) =>
@@ -72,6 +73,7 @@ export function SidebarThreadUndoNotice() {
 
   return (
     <SidebarMenuItem
+      title={notice ? threadUndoNoticeSummary(notice, m) : undefined}
       className="@container flex min-w-0 flex-1"
       aria-hidden={!summary}
       inert={!summary}
@@ -84,7 +86,7 @@ export function SidebarThreadUndoNotice() {
         // second line that overflow hides, instead of truncating mid-word. Browse mode
         // reads the button first; the live announcement carries the full sentence.
         className={cn(
-          "flex h-6 min-w-0 flex-1 flex-row-reverse flex-wrap gap-x-1 overflow-hidden text-2xs leading-6 whitespace-nowrap text-sidebar-muted-foreground transition-opacity duration-200 ease-out starting:opacity-0",
+          "flex h-6 min-w-0 flex-1 flex-row-reverse flex-wrap gap-x-1 overflow-hidden text-2xs leading-6 whitespace-nowrap text-sidebar-muted-foreground transition-opacity starting:opacity-0",
           !summary && "opacity-0",
         )}
       >

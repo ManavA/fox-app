@@ -22,10 +22,10 @@ import type { MessageResolver } from "~/i18n/messages";
 const platformName = (platform: DevicePlatform) => (platform === "ios" ? "iOS" : "Android");
 
 const deviceHubDescription = msg(
-  "Enable this environment to open simulators and emulators, whether they run here or on a remote device host.",
+  "Enable this computer to open simulators and emulators, whether they run here or on a remote device host.",
 );
 const agentDeviceDescription = msg(
-  "Allow new agent sessions in this environment to start and control local and remote devices, with required tools set up automatically.",
+  "Allow new agent sessions on this computer to start and control local and remote devices, with required tools set up automatically.",
 );
 
 /** Platforms whose latest listing on a ready host may be missing devices. */
@@ -214,7 +214,7 @@ export function DeviceSetup(props: {
     <>
       <WizardHeader
         title={gt`Set up devices`}
-        description={gt`Review what runs on this environment before using simulators and emulators.`}
+        description={gt`Review what runs on this computer before using simulators and emulators.`}
       >
         <WizardSteps
           steps={[gt`Device hub`, gt`Simulators`, gt`Agent access`]}

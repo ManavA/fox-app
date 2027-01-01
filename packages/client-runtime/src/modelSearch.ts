@@ -13,6 +13,8 @@ export type ModelPickerSearchableModel = {
   shortName?: string;
   subProvider?: string;
   isFavorite?: boolean;
+  aliases?: ReadonlyArray<string> | undefined;
+  description?: string | undefined;
 };
 
 const MODEL_PICKER_FAVORITE_SCORE_BOOST = 24;
@@ -37,6 +39,8 @@ function getModelPickerSearchFields(
     buildModelPickerSearchText(model),
     slug,
     normalizeOptionalField(getProviderClient(model.driverKind)?.searchNames?.join(" ")),
+    normalizeOptionalField(model.aliases?.join(" ")),
+    normalizeOptionalField(model.description),
   ];
 }
 

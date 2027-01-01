@@ -214,6 +214,7 @@ interface StartThreadBootstrap {
     readonly plainProjectBaseBranch?: string;
     readonly branch?: string;
     readonly startFromOrigin?: boolean;
+    readonly includeChanges?: boolean;
     /** Tracked repositories to give a worktree; absent leaves the choice to the server. */
     readonly repositories?: ReadonlyArray<{ readonly path: string }>;
   };
@@ -320,6 +321,14 @@ export interface ReorderQueuedRunInput extends ThreadCommandInput {
   readonly beforeRunId: RunId | null;
 }
 
+export interface JoinQueuedRunsInput extends ThreadCommandInput {
+  readonly runIds: ReadonlyArray<RunId>;
+}
+
+export interface SplitQueuedRunInput extends ThreadCommandInput {
+  readonly runId: RunId;
+}
+
 export interface RetryWorkspacePreparationInput extends ThreadCommandInput {
   readonly runId: RunId;
   /** Starts from the copy of the base branch on that computer, without a fetch. */
@@ -330,6 +339,8 @@ export interface EditQueuedRunInput extends ThreadCommandInput {
   readonly modelSelection?: ModelSelection;
   readonly runId: RunId;
   readonly text: string;
+  /** The message's text when the edit began. */
+  readonly expectedText?: string | undefined;
   /**
    * Full replacement attachment list for the queued message. Omitted =
    * text-only edit that leaves attachments untouched.
@@ -954,6 +965,7 @@ export function bootstrapWorkspaceStrategy(input: StartThreadBootstrap | undefin
         ...(prepareWorktree.startFromOrigin === undefined
           ? {}
           : { startFromOrigin: prepareWorktree.startFromOrigin }),
+        ...(prepareWorktree.includeChanges === true ? { includeChanges: true } : {}),
         ...(prepareWorktree.repositories === undefined
           ? {}
           : { repositories: prepareWorktree.repositories }),
@@ -1401,6 +1413,28 @@ export const reorderQueuedRun = Effect.fn("EnvironmentCommands.reorderQueuedRun"
   });
 });
 
+export const joinQueuedRuns = Effect.fn("EnvironmentCommands.joinQueuedRuns")(function* (
+  input: JoinQueuedRunsInput,
+) {
+  return yield* dispatch({
+    type: "queued-runs.join",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    runIds: input.runIds,
+  });
+});
+
+export const splitQueuedRun = Effect.fn("EnvironmentCommands.splitQueuedRun")(function* (
+  input: SplitQueuedRunInput,
+) {
+  return yield* dispatch({
+    type: "queued-run.split",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    runId: input.runId,
+  });
+});
+
 export const retryWorkspacePreparation = Effect.fn("EnvironmentCommands.retryWorkspacePreparation")(
   function* (input: RetryWorkspacePreparationInput) {
     return yield* dispatch({
@@ -1426,6 +1460,7 @@ export const editQueuedRun = Effect.fn("EnvironmentCommands.editQueuedRun")(func
     threadId: input.threadId,
     runId: input.runId,
     text: input.text,
+    ...(input.expectedText === undefined ? {} : { expectedText: input.expectedText }),
     ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
     ...(attachments === undefined ? {} : { attachments }),
     ...(input.edit?.context && attachments

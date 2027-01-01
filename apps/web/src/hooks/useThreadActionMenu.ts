@@ -11,6 +11,11 @@ import {
 } from "../components/ThreadGroupDialog";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import {
+  readCanAddToProject,
+  useHomeKind,
+  useResultHomeActions,
+} from "../components/home/resultHome";
 import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
 import { openSaveAsSkillDialog } from "../components/skills/saveAsSkillDialogState";
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
@@ -117,6 +122,7 @@ export function useThreadActionMenu(input: {
     turnThreadIntoProject,
   } = useThreadActions();
   const setThreadGroups = useSetThreadGroups();
+  const resultHome = useResultHomeActions(threadRef);
   const regenerateThreadTitle = useOrchestrationCommand(threadEnvironment.regenerateTitle, {
     reportFailure: false,
   });
@@ -186,6 +192,7 @@ export function useThreadActionMenu(input: {
         snoozePresets,
         canShareWithGuest,
         canMoveWorkspace: canMoveThreadWorkspace(thread),
+        canAddToProject: readCanAddToProject(thread),
         canContinueElsewhere:
           threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
         canContinueInTerminal: readCanContinueInTerminal(thread),
@@ -303,10 +310,14 @@ export function useThreadActionMenu(input: {
         }
         case "settle":
           if (settleAndAdvance(threadRef)) return;
-          await reportFailure(m(msg("Failed to settle chat")), () => settleThread(threadRef));
+          await reportFailure(m(msg("Could not mark the chat as done")), () =>
+            settleThread(threadRef),
+          );
           return;
         case "unsettle":
-          await reportFailure(m(msg("Failed to un-settle chat")), () => unsettleThread(threadRef));
+          await reportFailure(m(msg("Could not mark the chat as not done")), () =>
+            unsettleThread(threadRef),
+          );
           return;
         case "unsnooze":
           await reportFailure(m(msg("Failed to wake chat")), () => unsnoozeThread(threadRef));
@@ -322,7 +333,7 @@ export function useThreadActionMenu(input: {
         }
         case "auto-settle:enabled":
         case "auto-settle:disabled":
-          await reportFailure(m(msg("Failed to update auto-settle")), () =>
+          await reportFailure(m(msg("Could not save when chats are done")), () =>
             setThreadAutoSettle(threadRef, action === "auto-settle:enabled"),
           );
           return;
@@ -348,6 +359,9 @@ export function useThreadActionMenu(input: {
           return;
         case "mark-unread":
           markThreadUnread(threadRef);
+          return;
+        case "add-to-project":
+          await resultHome.add(useHomeKind.getState().kind, { notice: true });
           return;
         case "move-workspace":
           openThreadWorkspaceDialog(threadRef, "project");

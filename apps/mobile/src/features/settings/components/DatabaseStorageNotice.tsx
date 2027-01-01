@@ -41,7 +41,7 @@ export function DatabaseStorageNotice({
       footer={
         recommendations.every((recommendation) => recommendation.reclaimable)
           ? gt`These databases still hold space freed by history cleanup.`
-          : gt`These databases still hold space freed by history cleanup. If a machine shows a command, run it there. It restarts the background service. Quit the desktop app first if it hosts the environment.`
+          : gt`These databases still hold space freed by history cleanup. If a computer shows a command, run it there. It restarts the background service. Quit the desktop app first if it hosts the computer.`
       }
     >
       {recommendations.map(({ environmentId, status, reclaimable }) => {

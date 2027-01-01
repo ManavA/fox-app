@@ -12,26 +12,28 @@ export interface ThreadUndoClaim {
 type UndoNotice = {
   readonly action: "Settled" | "Snoozed" | "Unpinned";
   readonly count?: number;
+  /** The title of the one chat. */
+  readonly name?: string;
   readonly sequence?: number;
   readonly claim: ThreadUndoClaim;
   readonly undo: () => Promise<void>;
 };
 
 const MESSAGES: Record<UndoNotice["action"], string> = {
-  Settled: msg("Settled chat"),
+  Settled: msg("Chat is done"),
   Snoozed: msg("Snoozed chat"),
   Unpinned: msg("Unpinned chat"),
 };
 
-function noticeMessage(action: UndoNotice["action"], count: number): string {
-  if (count <= 1) return m(MESSAGES[action]);
+function noticeMessage({ action, count = 1, name }: UndoNotice): string {
+  if (count <= 1) return m(name ? ThreadUndo.describeThreadUndo(action, name) : MESSAGES[action]);
   if (action === "Settled") {
     return m(
       msg`${plural(
         { count },
         {
-          one: part`Settled ${{ count }} chat`,
-          other: part`Settled ${{ count }} chats`,
+          one: part`${{ count }} chat is done`,
+          other: part`${{ count }} chats are done`,
         },
       )}`,
     );
@@ -88,7 +90,7 @@ export function showThreadUndoNotice(options: UndoNotice) {
   dismiss();
   notice = options;
   hideNoticeToast = showToast({
-    message: noticeMessage(options.action, options.count ?? 1),
+    message: noticeMessage(options),
     actionTitle: m(msg("Undo")),
     inSidebar: true,
     onAction: () => {

@@ -129,6 +129,24 @@ describe("admit", () => {
     expect(inviteOf(request, both)).toBe(invite);
     expect(inviteOf(request, settings({ INVITE_BEN: "a-long-enough-word-for-other" }))).toBeNull();
   });
+  it("passes a guest on to the room, which knows who vouches for it, but only to open", async () => {
+    const settings: GateSettings = { ...OPEN, access: "invite" };
+    const guest = { ...claim, room: phoneRoom, guest: true } as const;
+    expect(await ask(await signedClaim(phone, guest), {}, settings)).toMatchObject({ guest: true });
+    expect(await ask(await signedClaim(computer, guest), {}, settings)).toEqual({ reason: "bad" });
+    expect(
+      await ask(
+        await signedClaim(phone, { ...guest, do: "end" }),
+        {
+          method: "POST",
+          socket: false,
+          credential: `Fox ${await signedClaim(phone, { ...guest, do: "end" })}`,
+        },
+        settings,
+      ),
+    ).toEqual({ reason: "refused" });
+  });
+
   it("does not take a word that is short enough to guess", async () => {
     for (const word of ["summer2027", "a".repeat(20), "abcabcabcabcabcabcabcabc"]) {
       const settings = readSettings({ SERVICE: "on", ACCESS: "invite", INVITE_ANNA: word });

@@ -239,7 +239,7 @@ export function ProjectSettingsPanel({
   if (members.length === 0)
     return (
       <p className="p-8 text-sm text-muted-foreground">
-        <T>This checkout is no longer available in the selected project and environment.</T>
+        <T>This folder is no longer available in the selected project and computer.</T>
       </p>
     );
   const scopedGroup = scopeProjectSettingsGroup(selected, members);
@@ -396,7 +396,7 @@ function ProjectDetail({
           variant="outline"
           disabled={!editableIds.has(member.environmentId)}
           onClick={() => void removeMembers([member])}
-          aria-label={gt`Remove checkout ${{ path: member.workspaceRoot }}`}
+          aria-label={gt`Remove folder ${{ path: member.workspaceRoot }}`}
         >
           {gt({ context: "verb, removes a checkout" })`Remove`}
         </Button>
@@ -404,11 +404,11 @@ function ProjectDetail({
     </div>
   );
   const checkoutChoices = (
-    <SettingsSection title={gt`Checkouts`}>
+    <SettingsSection title={gt`Folders`}>
       <p className="px-3 py-2.5 text-xs text-muted-foreground sm:px-4">
         <T>
-          Grouping rule decides how each checkout joins project groups in the sidebar. Changing it
-          can move a checkout to a different project.
+          Grouping rule decides how each folder joins project groups in the sidebar. Changing it can
+          move a folder to a different project.
         </T>
       </p>
       {Array.from(checkoutsByEnvironment, ([environmentId, members]) => {
@@ -416,7 +416,7 @@ function ProjectDetail({
           return members.map((member) => (
             <SettingsRow
               key={member.physicalProjectKey}
-              title={member.environmentLabel ?? gt`Environment`}
+              title={member.environmentLabel ?? gt`Computer`}
               description={member.workspaceRoot}
               control={checkoutControls(member)}
             />
@@ -428,7 +428,7 @@ function ProjectDetail({
         const labels = environment
           ? settingsScopeEnvironmentLabels(environment, environments)
           : {
-              primary: firstMember.environmentLabel ?? gt`Environment`,
+              primary: firstMember.environmentLabel ?? gt`Computer`,
               secondary: environmentId,
             };
         return (
@@ -497,7 +497,7 @@ function ProjectDetail({
           {!canEditGroup ? (
             <p className="px-3 py-2 text-sm text-muted-foreground sm:px-4">
               {group.memberProjects.length > 1
-                ? gt`Shared settings require permission to change every checkout in this group.`
+                ? gt`Shared settings require permission to change every folder in this group.`
                 : gt`This connection cannot change this project.`}
             </p>
           ) : null}
@@ -674,19 +674,19 @@ function ProjectDetail({
           <SettingsRow
             title={
               hasOtherMembers
-                ? gt`Remove checkout`
+                ? gt`Remove folder`
                 : group.memberProjects.length > 1
                   ? gt`Remove this project everywhere`
                   : gt`Remove project`
             }
             description={
               hasOtherMembers
-                ? gt`Deletes the selected machine's checkout entries and their chats. Other machines and files on disk are not touched.`
+                ? gt`Deletes the selected computer's folders and their chats. Other computers and files on disk are not touched.`
                 : group.memberProjects.length > 1
                   ? gt`${plural(
                       { count: group.memberProjects.length },
                       {
-                        other: part`Deletes all ${{ count: group.memberProjects.length }} checkout entries and their chats on every machine. Files on disk are not touched.`,
+                        other: part`Deletes all ${{ count: group.memberProjects.length }} folders and their chats on every computer. Files on disk are not touched.`,
                       },
                     )}`
                   : gt`Deletes the project entry and its chats. Files on disk are not touched.`
@@ -700,7 +700,7 @@ function ProjectDetail({
               >
                 <Trash2Icon />
                 {hasOtherMembers
-                  ? gt`Remove checkout`
+                  ? gt`Remove folder`
                   : group.memberProjects.length > 1
                     ? gt`Remove all entries`
                     : gt`Remove project`}

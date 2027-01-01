@@ -285,7 +285,7 @@ export function T3ConnectUserProfilePage() {
   return (
     <ClerkUserProfilePage
       title="Fox Connect"
-      description={gt`Environments registered to your account. Connections on this device are managed in Settings.`}
+      description={gt`Computers registered to your account. Connections on this device are managed in Settings.`}
       action={
         <ClerkUserProfileRefreshButton
           disabled={deregisteringEnvironmentId !== null}
@@ -300,7 +300,7 @@ export function T3ConnectUserProfilePage() {
         {environmentsState.error ? (
           <div className="mb-4 border-t border-destructive/35 py-3 text-xs" role="alert">
             <p className="font-medium text-destructive-foreground">
-              <T>Could not load Fox Connect environments</T>
+              <T>Could not load Fox Connect computers</T>
             </p>
             <p className="mt-1 text-xs text-muted-foreground">{environmentsState.error}</p>
           </div>
@@ -308,7 +308,7 @@ export function T3ConnectUserProfilePage() {
 
         {isInitialLoad ? (
           <p className="border-t py-4 text-xs text-muted-foreground" role="status">
-            <T>Loading environments…</T>
+            <T>Loading computers…</T>
           </p>
         ) : environments.length > 0 ? (
           <ul className="border-t">
@@ -334,11 +334,11 @@ export function T3ConnectUserProfilePage() {
               </EmptyMedia>
               <EmptyHeader>
                 <EmptyTitle>
-                  <T>No Fox Connect environments</T>
+                  <T>No Fox Connect computers</T>
                 </EmptyTitle>
                 <EmptyDescription>
                   <T>
-                    Link an environment from its local Settings to make it available through Fox
+                    Link a computer from its local Settings to make it available through Fox
                     Connect.
                   </T>
                 </EmptyDescription>

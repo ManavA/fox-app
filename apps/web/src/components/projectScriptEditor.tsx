@@ -567,7 +567,7 @@ function ProjectScriptEditorForm({
             </div>
             <label className="flex items-center justify-between gap-3 rounded-md border border-border/70 px-3 py-2 text-sm dark:border-transparent dark:bg-white/[0.035]">
               <span>
-                <T>Run automatically on worktree creation</T>
+                <T>Run automatically on folder copy creation</T>
               </span>
               <Switch
                 checked={runOnWorktreeCreate}
@@ -590,7 +590,7 @@ function ProjectScriptEditorForm({
             </label>
             <label className="flex items-center justify-between gap-3 rounded-md border border-border/70 px-3 py-2 text-sm dark:border-transparent dark:bg-white/[0.035]">
               <span>
-                <T>Run in the chat's worktree when the chat settles</T>
+                <T>Run in the chat's folder copy when the chat is done</T>
               </span>
               <Switch
                 checked={runOnSettle}
@@ -599,7 +599,7 @@ function ProjectScriptEditorForm({
             </label>
             <label className="flex items-center justify-between gap-3 rounded-md border border-border/70 px-3 py-2 text-sm dark:border-transparent dark:bg-white/[0.035]">
               <span>
-                <T>Stop this action when the chat settles</T>
+                <T>Stop this action when the chat is done</T>
               </span>
               <Switch
                 checked={stopOnSettle}

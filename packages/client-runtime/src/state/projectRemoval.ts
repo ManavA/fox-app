@@ -47,8 +47,8 @@ export function planProjectRemoval<
             msg`${plural(
               { count: threadCount },
               {
-                one: part`Remove checkout "${{ label: targetLabel }}" and delete its ${{ count: threadCount }} chat?`,
-                other: part`Remove checkout "${{ label: targetLabel }}" and delete its ${{ count: threadCount }} chats?`,
+                one: part`Remove folder "${{ label: targetLabel }}" and delete its ${{ count: threadCount }} chat?`,
+                other: part`Remove folder "${{ label: targetLabel }}" and delete its ${{ count: threadCount }} chats?`,
               },
             )}`,
           )
@@ -62,13 +62,13 @@ export function planProjectRemoval<
             )}`,
           )
       : targetKind === "checkout"
-        ? resolve(msg`Remove checkout "${{ label: targetLabel }}"?`)
+        ? resolve(msg`Remove folder "${{ label: targetLabel }}"?`)
         : resolve(msg`Remove project "${{ label: targetLabel }}"?`),
     ...(singleMember
       ? [
           resolve(msg`Path: ${{ path: singleMember.workspaceRoot }}`),
           ...(singleMember.environmentLabel
-            ? [resolve(msg`Environment: ${{ environment: singleMember.environmentLabel }}`)]
+            ? [resolve(msg`Computer: ${{ environment: singleMember.environmentLabel }}`)]
             : []),
         ]
       : [resolve(msg`This removes ${{ count: members.length }} grouped project entries.`)]),

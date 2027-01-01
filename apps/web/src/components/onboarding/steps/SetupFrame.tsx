@@ -11,9 +11,8 @@ import { SharedTooltipTrigger } from "../../ui/shared-tooltip";
 import { SidebarInset } from "../../ui/sidebar";
 import { WorkspacePageHeader } from "../../WorkspacePageHeader";
 
-const FADE = "transition-opacity duration-300 starting:opacity-0 motion-reduce:transition-none";
-const STEP_FADE =
-  "*:transition-opacity *:duration-300 *:starting:opacity-0 motion-reduce:*:transition-none";
+const FADE = "transition-opacity starting:opacity-0 motion-reduce:transition-none";
+const STEP_FADE = "*:transition-opacity *:starting:opacity-0 motion-reduce:*:transition-none";
 
 /** One narrow column, wider where a step has tiles or a list. */
 const COLUMN = {
@@ -32,7 +31,8 @@ function useSetupStepNames(): Record<SetupStep, string> {
   return {
     look: gt({ context: "setup step, how the app looks" })`Look`,
     agents: gt`Agents and permissions`,
-    work: gt`Your work`,
+    try: gt`Sample project`,
+    work: gt`Folder`,
   };
 }
 
@@ -72,6 +72,8 @@ export function SetupFrame({
   back,
   skip,
   main,
+  second,
+  note,
   canClose,
   onClose,
   onEscape,
@@ -89,6 +91,10 @@ export function SetupFrame({
   readonly back: SetupAction | null;
   readonly skip: SetupAction | null;
   readonly main: SetupAction;
+  /** Another way on, beside the main one. */
+  readonly second?: SetupAction | undefined;
+  /** What skipping this step means. */
+  readonly note?: string | null | undefined;
   /** Indexing goes on without the page, so it holds the steps but not the way out. */
   readonly canClose: boolean;
   /** Leaves setup, for a person who opened it again. */
@@ -158,7 +164,7 @@ export function SetupFrame({
                       >
                         <span
                           className={cn(
-                            "h-1.5 rounded-full transition-[width,background-color] duration-300 motion-reduce:transition-none",
+                            "h-1.5 rounded-full transition-[width,background-color] motion-move motion-reduce:transition-none",
                             at === index
                               ? "w-7 bg-primary"
                               : at < index
@@ -202,8 +208,8 @@ export function SetupFrame({
             <div className={cn("w-full", STEP_FADE)}>{children}</div>
           </div>
         </div>
-        <footer className="flex h-28 shrink-0 flex-col items-center gap-1 px-6 pt-3">
-          <div className="flex items-center gap-3">
+        <footer className="flex min-h-28 shrink-0 flex-col items-center gap-1 px-6 pt-3">
+          <div className="flex flex-wrap items-center justify-center gap-3">
             {back === null ? null : (
               <Button
                 variant="outline"
@@ -223,6 +229,16 @@ export function SetupFrame({
             >
               {main.label}
             </Button>
+            {second === undefined ? null : (
+              <Button
+                variant="outline"
+                size="lg-pill"
+                disabled={busy || second.disabled}
+                onClick={second.onClick}
+              >
+                {second.label}
+              </Button>
+            )}
           </div>
           {skip === null ? null : (
             <Button
@@ -234,6 +250,7 @@ export function SetupFrame({
               {skip.label}
             </Button>
           )}
+          {note ? <p className="pb-2 text-center text-xs text-muted-foreground">{note}</p> : null}
         </footer>
       </div>
     </SidebarInset>

@@ -36,7 +36,7 @@ export function EnvironmentScreen() {
     return (
       <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
         <SettingsPage>
-          <Note>{m(msg("This environment is no longer saved on this device."))}</Note>
+          <Note>{m(msg("This computer is no longer saved on this device."))}</Note>
         </SettingsPage>
       </View>
     );
@@ -54,7 +54,7 @@ export function EnvironmentScreen() {
   const permissionNotice = outdated
     ? null
     : !connected
-      ? m(msg("Connect this environment to manage it."))
+      ? m(msg("Connect this computer to manage it."))
       : allowed
         ? null
         : failed || session === null || !session.authenticated
@@ -66,7 +66,7 @@ export function EnvironmentScreen() {
               },
               m,
             )
-          : m(msg("This connection does not have permission to manage the environment."));
+          : m(msg("This connection does not have permission to manage the computer."));
 
   return (
     <SettingsPage>
@@ -79,7 +79,7 @@ export function EnvironmentScreen() {
         />
         <ToggleRow
           title={m(msg({ context: "verb, keep the environment at the top" })`Pin`)}
-          description={m(msg("Pinned environments come first in environment pickers."))}
+          description={m(msg("Pinned computers come first in computer pickers."))}
           value={entry.pinned === true}
           onChange={(pinned) => setEnvironmentPinned(environmentId, pinned)}
         />

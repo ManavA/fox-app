@@ -38,7 +38,7 @@ export function DatabaseStorageNotice(props: { readonly targets: ReadonlyArray<S
         recommendations.every((recommendation) => recommendation.reclaimable)
           ? msg("These databases still hold space freed by history cleanup.")
           : msg(
-              "These databases still hold space freed by history cleanup. If a machine shows a command, run it there. It restarts the background service. Quit the desktop app first if it hosts the environment.",
+              "These databases still hold space freed by history cleanup. If a computer shows a command, run it there. It restarts the background service. Quit the desktop app first if it hosts the computer.",
             ),
       )}
     >

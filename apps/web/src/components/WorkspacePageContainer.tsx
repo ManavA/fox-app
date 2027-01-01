@@ -1,5 +1,6 @@
 import type { ComponentPropsWithoutRef } from "react";
 
+import { glideProps } from "~/motion";
 import { cn } from "../lib/utils";
 
 export type WorkspacePageWidth = "readable" | "wide" | "expanded";
@@ -22,6 +23,7 @@ export function WorkspacePageContainer({
         WIDTH_CLASS[width],
         className,
       )}
+      {...glideProps("content")}
       {...props}
     />
   );

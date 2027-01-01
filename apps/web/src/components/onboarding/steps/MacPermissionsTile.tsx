@@ -36,7 +36,7 @@ export function MacPermissionsTile({ environmentId }: { readonly environmentId: 
       <span
         aria-hidden
         className={cn(
-          "flex size-14 items-center justify-center rounded-2xl transition-colors duration-300",
+          "flex size-14 items-center justify-center rounded-2xl transition-colors",
           isReady ? "bg-success text-white" : "bg-primary/12 text-primary",
         )}
       >

@@ -44,6 +44,7 @@ import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as UpdateGap from "./UpdateGap.ts";
 import * as EventSink from "./EventSink.ts";
 import * as EventStore from "./EventStore.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -227,6 +228,60 @@ it.effect.each(["startup", "shutdown"] as const)(
       }
       assert.deepEqual(yield* projections.getRecoveryThreadIds("runtime"), []);
     }).pipe(Effect.provide(layerRecoveryTest)),
+);
+
+it.effect("an update between turns leaves queued turns ready, but not behind a cut turn", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const recovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
+    const between = yield* createThread("update-gap-between");
+    yield* createRun(between, "completed");
+    yield* createRun(between, "queued", { ordinal: 2, startedAt: null });
+    const asked = yield* createThread("update-gap-asked");
+    yield* createRun(asked, "running");
+    yield* createRun(asked, "queued", { ordinal: 2, startedAt: null });
+
+    yield* recovery.reconcile("shutdown");
+    yield* recovery.recover;
+
+    const queued = Effect.fnUntraced(function* (threadId: ThreadId) {
+      return (yield* projections.getThreadProjection(threadId)).runs.find(
+        (run) => run.ordinal === 2,
+      );
+    });
+    assert.equal((yield* queued(between))?.status, "queued");
+    assert.isNotTrue((yield* queued(between))?.queueHeld);
+    assert.isTrue((yield* queued(asked))?.queueHeld);
+    assert.isTrue(yield* projections.canStartQueuedRun(between));
+    assert.isFalse(yield* projections.canStartQueuedRun(asked));
+  }).pipe(
+    Effect.provideService(UpdateGap.KeepsQueuedTurns, true),
+    Effect.provide(layerRecoveryTest),
+  ),
+);
+
+it.effect("a message that waited only for an update stays ready after any restart", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const recovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
+    const waitsForUpdate = true as const;
+    const waiting = yield* createThread("update-now-waiting");
+    yield* createRun(waiting, "completed");
+    yield* createRun(waiting, "queued", { ordinal: 2, startedAt: null, waitsForUpdate });
+    const ordinary = yield* createThread("update-now-ordinary");
+    yield* createRun(ordinary, "completed");
+    yield* createRun(ordinary, "queued", { ordinal: 2, startedAt: null });
+    const cut = yield* createThread("update-now-cut");
+    yield* createRun(cut, "running");
+    yield* createRun(cut, "queued", { ordinal: 2, startedAt: null, waitsForUpdate });
+
+    yield* recovery.reconcile("shutdown");
+    yield* recovery.recover;
+
+    assert.isTrue(yield* projections.canStartQueuedRun(waiting));
+    assert.isFalse(yield* projections.canStartQueuedRun(ordinary));
+    assert.isFalse(yield* projections.canStartQueuedRun(cut));
+  }).pipe(Effect.provide(layerRecoveryTest)),
 );
 
 it.effect.each(["startup", "shutdown"] as const)(

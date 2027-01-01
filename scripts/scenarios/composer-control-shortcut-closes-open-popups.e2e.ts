@@ -6,7 +6,9 @@ test(
   "Composer control shortcut closes open popups before opening",
   WEB,
   async ({ t3, app, browser }) => {
-    await t3.project("demo");
+    await t3.project("demo", {
+      "t3.json": JSON.stringify({ defaultThreadEnvMode: "worktree" }),
+    });
     await t3.open("/");
 
     const branchTrigger = browser
@@ -26,10 +28,7 @@ test(
     await expect(branchSearch).toBeFocused();
 
     await browser.keyboard.press("ControlOrMeta+Shift+A");
-    await browser
-      .locator('[data-slot="menu-popup"]')
-      .filter({ hasText: "Allow commands and edits without prompts." })
-      .waitFor();
+    await browser.locator('[data-slot="menu-popup"]').filter({ hasText: "Never asks." }).waitFor();
 
     await app.screenshot("after-mode-shortcut");
     await expect(branchSearch).toHaveCount(0);

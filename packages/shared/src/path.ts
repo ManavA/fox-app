@@ -237,6 +237,9 @@ function isPastedFolderPath(value: string): boolean {
  * the text already there, because `~/'/a b'` would create that nested folder.
  */
 export function resolvePastedPath(previous: string, next: string): string {
+  // Someone who types a full path into a box that already holds the home folder.
+  if (previous.startsWith("~/") && next === "~/~/") return "~/";
+  if (previous === "~/" && next === "~//") return "/";
   const isTyping = next.startsWith(previous)
     ? next.length === previous.length + 1
     : previous.startsWith(next);

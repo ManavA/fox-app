@@ -117,9 +117,9 @@ vi.mock("../../state/entities", () => ({
 }));
 vi.mock("./settings-environment-filter", () => ({
   useSettingsEnvironmentFilter: () => ({
-    selectedTargets: [{ environmentId: "environment", label: "Environment" }],
+    selectedTargets: [{ environmentId: "environment", label: "Computer" }],
     availableTargets: [
-      { environmentId: "environment", label: "Environment" },
+      { environmentId: "environment", label: "Computer" },
       { environmentId: "target", label: "Target" },
     ],
     selectedProjectKey: null,
@@ -198,7 +198,7 @@ beforeEach(() => {
   const draft = editDraft(task);
   startScheduledTaskEditor({
     environmentId: EnvironmentId.make("environment"),
-    environmentLabel: "Environment",
+    environmentLabel: "Computer",
     draft: { ...draft, schedule: { ...draft.schedule, intervalMinutes: "60" } },
   });
   act(() =>

@@ -51,6 +51,12 @@ import {
   searchableThreadCondition,
 } from "./messageSearchIndex.ts";
 import { loadOlderSettledThreadsPage } from "./ShellStream.ts";
+import {
+  PLAIN_WORD_HIT_LIMIT,
+  plainWordTerms,
+  rankPlainWordMessages,
+  rankPlainWordRows,
+} from "./plainWordSearch.ts";
 import { withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlToken.ts";
 
 // When the user last wrote in the thread aliased `threads`, as the clients
@@ -92,6 +98,8 @@ const SearchRequest = Schema.Struct({
   match: Schema.NullOr(Schema.String),
   /** The CJK pair index's FTS5 query, or null. With both null, search scans messages instead. */
   cjkMatch: Schema.NullOr(Schema.String),
+  /** Rows a caller already picked from the index, as a JSON array. They stand in for a match. */
+  rowids: Schema.optional(Schema.String),
   /** Tokens every hit must contain, as typed or as their GLOB folding case and Latin accents. */
   substrings: Schema.fromJsonString(
     Schema.Array(
@@ -484,12 +492,13 @@ export const messageHitsQuery = (
     hitLimit,
     projectIds,
     excludedThreadIds,
+    rowids,
   }: typeof SearchRequest.Encoded,
 ) => {
   const index = sql.literal(
     cjkMatch === null ? "orchestration_v2_message_search" : "orchestration_v2_message_cjk_search",
   );
-  const indexMatch = cjkMatch ?? match;
+  const indexMatch = rowids ?? cjkMatch ?? match;
   const substringMissWithGlob = sql`
     instr(lower(message.text), json_extract(substring.value, '$.token')) = 0
       AND NOT (
@@ -531,9 +540,11 @@ export const messageHitsQuery = (
         : sql`few_hits AS MATERIALIZED (
             -- Unordered: any order finds every hit under the limit, and FTS5 reads
             -- ascending without first reversing each doclist.
-            SELECT ${index}.rowid AS rowid
-            FROM ${index}
-            WHERE ${index} MATCH ${indexMatch}
+            ${
+              rowids === undefined
+                ? sql`SELECT ${index}.rowid AS rowid FROM ${index} WHERE ${index} MATCH ${indexMatch}`
+                : sql`SELECT value AS rowid FROM json_each(${rowids})`
+            }
             LIMIT ${HIT_THREAD_PROBE_LIMIT + 1}
           ),`
     }
@@ -578,10 +589,12 @@ export const messageHitsQuery = (
         `
         : sql`,
           fts_hits AS (
-            SELECT ${index}.rowid AS rowid
-            FROM ${index}
-            WHERE ${index} MATCH ${indexMatch}
-            ORDER BY ${index}.rowid DESC
+            ${
+              rowids === undefined
+                ? sql`SELECT ${index}.rowid AS rowid FROM ${index} WHERE ${index} MATCH ${indexMatch}
+                    ORDER BY ${index}.rowid DESC`
+                : sql`SELECT value AS rowid FROM json_each(${rowids})`
+            }
             -- A CJK pair is common, and the words beside it are only checked below: a limit
             -- here would drop an older message holding all of them behind newer ones holding
             -- only the pair. Pair hits are read until enough pass, at most every message
@@ -1099,8 +1112,77 @@ export const make = Effect.gen(function* () {
     };
   });
 
+  // The words of a request in a sentence: no message must hold them all, rare ones count most.
+  const searchPlainWords = Effect.fn("ThreadSearch.searchPlainWords")(function* (
+    input: Parameters<ThreadSearch["Service"]["search"]>[0],
+  ) {
+    const terms = plainWordTerms(input.query);
+    if (terms.length === 0) return { matches: [] };
+    const { rows, rarity } = yield* read(
+      Effect.gen(function* () {
+        const [index] = yield* sql`
+          SELECT name FROM sqlite_master WHERE name = 'orchestration_v2_message_search'
+        `;
+        const none = { rows: [], rarity: new Map<string, number>() };
+        if (index === undefined) return none;
+        const [newest] = yield* sql<{ readonly rowid: number }>`
+          SELECT coalesce(max(rowid), 0) AS rowid FROM orchestration_v2_projection_messages
+        `;
+        const hits = yield* Effect.forEach(
+          [...new Set(terms.flatMap(({ stems }) => stems.map(({ stem }) => stem)))],
+          (stem) =>
+            sql<{ readonly rowid: number }>`
+              SELECT rowid FROM orchestration_v2_message_search
+              WHERE orchestration_v2_message_search MATCH ${`"${stem.replaceAll('"', '""')}"`}
+              ORDER BY rowid DESC LIMIT ${PLAIN_WORD_HIT_LIMIT}
+            `.pipe(Effect.map((found) => [stem, found.map(({ rowid }) => rowid)] as const)),
+        );
+        const { rowids, rarity } = rankPlainWordRows(terms, new Map(hits), newest?.rowid ?? 0);
+        if (rowids.length === 0) return none;
+        return {
+          rarity,
+          rows: yield* searchRows({
+            match: null,
+            cjkMatch: null,
+            substrings: [],
+            shortSpellings: [],
+            hitLimit: rowids.length,
+            rowids: `[${rowids.join(",")}]`,
+            projectIds: input.projectIds ?? null,
+            excludedThreadIds: [],
+          }),
+        };
+      }),
+    );
+    const ranked = rankPlainWordMessages(
+      terms,
+      rarity,
+      rows.map((row) => {
+        const readable = row.hasSearchText === 1 ? row.text : plainSearchText(row.text);
+        const text = readable.includes("/hooks/") ? withoutWebhookUrlToken(readable) : readable;
+        return { row, threadId: row.threadId, text };
+      }),
+    );
+    return {
+      matches: ranked
+        .slice(0, input.limit ?? 50)
+        .map(({ message: { row, text }, quality, offset, hits }) => ({
+          hits,
+          threadId: row.threadId,
+          messageId: row.messageId,
+          projectId: row.projectId,
+          source: row.source,
+          snippet: buildSearchSnippet(text, offset),
+          messageCreatedAt: row.messageCreatedAt,
+          quality,
+        })),
+    };
+  });
+
   const search: ThreadSearch["Service"]["search"] = (input) =>
-    searchMessages({ ...input, projectIds: input.projectIds ?? null });
+    input.plainWords === true
+      ? searchPlainWords(input)
+      : searchMessages({ ...input, projectIds: input.projectIds ?? null });
 
   const rankTitles = Effect.fn("ThreadSearch.rankTitles")(function* <
     Row extends CachedSubject,

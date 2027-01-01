@@ -38,7 +38,7 @@ export function npmReleaseFailureMessage(
     ? new ServerNpmReleaseError({ reason: resolve(error.reason) }).message
     : resolve(
         msg(
-          "Could not check this environment's npm registry. Check the connection and registry settings.",
+          "Could not check this computer's npm registry. Check the connection and registry settings.",
         ),
       );
 }

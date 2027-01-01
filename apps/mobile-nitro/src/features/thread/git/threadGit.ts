@@ -302,7 +302,7 @@ export function createThreadWorktree(
   return mutate(
     target,
     "create_worktree",
-    m(msg("Creating worktree")),
+    m(msg("Creating folder copy")),
     async () => {
       const result = await runAtomCommand(
         appAtomRegistry,

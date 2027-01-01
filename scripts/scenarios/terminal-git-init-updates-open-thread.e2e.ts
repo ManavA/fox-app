@@ -22,9 +22,8 @@ test(
       const projectId = /Added project (\S+) /.exec(added.stdout)?.[1];
       if (!projectId) throw new Error("The fixture project was not added.");
       t3.trackProject(projectId);
-      await t3.open("/");
-      await screen.getByRole("button", "New chat in demo", { exact: true }).first().tap();
-      const checkout = screen.getByRole("button", "Checkout", { exact: true });
+      await t3.open(await t3.thread({ project, title: "Open chat", messages: ["Start"] }));
+      const checkout = screen.getByRole("button", "Folder", { exact: true });
       await checkout.tap();
       const initialize = screen.getByRole("menuitem", "Initialize Git", { exact: true });
       await initialize.waitFor();

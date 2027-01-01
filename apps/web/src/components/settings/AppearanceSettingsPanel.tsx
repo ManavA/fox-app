@@ -6,14 +6,13 @@ import {
   DEFAULT_UNIFIED_SETTINGS,
   type ChatWidth,
   type HtmlPreviewWidth,
+  type MotionStyle,
   type EffortDisplay,
   type EnvironmentIdentificationMode,
   MAX_APPEARANCE_CONTRAST,
   MAX_GLASS_OPACITY,
-  MAX_PANEL_ANIMATION_DURATION_MS,
   MIN_APPEARANCE_CONTRAST,
   MIN_GLASS_OPACITY,
-  MIN_PANEL_ANIMATION_DURATION_MS,
 } from "@t3tools/contracts/settings";
 import {
   resolveSidebarStageBackdropVariant,
@@ -36,7 +35,6 @@ import {
 import { useSearchableSetting, useSettingsSubsection } from "./settingsSearch";
 import { AppLookPicker } from "./AppLookPicker";
 import { AdvancedSettings } from "./AdvancedSettings";
-import { PanelAnimationsPreview } from "./PanelAnimationsPreview";
 import { TypographySection } from "./TypographySettings";
 import { SidebarRowLayoutRow } from "./SidebarRowLayoutRow";
 
@@ -80,6 +78,12 @@ const CHAT_WIDTH_LABELS: Record<ChatWidth, string | Msg> = {
   comfortable: msg("Comfortable"),
   wide: msg("Wide"),
   full: msg({ context: "chat width" })`Full`,
+};
+
+const MOTION_LABELS: Record<MotionStyle, string | Msg> = {
+  snappy: msg("Snappy"),
+  natural: msg("Natural"),
+  off: msg("Off"),
 };
 
 const HTML_PREVIEW_WIDTH_LABELS: Record<HtmlPreviewWidth, string | Msg> = {
@@ -133,7 +137,7 @@ export function AppearanceSettingsPanel() {
       ? gt`Only built-in themes show artwork, so this theme shows the version pill.`
       : gt`Only built-in themes show artwork.`
     : environmentStageVariant
-      ? gt`Choose how Dev and Nightly environments are identified.`
+      ? gt`Choose how Dev and Nightly computers are identified.`
       : gt`Show Dev or Nightly artwork in the sidebar header.`;
   const glassOpacityRatio =
     (settings.glassOpacity - MIN_GLASS_OPACITY) / (MAX_GLASS_OPACITY - MIN_GLASS_OPACITY);
@@ -147,13 +151,6 @@ export function AppearanceSettingsPanel() {
   const appearanceContrastSliderStyle = {
     "--settings-slider-progress": `${appearanceContrastRatio * 100}%`,
     "--settings-slider-fill-offset": `${0.5 - appearanceContrastRatio}rem`,
-  } as CSSProperties;
-  const panelAnimationDurationRatio =
-    (settings.panelAnimationDurationMs - MIN_PANEL_ANIMATION_DURATION_MS) /
-    (MAX_PANEL_ANIMATION_DURATION_MS - MIN_PANEL_ANIMATION_DURATION_MS);
-  const panelAnimationDurationSliderStyle = {
-    "--settings-slider-progress": `${panelAnimationDurationRatio * 100}%`,
-    "--settings-slider-fill-offset": `${0.5 - panelAnimationDurationRatio}rem`,
   } as CSSProperties;
 
   return (
@@ -425,70 +422,45 @@ export function AppearanceSettingsPanel() {
             />
           }
         />
-        <AdvancedSettings
-          targetIds={[
-            searchableSetting("panel-animations").id,
-            searchableSetting("environment-identification").id,
-          ]}
-        >
-          <SettingsRow
-            {...searchableSetting("panel-animations")}
-            description={gt`Set how fast panels open and close.`}
-            control={
-              <div className="grid w-full grid-cols-[5rem_minmax(0,1fr)] items-center gap-3 sm:w-auto sm:grid-cols-[7rem_13rem] sm:gap-4">
-                <PanelAnimationsPreview durationMs={settings.panelAnimationDurationMs} />
-                <div className="flex w-full items-center gap-3">
-                  <output
-                    className="min-w-16 rounded-md bg-muted px-2 py-1 text-center font-mono text-xs font-medium tabular-nums text-foreground"
-                    htmlFor="panel-animation-duration"
-                  >
-                    {settings.panelAnimationDurationMs} ms
-                  </output>
-                  <input
-                    aria-label={gt`Panel animation duration`}
-                    className="settings-slider min-w-0 flex-1"
-                    id="panel-animation-duration"
-                    max={MAX_PANEL_ANIMATION_DURATION_MS}
-                    min={MIN_PANEL_ANIMATION_DURATION_MS}
-                    onChange={(event) => {
-                      const panelAnimationDurationMs = Number(event.currentTarget.value);
-                      if (
-                        Number.isInteger(panelAnimationDurationMs) &&
-                        panelAnimationDurationMs >= MIN_PANEL_ANIMATION_DURATION_MS &&
-                        panelAnimationDurationMs <= MAX_PANEL_ANIMATION_DURATION_MS
-                      ) {
-                        updateSettings({ panelAnimationDurationMs });
-                      }
-                    }}
-                    step={25}
-                    style={panelAnimationDurationSliderStyle}
-                    type="range"
-                    value={settings.panelAnimationDurationMs}
-                  />
-                </div>
-              </div>
-            }
-            resetAction={
-              settings.panelAnimationDurationMs !==
-              DEFAULT_UNIFIED_SETTINGS.panelAnimationDurationMs ? (
-                <SettingResetButton
-                  ariaLabel={gt`Reset panel animations to default`}
-                  onClick={() =>
-                    updateSettings({
-                      panelAnimationDurationMs: DEFAULT_UNIFIED_SETTINGS.panelAnimationDurationMs,
-                    })
-                  }
-                />
-              ) : null
-            }
-          />
+        <SettingsRow
+          {...searchableSetting("motion")}
+          resetAction={
+            settings.motion !== DEFAULT_UNIFIED_SETTINGS.motion ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset movement to default`}
+                onClick={() => updateSettings({ motion: DEFAULT_UNIFIED_SETTINGS.motion })}
+              />
+            ) : null
+          }
+          control={
+            <div className="w-full sm:w-40">
+              <Select
+                value={settings.motion}
+                onValueChange={(value) => {
+                  if (value === "snappy" || value === "natural" || value === "off")
+                    updateSettings({ motion: value });
+                }}
+              >
+                <SelectTrigger size="sm" className="w-full min-w-0" aria-label={gt`Movement`}>
+                  <SelectValue>{m(MOTION_LABELS[settings.motion])}</SelectValue>
+                </SelectTrigger>
+                <SelectPopup align="end" alignItemWithTrigger={false}>
+                  <SelectItem value="snappy">{gt`Snappy (default)`}</SelectItem>
+                  <SelectItem value="natural">{m(MOTION_LABELS.natural)}</SelectItem>
+                  <SelectItem value="off">{m(MOTION_LABELS.off)}</SelectItem>
+                </SelectPopup>
+              </Select>
+            </div>
+          }
+        />
+        <AdvancedSettings targetIds={[searchableSetting("environment-identification").id]}>
           <SettingsRow
             {...searchableSetting("environment-identification")}
             description={environmentIdentificationDescription}
             resetAction={
               settings.environmentIdentificationMode !== DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE ? (
                 <SettingResetButton
-                  ariaLabel={gt`Reset environment identification to default`}
+                  ariaLabel={gt`Reset computer identification to default`}
                   onClick={() =>
                     updateSettings({
                       environmentIdentificationMode: DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE,
@@ -510,7 +482,7 @@ export function AppearanceSettingsPanel() {
                 <SelectTrigger
                   size="sm"
                   className="w-full sm:w-40"
-                  aria-label={gt`Environment identification`}
+                  aria-label={gt`Computer identification`}
                 >
                   <SelectValue>{environmentIdentificationLabel}</SelectValue>
                 </SelectTrigger>

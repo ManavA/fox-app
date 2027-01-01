@@ -89,7 +89,7 @@ export const siblingServers = (settings: ServerSettings | null, mode: McpServerF
     ? projectMcpServerConfigs(settings, mode.projectId)
     : (settings?.mcpServers ?? {});
 
-export const EVERY_AGENT_NOTE = msg("Every agent in this environment gets it.");
+export const EVERY_AGENT_NOTE = msg("Every agent on this computer gets it.");
 export const PROJECT_AGENTS_NOTE = msg("Only agents working in this project get it.");
 
 export function initialDraft(
@@ -210,7 +210,7 @@ export function draftProblemCopy(problem: McpServerDraftProblem): string {
     case "clientId":
       return msg("Enter the client ID you registered.");
     case "clientSecret":
-      return msg("Enter the client secret again. It stays on the environment that has it.");
+      return msg("Enter the client secret again. It stays on the computer that has it.");
     case "issuer":
     case "tokenEndpoint":
       return msg("Enter an http:// or https:// URL.");
@@ -224,7 +224,7 @@ export function draftProblemCopy(problem: McpServerDraftProblem): string {
 }
 
 /** Mobile's note under the variables; web sets the reference in code type. */
-export const VARIABLE_REFERENCE_HINT = msg`Write ${{ reference: "${NAME}" }} to read a value from the environment's variables instead of saving it here.`;
+export const VARIABLE_REFERENCE_HINT = msg`Write ${{ reference: "${NAME}" }} to read a value from the computer's variables instead of saving it here.`;
 
 /** The form's section that holds the field with the problem. */
 export function draftProblemSection(

@@ -47,7 +47,7 @@ function RepositoriesChecklist(props: { readonly draft: NewChatDraft }) {
           <Text key="hint" fontSize={13} color={theme.secondary} numberOfLines={0}>
             {selection.needsChoice
               ? m(msg("Choose the repositories this chat works on."))
-              : m(msg("Each gets its own worktree on the chat's branch."))}
+              : m(msg("Each gets its own folder copy on the chat's branch."))}
           </Text>
           <View key="bulk" layout={{ flexDirection: "row", gap: 8 }}>
             <Button

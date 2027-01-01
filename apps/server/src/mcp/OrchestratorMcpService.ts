@@ -133,6 +133,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
+import { DesktopHandoff } from "../desktopHandoff.ts";
 import * as ServerConfig from "../config.ts";
 import { makeCommitsLeftOut } from "./WorktreeCommits.ts";
 import { RaceWorkerPrompt } from "../orchestration-v2/Orchestrator.ts";
@@ -282,6 +283,8 @@ export interface OrchestratorMcpServiceShape {
       readonly quiet?: true;
       readonly raceMessageId?: MessageId | undefined;
       readonly worktreeBase?: string;
+      /** `worktreeBase` is a snapshot of files, which the copy gets uncommitted. */
+      readonly worktreeSnapshot?: boolean;
       readonly swarmWorker?: true;
       readonly swarmDepth?: number;
       readonly swarmBase?: { readonly cwd: string; readonly commit: string };
@@ -1851,6 +1854,7 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const digest = yield* Digest.Digest;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+  const updateHold = yield* DesktopHandoff;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const providerAdapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
   const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
@@ -2013,6 +2017,7 @@ const make = Effect.gen(function* () {
       caller.parent !== undefined && threadId === caller.parent.thread.id
         ? caller.parent
         : yield* loadTargetThread(scope, threadId);
+    if (target !== caller.parent) yield* updateHold?.needs(threadId) ?? Effect.void;
     return { ...caller, target } as const;
   });
 
@@ -2134,6 +2139,7 @@ const make = Effect.gen(function* () {
           : `Thread ${threadId} was not found.`,
       );
     }
+    if (shell.id !== parent?.thread.id) yield* updateHold?.needs(shell.id) ?? Effect.void;
     const input = { projectId: shell.projectId, threadId: shell.id };
     // Acknowledging a caller's child-task result matches it against every run and transfer.
     if (
@@ -3902,6 +3908,7 @@ const make = Effect.gen(function* () {
         workspaceStrategy = {
           type: "worktree",
           baseRef: input.worktreeBase === undefined && branchAtBase ? branch : base.commitSha,
+          ...(input.worktreeSnapshot === true ? { snapshot: base.commitSha } : {}),
           startFromOrigin: false,
           // Past its cap the launch's default selection takes no nested repository. A parent in a
           // worktree keeps the launch default: its saved selection may name untracked folders.
@@ -4940,7 +4947,7 @@ const make = Effect.gen(function* () {
         scope.client?.linked === true
           ? Math.min(MAX_WAIT_TIMEOUT_MS, Math.max(1, input.timeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS))
           : yield* validateThreadWaitTimeoutMs(input.timeoutMs);
-      const result = yield* threadManagement
+      const waiting = threadManagement
         .waitForThread({
           projectId: target.thread.projectId,
           threadId: input.threadId,
@@ -4951,6 +4958,7 @@ const make = Effect.gen(function* () {
           ...(input.untilOutput === true ? { untilOutput: true } : {}),
         })
         .pipe(Effect.mapError(threadManagementFailure));
+      const result = yield* updateHold?.needsWhile(input.threadId, waiting) ?? waiting;
       const status = result.run === null ? "idle" : runOutcome(result.run);
       // A task's first run carries no task id; the child's untagged runs continue that task
       // until it has a result.

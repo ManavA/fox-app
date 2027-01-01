@@ -270,7 +270,7 @@ describe("EnvironmentProviderSettings routing", () => {
     await expect
       .element(page.getByRole("navigation").getByRole("button", { name: /Antigravity/ }))
       .toBeVisible();
-    await expect.element(screen.getByText(/needs a paid Grok Build plan/i)).toBeVisible();
+    await expect.element(screen.getByText(/a paid Grok Build plan/i)).toBeVisible();
     await expect.element(screen.getByRole("link", { name: "Sign in to Grok Build" })).toBeVisible();
   });
 

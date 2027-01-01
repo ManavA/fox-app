@@ -54,6 +54,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Button, InlineButton } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import {
+  clientVersionUpdateHint,
   resolveServerConfigVersionMismatch,
   resolveServerSelfUpdateCapability,
   supportsDesktopAppUpdate,
@@ -214,6 +215,8 @@ export function SavedBackendListRow({
     serverUpdateState.status === "running" && serverUpdateState.stage === "resuming";
   const status = savedBackendStatus(environment, messages);
   const serverVersion = environment.serverConfig?.environment.serverVersion ?? null;
+  const clientUpdateHint =
+    enabled && isConnected ? clientVersionUpdateHint(serverVersion, undefined, messages) : null;
   // Discovery empties its map on every refresh, so hold the last descriptor
   // seen or the glyph would blink back to the generic one each time.
   const relayDiscovery = useRelayEnvironmentDiscovery();
@@ -259,6 +262,7 @@ export function SavedBackendListRow({
     // The headline below names the failure in full.
     diagnosis ? null : resumingServerUpdate ? gt`Restarting` : status.text,
     enabled && versionMismatch ? (isConnected ? serverVersion : lastKnownVersion) : null,
+    clientUpdateHint,
   ]
     .filter((value): value is string => value !== null)
     .join(" · ");
@@ -281,7 +285,9 @@ export function SavedBackendListRow({
   }${
     versionMismatch
       ? `\n${isConnected ? gt`Update available: ${{ serverVersion: versionMismatch.serverVersion }} → ${{ clientVersion: versionMismatch.clientVersion }}` : lastKnownVersion}`
-      : ""
+      : clientUpdateHint === null
+        ? ""
+        : `\n${clientUpdateHint}`
   }`;
 
   return (
@@ -336,7 +342,7 @@ export function SavedBackendListRow({
             <ChevronRightIcon
               aria-hidden
               className={cn(
-                "size-3 shrink-0 transition-transform duration-150 motion-reduce:transition-none",
+                "size-3 shrink-0 transition-transform motion-move motion-reduce:transition-none",
                 routesOpen && "rotate-90",
               )}
             />
@@ -355,7 +361,7 @@ export function SavedBackendListRow({
             <ChevronRightIcon
               aria-hidden
               className={cn(
-                "size-3 shrink-0 transition-transform duration-150 motion-reduce:transition-none",
+                "size-3 shrink-0 transition-transform motion-move motion-reduce:transition-none",
                 permissionsOpen && "rotate-90",
               )}
             />
@@ -579,8 +585,8 @@ export function LocalEnvironmentMcpUrlRow({ entry }: { readonly entry: Connectio
             : tunnelAvailable
               ? gt`Give this URL to a hosted agent, such as ChatGPT: ${{ url: mcpUrl }}`
               : loopback
-                ? gt`Give this URL to an agent running on this machine: ${{ url: mcpUrl }}`
-                : gt`Give this URL to an agent that can reach this environment: ${{ url: mcpUrl }}`
+                ? gt`Give this URL to an agent running on this computer: ${{ url: mcpUrl }}`
+                : gt`Give this URL to an agent that can reach this computer: ${{ url: mcpUrl }}`
       }
       control={
         <Button size="sm" variant="outline" onClick={() => copyMcpUrl(mcpUrl, { url: mcpUrl })}>
@@ -813,10 +819,10 @@ function ConfiguredCloudLinkRow({
             ? gt`Fox Connect tunnel disabled`
             : gt`Fox Connect unlinked`,
         description: enabled
-          ? gt`This environment is available through Fox Connect.`
+          ? gt`This computer is available through Fox Connect.`
           : publishAgentActivity
             ? gt`The managed tunnel was removed. Agent activity publishing stays on.`
-            : gt`This environment is no longer available through Fox Connect.`,
+            : gt`This computer is no longer available through Fox Connect.`,
       });
     }
     setIsUpdating(false);
@@ -831,8 +837,8 @@ function ConfiguredCloudLinkRow({
         type: "success",
         title: enabled ? gt`Agent activity enabled` : gt`Agent activity disabled`,
         description: enabled
-          ? gt`This environment publishes agent activity to your mobile clients.`
-          : gt`This environment will stop publishing agent activity.`,
+          ? gt`This computer publishes agent activity to your mobile clients.`
+          : gt`This computer will stop publishing agent activity.`,
       });
     }
     setIsUpdatingPreference(false);
@@ -850,8 +856,8 @@ function ConfiguredCloudLinkRow({
         type: "success",
         title: enabled ? gt`Webhooks held while offline` : gt`Webhooks no longer held`,
         description: enabled
-          ? gt`Fox Connect keeps webhook requests for up to 24 hours while this environment is offline.`
-          : gt`Requests to an offline environment now fail. Anything already held is still delivered.`,
+          ? gt`Fox Connect keeps webhook requests for up to 24 hours while this computer is offline.`
+          : gt`Requests to an offline computer now fail. Anything already held is still delivered.`,
       });
     }
     setIsUpdatingPreference(false);
@@ -866,18 +872,18 @@ function ConfiguredCloudLinkRow({
             connectDenial !== undefined && !managedTunnelActive
               ? connectDenial
               : signedOut
-                ? gt`Sign in to make this environment available to your other devices through Fox Connect.`
+                ? gt`Sign in to make this computer available to your other devices through Fox Connect.`
                 : linkRevoked
-                  ? gt`This environment was removed from Fox Connect. Turn it on to link it again.`
+                  ? gt`This computer was removed from Fox Connect. Turn it on to link it again.`
                   : managedTunnelActive
                     ? reachability?.status === "unreachable"
-                      ? gt`Fox Connect is on, but other devices cannot reach this environment.`
+                      ? gt`Fox Connect is on, but other devices cannot reach this computer.`
                       : reachability?.status === "reachable"
-                        ? gt`This environment is available to your other devices through Fox Connect.`
+                        ? gt`This computer is available to your other devices through Fox Connect.`
                         : gt`Fox Connect is on. Reachability has not been checked yet.`
                     : managedTunnelOutOfSync
-                      ? gt`Fox Connect is out of sync. This environment is linked only to publish agent activity, so other devices cannot connect. Turn Fox Connect on to repair it.`
-                      : gt`Make this environment available to your other devices through Fox Connect.`
+                      ? gt`Fox Connect is out of sync. This computer is linked only to publish agent activity, so other devices cannot connect. Turn Fox Connect on to repair it.`
+                      : gt`Make this computer available to your other devices through Fox Connect.`
           }
           status={operationError ?? cloudLinkState.error ?? reachabilityStatus}
           managed={managedTunnelActive ? undefined : connectDenial}
@@ -912,7 +918,7 @@ function ConfiguredCloudLinkRow({
       ) : linkRevoked ? (
         <SettingsRow
           title={setting("t3-connect").title}
-          description={gt`This environment was removed from Fox Connect. Run \`fox-app connect link\` on the host to link it again.`}
+          description={gt`This computer was removed from Fox Connect. Run \`fox-app connect link\` on the host to link it again.`}
         />
       ) : (
         <SettingsRow
@@ -947,11 +953,11 @@ function ConfiguredCloudLinkRow({
       {managedTunnelActive && !signedOut ? (
         <SettingsRow
           title={setting("hold-webhooks-while-offline").title}
-          description={gt`Keep webhook requests for up to 24 hours while this environment is offline, then deliver them. Off: Fox Connect only forwards requests and stores nothing.`}
+          description={gt`Keep webhook requests for up to 24 hours while this computer is offline, then deliver them. Off: Fox Connect only forwards requests and stores nothing.`}
           managed={connectDenial}
           control={
             <CloudLinkSwitch
-              ariaLabel={gt`Hold webhook requests while this environment is offline`}
+              ariaLabel={gt`Hold webhook requests while this computer is offline`}
               checked={holdWebhooksWhileOffline}
               disabled={switchDisabled}
               disabledReason={disabledReason}
@@ -1031,12 +1037,12 @@ function EmptyRemoteEnvironments({ cloudEnabled = true }: { readonly cloudEnable
       </EmptyMedia>
       <EmptyHeader>
         <EmptyTitle>
-          <T>No saved remote environments</T>
+          <T>No saved other computers</T>
         </EmptyTitle>
         <EmptyDescription>
           {cloudEnabled
-            ? gt`Click “Add environment” to pair another environment, or connect one from Fox Connect.`
-            : gt`Click “Add environment” to pair another environment.`}
+            ? gt`Click “Add computer” to pair another computer, or connect one from Fox Connect.`
+            : gt`Click “Add computer” to pair another computer.`}
         </EmptyDescription>
       </EmptyHeader>
     </Empty>

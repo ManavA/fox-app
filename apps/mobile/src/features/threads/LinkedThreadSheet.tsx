@@ -82,7 +82,7 @@ function ActivityRow(props: {
     : shownItem.type === "command_execution"
       ? toolCallLines({ command: shownItem.input })
       : shownItem.type === "dynamic_tool"
-        ? toolCallLines({ args: shownItem.input })
+        ? toolCallLines({ toolName: shownItem.toolName, args: shownItem.input })
         : shownItem.type === "file_search"
           ? toolCallLines({ args: { pattern: shownItem.pattern } })
           : shownItem.type === "web_search"
@@ -287,7 +287,7 @@ export function LinkedThreadView(props: {
   const via =
     useEnvironments().environments.find(
       (environment) => environment.environmentId === target.viaEnvironmentId,
-    )?.label ?? gt`this environment`;
+    )?.label ?? gt`this computer`;
   // The stream runs only while this screen is the one being looked at.
   const focused = useIsFocused();
   const appActive = useSyncExternalStore(subscribeAppState, appIsActive);

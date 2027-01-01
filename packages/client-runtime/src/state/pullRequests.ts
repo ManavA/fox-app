@@ -1423,6 +1423,7 @@ export function createLinkedPullRequestSummaryAtomFamily<R, E>(
       execute: (input) => routedRequest(WS_METHODS.pullRequestsSummary, input),
       staleTimeMs: 60_000,
       refreshIntervalMs: 60_000,
+      refreshWaitsForPerson: true,
       idleTtlMs: LINKED_PULL_REQUEST_IDLE_TTL_MS,
       refreshTrigger: refRefreshTrigger,
       isFinal: (summary) => summary.state === "merged",
@@ -1611,6 +1612,7 @@ export function createPullRequestEnvironmentAtoms<R, E>(
         // request's title and description stay editable. Longer than the server's 60 s detail
         // cache: at 60 s a re-read races that cache's expiry and can get the old answer again.
         refreshIntervalMs: 65_000,
+        refreshWaitsForPerson: true,
         refreshTrigger: refRefreshTrigger,
         onAnswer: (target, value, registry) =>
           Effect.sync(() => {
@@ -1816,7 +1818,7 @@ export function createPullRequestEnvironmentAtoms<R, E>(
     const prepared = yield* SubscriptionRef.get(supervisor.prepared);
     if (Option.isNone(prepared)) {
       return yield* new EnvironmentHttpConnectionNotReadyError({
-        ...translatableMessage(msg("The environment HTTP connection is not ready.")),
+        ...translatableMessage(msg("The computer HTTP connection is not ready.")),
       });
     }
     return yield* loader.load(prepared.value, input);

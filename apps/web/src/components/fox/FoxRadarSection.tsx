@@ -24,11 +24,11 @@ export function FoxRadarSection({ ready, workspace, checkouts }: FoxRadarSection
   return (
     <FoxSection title={gt`Other work`} status={radar.status}>
       {radar.status === "unknown" ? (
-        <p>{gt`Fox could not compare this branch with other checkouts.`}</p>
+        <p>{gt`Fox could not compare this branch with other folders.`}</p>
       ) : radar.status === "not_needed" ? (
-        <p>{gt`No other checkout has work to compare.`}</p>
+        <p>{gt`No other folder has work to compare.`}</p>
       ) : radar.rows.length === 0 ? (
-        <p>{gt`No other checkout changes the code this branch changes.`}</p>
+        <p>{gt`No other folder changes the code this branch changes.`}</p>
       ) : (
         <RadarRows ready={ready} workspace={workspace} checkouts={checkouts} />
       )}
@@ -157,8 +157,8 @@ function RadarRow({
           {gt`${plural(
             { count: threads.length - 1 },
             {
-              one: part`${{ count: threads.length - 1 }} more chat works in this checkout.`,
-              other: part`${{ count: threads.length - 1 }} more chats work in this checkout.`,
+              one: part`${{ count: threads.length - 1 }} more chat works in this folder.`,
+              other: part`${{ count: threads.length - 1 }} more chats work in this folder.`,
             },
           )}`}
         </span>
@@ -180,8 +180,8 @@ function RadarRow({
         {dirty === undefined
           ? null
           : dirty
-            ? gt`The other checkout has uncommitted work, which this check includes.`
-            : gt`The other checkout has no uncommitted work.`}
+            ? gt`The other folder has uncommitted work, which this check includes.`
+            : gt`The other folder has no uncommitted work.`}
       </p>
     </li>
   );

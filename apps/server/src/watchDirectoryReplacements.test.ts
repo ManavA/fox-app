@@ -53,11 +53,12 @@ const makeSilentWatchBackend = (options?: {
 };
 
 it.effect.each([
-  { name: "another directory", folder: "elsewhere", linkedStat: "other" },
-  { name: "a directory that is gone", folder: "gone", linkedStat: "missing" },
+  { name: "another directory", folder: "elsewhere", linkedStat: "other", quiet: 0, within: 1 },
+  { name: "a missing directory", folder: "gone", linkedStat: "missing", quiet: 0, within: 1 },
+  { name: "another one after a rest", folder: "late", linkedStat: "other", quiet: 180, within: 5 },
 ] as const)(
   "follows a directory replaced by a link to $name when its parent watch reports nothing",
-  ({ folder, linkedStat }) =>
+  ({ folder, linkedStat, quiet, within }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -125,12 +126,13 @@ it.effect.each([
         Effect.forkScoped,
       );
       yield* Queue.take(acquisitions);
+      yield* TestClock.adjust(`${quiet} seconds`);
 
       // Replaced by a link with no parent event: only the next probe can see it.
       linked = true;
       links.set(entry, target);
       if (linkedStat === "missing") missing.add(entry);
-      yield* TestClock.adjust("1 second");
+      yield* TestClock.adjust(`${within} seconds`);
       yield* Queue.take(acquisitions);
       assert.equal(yield* Queue.size(acquisitions), 0);
 

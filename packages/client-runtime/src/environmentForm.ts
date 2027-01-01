@@ -179,12 +179,10 @@ export const environmentFormFixedNote = ({
   listed.length < 2
     ? null
     : reached.size > 0
-      ? msg(
-          "The details stay the same until every chosen environment has them. Edit them afterwards.",
-        )
+      ? msg("The details stay the same until every chosen computer has them. Edit them afterwards.")
       : doubtful
         ? msg(
-            "The last save may have reached an environment that isn't connected. Untick it to change the details.",
+            "The last save may have reached a computer that isn't connected. Untick it to change the details.",
           )
         : null;
 
@@ -208,7 +206,7 @@ export function environmentFormProblem(
             environments: waiting.map(({ environment }) => environment.label).join(", "),
           }}`
         : waiting[0]!.blocked === NOT_CONNECTED
-          ? msg("The environment is not connected.")
+          ? msg("The computer is not connected.")
           : waiting[0]!.blocked!,
     );
   }
@@ -218,6 +216,6 @@ export function environmentFormProblem(
   }
   if (!attempted || chosen.length > 0 || complete) return undefined;
   return resolve(
-    several ? msg("Choose at least one environment.") : msg("The environment is not connected."),
+    several ? msg("Choose at least one computer.") : msg("The computer is not connected."),
   );
 }

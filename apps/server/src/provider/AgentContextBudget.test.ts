@@ -36,6 +36,7 @@ import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as IssueService from "../issue/IssueService.ts";
 import * as IssueTrackerConnections from "../issue/IssueTrackerConnections.ts";
 import * as IssueTrackerRegistry from "../issue/IssueTrackerRegistry.ts";
+import * as ResultHome from "../home/ResultHome.ts";
 import * as Swarms from "../swarm/Swarms.ts";
 import * as LaunchNotices from "../mcp/LaunchNotices.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
@@ -84,6 +85,7 @@ import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as PullRequestProviderRegistry from "../pullRequest/PullRequestProviderRegistry.ts";
 import * as PullRequestReadCache from "../pullRequest/PullRequestReadCache.ts";
 import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReviewGuideService.ts";
+import * as PageChanges from "../pageChanges/PageChanges.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as HostResources from "../resourceTelemetry/HostResources.ts";
 import * as NativeTelemetryClient from "../resourceTelemetry/NativeTelemetryClient.ts";
@@ -101,6 +103,7 @@ import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as VcsProjectConfig from "../vcs/VcsProjectConfig.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
 import * as WorkflowForge from "../workflows/WorkflowForge.ts";
+import * as TaughtTasks from "../taughtTasks/TaughtTasks.ts";
 import * as WorkflowOffers from "../workflows/WorkflowOffers.ts";
 import * as WorkflowPages from "../workflows/WorkflowPages.ts";
 import * as LayoutCommandApprovals from "../workspace/LayoutCommandApprovals.ts";
@@ -323,8 +326,19 @@ const layerPeersAndHandoff = Layer.mergeAll(
 
 const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provide(Swarms.layer),
+  Layer.provide(ResultHome.layer),
+  // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- Only the tools' texts are read; no task is run.
+  Layer.provide(Layer.mock(TaughtTasks.TaughtTasks)({})),
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provide(PullRequestSyncReactor.layer),
+  Layer.provide(
+    Layer.succeed(PageChanges.PageChanges, {
+      watch: () => Stream.never,
+      compare: () => Effect.never,
+      compareForAgent: () => Effect.never,
+      picturePath: () => "",
+    }),
+  ),
   Layer.provide(layerPeersAndHandoff),
 );
 

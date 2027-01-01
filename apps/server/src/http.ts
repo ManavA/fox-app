@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts/auth";
 import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@t3tools/contracts/chatAttachment";
 import {
+  DESKTOP_HANDOFF_GAP_PARAM,
   DESKTOP_HANDOFF_HEADER,
   DESKTOP_SERVICE_ACTIVITY_PATH,
   DesktopServiceActivity,
@@ -18,6 +19,7 @@ import {
   ServiceRestartInput,
 } from "@t3tools/contracts/desktopBootstrap";
 import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
+import { PACKED_ASSET_SUFFIX, unpackAsset } from "@t3tools/shared/packedAsset";
 import { isDevProxiedPath } from "@t3tools/shared/devProxy";
 import {
   injectMcpAppCookieBootstrap,
@@ -86,6 +88,7 @@ import {
 } from "./assets/AttachmentUpload.ts";
 import * as IdleSwitch from "./background/IdleSwitch.ts";
 import * as KeepAwake from "./background/KeepAwake.ts";
+import * as UpdateGap from "./orchestration-v2/UpdateGap.ts";
 import * as RunningWork from "./background/RunningWork.ts";
 import * as BrowserTraceCollector from "./observability/BrowserTraceCollector.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
@@ -817,9 +820,12 @@ export const layerPrepareDesktopHandoffRoute = HttpRouter.add(
     const gate = yield* DesktopHandoff;
     if (!gate || !id || id.length > 64) return HttpServerResponse.empty({ status: 400 });
     let blockers: ReadonlyArray<RunningWork.RunningWork> = RunningWork.UNKNOWN_WORK;
+    const url = HttpServerRequest.toURL(request);
+    const gap = Option.isSome(url) ? url.value.searchParams.get(DESKTOP_HANDOFF_GAP_PARAM) : null;
+    if (gap === "hold") yield* gate.hold;
     const ready = yield* gate.prepare(
       id,
-      RunningWork.list.pipe(
+      (gap === null ? RunningWork.list : RunningWork.listTurns).pipe(
         Effect.timeout("1 second"),
         Effect.map((work) => {
           blockers = work;
@@ -828,7 +834,10 @@ export const layerPrepareDesktopHandoffRoute = HttpRouter.add(
         Effect.orElseSucceed(() => false),
       ),
     );
-    if (ready) return HttpServerResponse.empty({ status: 204 });
+    if (ready) {
+      if (gap === "hold") yield* UpdateGap.note;
+      return HttpServerResponse.empty({ status: 204 });
+    }
     return yield* encodeDesktopServiceActivity({ working: true, blockers }, { status: 409 });
   }),
 );
@@ -842,6 +851,7 @@ export const layerReleaseDesktopHandoffRoute = HttpRouter.add(
     const id = request.headers[DESKTOP_HANDOFF_HEADER];
     const gate = yield* DesktopHandoff;
     if (id && gate) yield* gate.release(id);
+    yield* UpdateGap.forget;
     return HttpServerResponse.empty({ status: 204 });
   }),
 );
@@ -1180,6 +1190,36 @@ const openStaticFile = Effect.fn("openStaticFile")(function* (filePath: string) 
   return info.type === "File" ? { file, info } : null;
 });
 
+const servePackedStaticFile = Effect.fn("servePackedStaticFile")(function* (
+  packedPath: string,
+  info: FileSystem.File.Info,
+  contentType: string,
+  cacheControl: string,
+) {
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const modifiedAt = Option.getOrUndefined(info.mtime);
+  const etag = modifiedAt && weakFileEtag(info.size, modifiedAt.getTime());
+  const headers = {
+    "Cache-Control": cacheControl,
+    Vary: "Accept-Encoding",
+    ...(etag === undefined ? {} : { ETag: etag }),
+  };
+  if (matchesConditionalHeaders({ ifNoneMatch: request.headers["if-none-match"], etag })) {
+    return HttpServerResponse.empty({ status: 304, headers });
+  }
+  const packed = yield* fileSystem.readFile(packedPath);
+  const acceptsGzip = /(?:^|,)\s*gzip\s*(?:,|;(?!\s*q=0(?:\.0*)?\s*(?:,|$))|$)/i.test(
+    request.headers["accept-encoding"] ?? "",
+  );
+  return acceptsGzip
+    ? HttpServerResponse.uint8Array(packed, {
+        headers: { ...headers, "Content-Encoding": "gzip" },
+        contentType,
+      })
+    : HttpServerResponse.uint8Array(yield* unpackAsset(packed), { headers, contentType });
+});
+
 const streamStaticFile = (file: FileSystem.File, size: bigint) =>
   Stream.unfold(
     0n,
@@ -1198,20 +1238,11 @@ const SPA_FRAME_HEADERS = {
   "X-Frame-Options": "DENY",
 };
 
-function acceptsPackagedGzip(header: string | undefined) {
-  const codings = new Map(
-    (header ?? "")
-      .toLowerCase()
-      .split(",")
-      .map((entry) => {
-        const [coding, ...parameters] = entry.trim().split(";");
-        const weight = parameters.find((parameter) => parameter.trimStart().startsWith("q="));
-        return [coding?.trim(), weight === undefined ? 1 : Number(weight.trim().slice(2))] as const;
-      }),
-  );
-  const quality = codings.get("gzip") ?? codings.get("*") ?? 0;
-  return quality > 0 && quality <= 1;
-}
+// A hash-like name is not enough: custom static files can use the same naming pattern.
+const isImmutableAsset = (relativePath: string, buildAssets: ReadonlySet<string>) =>
+  /^assets\/.+-[\w-]{8}\.[^/]+$/.test(relativePath) && buildAssets.has(relativePath);
+const cacheControlFor = (relativePath: string, buildAssets: ReadonlySet<string>) =>
+  isImmutableAsset(relativePath, buildAssets) ? "public, max-age=31536000, immutable" : "no-cache";
 
 const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
   function* (
@@ -1261,9 +1292,6 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
     const rawStaticRelativePath = staticRequestPath.replace(/^[/\\]+/, "");
     const hasRawLeadingParentSegment = rawStaticRelativePath.startsWith("..");
     const staticRelativePath = path.normalize(rawStaticRelativePath).replace(/^[/\\]+/, "");
-    if (staticRelativePath.endsWith(".fox-gzip")) {
-      return HttpServerResponse.empty({ status: 404 });
-    }
     const hasPathTraversalSegment = staticRelativePath.startsWith("..");
     if (
       staticRelativePath.length === 0 ||
@@ -1292,58 +1320,16 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
     }
 
     let opened = yield* openStaticFile(filePath);
-    const packed =
-      !opened && staticRelativePath.startsWith("assets/")
-        ? yield* openStaticFile(filePath + ".fox-gzip")
-        : undefined;
+    const packedPath = `${filePath}${PACKED_ASSET_SUFFIX}`;
+    const packed = opened ? null : yield* openStaticFile(packedPath);
     if (packed) {
-      const contentType = Option.getOrElse(
-        Mime.getType(filePath),
-        () => "application/octet-stream",
+      const packedName = path.relative(staticRoot, filePath).replaceAll("\\", "/");
+      return yield* servePackedStaticFile(
+        packedPath,
+        packed.info,
+        Option.getOrElse(Mime.getType(filePath), () => "application/octet-stream"),
+        cacheControlFor(packedName, immutableBuildAssets),
       );
-      const modified = Option.getOrUndefined(packed.info.mtime);
-      const etag = modified && weakFileEtag(packed.info.size, modified.getTime());
-      const headers = {
-        "Cache-Control": immutableBuildAssets.has(staticRelativePath)
-          ? "public, max-age=31536000, immutable"
-          : "no-cache",
-        Vary: "Accept-Encoding",
-        ...(etag && { ETag: etag }),
-      };
-      if (matchesConditionalHeaders({ ifNoneMatch: request.headers["if-none-match"], etag })) {
-        return HttpServerResponse.empty({ status: 304, headers });
-      }
-      if (acceptsPackagedGzip(request.headers["accept-encoding"])) {
-        if (request.method === "HEAD" || packed.file !== null) {
-          return HttpServerResponse.stream(
-            request.method === "HEAD" || packed.file === null
-              ? Stream.empty
-              : streamStaticFile(packed.file, packed.info.size),
-            {
-              headers: { ...headers, "Content-Encoding": "gzip" },
-              contentType,
-              contentLength: Number(packed.info.size),
-            },
-          );
-        }
-        const fs = yield* FileSystem.FileSystem;
-        return HttpServerResponse.uint8Array(yield* fs.readFile(filePath + ".fox-gzip"), {
-          headers: { ...headers, "Content-Encoding": "gzip" },
-          contentType,
-        });
-      }
-      if (request.method === "HEAD") {
-        return HttpServerResponse.empty({ headers: { ...headers, "Content-Type": contentType } });
-      }
-      const fs = yield* FileSystem.FileSystem;
-      const compressed = yield* fs.readFile(filePath + ".fox-gzip");
-      const bytes = yield* Effect.callback<Buffer, "invalid-packaged-gzip">((resume) => {
-        NodeZlib.gunzip(compressed, (error, value) => {
-          resume(error ? Effect.fail("invalid-packaged-gzip") : Effect.succeed(value));
-        });
-      }).pipe(Effect.orElseSucceed(() => undefined));
-      if (bytes === undefined) return HttpServerResponse.empty({ status: 500 });
-      return HttpServerResponse.uint8Array(bytes, { headers, contentType });
     }
     if (!opened) {
       filePath = path.resolve(staticRoot, "index.html");
@@ -1359,13 +1345,9 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
     );
     const isHtml = mimeType === "text/html";
 
-    // A hash-like name is not enough: custom static files can use the same naming pattern.
     const relativePath = path.relative(staticRoot, filePath).replaceAll("\\", "/");
-    const immutable =
-      !isHtml &&
-      /^assets\/.+-[\w-]{8}\.[^/]+$/.test(relativePath) &&
-      immutableBuildAssets.has(relativePath);
-    const cacheControl = immutable ? "public, max-age=31536000, immutable" : "no-cache";
+    const immutable = !isHtml && isImmutableAsset(relativePath, immutableBuildAssets);
+    const cacheControl = cacheControlFor(relativePath, immutableBuildAssets);
     const validators = (info: FileSystem.File.Info) => {
       // Deployments can preserve HTML size and mtime while changing its bundle URLs.
       const modifiedAt = isHtml ? undefined : Option.getOrUndefined(info.mtime);
@@ -1458,6 +1440,8 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
   },
   Effect.catchTags({
     PlatformError: () =>
+      Effect.succeed(HttpServerResponse.text("Internal Server Error", { status: 500 })),
+    PackedAssetError: () =>
       Effect.succeed(HttpServerResponse.text("Internal Server Error", { status: 500 })),
   }),
 );

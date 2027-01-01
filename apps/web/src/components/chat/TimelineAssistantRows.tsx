@@ -1,6 +1,7 @@
 import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { formatWholeSecondsDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import type { RunId } from "@t3tools/contracts/baseSchemas";
+import { PageChangesRow } from "../pageChanges/PageChangesRow";
 import { AssistantTurnProof } from "../proof/ThreadProofs";
 import { htmlRenderCitation } from "@t3tools/client-runtime/html-render-citation";
 import { ReadAloudButton, toastReadAloudError } from "./ReadAloudButton";
@@ -34,9 +35,11 @@ import { ThreadFindTimelineContext } from "./ThreadFindProvider";
 import { HtmlRenderFrame } from "./HtmlRenderFrame";
 import { McpAppFrame } from "./McpAppFrame";
 import { readResponseSubagents, useAssistantMessageText } from "../../state/entities";
+import { RememberButton } from "../memory/RememberButton";
 import { MessageCopyButton } from "./MessageCopyButton";
 import { AssistantCitationSource } from "./AssistantCitationSource";
 import { resolveAssistantMessageCopyState } from "./MessagesTimeline.logic";
+import { RunStepsButton } from "./steps/RunStepsButton";
 import { cn } from "~/lib/utils";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
 import { readEnvironmentThreadsWithFamily, readThreadTurnItems } from "../../state/entities";
@@ -57,7 +60,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   const readAloudId = `${ctx.routeThreadKey}:${row.message.id}`;
   const emptyResponse = !row.message.streaming && text.trim().length === 0;
   const finalAnswer = row.showAssistantMeta || row.assistantMetaBelow;
-  const messageText = emptyResponse && !row.suppressEmptyResponse ? gt`(empty response)` : text;
+  const messageText = emptyResponse ? gt`(empty response)` : text;
 
   return (
     <>
@@ -68,7 +71,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
         <MessageAuthorHeading>Fox</MessageAuthorHeading>
         {finalAnswer ? (
           <div className="mb-2 flex items-center gap-2 border-t border-border pt-2 text-xs font-medium app-terminal-look:hidden">
-            <T>Answer</T>
+            {row.stopped ? <T>Stopped here</T> : <T>Answer</T>}
           </div>
         ) : null}
         <div
@@ -160,6 +163,9 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
           />
         ) : null}
       </div>
+      {row.showAssistantMeta && ctx.threadRef && row.message.runId ? (
+        <PageChangesRow threadRef={ctx.threadRef} runId={row.message.runId} />
+      ) : null}
       {row.assistantMetaBelow ? null : <AssistantTurnProof messageId={row.message.id} />}
     </>
   );
@@ -277,8 +283,9 @@ export function AssistantMetaTimelineRow({
 }: {
   row: Extract<TimelineRow, { kind: "assistant-meta" }>;
 }) {
+  const { threadRef } = use(TimelineRowCtx);
   return (
-    <div className="px-1">
+    <div className="px-1" data-calm="">
       <AssistantMessageMeta
         className="mt-0.5"
         projectedItem={row.projectedItem}
@@ -287,6 +294,9 @@ export function AssistantMetaTimelineRow({
         copyStreaming={row.assistantCopyStreaming}
         alwaysVisible
       />
+      {threadRef && row.message.runId ? (
+        <PageChangesRow threadRef={threadRef} runId={row.message.runId} />
+      ) : null}
       <AssistantTurnProof messageId={row.message.id} />
     </div>
   );
@@ -319,11 +329,15 @@ function AssistantMessageMeta({
           ? ""
           : undefined
       }
+      data-calm-reveal={
+        alwaysVisible && (projectedItem == null || projectedItem.item.status === "completed")
+          ? ""
+          : undefined
+      }
       className={cn(
-        "flex items-center gap-2 text-xs tabular-nums transition-opacity duration-200",
-        alwaysVisible
-          ? "opacity-100"
-          : "opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100 has-[[aria-describedby]]:opacity-100",
+        "flex items-center gap-2 text-xs tabular-nums transition-opacity",
+        !alwaysVisible &&
+          "opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100 has-[[aria-describedby]]:opacity-100",
         className,
       )}
     >
@@ -338,9 +352,20 @@ function AssistantMessageMeta({
       {projectedItem?.item.type === "assistant_message" ? (
         <AssistantForkButton projectedItem={projectedItem} />
       ) : null}
+      {projectedItem?.item.runId ? (
+        <RunStepsButton
+          environmentId={ctx.activeThreadEnvironmentId}
+          threadId={projectedItem.sourceThreadId}
+          threadRef={ctx.threadRef}
+          runId={projectedItem.item.runId}
+        />
+      ) : null}
       {!message.streaming && projectedItem ? (
         <AssistantReplyButton message={message} itemId={projectedItem.sourceItemId} />
       ) : null}
+      {copyStreaming ? null : (
+        <RememberButton threadRef={ctx.threadRef} text={message.text ?? ""} />
+      )}
       {!copyStreaming && message.text?.trim() && (
         <ReadAloudButton
           id={`${ctx.routeThreadKey}:${message.id}`}

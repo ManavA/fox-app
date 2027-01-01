@@ -359,7 +359,7 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
     if (!followsThreadBranch) return null;
     return runSelectedThreadGitMutation(
       "create_worktree",
-      m(msg("Creating worktree")),
+      m(msg("Creating folder copy")),
       async ({ thread, project }) => {
         const result = await createWorktree({
           environmentId: thread.environmentId,

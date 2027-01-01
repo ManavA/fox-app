@@ -280,8 +280,8 @@ export function SourceControlWritingSettingsSection() {
                   value={allInstructions ?? ""}
                   onChange={(event) => setAllInstructions(event.target.value)}
                   rows={4}
-                  aria-label={gt`Custom commit and pull request instructions for all selected environments`}
-                  placeholder={gt`Write the instructions each selected environment should use.`}
+                  aria-label={gt`Custom commit and pull request instructions for all selected computers`}
+                  placeholder={gt`Write the instructions each selected computer should use.`}
                 />
                 <Button
                   size="sm"
@@ -360,7 +360,7 @@ export function SourceControlWritingSettingsSection() {
             control={
               !hasServerTargets ? (
                 <span className="text-sm text-muted-foreground">
-                  <T>Connect an environment to choose its review guide model.</T>
+                  <T>Connect a computer to choose its review guide model.</T>
                 </span>
               ) : (
                 <div className="flex flex-wrap items-center justify-end gap-2">
@@ -548,14 +548,14 @@ export function SourceControlWritingSettingsSection() {
           serverScoped
           settingKeys={["sourceControlWriterModelSelection"]}
           {...setting("source-control-writer-model")}
-          description={gt`Model for commit messages, pull request text, and branch or bookmark names. When disabled, use the text generation model configured for this environment.`}
+          description={gt`Model for commit messages, pull request text, and branch or bookmark names. When disabled, use the text generation model configured for this computer.`}
           control={
             !hasServerTargets ? (
               <span className="text-sm text-muted-foreground">
                 {configPending ? (
                   <T>Loading…</T>
                 ) : (
-                  <T>Connect an environment to choose its source control writer model.</T>
+                  <T>Connect a computer to choose its source control writer model.</T>
                 )}
               </span>
             ) : (

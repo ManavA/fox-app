@@ -169,8 +169,17 @@ function GeneratorForm({ id, form }: { readonly id: number; readonly form: TextG
   const m = useMessages();
   const navigation = useSettingsNavigation();
   const { environments } = useProviderAccounts();
-  const { targets, secretSources, problems, asksBaseUrl, needsKey, storedKey, keyNote, generator } =
-    textGeneratorView(form, environments, m);
+  const {
+    targets,
+    secretSources,
+    problems,
+    asksBaseUrl,
+    usesKey,
+    needsKey,
+    storedKey,
+    keyNote,
+    generator,
+  } = textGeneratorView(form, environments, m);
   const { editing } = form;
   const { fixed } = targets;
   const saving = form.choice.saving.size > 0;
@@ -268,14 +277,21 @@ function GeneratorForm({ id, form }: { readonly id: number; readonly form: TextG
         ) : null}
         {editing === null ? (
           <GroupedSection key="service" title={m(msg("Service"))} separated>
-            {TEXT_GENERATOR_PRESETS.map((preset) => (
+            {TEXT_GENERATOR_PRESETS.filter(
+              (preset) =>
+                preset.kind !== "local" ||
+                environments.some(
+                  (environment) =>
+                    environment.config?.environment.capabilities.localTextGenerator === true,
+                ),
+            ).map((preset) => (
               <ChoiceRow
                 key={preset.id}
                 leading={<TextGeneratorIcon config={preset} />}
                 title={preset.id === "custom" ? m(msg("Custom")) : m(preset.label)}
                 selected={form.preset === preset.id}
                 disabled={fixed}
-                onPress={() => change({ preset: preset.id })}
+                onPress={() => change({ preset: preset.id, baseUrl: preset.baseUrl })}
               />
             ))}
           </GroupedSection>
@@ -305,22 +321,24 @@ function GeneratorForm({ id, form }: { readonly id: number; readonly form: TextG
             onChange={(label) => change({ label })}
           />
         </GroupedSection>
-        {secretValueSections(m, {
-          title: keyLabel,
-          setting: {
-            label: keyLabel,
-            description:
-              keyNote ?? m(msg("Stored on the environment and never returned to the app.")),
-            placeholder: undefined,
-            secret: true,
-            stored: storedKey,
-          },
-          draft: form.key,
-          sources: secretSources,
-          problem: form.attempted ? problems.get("key") : undefined,
-          saving: fixed,
-          onChange: (key) => change({ key }),
-        })}
+        {usesKey
+          ? secretValueSections(m, {
+              title: keyLabel,
+              setting: {
+                label: keyLabel,
+                description:
+                  keyNote ?? m(msg("Stored on the computer and never returned to the app.")),
+                placeholder: undefined,
+                secret: true,
+                stored: storedKey,
+              },
+              draft: form.key,
+              sources: secretSources,
+              problem: form.attempted ? problems.get("key") : undefined,
+              saving: fixed,
+              onChange: (key) => change({ key }),
+            })
+          : null}
       </SettingsPage>
     </View>
   );
@@ -335,6 +353,8 @@ export function TextGeneratorScreen() {
   const { environments, online } = useProviderAccounts();
   const [page, setPage] = useState(() => matrixPage(generatorKey));
   const { row, page: shown } = followMatrixRow(buildTextGeneratorRows(environments, m), page);
+  const connection =
+    row?.config.kind === "local" ? textGeneratorHost(row.config) : (row?.config.baseUrl ?? "");
   if (shown !== page) setPage(shown);
   const [busy, setBusy] = useState<"test" | "remove" | null>(null);
   const [tested, setTested] = useState<{ readonly problem: string | null } | null>(null);
@@ -383,7 +403,7 @@ export function TextGeneratorScreen() {
         {row === undefined ? (
           <Note key="none">
             {online.length === 0
-              ? m(msg("Connect an environment to change its settings."))
+              ? m(msg("Connect a computer to change its settings."))
               : m(msg("This text generator no longer exists."))}
           </Note>
         ) : (
@@ -411,10 +431,10 @@ export function TextGeneratorScreen() {
               />
               <StatusRow
                 title={m(msg("Connection"))}
-                line={row.config.baseUrl}
+                line={connection}
                 onPress={() => {
                   if (editable.length === 0) {
-                    void showReason(m(msg("Connection")), row.config.baseUrl);
+                    void showReason(m(msg("Connection")), connection);
                     return;
                   }
                   setTested(null);
@@ -450,7 +470,7 @@ export function TextGeneratorScreen() {
               </GroupedSection>
             ),
             single ? null : (
-              <GroupedSection key="environments" separated title={m(msg("Environments"))}>
+              <GroupedSection key="environments" separated title={m(msg("Computers"))}>
                 {sortMatrixEnvironments(row, environments).map((environment) => {
                   const lock = lockOf(environment);
                   return (
@@ -533,7 +553,7 @@ export function TextGeneratorModelsScreen() {
   const empty = loading
     ? m(msg("Loading…"))
     : cells.length === 0
-      ? m(msg("Connect an environment that has this text generator turned on."))
+      ? m(msg("Connect a computer that has this text generator turned on."))
       : query.trim() !== ""
         ? m(msg("No models match"))
         : problem === null

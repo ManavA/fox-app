@@ -11,11 +11,12 @@ import {
 } from "@t3tools/contracts/terminal";
 import { terminalProgramStatusLabel } from "@t3tools/shared/terminalLabelsCopy";
 import { msg, useMessages } from "gt-react";
-import { CircleAlertIcon, CircleDotIcon, CircleCheckIcon } from "lucide-react";
+import { CircleAlertIcon, CircleCheckIcon } from "lucide-react";
 import { TERMINAL_PROGRAM_COLOR_CLASS } from "../components/terminal/TerminalProgramIcon";
 import { useState } from "react";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { observeIntersection } from "../lib/observeIntersection";
+import { WorkingMark } from "../components/ui/working-mark";
 import { cn } from "../lib/utils";
 import { useEnvironmentScope } from "../state/session";
 import { terminalEnvironment } from "../state/terminal";
@@ -70,7 +71,7 @@ export function WorkspaceTerminalMark({ status }: { status: TerminalProgramStatu
   if (status === undefined || status.state === "idle") return null;
   const Mark =
     status.state === "working"
-      ? CircleDotIcon
+      ? WorkingMark
       : status.state === "blocked" || status.state === "error"
         ? CircleAlertIcon
         : CircleCheckIcon;

@@ -84,7 +84,7 @@ describe("liveActivityPreferences", () => {
   it.effect("restores only the device preference when an environment update fails", () => {
     const otherConnection = { ...connection, environmentId: "env-2" as EnvironmentId };
     updateEnvironment.mockImplementationOnce(() =>
-      Effect.fail(new CloudEnvironmentLinkError({ message: "environment update failed" })),
+      Effect.fail(new CloudEnvironmentLinkError({ message: "computer update failed" })),
     );
 
     return Effect.gen(function* () {

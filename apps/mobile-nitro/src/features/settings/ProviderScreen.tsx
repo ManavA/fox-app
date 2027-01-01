@@ -126,7 +126,7 @@ export function ProviderScreen() {
       <ProviderPage>
         <TextBlock
           title={m(msg("Device unavailable"))}
-          lines={[m(msg("This environment is no longer saved on this device."))]}
+          lines={[m(msg("This computer is no longer saved on this device."))]}
         />
       </ProviderPage>
     );
@@ -319,7 +319,7 @@ function ProviderDetail(props: {
         projectScoped
           ? m(
               msg(
-                "The settings below apply to the whole environment. Select All projects to change them.",
+                "The settings below apply to the whole computer. Select All projects to change them.",
               ),
             )
           : undefined,

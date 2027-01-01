@@ -2260,3 +2260,22 @@ it("streams TeX, scrolls a wide display formula, and copies the authored source"
     expect(chatMarkdownClipboardPayload(selection)?.text).toBe(source);
   }
 });
+
+it("keeps the punctuation after an inline command with its chip at the line edge", async () => {
+  await using screen = await render(
+    <ChatMarkdown agent cwd={undefined} text={"Run `git diff`."} />,
+  );
+  const paragraph = screen.container.querySelector("p")!;
+  const command = paragraph.querySelector("code")!;
+  const punctuation = document.createRange();
+  punctuation.selectNode(command.nextSibling!);
+  const fullWidth =
+    punctuation.getBoundingClientRect().right - paragraph.getBoundingClientRect().left;
+  const commandWidth =
+    command.getBoundingClientRect().right - paragraph.getBoundingClientRect().left;
+  paragraph.style.width = `${(fullWidth + commandWidth) / 2}px`;
+  expect(paragraph.textContent).toBe("Run git diff.");
+  expect(punctuation.getBoundingClientRect().top).toBeLessThan(
+    command.getBoundingClientRect().bottom,
+  );
+});

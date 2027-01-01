@@ -1,3 +1,4 @@
+import { liveLineText, useActivityLinesSupported, useAgentActivity } from "../AgentActivityLine";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -1333,6 +1334,11 @@ function WorkflowBeatRow({
   // A question waits on a person until its step ends, answered or not; the list of open
   // questions drops it a moment before the step reports done.
   const needsYou = (under && (asks || beat.kind === "ask")) || agentAsks !== null;
+  const linesSupported = useActivityLinesSupported(threadEnvironmentId);
+  const liveLine = useAgentActivity(
+    under && !needsYou && linesSupported ? threadRef : null,
+    beat.startMs,
+  );
   const model = modelSlug === null ? null : formatModelSlugName(modelSlug);
   const verb = (() => {
     if (!under) return null;
@@ -1361,7 +1367,7 @@ function WorkflowBeatRow({
   })();
   const aside = (() => {
     if (failed) return workflowOneLine(beat.detail ?? gt`failed`);
-    if (under) return null;
+    if (under) return liveLine === null ? null : liveLineText(liveLine, m);
     switch (beat.kind) {
       case "agent":
         return said === null ? null : workflowOneLine(said);

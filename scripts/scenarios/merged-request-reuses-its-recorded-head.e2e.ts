@@ -67,17 +67,17 @@ test(
           ? JSON.stringify(${JSON.stringify(mergeRequest)}) : "[]");
       `,
     });
-    await t3.open("/");
+    await t3.open("/", { look: "terminal" });
     await browser
       .locator('[data-slot="combobox-trigger"][aria-label^="Branch:"]:visible')
       .first()
       .click();
     await screen.getByPlaceholder("Search refs...").fill("#42");
-    const checkout = /Checkout (?:merge|pull|change) request/i;
+    const checkout = /Check ?out (?:merge|pull|change) request/i;
     await screen.getByRole("option", checkout).tap();
     const dialog = screen.getByRole("dialog", checkout);
     await dialog.getByText("Changes for review", { exact: true }).waitFor();
-    await dialog.getByRole("button", "Worktree", { exact: true }).tap();
+    await dialog.getByRole("button", "Folder copy", { exact: true }).tap();
     await dialog.waitFor({ state: "hidden" });
 
     const subject = (await git("-C", checkoutPath, "log", "-1", "--format=%s")).stdout.trim();
@@ -86,7 +86,7 @@ test(
     // The draft must land in the reused worktree, confirmed on the request head.
     await expect(
       browser.locator('[data-composer-shortcut~="composer.workspace"]:visible').first(),
-    ).toContainText("Current worktree");
+    ).toHaveAttribute("aria-label", /demo-existing-worktree$/);
     await expect(
       screen.getByText("Checked out, but not confirmed on the latest commit"),
     ).toHaveCount(0);

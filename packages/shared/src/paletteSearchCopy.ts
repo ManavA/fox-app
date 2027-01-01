@@ -8,7 +8,7 @@ const MATCH_HINT_LABELS: Readonly<Record<SearchMatchHintField, string | Msg>> = 
   issue: msg("Issue"),
   branch: msg("Branch"),
   project: msg("Project"),
-  environment: msg("Environment"),
+  environment: msg("Computer"),
   reference: msg("ID or link"),
 };
 

@@ -34,6 +34,7 @@ export const SWITCH_CASES = [
 export const INTERACTION_CASES = [
   "type-short",
   "type-long",
+  "type-working",
   "scroll-long",
   "palette",
   "pr-tabs",
@@ -130,6 +131,24 @@ const Idle = Schema.Struct({
 });
 export type Idle = typeof Idle.Type;
 
+const ProcessLoad = Schema.Struct({
+  cpuPct: Schema.Number,
+  rssMB: Schema.Number,
+  processes: Schema.Number,
+});
+/** The whole app with many chats and terminals open and nobody doing anything (`--rest-seconds`). */
+const Rest = Schema.Struct({
+  seconds: Schema.Number,
+  chats: Schema.Number,
+  terminals: Schema.Number,
+  heapMB: Schema.Number,
+  server: ProcessLoad,
+  /** Agents and shells below the server. */
+  children: ProcessLoad,
+  page: ProcessLoad,
+});
+export type Rest = typeof Rest.Type;
+
 const SoakSample = Schema.Struct({
   iteration: Schema.Number,
   heapMB: Schema.Number,
@@ -145,6 +164,7 @@ const Run = Schema.Struct({
   panels: Schema.optional(Schema.Array(Panel)),
   memory: Schema.Array(Memory),
   idle: Schema.Array(Idle),
+  rest: Schema.optional(Rest),
   trace: Schema.optional(Schema.Array(TraceStep)),
   /** Memory after GC while every case repeats (`--soak`). */
   soak: Schema.optional(Schema.Array(SoakSample)),
@@ -285,6 +305,12 @@ export function flatten(metrics: ClientMetrics): Map<string, number[]> {
       add(`idle.${entry.label}.renders`, entry.renders?.renders);
       add(`idle.${entry.label}.commits`, entry.renders?.commits);
     }
+    if (run.rest) {
+      for (const part of ["server", "children", "page"] as const) {
+        add(`rest.${part}.cpuPct`, run.rest[part].cpuPct);
+        add(`rest.${part}.rssMB`, run.rest[part].rssMB);
+      }
+    }
     if (run.soak && run.soak.length > 2) {
       const slopes = soakSlopes(run.soak);
       add("soak.heapMBPerIteration", slopes.heapMB);
@@ -298,7 +324,7 @@ export function flatten(metrics: ClientMetrics): Map<string, number[]> {
 }
 
 /** Settings that change what shared metrics measure, recorded in each file's meta. */
-export const WORKLOAD_KEYS = ["cases", "loads", "switchRounds", "longTurns"] as const;
+export const WORKLOAD_KEYS = ["cases", "loads", "switchRounds", "longTurns", "longRows"] as const;
 /** Settings that change timing without changing the workload: the render probe and the build. */
 export const PROBE_KEYS = ["renders", "minified"] as const;
 
@@ -476,6 +502,18 @@ export function summaryTable(metrics: ClientMetrics) {
         `| ${label} | ${at((entry) => entry.taskPct)} | ${at((entry) => entry.scriptPct)} | ${at((entry) => entry.stylePct)} | ${at((entry) => entry.layoutPct)} |`,
       );
     }
+  }
+  for (const { rest } of metrics.runs) {
+    if (!rest) continue;
+    lines.push(
+      "",
+      `| at rest for ${rest.seconds} s, ${rest.chats} chats and ${rest.terminals} terminals open | CPU % | RSS MB | processes |`,
+      "| :-- | --: | --: | --: |",
+      ...(["server", "children", "page"] as const).map(
+        (part) =>
+          `| ${part} | ${rest[part].cpuPct} | ${rest[part].rssMB} | ${rest[part].processes} |`,
+      ),
+    );
   }
   metrics.runs.forEach((run, index) => {
     if (!run.soak || run.soak.length < 3) return;

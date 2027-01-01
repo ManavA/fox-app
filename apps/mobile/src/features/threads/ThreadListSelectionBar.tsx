@@ -365,11 +365,11 @@ function ThreadListSelectionBar(props: {
   };
 
   const settleLabel = isSubset(plan.settle.length)
-    ? gt`Settle (${{ count: plan.settle.length }})`
-    : gt({ context: "verb, thread action" })`Settle`;
+    ? gt`Mark done (${{ count: plan.settle.length }})`
+    : gt({ context: "verb, thread action" })`Mark done`;
   const unsettleLabel = isSubset(plan.unsettle.length)
     ? gt`Un-settle (${{ count: plan.unsettle.length }})`
-    : gt({ context: "verb, thread action" })`Un-settle`;
+    : gt({ context: "verb, thread action" })`Not done`;
   const archiveLabel = isSubset(plan.archive.length)
     ? gt`Archive (${{ count: plan.archive.length }})`
     : gt({ context: "verb, thread action" })`Archive`;

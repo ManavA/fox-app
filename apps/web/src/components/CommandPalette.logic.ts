@@ -1,4 +1,5 @@
 import { withFormerChatWords } from "@t3tools/shared/searchRanking";
+import { saysEverydayWords } from "./everydayWords";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import {
@@ -100,6 +101,8 @@ export type CommandPaletteOpenIntent =
       readonly kind: "add-project";
       /** The draft a project is being picked for; one with user content moves to it. */
       readonly draftId?: DraftId;
+      /** Opens on the folders of this computer. */
+      readonly browseEnvironmentId?: EnvironmentId;
     }
   | {
       readonly kind: "search";
@@ -126,7 +129,11 @@ export type CommandPaletteUiAction =
       readonly query: string;
       readonly linkedThreads?: CommandPaletteLinkedThreads;
     }
-  | { readonly _tag: "OpenAddProject"; readonly draftId?: DraftId }
+  | {
+      readonly _tag: "OpenAddProject";
+      readonly draftId?: DraftId;
+      readonly browseEnvironmentId?: EnvironmentId;
+    }
   | { readonly _tag: "OpenNewThreadIn" }
   | { readonly _tag: "OpenWorkspaceFolder"; readonly target: WorkspaceFolderPickerTarget }
   | { readonly _tag: "OpenChangeTheme" }
@@ -190,6 +197,7 @@ export function reduceCommandPaletteUiState(
       return openWithIntent({
         kind: "add-project",
         ...(action.draftId ? { draftId: action.draftId } : {}),
+        ...(action.browseEnvironmentId ? { browseEnvironmentId: action.browseEnvironmentId } : {}),
       });
     case "OpenWorkspaceFolder":
       return openWithIntent({ kind: "change-workspace-folder", target: action.target });
@@ -249,6 +257,8 @@ export interface CommandPaletteItem {
   /** For a command bound only inside a focused panel, the context its shortcut applies in. */
   readonly shortcutContext?: Partial<ShortcutMatchContext>;
   readonly secondary?: boolean;
+  /** Everyday names; typing one in full lists the item near the top. */
+  readonly everydayWords?: ReadonlyArray<string>;
 }
 
 export interface CommandPaletteActionItem extends CommandPaletteItem {
@@ -589,6 +599,9 @@ function rankPaletteItem(
   return match && item.secondary ? { ...match, groupQuality: 0 } : match;
 }
 
+/** Below an exact name, above a name that only holds the word. */
+const EVERYDAY_QUALITY = 1.45;
+
 function scorePaletteItem(
   item: PaletteItem,
   normalizedQuery: string,
@@ -604,6 +617,13 @@ function scorePaletteItem(
       ? [name, ...item.searchTerms]
       : item.searchTerms;
   const match = scoreSearchTerms(normalizedQuery, withFormerChatWords(terms), options);
+  if (
+    item.everydayWords &&
+    (match === null || match.quality < EVERYDAY_QUALITY) &&
+    saysEverydayWords(normalizedQuery, item.everydayWords)
+  ) {
+    return { score: EVERYDAY_QUALITY, quality: EVERYDAY_QUALITY, strong: true, ranges: [] };
+  }
   return match && (item.title === terms[0] ? match : { ...match, ranges: [] });
 }
 
@@ -920,7 +940,7 @@ export function getCommandPaletteInputPlaceholder(
 ): string {
   switch (mode) {
     case "root":
-      return resolve(msg("Search commands, projects, and chats..."));
+      return resolve(msg("Find or do anything..."));
     case "root-browse":
       return resolve(msg("Enter project path (e.g. ~/projects/my-app)"));
     case "submenu":

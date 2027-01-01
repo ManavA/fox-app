@@ -1205,8 +1205,8 @@ export function ThreadWorktreeIndicator({
 
   const displayPath = formatWorktreePathForDisplay(worktreePath);
   const tooltip = thread.branch
-    ? gt`Worktree: ${{ path: displayPath }} (${{ branch: thread.branch }})`
-    : gt`Worktree: ${{ path: displayPath }}`;
+    ? gt`Folder copy: ${{ path: displayPath }} (${{ branch: thread.branch }})`
+    : gt`Folder copy: ${{ path: displayPath }}`;
 
   return (
     <SharedTooltipTrigger

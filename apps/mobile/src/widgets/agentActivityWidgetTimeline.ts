@@ -29,7 +29,7 @@ export function agentActivityText(
   return {
     outOfDate: resolve(msg("Out of date")),
     failed: resolve(msg({ context: "agent work status" })`Failed`),
-    done: resolve(msg({ context: "agent work status" })`Done`),
+    done: resolve(msg({ context: "agent work status" })`New result`),
     workFailed: resolve(msg("Agent work failed")),
     workCompleted: resolve(msg("Agent work completed")),
     statusOutOfDate: resolve(msg("Agent status out of date")),

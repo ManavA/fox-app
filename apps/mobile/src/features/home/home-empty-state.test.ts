@@ -39,13 +39,13 @@ function workspaceState(overrides: Partial<WorkspaceState> = {}): WorkspaceState
   };
 }
 
-const RETAINED_FAILURE = "Environment did not respond before the connection timeout.";
+const RETAINED_FAILURE = "Computer did not respond before the connection timeout.";
 const reconnecting = connectingEnvironment("reconnecting", RETAINED_FAILURE);
 
 describe("home empty state", () => {
   it.each([
     [
-      "waits for a connected environment's first shell snapshot",
+      "waits for a connected computer's first shell snapshot",
       workspaceState({
         hasLoadedShellSnapshot: false,
         hasPendingShellSnapshot: true,

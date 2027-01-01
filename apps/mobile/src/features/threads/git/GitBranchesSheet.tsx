@@ -85,7 +85,9 @@ export function GitBranchesSheet(_props: GitBranchesSheetProps) {
 
   return (
     <FitSheet
-      header={<SheetHeader title={gt`Branches & worktrees`} onClose={() => navigation.goBack()} />}
+      header={
+        <SheetHeader title={gt`Branches & folder copies`} onClose={() => navigation.goBack()} />
+      }
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
     >
@@ -115,13 +117,13 @@ export function GitBranchesSheet(_props: GitBranchesSheetProps) {
         />
       </FormSection>
 
-      <FormSection title={gt`New worktree`}>
+      <FormSection title={gt`New folder copy`}>
         <FormField
           label={gt`Base branch`}
           value={worktreeBaseBranch}
           onChangeText={setWorktreeBaseBranchOverride}
           placeholder="main"
-          accessibilityLabel={gt`Worktree base branch`}
+          accessibilityLabel={gt`Folder copy base branch`}
         />
         <FormField
           label={gt`New branch`}
@@ -130,11 +132,11 @@ export function GitBranchesSheet(_props: GitBranchesSheetProps) {
           placeholder="feature/mobile-thread"
           autoCapitalize="none"
           autoCorrect={false}
-          accessibilityLabel={gt`Worktree branch name`}
+          accessibilityLabel={gt`Folder copy branch name`}
         />
         <SheetActionButton
           icon="square.split.2x1"
-          label={gt`Create worktree`}
+          label={gt`Create folder copy`}
           tone="primary"
           disabled={
             !canChangeThreadBranch ||
@@ -171,7 +173,7 @@ export function GitBranchesSheet(_props: GitBranchesSheetProps) {
           const subtitle = branch.worktreePath
             ? isThisCheckout(branch)
               ? gt`Checked out in this chat`
-              : gt`Checked out in another worktree`
+              : gt`Checked out in another folder copy`
             : branch.isDefault
               ? gt`Default branch`
               : gt`Local branch`;

@@ -139,11 +139,11 @@ it("keeps only the well-typed fields of what the page reports about an element",
     htmlPreview: "<button>Pay</button>",
     componentName: 7,
     styles: null,
-    stack: [{ functionName: "Checkout", fileName: ["x"], lineNumber: "12", columnNumber: 4 }, 3],
+    stack: [{ functionName: "Folder", fileName: ["x"], lineNumber: "12", columnNumber: 4 }, 3],
   });
   const card = document.body.appendChild(document.createElement("div"));
   const element = await pickAndAttach(card);
-  const frame = { functionName: "Checkout", fileName: null, lineNumber: null, columnNumber: 4 };
+  const frame = { functionName: "Folder", fileName: null, lineNumber: null, columnNumber: 4 };
   expect(element).toMatchObject({
     selector: null,
     htmlPreview: "<button>Pay</button>",

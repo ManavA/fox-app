@@ -15,7 +15,7 @@ export function offHeadPullRequestCheckoutToast(terminology: ChangeRequestTermin
           cr: "change request",
           other: "pull request",
         },
-      )}'s latest commit, so its code may differ. Local commits or uncommitted work keep a checkout where it is.`,
+      )}'s latest commit, so its code may differ. Local commits or uncommitted work keep a folder where it is.`,
     ),
   } as const;
 }

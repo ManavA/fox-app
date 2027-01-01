@@ -544,7 +544,7 @@ export function PreviewView({
   const moveLabel =
     moveTarget === "server"
       ? environmentLabel === null
-        ? gt`Open in the environment's browser`
+        ? gt`Open in the computer's browser`
         : gt`Open in ${{ environment: environmentLabel }}'s browser`
       : gt`Open on this computer`;
   const handleMoveTab = async () => {

@@ -552,7 +552,7 @@ describe("Spec: Environment Shell Synchronization", () => {
       Shell.expectLive(box, { sequence: CACHED_SEQUENCE + 1 }),
 
       Shell.die(box, "shell invariant failed"),
-      Shell.expectError(box, { message: "Could not synchronize environment data." }),
+      Shell.expectError(box, { message: "Could not synchronize computer data." }),
       Shell.reconnect(box, { minGeneration: 2 }),
       Shell.acceptSub(box, { match: { afterSequence: CACHED_SEQUENCE + 1 } }),
       Shell.push(

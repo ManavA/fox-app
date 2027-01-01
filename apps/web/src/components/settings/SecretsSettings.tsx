@@ -74,8 +74,7 @@ export function SecretsSettingsPanel() {
         <SettingsSection {...setting("secret-providers")}>
           <p className="px-4 py-3 text-sm text-muted-foreground">
             <T>
-              Connect an environment to manage the secret providers its provider variables read
-              from.
+              Connect a computer to manage the secret providers its provider variables read from.
             </T>
           </p>
         </SettingsSection>

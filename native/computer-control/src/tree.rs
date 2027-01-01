@@ -194,6 +194,45 @@ fn describe<H>(node: &RawNode<H>, name: &str, max_value: usize) -> String {
     out
 }
 
+pub fn element<H: Clone>(node: &RawNode<H>) -> Element<H> {
+    Element {
+        handle: node.handle.clone(),
+        role: node.role.clone(),
+        name: name(node),
+        secure: node.secure,
+        disabled: node.states.disabled,
+        abilities: node.abilities.clone(),
+        rect: node.rect,
+    }
+}
+
+/// The texts of a row, one for each cell that has any.
+#[cfg_attr(not(any(target_os = "macos", feature = "rehearse")), allow(dead_code))]
+pub fn cells<H>(node: &RawNode<H>, out: &mut Vec<String>) {
+    for child in &node.children {
+        if child.secure {
+            continue;
+        }
+        let text = [spoken(child), child.value.clone().unwrap_or_default()]
+            .into_iter()
+            .find(|text| !text.trim().is_empty());
+        match text {
+            Some(text) if matches!(child.role.as_str(), "text" | "field" | "cell" | "link") => {
+                out.push(text.trim().to_owned());
+            }
+            _ => cells(child, out),
+        }
+    }
+}
+
+pub fn name<H>(node: &RawNode<H>) -> String {
+    if node.role == "text" {
+        spoken(node)
+    } else {
+        label(node)
+    }
+}
+
 struct Walk<'a, H> {
     ids: &'a mut Ids<H>,
     view: Option<Rect>,
@@ -214,11 +253,7 @@ impl<H: Eq + Hash + Clone> Walk<'_, H> {
         if empty && node.children.is_empty() {
             return;
         }
-        let name = if node.role == "text" {
-            spoken(node)
-        } else {
-            label(node)
-        };
+        let name = name(node);
         let hidden = match (self.view, node.rect) {
             (Some(view), Some(rect)) => !empty && view.intersect(&rect).is_none(),
             _ => false,
@@ -250,18 +285,7 @@ impl<H: Eq + Hash + Clone> Walk<'_, H> {
             text: describe(node, &name, self.max_value),
             actionable: !passive || !node.abilities.is_empty(),
         });
-        self.out.elements.insert(
-            id,
-            Element {
-                handle: node.handle.clone(),
-                role: node.role.clone(),
-                name: name.clone(),
-                secure: node.secure,
-                disabled: node.states.disabled,
-                abilities: node.abilities.clone(),
-                rect: node.rect,
-            },
-        );
+        self.out.elements.insert(id, element(node));
         if node.secure {
             return;
         }

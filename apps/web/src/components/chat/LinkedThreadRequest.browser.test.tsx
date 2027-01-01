@@ -111,10 +111,7 @@ it("answers a question with a choice and with own words", async () => {
 
 it.each([
   ["older", "Update Fox on Mac mini to answer here."],
-  [
-    "off",
-    "Mac mini does not let this computer answer. Turn it on there in Settings, Environments.",
-  ],
+  ["off", "Mac mini does not let this computer answer. Turn it on there in Settings, Computers."],
   ["not_ours", "This computer did not start this work. Answer on Mac mini."],
 ] as const)("still shows the request but offers no answer: %s", async (answering, text) => {
   await page.viewport(900, 700);

@@ -1,4 +1,5 @@
 import { nativeTerminalInstance } from "@t3tools/shared/nativeTerminalInstance";
+import { fitPromptsToAnyWidth, withoutIdlePrompt } from "@t3tools/shared/terminalPromptRedraws";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { END_TERMINALS_FILE, TERMINAL_HOST_DIRECTORY } from "@t3tools/contracts/desktopBootstrap";
 import { ANTIGRAVITY_DEFAULT_MODEL, DEFAULT_MODEL_BY_PROVIDER } from "@t3tools/contracts/model";
@@ -75,6 +76,7 @@ import {
   type TerminalRenameInput,
   type TerminalCloseInput,
   type TerminalEvent,
+  type TerminalSharing,
   type TerminalMetadataStreamEvent,
   type TerminalInspectTabInput,
   type TerminalTabInfo,
@@ -82,6 +84,7 @@ import {
   type TerminalObserveInput,
   type TerminalColors,
   type TerminalResizeInput,
+  type TerminalSessionInput,
   type TerminalSessionSnapshot,
   type TerminalSessionStatus,
   type TerminalFinishedCommand,
@@ -156,7 +159,6 @@ import {
   takeSignalChange,
   type ProgramSignals,
 } from "./ProgramSignals.ts";
-import { fitPromptsToAnyWidth, withoutIdlePrompt } from "./PromptRedraws.ts";
 import { withShellIntegration, writeShellIntegration } from "./ShellIntegration.ts";
 import {
   mergeProviderInstanceEnvironment,
@@ -338,6 +340,7 @@ export class TerminalManager extends Context.Service<
       registerCleanup?: (stop: () => void) => void,
       viewerId?: string,
       handheld?: boolean,
+      device?: TerminalViewerDevice,
     ) => Effect.Effect<() => void, TerminalError>;
 
     /**
@@ -348,6 +351,7 @@ export class TerminalManager extends Context.Service<
       input: TerminalAttachInput,
       viewerId: string,
       handheld?: boolean,
+      device?: TerminalViewerDevice,
     ) => Stream.Stream<TerminalAttachStreamEvent, TerminalError>;
 
     readonly observeStream: (
@@ -391,6 +395,7 @@ export class TerminalManager extends Context.Service<
     ) => Effect.Effect<void, TerminalError>;
     readonly rename: (input: TerminalRenameInput) => Effect.Effect<void, TerminalError>;
     /** Runs or drops the command that a restart cut off. Does nothing once someone has. */
+    readonly rebootCommand?: (input: TerminalSessionInput) => Effect.Effect<string | null>;
     readonly interruptedCommand: (
       input: TerminalInterruptedCommandInput,
     ) => Effect.Effect<void, TerminalError>;
@@ -528,6 +533,7 @@ interface TerminalSessionState {
   updatedAt: string;
   eventSequence: number;
   inputCount: number;
+  lastInputDevice?: TerminalViewerDevice;
   cols: number;
   rows: number;
   process: PtyAdapter.PtyProcess | null;
@@ -574,6 +580,11 @@ interface TerminalGrid {
   readonly rows: number;
 }
 
+interface TerminalViewerDevice {
+  readonly id: string;
+  readonly name: string;
+}
+
 /** One client connection attached to a terminal, possibly through several streams. */
 interface TerminalViewer {
   streams: number;
@@ -581,6 +592,7 @@ interface TerminalViewer {
   grid: TerminalGrid | null;
   readonly handheld: boolean;
   readonly pans: boolean;
+  readonly device: TerminalViewerDevice | undefined;
   tookOver: boolean;
   answersQueries: boolean;
   /** Output streams that overflowed and have not resumed; such a viewer misses queries. */
@@ -814,6 +826,7 @@ function summary(session: TerminalSessionState): TerminalSummary {
   const status = programStatus(session.programSignals);
   const title = session.nativeTitle ?? session.programSignals.title;
   const program = session.command?.label ?? session.childCommandLabel;
+  const commandStartedAt = session.commandTimer?.running?.startedAt;
   return {
     threadId: session.threadId,
     terminalId: session.terminalId,
@@ -824,6 +837,7 @@ function summary(session: TerminalSessionState): TerminalSummary {
     exitCode: session.exitCode,
     exitSignal: session.exitSignal,
     hasRunningSubprocess: hasForegroundWork(session),
+    ...(commandStartedAt === undefined ? {} : { commandStartedAt }),
     ...(session.foregroundPid === null ? {} : { foregroundPid: session.foregroundPid }),
     ...(session.presentation ? { presentation: session.presentation } : {}),
     label: terminalWireLabel(session),
@@ -971,6 +985,26 @@ function enqueueProcessEvent(
 
   session.processEventDrainRunning = true;
   return true;
+}
+
+/** Moves output that no one has read yet into the history, for a server that stops now. */
+function takePendingOutput(
+  session: TerminalSessionState,
+  taken: (end: number | undefined) => void,
+): void {
+  const events = session.pendingProcessEvents.slice(session.pendingProcessEventIndex);
+  session.pendingProcessEvents = [];
+  session.pendingProcessEventIndex = 0;
+  for (const event of events) {
+    if (event?.type !== "output") continue;
+    const sanitized = sanitizeTerminalHistoryChunk(
+      session.pendingHistoryControlSequence,
+      event.data,
+    );
+    session.pendingHistoryControlSequence = sanitized.pendingControlSequence;
+    session.history.append(sanitized.visibleText);
+    taken(event.end);
+  }
 }
 
 function defaultShellResolver(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string {
@@ -2572,7 +2606,7 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
   const unset = (instance.environment ?? []).flatMap((variable) =>
     typeof variable.value === "string" ? [] : [variable.name],
   );
-  let vendorCli = instance.driver === "antigravity";
+  let vendorCli = instance.driver === "antigravity" || instance.driver === "opencode";
   if (instance.driver === "codex") {
     const config = decodeCodexSettings(instance.config ?? {});
     if (Option.isSome(config)) {
@@ -3221,6 +3255,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     grid: TerminalGrid | null,
     handheld: boolean,
     pans: boolean,
+    device: TerminalViewerDevice | undefined,
   ) => {
     let viewers = terminalViewers.get(sessionKey);
     if (!viewers) {
@@ -3238,6 +3273,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         grid,
         handheld,
         pans,
+        device,
         tookOver: false,
         answersQueries: false,
         behindStreams: 0,
@@ -3271,22 +3307,50 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     return true;
   };
 
-  const sharedViewerGrid = (sessionKey: string): TerminalGrid | null => {
+  const sharedGridViewers = (sessionKey: string) => {
     const sized = [...(terminalViewers.get(sessionKey)?.values() ?? [])].filter(({ grid }) => grid);
     const panning = sized.filter(({ pans }) => pans);
     const decides =
       panning.find(({ tookOver }) => tookOver) ??
       panning.find(({ handheld }) => !handheld) ??
       panning[0];
-    return sized
-      .filter((viewer) => viewer === decides || !viewer.pans)
-      .reduce<TerminalGrid | null>(
-        (shared, { grid }) => ({
-          cols: Math.min(shared?.cols ?? Infinity, grid!.cols),
-          rows: Math.min(shared?.rows ?? Infinity, grid!.rows),
-        }),
-        null,
-      );
+    return { decides, limits: sized.filter((viewer) => viewer === decides || !viewer.pans) };
+  };
+
+  const sharedViewerGrid = (sessionKey: string): TerminalGrid | null =>
+    sharedGridViewers(sessionKey).limits.reduce<TerminalGrid | null>(
+      (shared, { grid }) => ({
+        cols: Math.min(shared?.cols ?? Infinity, grid!.cols),
+        rows: Math.min(shared?.rows ?? Infinity, grid!.rows),
+      }),
+      null,
+    );
+
+  const terminalSharing = (
+    sessionKey: string,
+    viewerId: string,
+    lastInputDevice: TerminalViewerDevice | undefined,
+  ): TerminalSharing | null => {
+    const viewers = terminalViewers.get(sessionKey);
+    const viewer = viewers?.get(viewerId);
+    const device = viewer?.device;
+    if (!viewers || !viewer || !device) return null;
+    const others = [...viewers.values()].filter(
+      (other) => other.device && other.device.id !== device.id,
+    );
+    if (others.length === 0) return null;
+    const { decides, limits } = sharedGridViewers(sessionKey);
+    return {
+      lastInputDevice: lastInputDevice?.name ?? null,
+      followingSize:
+        (viewer.pans && decides !== undefined && others.includes(decides)) ||
+        (viewer.grid !== null &&
+          limits.some(
+            (other) =>
+              others.includes(other) &&
+              (other.grid!.cols < viewer.grid!.cols || other.grid!.rows < viewer.grid!.rows),
+          )),
+    };
   };
 
   /** Attached viewers own the size; a caller's own size only applies when none has reported one. */
@@ -3360,7 +3424,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
   const applySharedGrid = Effect.fnUntraced(function* (threadId: string, terminalId: string) {
     const session = yield* getSession(threadId, terminalId);
-    if (Option.isNone(session)) return;
+    if (Option.isNone(session)) return false;
     const process = session.value.process;
     const shared = sharedViewerGrid(toSessionKey(threadId, terminalId));
     if (
@@ -3369,9 +3433,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       !shared ||
       (shared.cols === session.value.cols && shared.rows === session.value.rows)
     ) {
-      return;
+      return false;
     }
     yield* resizeSession(session.value, process, shared.cols, shared.rows);
+    return true;
   });
 
   const clearKillFiber = Effect.fn("terminal.clearKillFiber")(function* (
@@ -4268,6 +4333,23 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     return yield* Effect.map(readManagerState, (state) =>
       Option.fromNullishOr(state.sessions.get(toSessionKey(threadId, terminalId))),
     );
+  });
+
+  const notifySharing = Effect.fnUntraced(function* (threadId: string, terminalId: string) {
+    const listeners = sessionEventListeners.get(toSessionKey(threadId, terminalId));
+    if (!listeners?.size) return;
+    const session = Option.getOrUndefined(yield* getSession(threadId, terminalId));
+    if (!session) return;
+    const event: TerminalEvent = {
+      type: "activity",
+      threadId,
+      terminalId,
+      hasRunningSubprocess: hasForegroundWork(session),
+      label: terminalWireLabel(session),
+    };
+    for (const listener of listeners) {
+      yield* listener(event).pipe(Effect.ignoreCause({ log: true }));
+    }
   });
 
   const requireSession = Effect.fn("terminal.requireSession")(function* (
@@ -5347,16 +5429,23 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         session: TerminalSessionState,
       ) {
         cleanupProcessHandles(session);
+        takePendingOutput(session, (end) => markHistory(session, end));
+        finishOutput(session.history);
         if (readNativeTerminalId(session.terminalId)) {
-          finishOutput(session.history);
           yield* persistHistory(session.threadId, session.terminalId, session.history);
         }
         const lasting = session.process?.lasting;
         if (lasting !== undefined && !ends) {
-          finishOutput(session.history);
           yield* persistHistory(session.threadId, session.terminalId, session.history);
           lasting.detach();
           return;
+        }
+        if (session.process) {
+          yield* queuePersist(session.threadId, session.terminalId, session.history);
+          // A disk that hangs must not keep the server from stopping.
+          yield* persistWorker
+            .flushKey(toSessionKey(session.threadId, session.terminalId))
+            .pipe(Effect.interruptible, Effect.timeoutOption("3 seconds"));
         }
         // A command that started just now is still on its way to the disk.
         yield* historyWrites.withPermits(1)(Effect.void);
@@ -6309,18 +6398,48 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     viewer: string,
     grid: TerminalGrid | null,
     handheld: boolean,
+    device: TerminalViewerDevice | undefined,
   ) => {
     const sessionKey = toSessionKey(input.threadId, input.terminalId);
-    retainViewer(sessionKey, viewer, grid, handheld, input.pansSharedGrid === true);
+    retainViewer(sessionKey, viewer, grid, handheld, input.pansSharedGrid === true, device);
     let retained = true;
     return () => {
       if (!retained) return;
       retained = false;
       if (releaseViewer(sessionKey, viewer)) {
-        runFork(withThreadLock(input.threadId, applySharedGrid(input.threadId, input.terminalId)));
+        runFork(
+          withThreadLock(
+            input.threadId,
+            applySharedGrid(input.threadId, input.terminalId).pipe(
+              Effect.flatMap((resized) =>
+                device && !resized ? notifySharing(input.threadId, input.terminalId) : Effect.void,
+              ),
+            ),
+          ),
+        );
       }
     };
   };
+
+  const withSharing =
+    (
+      input: TerminalObserveInput,
+      viewerId: string,
+      listener: (event: TerminalAttachStreamEvent) => Effect.Effect<void>,
+    ) =>
+    (event: TerminalAttachStreamEvent) =>
+      event.type === "snapshot" || event.type === "activity"
+        ? Effect.flatMap(getSession(input.threadId, input.terminalId), (session) =>
+            listener({
+              ...event,
+              sharing: terminalSharing(
+                toSessionKey(input.threadId, input.terminalId),
+                viewerId,
+                Option.getOrUndefined(session)?.lastInputDevice,
+              ),
+            }),
+          )
+        : listener(event);
 
   const attachStream: TerminalManager["Service"]["attachStream"] = (
     input,
@@ -6328,6 +6447,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     registerCleanup,
     viewerId,
     handheld = false,
+    device,
   ) => {
     const viewer = viewerId ?? `stream:${++anonymousViewerCount}`;
     let detach = () => {};
@@ -6339,13 +6459,16 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           ? { cols: input.cols, rows: input.rows }
           : null,
         handheld,
+        device,
       );
-      return Effect.andThen(showColors(input, viewer), openOrAttachForStream(input));
+      return Effect.andThen(showColors(input, viewer), openOrAttachForStream(input)).pipe(
+        Effect.tap(() => (device ? notifySharing(input.threadId, input.terminalId) : Effect.void)),
+      );
     });
     return streamSession(
       input,
       initial,
-      listener,
+      device ? withSharing(input, viewer, listener) : listener,
       registerCleanup &&
         ((stop) =>
           registerCleanup(() => {
@@ -6405,6 +6528,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     input,
     viewerId,
     handheld = false,
+    device,
   ) => {
     const sessionKey = toSessionKey(input.threadId, input.terminalId);
     let behind = false;
@@ -6461,7 +6585,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     };
     return Stream.unwrap(
       Effect.acquireRelease(
-        Effect.sync(() => retainViewerOnce(input, viewerId, null, handheld)),
+        Effect.sync(() => retainViewerOnce(input, viewerId, null, handheld, device)),
         (release) =>
           Effect.sync(() => {
             setBehind(false);
@@ -6472,11 +6596,23 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         Effect.as(
           terminalOutputStream<TerminalAttachStreamEvent, TerminalError>(
             (listener, registerCleanup) =>
-              attachStream(input, listener, stopsBehind(registerCleanup), viewerId, handheld),
+              attachStream(
+                input,
+                listener,
+                stopsBehind(registerCleanup),
+                viewerId,
+                handheld,
+                device,
+              ),
             (listener, registerCleanup) =>
               Effect.suspend(() => {
                 setBehind(false);
-                return resyncSession(input, listener, stopsBehind(registerCleanup), delivered);
+                return resyncSession(
+                  input,
+                  device ? withSharing(input, viewerId, listener) : listener,
+                  stopsBehind(registerCleanup),
+                  delivered,
+                );
               }),
           ).pipe(
             Stream.map((event) => {
@@ -6656,7 +6792,24 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           if (viewerId === undefined) session.omittedQueries = [];
         },
         catch: writeError,
-      });
+      }).pipe(
+        Effect.tap(() => {
+          if (input.reply || binary || data.length === 0 || viewerId === undefined)
+            return Effect.void;
+          const viewers = terminalViewers.get(sessionKey);
+          const viewer = viewers?.get(viewerId);
+          const device = viewer?.device;
+          if (
+            !viewers ||
+            !device ||
+            (session.lastInputDevice?.id === device.id &&
+              session.lastInputDevice.name === device.name)
+          )
+            return Effect.void;
+          session.lastInputDevice = device;
+          return viewers.size > 1 ? notifySharing(threadId, terminalId) : Effect.void;
+        }),
+      );
     if (
       phase &&
       (viewerId === undefined || input.binary || input.reply || (bracketed && input.plainWrite))
@@ -6863,12 +7016,17 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       viewerId === undefined ? undefined : terminalViewers.get(sessionKey)?.get(viewerId);
     yield* showColors(input, viewerId);
     if (viewer) {
+      const changed = viewer.grid?.cols !== input.cols || viewer.grid.rows !== input.rows;
       viewer.grid = { cols: input.cols, rows: input.rows };
       if (input.takeOver) {
         for (const other of terminalViewers.get(sessionKey)!.values()) other.tookOver = false;
         viewer.tookOver = true;
       }
-      return yield* applySharedGrid(input.threadId, input.terminalId);
+      const resized = yield* applySharedGrid(input.threadId, input.terminalId);
+      if (viewer.device && !resized && (input.takeOver || changed)) {
+        yield* notifySharing(input.threadId, input.terminalId);
+      }
+      return;
     }
     // A caller that is not attached cannot override the viewers that are.
     if (sharedViewerGrid(sessionKey)) return;
@@ -6974,6 +7132,15 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         enqueueMetadataChange({ type: "changed", threadId, terminalId });
       }),
     );
+
+  const rebootCommand = Effect.fn("terminal.rebootCommand")(function* (
+    input: TerminalSessionInput,
+  ) {
+    const session = Option.getOrNull(yield* getSession(input.threadId, input.terminalId));
+    return (
+      session?.commandTimer?.running?.repeatable ?? session?.position.interruptedCommand ?? null
+    );
+  });
 
   const interruptedCommand: TerminalManager["Service"]["interruptedCommand"] = Effect.fn(
     "terminal.interruptedCommand",
@@ -7430,6 +7597,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     clear,
     present,
     rename,
+    rebootCommand,
     interruptedCommand,
     idleShells,
     close,

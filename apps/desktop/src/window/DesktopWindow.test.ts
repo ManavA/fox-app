@@ -311,7 +311,7 @@ function layerTest(input: {
     setQuitAction: () => Effect.die("unexpected quit action"),
     setWslOnly: () => Effect.die("unexpected WSL-only toggle"),
     setCustomFrontend: () => Effect.die("unexpected custom frontend change"),
-    setLocalEnvironmentEnabled: () => Effect.die("unexpected local environment toggle"),
+    setLocalEnvironmentEnabled: () => Effect.die("unexpected local computer toggle"),
     applyWslWindowsFallback: Effect.die("unexpected WSL Windows fallback"),
     applyWslWindowsFallbackInMemory: Effect.die("unexpected WSL Windows fallback"),
     useWindowsForLaunch: Effect.die("unexpected WSL Windows fallback"),

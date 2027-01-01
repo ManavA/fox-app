@@ -29,6 +29,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as NodeUtil from "node:util";
 
+import { holdsUpdate } from "../background/memoryWork.ts";
 import * as ModelManifest from "./ModelManifest.ts";
 import { inAppSandbox, NO_INSTALL_DETAIL } from "../appSandbox.ts";
 import * as ProviderInstallationGate from "./ProviderInstallationGate.ts";
@@ -554,10 +555,11 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
         { enabledOnly: true },
       );
     const stateRecipientsRef = yield* Ref.make(yield* siblingsOnInstallation(targetKey));
-    const previousUpdateState =
-      (yield* providerRegistry.getProviders).find(
-        (candidate) => candidate.instanceId === instanceId,
-      )?.updateState ?? null;
+    const before = (yield* providerRegistry.getProviders).find(
+      (candidate) => candidate.instanceId === instanceId,
+    );
+    const previousUpdateState = before?.updateState ?? null;
+    const agentName = before?.displayName;
 
     const startedAtRef = yield* Ref.make<string | null>(null);
     const settled = yield* Ref.make(false);
@@ -927,7 +929,7 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
         targetKey,
         lockKey,
         onQueued: setQueuedState,
-        run: runProviderUpdate(),
+        run: runProviderUpdate().pipe(holdsUpdate("agent-update", agentName)),
       })
       .pipe(
         // Server shutdown interrupts the update; a "running" state would spin until restart.

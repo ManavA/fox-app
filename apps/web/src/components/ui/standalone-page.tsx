@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 
 import { APP_BASE_NAME } from "../../branding";
 
@@ -15,10 +15,15 @@ export function StandalonePageHeader({
   context,
   title,
   description,
+  titleRef,
+  announce,
 }: {
   readonly context?: ReactNode;
   readonly title: ReactNode;
   readonly description: ReactNode;
+  /** Lets a page with steps move the focus to the new one. */
+  readonly titleRef?: Ref<HTMLHeadingElement>;
+  readonly announce?: "status" | "alert" | undefined;
 }) {
   return (
     <>
@@ -26,8 +31,16 @@ export function StandalonePageHeader({
         <span className="text-lg font-medium tracking-tight text-foreground">{APP_BASE_NAME}</span>
         {context ? <span className="text-sm">{context}</span> : null}
       </div>
-      <h1 className="mt-6 text-xl leading-tight font-semibold">{title}</h1>
-      <p className="mt-2 text-sm text-muted-foreground">{description}</p>
+      <h1
+        ref={titleRef}
+        tabIndex={titleRef === undefined ? undefined : -1}
+        className="mt-6 text-xl leading-tight font-semibold outline-none"
+      >
+        {title}
+      </h1>
+      <p role={announce} className="mt-2 text-sm text-muted-foreground">
+        {description}
+      </p>
     </>
   );
 }

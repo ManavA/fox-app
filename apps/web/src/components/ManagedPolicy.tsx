@@ -51,7 +51,7 @@ export function ManagedByOrganization({ policy }: { policy: ManagedPolicySummary
   return (
     <ManagedNotice>
       <T>
-        This environment is managed by <Var>{policy.organization}</Var>.
+        This computer is managed by <Var>{policy.organization}</Var>.
       </T>
       {policy.supportUrl ? (
         <>

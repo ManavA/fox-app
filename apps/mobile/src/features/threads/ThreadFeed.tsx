@@ -411,6 +411,7 @@ import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { composerDocumentAttachmentRecord } from "../../lib/composerContext";
 import * as Option from "effect/Option";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { offersSavedPrompts, saveAsPrompt } from "../../state/savedPrompts";
 import {
   environmentThreadDetails,
   environmentThreadShells,
@@ -569,13 +570,21 @@ export interface ThreadFeedProps {
 const USER_MESSAGE_COPY_MENU_ACTIONS = [
   { id: "copy-prompt-link", title: msg("Copy prompt link"), image: "link" },
 ];
+const SAVE_PROMPT_MENU_ACTION = {
+  id: "save-prompt",
+  title: msg("Save as prompt"),
+  image: "text.bubble",
+};
 
 function UserMessageCopyButton(props: {
+  /** Absent for a scheduled task's message, whose text its settings keep. */
+  readonly threadRef?: ScopedThreadRef;
   readonly text: string;
   readonly onBeforeCopy: () => void;
   readonly onCopy: (() => Promise<void>) | undefined;
   readonly tintColor: ColorValue;
 }) {
+  const { threadRef } = props;
   const gt = useGT();
   const m = useMessages();
   const button = (
@@ -590,15 +599,17 @@ function UserMessageCopyButton(props: {
     />
   );
   const linkText = replaceComposerContextReferences(props.text, (reference) => reference.label);
-  if (
-    linkText.length > PROMPT_LINK_MAX_PROMPT_LENGTH ||
-    sanitizeLinkedPrompt(linkText).text.length === 0
-  ) {
-    return button;
-  }
+  const canLink =
+    linkText.length <= PROMPT_LINK_MAX_PROMPT_LENGTH &&
+    sanitizeLinkedPrompt(linkText).text.length > 0;
+  const actions = [
+    ...(canLink ? USER_MESSAGE_COPY_MENU_ACTIONS : []),
+    ...(threadRef && offersSavedPrompts(threadRef.environmentId) ? [SAVE_PROMPT_MENU_ACTION] : []),
+  ];
+  if (actions.length === 0) return button;
   return (
     <Menu
-      actions={USER_MESSAGE_COPY_MENU_ACTIONS.map((action) => ({
+      actions={actions.map((action) => ({
         ...action,
         title: m(action.title),
       }))}
@@ -606,6 +617,10 @@ function UserMessageCopyButton(props: {
         if (nativeEvent.event === "copy-prompt-link") {
           props.onBeforeCopy();
           void copyPromptLink(linkText);
+        }
+        if (nativeEvent.event === "save-prompt" && threadRef) {
+          const shell = appAtomRegistry.get(environmentThreadShells.threadShellAtom(threadRef));
+          void saveAsPrompt(threadRef.environmentId, shell?.projectId ?? null, linkText);
         }
       }}
       shouldOpenOnLongPress
@@ -3184,6 +3199,7 @@ function renderFeedEntry(
               ) : null}
               {renderedText.trim().length > 0 ? (
                 <UserMessageCopyButton
+                  threadRef={scopeThreadRef(props.environmentId, props.threadId)}
                   text={renderedText}
                   onBeforeCopy={props.onCancelPendingWorkRowCopy}
                   onCopy={

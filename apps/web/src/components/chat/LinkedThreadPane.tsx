@@ -96,7 +96,7 @@ export function LinkedThread(props: {
   const { surface, panelRef } = props;
   const gt = useGT();
   const m = useMessages();
-  const via = useEnvironmentLabel(surface.viaEnvironmentId) ?? gt`this environment`;
+  const via = useEnvironmentLabel(surface.viaEnvironmentId) ?? gt`this computer`;
   const { view, error, retry } = useLinkedThreadView(panelRef, surface, props.visible);
   const [turnItemSource] = useState(() => linkedThreadItemSource(surface));
   const label = surface.label;
@@ -143,7 +143,7 @@ export function LinkedThread(props: {
               variant: "info",
               icon: <PlugIcon />,
               title: gt`${{ label: connectState.prefill.label }} needs a pairing code`,
-              description: gt`Create one on it, then add it to this device as an environment.`,
+              description: gt`Create one on it, then add it to this device as a computer.`,
               actions: (
                 <Button
                   size="xs"

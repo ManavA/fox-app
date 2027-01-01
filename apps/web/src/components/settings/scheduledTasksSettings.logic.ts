@@ -1,3 +1,5 @@
+import { savedGateWhen } from "@t3tools/client-runtime/scheduled-task-check";
+import type { ScheduledTaskGateWhen } from "@t3tools/contracts/scheduledTask";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { EnvironmentId, ScheduledTaskId, type ProjectId } from "@t3tools/contracts/baseSchemas";
@@ -12,6 +14,7 @@ import {
   type ScheduledTaskThreadMode,
   type ScheduledTaskSendMode,
   type ScheduledTaskUpsertSchedule,
+  type ScheduledTaskWhenAsleep,
 } from "@t3tools/contracts/scheduledTask";
 import {
   parseMaxDeliveryAge,
@@ -28,6 +31,7 @@ import {
   rebaseScheduledTaskSchedule,
   type RebasedDraft,
 } from "@t3tools/client-runtime/scheduled-task-draft-rebase";
+import { savedWhenAsleep } from "@t3tools/client-runtime/scheduled-task-when-asleep";
 import { scheduleTimeZoneLabel } from "@t3tools/client-runtime/scheduled-task-time-zone";
 import { weekdayShortLabel as sharedWeekdayShortLabel } from "@t3tools/client-runtime/weekday-label";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
@@ -146,6 +150,8 @@ export interface DraftState extends WebhookDedupeDraft {
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   readonly gateScript: string;
+  readonly gateWhen: ScheduledTaskGateWhen;
+  readonly whenAsleep: ScheduledTaskWhenAsleep;
   readonly signatureEnabled: boolean;
   readonly signatureHeader: string;
   readonly signatureEncoding: "hex" | "base64";
@@ -352,6 +358,8 @@ export function taskToDraft(task: ScheduledTask): DraftState {
     runtimeMode: task.runtimeMode,
     interactionMode: task.interactionMode,
     gateScript: task.gateScript ?? "",
+    gateWhen: savedGateWhen(task),
+    whenAsleep: savedWhenAsleep(task),
     ...(schedule.type === "webhook" && schedule.signature !== null
       ? {
           signatureEnabled: true,
@@ -407,6 +415,8 @@ export function rebaseTaskDraft(
           ["interactionMode"],
           ["sendMode"],
           ["gateScript"],
+          ["gateWhen"],
+          ["whenAsleep"],
           ["modelSelection"],
         ],
         destination: ["projectId", "threadId", "threadMode"],
@@ -450,8 +460,20 @@ export function changeDraftProject(
   return { ...unbindDraftFromThread(draft), projectId, baseRef: "", existingWorktreePath: "" };
 }
 
+export function currentProjectFirst<TTask extends { readonly projectId: ProjectId }>(
+  tasks: ReadonlyArray<TTask>,
+  environmentId: EnvironmentId,
+  current: { readonly environmentId: EnvironmentId; readonly projectId: ProjectId } | null,
+): ReadonlyArray<TTask> {
+  if (current?.environmentId !== environmentId) return tasks;
+  return tasks.toSorted(
+    (left, right) =>
+      Number(right.projectId === current.projectId) - Number(left.projectId === current.projectId),
+  );
+}
+
 /**
- * A new task's project: a pinned open project, then any open one. An archived
+ * A new task's project: the one on screen, a pinned open project, then any open one. An archived
  * project only when Settings is scoped to it, so that scope can still save.
  */
 export function defaultScheduledTaskProjectId<
@@ -460,11 +482,16 @@ export function defaultScheduledTaskProjectId<
     readonly pinnedAt?: string | null | undefined;
     readonly archivedAt?: string | null | undefined;
   },
->(scopedProjects: ReadonlyArray<TProject>, scope: ResolvedSettingsScope): ProjectId | "" {
+>(
+  scopedProjects: ReadonlyArray<TProject>,
+  scope: ResolvedSettingsScope,
+  currentProjectId?: ProjectId,
+): ProjectId | "" {
   const open = scopedProjects.filter((project) => project.archivedAt == null);
   const scopedToProject = scope.kind === "project" || scope.kind === "checkout";
   return (
     (
+      open.find((project) => project.id === currentProjectId) ??
       open.find((project) => project.pinnedAt != null) ??
       open[0] ??
       (scopedToProject ? scopedProjects[0] : undefined)

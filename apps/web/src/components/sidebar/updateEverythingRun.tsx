@@ -23,6 +23,8 @@ import { environmentCatalog } from "~/connection/catalog";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { desktopUpdateStateAtom, readRunningAppVersion } from "~/state/desktopUpdate";
 import { serverEnvironment } from "~/state/server";
+import { ensureLocalApi } from "~/localApi";
+import { getDesktopUpdateReleaseUrl } from "../desktopUpdate.logic";
 import { resolveVersionMismatch } from "~/versionSkew";
 import {
   ServerUpdateErrorText,
@@ -475,25 +477,56 @@ export function startDesktopUpdateLaunchNotice(m: M = mSource): () => void {
   }
 
   let notifiedNotAppliedVersion: string | null = null;
+  let notifiedPreferenceChange = false;
+  let notifiedVersion: string | undefined;
   return appAtomRegistry.subscribe(
     desktopUpdateStateAtom,
     (result) => {
       const state = AsyncResult.getOrElse(result, () => null);
-      const notAppliedVersion = state?.notAppliedVersion ?? null;
-      if (
-        state === null ||
-        notAppliedVersion === null ||
-        notifiedNotAppliedVersion === notAppliedVersion
-      )
-        return;
+      if (state === null) return;
+      if (state.automaticUpdatesChanged && !notifiedPreferenceChange) {
+        notifiedPreferenceChange = true;
+        toastManager.add(
+          stackedThreadToast({
+            type: "info",
+            title: m(msg("Fox now installs updates automatically")),
+            description: m(msg("Choose when to install in Settings, under About.")),
+          }),
+        );
+      }
+      if (state.updatedVersion !== undefined && notifiedVersion !== state.updatedVersion) {
+        const version = state.updatedVersion;
+        notifiedVersion = version;
+        const url = getDesktopUpdateReleaseUrl(version);
+        toastManager.add(
+          stackedThreadToast({
+            type: "success",
+            title: m(msg`Updated to ${{ version }}.`),
+            ...(url
+              ? {
+                  actionProps: {
+                    children: m(msg("What is new")),
+                    onClick: () => void ensureLocalApi().shell.openExternal(url),
+                  },
+                }
+              : {}),
+          }),
+        );
+      }
+      const notAppliedVersion = state.rejectedVersion ?? state.notAppliedVersion ?? null;
+      if (notAppliedVersion === null || notifiedNotAppliedVersion === notAppliedVersion) return;
       notifiedNotAppliedVersion = notAppliedVersion;
       toastManager.add(
         stackedThreadToast({
           type: "error",
           title: m(msg("Update did not apply")),
-          description: m(
-            msg`Fox is still on ${{ current: state.currentVersion }}. Install ${{ version: notAppliedVersion }} again from the update button.`,
-          ),
+          description: state.rejectedVersion
+            ? m(
+                msg`Fox stopped offering update ${{ version: notAppliedVersion }} after it failed to start twice. You can reinstall a working version from the release page.`,
+              )
+            : m(
+                msg`Fox is still on ${{ current: state.currentVersion }}. Install ${{ version: notAppliedVersion }} again from the update button.`,
+              ),
         }),
       );
     },

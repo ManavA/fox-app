@@ -329,7 +329,10 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       </CollapsibleTrigger>
       <CollapsiblePanel>
         {/* A new question starts at the top, not at the previous question's scroll offset. */}
-        <ComposerBanner.ScrollGroup key={activeQuestion.id}>
+        <ComposerBanner.ScrollGroup
+          key={activeQuestion.id}
+          className="max-sm:max-h-[min(34rem,55dvh)]"
+        >
           {/* The options get their room first. A longer question shrinks to this height, at most half of the group, and scrolls; `basis-[content]` keeps a shorter one at its own. */}
           <div className="flex h-[min(5rem,20dvh)] shrink-999 basis-[content] flex-col">
             <ComposerBanner.Scroll className="flex flex-col">
@@ -340,10 +343,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                 {plain ? (
                   <p
                     dir="auto"
-                    className={cn(
-                      "pt-0.5 whitespace-pre-wrap text-foreground/85",
-                      questionTextAlign,
-                    )}
+                    className={cn("pt-0.5 whitespace-pre-wrap text-foreground", questionTextAlign)}
                   >
                     {activeQuestion.question}
                   </p>
@@ -354,14 +354,17 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                     cwd={cwd}
                     threadRef={threadRef}
                     lineBreaks
-                    className={cn("pt-0.5 text-foreground/85", questionTextAlign)}
+                    className={cn("pt-0.5 text-foreground", questionTextAlign)}
                   />
                 )}
               </ComposerBanner.Body>
             </ComposerBanner.Scroll>
           </div>
-          <ComposerBanner.Scroll className="flex flex-col">
-            <ComposerBanner.Body className="ps-6 pe-4 pb-1 wrap-anywhere sm:ps-5.5">
+          <ComposerBanner.Scroll
+            data-question-options=""
+            className="flex flex-col border-b border-transparent data-overflow-y-end:border-border max-sm:max-h-[min(34rem,55dvh)]"
+          >
+            <ComposerBanner.Body className="ps-6 pe-4 pb-3 wrap-anywhere sm:ps-5.5">
               {/* Rows span the header row's width so the radios align with the question text and the shortcut column sits under the dismiss button. */}
               <div
                 ref={optionsRef}
@@ -405,8 +408,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                     isOptimisticallySelected || draftSelectedOptions?.[index] === true;
                   const className = cn(
                     questionTextAlign,
-                    "group flex w-full items-start gap-2.5 rounded-md bg-transparent py-1.5 ps-2 sm:ps-1.5 outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25",
-                    isSelected ? "text-foreground" : "text-foreground/70 hover:bg-muted/30",
+                    "group flex w-full items-start gap-2.5 rounded-md bg-transparent py-1.5 ps-2 sm:ps-1.5 outline-none transition-colors focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25",
+                    isSelected ? "text-foreground" : "text-foreground hover:bg-muted/30",
                     (disabled || isResponding) && "opacity-50 cursor-not-allowed",
                     !disabled && !isResponding && "cursor-pointer",
                   );
@@ -468,7 +471,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                       {!option.preview ? null : plain ? (
                         <pre
                           dir="auto"
-                          className="ps-9 pe-2 pb-1.5 text-xs whitespace-pre-wrap text-foreground/70 sm:ps-8"
+                          className="ps-9 pe-2 pb-1.5 text-xs whitespace-pre-wrap text-foreground sm:ps-8"
                         >
                           {option.preview}
                         </pre>
@@ -479,7 +482,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                           cwd={cwd}
                           threadRef={threadRef}
                           lineBreaks
-                          className="ps-9 pe-2 pb-1.5 text-xs text-foreground/70 sm:ps-8"
+                          className="ps-9 pe-2 pb-1.5 text-xs text-foreground sm:ps-8"
                         />
                       )}
                     </div>

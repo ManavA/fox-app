@@ -1,4 +1,9 @@
-import { attentionItemsAtom } from "./attention";
+import { attentionItemsAtom, type AttentionItem } from "./attention";
+import { attentionReasonLabel } from "./attention.logic";
+import type { MessageResolver } from "../i18n/messages";
+import { formatUpcomingTimestamp } from "../timestampFormat";
+import { getClientSettings } from "../hooks/useSettings";
+import { threadLimitNoticeResetAt } from "@t3tools/client-runtime/state/thread-execution";
 import { useAtomValue } from "@effect/atom-react";
 import { AuthTerminalReadScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -21,6 +26,8 @@ import {
   type AgentListPlacement,
   type AgentListState,
   describeAgentRequest,
+  describeUsageLimit,
+  firstTextLine,
   nextAgentNeedingYou,
   placeAgentList,
   resolveAgentListState,
@@ -29,7 +36,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { partitionThreadList } from "@t3tools/client-runtime/state/thread-list";
 import { threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import type { useMessages } from "gt-react";
+import { msg, type useMessages } from "gt-react";
 import * as Schema from "effect/Schema";
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
 
@@ -131,6 +138,9 @@ const attentionThreadKeysAtom = Atom.make(
   (get) => new Set(get(attentionItemsAtom).map(({ ref }) => scopedThreadKey(ref))),
 );
 
+/** Open chats that need the person, by thread key. */
+export const useAttentionThreadKeys = () => useAtomValue(attentionThreadKeysAtom);
+
 function placeAttention(
   row: AgentListEntry<EnvironmentThreadShell>,
   attention: ReadonlySet<string>,
@@ -158,7 +168,7 @@ export interface AgentSection {
 const NO_PLACEMENT: AgentListPlacement = [];
 const NO_THREADS: readonly EnvironmentThreadShell[] = [];
 
-/** The unpinned threads by what their agent is doing. Null while the list is not grouped so. */
+/** The unpinned threads by what their agent is doing. Null when there is nothing to group. */
 export function useAgentSections(input: {
   readonly enabled: boolean;
   readonly hold: boolean;
@@ -168,6 +178,10 @@ export function useAgentSections(input: {
   readonly openThreadKey: string | null;
   readonly openTabKeys: readonly string[];
   readonly now: string;
+  /** Folded sections are kept per way to organize the list. */
+  readonly foldKey?: string | undefined;
+  readonly compare?: Parameters<typeof placeAgentList<EnvironmentThreadShell>>[0]["compare"];
+  readonly showSubagents: boolean;
 }): readonly AgentSection[] | null {
   const localVisits = useUiStateStore((state) => state.threadLastVisitedAtById);
   const environmentIds = input.enabled
@@ -185,7 +199,7 @@ export function useAgentSections(input: {
   );
 
   const [collapsed, setCollapsed] = useLocalStorage(
-    COLLAPSED_KEY,
+    input.foldKey === undefined ? COLLAPSED_KEY : `${COLLAPSED_KEY}:${input.foldKey}`,
     DEFAULT_COLLAPSED,
     CollapsedStates,
   );
@@ -210,6 +224,7 @@ export function useAgentSections(input: {
     previous,
     hold: input.hold,
     openKey: null,
+    compare: input.compare,
   });
   const moved =
     placed.length !== previous.length ||
@@ -270,7 +285,8 @@ export function useAgentSections(input: {
               keepsRow(row.key),
           )
           .map((row) => row.item),
-        subagents: expanded ? subagents : new Map<string, typeof NO_THREADS>(),
+        subagents:
+          expanded && input.showSubagents ? subagents : new Map<string, typeof NO_THREADS>(),
         groupWorkers,
       },
     ];
@@ -322,8 +338,51 @@ export function describeAgentRow(
   thread: EnvironmentThreadShell,
   m: ReturnType<typeof useMessages>,
 ): string | null {
-  const request = describeAgentRequest({ ...thread, terminalProgram: readBlockedTerminal(thread) });
+  const request = describeAgentRequest(
+    { ...thread, terminalProgram: readBlockedTerminal(thread) },
+    limitUntil(thread, m),
+  );
   return request === null ? null : m(request);
+}
+
+/** When the usage limit of this chat ends, while that is known and still ahead. */
+function limitUntil(thread: EnvironmentThreadShell, m: MessageResolver): string | null {
+  const now = Date.now();
+  const recovery = thread.limitRecovery;
+  const resetAt =
+    threadLimitNoticeResetAt(thread, now) ??
+    (recovery?.runId === thread.latestRun?.runId ? recovery?.resetAt : null);
+  return resetAt && Date.parse(resetAt) > now
+    ? formatUpcomingTimestamp(resetAt, getClientSettings().timestampFormat, now, undefined, m)
+    : null;
+}
+
+export const usageLimitText = (thread: EnvironmentThreadShell, m: MessageResolver): string =>
+  m(describeUsageLimit(thread, limitUntil(thread, m)));
+
+/** What this item wants, for a line under its name. The name is not repeated when more is known. */
+export function describeChatAttention(
+  item: Pick<AttentionItem, "reason" | "name" | "computer" | "stopReason">,
+  thread: EnvironmentThreadShell,
+  m: MessageResolver,
+): string {
+  const general = attentionReasonLabel(item.reason, item.name, m, item.computer, item.stopReason);
+  if (item.computer !== undefined || item.reason === "goal") return general;
+  return describeAgentRow(thread, m) ?? general;
+}
+
+export function describeAttention(item: AttentionItem, m: MessageResolver): string {
+  if (item.kind === "chat") return describeChatAttention(item, item.thread, m);
+  const general = attentionReasonLabel(item.reason, item.name, m, item.computer, item.stopReason);
+  if (item.computer !== undefined || item.reason === "goal") return general;
+  const { programStatus, finishedCommand } = item.terminal;
+  if (programStatus?.state === "blocked") return firstTextLine(programStatus.message) ?? general;
+  // The failure can also be a notice of the program, newer than its last command.
+  const command =
+    finishedCommand?.exitCode && finishedCommand.finishedAt === item.failedAt
+      ? firstTextLine(finishedCommand.text)
+      : null;
+  return command === null ? general : m(msg`${{ name: command }} failed`);
 }
 
 /** When a working agent's present turn began. Null while it is not at work. */

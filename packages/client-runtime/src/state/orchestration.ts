@@ -195,7 +195,7 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
         if (Option.isNone(prepared)) {
           return yield* new EnvironmentRpcUnavailableError({
             environmentId: supervisor.target.environmentId,
-            ...translatableMessage(msg("The source environment is not connected.")),
+            ...translatableMessage(msg("The source computer is not connected.")),
           });
         }
         return yield* fetchEnvironmentThreadTranscript({
@@ -208,6 +208,87 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
         });
       }),
     }),
+    goal: {
+      propose: createEnvironmentRpcQueryAtomFamily(runtime, {
+        label: "environment-data:goal:propose",
+        tag: WS_METHODS.goalPropose,
+        staleTimeMs: 0,
+      }),
+      start: createEnvironmentRpcCommand(runtime, {
+        label: "environment-data:goal:start",
+        tag: WS_METHODS.goalStart,
+      }),
+      act: createEnvironmentRpcCommand(runtime, {
+        label: "environment-data:goal:action",
+        tag: WS_METHODS.goalAction,
+      }),
+      subscribe: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+        label: "environment-data:goal",
+        tag: WS_METHODS.goalSubscribe,
+      }),
+    },
+    runSteps: {
+      subscribe: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+        label: "environment-data:run-steps",
+        tag: WS_METHODS.runStepsSubscribe,
+        idleTtlMs: 0,
+      }),
+      diff: createEnvironmentRpcQueryAtomFamily(runtime, {
+        label: "environment-data:run-steps:diff",
+        tag: WS_METHODS.runStepsDiff,
+      }),
+      file: createEnvironmentRpcQueryAtomFamily(runtime, {
+        label: "environment-data:run-steps:file",
+        tag: WS_METHODS.runStepsFile,
+      }),
+      branch: createEnvironmentRpcCommand(runtime, {
+        label: "environment-data:run-steps:branch",
+        tag: WS_METHODS.runStepsBranch,
+      }),
+      searchStart: createEnvironmentRpcCommand(runtime, {
+        label: "environment-data:run-steps:search-start",
+        tag: WS_METHODS.runStepsSearchStart,
+      }),
+      searchStop: createEnvironmentRpcCommand(runtime, {
+        label: "environment-data:run-steps:search-stop",
+        tag: WS_METHODS.runStepsSearchStop,
+      }),
+      search: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+        label: "environment-data:run-steps:search",
+        tag: WS_METHODS.runStepsSearchSubscribe,
+        idleTtlMs: 0,
+      }),
+    },
+    home: {
+      status: createEnvironmentRpcQueryAtomFamily(runtime, {
+        label: "environment-data:home:status",
+        tag: WS_METHODS.homeStatus,
+      }),
+      folder: createEnvironmentRpcQueryAtomFamily(runtime, {
+        label: "environment-data:home:folder",
+        tag: WS_METHODS.homeFolder,
+      }),
+      chatChanges: createEnvironmentRpcQueryAtomFamily(runtime, {
+        label: "environment-data:home:chat-changes",
+        tag: WS_METHODS.homeChatChanges,
+      }),
+      add: createEnvironmentRpcCommand(runtime, {
+        label: "environment-data:home:add",
+        tag: WS_METHODS.homeAdd,
+      }),
+      undo: createEnvironmentRpcCommand(runtime, {
+        label: "environment-data:home:undo",
+        tag: WS_METHODS.homeUndo,
+      }),
+      fit: createEnvironmentRpcCommand(runtime, {
+        label: "environment-data:home:fit",
+        tag: WS_METHODS.homeFit,
+      }),
+      removeCopy: createEnvironmentRpcCommand(runtime, {
+        label: "environment-data:home:remove-copy",
+        tag: WS_METHODS.homeRemoveCopy,
+      }),
+    },
     swarm: {
       raceStart: createEnvironmentRpcCommand(runtime, {
         label: "environment-data:race:start",
@@ -216,6 +297,10 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       raceAction: createEnvironmentRpcCommand(runtime, {
         label: "environment-data:race:action",
         tag: WS_METHODS.raceAction,
+      }),
+      stop: createEnvironmentRpcCommand(runtime, {
+        label: "environment-data:swarm:stop",
+        tag: WS_METHODS.swarmStop,
       }),
       subscribe: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
         label: "environment-data:swarm",

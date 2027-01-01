@@ -93,7 +93,7 @@ export function resolveLinkPullRequestInput(
     if (!input.hasProject({ ...url, url: parsed })) {
       return {
         error: resolve(
-          msg`No project in this environment can read ${{ host: url.host }}/${{ repository: url.repository }}.`,
+          msg`No project on this computer can read ${{ host: url.host }}/${{ repository: url.repository }}.`,
         ),
       };
     }

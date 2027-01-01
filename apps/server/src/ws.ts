@@ -1,5 +1,6 @@
 import type { AgentProgramsAnswer } from "@t3tools/contracts/agentPrograms";
 import type { Swarm, SwarmListResult } from "@t3tools/contracts/swarm";
+import { holdsUpdate } from "./background/memoryWork.ts";
 import { diagnoseFoxProviders } from "./provider/FoxdbProviderDiagnostics.ts";
 import {
   AcpRegistryOperationError,
@@ -18,6 +19,7 @@ import {
 import {
   authScopeResponse,
   AuthAccessStreamError,
+  AuthAccessWriteScope,
   AuthOrchestrationOperateScope,
   AuthTerminalOperateScope,
   AuthProvidersManageScope,
@@ -51,12 +53,14 @@ import {
   OrchestrationGetTurnDiffError,
 } from "@t3tools/contracts/checkpointDiff";
 import { SuperAgentError } from "@t3tools/contracts/computerControl";
+import { TaughtTaskError } from "@t3tools/contracts/taughtTasks";
 import type { EditorId, FileManagerRevealKind } from "@t3tools/contracts/editor";
 import {
   type ExecutionEnvironmentCapabilities,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   CLIENT_CAPABILITIES_QUERY_PARAM,
   HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
+  LOCAL_TEXT_GENERATOR_CAPABILITY,
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
   ORCHESTRATION_PROTOCOL_VERSION,
 } from "@t3tools/contracts/environment";
@@ -159,6 +163,11 @@ import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequ
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import type { McpInvocationScope } from "./mcp/McpInvocationContext.ts";
 import * as CollisionGuard from "./fox/CollisionGuardService.ts";
+import * as Goals from "./goals/Goals.ts";
+import * as RunStepsRpc from "./runSteps/wsRpc.ts";
+import * as HomeRpc from "./home/wsRpc.ts";
+import * as ResultHome from "./home/ResultHome.ts";
+import * as PageChanges from "./pageChanges/PageChanges.ts";
 import * as Swarms from "./swarm/Swarms.ts";
 import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
 import { listAgentTools } from "./mcp/resolveAgentTools.ts";
@@ -167,6 +176,7 @@ import { CanRememberProjectApproval } from "./orchestration-v2/CommandPolicy.ts"
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as MemorySync from "./pairing/MemorySync.ts";
+import * as BrowserLinks from "./pairing/BrowserLinks.ts";
 import * as PairedComputers from "./pairing/PairedComputers.ts";
 import * as PairedAttention from "./peer/PairedAttention.ts";
 import * as PeerMcpClient from "./peer/PeerMcpClient.ts";
@@ -192,6 +202,10 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Fox from "./fox/Fox.ts";
 import * as FoxAgents from "./fox/FoxAgents.ts";
+import * as FoxFind from "./fox/FoxFind.ts";
+import { MemoryError } from "@t3tools/contracts/memory";
+import * as FoxMemory from "./fox/FoxMemory.ts";
+import * as SampleProject from "./sample/SampleProject.ts";
 import * as FoxRead from "./fox/FoxRead.ts";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { rpcInitialItems } from "./rpcInitialItems.ts";
@@ -306,6 +320,8 @@ import * as ProviderMaintenanceRunner from "./provider/providerMaintenanceRunner
 import * as ProviderAuthService from "./provider/ProviderAuthService.ts";
 import * as ProviderInstallation from "./provider/providerInstallation.ts";
 import * as IdleSwitch from "./background/IdleSwitch.ts";
+import * as RunningWork from "./background/RunningWork.ts";
+import * as RebootWork from "./background/RebootWork.ts";
 import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
 import * as NpmRelease from "./cloud/npmRelease.ts";
 import * as RelayTracing from "./cloud/relayTracing.ts";
@@ -324,10 +340,13 @@ import { makePrepareTerminalLaunch } from "./workspace/restoreMissingWorktree.ts
 import { terminalOutputStream, withOutputWindow } from "./terminal/OutputProtocol.ts";
 import { withSocketHeartbeat } from "./socketHeartbeat.ts";
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
+import * as DecisionEngine from "./decisionEngine/DecisionEngine.ts";
 import * as ComputerControl from "./computerControl/ComputerControl.ts";
 import * as PhoneAlerts from "./phoneAlerts/PhoneAlerts.ts";
 import * as SkillLearning from "./savedSkills/SkillLearning.ts";
+import * as SavedPrompts from "./savedSkills/SavedPrompts.ts";
 import * as SavedSkills from "./savedSkills/SavedSkills.ts";
+import * as TaughtTasks from "./taughtTasks/TaughtTasks.ts";
 import { rewindFolders, submodulesARewindLeaves } from "./orchestration-v2/AgentFolderAccess.ts";
 import { FolderPrograms } from "./orchestration-v2/FolderPrograms.ts";
 import * as SuperAgentMode from "./superAgent/SuperAgentMode.ts";
@@ -361,6 +380,7 @@ import * as GitIndex from "./git/GitIndex.ts";
 import { assertCheckoutIdle, prepareCheckout } from "./git/sharedCheckoutGuard.ts";
 import { refreshPushedPullRequests } from "./git/refreshPushedPullRequests.ts";
 import { linkCreatedPullRequest } from "./git/linkCreatedPullRequest.ts";
+import * as ReviewOrder from "./review/ReviewOrder.ts";
 import * as ReviewService from "./review/ReviewService.ts";
 import * as ProjectEnrichmentService from "./project/ProjectEnrichmentService.ts";
 import * as ProjectService from "./project/ProjectService.ts";
@@ -374,6 +394,7 @@ import * as ThreadWorkspaceService from "./project/ThreadWorkspaceService.ts";
 import { mutateProjectWithClone } from "./project/ProjectMutation.ts";
 import * as ProjectCloneTracker from "./project/ProjectCloneTracker.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
+import * as WorktreeCopyFiles from "./project/WorktreeCopyFiles.ts";
 import * as WorktreeSetupTracker from "./project/WorktreeSetupTracker.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
@@ -393,6 +414,7 @@ import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
 import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
+import * as ChatUsageService from "./usage/ChatUsageService.ts";
 import * as WrappedService from "./wrapped/WrappedService.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
@@ -1442,7 +1464,115 @@ const TERMINAL_WS_RPC_TAGS = [
 ] as const;
 export const TerminalWsRpcGroup = pickServerWsRpcGroup(TERMINAL_WS_RPC_TAGS);
 
+const DECISION_WS_RPC_TAGS = [WS_METHODS.decisionStatus, WS_METHODS.decisionAction] as const;
+export const DecisionWsRpcGroup = pickServerWsRpcGroup(DECISION_WS_RPC_TAGS);
+export const layerDecisionWsRpc = (session: EnvironmentAuth.AuthenticatedSession) =>
+  DecisionWsRpcGroup.toLayer(
+    Effect.gen(function* () {
+      const engine = yield* DecisionEngine.DecisionEngine;
+      const canManage = EnvironmentAuth.mayManageLocalModels(session);
+      return DecisionWsRpcGroup.of({
+        [WS_METHODS.decisionStatus]: () => engine.status(canManage),
+        [WS_METHODS.decisionAction]: (action) => engine.act(action, canManage),
+      });
+    }),
+  );
+
+const TAUGHT_TASKS_WS_RPC_TAGS = [
+  WS_METHODS.taughtTasksSubscribe,
+  WS_METHODS.taughtTasksRecord,
+  WS_METHODS.taughtTasksSave,
+  WS_METHODS.taughtTasksRun,
+  WS_METHODS.taughtTasksAnswer,
+] as const;
+const TaughtTasksWsRpcGroup = pickServerWsRpcGroup(TAUGHT_TASKS_WS_RPC_TAGS);
+export const layerTaughtTasksWsRpc = (currentSession: EnvironmentAuth.AuthenticatedSession) =>
+  TaughtTasksWsRpcGroup.toLayer(
+    Effect.gen(function* () {
+      const taughtTasks = yield* TaughtTasks.TaughtTasks;
+      return TaughtTasksWsRpcGroup.of({
+        [WS_METHODS.taughtTasksSubscribe]: () =>
+          taughtTasks.states(
+            currentSession.subject === "desktop-bootstrap",
+            currentSession.scopes.includes(AuthOrchestrationOperateScope),
+          ),
+        [WS_METHODS.taughtTasksRecord]: ({ action }) =>
+          action !== "start" || currentSession.subject === "desktop-bootstrap"
+            ? taughtTasks.record(action)
+            : Effect.fail(
+                new TaughtTaskError({
+                  code: "elsewhere",
+                  message: "Open the Fox app on that computer to teach a task.",
+                }),
+              ),
+        [WS_METHODS.taughtTasksSave]: (input) => taughtTasks.save(input),
+        [WS_METHODS.taughtTasksRun]: (input) => taughtTasks.run(input),
+        [WS_METHODS.taughtTasksAnswer]: (input) => taughtTasks.answer(input),
+      });
+    }),
+  );
+
+const SKILL_TEXT_WS_RPC_TAGS = [WS_METHODS.savedSkillsList, WS_METHODS.skillLearningView] as const;
+const SkillTextWsRpcGroup = pickServerWsRpcGroup(SKILL_TEXT_WS_RPC_TAGS);
+/** The requests that show the text of saved skills to devices that may only watch. */
+export const layerSkillTextWsRpc = (scopes: ReadonlyArray<AuthEnvironmentScope>) =>
+  SkillTextWsRpcGroup.toLayer(
+    Effect.gen(function* () {
+      const savedSkills = yield* SavedSkills.SavedSkills;
+      const skillLearning = yield* SkillLearning.SkillLearning;
+      const taughtTasks = yield* TaughtTasks.TaughtTasks;
+      const seesTyped = scopes.includes(AuthOrchestrationOperateScope);
+      return SkillTextWsRpcGroup.of({
+        [WS_METHODS.savedSkillsList]: () =>
+          seesTyped
+            ? savedSkills.list
+            : savedSkills.list.pipe(Effect.flatMap(Effect.forEach(taughtTasks.skillWithoutTyped))),
+        [WS_METHODS.skillLearningView]: () =>
+          seesTyped
+            ? skillLearning.view
+            : Effect.gen(function* () {
+                const view = yield* skillLearning.view;
+                const entries = yield* Effect.forEach(view.entries, (entry) =>
+                  Effect.map(taughtTasks.isTaught(entry), (isTaught) => {
+                    if (!isTaught) return entry;
+                    const { added: _added, removed: _removed, summary: _summary, ...rest } = entry;
+                    return rest;
+                  }),
+                );
+                return { ...view, entries };
+              }),
+      });
+    }),
+  );
+
+const GOAL_WS_RPC_TAGS = [
+  WS_METHODS.goalPropose,
+  WS_METHODS.goalStart,
+  WS_METHODS.goalAction,
+  WS_METHODS.goalSubscribe,
+] as const;
+const GoalWsRpcGroup = pickServerWsRpcGroup(GOAL_WS_RPC_TAGS);
+const layerGoalWsRpc = GoalWsRpcGroup.toLayer(
+  Effect.gen(function* () {
+    const goals = yield* Goals.Goals;
+    return GoalWsRpcGroup.of({
+      [WS_METHODS.goalPropose]: goals.propose,
+      [WS_METHODS.goalStart]: goals.start,
+      [WS_METHODS.goalAction]: goals.act,
+      [WS_METHODS.goalSubscribe]: ({ threadId }) =>
+        goals
+          .watch(threadId)
+          .pipe(Stream.changesWith((previous, next) => sameJsonValue(previous, next))),
+    });
+  }),
+);
+export const RunStepsWsRpcGroup = pickServerWsRpcGroup(RunStepsRpc.RUN_STEPS_WS_RPC_TAGS);
+
+export const HomeWsRpcGroup = pickServerWsRpcGroup(HomeRpc.HOME_WS_RPC_TAGS);
+
 const EXTRACTED_WS_RPC_TAGS = new Set<string>([
+  ...RunStepsRpc.RUN_STEPS_WS_RPC_TAGS,
+  ...HomeRpc.HOME_WS_RPC_TAGS,
   ...SERVER_CONFIG_WS_RPC_TAGS,
   ...SERVER_LIFECYCLE_TELEMETRY_WS_RPC_TAGS,
   ...AUTH_ACCESS_WS_RPC_TAGS,
@@ -1451,8 +1581,14 @@ const EXTRACTED_WS_RPC_TAGS = new Set<string>([
   ...ORCHESTRATION_DISPATCH_WS_RPC_TAGS,
   ...VCS_STATUS_AND_WORKSPACE_WS_RPC_TAGS,
   ...TERMINAL_WS_RPC_TAGS,
+  ...DECISION_WS_RPC_TAGS,
+  ...GOAL_WS_RPC_TAGS,
+  ...TAUGHT_TASKS_WS_RPC_TAGS,
+  ...SKILL_TEXT_WS_RPC_TAGS,
 ]);
 type ExtractedWsRpcTag =
+  | (typeof RunStepsRpc.RUN_STEPS_WS_RPC_TAGS)[number]
+  | (typeof HomeRpc.HOME_WS_RPC_TAGS)[number]
   | (typeof SERVER_CONFIG_WS_RPC_TAGS)[number]
   | (typeof SERVER_LIFECYCLE_TELEMETRY_WS_RPC_TAGS)[number]
   | (typeof AUTH_ACCESS_WS_RPC_TAGS)[number]
@@ -1460,12 +1596,16 @@ type ExtractedWsRpcTag =
   | (typeof ORCHESTRATION_READ_WS_RPC_TAGS)[number]
   | (typeof ORCHESTRATION_DISPATCH_WS_RPC_TAGS)[number]
   | (typeof VCS_STATUS_AND_WORKSPACE_WS_RPC_TAGS)[number]
-  | (typeof TERMINAL_WS_RPC_TAGS)[number];
+  | (typeof TERMINAL_WS_RPC_TAGS)[number]
+  | (typeof DECISION_WS_RPC_TAGS)[number]
+  | (typeof GOAL_WS_RPC_TAGS)[number]
+  | (typeof TAUGHT_TASKS_WS_RPC_TAGS)[number]
+  | (typeof SKILL_TEXT_WS_RPC_TAGS)[number];
 type RemainingWsRpc = Exclude<ServerWsRpc, { readonly _tag: ExtractedWsRpcTag }>;
 
 // RpcGroup.toLayer derives each handler's requirements by scanning every RPC in
 // the group, so its type cost grows with handlers × RPCs. Register remaining
-// handlers in two disjoint groups to stay below TypeScript's instantiation limit.
+// handlers in three disjoint groups to stay below TypeScript's instantiation limit.
 const SPLIT_WS_RPC_PREFIXES = [
   "server",
   "pullRequests",
@@ -1478,14 +1618,31 @@ type SplitWsRpc = Extract<
   RemainingWsRpc,
   { readonly _tag: `${(typeof SPLIT_WS_RPC_PREFIXES)[number]}.${string}` }
 >;
+const SECOND_SPLIT_WS_RPC_PREFIXES = [
+  "preview",
+  "device",
+  "pairing",
+  "peerLinks",
+  "fox",
+  "memory",
+  "projects",
+] as const;
+type SecondSplitWsRpc = Extract<
+  RemainingWsRpc,
+  { readonly _tag: `${(typeof SECOND_SPLIT_WS_RPC_PREFIXES)[number]}.${string}` }
+>;
+type OtherWsRpc = Exclude<RemainingWsRpc, SplitWsRpc | SecondSplitWsRpc>;
 const isRemainingWsRpc = (rpc: ServerWsRpc): rpc is RemainingWsRpc =>
   !EXTRACTED_WS_RPC_TAGS.has(rpc._tag);
 const isSplitWsRpc = (rpc: RemainingWsRpc): rpc is SplitWsRpc =>
   SPLIT_WS_RPC_PREFIXES.some((prefix) => rpc._tag.startsWith(`${prefix}.`));
-const isOtherWsRpc = (rpc: RemainingWsRpc): rpc is Exclude<RemainingWsRpc, SplitWsRpc> =>
-  !isSplitWsRpc(rpc);
+const isSecondSplitWsRpc = (rpc: RemainingWsRpc): rpc is SecondSplitWsRpc =>
+  SECOND_SPLIT_WS_RPC_PREFIXES.some((prefix) => rpc._tag.startsWith(`${prefix}.`));
+const isOtherWsRpc = (rpc: RemainingWsRpc): rpc is OtherWsRpc =>
+  !isSplitWsRpc(rpc) && !isSecondSplitWsRpc(rpc);
 const remainingWsRpcs = serverWsRpcs.filter(isRemainingWsRpc);
 const SplitWsRpcGroup = RpcGroup.make(...remainingWsRpcs.filter(isSplitWsRpc));
+const SecondSplitWsRpcGroup = RpcGroup.make(...remainingWsRpcs.filter(isSecondSplitWsRpc));
 const OtherWsRpcGroup = RpcGroup.make(...remainingWsRpcs.filter(isOtherWsRpc));
 const RemainingWsRpcGroup = RpcGroup.make(...remainingWsRpcs);
 function toAuthAccessStreamEvent(
@@ -1554,6 +1711,7 @@ function readSettingsClient(url: URL) {
   return {
     secretReferences: capabilities.includes(SETTINGS_SECRET_REFERENCES_CAPABILITY),
     httpUsageLimitSources: capabilities.includes(HTTP_USAGE_LIMIT_SOURCES_CAPABILITY),
+    localTextGenerator: capabilities.includes(LOCAL_TEXT_GENERATOR_CAPABILITY),
   };
 }
 
@@ -2412,6 +2570,7 @@ export const runGitStackedActionStream = (
         Effect.tap(deps.onSuccess),
         // A branch or commit can land before a later step fails or the client stops the stream.
         Effect.ensuring(deps.refreshStatus(input.cwd)),
+        holdsUpdate("git-action"),
         Effect.andThen(Queue.end(queue)),
       ),
   );
@@ -3569,7 +3728,7 @@ export const layerVcsStatusAndWorkspaceWsRpc = VcsStatusAndWorkspaceWsRpcGroup.t
   }),
 );
 
-export const layerTerminalWsRpc = (handheld: boolean) =>
+export const layerTerminalWsRpc = (currentSession: EnvironmentAuth.AuthenticatedSession) =>
   TerminalWsRpcGroup.toLayer(
     Effect.gen(function* () {
       const threadManagement = yield* ThreadManagementService.ThreadManagementService;
@@ -3578,6 +3737,11 @@ export const layerTerminalWsRpc = (handheld: boolean) =>
       const random = yield* SecureRandom.SecureRandom;
       // RPC client ids are only unique within one socket; terminals share viewers across sockets.
       const terminalViewerPrefix = yield* random.uuidV4();
+      const handheld =
+        currentSession.deviceType === "mobile" || currentSession.deviceType === "tablet";
+      const device = currentSession.deviceName
+        ? { id: currentSession.sessionId, name: currentSession.deviceName }
+        : undefined;
       const terminalViewerId = (metadata: { readonly client: { readonly id: number } }) =>
         `${terminalViewerPrefix}:${metadata.client.id}`;
       const prepareTerminalLaunch = yield* makePrepareTerminalLaunch(
@@ -3597,7 +3761,7 @@ export const layerTerminalWsRpc = (handheld: boolean) =>
             prepareTerminalLaunch(input).pipe(
               Effect.map((launch) =>
                 terminalManager
-                  .attachOutputStream(launch.input, terminalViewerId(metadata), handheld)
+                  .attachOutputStream(launch.input, terminalViewerId(metadata), handheld, device)
                   .pipe(Stream.provideService(TerminalManager.TerminalCwdRecovery, launch.recover)),
               ),
             ),
@@ -3808,6 +3972,14 @@ const layerWsRpc = (
     }),
     layerServerLifecycleAndTelemetryWsRpc(currentSession.sessionId),
     layerAuthAccessWsRpc(currentSession.sessionId),
+    layerDecisionWsRpc(currentSession),
+    layerGoalWsRpc,
+    layerTaughtTasksWsRpc(currentSession),
+    layerSkillTextWsRpc(currentSession.scopes),
+    RunStepsWsRpcGroup.toLayer(
+      RunStepsRpc.runStepsHandlers(environmentId, currentSession.sessionId),
+    ),
+    HomeWsRpcGroup.toLayer(HomeRpc.homeHandlers),
     layerSwarmWsRpc(
       environmentId,
       currentSession.sessionId,
@@ -3827,9 +3999,7 @@ const layerWsRpc = (
       clientAnalyticsProps,
     }).pipe(Layer.provide(Layer.effect(Swarms.PeerSwarmAdmission, Swarms.Swarms))),
     layerVcsStatusAndWorkspaceWsRpc,
-    layerTerminalWsRpc(
-      currentSession.deviceType === "mobile" || currentSession.deviceType === "tablet",
-    ),
+    layerTerminalWsRpc(currentSession),
     Layer.effectContext(
       Effect.gen(function* () {
         const currentSessionId = currentSession.sessionId;
@@ -3853,9 +4023,18 @@ const layerWsRpc = (
         const foxdbInstall = yield* FoxdbInstall.FoxdbInstall;
         const fox = yield* Fox.Fox;
         const foxAgents = yield* FoxAgents.FoxAgents;
+        const foxFind = yield* FoxFind.FoxFind;
+        const decisionEngine = yield* DecisionEngine.DecisionEngine;
         const foxRead = yield* FoxRead.FoxRead;
+        const foxMemory = yield* FoxMemory.FoxMemory;
+        const sampleProject = yield* SampleProject.SampleProject;
+        const asPerson = <A, E>(memory: Effect.Effect<A, E>) =>
+          EnvironmentAuth.isPersonsClient(currentSession)
+            ? memory
+            : Effect.fail(new MemoryError({ reason: "not-a-person" }));
         const codeGraph = yield* FoxCodeGraph.FoxCodeGraph;
         const foxCheck = yield* FoxCheck.FoxCheck;
+        const reviewOrder = yield* ReviewOrder.ReviewOrder;
         const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
         const threadWorkspace = yield* ThreadWorkspaceService.ThreadWorkspaceService;
         const threadSearch = yield* ThreadSearch.ThreadSearch;
@@ -3888,7 +4067,12 @@ const layerWsRpc = (
         const deviceService = yield* DeviceService.DeviceService;
         const computerControl = yield* ComputerControl.ComputerControl;
         const phoneAlerts = yield* PhoneAlerts.PhoneAlerts;
+        const phoneAlertCaller: PhoneAlerts.PhoneAlertCaller = {
+          sessionId: currentSession.sessionId,
+          managesDevices: currentSession.scopes.includes(AuthAccessWriteScope),
+        };
         const savedSkills = yield* SavedSkills.SavedSkills;
+        const savedPrompts = yield* SavedPrompts.SavedPrompts;
         const skillLearning = yield* SkillLearning.SkillLearning;
         const superAgent = yield* SuperAgentMode.SuperAgentMode;
         const orchestrationEngine = yield* Orchestrator.OrchestratorV2;
@@ -3909,7 +4093,9 @@ const layerWsRpc = (
               );
         const usage = yield* UsageService.UsageService;
         const wrapped = yield* WrappedService.WrappedService;
+        const chatUsage = yield* ChatUsageService.ChatUsageService;
         const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+        const worktreeCopyFiles = yield* WorktreeCopyFiles.WorktreeCopyFiles;
         const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
         const repositoryIdentityResolver =
           yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
@@ -3923,6 +4109,7 @@ const layerWsRpc = (
         const vcsProvisioning = yield* VcsProvisioningService.VcsProvisioningService;
         const vcsStatusBroadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
         const previewManager = yield* PreviewManager.PreviewManager;
+        const pageChanges = yield* PageChanges.PageChanges;
         const portDiscovery = yield* PortScanner.PortDiscovery;
         const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
         const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
@@ -3942,6 +4129,7 @@ const layerWsRpc = (
         const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
         const serverSettings = yield* ServerSettings.ServerSettingsService;
         const pairedComputers = yield* PairedComputers.PairedComputers;
+        const browserLinks = yield* BrowserLinks.BrowserLinks;
         const memorySync = yield* MemorySync.MemorySync;
         const peerLinks = yield* PeerLinks.PeerLinks;
         const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
@@ -4131,9 +4319,26 @@ const layerWsRpc = (
           return yield* mutateProjectWithClone(projectService, projectCloneTracker, mutation);
         });
 
+        const rebootWork = Option.getOrUndefined(
+          yield* Effect.serviceOption(RebootWork.RebootWork),
+        );
         const handlers = RemainingWsRpcGroup.of({
+          [WS_METHODS.serverListRunningWork]: ({ includeSubagents }) =>
+            RunningWork.listEntries(includeSubagents),
+
+          [WS_METHODS.serverListRebootWork]: () => rebootWork?.pending ?? Effect.succeed([]),
+
+          [WS_METHODS.serverResolveRebootWork]: (item) =>
+            rebootWork?.resolve(item) ?? Effect.succeed(false),
+          [WS_METHODS.foxFind]: foxFind.find,
+          [WS_METHODS.foxChoose]: decisionEngine.chooseName,
           [WS_METHODS.foxRead]: foxRead.read,
           [WS_METHODS.foxReady]: fox.ready,
+          [WS_METHODS.memoryList]: () => asPerson(foxMemory.list),
+          [WS_METHODS.memoryChange]: (input) => asPerson(foxMemory.change(input)),
+          [WS_METHODS.sampleStatus]: () => sampleProject.status,
+          [WS_METHODS.sampleCreate]: sampleProject.create,
+          [WS_METHODS.sampleRemove]: () => sampleProject.remove,
           [WS_METHODS.foxRadar]: fox.radar,
           [WS_METHODS.foxMap]: fox.map,
           [WS_METHODS.foxWhy]: fox.why,
@@ -4537,6 +4742,11 @@ const layerWsRpc = (
               Effect.map((file) => ({ file })),
             ),
           [WS_METHODS.agentFeedbackAnswerRequest]: (input) => feedbackStore.answer(input),
+          [WS_METHODS.scheduledTasksTryCheck]: (input) => scheduledTasks.tryCheck(input),
+          [WS_METHODS.scheduledTasksHistory]: (input) =>
+            Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
+              Effect.andThen(scheduledTasks.history(input)),
+            ),
           [WS_METHODS.scheduledTasksListWebhookDeliveries]: (input) =>
             Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
               Effect.andThen(scheduledTasks.listWebhookDeliveries(input)),
@@ -4560,7 +4770,10 @@ const layerWsRpc = (
                   return blocked === undefined
                     ? acpRegistryCatalog
                         .prepare(input)
-                        .pipe(Effect.mapError(AcpRegistrySupport.toAcpRegistryOperationError))
+                        .pipe(
+                          holdsUpdate("agent-install"),
+                          Effect.mapError(AcpRegistrySupport.toAcpRegistryOperationError),
+                        )
                     : Effect.fail(
                         new AcpRegistryOperationError({
                           reason: "install_failed",
@@ -4793,6 +5006,7 @@ const layerWsRpc = (
           [WS_METHODS.serverGetStorageCleanupReport]: () => storageCleanup.reports,
           [WS_METHODS.serverGetDatabaseStorage]: () => databaseStorage.status,
           [WS_METHODS.serverReclaimDatabaseSpace]: () => databaseStorage.requestReclaim,
+          [WS_METHODS.serverRemoveOldSafetyCopies]: () => databaseStorage.removeOldCopies,
           [WS_METHODS.pairingSubscribe]: (_input) => pairedComputers.subscribe,
           [WS_METHODS.pairingNearby]: (_input) => pairedComputers.nearby,
           [WS_METHODS.pairingShowCode]: (_input) => pairedComputers.showCode,
@@ -4807,6 +5021,10 @@ const layerWsRpc = (
             pairedComputers.setAnswersWork(environmentId, answersWork),
           [WS_METHODS.pairingRemove]: ({ environmentId }) => pairedComputers.remove(environmentId),
           [WS_METHODS.pairingSetRelay]: (input) => pairedComputers.setRelay(input),
+          [WS_METHODS.pairingOfferBrowserLink]: ({ pairingLinkId }) =>
+            browserLinks.offer(pairingLinkId),
+          [WS_METHODS.pairingBrowserLinkProgress]: ({ pairingLinkId }) =>
+            browserLinks.progress(pairingLinkId),
           [WS_METHODS.pairingMemorySubscribe]: (_input) => memorySync.subscribe,
           [WS_METHODS.pairingMemorySet]: ({ projectId, on }) => memorySync.set(projectId, on),
           [WS_METHODS.pairingMemoryConnect]: ({ key, projectId }) =>
@@ -4936,6 +5154,7 @@ const layerWsRpc = (
           [WS_METHODS.serverGetProcessResourceHistory]: (input) =>
             processResourceMonitor.readHistory(input),
           [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
+          [WS_METHODS.serverGetChatUsage]: (input) => chatUsage.read(input),
           [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
           [WS_METHODS.serverGetWrappedHistory]: () => wrapped.read(),
           [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
@@ -5106,7 +5325,7 @@ const layerWsRpc = (
           [WS_METHODS.sourceControlLookupRepository]: (input) =>
             sourceControlRepositories.lookupRepository(input),
           [WS_METHODS.sourceControlCloneRepository]: (input) =>
-            sourceControlRepositories.cloneRepository(input),
+            sourceControlRepositories.cloneRepository(input).pipe(holdsUpdate("repository-clone")),
           [WS_METHODS.sourceControlPublishHost]: (input) =>
             sourceControlRepositories.publishHost(input),
           [WS_METHODS.sourceControlSignInStart]: (input) => sourceControlSignIn.start(input),
@@ -5495,6 +5714,7 @@ const layerWsRpc = (
             worktreeSetupTracker
               .cancel(input.threadId)
               .pipe(Effect.map((cancelled) => ({ cancelled }))),
+          [WS_METHODS.worktreeSetupCopyFiles]: (input) => worktreeCopyFiles.answer(input),
           [WS_METHODS.vcsRefreshStatus]: (input) =>
             vcsStatusBroadcaster
               .refreshStatus(input.cwd, { localOnly: input.localOnly ?? false })
@@ -5686,6 +5906,7 @@ const layerWsRpc = (
                 cwd: input.cwd,
                 path: input.path,
                 force: input.force === true,
+                ...(input.seen === undefined ? {} : { seen: input.seen }),
                 projectCommands,
               })
               .pipe(
@@ -5708,6 +5929,19 @@ const layerWsRpc = (
                     .pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid),
                 ),
               ),
+          [WS_METHODS.vcsCheckWorktreeRemoval]: (input) =>
+            taskFolders.checkWorktreeRemoval(input).pipe(
+              Effect.mapError((cause) =>
+                cause._tag === "TaskFolderError"
+                  ? new GitCommandError({
+                      operation: "TaskFolders.checkWorktreeRemoval",
+                      command: "git status",
+                      cwd: input.cwd,
+                      detail: cause.detail,
+                    })
+                  : cause,
+              ),
+            ),
           [WS_METHODS.vcsCreateRef]: (input) =>
             (input.switchRef
               ? captureBeforeCheckout(currentSession, "GitWorkflowService.createRef", input).pipe(
@@ -5734,35 +5968,42 @@ const layerWsRpc = (
               .pipe(Effect.tap(() => refreshStatusForCwd(input.cwd))),
           [WS_METHODS.reviewGetBranchCommits]: (input) => review.getBranchCommits(input),
           [WS_METHODS.reviewGetDiffFileContents]: (input) => review.getDiffFileContents(input),
+          [WS_METHODS.reviewGetOrder]: reviewOrder.get,
+          [WS_METHODS.reviewMarkParts]: reviewOrder.mark,
+          [WS_METHODS.reviewUndoPart]: reviewOrder.undo,
+          [WS_METHODS.reviewRedoPart]: reviewOrder.redo,
           [WS_METHODS.previewOpen]: (input) => previewManager.open(input),
           [WS_METHODS.previewResize]: (input) => previewManager.resize(input),
           [WS_METHODS.previewAdjust]: (input) => previewManager.adjust(input),
           [WS_METHODS.previewClose]: (input) => previewManager.close(input),
           [WS_METHODS.previewList]: (input) => previewManager.list(input),
+          [WS_METHODS.pageChangesSubscribe]: ({ threadId }) => pageChanges.watch(threadId),
+          [WS_METHODS.pageChangesCompare]: (input) => pageChanges.compare(input),
           [WS_METHODS.previewClearProfile]: (input) => serverBrowser.clearProfile(input.profileId),
           [WS_METHODS.previewReportProfiles]: (input) => reportProfiles(input),
           [WS_METHODS.previewReportStatus]: (input) => previewManager.reportStatus(input),
           [WS_METHODS.subscribePreviewEvents]: (_input) => previewManager.events,
           [WS_METHODS.subscribeHtmlPreviewTheme]: ({ threadId, theme }) =>
             threadViewers.watchPreviewTheme(threadId, theme),
-          [WS_METHODS.phoneAlertsStatus]: () => phoneAlerts.status(currentSession.sessionId),
+          [WS_METHODS.phoneAlertsStatus]: () => phoneAlerts.status(phoneAlertCaller),
           [WS_METHODS.phoneAlertsAddress]: () => phoneAlerts.address,
           [WS_METHODS.phoneAlertsTailscaleSignIn]: () => phoneAlerts.signInToTailscale,
           [WS_METHODS.phoneAlertsTurnOn]: (input) =>
             phoneAlerts.turnOn(currentSession.sessionId, input),
           [WS_METHODS.phoneAlertsRemove]: ({ id }) =>
-            Effect.andThen(phoneAlerts.remove(id), phoneAlerts.status(currentSession.sessionId)),
-          [WS_METHODS.phoneAlertsSetOptions]: (options) =>
             Effect.andThen(
-              phoneAlerts.setOptions(options),
-              phoneAlerts.status(currentSession.sessionId),
+              phoneAlerts.remove(phoneAlertCaller, id),
+              phoneAlerts.status(phoneAlertCaller),
             ),
-          [WS_METHODS.phoneAlertsTest]: ({ id }) => phoneAlerts.test(id),
-          [WS_METHODS.savedSkillsList]: () => savedSkills.list,
+          [WS_METHODS.phoneAlertsSetOptions]: (options) =>
+            Effect.andThen(phoneAlerts.setOptions(options), phoneAlerts.status(phoneAlertCaller)),
+          [WS_METHODS.phoneAlertsTest]: ({ id }) => phoneAlerts.test(phoneAlertCaller, id),
           [WS_METHODS.savedSkillsDraft]: ({ threadId }) => savedSkills.draft(threadId),
           [WS_METHODS.savedSkillsSave]: (input) => savedSkills.save(input),
           [WS_METHODS.savedSkillsRemove]: (input) => savedSkills.remove(input),
-          [WS_METHODS.skillLearningView]: () => skillLearning.view,
+          [WS_METHODS.savedPromptsList]: (input) => savedPrompts.list(input),
+          [WS_METHODS.savedPromptsSave]: (input) => savedPrompts.save(input),
+          [WS_METHODS.savedPromptsRemove]: (input) => savedPrompts.remove(input),
           [WS_METHODS.skillLearningSetMode]: ({ mode }) => skillLearning.setMode(mode),
           [WS_METHODS.skillLearningAct]: skillLearning.act,
           [WS_METHODS.skillLearningSuggestion]: ({ projectId }) =>
@@ -5837,10 +6078,11 @@ const layerWsRpc = (
             ),
         });
         const splitHandlers: Pick<typeof handlers, SplitWsRpc["_tag"]> = handlers;
-        const otherHandlers: Pick<typeof handlers, Exclude<RemainingWsRpc, SplitWsRpc>["_tag"]> =
-          handlers;
-        return Context.merge(
+        const secondSplitHandlers: Pick<typeof handlers, SecondSplitWsRpc["_tag"]> = handlers;
+        const otherHandlers: Pick<typeof handlers, OtherWsRpc["_tag"]> = handlers;
+        return Context.mergeAll(
           yield* SplitWsRpcGroup.toHandlers(splitHandlers),
+          yield* SecondSplitWsRpcGroup.toHandlers(secondSplitHandlers),
           yield* OtherWsRpcGroup.toHandlers(otherHandlers),
         );
       }),
@@ -5997,8 +6239,13 @@ export const layer = Layer.unwrap(
   Effect.gen(function* () {
     const environmentId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
     const swarms = yield* Swarms.Swarms;
+    const goals = yield* Goals.Goals;
+    const resultHome = yield* ResultHome.ResultHome;
+    const reviewOrder = yield* ReviewOrder.ReviewOrder;
     const linkedWork = yield* LinkedWork;
     const collisionGuard = yield* CollisionGuard.CollisionGuardService;
+    const runSteps = yield* Effect.context<RunStepsRpc.RunStepsServices>();
+    const pageChanges = yield* PageChanges.PageChanges;
     const serverBrowser = yield* ServerBrowser.ServerBrowser;
     const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
     const refusedUpdates = yield* ServerSelfUpdate.RefusedUpdates;
@@ -6012,6 +6259,7 @@ export const layer = Layer.unwrap(
     const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
     const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
     const pairedComputers = yield* PairedComputers.PairedComputers;
+    const browserLinks = yield* BrowserLinks.BrowserLinks;
     const memorySync = yield* MemorySync.MemorySync;
     const peerLinks = yield* PeerLinks.PeerLinks;
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
@@ -6051,8 +6299,13 @@ export const layer = Layer.unwrap(
                 Layer.mergeAll(
                   Layer.succeed(SqlClient.SqlClient, sql),
                   Layer.succeed(Swarms.Swarms, swarms),
+                  Layer.succeed(Goals.Goals, goals),
+                  Layer.succeed(ResultHome.ResultHome, resultHome),
+                  Layer.succeed(ReviewOrder.ReviewOrder, reviewOrder),
                   Layer.succeed(LinkedWork, linkedWork),
                   Layer.succeed(CollisionGuard.CollisionGuardService, collisionGuard),
+                  Layer.succeedContext(runSteps),
+                  Layer.succeed(PageChanges.PageChanges, pageChanges),
                   Layer.succeed(ServerSelfUpdate.RefusedUpdates, refusedUpdates),
                   Layer.succeed(IdleSwitch.IdleSwitch, idleSwitch),
                 ),
@@ -6088,6 +6341,7 @@ export const layer = Layer.unwrap(
                   ),
                   Layer.succeed(PeerLinks.PeerLinks, peerLinks),
                   Layer.succeed(PairedComputers.PairedComputers, pairedComputers),
+                  Layer.succeed(BrowserLinks.BrowserLinks, browserLinks),
                   Layer.succeed(MemorySync.MemorySync, memorySync),
                 ),
               ),

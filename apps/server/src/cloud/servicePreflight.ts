@@ -1,4 +1,5 @@
 import { updatingTroubleshootingUrl } from "@t3tools/contracts/server";
+import { olderTargetMessage } from "@t3tools/shared/databaseUse";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { windowsPowerShellPath } from "@t3tools/shared/windowsSystem";
 import * as Duration from "effect/Duration";
@@ -9,10 +10,11 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import packageJson from "../../package.json" with { type: "json" };
-import { recordedMigrations } from "../persistence/databaseMigrationHead.ts";
+import { recordedMigrations } from "../persistence/recordedMigrations.ts";
 import {
   BUILD_MIGRATION_HEAD,
   checkMigrationHistory,
+  newerDatabase,
   LATEST_DEADLINE_BREAKING_MIGRATION_ID,
 } from "../persistence/Migrations.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -167,7 +169,15 @@ export function runServicePreflight(input: {
   if ("message" in recorded) {
     return { status: "blocked", version, reason: recorded.message, untilRestart: false };
   }
-  const { reason, latest = 0 } = checkMigrationHistory(recorded);
+  const { reason, newerStep, latest = 0 } = checkMigrationHistory(recorded);
+  if (newerStep !== undefined) {
+    return {
+      status: "blocked",
+      version,
+      reason: olderTargetMessage(newerDatabase(input.databasePath, newerStep, version), version),
+      untilRestart: true,
+    };
+  }
   if (reason) return { status: "blocked", version, reason, untilRestart: true };
 
   if (trial === undefined || latest >= BUILD_MIGRATION_HEAD) {

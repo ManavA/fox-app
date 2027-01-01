@@ -1,3 +1,4 @@
+import { WORK_PLACE_SETTINGS, type WorkPlace, workPlace } from "@t3tools/shared/projectSettings";
 import { resolveAtUsageLimit } from "@t3tools/contracts/settings";
 import { useEnvironmentSymbol } from "../../state/environmentSymbol.ts";
 import {
@@ -10,7 +11,7 @@ import {
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { ThreadEnvMode, WorktreeSubmodules } from "@t3tools/contracts/environment";
+import type { WorktreeSubmodules } from "@t3tools/contracts/environment";
 import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import {
@@ -68,13 +69,14 @@ import { SourceControlSections } from "./SourceControlScreens.tsx";
 export const SERVER_SETTINGS_TITLES: Record<ServerSettingsPage, string | Msg> = {
   threads: msg({ context: "settings page title" })`Chats`,
   "source-control": msg("Source control & issues"),
-  worktrees: msg("Worktrees"),
+  worktrees: msg("Folder copies"),
   maintenance: msg("Maintenance"),
 };
 
 const PAGE_PROJECT_KEYS: Record<ServerSettingsPage, readonly ProjectScopedServerSettingKey[]> = {
   threads: [
     "defaultThreadEnvMode",
+    "secondChatOwnCopy",
     "defaultRuntimeMode",
     "responseStreamingMode",
     "enableAgentBrowserAccess",
@@ -98,21 +100,32 @@ interface Choice<T> {
   readonly description: string | Msg;
 }
 
-const WORKSPACE_CHOICES: ReadonlyArray<Choice<ThreadEnvMode | null>> = [
+/** null while the computer's own default decides. */
+const placeOf = (settings: ServerSettings | undefined): WorkPlace | null =>
+  settings === undefined || settings.defaultThreadEnvMode === null
+    ? null
+    : workPlace({ ...settings, defaultThreadEnvMode: settings.defaultThreadEnvMode });
+
+const WORKSPACE_CHOICES: ReadonlyArray<Choice<WorkPlace | null>> = [
   {
     value: null,
     title: msg({ context: "use the inherited value" })`Inherit`,
-    description: msg("Use the repository's t3.json, or the current checkout."),
+    description: msg("Use the repository's t3.json, or the current folder."),
   },
   {
-    value: "local",
-    title: msg("Current checkout"),
+    value: "folder",
+    title: msg("Project folder"),
     description: msg("Start new chats in the existing workspace."),
   },
   {
-    value: "worktree",
-    title: msg("New worktree"),
-    description: msg("Give each new chat a separate checkout."),
+    value: "copyWhenTaken",
+    title: msg("Project folder, or a copy when it is in use"),
+    description: msg("The copy starts with the files as they are now."),
+  },
+  {
+    value: "copy",
+    title: msg("New folder copy"),
+    description: msg("Give each new chat a separate folder."),
   },
 ];
 
@@ -350,8 +363,8 @@ function BranchNamingSettings(props: {
     <GroupedSection
       title={
         props.mode === null
-          ? `${m(msg("Worktree branch naming"))} · ${m(msg("Mixed"))}`
-          : m(msg("Worktree branch naming"))
+          ? `${m(msg("Folder copy branch naming"))} · ${m(msg("Mixed"))}`
+          : m(msg("Folder copy branch naming"))
       }
       {...(props.footer === undefined ? {} : { footer: props.footer })}
     >
@@ -372,7 +385,7 @@ function BranchNamingSettings(props: {
         >
           <Text fontSize={14} color={theme.secondary} numberOfLines={0}>
             {m(
-              msg`Use ${{ short: "t3" }} or ${{ slash: "t3/" }} for ${{ example: "t3/add-search" }}. Leave empty for no prefix.`,
+              msg`Use ${{ short: "fox" }} or ${{ slash: "fox/" }} for ${{ example: "fox/add-search" }}. Leave empty for no prefix.`,
             )}
           </Text>
           <View
@@ -561,8 +574,8 @@ export function ServerSettingsScreen() {
             {scopeConfigPending
               ? m(msg("Loading…"))
               : projectSelected
-                ? m(msg("Select a project with a checkout on a connected environment."))
-                : m(msg("Connect an environment to change its settings."))}
+                ? m(msg("Select a project with a folder on a connected computer."))
+                : m(msg("Connect a computer to change its settings."))}
           </Note>
         </SettingsPage>
       </View>
@@ -573,6 +586,7 @@ export function ServerSettingsScreen() {
     uniformMobileSetting(displayTargets, key);
   const isMixed = (key: keyof ServerSettings) =>
     displayTargets.some((entry) => entry.settings[key] !== reference.settings[key]);
+  const mixedPlace = isMixed("defaultThreadEnvMode") || isMixed("secondChatOwnCopy");
   const managed = (...keys: ReadonlyArray<keyof ServerSettings>) =>
     managedSettingReason(displayTargets, keys, m);
   const disabledFor = (key: keyof ServerSettings) =>
@@ -719,7 +733,33 @@ export function ServerSettingsScreen() {
 
         {page === "threads" ? (
           <>
-            {choices("defaultThreadEnvMode", m(msg("Default workspace")), WORKSPACE_CHOICES, true)}
+            <GroupedSection
+              title={
+                mixedPlace && !pending
+                  ? `${m(msg("Work in"))} · ${m(msg("Mixed"))}`
+                  : m(msg("Work in"))
+              }
+              {...footerOf(managed("defaultThreadEnvMode"))}
+            >
+              {WORKSPACE_CHOICES.filter(({ value }) => value !== null || !projectSelected).map(
+                ({ value, title, description }) => (
+                  <ChoiceRow
+                    key={String(value)}
+                    title={m(title)}
+                    description={m(description)}
+                    selected={!mixedPlace && placeOf(reference.settings) === value}
+                    disabled={disabledFor("defaultThreadEnvMode")}
+                    onPress={() =>
+                      write(
+                        value === null
+                          ? { defaultThreadEnvMode: null }
+                          : WORK_PLACE_SETTINGS[value],
+                      )
+                    }
+                  />
+                ),
+              )}
+            </GroupedSection>
             {choices("defaultRuntimeMode", m(msg("Default permissions")), RUNTIME_MODE_CHOICES)}
             {choices("responseStreamingMode", m(msg("Response streaming")), STREAMING_CHOICES)}
             {projectSelected ? null : (
@@ -771,15 +811,15 @@ export function ServerSettingsScreen() {
               </GroupedSection>
             ) : null}
             {autoSettleRef !== null ? (
-              <GroupedSection title={m(msg("Auto-settle"))}>
+              <GroupedSection title={m(msg("Done by itself"))}>
                 <ToggleRow
-                  title={m(msg("Auto-settle merged chats"))}
+                  title={m(msg("Merged chats are done"))}
                   value={autoSettleRef.settings.sidebarAutoSettleOnMerge}
                   disabled={disabledFor("sidebarAutoSettleOnMerge")}
                   onChange={(value) => write({ sidebarAutoSettleOnMerge: value })}
                 />
                 <ToggleRow
-                  title={m(msg("Auto-settle inactive chats"))}
+                  title={m(msg("Quiet chats are done"))}
                   value={afterDays !== null}
                   disabled={disabledFor("sidebarAutoSettleAfterDays")}
                   onChange={(value) =>
@@ -812,7 +852,7 @@ export function ServerSettingsScreen() {
               </GroupedSection>
             ) : null}
             {!pending && autoSettleSync !== null && autoSettleSync.mismatches.length > 0 ? (
-              <GroupedSection title={m(msg("Across environments"))}>
+              <GroupedSection title={m(msg("Across computers"))}>
                 <View layout={{ gap: 10, padding: 18 }}>
                   <Text fontSize={16} color={theme.foreground}>
                     {m(msg("Auto-settle defaults differ"))}
@@ -925,7 +965,7 @@ export function ServerSettingsScreen() {
 
         {page === "worktrees" ? (
           <>
-            <GroupedSection title={m(msg("New worktrees"))}>
+            <GroupedSection title={m(msg("New folder copies"))}>
               {toggle(
                 "newWorktreesStartFromOrigin",
                 m(msg("Start from remote")),
@@ -936,7 +976,12 @@ export function ServerSettingsScreen() {
                 ),
               )}
             </GroupedSection>
-            {choices("worktreeSubmodules", m(msg("Worktree submodules")), SUBMODULE_CHOICES, true)}
+            {choices(
+              "worktreeSubmodules",
+              m(msg("Folder copy submodules")),
+              SUBMODULE_CHOICES,
+              true,
+            )}
             <BranchNamingSettings
               key={targetsKey}
               mode={uniform("branchNamingMode")}
@@ -1002,7 +1047,7 @@ function MaintenanceSections(props: {
         />
       )}
       {props.projectSelected ? null : (
-        <GroupedSection title={m(msg("Manage environments"))}>
+        <GroupedSection title={m(msg("Manage computers"))}>
           {props.targets.map((target) => (
             <GroupedRow
               key={target.environmentId}

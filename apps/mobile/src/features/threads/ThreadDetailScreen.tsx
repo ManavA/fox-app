@@ -960,7 +960,7 @@ function ThreadDetailBody(
     const actionLabel = lifecycleSnoozed
       ? gt`Wake now`
       : settled
-        ? gt({ context: "verb, thread action" })`Un-settle`
+        ? gt({ context: "verb, thread action" })`Not done`
         : gt`Dismiss`;
     return {
       key: "lifecycle",
@@ -969,14 +969,14 @@ function ThreadDetailBody(
         ? (snoozeRemainingLabel(snoozedUntil, { now: lifecycleNow }, messages) ??
           gt({ context: "thread state" })`Snoozed`)
         : settled
-          ? gt({ context: "thread state" })`Settled`
+          ? gt({ context: "thread state" })`Done`
           : gt`Woke from snooze`,
       action: {
         label: statusPending
           ? lifecycleSnoozed
             ? gt`Waking...`
             : settled
-              ? gt`Un-settling...`
+              ? gt`Moving back...`
               : gt`Dismissing...`
           : actionLabel,
         accessibilityLabel: actionLabel,
@@ -1072,7 +1072,7 @@ function ThreadDetailBody(
     if (childInput && contentPresentationKind === "ready") {
       return {
         kind: "child-input",
-        label: childThreadInputsTitle(childThreadInputs, messages),
+        label: childThreadInputsTitle(childThreadInputs, messages, true),
         accessibilityLabel: childInput.hasPendingApprovals
           ? gt`Open approval from ${{ title: childInput.title }}`
           : gt`Open question from ${{ title: childInput.title }}`,

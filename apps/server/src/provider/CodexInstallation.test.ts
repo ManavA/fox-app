@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Layer from "effect/Layer";
+import { listMemoryWork } from "../background/memoryWork.ts";
 import * as ModelManifest from "./ModelManifest.ts";
 import { expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -406,7 +407,9 @@ it.effect("cancels an in-flight download and cleans the staging directory", () =
     const { installation, fs } = yield* makeHarness({ body });
     const started = yield* installation.start;
     yield* Deferred.await(downloading);
+    expect(yield* listMemoryWork).toMatchObject([{ title: "Installation of Codex" }]);
     expect((yield* installation.cancel(started.operationId!)).phase).toBe("cancelled");
+    expect(yield* listMemoryWork).toEqual([]);
     expect(
       (yield* fs.readDirectory(installation.managedDirectory)).filter((name) =>
         name.startsWith(".install-"),

@@ -82,7 +82,7 @@ export function SettingsScopeNotice({
           const { primary, secondary } = environment
             ? settingsScopeEnvironmentLabels(environment, environments)
             : {
-                primary: member.environmentLabel ?? gt`Environment`,
+                primary: member.environmentLabel ?? gt`Computer`,
                 secondary: member.environmentId,
               };
           return {
@@ -128,7 +128,7 @@ export function SettingsScopeNotice({
               })
           : [
               {
-                label: gt`Open all environments`,
+                label: gt`Open all computers`,
                 icon: <LayersIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />,
                 search: {},
               },

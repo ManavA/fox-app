@@ -90,7 +90,7 @@ function DiskTooltip({
               : gt`Almost out of disk space`}
           </span>
           <span className="text-muted-foreground">
-            {gt`Agents fail once the disk is full. Free space or remove unused worktrees.`}
+            {gt`Agents fail once the disk is full. Free space or remove unused folder copies.`}
           </span>
         </>
       ) : diskPressure === "elevated" ? (
@@ -122,7 +122,7 @@ function DiskTooltip({
                   {disk.displayName}
                 </span>
                 {disk.isT3Storage ? (
-                  <span className="shrink-0 text-3xs text-muted-foreground">T3</span>
+                  <span className="shrink-0 text-3xs text-muted-foreground">Fox</span>
                 ) : null}
               </span>
               <span className="whitespace-nowrap text-end text-foreground/80">
@@ -180,7 +180,7 @@ export function ThreadDetailsMachineLoad({
   return (
     <ThreadDetailsSection
       headingId="thread-details-machine-load-heading"
-      title={gt`Machine load`}
+      title={gt`Computer load`}
       showHeading={false}
       data-thread-details-compact-rows
     >

@@ -1,8 +1,14 @@
+import {
+  DEFAULT_CHAT_VIEW,
+  isDefaultChatView,
+  projectOrderPatch,
+} from "@t3tools/client-runtime/state/chat-view";
+import { ChatViewSettingsRows } from "./ChatViewSettingsRows";
 import { changedAlertModeLabels } from "../../alertSettings";
 import { PinnedWorkspacePane } from "@t3tools/contracts/settings";
 import { WORKSPACE_SPLIT_PANES } from "../../workspace/SplitMenu";
 import { resolveAtUsageLimit } from "@t3tools/contracts/settings";
-import { CHAT_DETAIL_LABELS } from "../chat/ChatDetailMenu";
+import { CHAT_DETAIL_LABELS } from "../chat/chatDetailLabels";
 import { scopedIdleCompaction } from "@t3tools/client-runtime/provider-advanced";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
@@ -111,6 +117,7 @@ import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
 import { Button } from "../ui/button";
 import { DraftInput } from "../ui/draft-input";
 import { Input } from "../ui/input";
+import { DesktopUpdateTiming } from "../DesktopUpdateTiming";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { KeepTerminalsRow } from "./KeepTerminalsRow";
@@ -210,24 +217,47 @@ function UpdatePreferences({ state }: { readonly state: DesktopUpdateState }) {
     });
   return (
     <>
-      <SettingsRow
-        {...setting("automatic-updates")}
-        {...(state.enabled
-          ? {
-              description: gt`Download new versions in the background. You choose when to restart.`,
-            }
-          : {
-              title: gt`Look for new versions`,
-              description: gt`Fox tells you when there is one.`,
-            })}
-        control={
-          <Switch
-            checked={state.automatic !== false}
-            onCheckedChange={(automatic) => change({ automatic })}
-            aria-label={state.enabled ? gt`Automatic updates` : gt`Look for new versions`}
-          />
-        }
-      />
+      {state.enabled ? (
+        <SettingsRow
+          {...setting("automatic-updates")}
+          control={
+            <Select
+              value={state.installPreference ?? "away"}
+              onValueChange={(value) => {
+                if (value === "away" || value === "quit") change({ installPreference: value });
+              }}
+            >
+              <SelectTrigger size="sm" aria-label={gt`Install updates automatically`}>
+                <SelectValue>
+                  {state.installPreference === "quit" ? gt`When I quit` : gt`When I am away`}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                <SelectItem value="away">{gt`When I am away`}</SelectItem>
+                <SelectItem value="quit">{gt`When I quit`}</SelectItem>
+              </SelectPopup>
+            </Select>
+          }
+        />
+      ) : null}
+      {state.enabled &&
+      state.schedule &&
+      !state.schedule.required &&
+      state.schedule.countdownUntil === undefined ? (
+        <SettingsRow
+          title={gt`Postpone installation`}
+          control={
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" onClick={() => change({ postpone: "hour" })}>
+                <T>In 1 hour</T>
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => change({ postpone: "tonight" })}>
+                <T>Tonight</T>
+              </Button>
+            </div>
+          }
+        />
+      ) : null}
       <SettingsRow
         {...setting("beta-versions")}
         description={gt`Get new versions early. They can have more bugs.`}
@@ -324,9 +354,14 @@ function AboutVersionSection() {
       return;
     }
 
-    if (typeof bridge.checkForUpdate !== "function") return;
+    await handleCheckNow();
+  };
+
+  const handleCheckNow = async () => {
+    const bridge = window.desktopBridge;
+    if (typeof bridge?.checkForUpdate !== "function") return;
     void checkProviderUpdates();
-    void bridge
+    await bridge
       .checkForUpdate()
       .then((result) => {
         if (!result.checked) {
@@ -371,7 +406,9 @@ function AboutVersionSection() {
         ? !canCheckForUpdate(updateState)
         : isDesktopUpdateButtonDisabled(updateState);
 
-  const actionLabel: Record<string, string> = { download: gt`Download`, install: gt`Install` };
+  const actionLabel: Record<string, string> = updateState?.schedule?.belowMinimum
+    ? { download: gt`Update`, install: gt`Update` }
+    : { download: gt`Download`, install: gt`Install` };
   const statusLabel: Record<string, string> = {
     checking: gt`Checking…`,
     downloading: gt`Downloading…`,
@@ -382,7 +419,8 @@ function AboutVersionSection() {
     (waiting === undefined ? undefined : gt`Update now`) ??
     actionLabel[action] ??
     statusLabel[updateState?.status ?? ""] ??
-    gt`Check for Updates`;
+    gt`Check now`;
+  const readyVersion = updateState?.status === "downloaded" ? updateState.downloadedVersion : null;
   const description =
     waiting !== undefined ? (
       <WaitingUpdateText waiting={waiting} />
@@ -404,18 +442,64 @@ function AboutVersionSection() {
       </>
     ) : updateState?.enabled === false && disabledReason === null ? (
       messages(manualUpdateGuidance)
+    ) : updateState?.errorContext && updateState.message ? (
+      updateState.message
     ) : action === "download" || action === "install" ? (
       gt`Update available.`
     ) : (
       (disabledReason ?? gt`Current version of the application.`)
     );
 
+  if (updateState?.schedule?.belowMinimum) {
+    const schedule = updateState.schedule;
+    const manual = updateState.status === "manual";
+    const update = () =>
+      manual
+        ? void ensureLocalApi().shell.openExternal(
+            getDesktopUpdateReleaseUrl(schedule.requiredVersion ?? null) ?? FOX_RELEASES_PAGE_URL,
+          )
+        : void handleButtonClick();
+    return (
+      <SettingsRow
+        id={setting("app-version").id}
+        title={gt`Update required`}
+        description={
+          <>
+            {schedule.reason ?? gt`This version of Fox needs an update.`}
+            {schedule.countdownUntil !== undefined ? (
+              <DesktopUpdateTiming schedule={{ ...schedule, reason: "" }} />
+            ) : null}
+          </>
+        }
+        control={
+          <Button
+            size="sm"
+            onClick={update}
+            disabled={!manual && (buttonDisabled || isUpdateActionPending)}
+          >
+            <T>Update</T>
+          </Button>
+        }
+      />
+    );
+  }
+
   return (
     <>
       <SettingsRow
         id={setting("app-version").id}
-        title={<AboutVersionTitle />}
-        description={description}
+        title={readyVersion ? gt`Fox ${{ version: readyVersion }} is ready` : <AboutVersionTitle />}
+        description={
+          <>
+            {readyVersion ? <AboutVersionTitle /> : null}
+            {readyVersion === null || waiting !== undefined || updateState?.errorContext
+              ? description
+              : null}
+            {updateState?.schedule ? (
+              <DesktopUpdateTiming schedule={updateState.schedule} showInstallTime />
+            ) : null}
+          </>
+        }
         managed={updatesDenial}
         control={
           <Tooltip>
@@ -435,6 +519,36 @@ function AboutVersionSection() {
           </Tooltip>
         }
       />
+      {updateState ? (
+        <SettingsRow
+          title={gt`Last checked`}
+          description={
+            updateState.checkedAt
+              ? new Date(updateState.checkedAt).toLocaleString()
+              : gt`Not yet checked`
+          }
+          control={
+            <div className="flex flex-wrap gap-2">
+              {buttonLabel !== gt`Check now` && canCheckForUpdate(updateState) ? (
+                <Button size="sm" variant="outline" onClick={() => void handleCheckNow()}>
+                  <T>Check now</T>
+                </Button>
+              ) : null}
+              <Button
+                size="sm"
+                variant="link"
+                onClick={() =>
+                  void ensureLocalApi().shell.openExternal(
+                    getDesktopUpdateReleaseUrl(updateState.currentVersion) ?? FOX_RELEASES_PAGE_URL,
+                  )
+                }
+              >
+                <T>What is new</T>
+              </Button>
+            </div>
+          }
+        />
+      ) : null}
       {updateState && updateState.status !== "disabled" ? (
         <UpdatePreferences state={updateState} />
       ) : null}
@@ -454,13 +568,13 @@ function AboutVersionSection() {
                   {gt`${plural(
                     { count: unswitchedMachines },
                     {
-                      one: part`${{ count: unswitchedMachines }} machine still runs ${{
+                      one: part`${{ count: unswitchedMachines }} computer still runs ${{
                         track: channelSwitchLabel(
                           selectedUpdateChannel === "nightly" ? "latest" : "nightly",
                           messages,
                         ),
                       }}.`,
-                      other: part`${{ count: unswitchedMachines }} machines still run ${{
+                      other: part`${{ count: unswitchedMachines }} computers still run ${{
                         track: channelSwitchLabel(
                           selectedUpdateChannel === "nightly" ? "latest" : "nightly",
                           messages,
@@ -479,7 +593,7 @@ function AboutVersionSection() {
                   </Button>
                 </>
               ) : (
-                gt`Switches this app and every connected machine whose database the target release supports.`
+                gt`Switches this app and every connected computer whose database the target release supports.`
               )
             }
             managed={updatesDenial}
@@ -598,12 +712,10 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.mathRenderingEnabled !== DEFAULT_UNIFIED_SETTINGS.mathRenderingEnabled
       ? [gt`Render math`]
       : []),
-    ...(settings.panelAnimationDurationMs !== DEFAULT_UNIFIED_SETTINGS.panelAnimationDurationMs
-      ? [gt`Panel animations`]
-      : []),
+    ...(settings.motion !== DEFAULT_UNIFIED_SETTINGS.motion ? [gt`Movement`] : []),
     ...(settings.environmentIdentificationMode !==
     DEFAULT_UNIFIED_SETTINGS.environmentIdentificationMode
-      ? [gt`Environment identification`]
+      ? [gt`Computer identification`]
       : []),
     ...(settings.language !== DEFAULT_UNIFIED_SETTINGS.language ? [gt`Language`] : []),
     ...(settings.usageLimitsShowUsed ? [gt`Show usage consumed`] : []),
@@ -623,18 +735,19 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarProjectSortOrder !== DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder
       ? [gt`Project order`]
       : []),
+    ...(isDefaultChatView(settings, settings.windowLayout === "tabs") ? [] : [gt`Chat list view`]),
     ...(settings.sidebarWorkingShelfEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled
       ? [gt`Working section`]
       : []),
     ...(settings.sidebarAutoSettleAfterDays !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays
-      ? [gt`Auto-settle inactive chats`]
+      ? [gt`Quiet chats are done`]
       : []),
     ...(settings.sidebarAutoSettleKeepPullRequests !==
     DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests
       ? [gt`Keep chats with a PR`]
       : []),
     ...(settings.sidebarAutoSettleOnMerge !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge
-      ? [gt`Auto-settle merged chats`]
+      ? [gt`Merged chats are done`]
       : []),
     ...(resolveAtUsageLimit(settings) !== "ask" ? [gt`At a limit`] : []),
     ...(!sameSnoozePresets(settings.snoozePresets, DEFAULT_UNIFIED_SETTINGS.snoozePresets)
@@ -681,6 +794,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.toolCallVisibility !== DEFAULT_UNIFIED_SETTINGS.toolCallVisibility
       ? [gt`Tool calls in chat`]
       : []),
+    ...(settings.foldBackgroundUpdates !== DEFAULT_UNIFIED_SETTINGS.foldBackgroundUpdates
+      ? [gt`Fold background updates`]
+      : []),
     ...(settings.openThreadsAtLastUserMessage !==
     DEFAULT_UNIFIED_SETTINGS.openThreadsAtLastUserMessage
       ? [gt`Open chats at your last message`]
@@ -710,7 +826,10 @@ export function useSettingsRestore(onRestored?: () => void) {
       : []),
     ...(settings.newWorktreesStartFromOrigin !==
     DEFAULT_UNIFIED_SETTINGS.newWorktreesStartFromOrigin
-      ? [gt`New worktrees start from remote`]
+      ? [gt`New folder copies start from remote`]
+      : []),
+    ...(settings.secondChatOwnCopy !== DEFAULT_UNIFIED_SETTINGS.secondChatOwnCopy
+      ? [gt`Own copy for a second chat`]
       : []),
     ...(settings.addProjectBaseDirectory !== DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory
       ? [gt`Add project base directory`]
@@ -827,14 +946,15 @@ export function useSettingsRestore(onRestored?: () => void) {
       fileLinkOpenTarget: DEFAULT_UNIFIED_SETTINGS.fileLinkOpenTarget,
       chatDetail: DEFAULT_UNIFIED_SETTINGS.chatDetail,
       toolCallVisibility: DEFAULT_UNIFIED_SETTINGS.toolCallVisibility,
+      foldBackgroundUpdates: DEFAULT_UNIFIED_SETTINGS.foldBackgroundUpdates,
       openThreadsAtLastUserMessage: DEFAULT_UNIFIED_SETTINGS.openThreadsAtLastUserMessage,
       screenReaderAnnouncements: DEFAULT_UNIFIED_SETTINGS.screenReaderAnnouncements,
       screenReaderWindowTitle: DEFAULT_UNIFIED_SETTINGS.screenReaderWindowTitle,
       environmentIdentificationMode: DEFAULT_UNIFIED_SETTINGS.environmentIdentificationMode,
       glassOpacity: DEFAULT_UNIFIED_SETTINGS.glassOpacity,
-      panelAnimationDurationMs: DEFAULT_UNIFIED_SETTINGS.panelAnimationDurationMs,
+      motion: DEFAULT_UNIFIED_SETTINGS.motion,
       sidebarProjectGroupingMode: DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode,
-      sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
+      ...DEFAULT_CHAT_VIEW,
       sidebarWorkingShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
@@ -853,6 +973,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       providerHealthRefreshInterval: DEFAULT_UNIFIED_SETTINGS.providerHealthRefreshInterval,
       defaultThreadEnvMode: DEFAULT_UNIFIED_SETTINGS.defaultThreadEnvMode,
       newWorktreesStartFromOrigin: DEFAULT_UNIFIED_SETTINGS.newWorktreesStartFromOrigin,
+      secondChatOwnCopy: DEFAULT_UNIFIED_SETTINGS.secondChatOwnCopy,
       addProjectBaseDirectory: DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory,
       ghqCloneLayout: DEFAULT_UNIFIED_SETTINGS.ghqCloneLayout,
       confirmThreadArchive: DEFAULT_UNIFIED_SETTINGS.confirmThreadArchive,
@@ -876,6 +997,9 @@ export function useSettingsRestore(onRestored?: () => void) {
       fontSizeTerminal: DEFAULT_UNIFIED_SETTINGS.fontSizeTerminal,
       terminalCursorStyle: DEFAULT_UNIFIED_SETTINGS.terminalCursorStyle,
       terminalCursorBlink: DEFAULT_UNIFIED_SETTINGS.terminalCursorBlink,
+      terminalCursorTrail: DEFAULT_UNIFIED_SETTINGS.terminalCursorTrail,
+      terminalSmoothScrolling: DEFAULT_UNIFIED_SETTINGS.terminalSmoothScrolling,
+      terminalCopyLight: DEFAULT_UNIFIED_SETTINGS.terminalCopyLight,
       codeTheme: DEFAULT_UNIFIED_SETTINGS.codeTheme,
       terminalLook: DEFAULT_UNIFIED_SETTINGS.terminalLook,
       look: DEFAULT_UNIFIED_SETTINGS.look,
@@ -954,7 +1078,7 @@ function AutoSettleDaysInput({
           setField(cancelAutoSettleDaysField(field));
         }
       }}
-      aria-label={gt`Days of inactivity before auto-settle`}
+      aria-label={gt`Quiet days before a chat is done`}
     />
   );
 }
@@ -983,7 +1107,7 @@ export function GeneralSettingsPanel() {
             {...setting("host-request-notifications")}
             description={
               <T>
-                Show a notification when a machine asks to join. Dismissing or rejecting a request
+                Show a notification when a computer asks to join. Dismissing or rejecting a request
                 silences new notifications for 24 hours.
               </T>
             }
@@ -1001,10 +1125,11 @@ export function GeneralSettingsPanel() {
       </SettingsSection>
 
       <SettingsSection {...subsection("sidebar")}>
+        <ChatViewSettingsRows />
         <SidebarNavigationSettings />
         <SettingsRow
           {...setting("project-grouping")}
-          description={<T>Combine matching repositories across environments.</T>}
+          description={<T>Combine matching repositories across computers.</T>}
           resetAction={
             settings.sidebarProjectGroupingMode !==
             DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode ? (
@@ -1046,9 +1171,9 @@ export function GeneralSettingsPanel() {
               <SettingResetButton
                 ariaLabel={gt`Reset project order to default`}
                 onClick={() =>
-                  updateSettings({
-                    sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
-                  })
+                  updateSettings(
+                    projectOrderPatch(settings, DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder),
+                  )
                 }
               />
             ) : null
@@ -1058,7 +1183,7 @@ export function GeneralSettingsPanel() {
               value={settings.sidebarProjectSortOrder}
               onValueChange={(value) => {
                 if (isSidebarProjectSortOrder(value)) {
-                  updateSettings({ sidebarProjectSortOrder: value });
+                  updateSettings(projectOrderPatch(settings, value));
                 }
               }}
             >
@@ -1565,8 +1690,8 @@ export function ChatSettingsPanel() {
           {...setting("side-thread-open-target")}
           description={
             settings.sideThreadOpenTarget === "panel"
-              ? gt`Where a click opens a subagent, a side chat, or a chat on a linked environment. ${{ modifier: modifierLabel }}-click or middle-click opens it in the main view instead.`
-              : gt`Where a click opens a subagent, a side chat, or a chat on a linked environment. ${{ modifier: modifierLabel }}-click or middle-click opens it in the side panel instead.`
+              ? gt`Where a click opens a subagent, a side chat, or a chat on a linked computer. ${{ modifier: modifierLabel }}-click or middle-click opens it in the main view instead.`
+              : gt`Where a click opens a subagent, a side chat, or a chat on a linked computer. ${{ modifier: modifierLabel }}-click or middle-click opens it in the side panel instead.`
           }
           resetAction={
             settings.sideThreadOpenTarget !== DEFAULT_UNIFIED_SETTINGS.sideThreadOpenTarget ? (
@@ -1733,7 +1858,13 @@ export function ChatSettingsPanel() {
 
       <SettingsSection {...subsection("activity")}>
         <ChatDetailRow />
-        <ToolCallVisibilityRow />
+        <AdvancedSettings
+          label={gt`More`}
+          targetIds={[setting("tool-call-visibility").id, setting("fold-background-updates").id]}
+        >
+          <ToolCallVisibilityRow />
+          <FoldBackgroundUpdatesRow />
+        </AdvancedSettings>
       </SettingsSection>
 
       <DiffSection />
@@ -1757,7 +1888,7 @@ export function ChatDetailRow() {
   return (
     <SettingsRow
       {...setting("chat-detail")}
-      description={gt`How much of the agent's work a chat shows. Brief folds steps into summaries. Normal shows thinking and each step. Everything opens it all.`}
+      description={gt`For every chat without a choice of its own.`}
       resetAction={
         settings.chatDetail !== DEFAULT_UNIFIED_SETTINGS.chatDetail ? (
           <SettingResetButton
@@ -1838,6 +1969,27 @@ function ToolCallVisibilityRow() {
             ))}
           </SelectPopup>
         </Select>
+      }
+    />
+  );
+}
+
+function FoldBackgroundUpdatesRow() {
+  const setting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      {...setting("fold-background-updates")}
+      devicePreference
+      description={gt`Fold short subagent and pull request updates once a newer reply replaces them. Expand the work duration to see them again.`}
+      control={
+        <Switch
+          checked={settings.foldBackgroundUpdates}
+          onCheckedChange={(checked) => updateSettings({ foldBackgroundUpdates: Boolean(checked) })}
+          aria-label={gt`Fold background updates`}
+        />
       }
     />
   );
@@ -2435,12 +2587,12 @@ export function ThreadsSettingsPanel() {
             serverScoped
             settingKeys={["sidebarAutoSettleOnMerge"]}
             {...setting("auto-settle-merged-threads")}
-            description={gt`Settle a chat when its pull request merges. Closed pull requests still settle automatically.`}
+            description={gt`A chat is done when its pull request merges. A closed pull request always marks it as done.`}
             resetAction={
               settings.sidebarAutoSettleOnMerge !==
               DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge ? (
                 <SettingResetButton
-                  ariaLabel={gt`Reset auto-settle on merge to default`}
+                  ariaLabel={gt`Reset merged chats to default`}
                   onClick={() =>
                     updateSettings({
                       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
@@ -2456,7 +2608,7 @@ export function ThreadsSettingsPanel() {
                 onCheckedChange={(checked) =>
                   updateSettings({ sidebarAutoSettleOnMerge: Boolean(checked) })
                 }
-                aria-label={gt`Auto-settle merged chats`}
+                aria-label={gt`Merged chats are done`}
               />
             }
           />
@@ -2465,12 +2617,12 @@ export function ThreadsSettingsPanel() {
             serverScoped
             settingKeys={["sidebarAutoSettleAfterDays"]}
             {...setting("auto-settle-inactive-threads")}
-            description={gt`Sidebar chats with no activity for this long settle automatically.`}
+            description={gt`Chats with no activity for this long are marked as done.`}
             resetAction={
               settings.sidebarAutoSettleAfterDays !==
               DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays ? (
                 <SettingResetButton
-                  ariaLabel={gt`Reset auto-settle to default`}
+                  ariaLabel={gt`Reset quiet chats to default`}
                   onClick={() =>
                     updateSettings({
                       sidebarAutoSettleAfterDays:
@@ -2489,7 +2641,7 @@ export function ThreadsSettingsPanel() {
                     sidebarAutoSettleAfterDays: checked ? AUTO_SETTLE_DEFAULT_DAYS : null,
                   })
                 }
-                aria-label={gt`Auto-settle inactive chats`}
+                aria-label={gt`Quiet chats are done`}
               />
             }
           />
@@ -2498,7 +2650,7 @@ export function ThreadsSettingsPanel() {
               serverScoped
               settingKeys={["sidebarAutoSettleAfterDays"]}
               title={setting("days-before-auto-settle").title}
-              description={gt`Any new activity un-settles a chat automatically.`}
+              description={gt`Any new activity brings a chat back.`}
               control={
                 <AutoSettleDaysInput
                   value={settings.sidebarAutoSettleAfterDays}
@@ -2514,7 +2666,7 @@ export function ThreadsSettingsPanel() {
               serverScoped
               settingKeys={["sidebarAutoSettleKeepPullRequests"]}
               title={gt`Keep chats with a PR`}
-              description={gt`Inactivity does not settle chats with a pull request. Merge and close still do.`}
+              description={gt`Quiet chats with a pull request stay. Merging or closing it marks them as done.`}
               control={
                 <ScopedSwitch
                   settingKeys={["sidebarAutoSettleKeepPullRequests"]}
@@ -2555,7 +2707,7 @@ export function ThreadsSettingsPanel() {
                 {configPending ? (
                   <T>Loading…</T>
                 ) : (
-                  <T>Connect an environment to choose its text generation model.</T>
+                  <T>Connect a computer to choose its text generation model.</T>
                 )}
               </span>
             ) : !hasTextGenerationProvider ? (
@@ -2741,7 +2893,7 @@ function AgentFeedbackRow() {
       settingKeys={["agentFeedback"]}
       description={
         mixed
-          ? gt`The selected machines use different agent feedback modes.`
+          ? gt`The selected computers use different agent feedback modes.`
           : gt`${{ modeDetails: m(AGENT_FEEDBACK_MODE_DESCRIPTIONS[settings.agentFeedback.mode]) }} Reports are saved on the host. They can be sent to a configured collector if telemetry allows.`
       }
       control={
@@ -2820,10 +2972,10 @@ export function MaintenanceSettingsPanel() {
           {...setting("continue-threads-after-server-update")}
           serverScoped
           settingKeys={["continueThreadsAfterServerUpdate"]}
-          description={gt`Automatically resume interrupted chats after an update, crash, or machine restart on the selected environments.`}
+          description={gt`Automatically resume interrupted chats after an update, crash, or computer restart on the selected computers.`}
           status={
             !configPending && !hasServerTargets
-              ? gt`All selected connected environments must support restart continuation.`
+              ? gt`All selected connected computers must support restart continuation.`
               : undefined
           }
           resetAction={
@@ -2897,8 +3049,8 @@ export function MaintenanceSettingsPanel() {
           {...setting("diagnostics")}
           description={
             isEnvironmentScope
-              ? gt`Inspect processes, resource use, and logs on this environment.`
-              : gt`Inspect processes, resource use, and logs on one environment at a time.`
+              ? gt`Inspect processes, resource use, and logs on this computer.`
+              : gt`Inspect processes, resource use, and logs on one computer at a time.`
           }
           control={
             <Button
@@ -2932,7 +3084,7 @@ export function AboutSettingsPanel() {
         {primaryPolicy ? (
           <SettingsRow
             title={gt`Organization`}
-            description={gt`This environment is managed by ${{ organization: primaryPolicy.organization }}. Some settings and features follow its policy.`}
+            description={gt`This computer is managed by ${{ organization: primaryPolicy.organization }}. Some settings and features follow its policy.`}
             control={
               primaryPolicy.supportUrl ? (
                 <Button

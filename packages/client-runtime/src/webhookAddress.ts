@@ -21,7 +21,7 @@ export function webhookAddress(
     return {
       address: endpoint.path,
       copyable: false,
-      note: resolve(msg("Link this environment to Fox Connect for a public URL.")),
+      note: resolve(msg("Link this computer to Fox Connect for a public URL.")),
     };
   }
   const url = new URL(endpoint.path, httpBaseUrl);
@@ -32,7 +32,7 @@ export function webhookAddress(
       ? resolve(msg("Only this computer can call this address. Link Fox Connect for a public URL."))
       : resolve(
           msg(
-            "Works wherever this environment's address is reachable, for example over Tailscale or your own proxy. Link Fox Connect for a public URL.",
+            "Works wherever this computer's address is reachable, for example over Tailscale or your own proxy. Link Fox Connect for a public URL.",
           ),
         ),
   };

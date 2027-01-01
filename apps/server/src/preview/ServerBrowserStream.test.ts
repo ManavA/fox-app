@@ -133,6 +133,8 @@ it.effect.each([
       profileReporter: Effect.succeed(() => Effect.void),
       openDownload: () => Effect.succeedNone,
       answerFileChooser: () => Effect.succeed(false),
+      pictureContext: () => Effect.never,
+      pageSession: () => Effect.succeed(null),
       attachViewer: (input) =>
         Effect.sync(() => {
           attachments.push(input);
@@ -237,6 +239,8 @@ it.effect("sends replies ahead of stale frames and only the newest frame after a
       profileReporter: Effect.succeed(() => Effect.void),
       openDownload: () => Effect.succeedNone,
       answerFileChooser: () => Effect.succeed(false),
+      pictureContext: () => Effect.never,
+      pageSession: () => Effect.succeed(null),
       attachViewer: () =>
         Effect.succeed({
           output,
@@ -352,6 +356,8 @@ it.effect.each([
       profileReporter: Effect.succeed(() => Effect.void),
       openDownload: () => Effect.succeedNone,
       answerFileChooser: () => Effect.succeed(false),
+      pictureContext: () => Effect.never,
+      pageSession: () => Effect.succeed(null),
       attachViewer: () => {
         attachments++;
         return Effect.die("unauthorized viewer must not attach");
@@ -394,6 +400,8 @@ it.effect("serves a tab's download only to an authorized session", () =>
             : Option.none();
         }),
       answerFileChooser: () => Effect.succeed(false),
+      pictureContext: () => Effect.never,
+      pageSession: () => Effect.succeed(null),
       attachViewer: () => Effect.die("unused"),
     });
     const { auth, handler } = yield* makeWebHandler(browser);
@@ -443,6 +451,8 @@ it.effect("passes uploaded files to the page's open picker and needs operate sco
           });
           return input.chooserId === "chooser-1";
         }),
+      pictureContext: () => Effect.never,
+      pageSession: () => Effect.succeed(null),
       attachViewer: () => Effect.die("unused"),
     });
     const { auth, handler } = yield* makeWebHandler(browser);
@@ -520,6 +530,8 @@ it.effect.each([
       profileReporter: Effect.succeed(() => Effect.void),
       openDownload: () => Effect.succeedNone,
       answerFileChooser: () => Effect.succeed(false),
+      pictureContext: () => Effect.never,
+      pageSession: () => Effect.succeed(null),
       attachViewer: () => Effect.fail(new ServerBrowser.ServerBrowserLaunchError({ cause: error })),
     });
     const services = yield* Layer.build(
@@ -581,6 +593,8 @@ it.effect("pauses, resumes and resizes frame streaming over the wire for read-on
       profileReporter: Effect.succeed(() => Effect.void),
       openDownload: () => Effect.succeedNone,
       answerFileChooser: () => Effect.succeed(false),
+      pictureContext: () => Effect.never,
+      pageSession: () => Effect.succeed(null),
       attachViewer: (input) =>
         Effect.sync(() => {
           attachments.push(input);

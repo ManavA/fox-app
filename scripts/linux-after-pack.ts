@@ -11,6 +11,7 @@ const prepareServerCompileCache: (context: AfterPackContext) => Promise<void> =
 interface AfterPackContext {
   readonly appOutDir: string;
   readonly electronPlatformName: string;
+  readonly packager: { readonly appInfo: { readonly productFilename: string } };
   readonly targets: ReadonlyArray<{
     readonly name: string;
     readonly options?: { depends?: string | string[] } | null;

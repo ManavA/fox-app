@@ -103,6 +103,15 @@ export function SettingsScopeSentence({
   const project = <ProjectScopeMenu {...props} />;
   const environment = <EnvironmentScopeMenu {...props} />;
   const checkout = <CheckoutScopeMenu {...props} />;
+  if (pathname === "/scheduled-tasks") {
+    return (
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5 px-3 sm:px-4">
+        {project}
+        {environment}
+        {hasCheckouts ? checkout : null}
+      </div>
+    );
+  }
   const onEnvironment = scope.search.machine || scope.scope.kind === "checkout";
   return (
     <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 px-3 text-sm text-muted-foreground sm:px-4">
@@ -539,7 +548,7 @@ function EnvironmentScopeMenu({
     : environments;
   return (
     <ScopeMenu
-      ariaLabel={gt`Environment scope`}
+      ariaLabel={gt`Computer scope`}
       icon={
         selected ? (
           <EnvironmentMachineIcon
@@ -553,20 +562,20 @@ function EnvironmentScopeMenu({
         selected
           ? settingsScopeEnvironmentLabel(selected, environments)
           : environmentValue !== ALL_ENVIRONMENTS_VALUE
-            ? gt`Unavailable environment`
+            ? gt`Unavailable computer`
             : singleEnvironment
-              ? gt`No environments`
-              : gt`All environments`
+              ? gt`No computers`
+              : gt`All computers`
       }
       value={environmentValue}
       onChange={(next) => onChange(selectEnvironmentAxis(value, next))}
-      searchLabel={gt`Search environments`}
+      searchLabel={gt`Search computers`}
       allOption={
         singleEnvironment
           ? null
           : {
               value: ALL_ENVIRONMENTS_VALUE,
-              label: gt`All environments`,
+              label: gt`All computers`,
               icon: <LayersIcon aria-hidden className="size-3.5 shrink-0" />,
             }
       }
@@ -609,14 +618,14 @@ function CheckoutScopeMenu({ value, groups, onChange }: SettingsScopeMenuProps) 
   const selected = checkouts.find((member) => member.physicalProjectKey === value.checkout);
   return (
     <ScopeMenu
-      ariaLabel={gt`Checkout scope`}
+      ariaLabel={gt`Folder`}
       icon={<FolderIcon aria-hidden className="size-3.5 shrink-0" />}
       label={
         selected
           ? settingsScopeCheckoutLabel(selected, checkouts)
           : value.checkout
-            ? gt`Unavailable checkout`
-            : gt`All checkouts`
+            ? gt`Unavailable folder`
+            : gt`All folders`
       }
       value={value.checkout ?? ALL_CHECKOUTS_VALUE}
       onChange={(next) =>
@@ -627,8 +636,8 @@ function CheckoutScopeMenu({ value, groups, onChange }: SettingsScopeMenuProps) 
           ),
         )
       }
-      searchLabel={gt`Search checkouts`}
-      allOption={{ value: ALL_CHECKOUTS_VALUE, label: gt`All checkouts` }}
+      searchLabel={gt`Search folders`}
+      allOption={{ value: ALL_CHECKOUTS_VALUE, label: gt`All folders` }}
       optionValues={checkouts.map((member) => member.physicalProjectKey)}
       getOptions={() =>
         checkouts.map((member) => ({

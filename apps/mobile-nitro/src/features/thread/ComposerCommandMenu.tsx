@@ -40,6 +40,18 @@ import type {
   PullRequestContextMetadata,
 } from "@t3tools/contracts/composerContext";
 import type { EnvironmentMachineKind, ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { SavedPrompt } from "@t3tools/contracts/savedPrompts";
+import {
+  fillPromptByAsking,
+  matchSavedPrompts,
+  SAVED_PROMPT_PLACES,
+} from "@t3tools/client-runtime/state/saved-prompt-questions";
+import {
+  offersSavedPrompts,
+  promptQuestions,
+  saveAsPrompt,
+  savedPromptsEnvironment,
+} from "../../state/savedPrompts.ts";
 import type { ProjectSearchEntriesResult } from "@t3tools/contracts/project";
 import type { PullRequestListResult } from "@t3tools/contracts/pullRequest";
 import {
@@ -143,7 +155,15 @@ type CommandItem =
       readonly id: string;
       /** T3's own commands, which the composer runs rather than sends. */
       readonly type: "command";
-      readonly command: "side" | "btw" | "clear" | "fork" | "usage" | "secret" | "wrapped";
+      readonly command:
+        | "side"
+        | "btw"
+        | "clear"
+        | "fork"
+        | "usage"
+        | "secret"
+        | "wrapped"
+        | "save-prompt";
       readonly label: string;
       readonly description: string;
     }
@@ -151,6 +171,13 @@ type CommandItem =
       readonly id: string;
       readonly type: "provider-slash-command";
       readonly command: ServerProviderSlashCommand;
+      readonly label: string;
+      readonly description: string;
+    }
+  | {
+      readonly id: string;
+      readonly type: "prompt";
+      readonly prompt: SavedPrompt;
       readonly label: string;
       readonly description: string;
     }
@@ -305,6 +332,8 @@ function slashItems(input: {
   readonly hasThread: boolean;
   readonly local: LocalCommands;
   readonly offersSecret: boolean;
+  readonly offersPrompts: boolean;
+  readonly prompts: ReadonlyArray<SavedPrompt>;
   readonly resolve: MessageResolver;
 }): CommandItem[] {
   const { resolve } = input;
@@ -322,7 +351,7 @@ function slashItems(input: {
   const skills = input.provider ? resolveProviderSkillsForCwd(input.provider, input.cwd) : [];
   const visibleSkills = getProviderSkillsForSlashMenu(skills, true);
   const local = (
-    command: "side" | "btw" | "clear" | "fork" | "usage" | "secret" | "wrapped",
+    command: "side" | "btw" | "clear" | "fork" | "usage" | "secret" | "wrapped" | "save-prompt",
     description: string,
   ) => {
     if (command.includes(query)) {
@@ -338,6 +367,7 @@ function slashItems(input: {
   // Like /model, /wrapped and /secret work anywhere in a message.
   if (WRAPPED_OFFERED) local("wrapped", resolve(msg("Open your T3 Code Wrapped 2026")));
   if (input.offersSecret) local("secret", resolve(msg("Add a key or password, kept out of chat")));
+  if (input.offersPrompts) local("save-prompt", resolve(msg("Save this message as a prompt")));
   // Providers expand commands only at the start of a message, and T3's own run only there too.
   if (input.atPromptStart && input.local.sideChatUnavailableReason === null) {
     local("side", resolve(msg("Ask a side question in a new side chat")));
@@ -384,7 +414,16 @@ function slashItems(input: {
     })
     .sort((left, right) => left.score - right.score)
     .map(({ skill }) => skillItem(skill, `skill:${skill.name}`));
-  return dedupeSlashMenuItems([...items, ...ranked]);
+  const prompts = matchSavedPrompts(input.prompts, input.trigger.query).map(
+    (prompt): CommandItem => ({
+      id: `prompt:${prompt.place}:${prompt.name}`,
+      type: "prompt",
+      prompt,
+      label: `/${prompt.name}`,
+      description: `${input.resolve(SAVED_PROMPT_PLACES[prompt.place])} · ${prompt.text}`,
+    }),
+  );
+  return dedupeSlashMenuItems([...items, ...prompts, ...ranked]);
 }
 
 /** `$`: apps/mobile's skill ranking, 20 at most. */
@@ -503,6 +542,7 @@ function replacementFor(item: CommandItem): string {
     case "thread":
     case "environment":
     case "pull-request":
+    case "prompt":
       return "";
     case "path":
       return `${serializeComposerFileLink(item.path)} `;
@@ -680,7 +720,8 @@ function ItemIcon(props: { readonly item: CommandItem; readonly theme: Theme }) 
     const status = pullRequestStatus(item.pullRequest);
     return <Icon name={status.icon} size={14} color={toneColor(theme, status.tone)} />;
   }
-  if (item.type === "thread") return <Icon name="text.bubble" size={14} color={theme.iconSubtle} />;
+  if (item.type === "thread" || item.type === "prompt")
+    return <Icon name="text.bubble" size={14} color={theme.iconSubtle} />;
   if (item.type === "environment") {
     return <Icon name={MACHINE_SYMBOLS[item.machine]} size={14} color={theme.iconSubtle} />;
   }
@@ -916,6 +957,12 @@ function MenuPopover(props: {
       link.label,
     ]),
   );
+  const promptsOffered = trigger.kind === "slash-command" && offersSavedPrompts(environmentId);
+  const promptsResult = useAtomValue(
+    promptsOffered
+      ? savedPromptsEnvironment.list({ environmentId, input: { projectId: props.projectId } })
+      : NO_PROMPTS_RESULT,
+  );
   const results: CommandItem[] =
     trigger.kind === "slash-command"
       ? slashItems({
@@ -926,6 +973,8 @@ function MenuPopover(props: {
           hasThread: props.hasThread,
           local: props.local,
           offersSecret: props.onAddSecret !== null,
+          offersPrompts: promptsOffered,
+          prompts: AsyncResult.getOrElse(promptsResult, () => NO_SAVED_PROMPTS),
           resolve: m,
         })
       : trigger.kind === "skill"
@@ -1044,6 +1093,11 @@ function MenuPopover(props: {
       case "pull-request":
         attach(pullRequestComposerContext(item.pullRequest, randomUUID()));
         return;
+      case "prompt":
+        void fillPromptByAsking(item.prompt, promptQuestions, m).then((filled) => {
+          if (filled !== undefined) props.onEdit(trigger, filled, props.draftKey);
+        });
+        return;
       case "skill":
         if (props.expandsSkillText) {
           props.onExpandSkill(trigger, item.skill.path);
@@ -1063,6 +1117,12 @@ function MenuPopover(props: {
           composerDraftContext(draftKey, readComposerDraft(draftKey).text).length === 0 &&
           props.onEdit(trigger, "", draftKey),
       );
+      return;
+    }
+    if (item.type === "command" && item.command === "save-prompt") {
+      if (props.onEdit(trigger, "", props.draftKey)) {
+        void saveAsPrompt(environmentId, props.projectId, readComposerDraft(props.draftKey).text);
+      }
       return;
     }
     if (item.type === "command" && item.command === "secret") {
@@ -1139,6 +1199,8 @@ function MenuPopover(props: {
 }
 
 const NO_SHELL = Atom.make(null);
+const NO_SAVED_PROMPTS: ReadonlyArray<SavedPrompt> = [];
+const NO_PROMPTS_RESULT = Atom.make(AsyncResult.success(NO_SAVED_PROMPTS));
 
 const WORKSPACE_REFRESH_DEFER_MS = 500;
 

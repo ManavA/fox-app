@@ -9,6 +9,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -20,6 +21,7 @@ import * as Command from "effect/cli/Command";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import { createDevRunnerEnv } from "../dev-runner.ts";
 import { ScenarioError } from "./shell.ts";
 
 // The dev runner's web port is 5733 plus an offset. Mirror of BASE_WEB_PORT in dev-runner.ts.
@@ -41,15 +43,19 @@ const REAL_PROVIDERS = [
   "antigravity",
 ];
 
-/** Captures must not depend on, or show, the machine that made them. */
 /** Where a scenario serves a fake Linear API; nothing listens there unless one does. */
 export const SCENARIO_LINEAR_PORT = 13_997;
 
-export const SCENARIO_MACHINE_ENV = {
+/**
+ * What the app on `home` gets, and its agents through it. Captures must not depend on, or show,
+ * the machine that made them, and sample projects must not enter the FoxDB store of the person.
+ */
+export const scenarioMachineEnv = (home: string) => ({
   T3CODE_ENVIRONMENT_LABEL: "Scenario",
   T3CODE_ENVIRONMENT_MACHINE_KIND: "laptop",
   T3CODE_LINEAR_API_URL: `http://127.0.0.1:${SCENARIO_LINEAR_PORT}/graphql`,
-};
+  FOXDB_HOME: `${home}/foxdb`,
+});
 
 const encodeSettings = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -178,7 +184,7 @@ const startApp = Effect.fn("startApp")(function* (input: {
       (yield* HostProcess.Platform) === "win32" ? ";" : ":",
     ),
     T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
-    ...SCENARIO_MACHINE_ENV,
+    ...scenarioMachineEnv(input.home),
   };
   const devRunner = (mode: string, args: ReadonlyArray<string>) => [
     "scripts/dev-runner.ts",
@@ -203,17 +209,63 @@ const startApp = Effect.fn("startApp")(function* (input: {
     });
     const ports = ["--port", serverPort, "--dev-url", origin];
     const webEnv = { ...env, T3CODE_PORT_OFFSET: String(Number(webPort) - BASE_WEB_PORT) };
-    const server = yield* start({
+    const serverEnv = {
+      ...webEnv,
+      T3CODE_DEV_ALLOWED_ORIGINS: origin,
+      T3CODE_DEV_AUTH_TOKEN: credential,
+      // The page for a browser in another network: the same files, on an origin of their own.
+      FOX_LINK_PAGE_URL: `http://localhost:${webPort}`,
+    };
+    const startServer = start({
       cwd: checkout,
       command: node,
       args: devRunner("dev:server", ports),
-      env: {
-        ...webEnv,
-        T3CODE_DEV_ALLOWED_ORIGINS: origin,
-        T3CODE_DEV_AUTH_TOKEN: credential,
-      },
+      env: serverEnv,
       onLine: (line) => (line.includes("pairingUrl:") ? Effect.void : Console.log(line)),
     });
+    const withRestart = Effect.gen(function* () {
+      const restartFile = path.join(input.home, "reconnect-restart");
+      const offset = Number(webPort) - BASE_WEB_PORT;
+      const directServer = start({
+        cwd: path.join(checkout, "apps/server"),
+        command: node,
+        args: ["src/bin.ts"],
+        env: yield* createDevRunnerEnv({
+          mode: "dev:server",
+          baseEnv: serverEnv,
+          serverOffset: offset,
+          webOffset: offset,
+          t3Home: input.home,
+          browser: false,
+          autoBootstrapProjectFromCwd: false,
+          logWebSocketEvents: undefined,
+          host,
+          port: Number(serverPort),
+          devUrl: new URL(origin),
+        }),
+        onLine: (line) => (line.includes("pairingUrl:") ? Effect.void : Console.log(line)),
+      });
+      const restartRequested = fs.readFileString(restartFile).pipe(
+        // oxlint-disable-next-line t3code/no-unbounded-retry -- waits as long as the scenario runs, which is over ten minutes in one case; the exit code below ends it
+        Effect.retry({
+          schedule: Schedule.spaced("100 millis"),
+          while: (error) => error._tag === "PlatformError" && error.reason._tag === "NotFound",
+        }),
+        Effect.as(null),
+      );
+      const firstExit = yield* Effect.scoped(
+        directServer.pipe(
+          Effect.flatMap((first) => Effect.raceFirst(first.exitCode, restartRequested)),
+        ),
+      );
+      if (firstExit !== null) return firstExit;
+      return yield* (yield* directServer).exitCode;
+    });
+    const serverExit = ["1", "only", "all"].includes(
+      hostEnvironment.T3_SCENARIO_RESTART_SERVER ?? "",
+    )
+      ? Fiber.join(yield* withRestart.pipe(Effect.forkScoped({ startImmediately: true })))
+      : (yield* startServer).exitCode;
     const web = yield* start({
       cwd: checkout,
       command: node,
@@ -240,7 +292,7 @@ const startApp = Effect.fn("startApp")(function* (input: {
         while: (error) => error._tag === "ScenarioError",
       }),
     );
-    return yield* Effect.raceAll([server.exitCode, web.exitCode, boundElsewhere]);
+    return yield* Effect.raceAll([serverExit, web.exitCode, boundElsewhere]);
   }
 
   // The device is another machine: the server listens on every interface, and Metro serves the

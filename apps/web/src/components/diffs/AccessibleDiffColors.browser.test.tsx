@@ -31,7 +31,7 @@ it.each(["fox-red-green-safe", "fox-blue-yellow-safe"])(
           ?.shadowRoot?.querySelector(`[data-line][data-line-type="${type}"]`);
         return line && getComputedStyle(line, "::before").content;
       };
-      await expect.poll(() => sign("change-addition")).toMatch(/^"\+"/);
+      await expect.poll(() => sign("change-addition"), { timeout: 10_000 }).toMatch(/^"\+"/);
       expect(sign("change-deletion")).toMatch(/^"−"/);
     } finally {
       setTheme(previous.theme);

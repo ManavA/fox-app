@@ -9,7 +9,7 @@ Open **Import** from any of these places:
 - the start screen, when you have no projects yet
 - **Settings → Projects → Import projects and chats**
 
-Fox copies your chats. It never changes the originals. Imported chats keep their titles and dates and appear in the sidebar under **Settled**. The first line of each one says where it came from.
+Fox copies your chats. It never changes the originals. Imported chats keep their titles and dates and appear in the sidebar under **Done**. The first line of each one says where it came from.
 
 ## Codex and Claude Code
 

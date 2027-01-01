@@ -187,7 +187,7 @@ function McpServerForm({ editor }: { readonly editor: Editor }) {
             mode.kind === "import"
               ? m(msg("Every agent gets it from T3 Code. The agent's own config stays as it is."))
               : several
-                ? m(msg("Every agent on the environments you choose gets it."))
+                ? m(msg("Every agent on the computers you choose gets it."))
                 : m(
                     mode.kind === "edit" && mode.projectId ? PROJECT_AGENTS_NOTE : EVERY_AGENT_NOTE,
                   ),
@@ -195,7 +195,7 @@ function McpServerForm({ editor }: { readonly editor: Editor }) {
               ? [
                   m(
                     msg(
-                      "Secrets stay on the environment that has them, so enter them again for this one.",
+                      "Secrets stay on the computer that has them, so enter them again for this one.",
                     ),
                   ),
                 ]
@@ -242,7 +242,7 @@ function McpServerForm({ editor }: { readonly editor: Editor }) {
         {several ? (
           <GroupedSection
             key="environments"
-            title={m(msg("Environments"))}
+            title={m(msg("Computers"))}
             separated
             problem={environmentProblem}
             {...(fixedNote === null ? {} : { footer: m(fixedNote) })}

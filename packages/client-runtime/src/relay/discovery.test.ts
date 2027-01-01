@@ -30,7 +30,7 @@ import { createRelayEnvironmentDiscoveryAtoms } from "../state/relayDiscovery.ts
 const environments = [
   {
     environmentId: EnvironmentId.make("environment-1"),
-    label: "Environment One",
+    label: "Computer One",
     endpoint: {
       httpBaseUrl: "https://one.example.test",
       wsBaseUrl: "wss://one.example.test",
@@ -40,7 +40,7 @@ const environments = [
   },
   {
     environmentId: EnvironmentId.make("environment-2"),
-    label: "Environment Two",
+    label: "Computer Two",
     endpoint: {
       httpBaseUrl: "https://two.example.test",
       wsBaseUrl: "wss://two.example.test",

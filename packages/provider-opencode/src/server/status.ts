@@ -38,6 +38,7 @@ import type { ProbedOpenCode } from "./versionProbe.ts";
 import type { Agent, ProviderListResponse } from "@opencode-ai/sdk/v2";
 import * as Predicate from "effect/Predicate";
 import * as OpenCodeServerOwner from "./OpenCodeServerOwner.ts";
+import { openCodeModelName } from "./usage.ts";
 
 const OPENCODE_PRESENTATION = {
   displayName: "OpenCode",
@@ -395,7 +396,7 @@ function flattenOpenCodeModels(
       entries.push({
         model: {
           slug: `${provider.id}/${model.id}`,
-          name,
+          name: openCodeModelName(provider.id, model.id, name),
           ...(subProvider ? { subProvider } : {}),
           isCustom: false,
           capabilities: openCodeCapabilitiesForModel({
@@ -415,6 +416,20 @@ function flattenOpenCodeModels(
       });
     }
   }
+
+  // Without OpenCode's own default clients take the first name, which can be a model that only its
+  // built-in list still calls active.
+  const active = entries.filter(({ release }) => !release.deprecated);
+  const defaultModel =
+    input.providerList.connected
+      .map((id) =>
+        active.find(
+          ({ release }) =>
+            release.providerID === id && release.id === input.providerList.default[id],
+        ),
+      )
+      .find((entry) => entry !== undefined) ?? active[0];
+  if (defaultModel) defaultModel.model = { ...defaultModel.model, isDefault: true };
 
   return markOpenCodeLegacy(entries).toSorted((left, right) => left.name.localeCompare(right.name));
 }
@@ -928,7 +943,8 @@ export function openCode2ProviderModels(
 ): ReadonlyArray<ServerProviderModel> {
   // OpenCode lists newest first and falls back to its first text model, so without its answer
   // the listed order beats the name sort below, which would put any "B..." model first.
-  const defaultModel = catalog.find((model) => model.isDefault) ?? catalog[0];
+  const active = catalog.filter((model) => !model.deprecated);
+  const defaultModel = active.find((model) => model.isDefault) ?? active[0];
   return providerModelsFromSettings(
     markOpenCodeLegacy(
       catalog.map((model) => {
@@ -936,7 +952,7 @@ export function openCode2ProviderModels(
         return {
           model: {
             slug: `${model.providerID}/${model.id}`,
-            name: model.name,
+            name: openCodeModelName(model.providerID, model.id, model.name),
             ...(subProvider ? { subProvider } : {}),
             isCustom: false,
             ...(model === defaultModel ? { isDefault: true } : {}),

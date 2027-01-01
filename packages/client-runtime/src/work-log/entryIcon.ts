@@ -120,7 +120,7 @@ export function workEntryIconName(entry: WorkLogPresentationEntry): WorkEntryIco
   if (entry.toolSurface) return entry.toolSurface;
   if (payload?.type === "dynamic_tool" && isJavaScriptReplTool(payload.toolName)) return "code";
   const toolPresentation = resolveWorkEntryToolPresentation(entry);
-  if (toolPresentation) return toolPresentation.icon;
+  if (toolPresentation?.icon) return toolPresentation.icon;
   const action = toolGroupAction(entry);
   if (action !== "other") return toolGroupSummaryIconName(action);
   switch (entry.itemType) {

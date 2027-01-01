@@ -148,7 +148,7 @@ describe("sidebar header new thread", () => {
       </SidebarProvider>,
     );
 
-    await userEvent.click(screen.getByRole("button", { name: "New chat", exact: true }), {
+    await userEvent.click(screen.getByRole("button", { name: "New chat", exact: true }).first(), {
       modifiers: scenario.shift ? ["Shift"] : [],
     });
 
@@ -178,27 +178,27 @@ it("lists a project that has no threads by default", async () => {
   await expect.element(screen.getByRole("button", { name: "New chat in empty" })).toBeVisible();
 });
 
-it.each([false, true])(
-  "shows one Add project action when projects exist: %s",
-  async (hasProjects) => {
-    const projects = hasProjects ? [project("one")] : [];
-    using cleanup = new DisposableStack();
-    vi.mocked(useProjects).mockReturnValue(projects);
-    cleanup.defer(() => vi.mocked(useProjects).mockRestore());
-    vi.mocked(openCommandPalette).mockClear();
-    await using screen = await render(
-      <SidebarProvider>
-        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
-        {hasProjects ? null : <NoProjectsHero />}
-      </SidebarProvider>,
-    );
+it.each([
+  [false, "Open a folder"],
+  [true, "Add project"],
+])("shows one way to add a folder when projects exist: %s", async (hasProjects, name) => {
+  const projects = hasProjects ? [project("one")] : [];
+  using cleanup = new DisposableStack();
+  vi.mocked(useProjects).mockReturnValue(projects);
+  cleanup.defer(() => vi.mocked(useProjects).mockRestore());
+  vi.mocked(openCommandPalette).mockClear();
+  await using screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      {hasProjects ? null : <NoProjectsHero />}
+    </SidebarProvider>,
+  );
 
-    const add = screen.getByRole("button", { name: "Add project", exact: true });
-    await expect.element(add).toHaveLength(1);
-    await userEvent.click(add);
-    expect(openCommandPalette).toHaveBeenCalledExactlyOnceWith({ open: "add-project" });
-  },
-);
+  const add = screen.getByRole("button", { name, exact: true });
+  await expect.element(add).toHaveLength(1);
+  await userEvent.click(add);
+  expect(openCommandPalette).toHaveBeenCalledExactlyOnceWith({ open: "add-project" });
+});
 
 it("hides and restores an environment's threads and drafts from the project picker", async () => {
   using stack = new DisposableStack();
@@ -241,12 +241,12 @@ it("hides and restores an environment's threads and drafts from the project pick
   await expect.element(draft).toBeInTheDocument();
   await expect.element(remoteThread).toBeInTheDocument();
   await screen.getByRole("combobox", { name: "Projects", exact: true }).click();
-  await page.getByRole("button", { name: "All environments" }).click();
+  await page.getByRole("button", { name: "All computers" }).click();
   await page.getByRole("checkbox", { name: "Studio" }).click();
   await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
   await expect.element(remoteThread).not.toBeInTheDocument();
   await expect.element(draft).not.toBeInTheDocument();
-  await page.getByRole("checkbox", { name: "All environments" }).click();
+  await page.getByRole("checkbox", { name: "All computers" }).click();
   await expect.element(remoteThread).toBeInTheDocument();
   await expect.element(draft).toBeInTheDocument();
 });
@@ -276,10 +276,8 @@ it("offers a way back when the environment filter hides every thread", async () 
       <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
     </SidebarProvider>,
   );
-  await expect
-    .element(screen.getByText("No chats in the selected environments"))
-    .toBeInTheDocument();
-  await screen.getByRole("button", { name: "Show all environments" }).click();
+  await expect.element(screen.getByText("No chats in the selected computers")).toBeInTheDocument();
+  await screen.getByRole("button", { name: "Show all computers" }).click();
   await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
   expect(useUiStateStore.getState().sidebarExcludedEnvironmentIds).toEqual([]);
 });
@@ -776,7 +774,7 @@ describe("sidebar render isolation", () => {
     expect(router.state.location.pathname).toBe("/local/thread-1");
 
     await act(() => selection.clearSelection());
-    await userEvent.click(row(1).getByRole("button", { name: "Settle chat", exact: true }));
+    await userEvent.click(row(1).getByRole("button", { name: "Mark chat as done", exact: true }));
     expect(settle).toHaveBeenCalledExactlyOnceWith({
       environmentId: settledThread.environmentId,
       input: { threadId: settledThread.id },
@@ -889,7 +887,7 @@ describe("sidebar settle sweep", () => {
     const rowAt = (index: number) =>
       screen.container.querySelector<HTMLElement>(`[data-sidebar-row="${keys[index]}"]`)!;
     await expect.element(page.elementLocator(rowAt(3))).toBeInTheDocument();
-    const button = rowAt(0).querySelector<HTMLElement>('button[aria-label="Settle chat"]')!;
+    const button = rowAt(0).querySelector<HTMLElement>('button[aria-label="Mark chat as done"]')!;
     const start = button.getBoundingClientRect();
     const outsideX = rowAt(0).getBoundingClientRect().right + 400;
     const pointer = (type: string, x: number, y: number, buttons: number) =>
@@ -1420,7 +1418,7 @@ describe("sidebar thread card layout", () => {
     },
     // Threads on two machines show the environment; the long thread lives on the second one.
     {
-      name: "two environments, wide environment on the bottom line",
+      name: "two computers, wide computer on the bottom line",
       layout: {
         top: ["projectIcon", "projectName", "spacer", "time"],
         middle: ["title"],
@@ -1430,7 +1428,7 @@ describe("sidebar thread card layout", () => {
       environments: 2,
     },
     {
-      name: "two environments, wide environment crowding the title's line",
+      name: "two computers, wide computer crowding the title's line",
       layout: {
         top: ["projectIcon", "title", "environment:wide", "spacer", "time"],
         middle: [],
@@ -1633,7 +1631,7 @@ describe("sidebar thread card layout", () => {
       const showsEnvironment =
         card.querySelector(`[aria-label="${environmentLabel}"]`) !== null ||
         card.textContent?.includes(environmentLabel) === true;
-      expect(showsEnvironment, `${state}: environment shown`).toBe(placesEnvironment);
+      expect(showsEnvironment, `${state}: computer shown`).toBe(placesEnvironment);
       const title = screen.getByText(thread(state).title, { exact: true }).first().element();
       expect(title.getBoundingClientRect().width, state).toBeGreaterThan(0);
       // Hover swaps the status label for the row's controls.

@@ -1,5 +1,6 @@
 /* oxlint-disable shadcn/no-unknown-classes -- the story's own stylesheet is in styles.ts */
 
+import { isMotionReduced } from "../../motion";
 import { T, useGT } from "gt-react";
 import { ChevronLeftIcon, CopyIcon, DownloadIcon, RotateCwIcon, ShareIcon } from "lucide-react";
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
@@ -187,9 +188,7 @@ function SceneSvg({
 
 export function prefersReducedMotion(): boolean {
   return (
-    typeof window !== "undefined" &&
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    typeof window !== "undefined" && typeof window.matchMedia === "function" && isMotionReduced()
   );
 }
 
@@ -383,7 +382,7 @@ export function CardStage({
           <SceneSvg
             scene={scene}
             id={`card-${portrait ? "port" : "land"}-${frame}`}
-            label={gt`T3 Code Wrapped ${{ year }} share card`}
+            label={gt`Fox Wrapped ${{ year }} share card`}
           />
         </div>
       </div>

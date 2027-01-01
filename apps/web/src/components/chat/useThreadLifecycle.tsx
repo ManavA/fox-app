@@ -290,7 +290,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: messages(msg("Failed to un-settle chat")),
+          title: messages(msg("Could not mark the chat as not done")),
           description: thrownErrorMessage(error, messages) ?? messages(msg("An error occurred.")),
         }),
       );
@@ -407,7 +407,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: messages(msg("Failed to switch checkout")),
+            title: messages(msg("Could not switch the branch")),
             description: actionErrorMessage(squashAtomCommandFailure(checkoutResult), messages),
           }),
         );
@@ -431,7 +431,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
           toastManager.add(
             stackedThreadToast({
               type: "error",
-              title: messages(msg("Checkout switched, but the chat could not be updated")),
+              title: messages(msg("Branch switched, but the chat could not be updated")),
               description: actionErrorMessage(squashAtomCommandFailure(updateResult), messages),
             }),
           );
@@ -803,7 +803,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       }
       if (settleAndAdvance(activeThreadRef)) return;
       void settleThread(activeThreadRef).then(
-        toastThreadActionFailure(messages(msg("Failed to settle chat"))),
+        toastThreadActionFailure(messages(msg("Could not mark the chat as done"))),
       );
     },
     "thread.pin": ({ event }) => {

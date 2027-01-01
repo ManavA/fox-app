@@ -3,6 +3,7 @@ import {
   AuthAccessTokenType,
   AuthAccessWriteScope,
   AuthRelayWriteScope,
+  AuthSettingsWriteScope,
   AuthMcpClientAccess,
   AuthOrchestrationOperateScope,
   AuthAdministrativeClientScopes,
@@ -149,6 +150,7 @@ export interface AuthenticatedSession {
   readonly origin?: OrchestrationV2LinkOrigin;
   readonly expiresAt?: DateTime.DateTime;
   readonly deviceType?: AuthClientMetadata["deviceType"];
+  readonly deviceName?: string;
 }
 
 /** Desktop, a paired phone or browser, and the hosted app. A token from the command line is none. */
@@ -171,6 +173,12 @@ export const isPersonsClient = ({
   origin === undefined &&
   pairedSessionId === undefined &&
   deviceType !== "bot";
+
+export const mayManageLocalModels = (session: AuthenticatedSession) =>
+  isPersonsClient(session) &&
+  (session.subject === "desktop-bootstrap" ||
+    session.subject === INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT) &&
+  session.scopes.includes(AuthSettingsWriteScope);
 
 /** Only the person here says which programs end; a paired computer or an agent must not. */
 export const mayAnswerForPrograms = (
@@ -1006,6 +1014,7 @@ export const make = Effect.gen(function* () {
           subject: session.subject,
           method: session.method,
           deviceType: session.client.deviceType,
+          deviceName: clientSessionLabel(session.client).trim().slice(0, 128),
           scopes: scopesInUse(session),
           ...(session.proofKeyThumbprint ? { proofKeyThumbprint: session.proofKeyThumbprint } : {}),
           ...(session.pairedSessionId ? { pairedSessionId: session.pairedSessionId } : {}),
@@ -1853,6 +1862,7 @@ export const make = Effect.gen(function* () {
             subject: session.subject,
             method: session.method,
             deviceType: session.client.deviceType,
+            deviceName: clientSessionLabel(session.client).trim().slice(0, 128),
             scopes: scopesInUse(session),
             ...(session.proofKeyThumbprint
               ? { proofKeyThumbprint: session.proofKeyThumbprint }

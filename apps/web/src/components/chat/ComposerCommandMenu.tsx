@@ -14,6 +14,7 @@ import {
   BlocksIcon,
   FolderIcon,
   MessagesSquareIcon,
+  MessageSquareTextIcon,
   PackageIcon,
   SettingsIcon,
   UserRoundIcon,
@@ -41,6 +42,8 @@ import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ComposerBanner } from "./ComposerBanner";
+import { SAVED_PROMPT_PLACES } from "@t3tools/client-runtime/state/saved-prompt-questions";
+import type { SavedPrompt } from "@t3tools/contracts/savedPrompts";
 import { resolvePullRequestState } from "../pullRequest/pullRequestPresentation";
 
 export type ComposerCommandItem =
@@ -65,6 +68,13 @@ export type ComposerCommandItem =
       type: "provider-slash-command";
       provider: ProviderDriverKind;
       command: ServerProviderSlashCommand;
+      label: string;
+      description: string;
+    }
+  | {
+      id: string;
+      type: "prompt";
+      prompt: SavedPrompt;
       label: string;
       description: string;
     }
@@ -419,6 +429,12 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
       {props.item.type === "thread" ? (
         <MessagesSquareIcon aria-hidden="true" className="size-4 shrink-0 text-secondary-label" />
       ) : null}
+      {props.item.type === "prompt" ? (
+        <MessageSquareTextIcon
+          aria-hidden="true"
+          className="size-4 shrink-0 text-secondary-label"
+        />
+      ) : null}
       {props.item.type === "environment" ? (
         <EnvironmentMachineIcon
           kind={props.item.machine}
@@ -472,6 +488,11 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
             {props.item.description}
           </TooltipPopup>
         </Tooltip>
+        {props.item.type === "prompt" ? (
+          <Badge className="ms-auto" variant="secondary">
+            {m(SAVED_PROMPT_PLACES[props.item.prompt.place])}
+          </Badge>
+        ) : null}
         {skillSourceKind ? (
           <SkillSourceBadge
             kind={skillSourceKind}

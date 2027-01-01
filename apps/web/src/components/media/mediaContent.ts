@@ -1,7 +1,9 @@
 import { type M, getMessages, msg } from "gt-react";
 
 import { translatableError } from "@t3tools/client-runtime/errors";
+import { isTunnelUrl } from "~/connection/computerTunnel";
 import { base64Bytes } from "~/lib/base64";
+import { TOO_LARGE_FOR_RELAY } from "~/lib/uploadAttachmentBytes";
 
 export type AttachPreviewFile = (readFile: () => Promise<File>) => Promise<void>;
 
@@ -68,6 +70,7 @@ async function fetchMediaBlob(src: string): Promise<Blob> {
   // After the reads: the language can change while they wait on the network.
   const m = await getMessages();
   const status = native?.status ?? response?.status;
+  if (status === 413 && isTunnelUrl(src)) throw new Error(m(TOO_LARGE_FOR_RELAY));
   if (status !== undefined)
     throw new Error(m(msg`The file could not be fetched (HTTP ${{ status }}).`));
   throw new Error(

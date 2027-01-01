@@ -50,7 +50,7 @@ export function scopedSwitch<Environment extends MatrixEnvironment>(
         ? [...reasons][0]!
         : stuck.length === 1
           ? resolve(msg`Can't change ${{ environment: stuck[0]!.environment.label }}`)
-          : resolve(msg`Can't change ${{ count: stuck.length }} environments`);
+          : resolve(msg`Can't change ${{ count: stuck.length }} computers`);
   const note = mixed ?? stuckNote;
   const noteIsReason = reasons.size === 1 && note === [...reasons][0];
   const differ = targets.some(({ on }) => on !== targets[0]!.on);

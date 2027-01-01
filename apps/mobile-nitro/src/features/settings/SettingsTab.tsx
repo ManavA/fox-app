@@ -142,12 +142,12 @@ export function SettingsTab() {
         name="Environments"
         component={EnvironmentsScreen}
         getId={() => "Environments"}
-        options={{ title: m(msg("Environments")) }}
+        options={{ title: m(msg("Computers")) }}
       />
       <SettingsStack.Screen
         name="Environment"
         component={StandardEnvironmentScreen}
-        options={{ title: m(msg("Environment")) }}
+        options={{ title: m(msg("Computer")) }}
       />
       <SettingsStack.Screen
         name="Access"
@@ -173,7 +173,7 @@ export function SettingsTab() {
         name="AddEnvironment"
         component={AddEnvironmentScreen}
         getId={() => "AddEnvironment"}
-        options={{ title: m(msg("Add Environment")) }}
+        options={{ title: m(msg("Add Computer")) }}
       />
       <SettingsStack.Screen
         name="Notifications"

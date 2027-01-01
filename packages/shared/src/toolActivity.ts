@@ -112,18 +112,30 @@ export type DynamicToolTitle =
   | { readonly kind: "run-javascript" }
   | { readonly kind: "skill"; readonly name: string };
 
+/** Chats from before a step had words of its own keep these as their stored title. */
+const EMPTY_TOOL_TITLES = new Set(["js", "computer use", "browser use", "run javascript"]);
+
+/** The title that the agent gave a script, or undefined when it only names the tool. */
+export function meaningfulToolTitle(
+  toolName: string | null | undefined,
+  input: unknown,
+  retainedTitle?: string | null,
+): string | undefined {
+  return [asRecord(input)?.title, retainedTitle].map(asTrimmedString).find((title) => {
+    const plain = title?.toLowerCase();
+    return (
+      plain !== undefined && !EMPTY_TOOL_TITLES.has(plain) && plain !== toolName?.toLowerCase()
+    );
+  });
+}
+
 export function describeDynamicToolTitle(
   toolName: string | null | undefined,
   input: unknown,
   retainedTitle?: string | null,
 ): DynamicToolTitle | undefined {
   if (isJavaScriptReplTool(toolName)) {
-    const title = asTrimmedString(retainedTitle);
-    const meaningfulTitle =
-      title && title.toLowerCase() !== "js" && title.toLowerCase() !== toolName?.toLowerCase()
-        ? title
-        : undefined;
-    const shown = asTrimmedString(asRecord(input)?.title) ?? meaningfulTitle;
+    const shown = meaningfulToolTitle(toolName, input, retainedTitle);
     if (shown) return { kind: "title", title: shown };
     return dynamicToolSurface(toolName, input) === "computer"
       ? { kind: "computer-use" }

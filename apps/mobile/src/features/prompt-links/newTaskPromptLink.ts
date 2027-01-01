@@ -315,7 +315,7 @@ async function openScratchDraft(request: LinkedDraftRequest) {
   if (environmentId === null) {
     Dialog.alert(
       m(msg("Could not start without a project")),
-      m(msg("No connected environment offers chats without a project.")),
+      m(msg("No connected computer offers chats without a project.")),
     );
     return;
   }
@@ -347,7 +347,7 @@ function cloneRepository(repository: PromptLinkRepository, request: LinkedDraftR
     appAtomRegistry.get(workspaceConnections.environmentsAtom)[0]?.environmentId ??
     null;
   if (environmentId === null) {
-    Dialog.alert(m(msg("Could not clone")), m(msg("Connect an environment first.")));
+    Dialog.alert(m(msg("Could not clone")), m(msg("Connect a computer first.")));
     return;
   }
   const prompt =

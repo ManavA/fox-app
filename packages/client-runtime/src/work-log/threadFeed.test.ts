@@ -1999,7 +1999,7 @@ describe("buildThreadFeed", () => {
     );
     expect(presented.find((entry) => entry.type === "activity-group")).toMatchObject({
       id: "live-activity-row",
-      activities: [{ live: true, groupStandIn: { label: "Running vp" } }],
+      activities: [{ live: true, groupStandIn: { label: "Running vp check" } }],
     });
     expect(presented.some((entry) => entry.type === "thinking")).toBe(false);
   });
@@ -2660,7 +2660,7 @@ it("stops stranded thinking after a steer and follows the next thought or tool",
     expect(live[0]).toMatchObject(
       items.at(-1)!.type === "reasoning"
         ? { summary: "Thinking", thought: "next-thought" }
-        : { summary: "Running vp" },
+        : { summary: "Running vp check" },
     );
   }
   expect(first.status).toBe("running");
@@ -3333,7 +3333,7 @@ it.each([false, true])(
           : undefined;
     expect(label).toBeDefined();
     expect(label!.length).toBeLessThanOrEqual(203);
-    expect(label).toMatch(/^python3 - <<'PY' print/);
+    expect(label).toMatch(/^Wants to run a command · python3 - <<'PY' print/);
     expect(label).not.toContain("\n");
     const feed = buildThreadFeed([projected(approval, 0)]);
     const activity = feed.flatMap((row) =>
@@ -4272,7 +4272,7 @@ it("names the running command while a Read sent with it waits its turn", () => {
 
   expect(feed.find((entry) => entry.type === "work-toggle")).toMatchObject({
     live: true,
-    summary: "Running vp",
+    summary: "Running vp check",
   });
 });
 

@@ -147,8 +147,8 @@ export function SimlockDeviceHostEditor(props: {
             <DialogTitle>{props.isNew ? gt`Add Simlock host` : gt`Edit Simlock host`}</DialogTitle>
             <DialogDescription>
               {several
-                ? gt`Each selected environment's server leases devices from your Simlock gateway with its own agent token, and releases them when they close.`
-                : gt`The environment's server leases devices from your Simlock gateway and releases them when they close.`}
+                ? gt`Each selected computer's server leases devices from your Simlock gateway with its own agent token, and releases them when they close.`
+                : gt`The computer's server leases devices from your Simlock gateway and releases them when they close.`}
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
@@ -213,9 +213,9 @@ export function SimlockDeviceHostEditor(props: {
               <p className="text-xs text-muted-foreground">
                 {several ? (
                   <T>
-                    Leases, drives, and streams devices. Create one per environment with{" "}
+                    Leases, drives, and streams devices. Create one per computer with{" "}
                     <code>simlock --gateway token create --role agent</code>, or leave it blank to
-                    add it later. A blank token uses the machine's{" "}
+                    add it later. A blank token uses the computer's{" "}
                     <code>AGENT_DEVICE_DAEMON_AUTH_TOKEN</code> when its{" "}
                     <code>AGENT_DEVICE_DAEMON_BASE_URL</code> is this gateway.
                   </T>
@@ -223,7 +223,7 @@ export function SimlockDeviceHostEditor(props: {
                   <T>
                     Leases, drives, and streams devices. Create one with{" "}
                     <code>simlock --gateway token create --role agent</code>, or leave it blank to
-                    add it later. A blank token uses the machine's{" "}
+                    add it later. A blank token uses the computer's{" "}
                     <code>AGENT_DEVICE_DAEMON_AUTH_TOKEN</code> when its{" "}
                     <code>AGENT_DEVICE_DAEMON_BASE_URL</code> is this gateway.
                   </T>
@@ -309,7 +309,7 @@ function SimlockTokenField(props: {
     ) : identity ? (
       <span className="text-muted-foreground">
         {identity.tokenSource === "env"
-          ? gt`Using this machine's agent-device token (${{ signedInAs: identity.signedInAs }}).`
+          ? gt`Using this computer's agent-device token (${{ signedInAs: identity.signedInAs }}).`
           : gt`Accepted as ${{ signedInAs: identity.signedInAs }}.`}
       </span>
     ) : AsyncResult.isFailure(check) ? (

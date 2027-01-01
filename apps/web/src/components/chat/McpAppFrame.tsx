@@ -270,7 +270,7 @@ export function McpAppFrame(props: {
       flushSync(() => setDisplayMode("inline"));
       const approved = await requestConfirmDialog(message);
       if (approved === undefined) {
-        throw new McpAppHostRefusal({ message: "T3 could not ask for approval here." });
+        throw new McpAppHostRefusal({ message: "Fox could not ask for approval here." });
       }
       return approved;
     };
@@ -491,7 +491,7 @@ export function McpAppFrame(props: {
       <p className="rounded-lg border border-border px-3 py-2 text-muted-foreground text-xs">
         <T>
           The <Var>{app.server}</Var> app needs a newer <Var>{APP_BASE_NAME}</Var> server on this
-          environment. Update the server to use it.
+          computer. Update the server to use it.
         </T>
       </p>
     );

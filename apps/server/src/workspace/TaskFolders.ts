@@ -3,6 +3,7 @@ import {
   GitCommandError,
   type VcsCreateWorktreeInput,
   type VcsCreateWorktreeResult,
+  type VcsWorktreeLoss,
 } from "@t3tools/contracts/git";
 import {
   managedPolicyDeniedMessage,
@@ -62,6 +63,7 @@ import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
+import { makeWorktreeLoss } from "../vcs/worktreeLoss.ts";
 import {
   removeEmptyDirectory,
   type RemoveEmptyDirectoryError,
@@ -265,8 +267,15 @@ export class TaskFolders extends Context.Service<
       readonly cwd: string;
       readonly path: string;
       readonly force: boolean;
+      /** The loss the person agreed to. Any other loss is refused, and `force` is not used. */
+      readonly seen?: string | null;
       readonly projectCommands: ProjectCommandsNow;
     }) => Effect.Effect<void, TaskFolderError | GitCommandError>;
+    /** What `removeWorktree` would lose for good at `path`. */
+    readonly checkWorktreeRemoval: (input: {
+      readonly cwd: string;
+      readonly path: string;
+    }) => Effect.Effect<VcsWorktreeLoss, TaskFolderError | GitCommandError>;
     /**
      * Threads using the worktree at `worktreePath`, archived ones included: at it or in a folder
      * inside it, as written or once symbolic links are resolved.
@@ -466,6 +475,7 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectStore.ProjectStoreV2;
   const git = yield* GitWorkflowService.GitWorkflowService;
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
+  const worktreeLoss = yield* makeWorktreeLoss(gitDriver);
   const store = yield* TaskFolderStore.TaskFolderStore;
   const processes = yield* VcsProcess.VcsProcess;
   const hostEnvironment = yield* HostProcess.Environment;
@@ -1082,10 +1092,11 @@ const make = Effect.gen(function* () {
   const removeLocked = Effect.fn("TaskFolders.remove")(function* (
     taskFolder: TaskFolder,
     input: Omit<Parameters<TaskFolders["Service"]["remove"]>[0], "root"> & {
-      readonly checkUnused?: Effect.Effect<void, TaskFolderError>;
+      readonly checkUnused?: (commandRan: boolean) => Effect.Effect<void, TaskFolderError>;
     },
   ) {
     const failed = failedCreations.get(taskFolder.root);
+    let commandRan = false;
     const laidOut = failed?.layoutStarted ?? true;
     const keepBranchIn = failed?.hadBranch ?? new Set<string>();
     const removed: string[] = [];
@@ -1118,7 +1129,7 @@ const make = Effect.gen(function* () {
           : []),
       ];
       const allGo = Effect.gen(function* () {
-        if (input.checkUnused) yield* input.checkUnused;
+        if (input.checkUnused) yield* input.checkUnused(false);
         for (const checkout of checkouts) {
           if (!(yield* exists(checkout.worktreePath))) continue;
           if ((yield* inspect(checkout, "teardown")).keep !== null) return false;
@@ -1135,12 +1146,18 @@ const make = Effect.gen(function* () {
           taskFolder.repositories.map((repository) => repository.repositoryPath),
           // The wait for a turn can be long: a checkout that gained work during it is looked at
           // again, and the command stays unrun when one is now kept.
-          Effect.map(allGo, (go) => (go ? () => {} : null)),
+          Effect.map(allGo, (go) =>
+            go
+              ? () => {
+                  commandRan = true;
+                }
+              : null,
+          ),
         ).pipe(Effect.ignoreCause({ log: true }));
       }
     }
     // Teardown can take minutes. A thread may have joined before Git gets its turn.
-    if (input.checkUnused) yield* input.checkUnused;
+    if (input.checkUnused) yield* input.checkUnused(commandRan);
     const removeOne = Effect.fnUntraced(function* (checkout: TaskFolderCheckout) {
       if (!(yield* exists(checkout.worktreePath))) {
         // Before layout, a missing checkout is one Git never made. A prune then could delete a
@@ -1960,6 +1977,45 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const lossAt = Effect.fnUntraced(
+    function* (target: string, taskFolder: TaskFolder | null) {
+      if (taskFolder === null)
+        return yield* worktreeLoss.summarize([yield* worktreeLoss.inspect(target)]);
+      const checkouts = [
+        ...(taskFolder.projectIsWorktree ? [taskFolder.projectPath] : []),
+        ...taskFolder.repositories.map((entry) => entry.worktreePath),
+      ];
+      const found = yield* Effect.forEach(checkouts, (checkout) =>
+        worktreeLoss.inspect(
+          checkout,
+          new Set(
+            checkouts
+              .filter((nested) => nested !== checkout && isWithinRoot(path, nested, checkout))
+              .map((nested) => path.relative(checkout, nested).split(path.sep).join("/")),
+          ),
+        ),
+      );
+      const loose = yield* worktreeLoss.looseFiles(taskFolder.root, new Set(checkouts));
+      return yield* worktreeLoss.summarize([...found, loose]);
+    },
+    Effect.mapError((cause) =>
+      cause._tag === "GitCommandError"
+        ? cause
+        : fail("remove", "Could not check what deleting the folder copy would lose")(cause),
+    ),
+  );
+
+  const removedTaskFolder = (found: TaskFolder | null, target: string) =>
+    found !== null && (target === found.root || target === found.projectPath) ? found : null;
+
+  const checkWorktreeRemoval: TaskFolders["Service"]["checkWorktreeRemoval"] = Effect.fn(
+    "TaskFolders.checkWorktreeRemoval",
+  )(function* (input) {
+    const target = path.resolve(input.cwd, input.path);
+    const found = yield* store.findContaining(target);
+    return (yield* lossAt(target, removedTaskFolder(found, target))).loss;
+  });
+
   const removeWorktreeLocked = Effect.fnUntraced(function* (
     input: Parameters<TaskFolders["Service"]["removeWorktree"]>[0],
     target: string,
@@ -1967,8 +2023,7 @@ const make = Effect.gen(function* () {
   ) {
     // Read again under the lease: another add or remove may have changed the folder.
     const found = initialFound === null ? null : yield* store.findContaining(target);
-    const taskFolder =
-      found !== null && (target === found.root || target === found.projectPath) ? found : null;
+    const taskFolder = removedTaskFolder(found, target);
     if (initialFound !== null && found === null && !(yield* exists(target))) return;
     // A project added through a symbolic link into the worktree only matches once resolved.
     const removedPaths = (yield* Effect.forEach(
@@ -2003,13 +2058,44 @@ const make = Effect.gen(function* () {
         });
       }
     });
+    let agreed: ReadonlySet<string> | null = null;
+    const checkSeen = Effect.fnUntraced(function* (commandRan: boolean) {
+      if (input.seen === undefined) return input.force;
+      const { loss, marks, needsForce } = yield* lossAt(target, taskFolder);
+      const known = agreed;
+      // The project's remove command may take a part of what the person agreed to lose.
+      if (
+        known === null
+          ? loss.seen !== null && loss.seen !== input.seen
+          : marks.some((mark) => !known.has(mark))
+      ) {
+        return yield* new TaskFolderError({
+          operation: "remove",
+          detail: commandRan
+            ? "The folder copy changed since it was checked. The project's remove command already ran. Fox deleted nothing else."
+            : "The folder copy changed since it was checked. Nothing was deleted.",
+        });
+      }
+      agreed ??= new Set(marks);
+      return loss.seen !== null || needsForce;
+    });
     if (taskFolder === null) {
       yield* checkUnused;
-      return yield* git.removeWorktree({ cwd: input.cwd, path: input.path, force: input.force });
+      const force = yield* checkSeen(false);
+      return yield* git.removeWorktree({ cwd: input.cwd, path: input.path, force });
     }
+    const force = yield* checkSeen(false);
     const { kept } = yield* removeLocked(taskFolder, {
-      checkUnused,
-      force: input.force,
+      checkUnused: (commandRan) =>
+        Effect.andThen(
+          checkUnused,
+          checkSeen(commandRan).pipe(
+            Effect.mapError((cause) =>
+              cause._tag === "TaskFolderError" ? cause : fail("remove", cause.detail)(cause),
+            ),
+          ),
+        ),
+      force,
       forget: true,
       projectCommands: input.projectCommands,
     });
@@ -2269,6 +2355,7 @@ const make = Effect.gen(function* () {
     find: store.findContaining,
     remove,
     removeWorktree,
+    checkWorktreeRemoval,
     worktreeThreadIds,
     renameBranch,
     restore,

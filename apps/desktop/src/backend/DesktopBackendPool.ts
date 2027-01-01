@@ -308,7 +308,7 @@ export const layer = Layer.effect(
           : Effect.succeed(DesktopHomeOwner.unknownHomeOwnerMessage(run.wslT3Home ?? null))
         ).pipe(
           Effect.flatMap((message) =>
-            electronDialog.showErrorBox(m(msg("This T3 home is unavailable")), message),
+            electronDialog.showErrorBox(m(msg("This Fox data folder is unavailable")), message),
           ),
           Effect.andThen(electronApp.quit),
         ),

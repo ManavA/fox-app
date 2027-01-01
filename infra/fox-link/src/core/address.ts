@@ -11,3 +11,7 @@ export const networkOf = (full: string) => {
     .map((group) => group.replace(/^0+(?=.)/, ""))
     .join(":");
 };
+
+/** The /48 of an IPv6 network, which one customer can hold with 65,536 networks in it. */
+export const siteOf = (network: string) =>
+  network.includes(":") ? network.split(":").slice(0, 3).join(":") : network;

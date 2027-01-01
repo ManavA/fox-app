@@ -1,3 +1,4 @@
+import { showCommandFailure } from "../../lib/commandFailure";
 import { useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
@@ -444,6 +445,7 @@ function DelegatedFromRow(props: {
   readonly anyInstanceBadge: boolean;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const navigate = useNavigate();
   const router = useRouter();
   const { delegatedFrom } = props;
@@ -470,7 +472,7 @@ function DelegatedFromRow(props: {
     // The read can outlast the user's stay on this thread; a late answer must not pull them back.
     if (router.latestLocation !== location) return;
     if (result._tag === "Failure") {
-      toastManager.add({ type: "error", title: gt`Could not open the parent chat` });
+      showCommandFailure(result, gt`Could not open ${{ name: title }}`, m);
       return;
     }
     // Deleted and unknown threads are absent from the titles.
@@ -537,7 +539,7 @@ function DelegatedFromRow(props: {
             hint={
               label
                 ? gt`Open parent agent on ${{ label }}`
-                : gt`Open parent agent on a linked environment`
+                : gt`Open parent agent on a linked computer`
             }
           />
         </TooltipPopup>
@@ -891,10 +893,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
     });
     setBusyAction(null);
     if (result._tag === "Failure") {
-      mergeErrorToastId.current = toastManager.add({
-        type: "error",
-        title: gt`Could not merge back`,
-      });
+      mergeErrorToastId.current = showCommandFailure(result, gt`Could not merge back`, m);
       return;
     }
     openThread(mergeTargetThreadId);
@@ -913,10 +912,11 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
     });
     setBusyAction(null);
     if (result._tag === "Failure") {
-      detachErrorToastId.current = toastManager.add({
-        type: "error",
-        title: gt`Could not disconnect agent session`,
-      });
+      detachErrorToastId.current = showCommandFailure(
+        result,
+        gt`Could not disconnect agent session`,
+        m,
+      );
     }
   };
 
@@ -932,7 +932,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
     });
     setStoppingId(null);
     if (result._tag === "Failure") {
-      toastManager.add({ type: "error", title: gt`Could not stop subagent` });
+      showCommandFailure(result, gt`Could not stop subagent`, m);
     }
   };
 
@@ -945,7 +945,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
     });
     setStoppingId(null);
     if (result._tag === "Failure") {
-      toastManager.add({ type: "error", title: gt`Could not stop workflow` });
+      showCommandFailure(result, gt`Could not stop workflow`, m);
     }
   };
 
@@ -1234,8 +1234,10 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
           headingId="thread-details-lineage-heading"
           title={
             runningCount > 0
-              ? gt`Lineage · ${{ runningCount }} running`
-              : gt({ context: "thread details section: parent and child agents" })`Lineage`
+              ? gt`Agents in this chat · ${{ runningCount }} running`
+              : gt({
+                  context: "thread details section: parent and child agents",
+                })`Agents in this chat`
           }
           // A lone "Previous agents" row names itself; the heading returns for status or actions.
           showHeading={

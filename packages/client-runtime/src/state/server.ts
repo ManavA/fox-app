@@ -1449,6 +1449,11 @@ export function createServerEnvironmentAtoms<R, E>(
     tag: WS_METHODS.serverReclaimDatabaseSpace,
     concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
   });
+  const removeOldSafetyCopies = createEnvironmentRpcCommand(runtime, {
+    label: "environment-data:server:remove-old-safety-copies",
+    tag: WS_METHODS.serverRemoveOldSafetyCopies,
+    concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+  });
   // Keyed by a JSON array of environment ids so one notice can list every machine.
   const databaseCompactionRecommendations = Atom.family((environmentIdsKey: string) => {
     const sources = (JSON.parse(environmentIdsKey) as EnvironmentId[]).map((environmentId) => ({
@@ -1586,6 +1591,15 @@ export function createServerEnvironmentAtoms<R, E>(
   return {
     configValueAtom,
     skillMentionsAtom,
+    rebootWork: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:reboot-work",
+      tag: WS_METHODS.serverListRebootWork,
+      staleTimeMs: 0,
+    }),
+    resolveRebootWork: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:resolve-reboot-work",
+      tag: WS_METHODS.serverResolveRebootWork,
+    }),
     runStorageCleanup: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:run-storage-cleanup",
       tag: WS_METHODS.serverRunStorageCleanup,
@@ -1599,6 +1613,7 @@ export function createServerEnvironmentAtoms<R, E>(
     databaseStorage,
     databaseCompactionRecommendations,
     reclaimDatabaseSpace,
+    removeOldSafetyCopies,
     storageCleanupReport: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:storage-cleanup-report",
       tag: WS_METHODS.serverGetStorageCleanupReport,
@@ -1784,6 +1799,10 @@ export function createServerEnvironmentAtoms<R, E>(
           }),
         );
       },
+    }),
+    scheduledTaskHistory: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:scheduled-task:history",
+      tag: WS_METHODS.scheduledTasksHistory,
     }),
     scheduledTaskWebhookDeliveries: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:scheduled-task:webhook-deliveries",
@@ -2249,6 +2268,10 @@ export function createServerEnvironmentAtoms<R, E>(
     runScheduledTaskNow: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:scheduled-task:run-now",
       tag: WS_METHODS.scheduledTasksRunNow,
+    }),
+    tryScheduledTaskCheck: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:scheduled-task:try-check",
+      tag: WS_METHODS.scheduledTasksTryCheck,
     }),
     rotateScheduledTaskWebhookToken: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:scheduled-task:rotate-webhook-token",

@@ -517,7 +517,7 @@ export function usePullRequestHandoffs({
       setHandoff(null);
       toastManager.update(toastId, {
         type: "error",
-        title: m(msg("Could not open a chat for the checkout")),
+        title: m(msg("Could not open a chat for the branch")),
         description: m(msg("Try again from the project, or open a chat first.")),
       });
       return "failed";
@@ -591,7 +591,7 @@ export function usePullRequestHandoffs({
                           cr: "change request",
                           other: "pull request",
                         },
-                      )} is in its own worktree, with a chat open on it.`,
+                      )} is in its own folder copy, with a chat open on it.`,
                     ),
             }
           : offHeadPullRequestCheckoutToast(terminology, m),
@@ -604,7 +604,7 @@ export function usePullRequestHandoffs({
       prepared.value.isOnPullRequestHead
         ? {
             type: "success",
-            title: m(msg("Checkout ready")),
+            title: m(msg("Branch ready")),
             description: m(msg("The task is in the composer. Read it over, then send.")),
           }
         : offHeadPullRequestCheckoutToast(terminology, m),

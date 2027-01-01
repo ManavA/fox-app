@@ -113,6 +113,11 @@ export function useEnvironmentThreadRefs(
   );
 }
 
+/** Pull requests and issues live at a remote. An older server does not say whether there is one. */
+export function useSomeProjectHasRemote(): boolean {
+  return useProjects().some((project) => project.repositoryIdentity !== null);
+}
+
 export function useProjects(): ReadonlyArray<EnvironmentProject> {
   return useAtomValue(environmentProjects.projectsAtom);
 }
@@ -605,6 +610,26 @@ export function readEnvironmentSupportsAutoSettleOptOut(environmentId: Environme
   return (
     appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.environment.capabilities
       .threadAutoSettleOptOut === true
+  );
+}
+
+const environmentSupportsReviewOrderAtomFamily = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make(
+    (get) =>
+      get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities
+        .reviewOrder === true,
+  ).pipe(Atom.withLabel(`web-env-supports-review-order:${environmentId}`)),
+);
+
+export function readEnvironmentSupportsReviewOrder(environmentId: EnvironmentId): boolean {
+  return appAtomRegistry.get(environmentSupportsReviewOrderAtomFamily(environmentId));
+}
+
+export function useEnvironmentSupportsReviewOrder(environmentId: EnvironmentId | null) {
+  return useAtomValue(
+    environmentId === null
+      ? FALSE_BOOLEAN_ATOM
+      : environmentSupportsReviewOrderAtomFamily(environmentId),
   );
 }
 

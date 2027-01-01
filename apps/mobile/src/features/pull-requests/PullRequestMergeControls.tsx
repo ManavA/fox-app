@@ -86,7 +86,7 @@ export function PullRequestMergeControls(props: {
       : mergeUnavailableReason(pr, permissions.canWrite, terminology, m)) ??
     (stack.stack
       ? !stack.supportsStackActions
-        ? gt`This environment can display stacks but cannot merge them.`
+        ? gt`This computer can display stacks but cannot merge them.`
         : !stack.isFresh
           ? gt`Refresh the stack before merging.`
           : scope?.reason

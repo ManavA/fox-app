@@ -1,3 +1,4 @@
+import { describeAgentRow } from "../../state/agentList";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   awayThreadCandidate,
@@ -8,7 +9,7 @@ import { deriveRecordedTurnProofs } from "@t3tools/client-runtime/state/turn-pro
 import type { RunId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useNavigate } from "@tanstack/react-router";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 import { useMarkThreadVisited } from "../../hooks/useThreadActions";
 import {
@@ -20,14 +21,21 @@ import { buildThreadRouteParams } from "../../threadRoutes";
 import { useUiStateStore } from "../../uiStateStore";
 import { useFoxActivity } from "./foxActivity";
 import { useProofLabels } from "./ProofRow";
+import type { Goal } from "@t3tools/contracts/goal";
+import { goalState } from "@t3tools/client-runtime/state/goals";
+import { useAwayGoals } from "../goal/threadGoals";
+import { useGoalLabels } from "../goal/goalLabels";
 
 interface AwayEntry {
   readonly key: string;
   readonly title: string;
+  /** The request or the error itself. */
+  readonly detail?: string | null | undefined;
   readonly threadRef: ScopedThreadRef;
   readonly status: AwayStatus;
   readonly at: number;
   readonly runId?: RunId | undefined;
+  readonly goal?: Goal | undefined;
 }
 
 export function AwayThreads({
@@ -51,6 +59,8 @@ function UnreadAwayThreads({
   const [opened, setOpened] = useState<ReadonlyMap<string, number>>(() => new Map());
   const navigate = useNavigate();
   const markVisited = useMarkThreadVisited();
+  const goals = useAwayGoals(window);
+  const m = useMessages();
   const entries = selectAwayThreads(
     threads.flatMap((thread) => {
       if (thread.archivedAt !== null || thread.deletedAt !== null) return [];
@@ -59,8 +69,10 @@ function UnreadAwayThreads({
       return [
         {
           ...awayThreadCandidate(thread, key, localVisits[key]),
+          goal: goals.get(key),
           threadRef,
           title: thread.title,
+          detail: describeAgentRow(thread, m),
           runId: thread.latestRun?.runId,
         },
       ];
@@ -94,12 +106,13 @@ export function AwayThreadsList({
   readonly onOpen: (ref: ScopedThreadRef) => void;
 }) {
   const gt = useGT();
+  const goalLabels = useGoalLabels();
   if (entries.length === 0) return null;
   const labels = {
     answer: gt`Needs an answer`,
     ready: gt`Ready to merge`,
     failed: gt`Failed`,
-    done: gt`Done`,
+    done: gt`New result`,
   } satisfies Record<AwayStatus, string>;
   return (
     <section
@@ -110,7 +123,7 @@ export function AwayThreadsList({
         <T>While you were away</T>
       </h2>
       <ul>
-        {entries.map(({ key, title, status, threadRef, runId }) => (
+        {entries.map(({ key, title, detail, status, threadRef, runId, goal }) => (
           <li key={key}>
             <button
               type="button"
@@ -120,8 +133,20 @@ export function AwayThreadsList({
               <span className="min-w-0 flex-1 truncate text-sm" dir="auto">
                 {title}
               </span>
-              <span className="shrink-0 text-muted-foreground">{labels[status]}</span>
-              {runId === undefined ? null : <AwayProof threadRef={threadRef} runId={runId} />}
+              {goal === undefined || status === "answer" ? (
+                <span className="max-w-[60%] shrink-0 truncate text-muted-foreground" dir="auto">
+                  {(status === "answer" || status === "failed" ? detail : null) ?? labels[status]}
+                </span>
+              ) : null}
+              {goal !== undefined ? (
+                <span className="min-w-0 shrink truncate text-muted-foreground">
+                  {[goalLabels.states[goalState(goal)], goalLabels.proof(goal), goal.missing[0]]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              ) : runId === undefined ? null : (
+                <AwayProof threadRef={threadRef} runId={runId} />
+              )}
             </button>
           </li>
         ))}

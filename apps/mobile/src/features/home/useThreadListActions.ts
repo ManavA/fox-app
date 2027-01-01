@@ -183,11 +183,7 @@ function useThreadActionExecutor(
       ) {
         Dialog.alert(
           actionFailureTitle(m, action),
-          m(
-            msg(
-              "This environment's server does not support settling yet. Update the server to use Settle.",
-            ),
-          ),
+          m(msg("Update Fox on this computer to mark chats as done.")),
         );
         return false;
       }
@@ -418,6 +414,7 @@ export function useThreadListActions(): {
   ) =>
     showThreadUndoNotice({
       action,
+      name: thread.title,
       sequence,
       claim,
       undo: async () => {
@@ -509,7 +506,7 @@ export function useThreadListActions(): {
           m(msg("Could not snooze chat")),
           m(
             msg(
-              "This environment's server does not support snoozing yet. Update the server to use Snooze.",
+              "This computer's server does not support snoozing yet. Update the server to use Snooze.",
             ),
           ),
         );
@@ -580,7 +577,7 @@ export function useThreadListActions(): {
           m(msg("Could not wake chat")),
           m(
             msg(
-              "This environment's server does not support snoozing yet. Update the server to wake this chat.",
+              "This computer's server does not support snoozing yet. Update the server to wake this chat.",
             ),
           ),
         );
@@ -625,9 +622,7 @@ export function useThreadListActions(): {
       Dialog.alert(
         m(msg("Could not pin chat")),
         m(
-          msg(
-            "This environment's server does not support pinning yet. Update the server to use Pin.",
-          ),
+          msg("This computer's server does not support pinning yet. Update the server to use Pin."),
         ),
       );
       return false;
@@ -674,9 +669,7 @@ export function useThreadListActions(): {
       Dialog.alert(
         m(msg("Could not unpin chat")),
         m(
-          msg(
-            "This environment's server does not support pinning yet. Update the server to use Pin.",
-          ),
+          msg("This computer's server does not support pinning yet. Update the server to use Pin."),
         ),
       );
       return false;
@@ -712,11 +705,7 @@ export function useThreadListActions(): {
     if (!environmentSupportsAutoSettleOptOut(thread.environmentId)) {
       Dialog.alert(
         m(msg("Could not update auto-settle")),
-        m(
-          msg(
-            "This environment's server does not support turning auto-settle off per chat yet. Update the server to use it.",
-          ),
-        ),
+        m(msg("Update Fox on this computer to change this for one chat.")),
       );
       return false;
     }
@@ -749,7 +738,7 @@ export function useThreadListActions(): {
         m(msg("Could not regenerate title")),
         m(
           msg(
-            "This environment's server does not support title regeneration yet. Update the server to regenerate chat titles.",
+            "This computer's server does not support title regeneration yet. Update the server to regenerate chat titles.",
           ),
         ),
       );
@@ -876,7 +865,7 @@ export function useThreadListActions(): {
         m(msg("Could not move chat")),
         m(
           msg(
-            "This environment's server does not support reordering these chats. Update the server to arrange them.",
+            "This computer's server does not support reordering these chats. Update the server to arrange them.",
           ),
         ),
       );
@@ -998,13 +987,7 @@ export function useThreadListActions(): {
         continue;
       }
       if (!environmentConfigLoaded(thread.environmentId)) {
-        failures.push(
-          m(
-            msg(
-              "This environment's server does not support settling yet. Update the server to use Settle.",
-            ),
-          ),
-        );
+        failures.push(m(msg("Update Fox on this computer to mark chats as done.")));
         continue;
       }
       eligible.push(thread);
@@ -1067,13 +1050,7 @@ export function useThreadListActions(): {
         continue;
       }
       if (!environmentConfigLoaded(thread.environmentId)) {
-        failures.push(
-          m(
-            msg(
-              "This environment's server does not support settling yet. Update the server to use Settle.",
-            ),
-          ),
-        );
+        failures.push(m(msg("Update Fox on this computer to mark chats as done.")));
         continue;
       }
       eligible.push(thread);
@@ -1135,7 +1112,7 @@ export function useThreadListActions(): {
         failures.push(
           m(
             msg(
-              "This environment's server does not support snoozing yet. Update the server to use Snooze.",
+              "This computer's server does not support snoozing yet. Update the server to use Snooze.",
             ),
           ),
         );
@@ -1225,7 +1202,7 @@ export function useThreadListActions(): {
         failures.push(
           m(
             msg(
-              "This environment's server does not support snoozing yet. Update the server to wake this chat.",
+              "This computer's server does not support snoozing yet. Update the server to wake this chat.",
             ),
           ),
         );
@@ -1289,7 +1266,7 @@ export function useThreadListActions(): {
         failures.push(
           m(
             msg(
-              "This environment's server does not support pinning yet. Update the server to use Pin.",
+              "This computer's server does not support pinning yet. Update the server to use Pin.",
             ),
           ),
         );
@@ -1367,7 +1344,7 @@ export function useThreadListActions(): {
         failures.push(
           m(
             msg(
-              "This environment's server does not support pinning yet. Update the server to use Pin.",
+              "This computer's server does not support pinning yet. Update the server to use Pin.",
             ),
           ),
         );
@@ -1441,7 +1418,7 @@ export function useThreadListActions(): {
         failures.push(
           m(
             msg(
-              "This environment's server does not support title regeneration yet. Update the server to regenerate chat titles.",
+              "This computer's server does not support title regeneration yet. Update the server to regenerate chat titles.",
             ),
           ),
         );

@@ -94,3 +94,21 @@ backend.
 - Cap consecutive crash recoveries per unfinished turn so a crashing turn cannot loop forever.
 - Never auto-continue a turn that is archived, settled, snoozed, user-stopped, or waiting on a
   blocking user action (approval, question, or secret).
+
+## Data from a newer build
+
+A server that finds a newer migration than it knows exits with code 76. In desktop mode it first prints
+one line, `Newer data: {json}`, so that the app can name the other Fox and find a copy to go back to.
+`last-used-by.json` beside the database holds that name. It is a hint only: no app opens a program
+because the file names it. The macOS app checks the bundle identifier and signing team first.
+
+The launcher waits when its active version exits with 76, because a restart by the service manager
+cannot help.
+
+Switching to an earlier copy keeps the newer database under its own name. `database-switch.json` brings
+it back on the next start of a build that can open it. A return after a failed update writes no such
+record, so later chats are never hidden by the database of a build that did not start.
+
+`safetyCopies.ts` removes old copies 30 seconds after a good start. It keeps the newest three, those younger
+than 14 days, and those that `last-used-by.json` names for a way back. It removes nothing without that note
+or while `database-switch.json` exists.

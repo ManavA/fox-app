@@ -238,7 +238,7 @@ export function NewTaskEnvironmentPickerRouteScreen() {
   );
   return (
     <View className="flex-1 bg-sheet" collapsable={false}>
-      <AppBar title={gt`Environment`} hideBottomBorder onBack={() => navigation.goBack()} />
+      <AppBar title={gt`Computer`} hideBottomBorder onBack={() => navigation.goBack()} />
       <ScreenContent>
         <ScrollView
           contentInsetAdjustmentBehavior="automatic"
@@ -263,7 +263,7 @@ export function NewTaskEnvironmentPickerRouteScreen() {
                   <Text className="px-1 text-xs font-t3-bold text-foreground-muted">
                     {gt({
                       context: "section heading for unpinned environments",
-                    })`Other environments`.toUpperCase()}
+                    })`Other computers`.toUpperCase()}
                   </Text>
                   {renderRows(otherEnvironments)}
                 </View>
@@ -421,7 +421,7 @@ export function NewTaskRepositoriesPickerRouteScreen() {
         <Text textRole="footnote" className="px-1 text-foreground-muted">
           {selection.needsChoice
             ? gt`Choose the repositories this chat works on.`
-            : gt`Each gets its own worktree on the chat's branch.`}
+            : gt`Each gets its own folder copy on the chat's branch.`}
         </Text>
         <View className="flex-row gap-2">
           <Button

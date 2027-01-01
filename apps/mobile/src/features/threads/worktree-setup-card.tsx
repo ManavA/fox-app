@@ -18,6 +18,7 @@ import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { Sheet } from "../../components/ui/Sheet";
 import { ShimmeringWorkContent } from "./thread-work-log";
 import { useVisibleElapsedClock } from "./use-visible-second-clock";
+import { WorktreeCopyFiles } from "./worktree-copy-files";
 import { worktreeSetupCardMode } from "./worktree-setup-state";
 
 export interface WorktreeSetupCardProps {
@@ -108,17 +109,17 @@ function WorktreeSetupHeaderCard(props: WorktreeSetupCardProps & SetupDetailsCon
   const failed =
     snapshot.phase === "failed" || snapshot.stages.some((stage) => stage.status === "failed");
   const label = running
-    ? gt`Setting up worktree…`
+    ? gt`Setting up folder copy…`
     : snapshot.phase === "cancelled"
-      ? gt`Worktree setup cancelled`
+      ? gt`Folder copy setup cancelled`
       : snapshot.phase === "failed"
-        ? gt`Worktree setup failed`
+        ? gt`Folder copy setup failed`
         : failed
           ? gt`Setup script failed`
-          : gt`Worktree ready`;
+          : gt`Folder copy ready`;
 
   return (
-    <View accessibilityLabel={gt`Worktree setup`} className="py-1">
+    <View accessibilityLabel={gt`Folder copy setup`} className="py-1">
       <View className="min-h-11 flex-row items-center gap-2 border-b border-border px-1">
         <HeaderLabel label={label} active={running && !detailsOpen} failed={failed} />
         <Elapsed
@@ -129,7 +130,7 @@ function WorktreeSetupHeaderCard(props: WorktreeSetupCardProps & SetupDetailsCon
         />
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt`Worktree setup details`}
+          accessibilityLabel={gt`Folder copy setup details`}
           accessibilityState={{ expanded: detailsOpen }}
           onPress={props.onOpenDetails}
           className="min-h-11 max-w-[55%] justify-center px-2"
@@ -210,10 +211,10 @@ function WorktreeSetupSummaryRow(props: WorktreeSetupCardProps & SetupDetailsCon
   const gt = useGT();
   const label =
     snapshot.phase === "failed"
-      ? gt`Worktree setup failed`
+      ? gt`Folder copy setup failed`
       : snapshot.phase === "cancelled"
-        ? gt`Worktree setup cancelled`
-        : gt`Worktree ready, setup script failed`;
+        ? gt`Folder copy setup cancelled`
+        : gt`Folder copy ready, setup script failed`;
   return (
     <Pressable
       accessibilityRole="button"
@@ -258,7 +259,7 @@ export function WorktreePreparingHeader() {
   return (
     <View className="py-1">
       <View className="min-h-11 flex-row items-center border-b border-border px-1">
-        <HeaderLabel label={gt`Setting up worktree…`} active />
+        <HeaderLabel label={gt`Setting up folder copy…`} active />
       </View>
       <View className="pt-1 pb-2">
         {PREPARING_STAGES.map((stage) => (
@@ -319,7 +320,7 @@ export function WorktreeSetupDetails({
   const insets = useSafeAreaInsets();
   const canCancel = snapshot.phase === "running" && !turnStarted;
   return (
-    <Sheet title={gt`Worktree setup`} onClose={onClose}>
+    <Sheet title={gt`Folder copy setup`} onClose={onClose}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         bounces={false}
@@ -350,12 +351,13 @@ export function WorktreeSetupDetails({
             {snapshot.error}
           </Text>
         ) : null}
+        <WorktreeCopyFiles environmentId={environmentId} snapshot={snapshot} />
         {canCancel ? (
           <View className="mt-3 flex-row items-center justify-end gap-4 border-t border-border pt-1">
             <Button
               label={gt`Cancel setup`}
               tone="danger"
-              accessibilityLabel={gt`Cancel worktree setup`}
+              accessibilityLabel={gt`Cancel folder copy setup`}
               onPress={() => {
                 onClose();
                 onCancel();

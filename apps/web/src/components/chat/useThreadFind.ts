@@ -29,6 +29,7 @@ import {
   type ThreadFindLocalSelection,
   type ThreadFindState,
 } from "./threadFindStore";
+import { useThreadMomentStore } from "./threadMomentStore";
 
 const EMPTY_SKILLS: readonly InlineSkill[] = [];
 
@@ -110,15 +111,18 @@ export function useThreadFind({
   const navigationId = localSelection?.navigationId ?? remote.navigationId;
   const findExpanded = isOpen && state.query.trim().length > 0;
   const findQuery = isOpen && remote.data?.match ? state.query : "";
+  const moment = useThreadMomentStore((store) =>
+    !isOpen && store.moment?.threadKey === threadKey ? store.moment : null,
+  );
   const nextTimeline: TimelineFields = {
     findOpen: isOpen,
-    findExpanded,
+    findExpanded: findExpanded || moment !== null,
     findQuery,
     activeFindMatch:
       entryId !== undefined && occurrence !== undefined
         ? { entryId, runId: runId ?? null, occurrence }
-        : null,
-    findNavigationId: navigationId,
+        : moment && { entryId: moment.entryId, runId: moment.runId, occurrence: 0 },
+    findNavigationId: moment?.navigationId ?? navigationId,
   };
   // Keep timeline identity stable during count and response updates to avoid extra jumps.
   const [storedTimeline, setTimeline] = useState(nextTimeline);

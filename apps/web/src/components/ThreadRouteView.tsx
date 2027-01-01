@@ -377,12 +377,12 @@ function UnreachableEnvironmentState() {
           <T>Chat unavailable</T>
         </EmptyTitle>
         <EmptyDescription>
-          <T>This chat is on an environment this app is not connected to.</T>
+          <T>This chat is on a computer this app is not connected to.</T>
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
         <Button render={<Link to="/settings/connections" />} size="sm">
-          <T>Open Environments</T>
+          <T>Open Computers</T>
         </Button>
       </EmptyContent>
     </Empty>

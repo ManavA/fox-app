@@ -320,7 +320,7 @@ export function ProviderModelsSection({
         rows.length === 0 ? (
           <T>No models yet. They appear here once this provider is set up.</T>
         ) : !canWritePreferences ? (
-          <T>This connection lacks permission to change settings on the selected environment.</T>
+          <T>This connection lacks permission to change settings on the selected computer.</T>
         ) : builtInModels.length > 0 ? (
           <T>Turn a model off to hide it from the model picker.</T>
         ) : null

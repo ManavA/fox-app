@@ -275,7 +275,7 @@ function UsageScreen(props: {
   };
   const symbolOf = useEnvironmentSymbol();
   const filterMenu = {
-    title: showingLimits ? gt`Filter usage environments` : gt`Filters`,
+    title: showingLimits ? gt`Filter usage computers` : gt`Filters`,
     icon:
       selectedEnvironmentIds === null && (showingLimits || hiddenProviders.size === 0)
         ? ("line.3.horizontal.decrease" as const)
@@ -283,7 +283,7 @@ function UsageScreen(props: {
     items: [
       {
         id: "all",
-        title: gt`All environments`,
+        title: gt`All computers`,
         selected: selectedEnvironmentIds === null,
         onPress: () => setSelectedEnvironmentIds(null),
       },
@@ -345,7 +345,7 @@ function UsageScreen(props: {
                     {isWrappedUnopened ? <View className="size-2 rounded-full bg-primary" /> : null}
                   </View>
                   <Text className="text-base font-t3-medium text-foreground">
-                    <T>See your year across connected machines</T>
+                    <T>See your year across connected computers</T>
                   </Text>
                 </View>
                 <SymbolView
@@ -415,7 +415,7 @@ function UsageScreen(props: {
                   {merged.duplicateSources.length > 0 ? (
                     <Text className="text-sm text-foreground-muted">
                       <T>
-                        Counted once across environments sharing a transcript directory:{" "}
+                        Counted once across computers sharing a transcript directory:{" "}
                         <Var>{merged.duplicateSources.join(", ")}</Var>
                       </T>
                     </Text>
@@ -427,8 +427,8 @@ function UsageScreen(props: {
                   ) : selectedEnvironments.length === 0 ? (
                     <Text className="py-16 text-center text-base text-foreground-muted">
                       {environments.length === 0
-                        ? gt`Connect an environment to see usage.`
-                        : gt`Select an environment to see usage.`}
+                        ? gt`Connect a computer to see usage.`
+                        : gt`Select a computer to see usage.`}
                     </Text>
                   ) : !canReadDiagnostics ? (
                     <View className="gap-2 py-16">

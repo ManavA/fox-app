@@ -2,7 +2,12 @@ import { foxCallersPrompt, foxVerdictReason } from "@t3tools/client-runtime/stat
 import type { FoxReadyResult } from "@t3tools/contracts/fox";
 import { part, plural, T, useGT, Var } from "gt-react";
 import { type ReactNode } from "react";
+import { useEffect, useRef } from "react";
+import { useStableCallback } from "../../hooks/useStableCallback";
+import { useThreadGoals } from "../goal/threadGoals";
 
+import { openChangesByImportance } from "../../diffPanelStore";
+import { useEnvironmentSupportsReviewOrder } from "../../state/entities";
 import { filesystemEnvironment } from "../../state/filesystem";
 import { RelativeTime } from "../RelativeTime";
 import { Badge } from "../ui/badge";
@@ -14,6 +19,7 @@ import { FoxRadarSection } from "./FoxRadarSection";
 import { FoxRefreshButton } from "./FoxRefreshButton";
 import { FoxAskAgent, FoxSection } from "./FoxSection";
 import { foxTarget, type FoxWorkspace } from "./foxWorkspace";
+import { PageChangesSection } from "../pageChanges/PageChangesRow";
 import { useReadyChecks } from "./runReadyChecks";
 import { useFoxQuery } from "./useFoxQuery";
 
@@ -24,6 +30,7 @@ export function FoxReadyView({ workspace }: { readonly workspace: FoxWorkspace }
     filesystemEnvironment.foxReady(foxTarget(workspace, fresh)),
   );
   const ready = query.data;
+  const reviewsByImportance = useEnvironmentSupportsReviewOrder(threadRef.environmentId);
   const overlaps = ready !== null && ready.radar.rows.length > 0;
   const radar = useFoxQuery(workspace, (fresh) =>
     overlaps ? filesystemEnvironment.foxRadar(foxTarget(workspace, fresh)) : null,
@@ -32,23 +39,39 @@ export function FoxReadyView({ workspace }: { readonly workspace: FoxWorkspace }
     query.refresh();
     if (overlaps) radar.refresh();
   };
+  const files = useThreadGoals(threadRef.environmentId, threadRef.threadId).data?.files ?? null;
+  const filesAtAnswer = useRef(files);
+  const refreshStable = useStableCallback(refresh);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an answer about older files is asked again
+  useEffect(() => {
+    if (filesAtAnswer.current !== null && files !== null && files !== filesAtAnswer.current)
+      refreshStable();
+    if (files !== null) filesAtAnswer.current = files;
+  }, [files, refreshStable]);
   const refreshButton = <FoxRefreshButton isPending={query.isPending} onRefresh={refresh} />;
 
+  const pages = workspace.threadId === null ? null : <PageChangesSection threadRef={threadRef} />;
+
   if (query.failure !== null || query.error !== null || ready === null) {
-    return query.error !== null ? (
-      <FoxQueryProblem
-        environmentId={threadRef.environmentId}
-        projectId={project.id}
-        worktreePath={worktreePath}
-        failure={query.failure}
-        error={query.error}
-        onRetry={query.refresh}
-        onIndexWorktree={() => workspace.onRunCommand(gt`Index`, "fox index .")}
-      />
-    ) : (
-      <FoxNotice>
-        <p>{gt`Checking…`}</p>
-      </FoxNotice>
+    return (
+      <div className="flex flex-col gap-4">
+        {query.error !== null ? (
+          <FoxQueryProblem
+            environmentId={threadRef.environmentId}
+            projectId={project.id}
+            worktreePath={worktreePath}
+            failure={query.failure}
+            error={query.error}
+            onRetry={query.refresh}
+            onIndexWorktree={() => workspace.onRunCommand(gt`Index`, "fox index .")}
+          />
+        ) : (
+          <FoxNotice>
+            <p>{gt`Checking…`}</p>
+          </FoxNotice>
+        )}
+        {pages}
+      </div>
     );
   }
 
@@ -58,6 +81,16 @@ export function FoxReadyView({ workspace }: { readonly workspace: FoxWorkspace }
       <Verdict ready={ready} answeredAt={query.answeredAt} refreshButton={refreshButton} />
       {unchanged ? null : (
         <>
+          {reviewsByImportance ? (
+            <Button
+              type="button"
+              size="sm"
+              className="self-start"
+              onClick={() => openChangesByImportance(threadRef)}
+            >
+              {gt`Review changes`}
+            </Button>
+          ) : null}
           <CallersSection ready={ready} workspace={workspace} />
           <FoxRadarSection
             ready={ready}
@@ -74,12 +107,37 @@ export function FoxReadyView({ workspace }: { readonly workspace: FoxWorkspace }
           <NotesSection ready={ready} workspace={workspace} />
         </>
       )}
+      {pages}
       <FoxLimits
         label={gt`Limits of this check (${{ count: ready.coverage.notes.length }})`}
         notes={ready.coverage.notes}
       />
     </div>
   );
+}
+
+function useVerdictReason(ready: FoxReadyResult): string | null {
+  const gt = useGT();
+  switch (foxVerdictReason(ready)) {
+    case "callers": {
+      const count = ready.callers.untouched ?? 0;
+      return count === 0
+        ? gt`Callers not updated`
+        : gt`${plural({ count }, { one: part`${{ count }} caller not updated`, other: part`${{ count }} callers not updated` })}`;
+    }
+    case "conflict":
+      return gt`Conflicts with another checkout`;
+    case "tests-failed":
+      return gt`Tests failed`;
+    case "tests-not-run":
+      return gt`Tests not run on this code`;
+    case "no-tests":
+      return gt`No related tests`;
+    case "unread":
+      return gt`Fox could not check everything`;
+    default:
+      return null;
+  }
 }
 
 function Verdict({
@@ -93,6 +151,8 @@ function Verdict({
 }) {
   const gt = useGT();
   const reason = foxVerdictReason(ready);
+  const why = useVerdictReason(ready);
+  const step = reason === "ready" || reason === "no-changes" ? undefined : ready.next[0]?.why;
   const verdict =
     reason === "no-changes"
       ? { label: gt`No changes`, variant: "secondary" as const }
@@ -117,6 +177,8 @@ function Verdict({
         </div>
         {refreshButton}
       </div>
+      {why === null ? null : <p className="text-sm">{why}</p>}
+      {step ? <p className="text-sm text-muted-foreground wrap-anywhere">{step}</p> : null}
       <p className="text-xs text-muted-foreground">
         <T>
           Checked{" "}

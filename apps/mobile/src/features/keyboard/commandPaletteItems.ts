@@ -1,4 +1,5 @@
 import { withFormerChatWords } from "@t3tools/shared/searchRanking";
+import type { AskKind } from "@t3tools/client-runtime/ask";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { insertLead } from "@t3tools/client-runtime/state/thread-search";
 import {
@@ -31,6 +32,8 @@ export interface CommandPaletteItem {
 }
 
 export interface CommandPaletteResult extends CommandPaletteItem {
+  /** Where a row of the one ranked list comes from; the row names it. */
+  readonly source?: AskKind;
   /** Listed because its messages match; the row shows the message snippet. */
   readonly fromMessages?: boolean;
   /** The message match listed among the threads, so it takes no "In messages" heading. */

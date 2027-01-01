@@ -309,7 +309,7 @@ export function useThreadGitMenu(input: {
               title: compactBranchLabel(shell.branch),
               icon: "point.topleft.down.curvedto.point.bottomright.up",
               disabled: true,
-              subtitle: m(msg("Repository worktrees")),
+              subtitle: m(msg("Repository folder copies")),
               onPress: () => {},
             },
           ]
@@ -343,7 +343,9 @@ export function useThreadGitMenu(input: {
       title: m(msg("Review changes")),
       icon: "text.bubble",
       disabled: !(isRepo || repositoriesOnly),
-      subtitle: repositoriesOnly ? m(msg("Turn diffs")) : m(msg("Turn diffs and worktree changes")),
+      subtitle: repositoriesOnly
+        ? m(msg("Turn diffs"))
+        : m(msg("Turn diffs and folder copy changes")),
       onPress: () =>
         input.onOpenReview ? input.onOpenReview() : navigation.push("ThreadReview", threadRef),
     },

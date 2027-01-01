@@ -5,14 +5,58 @@ import type {
   StartThreadTurnInput,
 } from "../operations/index.ts";
 import type { AtomCommandResult } from "./runtime.ts";
-import type { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  CommandId,
+  MessageId,
+  type EnvironmentId,
+  type RunId,
+  type ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import type { RebootWorkItem } from "@t3tools/contracts/background";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import type { TerminalOpenInput } from "@t3tools/contracts/terminal";
 
 type Command<Input, E> = (request: {
   readonly environmentId: EnvironmentId;
   readonly input: Input;
 }) => Promise<AtomCommandResult<unknown, E>>;
+
+export function resumeRebootWork<ChatError, TerminalError>(
+  environmentId: EnvironmentId,
+  item: RebootWorkItem,
+  startTurn: Command<StartThreadTurnInput, ChatError>,
+  openTerminal: Command<TerminalOpenInput, TerminalError>,
+) {
+  if (item.kind === "terminal") {
+    return openTerminal({
+      environmentId,
+      input: {
+        threadId: item.threadId,
+        terminalId: item.terminalId,
+        cwd: item.cwd,
+        worktreePath: item.worktreePath,
+      },
+    });
+  }
+  return startTurn({
+    environmentId,
+    input: {
+      commandId: CommandId.make(`command:reboot-continue:${item.runId}`),
+      threadId: item.threadId,
+      manualContinuationOfRunId: item.runId,
+      message: {
+        messageId: MessageId.make(`message:reboot-continue:${item.runId}`),
+        role: "user",
+        text: "",
+        attachments: [],
+      },
+      runtimeMode: item.runtimeMode,
+      interactionMode: item.interactionMode,
+      dispatchMode: "start",
+    },
+  });
+}
 
 /** Resolves to the first failed command's result, or the last successful one. */
 export async function resumeThread<E>(input: {

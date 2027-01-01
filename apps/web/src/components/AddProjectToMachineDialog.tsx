@@ -233,7 +233,7 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
   const submit = async () => {
     if (!project || !target || submitting) return;
     if (destinationPath.trim().length === 0) {
-      setError(gt`Choose a folder on the other machine.`);
+      setError(gt`Choose a folder on the other computer.`);
       return;
     }
     if (
@@ -305,7 +305,7 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
         >
           <DialogHeader>
             <DialogTitle>
-              <T>Add to another machine</T>
+              <T>Add to another computer</T>
             </DialogTitle>
             <DialogDescription>
               <T>
@@ -323,7 +323,7 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
                     className="size-3.5 shrink-0"
                   />
                   <span className="truncate" dir={source ? textDirection(source.label) : undefined}>
-                    {source?.label ?? gt`This machine`}
+                    {source?.label ?? gt`This computer`}
                   </span>
                 </span>
                 <span className="flex min-w-0 font-mono text-muted-foreground text-xs">
@@ -360,7 +360,7 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
                     }}
                     items={targets.map((t) => ({ value: t.environmentId, label: t.label }))}
                   >
-                    <SelectTrigger size="sm" aria-label={gt`Machine to add the project to`}>
+                    <SelectTrigger size="sm" aria-label={gt`Computer to add the project to`}>
                       {target ? (
                         <EnvironmentMachineIcon kind={target.machine} className="size-3.5" />
                       ) : null}
@@ -386,7 +386,7 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
                       className="truncate"
                       dir={target ? textDirection(target.label) : undefined}
                     >
-                      {target?.label ?? gt`No machine available`}
+                      {target?.label ?? gt`No computer available`}
                     </span>
                   </span>
                 )}
@@ -422,7 +422,7 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
               <Label htmlFor={`${id}-path`}>
                 {target
                   ? gt`Folder on ${{ machine: target.label }}`
-                  : gt`Folder on the other machine`}
+                  : gt`Folder on the other computer`}
               </Label>
               <Input
                 id={`${id}-path`}
@@ -556,7 +556,7 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
                 ? gt`Starting…`
                 : target
                   ? gt`Clone to ${{ machine: target.label }}`
-                  : gt`Clone to machine`}
+                  : gt`Clone to computer`}
             </Button>
           </DialogFooter>
         </form>

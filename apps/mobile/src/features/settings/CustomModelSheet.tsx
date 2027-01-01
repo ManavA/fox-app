@@ -95,7 +95,7 @@ export function CustomModelSheet(props: {
       fail({
         kind: "problem",
         field: "form",
-        text: gt`The environment is not connected. Reconnect it and try again.`,
+        text: gt`The computer is not connected. Reconnect it and try again.`,
       });
       return false;
     }

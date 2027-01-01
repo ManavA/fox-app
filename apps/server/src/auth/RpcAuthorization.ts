@@ -77,15 +77,29 @@ export const RPC_REQUIRED_SCOPES = {
   [ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.subscribeActivityLines]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion]: AuthOrchestrationReadScope,
+  [WS_METHODS.foxFind]: AuthFilesystemReadScope,
+  [WS_METHODS.foxChoose]: AuthFilesystemReadScope,
   [WS_METHODS.foxRead]: AuthOrchestrationReadScope,
+  [WS_METHODS.memoryList]: AuthAccessWriteScope,
   [WS_METHODS.foxReady]: AuthFilesystemReadScope,
   [WS_METHODS.foxRadar]: AuthFilesystemReadScope,
   [WS_METHODS.foxMap]: AuthFilesystemReadScope,
   [WS_METHODS.foxWhy]: AuthFilesystemReadScope,
   [WS_METHODS.foxAgents]: AuthTerminalOperateScope,
+  [WS_METHODS.goalPropose]: AuthOrchestrationReadScope,
+  [WS_METHODS.goalSubscribe]: AuthOrchestrationReadScope,
+  [WS_METHODS.homeStatus]: AuthFilesystemReadScope,
+  [WS_METHODS.homeFolder]: AuthFilesystemReadScope,
+  [WS_METHODS.homeChatChanges]: AuthFilesystemReadScope,
   [WS_METHODS.swarmSubscribe]: AuthOrchestrationReadScope,
+  [WS_METHODS.runStepsSubscribe]: AuthOrchestrationReadScope,
+  [WS_METHODS.runStepsDiff]: AuthOrchestrationReadScope,
+  [WS_METHODS.runStepsFile]: AuthFilesystemReadScope,
+  [WS_METHODS.runStepsSearchSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.projectsMutate]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverProbe]: AuthOrchestrationReadScope,
+  [WS_METHODS.serverListRunningWork]: AuthOrchestrationReadScope,
+  [WS_METHODS.serverListRebootWork]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetConfig]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetNpmRelease]: AuthOrchestrationReadScope,
   [WS_METHODS.serverRefreshProviders]: AuthOrchestrationReadScope,
@@ -160,6 +174,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.serverGetResourceTelemetryHistory]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverRetryResourceTelemetry]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverGetUsageSummary]: AuthDiagnosticsReadScope,
+  [WS_METHODS.serverGetChatUsage]: AuthOrchestrationReadScope,
   [WS_METHODS.serverRefreshUsageRates]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverGetWrappedHistory]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverSignalProcess]: AuthEnvironmentMaintainScope,
@@ -175,6 +190,9 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.secretsAnswerRequest]: AuthOrchestrationOperateScope,
   [WS_METHODS.secretsStorePasted]: AuthOrchestrationOperateScope,
   [WS_METHODS.agentFeedbackAnswerRequest]: AuthOrchestrationOperateScope,
+  // Check output can hold anything the command prints.
+  [WS_METHODS.scheduledTasksHistory]: AuthOrchestrationOperateScope,
+  [WS_METHODS.scheduledTasksTryCheck]: AuthOrchestrationOperateScope,
   // Delivery logs hold request bodies, so they need the same scope as the URL.
   [WS_METHODS.scheduledTasksListWebhookDeliveries]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksGetWebhookDelivery]: AuthOrchestrationOperateScope,
@@ -234,6 +252,9 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.foxdbDiagnostics]: AuthTerminalOperateScope,
   [WS_METHODS.foxdbIndexProject]: AuthTerminalOperateScope,
   [WS_METHODS.projectsCreateNew]: AuthOrchestrationOperateScope,
+  [WS_METHODS.sampleStatus]: AuthOrchestrationOperateScope,
+  [WS_METHODS.sampleCreate]: AuthOrchestrationOperateScope,
+  [WS_METHODS.sampleRemove]: AuthOrchestrationOperateScope,
   [WS_METHODS.shellOpenInEditor]: AuthOrchestrationOperateScope,
   [WS_METHODS.filesystemBrowse]: AuthFilesystemReadScope,
   [WS_METHODS.workspaceListFolders]: AuthFilesystemReadScope,
@@ -261,6 +282,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.vcsRefreshBranch]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeWorktreeSetup]: AuthOrchestrationReadScope,
   [WS_METHODS.worktreeSetupCancel]: AuthOrchestrationOperateScope,
+  [WS_METHODS.worktreeSetupCopyFiles]: AuthOrchestrationOperateScope,
   [WS_METHODS.subscribeResourceTelemetry]: AuthDiagnosticsReadScope,
   [WS_METHODS.gitIndexState]: AuthOrchestrationReadScope,
   [WS_METHODS.vcsRefreshStatus]: AuthOrchestrationReadScope,
@@ -269,6 +291,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.reviewGetBranchCommits]: AuthFilesystemReadScope,
   [WS_METHODS.reviewGetDiffPreview]: AuthFilesystemReadScope,
   [WS_METHODS.reviewGetDiffFileContents]: AuthFilesystemReadScope,
+  [WS_METHODS.reviewGetOrder]: AuthFilesystemReadScope,
   [WS_METHODS.terminalOpen]: AuthTerminalOperateScope,
   [WS_METHODS.terminalAttach]: AuthTerminalOperateScope,
   [WS_METHODS.terminalObserve]: AuthTerminalReadScope,
@@ -287,6 +310,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.previewResize]: AuthPreviewOperateScope,
   [WS_METHODS.previewAdjust]: AuthPreviewOperateScope,
   [WS_METHODS.previewClose]: AuthPreviewOperateScope,
+  [WS_METHODS.pageChangesSubscribe]: AuthOrchestrationReadScope,
+  [WS_METHODS.pageChangesCompare]: AuthTerminalOperateScope,
   [WS_METHODS.previewList]: AuthOrchestrationReadScope,
   [WS_METHODS.previewClearProfile]: AuthPreviewOperateScope,
   [WS_METHODS.previewReportProfiles]: AuthPreviewOperateScope,
@@ -300,7 +325,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.phoneAlertsAddress]: AuthOrchestrationReadScope,
   [WS_METHODS.phoneAlertsTailscaleSignIn]: AuthAccessWriteScope,
   [WS_METHODS.phoneAlertsTurnOn]: AuthOrchestrationReadScope,
-  [WS_METHODS.phoneAlertsRemove]: AuthOrchestrationOperateScope,
+  // Its own alerts only; the service keeps other phones to those who manage devices.
+  [WS_METHODS.phoneAlertsRemove]: AuthOrchestrationReadScope,
   [WS_METHODS.phoneAlertsSetOptions]: AuthSettingsWriteScope,
   [WS_METHODS.phoneAlertsTest]: AuthOrchestrationReadScope,
   [WS_METHODS.savedSkillsList]: AuthOrchestrationReadScope,
@@ -309,6 +335,16 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.savedSkillsDraft]: AuthOrchestrationOperateScope,
   [WS_METHODS.savedSkillsSave]: AuthOrchestrationOperateScope,
   [WS_METHODS.savedSkillsRemove]: AuthOrchestrationOperateScope,
+  [WS_METHODS.savedPromptsList]: AuthOrchestrationOperateScope,
+  [WS_METHODS.savedPromptsSave]: AuthOrchestrationOperateScope,
+  [WS_METHODS.savedPromptsRemove]: AuthOrchestrationOperateScope,
+  [WS_METHODS.taughtTasksSubscribe]: AuthOrchestrationReadScope,
+  [WS_METHODS.taughtTasksRecord]: AuthOrchestrationOperateScope,
+  [WS_METHODS.taughtTasksSave]: AuthOrchestrationOperateScope,
+  [WS_METHODS.taughtTasksRun]: AuthOrchestrationOperateScope,
+  [WS_METHODS.taughtTasksAnswer]: AuthOrchestrationOperateScope,
+  [WS_METHODS.decisionStatus]: AuthOrchestrationReadScope,
+  [WS_METHODS.decisionAction]: AuthSettingsWriteScope,
   [WS_METHODS.computerControlStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.computerControlRequestPermission]: AuthSettingsWriteScope,
   [WS_METHODS.computerControlStop]: AuthOrchestrationOperateScope,
@@ -405,7 +441,18 @@ const requiredScopesForRpcCall = (
   if (method === WS_METHODS.peerLinksAttention) {
     return [AuthAccessReadScope, AuthOrchestrationReadScope];
   }
-  if (method === WS_METHODS.raceStart || method === WS_METHODS.raceAction) {
+  if (
+    method === WS_METHODS.raceStart ||
+    method === WS_METHODS.raceAction ||
+    method === WS_METHODS.homeFit
+  ) {
+    return [AuthOrchestrationOperateScope, AuthSourceControlWriteScope];
+  }
+  // Its checks are commands that Fox runs.
+  if (method === WS_METHODS.goalStart || method === WS_METHODS.goalAction) {
+    return [AuthOrchestrationOperateScope, AuthTerminalOperateScope];
+  }
+  if (method === WS_METHODS.runStepsBranch) {
     return [AuthOrchestrationOperateScope, AuthSourceControlWriteScope];
   }
   if (method === WS_METHODS.swarmTellClash) {
@@ -416,6 +463,9 @@ const requiredScopesForRpcCall = (
   }
   if (method === WS_METHODS.serverRetryResourceTelemetry) {
     return [AuthEnvironmentMaintainScope, AuthDiagnosticsReadScope];
+  }
+  if (method === WS_METHODS.serverListRunningWork || method === WS_METHODS.serverListRebootWork) {
+    return [AuthOrchestrationReadScope, AuthTerminalReadScope];
   }
   if (method === WS_METHODS.serverGetWrappedHistory) {
     return [AuthDiagnosticsReadScope, AuthOrchestrationReadScope];

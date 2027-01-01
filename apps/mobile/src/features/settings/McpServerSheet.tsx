@@ -241,7 +241,7 @@ export function McpServerSheet(props: {
               mode.kind === "import"
                 ? gt`Every agent gets it from T3 Code. The agent's own config stays as it is.`
                 : listed.length > 1
-                  ? gt`Every agent on the environments you choose gets it.`
+                  ? gt`Every agent on the computers you choose gets it.`
                   : m(
                       mode.kind === "edit" && mode.projectId
                         ? PROJECT_AGENTS_NOTE
@@ -249,7 +249,7 @@ export function McpServerSheet(props: {
                     ),
               ...(mode.kind === "copy" && transportHasStoredSecrets(mode.transport)
                 ? [
-                    gt`Secrets stay on the environment that has them, so enter them again for this one.`,
+                    gt`Secrets stay on the computer that has them, so enter them again for this one.`,
                   ]
                 : []),
               ...(mode.kind === "import" && mode.server.dropped.length > 0
@@ -297,7 +297,7 @@ export function McpServerSheet(props: {
             }}
           >
             <ListSection
-              title={gt`Environments`}
+              title={gt`Computers`}
               separated
               problem={environmentProblem}
               {...(fixedNote === null ? {} : { footer: m(fixedNote) })}

@@ -317,7 +317,7 @@ async function mountSettings(search: SettingsScopeSearch) {
 const nameInput = (screen: Screen) =>
   screen.container.querySelector<HTMLInputElement>('[aria-label="Project name"]')!;
 const removeCheckout = (screen: Screen, root: string) =>
-  screen.container.querySelector<HTMLButtonElement>(`[aria-label="Remove checkout ${root}"]`)!;
+  screen.container.querySelector<HTMLButtonElement>(`[aria-label="Remove folder ${root}"]`)!;
 const removeAll = (screen: Screen) =>
   [...screen.container.querySelectorAll("button")].find((button) =>
     button.textContent?.includes("Remove all entries"),
@@ -370,7 +370,7 @@ describe("project settings permissions", () => {
     expect(nameInput(screen).disabled).toBe(true);
     expect(removeAll(screen).disabled).toBe(true);
     expect(screen.container.textContent).toContain(
-      "Shared settings require permission to change every checkout in this group.",
+      "Shared settings require permission to change every folder in this group.",
     );
     expect(state.update).not.toHaveBeenCalled();
   });
@@ -625,20 +625,18 @@ describe("project settings scope", () => {
     const key = projectKey();
     await using screen = await mountSettings({ project: key, machine: primaryId });
 
-    await userEvent.click(page.getByRole("button", { name: "Checkout scope: All checkouts" }));
+    await userEvent.click(page.getByRole("button", { name: "Folder: All folders" }));
     await userEvent.click(page.getByRole("menuitemradio", { name: /clone-b/ }));
 
-    await expect
-      .element(page.getByRole("button", { name: "Checkout scope: clone-b" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Folder: clone-b" })).toBeVisible();
     expect(screen.router.state.location.search).toMatchObject({
       project: key,
       machine: primaryId,
       checkout: expect.stringContaining("clone-b"),
     });
 
-    await userEvent.click(page.getByRole("button", { name: "Checkout scope: clone-b" }));
-    await userEvent.click(page.getByRole("menuitemradio", { name: "All checkouts" }));
+    await userEvent.click(page.getByRole("button", { name: "Folder: clone-b" }));
+    await userEvent.click(page.getByRole("menuitemradio", { name: "All folders" }));
 
     await vi.waitFor(() =>
       expect(screen.router.state.location.search).toEqual({ project: key, machine: primaryId }),

@@ -420,17 +420,14 @@ const make = Effect.gen(function* () {
               ),
               Effect.forkIn(scope),
             );
-          }),
-        ),
-      ),
-    ),
-  );
-  yield* forkParked(
-    Effect.forever(
-      Effect.sleep("1 second").pipe(
-        Effect.andThen(
-          Effect.gen(function* () {
-            if (job && !(yield* idle)) yield* stop;
+            yield* Effect.sleep("1 second").pipe(
+              Effect.andThen(
+                Effect.gen(function* () {
+                  if (job && !(yield* idle)) yield* stop;
+                }),
+              ),
+              Effect.repeat({ while: () => job !== undefined }),
+            );
           }),
         ),
       ),

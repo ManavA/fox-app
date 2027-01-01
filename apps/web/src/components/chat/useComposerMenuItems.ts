@@ -19,6 +19,7 @@ import { useState } from "react";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { PullRequestListInput } from "@t3tools/contracts/pullRequest";
+import type { SavedPrompt } from "@t3tools/contracts/savedPrompts";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import {
@@ -59,6 +60,12 @@ import {
 } from "./composerSlashCommandSearch";
 import { threadOpens } from "~/state/threadOpens";
 
+/** `app-6a31…:coupon-codes` as `coupon-codes`: the part a person can read. */
+const shortSkillName = (skill: Parameters<typeof formatProviderSkillDisplayName>[0]) => {
+  const name = formatProviderSkillDisplayName(skill);
+  return name.slice(name.lastIndexOf(":") + 1) || name;
+};
+
 const COMPOSER_PULL_REQUEST_LIST_LIMIT = 99;
 const COMPOSER_PULL_REQUEST_RESULT_LIMIT = 12;
 // React Compiler will not cache `items` around inline gt`` calls, which re-rendered every row per keypress.
@@ -68,7 +75,7 @@ const SIDE_COMMAND_DESCRIPTION = msg("Ask a side question in a new side chat");
 const BTW_COMMAND_DESCRIPTION = msg("Same as /side");
 const FORK_COMMAND_DESCRIPTION = msg("Fork from the last response");
 const CLEAR_COMMAND_DESCRIPTION = msg("Start a fresh session; earlier messages stay visible");
-const WRAPPED_COMMAND_DESCRIPTION = msg("Open your T3 Code Wrapped 2026");
+const WRAPPED_COMMAND_DESCRIPTION = msg("Open your Fox Wrapped 2026");
 const COMPOSER_COMMAND_DESCRIPTIONS: Partial<Record<ComposerSlashCommand, Msg | string>> = {
   check: msg("Check & search"),
   detail: msg("Chat: Change Detail"),
@@ -76,6 +83,9 @@ const COMPOSER_COMMAND_DESCRIPTIONS: Partial<Record<ComposerSlashCommand, Msg | 
   shell: msg("Shell"),
   panel: msg("Panel"),
   race: msg("Race this task"),
+  goal: msg("Until it is done"),
+  remember: msg("Save a note that every later chat can use"),
+  "save-prompt": msg("Save this message as a prompt"),
 };
 const EMPTY_PULL_REQUEST_LIST_TARGETS: ReadonlyArray<EnvironmentQueryTarget<PullRequestListInput>> =
   [];
@@ -97,6 +107,7 @@ export function useComposerMenuItems({
   secretAvailable,
   compactSlashCommandAvailable,
   slashCommandAtPromptStart,
+  savedPrompts,
   selectedProvider,
   selectedProviderSkills,
   selectedProviderSlashCommands,
@@ -121,6 +132,7 @@ export function useComposerMenuItems({
   readonly secretAvailable: boolean;
   readonly compactSlashCommandAvailable: boolean;
   readonly slashCommandAtPromptStart: boolean;
+  readonly savedPrompts: ReadonlyArray<SavedPrompt>;
   readonly selectedProvider: ProviderDriverKind;
   readonly selectedProviderSkills: ServerProvider["skills"];
   readonly selectedProviderSlashCommands: ServerProvider["slashCommands"];
@@ -400,7 +412,7 @@ export function useComposerMenuItems({
         type: "skill" as const,
         provider: selectedProvider,
         skill,
-        label: `/skill:${skill.name}`,
+        label: shortSkillName(skill),
         description:
           skill.shortDescription ??
           skill.description ??
@@ -411,10 +423,23 @@ export function useComposerMenuItems({
         (item) =>
           (item.command.name !== "compact" || compactSlashCommandAvailable) &&
           item.command.name !== "fork" &&
+          (item.command.name !== "goal" || composerCommands?.includes("goal") !== true) &&
           (item.command.name !== "clear" || !freshSessionAvailable),
       );
+      const promptItems = savedPrompts.map((prompt) => ({
+        id: `prompt:${prompt.place}:${prompt.name}`,
+        type: "prompt" as const,
+        prompt,
+        label: `/${prompt.name}`,
+        description: prompt.text,
+      }));
       const slashCommandItems = slashCommandItemsForPromptPosition(
-        [...builtInSlashCommandItems, ...visibleProviderSlashCommandItems, ...skillItems],
+        [
+          ...builtInSlashCommandItems,
+          ...promptItems,
+          ...visibleProviderSlashCommandItems,
+          ...skillItems,
+        ],
         slashCommandAtPromptStart,
       );
       return dedupeSlashMenuItems(searchSlashCommandItems(slashCommandItems, query));

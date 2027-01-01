@@ -35,7 +35,7 @@ export function startWorkflowNotifications(
 
   const present = async (
     environmentId: EnvironmentId,
-    { question, text: body, watched }: NewQuestion,
+    { question, text, runTitle, watched }: NewQuestion,
   ) => {
     const m = await getMessages();
     const { notificationMode, inAppNotificationsEnabled } = getClientSettings();
@@ -51,7 +51,10 @@ export function startWorkflowNotifications(
       });
     const title = watched
       ? m(msg("A page you watch changed"))
-      : m(msg("A workflow has a question"));
+      : runTitle === null
+        ? m(msg("A workflow has a question"))
+        : m(msg`${{ name: runTitle }} has a question`);
+    const body = [watched ? runTitle : null, text].filter(Boolean).join(" · ");
     const inFront = document.visibilityState === "visible" && document.hasFocus();
     const canNotify = typeof Notification !== "undefined" && Notification.permission === "granted";
     // The person asked Fox to tell them of a watched page, so it does with alerts off too.
@@ -84,7 +87,8 @@ export function startWorkflowNotifications(
     if (!onDesktop) return;
     try {
       const notification = new Notification(title, {
-        body,
+        // A lock screen can show this: what a workflow asks stays inside the app.
+        body: watched ? body : "",
         tag: `workflow-${workflowQuestionKey(question)}`,
         silent: true,
       });

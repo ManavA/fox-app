@@ -1,8 +1,11 @@
 import * as NodeV8 from "node:v8";
 
 import * as Effect from "effect/Effect";
+import * as Queue from "effect/Queue";
 import type * as Scope from "effect/Scope";
 import * as Tracer from "effect/Tracer";
+
+import { everyWithoutRuntime } from "./everyWithoutRuntime.ts";
 
 const MB = 1024 * 1024;
 // Smaller growth is noise from concurrent fibers; an attribute on every span would bloat exports.
@@ -56,8 +59,9 @@ export const make = (tracer: Tracer.Tracer, heapUsed: () => number = readHeapUse
       },
     });
 
-    // Untraced: it runs every second and only emits a span when the heap spikes.
-    const sample = Effect.fnUntraced(function* () {
+    const spikes = Effect.runSync(Queue.sliding<Record<string, unknown>>(1));
+    // Outside the runtime: it runs every second, also while the server is at rest.
+    const sample = () => {
       const heap = heapUsed();
       tick++;
       samples.push(heap);
@@ -81,27 +85,29 @@ export const make = (tracer: Tracer.Tracer, heapUsed: () => number = readHeapUse
         .slice(0, REPORTED_SPANS)
         .map(({ name, growthBytes }) => `${name} +${Math.round(growthBytes / MB)} MB`);
       recent.length = 0;
-      // A span, not a log: this fiber starts before the server logger is provided.
-      yield* Effect.void.pipe(
-        Effect.withSpan("server.heap.spike", {
+      Queue.offerUnsafe(spikes, {
+        heapUsedMb: Math.round(heap / MB),
+        growthMb: Math.round(growthBytes / MB),
+        suspects,
+      });
+    };
+
+    // A span, not a log: this fiber starts before the server logger is provided.
+    const report = Queue.take(spikes).pipe(
+      Effect.flatMap((attributes) =>
+        Effect.withSpan(Effect.void, "server.heap.spike", {
           root: true,
           level: "Warn",
-          attributes: {
-            heapUsedMb: Math.round(heap / MB),
-            growthMb: Math.round(growthBytes / MB),
-            suspects,
-          },
+          attributes,
         }),
-      );
-    });
-
-    const run: Effect.Effect<void, never, Scope.Scope> = sample().pipe(
-      Effect.andThen(Effect.sleep("1 second")),
+      ),
       Effect.forever,
       Effect.withTracer(wrapped),
-      Effect.forkScoped,
-      Effect.asVoid,
     );
+    const run: Effect.Effect<void, never, Scope.Scope> = Effect.gen(function* () {
+      yield* everyWithoutRuntime(1_000, sample);
+      yield* Effect.forkScoped(report);
+    });
 
     return { tracer: wrapped, run };
   });

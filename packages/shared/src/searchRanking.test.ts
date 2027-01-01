@@ -4,7 +4,37 @@ import {
   insertRankedSearchResult,
   scoreQueryMatch,
   scoreSubsequenceMatch,
+  withFormerChatWords,
 } from "./searchRanking.ts";
+
+describe("withFormerChatWords", () => {
+  it("adds a former word for every language and leaves other terms alone", () => {
+    expect(withFormerChatWords(["New chat", "Open folder", "Settings"])).toEqual([
+      "New chat",
+      "Open folder",
+      "Settings",
+      "New thread",
+      "New hilo",
+      "New fil",
+      "Open checkout",
+    ]);
+    for (const [term, former] of [
+      ["Chatt", "tråd"],
+      ["CONVERSA", "thread"],
+      ["czatów", "wątek wątki"],
+      ["Новый ЧАТ", "Новый тред"],
+      ["チャット", "スレッド"],
+      ["채팅", "스레드"],
+      ["聊天", "线程 会话"],
+    ] as const)
+      expect(withFormerChatWords([term])).toContain(former);
+  });
+
+  it("does no work for terms without such a word", () => {
+    const terms = ["Notifications", "Settings"];
+    expect(withFormerChatWords(terms)).toBe(terms);
+  });
+});
 
 describe("scoreQueryMatch", () => {
   it("treats boundary matches as stronger than generic contains matches", () => {

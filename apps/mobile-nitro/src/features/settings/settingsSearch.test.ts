@@ -7,7 +7,7 @@ const sections = [
   {
     title: "Connections",
     rows: [
-      { id: "environments", title: "Environments", terms: ["servers", "pair", "tailscale"] },
+      { id: "environments", title: "Computers", terms: ["servers", "pair", "tailscale"] },
       { id: "connect", title: "Fox Connect", terms: ["sign in"] },
     ],
   },

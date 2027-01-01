@@ -1,6 +1,7 @@
 import { withFormerChatWords } from "@t3tools/shared/searchRanking";
 import { HOSTED_APP_CHANNEL } from "~/branding";
 import { isElectron } from "~/env";
+import { foldSearchQuery, scoreSearchTerms } from "@t3tools/shared/paletteSearch";
 import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { STATIC_KEYBINDING_COMMANDS, type KeybindingCommand } from "@t3tools/contracts/keybindings";
@@ -19,6 +20,7 @@ import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
 import { writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import type { MessageResolver } from "../../i18n/messages";
+import { saysEverydayWords, withEverydayWords } from "../everydayWords";
 import { commandLabel } from "./KeybindingsSettings.logic";
 import type { ResolvedSettingsScope } from "./settingsScope";
 
@@ -34,6 +36,8 @@ export type SettingsPath =
   | "/settings/providers"
   | "/settings/tools"
   | "/settings/learning"
+  | "/settings/local-models"
+  | "/settings/decision-engine"
   | "/settings/threads"
   | "/settings/browser"
   | "/settings/computer-control"
@@ -86,6 +90,7 @@ export interface SettingsSearchItem {
   readonly agentFeedbackOnly?: boolean;
   readonly textGeneratorsOnly?: boolean;
   readonly secondary?: boolean;
+  readonly everydayWords?: ReadonlyArray<string>;
   readonly requiresThreadAutoSettlement?: boolean;
 }
 
@@ -124,9 +129,11 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
   "/settings/scheduled-tasks": msg("Scheduled tasks"),
   "/settings/tools": msg("Tools"),
   "/settings/learning": msg("Learning"),
+  "/settings/local-models": msg("Local models"),
+  "/settings/decision-engine": msg("Decision engine"),
   "/settings/source-control": msg("Source control & issues"),
-  "/settings/worktrees": msg("Worktrees"),
-  "/settings/connections": msg("Environments"),
+  "/settings/worktrees": msg("Folder copies"),
+  "/settings/connections": msg("Computers"),
   "/settings/access": msg("Sharing & access"),
   "/settings/secrets": msg("Secrets"),
   "/settings/maintenance": msg("Maintenance"),
@@ -149,18 +156,16 @@ const FORMER_PAGE_LABELS: Partial<Record<SettingsPath, string | Msg>> = {
 };
 
 type SettingsNavGroup = {
-  readonly heading: string;
-  readonly headingHidden?: true;
+  readonly heading: string | Msg;
   /** Pages few people need: the sidebar folds them under the heading. */
   readonly advanced?: true;
   readonly paths: ReadonlyArray<SettingsPath>;
 };
 
-/** Sidebar order. A group with a hidden heading is set apart on screen by space alone. */
+/** Sidebar order. */
 const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   {
-    heading: msg("Preferences"),
-    headingHidden: true,
+    heading: msg({ context: "settings group about the person" })`You`,
     paths: [
       "/settings/general",
       "/settings/appearance",
@@ -171,34 +176,29 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   },
   {
     heading: msg("Agents"),
-    paths: [
-      "/settings/providers",
-      "/settings/threads",
-      "/settings/tools",
-      "/settings/learning",
-      "/settings/computer-control",
-    ],
+    paths: ["/settings/providers", "/settings/threads", "/settings/tools"],
   },
   {
-    heading: msg("Projects & environments"),
+    heading: "Fox",
     paths: [
       "/settings/projects",
       "/settings/source-control",
-      "/settings/connections",
-      "/settings/access",
+      "/settings/archived",
+      "/settings/about",
     ],
   },
   {
-    heading: msg("More"),
-    headingHidden: true,
-    paths: ["/settings/archived", "/settings/about"],
+    heading: msg("This computer"),
+    paths: ["/settings/connections", "/settings/access", "/settings/browser"],
   },
   {
     heading: msg("Advanced"),
     advanced: true,
     paths: [
-      "/settings/browser",
-      "/settings/scheduled-tasks",
+      "/settings/learning",
+      "/settings/local-models",
+      "/settings/decision-engine",
+      "/settings/computer-control",
       "/settings/snap-shot",
       "/settings/worktrees",
       "/settings/secrets",
@@ -299,7 +299,7 @@ const SETTINGS_ROWS = [
   {
     id: "storage-worktree-keep-when",
     targetId: "storage-worktrees",
-    title: msg("Keep worktrees with local changes"),
+    title: msg("Keep folder copies with local changes"),
     to: "/settings/worktrees",
     scope: "project-defaults",
     searchTerms: [
@@ -317,7 +317,7 @@ const SETTINGS_ROWS = [
   },
   {
     id: "storage-worktrees",
-    title: msg("Worktree cleanup"),
+    title: msg("Folder copy cleanup"),
     to: "/settings/worktrees",
     scope: "project-defaults",
     searchTerms: [
@@ -334,7 +334,7 @@ const SETTINGS_ROWS = [
   },
   {
     id: "storage-worktrees-location",
-    title: msg("Worktree location"),
+    title: msg("Folder copy location"),
     to: "/settings/worktrees",
     scope: "environment-defaults",
     searchTerms: [
@@ -472,13 +472,14 @@ const SETTINGS_ROWS = [
     searchTerms: [msg("latex tex katex equations formulas markdown")],
   },
   {
-    id: "panel-animations",
-    title: msg("Panel animations"),
+    id: "motion",
+    title: msg("Movement"),
     to: "/settings/appearance",
+    searchTerms: [msg("animation motion transition panel speed snappy natural reduce off")],
   },
   {
     id: "environment-identification",
-    title: msg("Environment identification"),
+    title: msg("Computer identification"),
     to: "/settings/appearance",
     searchTerms: [msg("dev nightly latest channel artwork pill label hide none")],
   },
@@ -526,6 +527,12 @@ const SETTINGS_ROWS = [
     title: msg("Terminal cursor"),
     to: "/settings/appearance",
     searchTerms: [msg("caret block bar underline blink")],
+  },
+  {
+    id: "terminal-motion",
+    title: msg("Terminal movement"),
+    to: "/settings/appearance",
+    searchTerms: [msg("cursor trail smooth scrolling light copied text animation")],
   },
   {
     id: "separate-fonts",
@@ -611,16 +618,26 @@ const SETTINGS_ROWS = [
     searchTerms: [msg("hide fold running monitoring chats inbox sidebar shelf")],
   },
   {
-    id: "agents-by-state",
-    title: msg("Agents by state"),
-    to: "/settings/labs",
-    searchTerms: [msg("beta sidebar needs you waiting approval working idle done list")],
+    id: "chat-organization",
+    title: msg("Organize chats by"),
+    to: "/settings/general",
+    searchTerms: [
+      msg("sidebar view group by status state needs you project folders date today one list"),
+    ],
   },
   {
-    id: "boring-sidebar",
-    title: msg("Group chats by project"),
-    to: "/settings/labs",
-    searchTerms: [msg("beta folders project tree classic sidebar")],
+    id: "chat-sort",
+    title: msg("Sort chats by"),
+    to: "/settings/general",
+    searchTerms: [msg("sidebar view order last activity created name by hand drag")],
+  },
+  {
+    id: "chat-list-shows",
+    title: msg("Show in the chat list"),
+    to: "/settings/general",
+    searchTerms: [
+      msg("sidebar view hide done finished chats helpers subagents empty projects two lines rows"),
+    ],
   },
   {
     id: "thread-groups",
@@ -640,14 +657,6 @@ const SETTINGS_ROWS = [
     searchTerms: [msg("beta chat group tint colour background highlight sidebar")],
   },
   {
-    id: "boring-sidebar-multiline",
-    title: msg("Two-line folder rows"),
-    to: "/settings/labs",
-    // Shown inside the boring sidebar row only while it is on, so search lands on the parent.
-    targetId: "boring-sidebar",
-    searchTerms: [msg("beta boring sidebar folder rows multiline branch pull request details")],
-  },
-  {
     id: "broadcast-mode",
     title: msg("Broadcast mode"),
     to: "/settings/labs",
@@ -663,7 +672,7 @@ const SETTINGS_ROWS = [
   {
     id: "fold-background-updates",
     title: msg("Fold background updates"),
-    to: "/settings/labs",
+    to: "/settings/chat",
     searchTerms: [msg("beta collapse hide subagent review pull request watch status replies chat")],
   },
 
@@ -692,7 +701,9 @@ const SETTINGS_ROWS = [
     id: "chat-detail",
     title: msg("Chat detail"),
     to: "/settings/chat",
-    searchTerms: [msg("verbose verbosity thinking reasoning steps output brief normal everything")],
+    searchTerms: [
+      msg("verbose verbosity thinking reasoning steps output answer first every step full output"),
+    ],
   },
   {
     id: "tool-call-visibility",
@@ -764,7 +775,7 @@ const SETTINGS_ROWS = [
   },
   {
     id: "worktree-fast-checkout",
-    title: msg("Fast worktree checkout"),
+    title: msg("Fast folder copies"),
     to: "/settings/labs",
     scope: "environment",
     fastWorktreeCheckoutOnly: true,
@@ -943,7 +954,7 @@ const SETTINGS_ROWS = [
   },
   {
     id: "auto-settle-inactive-threads",
-    title: msg("Auto-settle inactive chats"),
+    title: msg("Quiet chats are done"),
     to: "/settings/threads",
     searchTerms: [msg("sidebar inactivity days no activity automatically")],
     requiresThreadAutoSettlement: true,
@@ -975,7 +986,9 @@ const SETTINGS_ROWS = [
     title: msg("Saved skills"),
     to: "/settings/providers",
     scope: "environment-defaults",
-    searchTerms: [msg("save as skill chat repeat instructions edit remove my skills")],
+    searchTerms: [
+      msg("save as skill chat repeat instructions edit remove my skills teach a task record steps"),
+    ],
   },
   {
     id: "learning",
@@ -983,6 +996,20 @@ const SETTINGS_ROWS = [
     to: "/settings/learning",
     scope: "environment-defaults",
     searchTerms: [msg("learn rules failed checks suggested undo improve skills")],
+  },
+  {
+    id: "local-models",
+    title: msg("Local models"),
+    to: "/settings/local-models",
+    scope: "environment-defaults",
+    searchTerms: [msg("download model weights runner llama-server")],
+  },
+  {
+    id: "decision-engine",
+    title: msg("Decision engine"),
+    to: "/settings/decision-engine",
+    scope: "environment-defaults",
+    searchTerms: [msg("trial rules decisions worker questions lesson relevance check focus")],
   },
   {
     id: "learning-tests",
@@ -1000,7 +1027,7 @@ const SETTINGS_ROWS = [
   },
   {
     id: "auto-settle-merged-threads",
-    title: msg("Auto-settle merged chats"),
+    title: msg("Merged chats are done"),
     to: "/settings/threads",
     searchTerms: [msg("pull request merge closed automatically sidebar")],
     requiresThreadAutoSettlement: true,
@@ -1017,7 +1044,7 @@ const SETTINGS_ROWS = [
   },
   {
     id: "days-before-auto-settle",
-    title: msg("Days of inactivity before auto-settle"),
+    title: msg("Quiet days before a chat is done"),
     to: "/settings/threads",
     targetId: "auto-settle-inactive-threads",
     searchTerms: [msg("chat timeout activity sidebar")],
@@ -1242,7 +1269,10 @@ const SETTINGS_ROWS = [
     title: msg("New chats"),
     to: "/settings/threads",
     scope: "project-defaults",
-    searchTerms: [msg("default workspace mode draft local worktree")],
+    searchTerms: [
+      msg("default workspace mode draft local worktree"),
+      msg("two agents parallel same folder copy separate"),
+    ],
   },
   {
     id: "worktree-submodules",
@@ -1304,7 +1334,7 @@ const SETTINGS_ROWS = [
   },
   {
     id: "quit-action",
-    title: msg("When you quit Fox"),
+    title: msg("Keep my work running when I quit Fox"),
     to: "/settings/general",
     searchTerms: [
       msg("Confirmations"),
@@ -1346,7 +1376,7 @@ const SETTINGS_ROWS = [
   },
   {
     id: "remote-swarm-workers",
-    title: msg("Accept workers from paired machines"),
+    title: msg("Accept workers from paired computers"),
     to: "/settings/threads",
     scope: "environment-defaults",
     environmentOnly: true,
@@ -1442,7 +1472,7 @@ const SETTINGS_ROWS = [
   },
   {
     id: "automatic-updates",
-    title: msg("Automatic updates"),
+    title: msg("Install updates automatically"),
     to: "/settings/about",
     searchTerms: [msg("auto update check download new version")],
     desktopOnly: true,
@@ -1845,7 +1875,7 @@ const SETTINGS_ROWS = [
   },
   {
     id: "worktree-branch-naming",
-    title: msg("Worktree branch naming"),
+    title: msg("Branch names"),
     to: "/settings/worktrees",
     searchTerms: [
       msg("Branch prefix"),
@@ -1936,20 +1966,20 @@ const SETTINGS_ROWS = [
   },
   {
     id: "all-clients",
-    title: msg("Clients on every environment"),
+    title: msg("Clients on every computer"),
     to: "/settings/access",
     searchTerms: [msg("devices browsers sessions access revoke last connected everywhere")],
   },
   {
     id: "environment-icon",
-    title: msg("Environment icon"),
+    title: msg("Computer icon"),
     to: "/settings/access",
     targetId: "connections-environment",
     searchTerms: [msg("machine glyph sidebar mac mini studio laptop desktop server cloud vm")],
   },
   {
     id: "local-environment",
-    title: msg("Local environment"),
+    title: msg("Local computer"),
     to: "/settings/connections",
     searchTerms: [msg("turn off on disable enable local server agents remote only restart")],
     desktopOnly: true,
@@ -2052,7 +2082,7 @@ const SETTINGS_ROWS = [
   },
   {
     id: "connections-environment",
-    title: msg("This machine"),
+    title: msg("This computer"),
     to: "/settings/access",
     searchTerms: [
       msg(
@@ -2075,14 +2105,14 @@ const SETTINGS_ROWS = [
   {
     id: "linked-environments",
     peerLinksOnly: true,
-    title: msg("Linked environments"),
+    title: msg("Linked computers"),
     to: "/settings/connections",
     targetId: "linked-environments",
     searchTerms: [msg("link peer another machine vps agents work there handoff pairing code")],
   },
   {
     id: "remote-environments",
-    title: msg("Environments"),
+    title: msg("Computers"),
     to: "/settings/connections",
     searchTerms: [msg("add pair backend host code ssh config agent tunnel saved t3 connect")],
   },
@@ -2144,7 +2174,15 @@ const SETTINGS_SUBSECTIONS = {
   },
   sidebar: {
     title: msg("Sidebar"),
-    rows: ["navigation-entries", "project-grouping", "project-order", "working-shelf"],
+    rows: [
+      "chat-organization",
+      "chat-sort",
+      "chat-list-shows",
+      "navigation-entries",
+      "project-grouping",
+      "project-order",
+      "working-shelf",
+    ],
   },
   confirmations: {
     title: msg("Confirmations"),
@@ -2177,7 +2215,10 @@ const SETTINGS_SUBSECTIONS = {
       "pull-request-links-open-in-app",
     ],
   },
-  activity: { title: msg("Activity"), rows: ["chat-detail", "tool-call-visibility"] },
+  activity: {
+    title: msg("Activity"),
+    rows: ["chat-detail", "tool-call-visibility", "fold-background-updates"],
+  },
   "screen-reader": {
     title: msg("Screen reader"),
     rows: ["screen-reader-announcements", "screen-reader-window-title"],
@@ -2191,7 +2232,7 @@ const SETTINGS_SUBSECTIONS = {
     rows: ["at-a-limit"],
   },
   "auto-settle": {
-    title: msg("Auto-settle"),
+    title: msg("Done by itself"),
     rows: [
       "auto-settle-merged-threads",
       "auto-settle-inactive-threads",
@@ -2287,7 +2328,7 @@ const SETTINGS_SUBSECTIONS = {
       "sidebar-row-layout",
       "effort-display",
       "math-rendering",
-      "panel-animations",
+      "motion",
       "environment-identification",
     ],
   },
@@ -2310,6 +2351,7 @@ const SETTINGS_SUBSECTIONS = {
       "terminal-colors",
       "terminal-readable-colors",
       "terminal-cursor",
+      "terminal-motion",
       "terminal-look",
       "terminal-input-highlighting",
       "terminal-command-marks",
@@ -2347,14 +2389,10 @@ const SETTINGS_SUBSECTIONS = {
   beta: {
     title: msg("Beta"),
     rows: [
-      "agents-by-state",
-      "boring-sidebar",
-      "boring-sidebar-multiline",
       "thread-groups",
       "thread-group-tint",
       "broadcast-mode",
       "thread-popout-windows",
-      "fold-background-updates",
       "guest-links",
       "workflows-beta",
       "workflow-skipped-runs",
@@ -2394,7 +2432,10 @@ const headingByRow = new Map<string, string | Msg>(
 
 const SETTINGS_SEARCH_ITEMS = SETTINGS_ROWS.map((item: SettingsSearchItem) => {
   const heading = headingByRow.get(item.id);
-  return heading ? { ...item, searchTerms: [heading, ...(item.searchTerms ?? [])] } : item;
+  return withEverydayWords(
+    heading ? { ...item, searchTerms: [heading, ...(item.searchTerms ?? [])] } : item,
+    item.id,
+  );
 });
 
 const SEARCH_ITEMS_BY_ID = new Map(SETTINGS_SEARCH_ITEMS.map((item) => [item.id, item] as const));
@@ -2420,6 +2461,8 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/scheduled-tasks": null,
   "/settings/tools": null,
   "/settings/learning": "environment-defaults",
+  "/settings/local-models": "environment-defaults",
+  "/settings/decision-engine": "environment-defaults",
   "/settings/maintenance": null,
   "/settings/labs": null,
   "/settings/about": null,
@@ -2608,42 +2651,58 @@ export function searchSettings(
   const normalizedQuery = normalizeSearchText(query);
   if (normalizedQuery.length === 0) return [];
   const queryTokens = normalizedQuery.split(" ");
+  const shownItems = settingsForThisPlatform(items);
+  // The palette's own matching, so a word that it finds is found here too.
+  const paletteMatch = (fields: ReadonlyArray<string>, typos: boolean) =>
+    scoreSearchTerms(foldSearchQuery(query), fields, { typos }) !== null;
 
-  return settingsForThisPlatform(items)
-    .flatMap((item, index) => {
-      const title = normalizeSearchText(mSource(item.title));
-      // The title as displayed, so search also works in the active language.
-      const displayedTitle = normalizeSearchText(translate(item.title));
-      const navLabel = SETTINGS_NAV_LABELS[item.to];
-      const displayedNavLabel = translate(navLabel);
-      const fields = withFormerChatWords([
-        title,
-        normalizeSearchText(mSource(SETTINGS_SECTION_LABELS[item.to])),
-        displayedTitle,
-        normalizeSearchText(translate(SETTINGS_SECTION_LABELS[item.to])),
-        normalizeSearchText(displayedNavLabel),
-        ...[FORMER_PAGE_LABELS[item.to] ?? []]
-          .flat()
-          .flatMap((label) => [mSource(label), translate(label)].map(normalizeSearchText)),
-        ...(item.searchTerms ?? []).map((term) => normalizeSearchText(mSource(term))),
-        ...(item.searchTerms ?? []).map((term) => normalizeSearchText(translate(term))),
-      ]).map(normalizeSearchText);
-      if (!queryTokens.every((token) => fields.some((field) => field.includes(token)))) return [];
+  const search = (typos: boolean) =>
+    shownItems
+      .flatMap((item, index) => {
+        const title = normalizeSearchText(mSource(item.title));
+        // The title as displayed, so search also works in the active language.
+        const displayedTitle = normalizeSearchText(translate(item.title));
+        const navLabel = SETTINGS_NAV_LABELS[item.to];
+        const displayedNavLabel = translate(navLabel);
+        const fields = withFormerChatWords([
+          title,
+          normalizeSearchText(mSource(SETTINGS_SECTION_LABELS[item.to])),
+          displayedTitle,
+          normalizeSearchText(translate(SETTINGS_SECTION_LABELS[item.to])),
+          normalizeSearchText(displayedNavLabel),
+          ...[FORMER_PAGE_LABELS[item.to] ?? []]
+            .flat()
+            .flatMap((label) => [mSource(label), translate(label)].map(normalizeSearchText)),
+          ...(item.searchTerms ?? []).map((term) => normalizeSearchText(mSource(term))),
+          ...(item.searchTerms ?? []).map((term) => normalizeSearchText(translate(term))),
+        ]).map(normalizeSearchText);
+        const everyday =
+          item.everydayWords !== undefined &&
+          saysEverydayWords(normalizedQuery, item.everydayWords);
+        if (
+          !everyday &&
+          !queryTokens.every((token) => fields.some((field) => field.includes(token))) &&
+          !paletteMatch(fields, typos)
+        )
+          return [];
 
-      const rank = Math.max(
-        titleMatchRank(title, normalizedQuery, queryTokens),
-        titleMatchRank(displayedTitle, normalizedQuery, queryTokens),
-        fields.some((field) => field.includes(normalizedQuery)) ? 1 : 0,
-      );
-      return [{ item, index, rank }];
-    })
-    .toSorted(
-      (left, right) =>
-        Number(left.item.secondary ?? false) - Number(right.item.secondary ?? false) ||
-        right.rank - left.rank ||
-        left.index - right.index,
-    )
-    .map(({ item }) => item);
+        const rank = Math.max(
+          titleMatchRank(title, normalizedQuery, queryTokens),
+          titleMatchRank(displayedTitle, normalizedQuery, queryTokens),
+          everyday ? 4.5 : 0,
+          fields.some((field) => field.includes(normalizedQuery)) ? 1 : 0,
+        );
+        return [{ item, index, rank }];
+      })
+      .toSorted(
+        (left, right) =>
+          Number(left.item.secondary ?? false) - Number(right.item.secondary ?? false) ||
+          right.rank - left.rank ||
+          left.index - right.index,
+      )
+      .map(({ item }) => item);
+  const found = search(false);
+  return found.length > 0 ? found : search(true);
 }
 
 // These rows only exist with separate fonts on, so a search jump to one turns them on.

@@ -50,11 +50,12 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
       role="group"
       aria-label={m(label)}
       data-v2-item-type="approval_request"
-      className="my-1.5 flex min-w-0 flex-col gap-2.5 rounded-xl border border-border/60 bg-card p-3 text-xs"
+      data-approval-card=""
+      className="my-1.5 flex min-w-0 flex-col gap-2.5 rounded-xl border border-border/60 bg-card p-3 font-sans text-xs"
     >
       <div className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1">
         <div className="flex min-w-0 flex-1 items-start gap-2">
-          <ShieldIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+          <ShieldIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning-foreground" />
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <span className="min-w-0 text-sm font-medium text-foreground wrap-anywhere">
               {m(label)}
@@ -82,7 +83,7 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
           </span>
         ) : null}
       </div>
-      <div className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-background px-2.5 py-2 terminal-look:border-0 terminal-look:px-0 terminal-look:py-0">
+      <div className="flex min-w-0 flex-col gap-2 ps-6 terminal-look:ps-0">
         {pushHooks ? (
           <>
             <span className="block min-w-0 text-foreground select-text! wrap-anywhere">
@@ -100,7 +101,9 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
         )}
       </div>
       {approval.reason ? (
-        <p className="text-muted-foreground select-text wrap-anywhere">{approval.reason}</p>
+        <p className="ps-6 text-muted-foreground select-text wrap-anywhere terminal-look:ps-0">
+          {approval.reason}
+        </p>
       ) : null}
       {canRespond ? (
         onRespondToApproval ? (

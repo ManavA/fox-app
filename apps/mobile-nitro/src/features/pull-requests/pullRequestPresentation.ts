@@ -300,7 +300,7 @@ export function mergeUnavailableReason(
     return resolve(
       msg`Reopen this ${select({ term: kind }, { mr: "merge request", cr: "change request", other: "pull request" })} before merging.`,
     );
-  if (!canWrite) return resolve(msg("This environment connection is read-only."));
+  if (!canWrite) return resolve(msg("This computer connection is read-only."));
   if (!pr.capabilities.actions.includes("merge"))
     return resolve(msg("This provider does not support merging here."));
   if (!pr.viewerPermissions.actions.includes("merge"))

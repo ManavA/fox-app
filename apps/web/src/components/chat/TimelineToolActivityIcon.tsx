@@ -60,7 +60,7 @@ export function ToolActivityIconView(props: {
   className: string;
   muted: boolean;
 }) {
-  const fallbackClassName = cn(props.className, props.muted && "opacity-70 light:brightness-60");
+  const fallbackClassName = cn(props.className, props.muted && "text-icon-muted");
   if (!props.icon) {
     return <WorkEntryIcon name={props.fallbackName} className={fallbackClassName} />;
   }

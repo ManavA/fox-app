@@ -170,7 +170,7 @@ it.each(["main chat", "parent chat", "delegate"])(
   },
 );
 
-it.each(["other environment", "maximized delegate"])(
+it.each(["other computer", "maximized delegate"])(
   "keeps the existing return-to-chat behavior for a file from the %s",
   (origin) => {
     using screen = setup(false);
@@ -179,7 +179,7 @@ it.each(["other environment", "maximized delegate"])(
     if (origin === "maximized delegate") {
       screen.dispatch(StackActions.push("ThreadInspectorFullscreen", child));
     }
-    const thread = origin === "other environment" ? { ...child, environmentId: "other" } : child;
+    const thread = origin === "other computer" ? { ...child, environmentId: "other" } : child;
     const before = screen.state.routes;
     screen.dispatch(StackActions.push("ThreadFile", { ...thread, path: ["README.md"] }));
     screen.dispatch(fileReturnToThread(screen.state, thread).action);

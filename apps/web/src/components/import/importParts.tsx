@@ -29,6 +29,17 @@ export function commandValue<A, E>(result: AtomCommandResult<A, E>): A {
 export const isAbortError = (error: unknown) =>
   error instanceof DOMException && error.name === "AbortError";
 
+/** The scan never makes macOS ask about a folder before the person picks one. */
+export function UnreadHomesNote({ homes }: { readonly homes: ReadonlyArray<string> | undefined }) {
+  const gt = useGT();
+  if (homes === undefined || homes.length === 0) return null;
+  return (
+    <p role="status" className="text-xs break-words text-muted-foreground">
+      {gt`Fox did not look in ${{ folders: homes.join(", ") }}, because macOS asks you before an app may read there. Chats from there may be missing.`}
+    </p>
+  );
+}
+
 export function useImportErrorText() {
   const gt = useGT();
   const m = useMessages();
@@ -77,7 +88,7 @@ export function ImportProgressBar({ label, value }: { label: string; value: numb
       className="h-1 overflow-hidden rounded-full bg-muted forced-colors:border"
     >
       <div
-        className="h-full bg-primary transition-[width] duration-200 forced-colors:bg-[Highlight]"
+        className="h-full bg-primary forced-colors:bg-[Highlight]"
         style={{ width: `${percent}%` }}
       />
     </div>
@@ -177,8 +188,8 @@ export function ImportOutcomeText({
       {importedCount + newerCount > 0 ? (
         <p className="text-muted-foreground">
           <T>
-            Find them in the sidebar under Settled, with their original titles and dates. Open one
-            and send a message to continue it with any agent.
+            Find them in the sidebar under Done, with their original titles and dates. Open one and
+            send a message to continue it with any agent.
           </T>
         </p>
       ) : null}

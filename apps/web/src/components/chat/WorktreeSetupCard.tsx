@@ -25,6 +25,7 @@ import { cn } from "~/lib/utils";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { tickLiveDuration } from "~/lib/tickTextContent";
 import { WorkLogRow } from "./WorkLog";
+import { WorktreeCopyFiles } from "./WorktreeCopyFiles";
 
 interface WorktreeSetupCardProps {
   environmentId: EnvironmentId;
@@ -107,15 +108,15 @@ function ShimmerOverlay({ children }: { children: ReactNode }) {
 function headerLabel(snapshot: WorktreeSetupSnapshot, resolve: MessageResolver): string {
   switch (snapshot.phase) {
     case "running":
-      return resolve(msg("Setting up worktree…"));
+      return resolve(msg("Setting up folder copy…"));
     case "done":
       return snapshot.stages.some((stage) => stage.status === "failed")
-        ? resolve(msg("Worktree ready, setup script failed"))
-        : resolve(msg("Worktree ready"));
+        ? resolve(msg("Folder copy ready, setup script failed"))
+        : resolve(msg("Folder copy ready"));
     case "failed":
-      return resolve(msg("Worktree setup failed"));
+      return resolve(msg("Folder copy setup failed"));
     case "cancelled":
-      return resolve(msg("Worktree setup cancelled"));
+      return resolve(msg("Folder copy setup cancelled"));
   }
 }
 
@@ -308,6 +309,24 @@ function SetupDetails({
           </dd>
         </>
       ) : null}
+      {snapshot.copiedFiles ? (
+        <>
+          <dt className="text-foreground/80">
+            <T>Copied files</T>
+          </dt>
+          <dd>{snapshot.copiedFiles}</dd>
+        </>
+      ) : null}
+      {snapshot.leftOutFiles?.length ? (
+        <>
+          <dt className="text-foreground/80">
+            <T context="files a folder copy does not have">Left out</T>
+          </dt>
+          <dd className="min-w-0 font-mono wrap-anywhere">
+            {snapshot.leftOutFiles.map(({ path }) => path).join(", ")}
+          </dd>
+        </>
+      ) : null}
       {snapshot.setupScript ? (
         <>
           <dt className="text-foreground/80">
@@ -386,7 +405,7 @@ export function WorktreeSetupCard({
       (setupStage.status === "running" && setupStage.tail.length > 0));
 
   return (
-    <section aria-label={gt`Worktree setup`} data-worktree-setup-phase={snapshot.phase}>
+    <section aria-label={gt`Folder copy setup`} data-worktree-setup-phase={snapshot.phase}>
       {showHeader ? <SetupHeaderRow environmentId={environmentId} snapshot={snapshot} /> : null}
       {collapsed ? (
         <CollapsedSummaryRow environmentId={environmentId} snapshot={snapshot} />
@@ -412,6 +431,8 @@ export function WorktreeSetupCard({
       {snapshot.phase === "failed" && snapshot.error ? (
         <p className="mt-1 ml-8 text-xs text-muted-foreground">{snapshot.error}</p>
       ) : null}
+
+      <WorktreeCopyFiles environmentId={environmentId} snapshot={snapshot} />
 
       <div className="mt-0.5 ml-[calc(--spacing(6)+2px-(--spacing(2)-1px))] flex flex-wrap items-center gap-0.5">
         <Button

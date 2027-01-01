@@ -3,6 +3,8 @@ import {
   AuthSourceControlWriteScope,
 } from "@t3tools/contracts/auth";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { VcsWorktreeLoss } from "@t3tools/contracts/git";
+import type { ConfirmDialogOptions } from "@t3tools/contracts/ipc";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Cause from "effect/Cause";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -19,7 +21,12 @@ import {
 } from "../threadDetailsExpandedStore";
 
 const state = vi.hoisted(() => ({
-  serverConfig: { shellThreadFamilies: false },
+  serverConfig: {
+    shellThreadFamilies: false,
+    environment: { capabilities: { worktreeLoss: true } },
+  },
+  losses: [] as (Partial<VcsWorktreeLoss> | "fails")[],
+  removeRefusals: 0,
   familyLookupFails: false,
   scopes: new Map<string, Set<string>>(),
   threads: [] as {
@@ -50,15 +57,31 @@ const state = vi.hoisted(() => ({
     };
   }[],
   worktreeThreadIds: [] as ThreadId[],
-  requests: [] as { action: string; environmentId: string; input: { threadId?: string } }[],
+  requests: [] as {
+    action: string;
+    environmentId: string;
+    input: { threadId?: string; seen?: string | null; force?: boolean };
+  }[],
   localEffects: [] as string[],
-  confirm: vi.fn<(message: string) => Promise<boolean>>(),
+  confirm: vi.fn<(message: string, options?: ConfirmDialogOptions) => Promise<boolean>>(),
   toasts: [] as string[],
   afterRequest: undefined as ((action: string) => void) | undefined,
   onArchivedSnapshotRead: undefined as (() => void) | undefined,
   archivedSnapshotFails: false,
   sessionLookupFails: false,
 }));
+
+const noLoss: VcsWorktreeLoss = {
+  uncommittedFiles: 0,
+  hiddenEdits: 0,
+  ignoredFiles: 0,
+  ignoredNames: [],
+  lostCommits: 0,
+  submoduleWork: false,
+  branch: "feature",
+  unpushedCommits: 0,
+  seen: null,
+};
 
 vi.mock("gt-react", async (importOriginal) => {
   const gt = await importOriginal<typeof import("gt-react")>();
@@ -88,11 +111,21 @@ vi.mock("../state/use-atom-command", () => ({
   useAtomCommand:
     (action: string) =>
     async (request: { environmentId: string; input: { threadId?: string } }) => {
+      if (action === "checkWorktreeRemoval") {
+        const loss = state.losses.length > 1 ? state.losses.shift() : state.losses[0];
+        return loss === "fails"
+          ? AsyncResult.failure(Cause.fail(new Error("Check failed")))
+          : AsyncResult.success({ ...noLoss, ...loss });
+      }
       state.requests.push({ action, ...request });
       const scope =
         action === "removeWorktree" ? AuthSourceControlWriteScope : AuthOrchestrationOperateScope;
       if (!state.scopes.get(request.environmentId)?.has(scope)) {
         return AsyncResult.failure(Cause.fail(new Error("Server denied the request")));
+      }
+      if (action === "removeWorktree" && state.removeRefusals > 0) {
+        state.removeRefusals--;
+        return AsyncResult.failure(Cause.fail(new Error("The folder copy changed")));
       }
       state.afterRequest?.(action);
       return AsyncResult.success(undefined);
@@ -157,7 +190,11 @@ vi.mock("../state/threads", () => ({
   ),
 }));
 vi.mock("../state/vcs", () => ({
-  vcsEnvironment: { removeWorktree: "removeWorktree", refreshStatus: "refreshStatus" },
+  vcsEnvironment: {
+    removeWorktree: "removeWorktree",
+    checkWorktreeRemoval: "checkWorktreeRemoval",
+    refreshStatus: "refreshStatus",
+  },
 }));
 vi.mock("../state/entities", () => ({
   readEnvironmentServerConfigLoaded: () => true,
@@ -231,6 +268,7 @@ vi.mock("../components/ui/toast", () => ({
 }));
 vi.mock("./useHandleNewThread", () => ({ useNewThreadHandler: () => async () => {} }));
 vi.mock("./useSettings", () => ({
+  getClientSettings: () => ({ timestampFormat: "locale" }),
   useClientSettings: (select: (settings: unknown) => unknown) =>
     select({
       sidebarThreadSortOrder: "createdAt",
@@ -336,6 +374,9 @@ function archivedShell(
 
 beforeEach(() => {
   state.serverConfig.shellThreadFamilies = false;
+  state.serverConfig.environment.capabilities.worktreeLoss = true;
+  state.losses = [];
+  state.removeRefusals = 0;
   state.familyLookupFails = false;
   state.familyThreads = [];
   state.worktreeThreadIds = [];
@@ -556,6 +597,64 @@ describe("thread action permissions", () => {
     await expectWorktreeDelete("kept");
   });
 
+  it("says what would be lost, and sends only the loss the person saw", async () => {
+    seedWorktreeThread();
+    state.losses = [
+      {
+        uncommittedFiles: 4,
+        ignoredFiles: 7,
+        ignoredNames: [".env", "notes/"],
+        unpushedCommits: 2,
+        seen: "a",
+      },
+    ];
+    await expectWorktreeDelete("removed");
+    const [question] = state.confirm.mock.calls[0]!;
+    expect(question).toContain("4 uncommitted files");
+    expect(question).toContain("Ignored by Git: .env, notes/ and 5 more");
+    expect(question).toContain("The branch feature stays, with 2 commits that are on no remote.");
+    const removal = state.requests.find(({ action }) => action === "removeWorktree")!;
+    expect(removal.input).toMatchObject({ seen: "a" });
+    expect(removal.input.force).toBeUndefined();
+  });
+
+  it("asks again when the folder copy changed while the question was open", async () => {
+    seedWorktreeThread();
+    state.losses = [{}, { uncommittedFiles: 1, seen: "b" }];
+    state.removeRefusals = 1;
+    await useThreadActions().deleteThread(target);
+    expect(state.confirm).toHaveBeenCalledTimes(2);
+    expect(state.confirm.mock.calls[1]![0]).toContain("1 uncommitted file\n");
+    expect(
+      state.requests
+        .filter(({ action }) => action === "removeWorktree")
+        .map(({ input }) => input.seen),
+    ).toEqual([null, "b"]);
+    expect(state.toasts).toEqual([]);
+
+    state.requests = [];
+    state.losses = [{}, { uncommittedFiles: 1, seen: "b" }];
+    state.removeRefusals = 1;
+    state.confirm.mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    await useThreadActions().deleteThread(target);
+    expect(state.requests.filter(({ action }) => action === "removeWorktree")).toHaveLength(1);
+  });
+
+  it("keeps the folder copy when it cannot be checked", async () => {
+    seedWorktreeThread();
+    state.losses = ["fails"];
+    await expectWorktreeDelete("kept");
+    expect(state.toasts).toEqual(["Folder copy kept"]);
+  });
+
+  it("never forces a server that cannot say what would be lost", async () => {
+    seedWorktreeThread();
+    state.serverConfig.environment.capabilities.worktreeLoss = false;
+    await expectWorktreeDelete("removed");
+    const removal = state.requests.find(({ action }) => action === "removeWorktree")!;
+    expect(removal.input).toEqual({ cwd: "/project", path: "/worktrees/thread" });
+  });
+
   it("keeps the worktree when a regular fork child shares it", async () => {
     seedWorktreeThread([{ id: ThreadId.make("fork"), relationship: "fork" }]);
     await expectWorktreeDelete("kept");
@@ -575,8 +674,12 @@ describe("thread action permissions", () => {
     expect(state.confirm).toHaveBeenCalledTimes(2);
     expect(state.confirm).toHaveBeenNthCalledWith(
       2,
-      expect.stringContaining("Delete the worktree too?"),
-      { variant: "destructive" },
+      expect.stringContaining("Delete the folder copy too?"),
+      {
+        variant: "destructive",
+        confirmLabel: "Delete the folder",
+        cancelLabel: "Keep the folder",
+      },
     );
     expect(state.requests.map((request) => request.action)).toEqual([
       "delete",

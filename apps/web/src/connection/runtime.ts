@@ -1,3 +1,4 @@
+import { isTunnelUrl } from "./computerTunnel";
 import * as ClientState from "@t3tools/client-runtime/state/client-state";
 import { Connection, type ConnectionTarget } from "@t3tools/client-runtime/connection";
 import { ClientCapabilities } from "@t3tools/client-runtime/platform";
@@ -15,6 +16,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { isGuestPage } from "../guestPage";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
 
+import { isPageInView } from "../lib/documentActivity";
 import * as Runtime from "../lib/runtime";
 import * as BackgroundActivityReporter from "../lib/backgroundActivityReporter";
 import * as ConnectionPlatform from "./platform";
@@ -64,6 +66,15 @@ const layerProvidedClientConnection = layerClientState.pipe(
     Connection.layerWithOptions({
       ...WEB_SERVER_CONFIG_SUBSCRIPTION_OPTIONS,
       pingInterval: "10 seconds",
+      // A phone or laptop often loses its network without the browser saying so.
+      visiblePing: {
+        interval: "5 seconds",
+        timeout: "10 seconds",
+        isVisible: () => isPageInView(window),
+      },
+      // The connection to the relay is asked every few seconds for nothing. This asks the computer.
+      pingFor: (url) =>
+        isTunnelUrl(url) ? { interval: "60 seconds", timeout: "75 seconds" } : undefined,
     }),
   ),
   Layer.provideMerge(
@@ -87,7 +98,7 @@ const layerConnection = BackgroundActivityReporter.layer.pipe(
 const layerForPage = Layer.unwrap(
   Effect.suspend((): Effect.Effect<typeof layerConnection> =>
     isGuestPage()
-      ? Effect.die(new Error("The guest page has no environment connection."))
+      ? Effect.die(new Error("The guest page has no computer connection."))
       : Effect.succeed(layerConnection),
   ),
 );

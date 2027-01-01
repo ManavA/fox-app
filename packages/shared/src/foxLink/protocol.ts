@@ -4,9 +4,16 @@ import { sha256 } from "@noble/hashes/sha2";
 /** What two devices of one person and a relay between them agree on. Runs in Node, browsers, React Native and Workers. */
 export const LINK_PROTOCOL = "fox-link.v1";
 export const LINK_PATH = "/v1/link";
+export const LINK_REGISTRATION_PATH = "/v1/register";
 export const LINK_MAX_MESSAGE_BYTES = 128 * 1024 + 16;
 /** What one device may send. The relay ends a faster connection, so the client stays below it. */
-export const LINK_RATE = {
+export interface LinkRate {
+  readonly messagesPerSecond: number;
+  readonly messagesAtOnce: number;
+  readonly bytesPerSecond: number;
+  readonly bytesAtOnce: number;
+}
+export const LINK_RATE: LinkRate = {
   messagesPerSecond: 200,
   messagesAtOnce: 1_000,
   bytesPerSecond: 8 * 1024 * 1024,
@@ -27,7 +34,8 @@ export const LINK_CLOSE = {
 } as const;
 /** Text messages from the relay; everything else it sends comes from the other device. */
 export type LinkNotice =
-  | { readonly peer: boolean }
+  /** `rate` is there when this device may send less than `LINK_RATE`. */
+  | { readonly peer: boolean; readonly expiresAt?: number; readonly rate?: LinkRate }
   /** To be answered with `linkMarkAnswer`, which shows that everything before it was read. */
   | { readonly mark: string }
   /** Sent before the same close code, which can take seconds to arrive. `now` is the relay's time. */
@@ -72,6 +80,10 @@ export interface LinkClaim {
   /** SHA-256 of the request body; absent without one. */
   readonly body?: string;
   readonly invite?: string;
+  /** The device that belongs in this room may come in without access of its own. */
+  readonly vouch?: true;
+  /** It has no access of its own; the other device vouches for it. */
+  readonly guest?: true;
 }
 
 const utf8 = (text: string) => new TextEncoder().encode(text);
@@ -122,4 +134,8 @@ export const linkCodeRoom = (slowHash: Uint8Array): LinkRoom => ({
 
 /** What a device signs. The prefix keeps the signature from meaning anything elsewhere. */
 export const linkSigningInput = (payload: string) => utf8(`fox-link/1 claim\n${payload}`);
+export const linkRegistrationSigningInput = (payload: string) =>
+  utf8(`fox-link/1 register\n${payload}`);
+export const encodeLinkRegistration = (claim: Pick<LinkClaim, "host" | "key" | "at" | "nonce">) =>
+  toBase64Url(utf8(JSON.stringify(claim)));
 export const encodeLinkClaim = (claim: LinkClaim) => toBase64Url(utf8(JSON.stringify(claim)));

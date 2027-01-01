@@ -134,7 +134,7 @@ export function getProviderStatusMessage(
   const providerName = status.displayName?.trim() || formatProviderDriverKindLabel(status.driver);
   if (!status.installed && hasProviderSetup(status)) {
     return resolve(
-      msg`Open provider setup to install ${{ provider: formatProviderDriverKindLabel(status.driver) }} on this environment.`,
+      msg`Open provider setup to install ${{ provider: formatProviderDriverKindLabel(status.driver) }} on this computer.`,
     );
   }
   if (status.auth.status === "unauthenticated") {

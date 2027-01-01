@@ -51,15 +51,15 @@ const OFFLINE_DETAIL = {
 } satisfies Record<ConnectionNoticeResource, string>;
 
 const CONNECTING_DETAIL = {
-  preview: msg("The preview will load as soon as the environment is ready."),
-  review: msg("The review will load as soon as the environment is ready."),
-  terminal: msg("The terminal will load as soon as the environment is ready."),
+  preview: msg("The preview will load as soon as the computer is ready."),
+  review: msg("The review will load as soon as the computer is ready."),
+  terminal: msg("The terminal will load as soon as the computer is ready."),
 } satisfies Record<ConnectionNoticeResource, string>;
 
 const RECONNECT_DETAIL = {
-  preview: msg("Reconnect the environment to load the preview."),
-  review: msg("Reconnect the environment to load the review."),
-  terminal: msg("Reconnect the environment to load the terminal."),
+  preview: msg("Reconnect the computer to load the preview."),
+  review: msg("Reconnect the computer to load the review."),
+  terminal: msg("Reconnect the computer to load the terminal."),
 } satisfies Record<ConnectionNoticeResource, string>;
 
 function noticeDetail(
@@ -93,7 +93,7 @@ function noticeDetail(
 
 /**
  * apps/mobile's EnvironmentConnectionNotice: fills its parent, centered, in place of a resource
- * (preview, review, terminal) its environment can't load yet, with "Retry now" except while
+ * (preview, review, terminal) its environment can't load yet, with "Try now" except while
  * offline or unsupported. Tapping the trace ID copies it.
  */
 export function EnvironmentConnectionNotice(props: {
@@ -163,7 +163,7 @@ export function EnvironmentConnectionNotice(props: {
             style={{ background: theme.subtle, cornerRadius: 14 }}
           >
             <Text fontSize={15} fontWeight="semibold" color={theme.foreground}>
-              {m(msg("Retry now"))}
+              {m(msg("Try now"))}
             </Text>
           </Pressable>
         ) : null}

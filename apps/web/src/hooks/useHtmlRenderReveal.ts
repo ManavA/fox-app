@@ -27,5 +27,5 @@ export function useHtmlRenderReveal(frameRef: RefObject<HTMLIFrameElement | null
       clearTimeout(timer);
     };
   }, [frameRef, shown]);
-  return shown ? "transition-opacity delay-50 duration-0" : "opacity-0";
+  return shown ? "transition-opacity delay-50" : "opacity-0";
 }

@@ -27,12 +27,18 @@ import { SettingsRow } from "./settingsLayout";
 
 const isPairingError = Schema.is(PairingError);
 
+/** With one computer only a phone can use it, and only where a page for phones is set up. */
+export const usesRelay = (computers: number, { on, browserPage }: PairingRelay) =>
+  computers > 0 || on || browserPage === true;
+
 export function PairingRelaySettings({
   environmentId,
   relay,
+  phonesOnly,
 }: {
   readonly environmentId: EnvironmentId;
   readonly relay: PairingRelay;
+  readonly phonesOnly: boolean;
 }) {
   const m = useMessages();
   const setRelay = useAtomCommand(pairingEnvironment.setRelay, { reportFailure: false });
@@ -45,16 +51,24 @@ export function PairingRelaySettings({
     setProblem(pairingFailureText(isPairingError(failure) ? failure : { reason: "storage" }, m));
   };
   return (
-    <PairingRelayRows relay={relay} problem={problem} onChange={(input) => void change(input)} />
+    <PairingRelayRows
+      relay={relay}
+      phonesOnly={phonesOnly}
+      problem={problem}
+      onChange={(input) => void change(input)}
+    />
   );
 }
 
 export function PairingRelayRows({
   relay,
+  phonesOnly = false,
   problem,
   onChange,
 }: {
   readonly relay: PairingRelay;
+  /** No other computer is paired. */
+  readonly phonesOnly?: boolean;
   readonly problem: string | null;
   readonly onChange: (input: PairingRelayInput) => void;
 }) {
@@ -73,9 +87,16 @@ export function PairingRelayRows({
             m,
           ),
         }}.`
-      : pairingRelayTexts[state] === null
-        ? null
-        : m(pairingRelayTexts[state]);
+      : phonesOnly && on && state === "off"
+        ? gt`Ready. Fox connects to the relay when you open a chat on another device.`
+        : phonesOnly && state === "alone"
+          ? gt`Connected. No phone or browser is using it now.`
+          : phonesOnly && state === "ended"
+            ? gt`The device was removed. Open a chat on it again to pair it.`
+            : pairingRelayTexts[state] === null
+              ? null
+              : m(pairingRelayTexts[state]);
+  const wantsWord = state === "word_needed" || state === "word_refused";
   return (
     <>
       <SettingsRow
@@ -96,9 +117,14 @@ export function PairingRelayRows({
           />
         }
       />
-      {state === "word_needed" || state === "word_refused" ? (
+      {wantsWord || (phonesOnly && on && !relay.hasWord) ? (
         <SavedText
           title={gt`Invite word`}
+          description={
+            wantsWord
+              ? undefined
+              : gt`Only for a relay that is by invitation. You can add it later.`
+          }
           secret
           saved=""
           onSave={(word) => onChange({ word: Redacted.make(word) })}
@@ -127,7 +153,7 @@ function SavedText({
   onSave,
 }: {
   readonly title: string;
-  readonly description?: string;
+  readonly description?: string | undefined;
   readonly secret?: boolean;
   readonly saved: string;
   readonly onSave: (text: string) => void;

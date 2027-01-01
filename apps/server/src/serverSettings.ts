@@ -181,6 +181,7 @@ const normalizeServerSettings = (
 export interface SettingsClient {
   readonly secretReferences: boolean;
   readonly httpUsageLimitSources?: boolean;
+  readonly localTextGenerator?: boolean;
 }
 
 export function redactServerSettingsForClient(
@@ -202,6 +203,13 @@ export function redactServerSettingsForClient(
     ...shaped,
     observability: mapObservabilityUrls(shaped.observability, redactConfiguredUrl),
     secretProviders: withoutUnknownSecretProviderConfigs(shaped),
+    textGenerators: client.localTextGenerator
+      ? shaped.textGenerators
+      : Object.fromEntries(
+          Object.entries(shaped.textGenerators).filter(
+            ([, generator]) => generator.kind !== "local",
+          ),
+        ),
     // Older clients decode only "cliproxy" sources and reject the whole settings payload otherwise.
     usageLimitSources: client.httpUsageLimitSources
       ? shaped.usageLimitSources

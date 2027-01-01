@@ -358,8 +358,8 @@ export function providerUpdateSummary(
       : msg`${plural(
           { count },
           {
-            one: part`${{ count }} update on ${{ environments: machines.length }} environments.`,
-            other: part`${{ count }} updates on ${{ environments: machines.length }} environments.`,
+            one: part`${{ count }} update on ${{ environments: machines.length }} computers.`,
+            other: part`${{ count }} updates on ${{ environments: machines.length }} computers.`,
           },
         )}`,
   );

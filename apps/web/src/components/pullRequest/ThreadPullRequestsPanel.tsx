@@ -499,7 +499,7 @@ export function ThreadPullRequestsPanel({ threadRef }: { threadRef: ScopedThread
     return (
       <PullRequestsUnavailableState
         title={gt`Linked items unavailable`}
-        error={gt`The chat's environment is not available.`}
+        error={gt`The chat's computer is not available.`}
       />
     );
   }

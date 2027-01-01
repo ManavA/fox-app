@@ -2,10 +2,15 @@
 import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";
 
+import * as NodeWS from "@effect/platform-node/NodeWS";
 import { expect, it } from "@effect/vitest";
 import type { PairingRelay } from "@t3tools/contracts/pairing";
 import { startWorker } from "@t3tools/fox-link/testkit/localWorker";
-import { linkPairSecrets, linkRoomId } from "@t3tools/shared/foxLink/protocol";
+import {
+  LINK_REGISTRATION_PATH,
+  linkPairSecrets,
+  linkRoomId,
+} from "@t3tools/shared/foxLink/protocol";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -14,15 +19,20 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import * as TestClock from "effect/testing/TestClock";
 import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import { vi } from "vite-plus/test";
 
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { keyHashOf, makeCertificate } from "./pairCertificate.ts";
 import {
   eventually,
   makeComputer,
   pairComputers,
   type TestComputer,
 } from "./PairedComputers.testkit.ts";
+import * as PairKeys from "./PairKeys.ts";
 import * as PairRelay from "./PairRelay.ts";
 import { pairOrigin } from "./PairRoutes.ts";
 
@@ -128,12 +138,15 @@ it.live("reaches a paired computer on another network once both people want that
   }),
 );
 
-it.live("Remove reaches the other computer over the relay and ends the room for both", () =>
+it.live("registers paired computers, reaches the environment and removes the pair", () =>
   Effect.gen(function* () {
-    const worker = yield* relayWorker();
-    const { a, b } = yield* twoComputers("memory");
+    const worker = yield* relayWorker({ ACCESS: "invite", REGISTRATION: "on" });
+    const { a, b } = yield* twoComputers("workers");
     for (const each of [a, b]) yield* each.pairs.setRelay({ on: true, address: worker.url });
     yield* a.until(({ computers }) => computers[0]?.status === "on");
+    const origin = pairOrigin((yield* a.keys.list)[0]!.fingerprint);
+    const http = Context.get(a.context, HttpClient.HttpClient);
+    expect((yield* http.get(`${origin}/.well-known/t3/environment`)).status).toBe(200);
     const room = yield* roomOf(a);
     expect((yield* a.pairs.remove(b.id)).toldThere).toBe(true);
     expect(yield* b.keys.list).toEqual([]);
@@ -262,6 +275,60 @@ it.live("says until when the service is paused", () =>
   }),
 );
 
+it.effect("renews early after a restart with browsers alone", () =>
+  Effect.gen(function* () {
+    const start = Date.UTC(2027, 0, 1);
+    yield* TestClock.setTime(start);
+    const expiresAt = start + Duration.toMillis(Duration.days(1));
+    // A relay that knows this computer, and says until when as its line comes in.
+    const relay = yield* Effect.acquireRelease(
+      Effect.callback<NodeWS.WebSocketServer>((resume) => {
+        const made: NodeWS.WebSocketServer = new NodeWS.WebSocketServer(
+          { host: "127.0.0.1", port: 0 },
+          () => resume(Effect.succeed(made)),
+        );
+        made.on("connection", (socket) => socket.send(JSON.stringify({ peer: false, expiresAt })));
+      }),
+      (made) =>
+        Effect.sync(() => {
+          for (const socket of made.clients) socket.terminate();
+          made.close();
+        }),
+    );
+    const { port } = relay.address() as NodeNet.AddressInfo;
+    const renewed = yield* Deferred.make<string>();
+    const http = HttpClient.make((request, url) =>
+      Deferred.succeed(renewed, url.pathname).pipe(
+        Effect.as(
+          HttpClientResponse.fromWeb(
+            request,
+            Response.json({ expiresAt: expiresAt + Duration.toMillis(Duration.days(30)) }),
+          ),
+        ),
+      ),
+    );
+    const stored = yield* makeComputer("a");
+    const context = yield* Layer.build(
+      PairRelay.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(ServerSecretStore.ServerSecretStore, stored.secrets),
+            Layer.succeed(PairKeys.PairKeys, stored.keys),
+            Layer.succeed(HttpClient.HttpClient, http),
+          ),
+        ),
+      ),
+    );
+    const computer = Context.get(context, PairRelay.PairRelay);
+    yield* computer.configure({ on: true, address: `http://127.0.0.1:${port}` });
+    const room = { peer: keyHashOf(makeCertificate().publicKey), salt: "a".repeat(22) };
+    expect(yield* computer.addGuest("browser", { room, onStream: () => Effect.void })).toBe("in");
+    expect(yield* Deferred.isDone(renewed)).toBe(false);
+    yield* TestClock.adjust("10 minutes");
+    expect(yield* Deferred.await(renewed)).toBe(LINK_REGISTRATION_PATH);
+  }),
+);
+
 it("takes only an encrypted relay, or one on this computer", () => {
   expect(PairRelay.relayAddress(" https://relay.example/ ")).toBe("https://relay.example");
   expect(PairRelay.relayAddress("http://127.0.0.1:8787")).toBe("http://127.0.0.1:8787");
@@ -275,3 +342,44 @@ it("takes only an encrypted relay, or one on this computer", () => {
     expect(PairRelay.relayAddress(address)).toBeNull();
   }
 });
+
+it.live("asks a browser's line at once after a network change, also with no paired computer", () =>
+  Effect.gen(function* () {
+    const asked = yield* Deferred.make<void>();
+    const relay = yield* Effect.acquireRelease(
+      Effect.callback<NodeWS.WebSocketServer>((resume) => {
+        const made: NodeWS.WebSocketServer = new NodeWS.WebSocketServer(
+          { host: "127.0.0.1", port: 0 },
+          () => resume(Effect.succeed(made)),
+        );
+        made.on("connection", (socket) => {
+          socket.send(JSON.stringify({ peer: false }));
+          socket.on("ping", () => Deferred.doneUnsafe(asked, Effect.void));
+        });
+      }),
+      (made) =>
+        Effect.sync(() => {
+          for (const socket of made.clients) socket.terminate();
+          made.close();
+        }),
+    );
+    const { port } = relay.address() as NodeNet.AddressInfo;
+    let addresses = ["127.0.0.1"];
+    let looks = 0;
+    const timing = { watch: Duration.millis(20), contact: Duration.hours(1) };
+    const computer = yield* makeComputer("a", timing, undefined, () => {
+      looks += 1;
+      return addresses;
+    });
+    yield* eventually(
+      Effect.sync(() => looks),
+      (count) => count > 0,
+    );
+    const line = Context.get(computer.context, PairRelay.PairRelay);
+    yield* line.configure({ on: true, address: `http://127.0.0.1:${port}` });
+    const room = { peer: keyHashOf(makeCertificate().publicKey), salt: "a".repeat(22) };
+    expect(yield* line.addGuest("browser", { room, onStream: () => Effect.void })).toBe("in");
+    addresses = ["127.0.0.1", "127.0.0.2"];
+    yield* Deferred.await(asked).pipe(Effect.timeout("5 seconds"));
+  }),
+);

@@ -1,3 +1,5 @@
+import { showCommandFailure } from "../../lib/commandFailure";
+import { useRequestText } from "../../state/requestText";
 import { useAtomValue } from "@effect/atom-react";
 import { textDirection } from "~/textDirection";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -84,7 +86,6 @@ import { MiddleTruncate } from "../ui/middle-truncate";
 import { ScrollArea } from "../ui/scroll-area";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
-import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
 import { AgentElapsed, WorkflowMemberElapsed } from "./AgentElapsed";
 import { SubagentTooltipContent } from "./SubagentTooltipContent";
@@ -458,6 +459,11 @@ function SubagentRowItem(props: {
   const trigger = useSideThreadTrigger();
   const { row } = props;
   const { subagent, rawSubagent, childShell, childThreadId, workflowGroup, status, active } = row;
+  const requestText = useRequestText(
+    childShell !== null && subagentRequest(childShell) !== null
+      ? { environmentId: ctx.threadRef.environmentId, threadId: childShell.id }
+      : null,
+  );
   const depth = props.depthOverride ?? row.depth;
   const workflowExpanded =
     ctx.expandedWorkflows.get(row.key) ?? (workflowGroup !== null && row.subtreeActive);
@@ -513,7 +519,8 @@ function SubagentRowItem(props: {
         ? gt`Needs input`
         : null;
   const preview = formatCompactPreview(
-    (subagent ? subagentDetailPreview(subagent) : null) ??
+    requestText ??
+      (subagent ? subagentDetailPreview(subagent) : null) ??
       (childShell?.latestVisibleMessage?.role === "assistant"
         ? childShell.latestVisibleMessage.text
         : null),
@@ -950,11 +957,11 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
         : await interruptTurn({ environmentId, input: target.input });
     setStoppingId(null);
     if (result._tag === "Failure") {
-      toastManager.add({
-        type: "error",
-        title:
-          target.kind === "workflow" ? gt`Could not stop workflow` : gt`Could not stop subagent`,
-      });
+      showCommandFailure(
+        result,
+        target.kind === "workflow" ? gt`Could not stop workflow` : gt`Could not stop subagent`,
+        m,
+      );
     }
   };
 

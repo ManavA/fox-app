@@ -6,6 +6,7 @@ import { T, useGT, useMessages } from "gt-react";
 
 import {
   resolveCurrentWorkspaceLabel,
+  newWorktreeLabel,
   resolveEnvModeLabel,
   resolveLockedWorkspaceLabel,
   type EnvMode,
@@ -31,6 +32,7 @@ interface BranchToolbarEnvModeSelectorProps {
   forceNewWorktree?: boolean;
   envLocked: boolean;
   effectiveEnvMode: EnvMode;
+  copiedFiles?: number;
   activeWorktreePath: string | null;
   onEnvModeChange: (mode: EnvMode) => void;
   previousWorktreeLabel?: string | null;
@@ -42,6 +44,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
   forceNewWorktree = false,
   envLocked,
   effectiveEnvMode,
+  copiedFiles = 0,
   activeWorktreePath,
   onEnvModeChange,
   previousWorktreeLabel,
@@ -61,7 +64,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
       value: "local",
       label: resolveCurrentWorkspaceLabel(activeWorktreePath, m),
     },
-    { value: "worktree", label: resolveEnvModeLabel("worktree", m) },
+    { value: "worktree", label: newWorktreeLabel(copiedFiles, m) },
     ...(showPreviousWorktree && previousWorktreeLabel
       ? [{ value: PREVIOUS_WORKTREE_SELECT_VALUE, label: previousWorktreeLabel }]
       : []),
@@ -101,7 +104,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
         render={lockedRow}
         label={
           forceNewWorktree ? (
-            gt`Each model starts in its own worktree.`
+            gt`Each model starts in its own folder copy.`
           ) : activeWorktreePath ? (
             <bdi dir="ltr">{activeWorktreePath}</bdi>
           ) : (
@@ -139,7 +142,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
         label={
           <>
             {effectiveEnvMode === "worktree"
-              ? resolveEnvModeLabel("worktree", m)
+              ? newWorktreeLabel(copiedFiles, m)
               : resolveCurrentWorkspaceLabel(activeWorktreePath, m)}
             {shortcutLabel ? ` · ${shortcutLabel}` : null}
           </>
@@ -178,7 +181,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
           <SelectItem value="worktree">
             <span className="inline-flex items-center gap-1.5">
               <FolderGit2Icon className="size-3" />
-              {resolveEnvModeLabel("worktree", m)}
+              {newWorktreeLabel(copiedFiles, m)}
             </span>
           </SelectItem>
           {showPreviousWorktree && previousWorktreeLabel ? (

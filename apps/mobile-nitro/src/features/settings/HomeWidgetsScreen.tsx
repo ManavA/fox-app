@@ -76,7 +76,7 @@ function EnvironmentWidgets(props: { readonly target: SettingsTarget }) {
       ? Cause.hasInterruptsOnly(result.cause)
         ? m(msg("The connection dropped before the widgets loaded."))
         : isUnsupportedServer(result.cause)
-          ? m(msg("This environment's server does not support Home Screen widgets yet."))
+          ? m(msg("This computer's server does not support Home Screen widgets yet."))
           : (errorDisplayMessage(Cause.squash(result.cause), m) ?? m(msg("An error occurred.")))
       : result._tag === "Initial"
         ? m(msg("Loading widgets…"))

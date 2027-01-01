@@ -125,7 +125,7 @@ describe("new thread model fallback", () => {
     ["explicit selection", { explicitSelection: selection }, selection],
     ["expired window", { now: Date.parse("2026-09-04T00:00:00Z") }, selection],
     [
-      "environment disabled",
+      "computer disabled",
       {
         settings: {
           ...DEFAULT_SERVER_SETTINGS,
@@ -683,7 +683,7 @@ describe("pools", () => {
   it.each([
     ["an anonymous remote quota source once", "http://100.64.0.1:8320/quota", ["Gateway"]],
     [
-      "a loopback quota source per environment",
+      "a loopback quota source per computer",
       "http://localhost:8320/quota",
       ["Laptop · Gateway", "Desktop · Gateway"],
     ],

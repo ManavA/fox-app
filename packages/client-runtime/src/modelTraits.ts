@@ -5,6 +5,7 @@ import {
   getProviderOptionCurrentLabel,
   getProviderOptionCurrentValue,
   isClaudeUltrathinkPrompt,
+  selectableProviderOptionChoices,
 } from "@t3tools/shared/model";
 import { REASONING_EFFORT_OPTION_IDS } from "./state/threadExecution.ts";
 import { mSource, msg } from "gt-i18n";
@@ -24,6 +25,28 @@ export function isReasoningSelect(
   descriptor: ProviderOptionDescriptor,
 ): descriptor is Extract<ProviderOptionDescriptor, { type: "select" }> {
   return descriptor.type === "select" && isReasoningControl(descriptor);
+}
+
+export function carryThinkingToFewerSteps(
+  previous: ReadonlyArray<ProviderOptionDescriptor>,
+  next: ReadonlyArray<ProviderOptionDescriptor>,
+) {
+  const from = previous.find(isReasoningSelect);
+  const to = next.find(isReasoningSelect);
+  if (!from || !to) return null;
+  const fromChoices = selectableProviderOptionChoices(from);
+  const toChoices = selectableProviderOptionChoices(to);
+  if (toChoices.length === 0 || toChoices.length >= fromChoices.length) return null;
+  const value = getDescriptorStringValue(from);
+  const fromIndex = fromChoices.findIndex((choice) => choice.id === value);
+  const fromChoice = fromChoices[fromIndex];
+  if (!fromChoice) return null;
+  const scaledIndex = (fromIndex * (toChoices.length - 1)) / (fromChoices.length - 1);
+  const index = Math.ceil(scaledIndex - 0.5);
+  const choice = toChoices.find((candidate) => candidate.id === value) ?? toChoices[index];
+  return choice
+    ? { id: to.id, value: choice.id, previousLabel: fromChoice.label, label: choice.label }
+    : null;
 }
 
 export function replaceDescriptorCurrentValue(
@@ -104,6 +127,37 @@ export function serviceTierSpeed(
   if (option.id === "ultrafast") return "ultrafast";
   if (option.id === "fast" || option.id === "priority") return "fast";
   return option.label === "Fast" ? "fast" : option.label === "Ultrafast" ? "ultrafast" : null;
+}
+
+export function toggleFastModelOptions(
+  descriptors: ReadonlyArray<ProviderOptionDescriptor>,
+  selection: ModelSelection,
+  reportedSelection?: ModelSelection | null,
+) {
+  const serviceTier = descriptors.find((option) => option.id === "serviceTier");
+  if (serviceTier?.type === "select") {
+    const choices = selectableProviderOptionChoices(serviceTier);
+    const fast = choices.find((choice) => serviceTierSpeed(choice) === "fast");
+    const standard =
+      choices.find((choice) => choice.isDefault && !serviceTierSpeed(choice)) ??
+      choices.find((choice) => !serviceTierSpeed(choice));
+    if (fast && standard) {
+      const current = getDescriptorStringValue(serviceTier, selection, reportedSelection);
+      const value = current === fast.id ? standard.id : fast.id;
+      return buildProviderOptionSelectionsFromDescriptors(
+        replaceDescriptorCurrentValue(descriptors, serviceTier.id, value),
+      );
+    }
+  }
+  const toggle = descriptors.find((option) => option.id === "fastMode");
+  if (toggle?.type !== "boolean") return undefined;
+  return buildProviderOptionSelectionsFromDescriptors(
+    replaceDescriptorCurrentValue(
+      descriptors,
+      toggle.id,
+      !getProviderOptionCurrentValue(toggle, selection, reportedSelection),
+    ),
+  );
 }
 
 export function buildTraitsTriggerDisplay(

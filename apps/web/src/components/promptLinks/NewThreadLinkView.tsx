@@ -196,7 +196,7 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
       openedLinkKeys.delete(locationKey);
       setState({
         status: "failed",
-        message: gt`None of your machines can start a chat without a project right now.`,
+        message: gt`None of your computers can start a chat without a project right now.`,
       });
       return;
     }
@@ -228,7 +228,7 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
     if (environmentId === null || serverConfig === null || newProjectsRoot === null) {
       setState({
         status: "failed",
-        message: gt`This machine cannot clone from a link. Update Fox on it, or clone the repository from the command palette.`,
+        message: gt`This computer cannot clone from a link. Update Fox on it, or clone the repository from the command palette.`,
       });
       return;
     }
@@ -438,7 +438,7 @@ function PullRequestLinkCheckout({
   return (
     <LinkPage
       title={gt`Check out ${{ pullRequest: `${promptLinkRepositoryName(repository)}#${number}` }}?`}
-      description={gt`This puts the pull request's code in a new worktree and runs your project's setup script on it.`}
+      description={gt`This puts the pull request's code in a new folder copy and runs your project's setup script on it.`}
     >
       <Button
         size="sm"

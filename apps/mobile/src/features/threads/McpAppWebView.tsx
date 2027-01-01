@@ -617,7 +617,7 @@ export function ThreadMcpApp(props: {
           <Text className="text-center text-sm text-foreground-muted">
             <T>
               The <Var>{app.server}</Var> app needs a newer <Var>{PRODUCT_NAME}</Var> server on this
-              environment. Update the server to use it.
+              computer. Update the server to use it.
             </T>
           </Text>
         </View>

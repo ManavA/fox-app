@@ -73,7 +73,7 @@ test(
       } as typeof WebSocket.prototype.addEventListener;
     });
 
-    await t3.open("/");
+    await t3.open("/", { look: "terminal" });
     const projectPicker = browser.locator("[data-draft-project-trigger]");
     await projectPicker.waitFor();
     const branchPicker = browser
@@ -101,11 +101,11 @@ test(
         // Detach before returning so live Git status cannot replace the draft's base branch.
         await runPromise(run("git", ["switch", "--detach", "main"], { cwd: project }));
         await moveDraft("demo");
-        await expect(workspace).toContainText("Current checkout");
+        await expect(workspace).toHaveAttribute("aria-label", /^Folder: /);
       } else {
         await workspace.tap();
-        await screen.getByRole("option", "New worktree", { exact: true }).tap();
-        await expect(workspace).toContainText("New worktree");
+        await screen.getByRole("menuitemradio", "New folder copy", { exact: true }).tap();
+        await expect(workspace).toHaveAttribute("aria-label", "Folder: New folder copy");
       }
       if ((await browser.evaluate(() => location.pathname)) !== draftPath) {
         throw new Error("The project picker opened a different draft.");
@@ -119,16 +119,16 @@ test(
       await app.screenshot(`draft-after-held-${branch}-checkout`);
       if (roundTrip) {
         await workspace.tap();
-        await screen.getByRole("option", "New worktree", { exact: true }).tap();
+        await screen.getByRole("menuitemradio", "New folder copy", { exact: true }).tap();
         await expect(branchPicker).toHaveAttribute(
           "aria-label",
           /^Branch: (Select ref|(From )?main\b)/,
         );
         await runPromise(run("git", ["switch", "main"], { cwd: project }));
         await workspace.tap();
-        await screen.getByRole("option", "Current checkout", { exact: true }).tap();
+        await screen.getByRole("menuitemradio", "Project folder", { exact: true }).tap();
       } else {
-        await expect(workspace).toContainText("New worktree");
+        await expect(workspace).toHaveAttribute("aria-label", "Folder: New folder copy");
       }
     }
   },

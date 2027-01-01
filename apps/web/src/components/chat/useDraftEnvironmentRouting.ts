@@ -473,10 +473,10 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
       toastManager.add({
         type: "warning",
         id: "load-balancing-attachments",
-        title: m(msg("Keep attachments on this machine")),
+        title: m(msg("Keep attachments on this computer")),
         description: m(
           msg(
-            "Remove attachments before choosing automatic routing, then attach them on the selected machine.",
+            "Remove attachments before choosing automatic routing, then attach them on the selected computer.",
           ),
         ),
       });
@@ -506,7 +506,7 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
     ? !needsLoadBalancing
       ? gt`Auto balance`
       : loadBalancing.pending
-        ? gt`Checking machines…`
+        ? gt`Checking computers…`
         : loadBalancing.failed
           ? gt`Auto balance unavailable`
           : gt`Auto balance`
@@ -583,7 +583,7 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: m(msg("Could not switch machine")),
+            title: m(msg("Could not switch computer")),
             description: m(msg("This project is no longer available.")),
           }),
         );
@@ -659,7 +659,7 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: m(msg("Could not switch machine")),
+            title: m(msg("Could not switch computer")),
             description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
           }),
         );
@@ -671,7 +671,7 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
       if (triagePrompt === null) return;
       const project =
         knownProject ??
-        (await openScratchProject(target.environmentId, m(msg("Could not switch machine"))));
+        (await openScratchProject(target.environmentId, m(msg("Could not switch computer"))));
       if (project) await retarget(project, triagePrompt);
     };
     setBusyEnvironmentChange(request);

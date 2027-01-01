@@ -74,6 +74,11 @@ Checkpoints use hidden Git refs so workspace snapshots never add commits to the 
 Reverting a checkpoint must coordinate workspace state with the provider conversation: if the
 provider cannot roll back its conversation, reject the revert before touching the filesystem.
 
+Within a run, `runSteps/RunStepRecorder.ts` also snapshots the root folder after each finished step, as
+`ordinal/<run>-step-<key>-<n>` refs beside the run's checkpoints, so both share one scratch index and
+one cleanup. A step's capture runs after the step and gives the folder up when a checkpoint or a
+prompt wants it; `run_step_snapshots` says what each step holds.
+
 Thread settlement is server-owned. Clients render persisted settlement state rather than deriving it
 from local clocks or PR caches.
 

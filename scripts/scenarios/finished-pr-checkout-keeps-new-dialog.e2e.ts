@@ -102,14 +102,14 @@ test(
         .first()
         .tap();
       await screen.getByPlaceholder("Search refs...").fill(`#${number}`);
-      await screen.getByRole("option", /Checkout (?:pull|change) request/i).tap();
-      const dialog = screen.getByRole("dialog", /Checkout (?:pull|change) request/i);
+      await screen.getByRole("option", /Check ?out (?:pull|change) request/i).tap();
+      const dialog = screen.getByRole("dialog", /Check ?out (?:pull|change) request/i);
       await dialog.getByText(`${project} changes`, { exact: true }).waitFor();
       return dialog;
     };
 
     const first = await openCheckout("Source", 42);
-    await first.getByRole("button", "Worktree", { exact: true }).tap();
+    await first.getByRole("button", "Folder copy", { exact: true }).tap();
     await browser.locator('html[data-source-checkout="pending"]').waitFor();
     await browser.evaluate(() => {
       history.back();

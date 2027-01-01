@@ -173,6 +173,16 @@ describe("rankModelPickerSearch", () => {
     expect(search("google", models)).toEqual(["Gemini 3 Pro"]);
   });
 
+  it("finds models by catalog aliases and descriptions", () => {
+    const provider = { driverKind: "acp", providerDisplayName: "Acme" };
+    const models = [
+      { ...provider, name: "A", aliases: ["vision preview"], description: "Accepts screenshots" },
+      { ...provider, name: "Vision", description: "Processes text" },
+    ];
+    expect(search("vision", models)).toEqual(["Vision", "A"]);
+    expect(search("screenshots preview", models)).toEqual(["A"]);
+  });
+
   it("ranks a direct match in a later field above a fuzzy match in the name", () => {
     expect(
       search("gpt", [

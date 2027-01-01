@@ -88,6 +88,10 @@ import {
 } from "./acknowledged-thread-messages";
 import { selectPendingAcknowledgedMessages } from "../features/threads/pending-thread-feed";
 import { threadAllowsProviderSwitch } from "./thread-provider-switching";
+import {
+  QUEUED_MESSAGE_CHANGED,
+  queuedMessageChanged,
+} from "@t3tools/client-runtime/queued-run-edit";
 import { appAtomRegistry } from "./atom-registry";
 import type { SideChatMessage } from "../features/threads/useStartSideChat";
 import {
@@ -670,6 +674,7 @@ export function useThreadComposerState(input: {
       input: {
         threadId: thread.id,
         runId: edit.runId,
+        expectedText: edit.expectedText,
         text: restoreAttachmentOnlyBootstrapPrompt(text, payload.attachments.length > 0),
         ...(!edit.followsThreadSelection || draft.modelSelection
           ? { modelSelection: draft.modelSelection ?? thread.modelSelection }
@@ -688,7 +693,19 @@ export function useThreadComposerState(input: {
       if (!finishSave(false)) return;
       Dialog.alert(
         resolve(msg("Could not save the queued message")),
-        resolve(msg("It may have already started. Your edit is still in the composer.")),
+        resolve(
+          queuedMessageChanged(
+            appAtomRegistry.get(
+              environmentThreadDetails.quietThreadAtom({
+                environmentId: thread.environmentId,
+                threadId: thread.id,
+              }),
+            )?.projection,
+            edit,
+          )
+            ? QUEUED_MESSAGE_CHANGED
+            : msg("It may have already started. Your edit is still in the composer."),
+        ),
       );
       return;
     }
@@ -1059,7 +1076,7 @@ export function useThreadComposerState(input: {
     }
     if (serverConfig.environment.capabilities.sideChats !== true) {
       return resolve(
-        msg`Update this environment's ${{ product: "T3 Code" }} server to use side chats.`,
+        msg`Update this computer's ${{ product: "T3 Code" }} server to use side chats.`,
       );
     }
     if (selectedThreadCreation !== null) {
@@ -1071,7 +1088,7 @@ export function useThreadComposerState(input: {
         selectedThreadProjection?.projection.runs ?? [],
       )
     ) {
-      return resolve(msg("Available once the chat's worktree is set up."));
+      return resolve(msg("Available once the chat's folder copy is set up."));
     }
     return null;
   })();

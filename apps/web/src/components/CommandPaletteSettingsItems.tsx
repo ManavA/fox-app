@@ -47,6 +47,7 @@ export function useCommandPaletteSettingsItems(
     title: messages(item.title),
     // The group is already headed "Settings"; the row names only its section.
     description: messages(SETTINGS_SECTION_LABELS[item.to]),
+    ...(item.everydayWords ? { everydayWords: item.everydayWords } : {}),
     ...(item.secondary ? { secondary: true } : {}),
     ...(item.keybindingCommand
       ? {

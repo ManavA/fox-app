@@ -25,6 +25,8 @@ export const CLIENT_CAPABILITIES_QUERY_PARAM = "clientCapabilities";
 export const SETTINGS_SECRET_REFERENCES_CAPABILITY = "settingsSecretReferences";
 /** Usage limit sources may be of kind "http", not only "cliproxy". */
 export const HTTP_USAGE_LIMIT_SOURCES_CAPABILITY = "httpUsageLimitSources";
+/** Settings can contain the built-in text generator kind. */
+export const LOCAL_TEXT_GENERATOR_CAPABILITY = "localTextGenerator";
 
 export const ExecutionEnvironmentPlatformOs = Schema.Literals([
   "darwin",
@@ -96,10 +98,18 @@ export type ServerSelfUpdateCapability = typeof ServerSelfUpdateCapability.Type;
 export const ExecutionEnvironmentCapabilities = Schema.Struct({
   repositoryIdentity: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   connectionProbe: Schema.optionalKey(Schema.Boolean),
+  /** Chat search takes `plainWords`, and `fox.find` finds code and notes by meaning. */
+  plainWordSearch: Schema.optionalKey(Schema.Boolean),
+  /** `fox.choose` asks the local decision model which name is meant. */
+  chooseName: Schema.optionalKey(Schema.Boolean),
   /** A DPoP session from a pairing link renews at /oauth/token; pair with a bearer where absent. */
   accessTokenRenewal: Schema.optionalKey(Schema.Boolean),
   /** A pairing code can be bound to the requesting session's DPoP key (`bindToSessionKey`). */
   sessionKeyPairing: Schema.optionalKey(Schema.Boolean),
+  /** A person can show a task once, and Fox repeats it. */
+  taughtTasks: Schema.optionalKey(Schema.Boolean),
+  /** `vcs.checkWorktreeRemoval` says what deleting a folder copy would lose. */
+  worktreeLoss: Schema.optionalKey(Schema.Boolean),
   attachmentUploads: Schema.optionalKey(Schema.Boolean),
   questionAttachments: Schema.optionalKey(Schema.Boolean),
   fileAttachments: Schema.optionalKey(
@@ -126,9 +136,12 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Honors the deleteOldToolCalls setting. */
   deleteOldToolCalls: Schema.optionalKey(Schema.Boolean),
   databaseStorage: Schema.optionalKey(Schema.Boolean),
+  /** Keeps goals and checks them itself; hide "Until it is done" where absent. */
+  goals: Schema.optionalKey(Schema.Boolean),
   otlpEndpointCheck: Schema.optionalKey(Schema.Boolean),
   /** Settings patches take `{ update }` text generator entries; older servers reject them. */
   textGeneratorUpdates: Schema.optionalKey(Schema.Boolean),
+  localTextGenerator: Schema.optionalKey(Schema.Boolean),
   agentMcpServerUpdates: Schema.optionalKey(Schema.Boolean),
   /** Settings patches take `setProjectMcpServer`; older servers drop it. */
   projectMcpServerEdits: Schema.optionalKey(Schema.Boolean),
@@ -147,7 +160,11 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   projectProviderInstanceOverrides: Schema.optionalKey(Schema.Boolean),
   threadSnooze: Schema.optionalKey(Schema.Boolean),
   /** Serves `orchestration.forceStopThread`; hide Force stop where it is absent. */
+  /** Pictures of pages before and after a run. */
+  pageChanges: Schema.optionalKey(Schema.Boolean),
   threadForceStop: Schema.optionalKey(Schema.Boolean),
+  /** Saves the files after each step and serves `runSteps.*`. */
+  runSteps: Schema.optionalKey(Schema.Boolean),
   /** Serves `terminal.continueThread`; hide Continue in terminal where it is absent. */
   threadContinueInTerminal: Schema.optionalKey(Schema.Boolean),
   nativeTerminalAgents: Schema.optionalKey(ForwardCompatibleArray(NativeTerminalAgent)),
@@ -224,6 +241,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   peerLinks: Schema.optionalKey(Schema.Boolean),
   /** Pairs with other computers by code; the pairing protocol it speaks. */
   pairing: Schema.optionalKey(Schema.Int),
+  /** Serves `home.*` and starts a copy from a project's present files (`includeChanges`). */
+  resultHome: Schema.optionalKey(Schema.Boolean),
   /** Takes workers from other computers; the version of that exchange. */
   swarmWorkers: Schema.optionalKey(Schema.Int),
   /** Thread shells carry `handoffBlocked`. Older servers hide held runs from the shell and never
@@ -270,10 +289,24 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   scheduledTaskThreadModes: Schema.optionalKey(Schema.Boolean),
   /** Server stores a scheduled task's `sendMode`; older servers drop it and always queue. */
   scheduledTaskSendMode: Schema.optionalKey(Schema.Boolean),
-  /** Server saves and runs scheduled task `gateScript`; older servers ignore it. */
-  scheduledTaskGateScripts: Schema.optionalKey(Schema.Boolean),
+  /** Answers `server.getChatUsage`. */
+  chatUsage: Schema.optionalKey(Schema.Boolean),
+  /** Answers `memory.list` and `memory.change` for a person. */
+  memoryNotes: Schema.optionalKey(Schema.Boolean),
+  /** Makes and removes the sample project, `sample.*`. */
+  sampleProject: Schema.optionalKey(Schema.Boolean),
   /** `projects.createNew` takes `parentPath` and `exactName`. */
   newProjectPlace: Schema.optionalKey(Schema.Boolean),
+  /** Server saves and runs scheduled task `gateScript`; older servers ignore it. */
+  scheduledTaskGateScripts: Schema.optionalKey(Schema.Boolean),
+  /** Server saves `whenAsleep` for scheduled tasks and answers `scheduledTasks.history`. */
+  scheduledTaskWhenAsleep: Schema.optionalKey(Schema.Boolean),
+  /** Server keeps prompts a person saved: `savedPrompts.*`. */
+  savedPrompts: Schema.optionalKey(Schema.Boolean),
+  /** Server saves `gateWhen` for scheduled tasks and answers `scheduledTasks.tryCheck`. */
+  scheduledTaskCheckChoice: Schema.optionalKey(Schema.Boolean),
+  /** Takes `queued-runs.join` and `queued-run.split`. */
+  queueJoin: Schema.optionalKey(Schema.Boolean),
   /** Server can transcribe 16 kHz mono PCM audio on the environment machine. */
   voiceTranscription: Schema.optionalKey(Schema.Boolean),
   cloudVoiceTranscription: Schema.optionalKey(Schema.Boolean),
@@ -306,6 +339,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   guestShareList: Schema.optionalKey(Schema.Boolean),
   /** `review.getDiffPreview` answers a group of `files`; older servers ignore the list. */
   reviewFileGroups: Schema.optionalKey(Schema.Boolean),
+  /** Answers `review.getOrder`, the change in parts by importance. */
+  reviewOrder: Schema.optionalKey(Schema.Boolean),
   /** Reads linked GitLab issues through `issues.summaries`. */
   gitLabIssueSummaries: Schema.optionalKey(Schema.Boolean),
   /** Keeps more than one account per standalone issue tracker; older servers keep one. */

@@ -70,6 +70,15 @@ describe("resolvePastedPath", () => {
     expect(resolvePastedPath(previous, next)).toBe(next);
   });
 
+  it.each([
+    ["~/projects/notes", "~/projects/notes"],
+    ["/srv/notes", "/srv/notes"],
+    ["projects/notes", "~/projects/notes"],
+  ])("takes %s typed into a box that holds the home folder", (typed, expected) => {
+    const box = [...typed].reduce((text, char) => resolvePastedPath(text, text + char), "~/");
+    expect(box).toBe(expected);
+  });
+
   it.each(["/Users/me/a\\ b", "'/Users/me/My Code'"])(
     "leaves %s typed one character at a time",
     (typed) => {

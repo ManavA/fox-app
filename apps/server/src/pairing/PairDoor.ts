@@ -113,7 +113,7 @@ const linkRoute = (method: string | undefined, target: string | undefined) => {
 };
 
 /** What a proxy in front of this server would say. Nobody but that proxy may. */
-const isProxyHeader = (name: string) =>
+export const isProxyHeader = (name: string) =>
   name === "forwarded" ||
   name === "cookie" ||
   name.startsWith("x-forwarded-") ||

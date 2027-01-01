@@ -66,7 +66,7 @@ export function LinkAccessPicker({
         {m(selected.description)}{" "}
         <T>
           An agent never gets more access there than its own mode here. Below full access, it can
-          change only chats this link started, not that machine's own chats, projects or settings.
+          change only chats this link started, not that computer's own chats, projects or settings.
         </T>
       </p>
     </div>

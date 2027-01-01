@@ -1,9 +1,7 @@
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { motionTiming } from "../../motion";
 import { useLayoutEffect, useRef } from "react";
-import {
-  DRAFT_HERO_TRANSITION_ANIMATION_ID,
-  DRAFT_HERO_TRANSITION_EASING,
-} from "./draftHeroTransition";
+import { DRAFT_HERO_TRANSITION_ANIMATION_ID } from "./draftHeroTransition";
 
 export function useDraftHeroLayoutTransition(
   isDraftHeroState: boolean,
@@ -50,7 +48,7 @@ export function useDraftHeroLayoutTransition(
           ],
           {
             duration: animationDurationMs,
-            easing: DRAFT_HERO_TRANSITION_EASING,
+            easing: motionTiming("move").easing,
           },
         );
         animation.id = DRAFT_HERO_TRANSITION_ANIMATION_ID;

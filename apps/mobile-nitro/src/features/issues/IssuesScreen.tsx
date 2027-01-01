@@ -232,36 +232,36 @@ function issueListModel(input: {
       ? {
           icon: "git.issue",
           title: query ? m(msg("No results")) : m(msg("No matching issues")),
-          detail: m(msg("Issues from your environments' projects appear here.")),
+          detail: m(msg("Issues from your computers' projects appear here.")),
         }
       : scopedCapable.length > 0
         ? {
             icon: "wifi.slash",
-            title: m(msg("Environment offline")),
+            title: m(msg("Computer offline")),
             detail: m(msg("Reconnect to load issues.")),
           }
         : project !== null && reachable.length > 0
           ? {
               icon: "git.issue",
               title: query ? m(msg("No results")) : m(msg("No matching issues")),
-              detail: m(msg("Issues from your environments' projects appear here.")),
+              detail: m(msg("Issues from your computers' projects appear here.")),
             }
           : capable.length > 0
             ? {
                 icon: "wifi.slash",
-                title: m(msg("Environment offline")),
+                title: m(msg("Computer offline")),
                 detail: m(msg("Reconnect to load issues.")),
               }
             : environments.length > 0
               ? {
                   icon: "git.issue",
                   title: m(msg("Issues unavailable")),
-                  detail: m(msg("Update the environment's T3 Code server to browse issues.")),
+                  detail: m(msg("Update the computer's T3 Code server to browse issues.")),
                 }
               : {
                   icon: "git.issue",
-                  title: m(msg("Connect an environment")),
-                  detail: m(msg("Add an environment in Settings to browse its issues.")),
+                  title: m(msg("Connect a computer")),
+                  detail: m(msg("Add a computer in Settings to browse its issues.")),
                 };
   return {
     entries,

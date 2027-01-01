@@ -39,12 +39,14 @@ export function preserveReadingPosition(
   let width: number | null = null;
   let anchor: { range: Range; top: number; container: Node } | null = null;
   let frame: number | null = null;
+  let scrolled = false;
 
   const capture = () => {
+    scrolled = scroller.scrollTop !== 0;
     width ??= scroller.clientWidth;
     if (frame !== null || scroller.clientWidth !== width) return;
     anchor = null;
-    if (!enabled() || scroller.scrollTop === 0) return;
+    if (!enabled() || !scrolled) return;
     const box = scroller.getBoundingClientRect();
     const selection =
       scroller.isContentEditable && document.activeElement === scroller
@@ -115,9 +117,14 @@ export function preserveReadingPosition(
     });
   });
   scroller.addEventListener("scroll", capture, { passive: true });
-  scroller.addEventListener("input", capture);
+  // Text that never scrolled has no place to keep, and reading it here would lay the page out
+  // once more for every key.
+  const captureEdit = () => {
+    if (scrolled) capture();
+  };
+  scroller.addEventListener("input", captureEdit);
   const captureSelection = () => {
-    if (document.activeElement === scroller) capture();
+    if (scrolled && document.activeElement === scroller) capture();
   };
   if (scroller.isContentEditable) document.addEventListener("selectionchange", captureSelection);
   const interrupt = () => {
@@ -136,7 +143,7 @@ export function preserveReadingPosition(
     stop();
     if (frame !== null) cancelAnimationFrame(frame);
     scroller.removeEventListener("scroll", capture);
-    scroller.removeEventListener("input", capture);
+    scroller.removeEventListener("input", captureEdit);
     document.removeEventListener("selectionchange", captureSelection);
     scroller.removeEventListener("wheel", interrupt);
     scroller.removeEventListener("touchmove", interrupt);

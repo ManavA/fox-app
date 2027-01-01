@@ -16,7 +16,9 @@ import * as PhoneAddress from "./phoneAlerts/PhoneAddress.ts";
 import * as PhoneAlerts from "./phoneAlerts/PhoneAlerts.ts";
 import * as PhoneAlertsHttp from "./phoneAlerts/http.ts";
 import * as SkillLearning from "./savedSkills/SkillLearning.ts";
+import * as DecisionEngine from "./decisionEngine/DecisionEngine.ts";
 import * as LessonMemory from "./savedSkills/LessonMemoryService.ts";
+import * as SavedPrompts from "./savedSkills/SavedPrompts.ts";
 import * as SavedSkills from "./savedSkills/SavedSkills.ts";
 import * as MilestoneHub from "./milestones/MilestoneHub.ts";
 import * as OrchestrationMilestones from "./milestones/OrchestrationMilestones.ts";
@@ -50,6 +52,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as KeepAwake from "./background/KeepAwake.ts";
+import * as RebootWork from "./background/RebootWork.ts";
 import * as HostTimeZone from "./scheduling/HostTimeZone.ts";
 import * as ServerConfig from "./config.ts";
 import { withRootRequestSpans, withUntracedRequests } from "./http.ts";
@@ -129,6 +132,7 @@ import * as TerminalManager from "./terminal/Manager.ts";
 import * as McpHttpServer from "./mcp/McpHttpServer.ts";
 import * as PeerForwarding from "./peer/PeerForwarding.ts";
 import * as RemoteDelegation from "./peer/RemoteDelegation.ts";
+import * as Goals from "./goals/Goals.ts";
 import * as Swarms from "./swarm/Swarms.ts";
 import * as LaunchNotices from "./mcp/LaunchNotices.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
@@ -141,6 +145,7 @@ import * as FoxPerson from "./pairing/FoxPerson.ts";
 import * as EndedWork from "./pairing/endedWork.ts";
 import * as MemorySync from "./pairing/MemorySync.ts";
 import * as PairDoor from "./pairing/PairDoor.ts";
+import * as BrowserLinks from "./pairing/BrowserLinks.ts";
 import * as PairedComputers from "./pairing/PairedComputers.ts";
 import * as PairFinder from "./pairing/PairFinder.ts";
 import * as PairKeys from "./pairing/PairKeys.ts";
@@ -160,6 +165,8 @@ import * as McpSignInNotices from "./mcp/McpSignInNotices.ts";
 import * as McpGatewayHttp from "./mcp/McpGatewayHttp.ts";
 import * as PreviewAutomationBroker from "./mcp/PreviewAutomationBroker.ts";
 import * as ComputerControl from "./computerControl/ComputerControl.ts";
+import * as TaskRecorder from "./computerControl/TaskRecorder.ts";
+import * as TaughtTasks from "./taughtTasks/TaughtTasks.ts";
 import * as ComputerHelper from "./computerControl/ComputerHelper.ts";
 import * as DesktopComputerChannel from "./computerControl/DesktopComputerChannel.ts";
 import * as DeviceService from "./device/DeviceService.ts";
@@ -175,6 +182,9 @@ import * as PreviewBrowser from "./preview/PreviewBrowser.ts";
 import * as Foxdb from "./project/Foxdb.ts";
 import * as Fox from "./fox/Fox.ts";
 import * as FoxAgents from "./fox/FoxAgents.ts";
+import * as FoxFind from "./fox/FoxFind.ts";
+import * as FoxMemory from "./fox/FoxMemory.ts";
+import * as SampleProject from "./sample/SampleProject.ts";
 import * as FoxRead from "./fox/FoxRead.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import * as GitManager from "./git/GitManager.ts";
@@ -203,10 +213,14 @@ import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import * as ProjectFaviconResolver from "./project/ProjectFaviconResolver.ts";
 import * as T3ProjectFileLoader from "./project/T3ProjectFileLoader.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
+import * as ResultHome from "./home/ResultHome.ts";
 import * as FoxCheck from "./project/FoxCheck.ts";
 import * as FoxCodeGraph from "./project/FoxCodeGraph.ts";
 import * as FoxWorkspace from "./project/FoxWorkspace.ts";
 import * as CollisionGuard from "./fox/CollisionGuardService.ts";
+import * as RunStepRecorder from "./runSteps/RunStepRecorder.ts";
+import * as RunStepsRpc from "./runSteps/wsRpc.ts";
+import * as PageChanges from "./pageChanges/PageChanges.ts";
 import * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
 import * as WorkspaceFolders from "./workspace/WorkspaceFolders.ts";
 import * as LayoutCommandApprovals from "./workspace/LayoutCommandApprovals.ts";
@@ -225,11 +239,13 @@ import * as VcsProvisioningService from "./vcs/VcsProvisioningService.ts";
 import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
 import * as ProjectCloneTracker from "./project/ProjectCloneTracker.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
+import * as ReviewOrder from "./review/ReviewOrder.ts";
 import * as ReviewService from "./review/ReviewService.ts";
 import * as SourceControlProviderRegistry from "./sourceControl/SourceControlProviderRegistry.ts";
 import * as PullRequestReadCache from "./pullRequest/PullRequestReadCache.ts";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import * as SourceControlRepositoryService from "./sourceControl/SourceControlRepositoryService.ts";
+import * as WorktreeCopyFiles from "./project/WorktreeCopyFiles.ts";
 import * as WorktreeSetupTracker from "./project/WorktreeSetupTracker.ts";
 import * as Observability from "./observability/Observability.ts";
 import * as HeapSnapshot from "./observability/HeapSnapshot.ts";
@@ -302,6 +318,7 @@ import * as MuseUsageHome from "@t3tools/provider-muse/server/MuseUsageHome";
 import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAccountReader";
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
 import * as UsageService from "./usage/UsageService.ts";
+import * as ChatUsageService from "./usage/ChatUsageService.ts";
 import * as WrappedService from "./wrapped/WrappedService.ts";
 import * as CodexUsageHistory from "./usage/CodexUsageHistory.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
@@ -590,10 +607,16 @@ const layerGitManager = GitManager.layer.pipe(
   Layer.provide(Layer.merge(ProjectionStoreV2.layer, ProjectStore.layer)),
   Layer.provide(layerPullRequestService.pipe(Layer.provide(RuntimeLayer.layerProjectService))),
   Layer.provideMerge(RuntimeLayer.layerProjectSetupScriptRunner),
+  Layer.provideMerge(WorktreeCopyFiles.layer),
   Layer.provideMerge(WorktreeSetupTracker.layer),
   Layer.provideMerge(GitVcsDriver.layer),
   Layer.provideMerge(layerSourceControlProviderRegistry),
-  Layer.provideMerge(TextGeneration.layer.pipe(Layer.provide(layerSourceControlProviderRegistry))),
+  Layer.provideMerge(
+    TextGeneration.layerWithLocalGeneration.pipe(
+      Layer.provide(layerSourceControlProviderRegistry),
+      Layer.provide(DecisionEngine.layer),
+    ),
+  ),
 );
 
 const layerGit = Layer.empty.pipe(
@@ -669,7 +692,8 @@ const layerDevice = DeviceService.layer.pipe(
   Layer.provide(NetService.layer),
 );
 
-const layerComputerControl = ComputerControl.layer.pipe(
+const layerComputerControl = TaskRecorder.layer.pipe(
+  Layer.provideMerge(ComputerControl.layer),
   Layer.provide(ComputerHelper.layer),
   Layer.provideMerge(SuperAgentMode.layer),
   Layer.provide(DesktopComputerChannel.layer),
@@ -1001,6 +1025,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       ThreadSearch.layer,
       PendingSettleScripts.layer,
       WrappedService.layer,
+      ChatUsageService.layer,
     ),
   ),
   Layer.provideMerge(SecretCheck.layer),
@@ -1019,7 +1044,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       layerComputerControl,
       layerFolderPrograms,
       layerFoxAgents,
-      LessonMemory.layer,
+      LessonMemory.layer.pipe(Layer.provide(DecisionEngine.layer)),
+      DecisionEngine.layer,
     ),
   ),
   Layer.provideMerge(HistoryReads.layer.pipe(Layer.provideMerge(layerPersistence))),
@@ -1099,9 +1125,12 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
 
 const layerFoxProjectQueries = Layer.mergeAll(
   Fox.layer,
+  FoxFind.layer,
   FoxRead.layer,
+  FoxMemory.layer,
+  SampleProject.layer,
   FoxCodeGraph.layer,
-  FoxCheck.layer,
+  FoxCheck.layer.pipe(Layer.provide(DecisionEngine.layer)),
 ).pipe(
   Layer.provideMerge(FoxWorkspace.layer),
   Layer.provide(ProcessRunner.layer),
@@ -1118,12 +1147,15 @@ const layerPhoneAlerts = Layer.effectDiscard(
   Layer.provide(ProjectionStoreV2.layer),
 );
 
-const layerSavedSkills = SavedSkills.layer.pipe(Layer.provide(ProcessRunner.layer));
+const layerSavedSkills = Layer.merge(
+  SavedSkills.layer.pipe(Layer.provide(ProcessRunner.layer)),
+  SavedPrompts.layer,
+);
 
 const layerRuntimeDependencies = Layer.merge(
   layerPhoneAlerts,
   SkillLearning.layer.pipe(
-    Layer.provideMerge(layerSavedSkills),
+    Layer.provideMerge(TaughtTasks.layer.pipe(Layer.provideMerge(layerSavedSkills))),
     Layer.provide(ProjectionStoreV2.layer),
     Layer.provide(ProcessRunner.layer),
     Layer.provide(layerHostPowerMonitor),
@@ -1249,16 +1281,29 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(
     Layer.merge(
       PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
-      Swarms.layer.pipe(
-        Layer.provide(FoxWorkspace.layer),
-        Layer.provide(ProcessRunner.layer),
-        Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
+      Layer.mergeAll(
+        Goals.layer.pipe(Layer.provide(ProcessRunner.layer)),
+        RunStepsRpc.layerServices.pipe(Layer.provideMerge(RunStepRecorder.layer)),
+        ReviewOrder.layer.pipe(Layer.provide(FoxWorkspace.layer)),
+      ).pipe(
         Layer.provide(ProjectionStoreV2.layer),
+        Layer.provide(RuntimeLayer.layerCheckpointServiceProvided),
+        Layer.provide(ProcessRunner.layer),
         Layer.provideMerge(
-          CollisionGuard.layer.pipe(
-            Layer.provide(ProjectionStoreV2.layer),
+          Swarms.layer.pipe(
+            Layer.provide(DecisionEngine.layer),
             Layer.provide(FoxWorkspace.layer),
             Layer.provide(ProcessRunner.layer),
+            Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
+            Layer.provide(ProjectionStoreV2.layer),
+            Layer.provideMerge(ResultHome.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
+            Layer.provideMerge(
+              CollisionGuard.layer.pipe(
+                Layer.provide(ProjectionStoreV2.layer),
+                Layer.provide(FoxWorkspace.layer),
+                Layer.provide(ProcessRunner.layer),
+              ),
+            ),
           ),
         ),
       ),
@@ -1291,7 +1336,9 @@ const layerMakeRoutes = Layer.mergeAll(
   // Share the service so HTTP/WS clients single-flight reads and invalidate each other's cached patches.
   Layer.provide(layerPullRequestService),
   Layer.provide(layerThreadIssueService),
-  Layer.provide(layerIssueService),
+  Layer.provide(
+    Layer.merge(layerIssueService, PageChanges.layer.pipe(Layer.provide(NetService.layer))),
+  ),
   // The same activity instance RunExecutionService reports to, by layer memoization.
   Layer.provide(
     ServerBrowser.layer.pipe(
@@ -1303,7 +1350,12 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(
     Layer.mergeAll(PeerForwarding.layer, PeerThreadRelay.layer, PeerClientPairing.layer).pipe(
       Layer.provideMerge(PeerMcpClient.layer),
-      Layer.provideMerge(PairedComputers.layer.pipe(Layer.provideMerge(PairedWorkers.layer))),
+      Layer.provideMerge(
+        Layer.merge(
+          PairedComputers.layer.pipe(Layer.provideMerge(PairedWorkers.layer)),
+          BrowserLinks.layer,
+        ),
+      ),
       Layer.provideMerge(
         MemorySync.layer.pipe(
           Layer.provide(FoxPerson.layer.pipe(Layer.provide(ProcessRunner.layer))),
@@ -1312,6 +1364,7 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provideMerge(PeerLinks.layer),
       Layer.provideMerge(
         Layer.merge(PairFinder.layer, PairRelay.layer).pipe(
+          Layer.provideMerge(BrowserLinks.layerPage),
           Layer.provideMerge(Layer.mergeAll(PairKeys.layer, PairDoor.layer)),
         ),
       ),
@@ -1694,7 +1747,16 @@ export const layerApplication = Layer.unwrap(
         ],
         { concurrency: "unbounded" },
       ).pipe(Effect.asVoid),
-    }).pipe(Layer.provideMerge(layerRuntimeDependencies), Layer.provide(layerLauncher));
+    }).pipe(
+      Layer.provideMerge(
+        RebootWork.layer.pipe(
+          Layer.provide(Layer.mergeAll(ProjectionStoreV2.layer, ProcessRunner.layer)),
+          Layer.provide(layerPersistence),
+        ),
+      ),
+      Layer.provideMerge(layerRuntimeDependencies),
+      Layer.provide(layerLauncher),
+    );
 
     const layerRoutes = HttpRouter.serve(layerMakeRoutes.pipe(Layer.provide(layerLauncher)), {
       disableLogger: !config.logWebSocketEvents,

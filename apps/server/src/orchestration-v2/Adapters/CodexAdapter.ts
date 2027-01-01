@@ -992,9 +992,30 @@ const codexTurnPermissions = Effect.fnUntraced(function* (
 export interface CodexStateAccess {
   /** This Codex takes the permission profiles of `codexStateProtection`. */
   readonly hasProfiles: boolean;
+  /** False where an administrator allows no writable sandbox, or Codex could not tell. */
+  readonly mayWriteSupervised: boolean;
   /** False where writing in the thread's folders would reach Fox's files too. */
   readonly canWrite: boolean;
 }
+
+/**
+ * Whether Codex asks before each command and patch of this turn. It runs an approved command in the
+ * turn's own sandbox, so that sandbox has to allow writing.
+ */
+const writesAfterApproval = (runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy) =>
+  runtimePolicy.runtimeMode === "approval-required" &&
+  runtimePolicy.interactionMode !== "plan" &&
+  runtimePolicy.approvalPolicy === undefined &&
+  runtimePolicy.sandboxPolicy === undefined;
+
+// Codex tells its newer models nothing about escalation under `untrusted`. With a profile that hides
+// files, an approved escalation opens the other folders but never the network.
+const supervisedInstructions = (hasProfiles: boolean) =>
+  `Commands can write only in the project folder, not in its \`.git\`, and have no network: for a command that ${hasProfiles ? "writes elsewhere" : "needs more"}, set \`sandbox_permissions\` to \`require_escalated\` on the first try, with a short \`justification\`, and the user is asked once.${hasProfiles ? " Escalated commands have no network either: when one needs it, tell the user to choose Full access." : ""}`;
+
+const CODEX_SANDBOX_DENIAL = "Command denied by sandbox";
+const SANDBOX_DENIAL_HELP =
+  "If this needs access outside the project, ask the agent to request it, or choose Full access.";
 
 /** The thread's sandbox: today's policy, or a profile that also guards Fox's own files. */
 function codexTurnSandbox(
@@ -1009,8 +1030,19 @@ function codexTurnSandbox(
   ) {
     return sandboxPolicy === undefined ? {} : { sandboxPolicy };
   }
-  const writes = sandboxPolicy.type === "workspaceWrite" && access.canWrite;
-  if (!access.hasProfiles) return { sandboxPolicy: writes ? sandboxPolicy : { type: "readOnly" } };
+  const supervised = access.mayWriteSupervised && writesAfterApproval(runtimePolicy);
+  const writes = access.canWrite && (sandboxPolicy.type === "workspaceWrite" || supervised);
+  if (!access.hasProfiles) {
+    if (!writes) return { sandboxPolicy: { type: "readOnly" } };
+    if (sandboxPolicy.type === "workspaceWrite") return { sandboxPolicy };
+    const writableRoots = [...new Set(runtimePolicy.workspace?.extraRoots ?? [])];
+    return {
+      sandboxPolicy: {
+        type: "workspaceWrite",
+        ...(writableRoots.length === 0 ? {} : { writableRoots }),
+      },
+    };
+  }
   return {
     permissions: writes ? CODEX_WORKSPACE_PROFILE : CODEX_READ_ONLY_PROFILE,
     ...(runtimePolicy.cwd === null
@@ -1171,12 +1203,25 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
       workspaceInstructions === ""
         ? undefined
         : { t3_code_workspace: { kind: "application" as const, value: workspaceInstructions } };
+    const turnSandbox = codexTurnSandbox(input.runtimePolicy, sandboxPolicy, input.stateAccess);
+    const supervisedContext =
+      writesAfterApproval(input.runtimePolicy) &&
+      (turnSandbox.permissions === CODEX_WORKSPACE_PROFILE ||
+        turnSandbox.sandboxPolicy?.type === "workspaceWrite")
+        ? {
+            t3_code_supervised: {
+              kind: "application" as const,
+              value: supervisedInstructions(turnSandbox.permissions !== undefined),
+            },
+          }
+        : undefined;
     const additionalContext =
       t3Context === undefined &&
       workspaceContext === undefined &&
+      supervisedContext === undefined &&
       Object.keys(appContext).length === 0
         ? undefined
-        : { ...t3Context, ...workspaceContext, ...appContext };
+        : { ...t3Context, ...workspaceContext, ...supervisedContext, ...appContext };
     return yield* decodeCodexTurnStartParams({
       threadId: input.nativeThreadId,
       input: input.codexInput,
@@ -1189,7 +1234,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
       // Omitting the reviewer on resume preserves the previous Auto reviewer.
       approvalsReviewer,
       ...(approvalPolicy === undefined ? {} : { approvalPolicy }),
-      ...codexTurnSandbox(input.runtimePolicy, sandboxPolicy, input.stateAccess),
+      ...turnSandbox,
       ...(effort === undefined ? {} : { effort }),
       ...(serviceTier === undefined ? {} : { serviceTier }),
       // Codex keeps no per-thread choice for this, so every turn must carry it.
@@ -3105,6 +3150,13 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           ),
         );
         const unmanaged = Effect.map(requirements, (found) => found === null);
+        const mayWriteSupervised = Effect.map(
+          requirements,
+          (found) =>
+            found !== undefined &&
+            (found?.allowedSandboxModes == null ||
+              found.allowedSandboxModes.includes("workspace-write")),
+        );
         const stateProtection = yield* Effect.cached(
           Effect.gen(function* () {
             yield* ensureInitialized;
@@ -5764,7 +5816,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           const output =
             autoReviewDenial !== undefined && !item.aggregatedOutput
               ? autoReviewDenial
-              : item.aggregatedOutput;
+              : item.aggregatedOutput === CODEX_SANDBOX_DENIAL &&
+                  writesAfterApproval(context.input.runtimePolicy) &&
+                  !readOnlyForState.has(context.providerThread.nativeThreadRef?.nativeId ?? "")
+                ? `${CODEX_SANDBOX_DENIAL}. ${SANDBOX_DENIAL_HELP}`
+                : item.aggregatedOutput;
           const turnItem: OrchestrationV2TurnItem = {
             id: turnItemId,
             threadId: context.projectionThreadId,
@@ -7223,9 +7279,14 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   const commands = (yield* Ref.get(runningCommandItemsByTurn)).get(
                     context.nativeTurnId,
                   );
-                  if (commands !== undefined) {
-                    context.closedCommandItemIds = new Set(commands.keys());
-                  }
+                  const cancelled = (yield* Ref.get(unknownOutcomeCommandItemsByTurn)).get(
+                    context.nativeTurnId,
+                  );
+                  context.closedCommandItemIds = new Set([
+                    ...(context.closedCommandItemIds ?? []),
+                    ...(commands?.keys() ?? []),
+                    ...(cancelled ?? []),
+                  ]);
                   yield* terminalizeRunningCommandItems(
                     context,
                     context.nativeTurnId,
@@ -7233,6 +7294,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     completedAt,
                   );
                   yield* Ref.update(runningCommandItemsByTurn, (current) => {
+                    const updated = new Map(current);
+                    updated.delete(context.nativeTurnId);
+                    return updated;
+                  });
+                  yield* Ref.update(unknownOutcomeCommandItemsByTurn, (current) => {
                     const updated = new Map(current);
                     updated.delete(context.nativeTurnId);
                     return updated;
@@ -9973,12 +10039,20 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               ...(workspace?.extraRoots ?? []),
             ]);
             const { runtimeMode, sandboxPolicy } = turnInput.runtimePolicy;
-            const isLimitedWriter = runtimeMode === "auto-accept-edits" || runtimeMode === "auto";
+            const isLimitedWriter =
+              runtimeMode === "auto-accept-edits" ||
+              runtimeMode === "auto" ||
+              (hasProfiles && writesAfterApproval(turnInput.runtimePolicy));
             if (canWrite || !isLimitedWriter || sandboxPolicy !== undefined) {
               readOnlyForState.delete(threadId);
             } else if (!readOnlyForState.has(threadId)) readOnlyForState.set(threadId, "untold");
             const turnStartParams = yield* buildCodexTurnStartParams({
-              stateAccess: { hasProfiles, canWrite },
+              stateAccess: {
+                hasProfiles,
+                mayWriteSupervised:
+                  writesAfterApproval(turnInput.runtimePolicy) && (yield* mayWriteSupervised),
+                canWrite,
+              },
               cyberAccess: codexCyberAccess(models, turnInput.modelSelection.model),
               models,
               nativeThreadId: threadId,

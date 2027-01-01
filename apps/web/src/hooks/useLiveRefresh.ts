@@ -72,6 +72,31 @@ function watchInteraction(resume: () => void): () => void {
   };
 }
 
+/** Reports when nobody has used Fox for some minutes, and at once when somebody returns. */
+export function watchPersonAway(
+  report: (away: boolean) => void,
+  usedElsewhere: () => boolean = () => false,
+): () => void {
+  let timer: ReturnType<typeof setTimeout>;
+  const check = () => {
+    const left = usedElsewhere()
+      ? LIVE_REFRESH_IDLE_AFTER_MS
+      : lastInteractedAt + LIVE_REFRESH_IDLE_AFTER_MS - Date.now();
+    if (left > 0) timer = setTimeout(check, left);
+    else report(true);
+  };
+  const stop = watchInteraction(() => {
+    clearTimeout(timer);
+    report(false);
+    check();
+  });
+  check();
+  return () => {
+    clearTimeout(timer);
+    stop();
+  };
+}
+
 export function useLiveRefresh(
   /** Returns `false` when it skipped the read, so the skip starts no cooldown. */
   refresh: (() => boolean | void) | null,

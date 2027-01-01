@@ -4,6 +4,7 @@ import {
   fillNewTaskWorkspaceBranch,
   filterNewTaskBranches,
   resolveNewTaskBranchWorktreePath,
+  resolveNewTaskDraftWorkspace,
   resolveNewTaskWorkspaceSelection,
 } from "./new-task-context-presentation";
 
@@ -79,4 +80,35 @@ describe("filterNewTaskBranches", () => {
       ]);
     }
   });
+});
+
+it("starts an untouched draft in a copy of the present files while an agent works in the folder", () => {
+  const branches = [
+    { name: "main", current: false, isDefault: true },
+    { name: "work", current: true, isDefault: false },
+  ];
+  const resolve = (
+    selection: Parameters<typeof resolveNewTaskDraftWorkspace>[0]["selection"],
+    ownCopy = true,
+  ) =>
+    resolveNewTaskDraftWorkspace({
+      selection,
+      canChooseWorkspace: true,
+      defaultMode: "local",
+      defaultModeSettled: true,
+      isGitRepo: true,
+      branches,
+      projectCwd: "/repo",
+      ownCopy,
+    });
+  expect(resolve(undefined)).toMatchObject({
+    mode: "worktree",
+    branch: "work",
+    startFromOrigin: false,
+    includeChanges: true,
+  });
+  expect(resolve(undefined, false).mode).toBe("local");
+  const chosen = resolve({ mode: "local", branch: null, worktreePath: null });
+  expect(chosen.mode).toBe("local");
+  expect(chosen.includeChanges).toBeUndefined();
 });

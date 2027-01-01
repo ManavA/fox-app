@@ -8,7 +8,8 @@ consume the runtime. Keeping retry and session ownership here prevents competing
 
 - The [supervisor](../../packages/client-runtime/src/connection/supervisor.ts) is the sole owner of
   transport retries. Endpoint resolution and opening an RPC session are single attempts. Transient
-  failures use jittered, capped exponential backoff that a short-lived connection does not reset;
+  failures use jittered, capped exponential backoff that a short-lived connection does not reset.
+  While the person can see the app, a host that was connected before is tried at least every 5 s;
   offline and auth failures wait for an explicit wakeup.
 - A better route connects beside the live session, which ends only once the new one is ready. That
   is what makes it safe to reconnect over the last working route first, whatever the saved order:
@@ -19,8 +20,13 @@ consume the runtime. Keeping retry and session ownership here prevents competing
   one exception: a socket that died during suspension can give no close event. On mobile resume
   or desktop system wake, a slow probe races a replacement connection. A successful probe keeps
   the existing subscriptions because the socket has delivered all earlier updates. Desktop uses
-  Electron's resume event because the window can stay visible across sleep. Ordinary visibility
-  changes still give a busy host time to answer.
+  Electron's resume event because the window can stay visible across sleep.
+- **A dead line can look open.** A network can swallow packets without a close or offline event.
+  In a visible window the session pings every 5 s and gives up after 10 s, against 10 s and 15 s
+  otherwise. A window that becomes visible again pings at once and replaces a socket that stays
+  silent for 3 s. A busy host still answers that ping, so its socket and requests stay. A dial sent
+  into a dead network can hang as well: after 2 s the supervisor asks the host over HTTP each
+  second, and dials once more when it answers.
 - On phones, reconnects stop soon after the app goes to the background and resume when it is
   opened. The system can cut a closed app's sockets whenever it suspends it, and reconnecting then
   only costs battery and data. A move to a better route still goes through. Work that goes on in

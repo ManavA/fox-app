@@ -15,6 +15,7 @@ import {
   FolderIcon,
   ImageIcon,
   KeyRoundIcon,
+  MessageSquareTextIcon,
   PaperclipIcon,
   PlayIcon,
   XIcon,
@@ -180,7 +181,7 @@ function SnapShotAttachmentFrame({
       className={cn(
         animateArrival &&
           !animationId &&
-          "origin-center transition-[opacity,scale] duration-300 ease-drawer starting:scale-95 starting:opacity-0 motion-reduce:transition-none motion-reduce:starting:scale-100 motion-reduce:starting:opacity-100",
+          "origin-center transition-[opacity,scale] starting:scale-95 starting:opacity-0 motion-reduce:transition-none motion-reduce:starting:scale-100 motion-reduce:starting:opacity-100",
         className,
       )}
       {...props}
@@ -858,12 +859,15 @@ export function ComposerAttachButton({
   onOpenPicker,
   onPickFolder,
   onAddSecret,
+  onPrompts,
 }: {
   readonly onOpenPicker: () => void;
   /** Present when a folder can be attached; the button then opens a menu. */
   readonly onPickFolder?: (() => void) | undefined;
   /** Present when the environment can keep a key out of chat; the button then opens a menu. */
   readonly onAddSecret?: (() => void) | undefined;
+  /** Present when the environment keeps saved prompts; the button then opens a menu. */
+  readonly onPrompts?: (() => void) | undefined;
 }) {
   const gt = useGT();
   // The clip's weight sits in its upper loop; 1px down reads as centered on the row.
@@ -873,7 +877,7 @@ export function ComposerAttachButton({
       <span aria-hidden className="hidden app-terminal-look:inline">{gt`Attach`}</span>
     </>
   );
-  if (onPickFolder === undefined && onAddSecret === undefined) {
+  if (onPickFolder === undefined && onAddSecret === undefined && onPrompts === undefined) {
     return (
       <SharedTooltipTrigger
         render={
@@ -885,6 +889,7 @@ export function ComposerAttachButton({
             onPointerDown={(event) => event.preventDefault()}
             onClick={onOpenPicker}
             aria-label={gt`Attach files`}
+            data-calm-reveal=""
           />
         }
         label={
@@ -898,11 +903,13 @@ export function ComposerAttachButton({
     );
   }
   const label =
-    onAddSecret === undefined
-      ? gt`Attach files or a folder`
-      : onPickFolder === undefined
-        ? gt`Attach files or a secret`
-        : gt`Attach`;
+    onPrompts !== undefined
+      ? gt`Attach`
+      : onAddSecret === undefined
+        ? gt`Attach files or a folder`
+        : onPickFolder === undefined
+          ? gt`Attach files or a secret`
+          : gt`Attach`;
   return (
     <Menu>
       <SharedTooltipTrigger
@@ -914,6 +921,7 @@ export function ComposerAttachButton({
                 variant="ghost"
                 size="icon-sm"
                 aria-label={label}
+                data-calm-reveal=""
                 data-look-text-control=""
               />
             }
@@ -932,6 +940,12 @@ export function ComposerAttachButton({
           <MenuItem onClick={onPickFolder}>
             <FolderIcon />
             <T context="attach menu item, opens a folder picker">Folder…</T>
+          </MenuItem>
+        ) : null}
+        {onPrompts ? (
+          <MenuItem onClick={onPrompts}>
+            <MessageSquareTextIcon />
+            <T context="attach menu item, opens the list of saved prompts">Saved prompts…</T>
           </MenuItem>
         ) : null}
         {onAddSecret ? (

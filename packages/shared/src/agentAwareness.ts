@@ -101,7 +101,21 @@ export function subagentUserWait(
   };
 }
 
+/** What a waiting chat asks for, and nothing of the request itself: it can show on a lock screen. */
+export const AGENT_ASKS = [
+  "command",
+  "file-change",
+  "file-read",
+  "permission",
+  "app",
+  "question",
+  "approval",
+  "you",
+] as const;
+export type AgentAsks = (typeof AGENT_ASKS)[number];
+
 export interface AgentAwarenessState {
+  readonly asks?: AgentAsks;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly projectTitle: string;
@@ -193,6 +207,7 @@ export function projectThreadAwarenessV2(
     threadTitle: thread.title,
     phase,
     headline: headlineForPhase(phase),
+    ...asksForPhase(phase, thread.pendingRuntimeRequest),
     ...(detail === undefined ? {} : { detail }),
     modelTitle: thread.modelSelection.model,
     // A child's request leaves the parent's own timestamp alone. Alerts are
@@ -245,6 +260,26 @@ function resolveThreadAwarenessPhaseV2(
     case "cancelled":
     case "rolled_back":
       return null;
+  }
+}
+
+function asksForPhase(
+  phase: AgentAwarenessPhase,
+  request: ProjectThreadAwarenessV2Input["thread"]["pendingRuntimeRequest"],
+): { readonly asks?: AgentAsks } {
+  if (phase !== "waiting_for_approval" && phase !== "waiting_for_input") return {};
+  switch (request?.kind) {
+    case "command":
+    case "file-change":
+    case "file-read":
+    case "permission":
+      return { asks: request.kind };
+    case "mcp-elicitation":
+      return { asks: "app" };
+    case "user_input":
+      return { asks: request.userOnly === true ? "you" : "question" };
+    default:
+      return { asks: phase === "waiting_for_approval" ? "approval" : "you" };
   }
 }
 

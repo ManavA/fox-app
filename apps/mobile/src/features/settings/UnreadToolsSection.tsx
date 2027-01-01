@@ -30,7 +30,7 @@ export function UnreadToolsSection(props: {
             tone: "muted",
             text: [
               ...(named ? [m(title)] : []),
-              errorDisplayMessage(error, m) ?? gt`The environment request failed.`,
+              errorDisplayMessage(error, m) ?? gt`The computer request failed.`,
             ].join("\n"),
           }}
           action={pending ? gt`Checking…` : gt`Try again`}

@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { PortSchema, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { NodeId, PortSchema, PositiveInt, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 // A supervisor must not restart a server refused by the state-directory owner.
 export const SERVER_EXIT_CODE_STATE_DIR_OWNED = 78;
@@ -78,12 +78,54 @@ export const DESKTOP_SERVICE_ACTIVITY_PATH = "/api/desktop/activity";
 export const SERVICE_RESTART_PATH = "/api/service/restart";
 export const ServiceRestartInput = Schema.Struct({ targetVersion: TrimmedNonEmptyString });
 export const DESKTOP_HANDOFF_HEADER = "x-t3-desktop-handoff";
+/**
+ * For an update that has waited its day. Only turns and what agents wait for count as work then.
+ * "hold" also keeps new turns in their queues until the update is in or nobody asks any more.
+ */
+export const DESKTOP_HANDOFF_GAP_PARAM = "gap";
+export const DesktopHandoffGap = Schema.Literals(["look", "hold"]);
+export type DesktopHandoffGap = typeof DesktopHandoffGap.Type;
+
 /** Something a restart of the server would stop. "unknown" is work the server could not rule out. */
 export const RunningWork = Schema.Struct({
   kind: Schema.Literals(["chat", "terminal", "agent", "unknown"]),
   title: Schema.String,
+  /** When a turn or an agent's work began. */
+  since: Schema.optionalKey(Schema.String),
+  /** One of the update holders in the shared package, whose title a client can translate. */
+  holder: Schema.optionalKey(Schema.String),
+  subject: Schema.optionalKey(Schema.String),
 });
 export type RunningWork = typeof RunningWork.Type;
+
+export const OPEN_RUNNING_WORK_MENU_ACTION = "open-running-work";
+
+export const RunningWorkEntry = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("chat"),
+    title: Schema.String,
+    threadId: ThreadId,
+    since: Schema.String,
+  }),
+  Schema.Struct({
+    kind: Schema.Literals(["terminal", "agent"]),
+    title: Schema.String,
+    threadId: ThreadId,
+    terminalId: Schema.String,
+    lastActivity: Schema.String,
+    commandStartedAt: Schema.optionalKey(Schema.Finite),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("subagent"),
+    title: Schema.String,
+    threadId: ThreadId,
+    subagentId: NodeId,
+    since: Schema.String,
+    canStop: Schema.Boolean,
+  }),
+  Schema.Struct({ kind: Schema.Literal("unknown"), title: Schema.Literal("") }),
+]);
+export type RunningWorkEntry = typeof RunningWorkEntry.Type;
 
 export const DesktopServiceActivity = Schema.Struct({
   working: Schema.Boolean,

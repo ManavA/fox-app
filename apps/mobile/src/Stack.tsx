@@ -196,8 +196,8 @@ const { title: _compactBrandTitle, ...compactBrandHeaderOptions } = getCompactBr
 // route options stay plain objects because registerPresentedRoutes reads them at load.
 const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   Settings: msg("Settings"),
-  SettingsEnvironments: msg("Environments"),
-  SettingsEnvironmentDetail: msg("Environment"),
+  SettingsEnvironments: msg("Computers"),
+  SettingsEnvironmentDetail: msg("Computer"),
   SettingsAccess: msg("Sharing & access"),
   SettingsAccessClient: msg("Client"),
   SettingsAccessPermissions: msg("Your permissions"),
@@ -209,7 +209,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   })`Provider`,
   SettingsIssueTracker: msg("Issue tracker"),
   SettingsEnvironmentAgentBehavior: msg("Chats"),
-  SettingsWorktrees: msg("Worktrees"),
+  SettingsWorktrees: msg("Folder copies"),
   SettingsLabs: msg("Labs"),
   SettingsProviderAccounts: msg("Providers"),
   SettingsProviderEnvironments: msg("Account"),
@@ -222,7 +222,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsNotifications: msg("Notifications"),
   SettingsThreads: msg("Chats"),
   SettingsAbout: msg("About"),
-  SettingsEnvironmentNew: msg("Add Environment"),
+  SettingsEnvironmentNew: msg("Add Computer"),
   SettingsArchive: msg({ context: "noun, settings page of archived threads" })`Archive`,
   SettingsNavigation: msg("Navigation tabs"),
   SettingsThreadRows: msg("Chat rows"),
@@ -250,7 +250,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsUsage: msg("Usage"),
   ComponentCatalog: msg("UI components"),
   NewTaskProject: msg("Choose project"),
-  NewTaskEnvironment: msg("Environment"),
+  NewTaskEnvironment: msg("Computer"),
   NewTaskBranch: msg("Branch"),
   NewTaskRepositories: msg("Repositories"),
   AddProject: msg("Add project"),
@@ -258,8 +258,8 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   WorkflowRun: msg({ context: "noun, page title for one workflow run" })`Run`,
   SettingsLegal: msg("Legal"),
   ConnectOnboarding: msg`Set up ${{ product: "Fox Connect" }}`,
-  Connections: msg("Environments"),
-  ConnectionsNew: msg("Add Environment"),
+  Connections: msg("Computers"),
+  ConnectionsNew: msg("Add Computer"),
 };
 
 // Native stack takes a fraction of the safe height. Nitro keeps at least 620pt for the list and options.

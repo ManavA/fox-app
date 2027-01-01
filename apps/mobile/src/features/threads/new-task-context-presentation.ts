@@ -39,9 +39,9 @@ export function resolveNewTaskWorkspaceLabel(
   resolve: MessageResolver = mSource,
 ): string {
   if (input.workspaceMode === "worktree") {
-    return resolve(msg("New worktree"));
+    return resolve(msg("New folder copy"));
   }
-  return input.worktreePath ? resolve(msg("Current worktree")) : resolve(msg("Current checkout"));
+  return input.worktreePath ? resolve(msg("This folder copy")) : resolve(msg("Project folder"));
 }
 
 export function resolveNewTaskBranchWorktreePath(input: {
@@ -196,8 +196,27 @@ export function resolveNewTaskDraftWorkspace(input: {
   readonly tracksGitRepositories?: boolean | undefined;
   readonly branches: Parameters<typeof fillNewTaskWorkspaceBranch>[0]["branches"];
   readonly projectCwd: string | null;
-}): ComposerDraftWorkspaceSelection {
+  /** The folder is taken and the project gives a second chat its own copy. */
+  readonly ownCopy?: boolean;
+}): ComposerDraftWorkspaceSelection & { readonly includeChanges?: true } {
   const selection = input.canChooseWorkspace ? input.selection : undefined;
+  const present = input.branches.find((branch) => !branch.isRemote && branch.current);
+  if (
+    input.ownCopy === true &&
+    input.canChooseWorkspace &&
+    input.isGitRepo &&
+    present !== undefined &&
+    selection?.mode === undefined
+  ) {
+    return {
+      ...selection,
+      mode: "worktree",
+      branch: present.name,
+      worktreePath: null,
+      startFromOrigin: false,
+      includeChanges: true,
+    };
+  }
   return fillNewTaskWorkspaceBranch({
     selection: resolveNewTaskWorkspaceSelection({
       selection,

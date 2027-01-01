@@ -45,6 +45,11 @@ vi.mock("../components/ThreadGroupDialog", () => ({
   ungrouped: vi.fn(),
   useSetThreadGroups: () => vi.fn(),
 }));
+vi.mock("../components/home/resultHome", () => ({
+  readCanAddToProject: () => false,
+  useHomeKind: () => null,
+  useResultHomeActions: () => ({}),
+}));
 vi.mock("react", () => ({
   useCallback: (callback: unknown) => callback,
   useMemo: (factory: () => unknown) => factory(),

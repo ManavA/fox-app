@@ -71,7 +71,7 @@ describe("folderDropTarget", () => {
       { wslBackendId: "wsl:Ubuntu" },
     ],
     [
-      "a saved LAN server matching the host environment id",
+      "a saved LAN server matching the host computer id",
       {
         ...thinClient,
         hostEnvironmentId: environmentId,
@@ -107,7 +107,7 @@ describe("canFallbackLocalFileToPath", () => {
   it.each([
     ["local full-access", allowed, true],
     ["WSL full-access", { ...allowed, target: { wslBackendId: "wsl:Ubuntu" } }, true],
-    ["remote environment", { ...allowed, target: "remote" as const }, false],
+    ["remote computer", { ...allowed, target: "remote" as const }, false],
     ["auto mode", { ...allowed, runtimeMode: "auto" as const }, false],
     ["supervised mode", { ...allowed, runtimeMode: "approval-required" as const }, false],
     ["auto-accept-edits mode", { ...allowed, runtimeMode: "auto-accept-edits" as const }, false],

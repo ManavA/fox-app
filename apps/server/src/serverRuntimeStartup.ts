@@ -1,3 +1,4 @@
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { CommandId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { DEFAULT_MODEL } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -33,6 +34,7 @@ import * as Struct from "effect/Struct";
 
 import { WorkOrigin } from "./auth/WorkOrigin.ts";
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
+import * as RebootWork from "./background/RebootWork.ts";
 import * as ServerConfig from "./config.ts";
 import * as ServiceLauncherClient from "./cloud/serviceLauncherClient.ts";
 import * as DeviceService from "./device/DeviceService.ts";
@@ -41,8 +43,12 @@ import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as EffectWorker from "./orchestration-v2/EffectWorker.ts";
 import * as LegacyV1ThreadImporter from "./orchestration-v2/legacy/LegacyV1ThreadImporter.ts";
+import { noteStart } from "./persistence/databaseUse.ts";
+import { removeOldSafetyCopies } from "./persistence/safetyCopies.ts";
+import { BUILD_MIGRATION_HEAD } from "./persistence/Migrations.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as ProviderRuntimeRecovery from "./orchestration-v2/ProviderRuntimeRecoveryService.ts";
+import * as UpdateGap from "./orchestration-v2/UpdateGap.ts";
 import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
 import * as ThreadLaunch from "./orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
@@ -355,12 +361,15 @@ const resolveAutoBootstrapWelcomeTargets = Effect.gen(function* () {
   const threadLaunch = yield* ThreadLaunch.ThreadLaunchService;
   const path = yield* Path.Path;
 
+  const homeDirectory = yield* HostProcess.HomeDirectory;
+
   let bootstrapProjectId: ProjectId | undefined;
   let bootstrapThreadId: ThreadId | undefined;
   let bootstrapProjectCreated = false;
   let bootstrapThreadCreated = false;
 
-  if (serverConfig.autoBootstrapProjectFromCwd) {
+  // Started in the home folder, nobody chose a project, and agents would get everything in it.
+  if (serverConfig.autoBootstrapProjectFromCwd && serverConfig.cwd !== homeDirectory) {
     const threadModelSelection = getAutoBootstrapThreadModelSelection();
     const bootstrapped = yield* projects
       .bootstrap({
@@ -547,6 +556,7 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
   const keybindings = yield* Keybindings.Keybindings;
   const legacyV1ThreadImporter = yield* LegacyV1ThreadImporter.LegacyV1ThreadImporter;
   const providerRuntimeRecovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
+  const rebootWork = yield* Effect.serviceOption(RebootWork.RebootWork);
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
@@ -577,13 +587,16 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
       if (workerFiber !== null) {
         yield* Fiber.interrupt(workerFiber).pipe(Effect.ignore);
       }
+      yield* Option.getOrUndefined(rebootWork)?.capture ?? Effect.void;
       yield* providerRuntimeRecovery.prepareForShutdown.pipe(
         Effect.ensuring(providerSessions.shutdown),
       );
       // Provider sessions no longer need the device helpers. Keep the database alive for reconciliation.
       const [reconciliation] = yield* Effect.all(
         [
-          providerRuntimeRecovery.reconcile("shutdown"),
+          providerRuntimeRecovery
+            .reconcile("shutdown")
+            .pipe(Effect.provideService(UpdateGap.KeepsQueuedTurns, yield* UpdateGap.isNoted)),
           devices.stopLocalHelpers.pipe(
             Effect.withSpan("server.shutdown.deviceHelpers"),
             Effect.ignoreCause({ log: true }),
@@ -601,6 +614,16 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
       ),
     ),
   );
+
+  const startTurnsAfterUpdate = (updatedInGap: boolean) =>
+    UpdateGap.forget.pipe(
+      Effect.andThen(
+        updatedInGap ? orchestrator.resumeQueuedRuns : orchestrator.resumeRunsThatWaitedForUpdate,
+      ),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Failed to start turns that waited for an update", { cause }),
+      ),
+    );
 
   const startup = Effect.gen(function* () {
     yield* Effect.logDebug("startup phase: starting keybindings runtime");
@@ -646,6 +669,7 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
         },
       });
     }
+    const updatedInGap = yield* UpdateGap.isNoted;
     const { recovery, bootstrap: bootstrapTargets } = yield* runOrderedV2StartupPhases({
       importLegacyShells: runStartupPhase(
         "orchestration-v2.legacy-v1.import-shells",
@@ -657,7 +681,17 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
           ),
         ),
       ),
-      recover: runStartupPhase("orchestration-v2.recovery", providerRuntimeRecovery.recover),
+      recover: runStartupPhase(
+        "orchestration-v2.recovery",
+        Option.match(rebootWork, {
+          onNone: () => providerRuntimeRecovery.recover,
+          onSome: (reboot) =>
+            reboot.cutChats.pipe(
+              Effect.flatMap(providerRuntimeRecovery.recoverAfterReboot),
+              Effect.tap(({ continues }) => reboot.noteContinues(continues)),
+            ),
+        }).pipe(Effect.provideService(UpdateGap.KeepsQueuedTurns, updatedInGap)),
+      ),
       recoverDelegatedTasks: runStartupPhase(
         "orchestration-v2.delegated-tasks.recover",
         orchestrator.recoverDelegatedTasks,
@@ -677,6 +711,7 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
             }),
           ),
         ),
+        Effect.andThen(startTurnsAfterUpdate(updatedInGap)),
       ),
       autoBootstrap: (serverConfig.autoBootstrapProjectFromCwd
         ? runStartupPhase(
@@ -819,6 +854,12 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
           ...(updateOutcome === undefined ? {} : { updateOutcome }),
         },
       }),
+    );
+    yield* Effect.forkScoped(
+      noteStart(serverConfig.dbPath, BUILD_MIGRATION_HEAD).pipe(
+        Effect.andThen(removeOldSafetyCopies(serverConfig.dbPath)),
+        Effect.ignoreCause({ log: true }),
+      ),
     );
     yield* Effect.logDebug("startup phase: complete");
     yield* flushCompileCache;

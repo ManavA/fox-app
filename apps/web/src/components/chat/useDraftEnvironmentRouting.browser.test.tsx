@@ -684,7 +684,7 @@ it("keeps a remote base the user picked when the draft switches machine by hand"
       worktreePath: null,
     },
   ];
-  // New worktree picked by hand, so the destination's default workspace does not apply.
+  // New folder copy picked by hand, so the destination's default workspace does not apply.
   store.setDraftThreadContext(draftId, {
     envMode: "worktree",
     workspaceExplicit: true,

@@ -1,4 +1,5 @@
-const motionTiming = { duration: 150, easing: "ease-out" };
+import { isMotionReduced, motionTiming } from "../motion";
+
 const rowTravel = (height: number) => Math.min(height, 40);
 // Fades clone removed rows and animate clones and entries; intervening layout reads force reflows.
 const MAX_FADED_ROWS_PER_UPDATE = 40;
@@ -28,9 +29,7 @@ function progress(animation: Animation) {
 export function createSidebarListMotion(parent: HTMLUListElement) {
   let positions: Map<HTMLElement, RowPosition> | null = null;
   let disposed = false;
-  const reducedMotion = parent.ownerDocument.defaultView?.matchMedia(
-    "(prefers-reduced-motion: reduce)",
-  );
+  const view = parent.ownerDocument.defaultView ?? window;
   const running = new Map<HTMLElement, { animation: Animation; offset: number }>();
   const entering = new Map<HTMLElement, { animation: Animation; travel: number }>();
   const exiting = new Map<HTMLElement, Animation>();
@@ -114,7 +113,7 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
         { opacity: entryProgress, transform: "translateY(0px)" },
         { opacity: 0, transform: `translateY(${travel}px)` },
       ],
-      motionTiming,
+      motionTiming("move", view),
     );
     exiting.set(clone, animation);
     animation.addEventListener(
@@ -144,7 +143,7 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
     if (offset === 0 && !entry) return;
     const animation = node.animate(
       [{ transform: `translateY(${offset}px)` }, { transform: "translateY(0px)" }],
-      motionTiming,
+      motionTiming("move", view),
     );
     running.set(node, { animation, offset });
     animation.addEventListener(
@@ -206,7 +205,7 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
       const shouldAnimate =
         animate &&
         positions !== null &&
-        !reducedMotion?.matches &&
+        !isMotionReduced(view) &&
         fadeCount <= MAX_FADED_ROWS_PER_UPDATE;
       // A removal near the bottom shrinks the list and the browser clamps scrollTop, moving
       // every row on screen; offsets include that shift so those rows slide instead of jump.
@@ -291,7 +290,7 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
                   { opacity: 0, transform: `translateY(${travel}px)` },
                   { opacity: 1, transform: "translateY(0px)" },
                 ],
-                motionTiming,
+                motionTiming("move", view),
               );
               entering.set(node, { animation, travel });
               animation.addEventListener(
@@ -313,7 +312,7 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
         }
       }
       if (released !== null) {
-        if (!reducedMotion?.matches) {
+        if (!isMotionReduced(view)) {
           for (const [node, position] of next) {
             const top = released.tops.get(node);
             if (top === undefined) continue;

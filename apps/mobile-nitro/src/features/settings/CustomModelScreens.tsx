@@ -145,7 +145,7 @@ function ModelForm({ form, page }: FormProps) {
       fail({
         kind: "problem",
         field: "form",
-        text: m(msg("The environment is not connected. Reconnect it and try again.")),
+        text: m(msg("The computer is not connected. Reconnect it and try again.")),
       });
       return false;
     }

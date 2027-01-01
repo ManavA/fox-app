@@ -2,10 +2,12 @@ import {
   lazy,
   Suspense,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   type ComponentType,
   type KeyboardEvent,
+  type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
 import {
@@ -21,6 +23,8 @@ import {
   GitBranchIcon,
   GlobeIcon,
   GraduationCapIcon,
+  CpuIcon,
+  ListChecksIcon,
   InfoIcon,
   MessageSquareTextIcon,
   MessagesSquareIcon,
@@ -36,11 +40,14 @@ import {
   MousePointerClickIcon,
   WrenchIcon,
   XIcon,
+  CircleHelpIcon,
 } from "lucide-react";
 import { resolveEventKeys } from "@t3tools/shared/keybindings";
 import { useLocation, useNavigate } from "@tanstack/react-router";
+
+import { useOpenHelp } from "../help/useHelpItems";
 import { useAtomValue } from "@effect/atom-react";
-import { T, useGT, useMessages, part, plural } from "gt-react";
+import { mSource, T, useGT, useMessages, part, plural } from "gt-react";
 
 import { mcpFailuresByEnvironmentAtom } from "../../state/presentation";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
@@ -73,6 +80,7 @@ import {
   useHasSecretProvidersEnvironment,
 } from "./useAvailableSettingsSearchItems";
 import { handleSettingsSectionKeyDown } from "./settingsSectionNavigation";
+import { openCommandPalette } from "../../commandPaletteBus";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 
 const SnapShotIcon = createLucideIcon("snap-shot", [
@@ -112,6 +120,8 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/providers": BotIcon,
   "/settings/tools": PlugIcon,
   "/settings/learning": GraduationCapIcon,
+  "/settings/local-models": CpuIcon,
+  "/settings/decision-engine": ListChecksIcon,
   "/settings/threads": MessagesSquareIcon,
   "/settings/browser": GlobeIcon,
   "/settings/computer-control": MousePointerClickIcon,
@@ -142,19 +152,29 @@ function SettingsSectionIcon({ to }: { to: SettingsPath }) {
   return <Icon className="size-4 shrink-0 text-(--sidebar-icon-color)" />;
 }
 
-export function SettingsSidebarNav({ pathname }: { pathname: string }) {
+/** Beside the page in a wide window. In a narrow one it is the first screen, and a page covers it. */
+export function SettingsSidebarNav({
+  pathname,
+  listOpen,
+  onListOpenChange,
+  closeButton,
+}: {
+  pathname: string;
+  listOpen: boolean;
+  onListOpenChange: (open: boolean) => void;
+  /** Closes the window from the list; the page has its own. */
+  closeButton?: ReactNode;
+}) {
   const gt = useGT();
   const m = useMessages();
   const navArea = workspaceAreaProps("settings-nav", 0, gt`Settings sections`);
   const navigate = useNavigate();
+  const openHelp = useOpenHelp();
   const preloadSection = useSettingsSectionPrefetch();
   const currentHash = useLocation({ select: (location) => location.hash });
   const activePath = SETTINGS_DETAIL_PAGE_PARENTS[pathname] ?? pathname;
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const compactSearchButtonRef = useRef<HTMLButtonElement>(null);
   const [query, setQuery] = useState("");
-  // Below md the nav is an icon rail; searching expands it over the page.
-  const [compactSearchOpen, setCompactSearchOpen] = useState(false);
   const isNarrow = useMediaQuery("(width < 48rem)");
   const [activeResultIndex, setActiveResultIndex] = useState(0);
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -179,6 +199,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
     setActiveResultIndex(maxResultIndex);
   }
 
+  const openList = useEffectEvent(onListOpenChange);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window keydown listener for the find and slash search shortcuts
   useEffect(() => {
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -211,7 +232,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
       }
 
       event.preventDefault();
-      setCompactSearchOpen(true);
+      flushSync(() => openList(true));
       searchInputRef.current?.focus();
       searchInputRef.current?.select();
     };
@@ -219,13 +240,8 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focuses the search input DOM node after the compact search opens
-  useEffect(() => {
-    if (compactSearchOpen) searchInputRef.current?.focus();
-  }, [compactSearchOpen]);
-
   const handleSectionClick = (to: SettingsPath) => {
-    setCompactSearchOpen(false);
+    onListOpenChange(false);
     void navigate({
       to,
       hash: "",
@@ -239,10 +255,10 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
     setScrollActiveResult(true);
     setActiveResultIndex(0);
   };
-  // The narrow nav collapses to an icon strip with no room for results.
-  if (isNarrow && isSearching && !compactSearchOpen) clearSearch();
+  // A page covers the narrow list, so its search starts empty the next time.
+  if (isNarrow && isSearching && !listOpen) clearSearch();
   const handleSearchResultClick = (item: SettingsSearchItem) => {
-    setCompactSearchOpen(false);
+    onListOpenChange(false);
     const targetId = item.targetId ?? item.id;
     revealSettingsSearchTarget(targetId);
     if (pathname === item.to && currentHash.replace(/^#/, "") === targetId) {
@@ -301,11 +317,6 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
       searchInputRef.current?.focus();
       return;
     }
-    if (!compactSearchOpen || isSearching || !window.matchMedia("(width < 48rem)").matches) return;
-    event.preventDefault();
-    event.stopPropagation();
-    flushSync(() => setCompactSearchOpen(false));
-    if (event.target === searchInputRef.current) compactSearchButtonRef.current?.focus();
   };
 
   return (
@@ -313,41 +324,20 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
       {...navArea}
       role="navigation"
       onKeyDown={handleNavKeyDown}
-      onBlur={(event) => {
-        if (!isSearching && !event.currentTarget.contains(event.relatedTarget)) {
-          setCompactSearchOpen(false);
-        }
-      }}
-      // Safari and macOS Firefox do not focus clicked buttons, so a blur would collapse the
-      // overlay before the click lands; keep focus on the search input instead.
-      onMouseDown={(event) => {
-        if (compactSearchOpen && event.target !== searchInputRef.current) event.preventDefault();
-      }}
-      onClick={(event) => {
-        if (
-          !isSearching &&
-          event.target instanceof Element &&
-          !event.target.closest("button, input")
-        ) {
-          setCompactSearchOpen(false);
-        }
-      }}
       className={cn(
-        "flex w-60 shrink-0 flex-col border-e bg-sidebar text-sidebar-foreground @max-3xl/settings-window:w-14",
-        compactSearchOpen &&
-          "@max-3xl/settings-window:absolute @max-3xl/settings-window:inset-y-0 @max-3xl/settings-window:start-0 @max-3xl/settings-window:z-10 @max-3xl/settings-window:w-full",
+        "flex w-60 shrink-0 flex-col border-e bg-sidebar text-sidebar-foreground @max-3xl/settings-window:w-full @max-3xl/settings-window:border-e-0",
+        !listOpen && "@max-3xl/settings-window:hidden",
       )}
     >
+      <header className="flex h-12 shrink-0 items-center justify-between border-b border-sidebar-border ps-4 pe-2 text-sm font-medium @min-3xl/settings-window:hidden">
+        <T>Settings</T>
+        {closeButton}
+      </header>
       <SidebarContent className="overflow-x-hidden">
         <SidebarGroup>
           <div className="flex flex-col gap-2">
-            <div
-              className={cn(
-                "flex h-8 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
-                !compactSearchOpen && "@max-3xl/settings-window:hidden",
-              )}
-            >
-              <SearchIcon className="size-4 shrink-0 text-sidebar-muted-foreground/80" />
+            <div className="flex h-8 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground">
+              <SearchIcon className="size-4 shrink-0 text-sidebar-muted-foreground" />
               {/* Native search inputs clear on Escape even during IME composition. */}
               <SidebarInput
                 ref={searchInputRef}
@@ -360,7 +350,6 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                   setActiveResultIndex(0);
                 }}
                 onKeyDown={handleSearchKeyDown}
-                onFocus={() => setCompactSearchOpen(true)}
                 placeholder={gt`Search`}
                 aria-label={gt`Search settings`}
                 role="combobox"
@@ -393,12 +382,18 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
               )}
             </div>
             {isSearching && results.length === 0 ? (
-              <p
-                role="status"
-                className="px-2 py-6 text-center text-xs text-sidebar-muted-foreground"
-              >
-                <T>No settings found</T>
-              </p>
+              <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-sidebar-muted-foreground">
+                <p role="status">
+                  <T>No settings found</T>
+                </p>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => openCommandPalette({ query: query.trim() })}
+                >
+                  <T>Search everywhere</T>
+                </Button>
+              </div>
             ) : null}
             {isSearching ? (
               <SidebarMenu
@@ -439,7 +434,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                           </span>
                         }
                         description={
-                          <span className="truncate text-2xs text-sidebar-muted-foreground/75">
+                          <span className="truncate text-2xs text-sidebar-muted-foreground">
                             {m(SETTINGS_SECTION_LABELS[item.to])}
                           </span>
                         }
@@ -450,19 +445,6 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
               </SidebarMenu>
             ) : (
               <div className="flex flex-col gap-4">
-                {compactSearchOpen ? null : (
-                  <SidebarMenu className="@min-3xl/settings-window:hidden">
-                    <SidebarMenuItem>
-                      <SidebarMenuButton
-                        ref={compactSearchButtonRef}
-                        aria-label={gt`Search settings`}
-                        onClick={() => setCompactSearchOpen(true)}
-                      >
-                        <SearchIcon />
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  </SidebarMenu>
-                )}
                 <div onKeyDown={handleSettingsSectionKeyDown} className="flex flex-col gap-4">
                   {mcpIssues.map(({ environmentId, label, failures }) => {
                     const count = new Set(
@@ -484,7 +466,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                             size="lg"
                             aria-label={mcpIssues.length > 1 ? `${message} (${label})` : message}
                             onClick={() => {
-                              setCompactSearchOpen(false);
+                              onListOpenChange(false);
                               void navigate({
                                 to: "/settings/tools",
                                 search: { machine: environmentId },
@@ -495,12 +477,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                             <span className="shrink-0 text-warning">
                               <CircleAlertIcon className="size-4" />
                             </span>
-                            <span
-                              className={cn(
-                                "min-w-0 text-xs",
-                                !compactSearchOpen && "@max-3xl/settings-window:sr-only",
-                              )}
-                            >
+                            <span className="min-w-0 text-xs">
                               <span className="block whitespace-normal leading-tight">
                                 {message}
                               </span>
@@ -516,10 +493,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                     );
                   })}
                   {navGroups.map((group, index) => (
-                    <div
-                      key={group.heading}
-                      className="flex flex-col gap-1 @max-3xl/settings-window:border-t @max-3xl/settings-window:border-sidebar-border @max-3xl/settings-window:pt-4 @max-3xl/settings-window:first:border-t-0 @max-3xl/settings-window:first:pt-0"
-                    >
+                    <div key={mSource(group.heading)} className="flex flex-col gap-1">
                       {group.advanced ? (
                         <SidebarMenu>
                           <SidebarMenuItem>
@@ -531,30 +505,18 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                             >
                               <ChevronRightIcon
                                 className={cn(
-                                  "transition-transform duration-150 motion-reduce:transition-none",
+                                  "transition-transform motion-move motion-reduce:transition-none",
                                   advancedOpen && "rotate-90",
                                 )}
                               />
-                              <span
-                                className={cn(
-                                  "truncate",
-                                  !compactSearchOpen && "@max-3xl/settings-window:sr-only",
-                                )}
-                              >
-                                {m(group.heading)}
-                              </span>
+                              <span className="truncate">{m(group.heading)}</span>
                             </SidebarMenuButton>
                           </SidebarMenuItem>
                         </SidebarMenu>
                       ) : (
                         <h3
                           id={`settings-nav-group-${index}`}
-                          className={cn(
-                            "px-2 text-xs font-medium text-sidebar-muted-foreground/80",
-                            group.headingHidden
-                              ? "sr-only"
-                              : !compactSearchOpen && "@max-3xl/settings-window:sr-only",
-                          )}
+                          className="px-2 text-xs font-medium text-sidebar-muted-foreground"
                         >
                           {m(group.heading)}
                         </h3>
@@ -582,14 +544,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                                     onClick={() => handleSectionClick(to)}
                                   >
                                     <Icon />
-                                    <span
-                                      className={cn(
-                                        "truncate",
-                                        !compactSearchOpen && "@max-3xl/settings-window:sr-only",
-                                      )}
-                                    >
-                                      {m(SETTINGS_NAV_LABELS[to])}
-                                    </span>
+                                    <span className="truncate">{m(SETTINGS_NAV_LABELS[to])}</span>
                                   </SidebarMenuButton>
                                 </SidebarMenuItem>
                               );
@@ -605,7 +560,17 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
           </div>
         </SidebarGroup>
       </SidebarContent>
-      <SidebarFooter className="@max-3xl/settings-window:hidden">
+      <SidebarFooter>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton onClick={() => void openHelp()}>
+              <CircleHelpIcon />
+              <span className="truncate">
+                <T>Help</T>
+              </span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
         <Suspense fallback={null}>
           <T3ConnectSidebarSignIn />
         </Suspense>

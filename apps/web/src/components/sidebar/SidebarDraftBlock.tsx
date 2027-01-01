@@ -175,7 +175,13 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
   const reason =
     attention === undefined
       ? null
-      : attentionReasonLabel(attention.reason, attention.name, resolve, attention.computer);
+      : attentionReasonLabel(
+          attention.reason,
+          attention.name,
+          resolve,
+          attention.computer,
+          attention.stopReason,
+        );
   const native = targetTerminalId === undefined ? null : readNativeTerminalId(targetTerminalId);
   const ProgramIcon =
     native?.agent === "codex"
@@ -307,7 +313,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
                 singleLine
                   ? props.isActive
                     ? "text-sm"
-                    : "text-sm text-sidebar-foreground/75 group-hover/sidebar-row:text-sidebar-foreground group-focus-visible/sidebar-row:text-sidebar-foreground"
+                    : "text-sm text-sidebar-foreground group-hover/sidebar-row:text-sidebar-foreground group-focus-visible/sidebar-row:text-sidebar-foreground"
                   : "text-xs text-secondary-label",
               )}
               dir={
@@ -360,7 +366,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
           ) : null}
           {!singleLine ? (
             <div
-              className="mt-0.5 truncate text-start text-sm font-medium text-foreground/90"
+              className="mt-0.5 truncate text-start text-sm font-medium text-foreground"
               dir={markdownProseDirection(preview)}
             >
               {preview}

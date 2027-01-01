@@ -52,15 +52,15 @@ export function LocalEnvironmentSetting() {
         {...searchableSetting("local-environment")}
         description={
           enabled
-            ? gt`Run agents on this computer. Turn off to use Fox only with remote environments.`
-            : gt`Turned off. Agents only run in remote environments.`
+            ? gt`Run agents on this computer. Turn off to use Fox only with other computers.`
+            : gt`Turned off. Agents only run in other computers.`
         }
         control={
           <Switch
             checked={enabled}
             disabled={isUpdating}
             onCheckedChange={() => setConfirmOpen(true)}
-            aria-label={gt`Local environment`}
+            aria-label={gt`Local computer`}
           />
         }
       />
@@ -75,11 +75,13 @@ export function LocalEnvironmentSetting() {
         <AlertDialogPopup>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {enabled ? gt`Turn off local environment?` : gt`Turn on local environment?`}
+              {enabled
+                ? gt`Stop running agents on this computer?`
+                : gt`Run agents on this computer?`}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {enabled
-                ? gt`Fox will restart without running a server on this computer. Any agents and terminals running here will stop, and other devices will no longer be able to connect to this computer. Your projects, history, and remote environments are unaffected.`
+                ? gt`Fox will restart without running a server on this computer. Any agents and terminals running here will stop, and other devices will no longer be able to connect to this computer. Your projects, history, and other computers are unaffected.`
                 : gt`Fox will restart and start running a server on this computer again.`}
             </AlertDialogDescription>
           </AlertDialogHeader>

@@ -117,7 +117,7 @@ const ACP_OPTIONS: ReadonlyArray<NewProviderOption> = [
     key: ACP_MANUAL_KEY,
     driverKind: ProviderDriverKind.make(ACP_REGISTRY_DRIVER),
     label: msg("Enter manually"),
-    note: msg("A registry ID, or a command on the environment"),
+    note: msg("A registry ID, or a command on the computer"),
   },
 ];
 
@@ -452,7 +452,7 @@ function newProviderTargets(
     targets = targetsWith((environment) =>
       owners.has(environment.environmentId)
         ? lockOf(environment)
-        : msg("The details use a secret of another environment. Add the provider here separately."),
+        : msg("The details use a secret of another computer. Add the provider here separately."),
     );
   }
   const { listed } = targets;

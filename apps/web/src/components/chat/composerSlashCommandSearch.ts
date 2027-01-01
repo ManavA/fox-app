@@ -10,10 +10,10 @@ import { scoreProviderSkill } from "../../providerSkillSearch";
 
 type SlashSearchItem = Extract<
   ComposerCommandItem,
-  { type: "slash-command" | "provider-slash-command" | "skill" }
+  { type: "slash-command" | "provider-slash-command" | "skill" | "prompt" }
 >;
 
-/** Only skills, the model picker and /secret work inside a message. */
+/** Only skills, saved prompts, the model picker and /secret work inside a message. */
 export function slashCommandItemsForPromptPosition(
   items: ReadonlyArray<SlashSearchItem>,
   isAtPromptStart: boolean,
@@ -24,10 +24,19 @@ export function slashCommandItemsForPromptPosition(
   return items.filter(
     (item) =>
       item.type === "skill" ||
+      item.type === "prompt" ||
       (item.type === "slash-command" &&
-        ["model", "secret", "attach", "attach-folder", "race", "voice", "send"].includes(
-          item.command,
-        )),
+        [
+          "model",
+          "secret",
+          "attach",
+          "attach-folder",
+          "race",
+          "goal",
+          "voice",
+          "send",
+          "save-prompt",
+        ].includes(item.command)),
   );
 }
 
@@ -44,7 +53,12 @@ function scoreSlashCommandItem(item: SlashSearchItem, query: string): number | n
     return "skill".startsWith(query) ? Number.MAX_SAFE_INTEGER : null;
   }
 
-  const name = item.type === "slash-command" ? item.command : item.command.name;
+  const name =
+    item.type === "slash-command"
+      ? item.command
+      : item.type === "prompt"
+        ? item.prompt.name
+        : item.command.name;
   const isExactName = name.normalize("NFC").toLowerCase() === query.normalize("NFC");
   const description = foldSearchText(item.description);
   const commandQuery = foldSearchText(query);
@@ -78,6 +92,9 @@ function scoreSlashCommandItem(item: SlashSearchItem, query: string): number | n
   return Math.min(...scores);
 }
 
+// The nearest place first, and all of them after what the agent itself offers under that name.
+const PLACE_RANK = { project: 0, shared: 1, all: 2 } as const;
+
 export function searchSlashCommandItems(
   items: ReadonlyArray<SlashSearchItem>,
   query: string,
@@ -109,7 +126,9 @@ export function searchSlashCommandItems(
             ? `0\u0000${item.command}`
             : item.type === "provider-slash-command"
               ? `1\u0000${item.command.name}\u0000${item.provider}`
-              : `2\u0000${item.skill.name}\u0000${item.provider}`,
+              : item.type === "prompt"
+                ? `3\u0000${item.prompt.name}\u0000${PLACE_RANK[item.prompt.place]}`
+                : `2\u0000${item.skill.name}\u0000${item.provider}`,
       },
       Number.POSITIVE_INFINITY,
     );

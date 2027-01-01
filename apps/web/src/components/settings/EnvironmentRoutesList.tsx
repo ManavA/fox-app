@@ -1,3 +1,4 @@
+import { useMotionSortable } from "../../hooks/useMotionSortable";
 import {
   DndContext,
   type DragEndEvent,
@@ -12,7 +13,6 @@ import {
   SortableContext,
   arrayMove,
   sortableKeyboardCoordinates,
-  useSortable,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -99,7 +99,7 @@ export function EnvironmentRoutesList({
     toastManager.add(
       stackedThreadToast({
         type: "error",
-        title: gt`Could not pair directly`,
+        title: gt`Could not pair directly with ${{ computer: environment.label }}`,
         description: errorDisplayMessage(failure, messages) ?? undefined,
       }),
     );
@@ -206,7 +206,7 @@ function SortableRouteRow({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id });
+  } = useMotionSortable({ id });
 
   return (
     <li

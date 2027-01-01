@@ -53,7 +53,7 @@ export function useStartTriage() {
         type: "error",
         title: m(msg("Could not start triage")),
         description: m(
-          msg`${{ description }} Run ${{ command: TRIAGE_CLI_COMMAND }} in a terminal on that machine instead.`,
+          msg`${{ description }} Run ${{ command: TRIAGE_CLI_COMMAND }} in a terminal on that computer instead.`,
         ),
         timeout: 0,
         actionProps: {
@@ -91,7 +91,7 @@ export function useStartTriage() {
 
   return async (environmentId: EnvironmentId) => {
     if (scratchWorkspaceRootFor(environmentId) === null) {
-      fail(m(msg("This machine cannot start chats without a project.")));
+      fail(m(msg("This computer cannot start chats without a project.")));
       return;
     }
     const requestingRouteHref = router.state.location.href;

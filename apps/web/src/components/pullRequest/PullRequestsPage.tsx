@@ -119,6 +119,7 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { useActiveCopyReferenceReader } from "~/hooks/useActiveCopyReferenceTarget";
 import { copyActiveReference } from "~/lib/copyThreadReference";
 import { usePanelAnimationSettings, usePanelPresence } from "~/panelAnimations";
+import { GlideScope, SIDE_PANEL_GLIDES } from "~/motion";
 import {
   PULL_REQUESTS_PANEL_REF,
   isRightPanelOpen,
@@ -1353,7 +1354,7 @@ export function PullRequestsPage() {
     </div>
   );
   const listError = listQuery.error
-    ? `${environmentLabels.get(listQuery.error.environmentId) || gt`Environment`}: ${listQuery.error.message}`
+    ? `${environmentLabels.get(listQuery.error.environmentId) || gt`Computer`}: ${listQuery.error.message}`
     : null;
   const settingsEnvironmentId = pullRequestAuthenticationSettingsProvider(listQuery.error?.failure)
     ? listQuery.error?.environmentId
@@ -1566,16 +1567,7 @@ export function PullRequestsPage() {
     rightPanelControl: !pullRequestsSupported ? null : (
       <span
         aria-hidden
-        className={cn(
-          "shrink-0",
-          rightPanelState.isOpen ? "-ml-3 w-0" : "w-7 sm:w-5",
-          panelAnimationsActive && "transition-[width,margin] ease-out",
-        )}
-        style={
-          panelAnimationsActive
-            ? { transitionDuration: `${panelAnimationDurationMs}ms` }
-            : undefined
-        }
+        className={cn("shrink-0", rightPanelState.isOpen ? "-ml-3 w-0" : "w-7 sm:w-5")}
       />
     ),
     titlebarControls:
@@ -1642,6 +1634,7 @@ export function PullRequestsPage() {
     event.stopPropagation();
     if (!event.repeat) void copyActiveReference(target, { notifySuccess: true });
   });
+  const layoutRef = useRef<HTMLDivElement>(null);
   const rightPanelTabsRef = useRef<RightPanelTabsHandle>(null);
   const closeActiveSurfaceFromShortcut = useEffectEvent((event: KeyboardEvent) => {
     if (activePullRequestSurface === null) return;
@@ -1684,7 +1677,12 @@ export function PullRequestsPage() {
 
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
-      <div className="relative flex min-h-0 flex-1">
+      <div ref={layoutRef} className="relative flex min-h-0 flex-1 overflow-clip">
+        <GlideScope
+          root={layoutRef}
+          select={SIDE_PANEL_GLIDES}
+          layout={`${rightPanelPresent && rightPanelState.isOpen}:${rightPanelMaximized}`}
+        />
         {pullRequestsSupported && rightPanelPresent ? openPanelControls : null}
         <PullRequestsColumn {...columnProps} />
 

@@ -338,8 +338,8 @@ it("opens from the command palette, and Close goes back without finishing", asyn
   await using _app = app;
   await expect.element(screen.getByText("Welcome page")).toBeVisible();
   openCommandPalette();
-  await userEvent.fill(page.getByRole("combobox"), "tour");
-  await page.getByRole("option", { name: /Open setup/ }).click();
+  await userEvent.fill(page.getByTestId("command-palette").getByRole("combobox"), "tour");
+  await page.getByRole("option", { name: /^Open setup/ }).click();
   await expect.element(title).toHaveTextContent("Welcome to Fox");
 
   await screen.getByRole("button", { name: "Close setup" }).click();
@@ -383,7 +383,7 @@ function pushStream<A>(first: ReadonlyArray<A>) {
   };
 }
 
-/** Setup's phone step for the owner of this computer, with a device list the test can change. */
+/** The phone page of Sharing & access for the owner of this computer, with a device list the test can change. */
 async function openPhoneStep(address: () => PhoneAlertAddress) {
   await using stack = new AsyncDisposableStack();
   const revoked: Array<unknown> = [];
@@ -413,12 +413,14 @@ async function openPhoneStep(address: () => PhoneAlertAddress) {
       .mockResolvedValue({ status: "authenticated" }),
   );
   stack.use(answerRpc("phoneAlerts.address", () => Effect.sync(address)));
-  localStorage.setItem(setupStepKey(ENVIRONMENT_ID), JSON.stringify("work"));
-  stack.defer(() => localStorage.removeItem(setupStepKey(ENVIRONMENT_ID)));
   await page.viewport(1280, 800);
-  const screen = stack.use(await openApp("/welcome"));
+  const screen = stack.use(await openApp("/settings/access"));
   await screen.getByRole("button", { name: "Pair a phone or tablet" }).click();
-  return { app: stack.move(), dialog: page.getByRole("dialog"), revoked };
+  // The settings are a dialog too.
+  const dialog = page
+    .getByRole("dialog")
+    .filter({ hasNot: page.getByRole("navigation", { name: "Settings sections" }) });
+  return { app: stack.move(), dialog, revoked };
 }
 
 it("pairs a phone: shows a code, names the phone that joins, and withdraws the code", async () => {
@@ -516,4 +518,39 @@ it("shows that switch off with the reason where terminals cannot be kept", async
   await expect.element(page.getByText("Needs Linux 6.5 or later.")).toBeVisible();
   await expect.element(control).toHaveAttribute("aria-disabled", "true");
   await expect.element(control).toHaveAttribute("aria-checked", "false");
+});
+
+it("shows matching actions and settings below the chats", async () => {
+  const { app, router, search, results } = await openSearchApp();
+  await using _app = app;
+  const more = page.getByRole("listbox", { name: "Actions and settings" });
+  await expect.element(more).not.toBeInTheDocument();
+  await userEvent.fill(search, "how much text");
+  await expect.element(more.getByRole("option", { name: "Settings: Chat detail" })).toBeVisible();
+  await userEvent.fill(search, "search-first");
+  await expect.element(results.getByRole("option")).toHaveLength(1);
+  expect(
+    results.element().compareDocumentPosition(more.element()) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+
+  await userEvent.fill(search, "text size");
+  const textSize = more.getByRole("option", { name: "Settings: Interface font" });
+  await expect.element(textSize).toBeVisible();
+  while (textSize.element().getAttribute("aria-selected") !== "true") {
+    await userEvent.keyboard("{ArrowDown}");
+  }
+  expect(search.element().getAttribute("aria-activedescendant")).toBe(textSize.element().id);
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/settings/appearance"), {
+    timeout: 10_000,
+  });
+  await expect.element(search).toHaveValue("");
+});
+
+it("searches everywhere with the typed words", async () => {
+  const { app, search } = await openSearchApp();
+  await using _app = app;
+  await userEvent.fill(search, "race");
+  await page.getByRole("option", { name: "Search everywhere" }).click();
+  await expect.element(page.getByRole("dialog").getByRole("combobox")).toHaveValue("race");
 });

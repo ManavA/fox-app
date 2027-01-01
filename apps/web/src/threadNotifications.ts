@@ -85,22 +85,38 @@ export function setNotificationBadge(count: number) {
 }
 
 let audioContext: AudioContext | undefined;
+let audioUnlocked = false;
 let playingUntil = 0;
+let soundsPending = 0;
 
-export function unlockNotificationAudio() {
-  if (typeof AudioContext === "undefined") return;
-  audioContext ??= new AudioContext();
-  void audioContext.resume().catch(() => undefined);
+// An open sound output keeps working in silence, and can keep a laptop from sleeping.
+function restAudio(context: AudioContext) {
+  if (soundsPending === 0) void context.suspend().catch(() => undefined);
 }
 
-export function playNotificationSound(
+export function unlockNotificationAudio() {
+  if (audioUnlocked || typeof AudioContext === "undefined") return;
+  const context = (audioContext ??= new AudioContext());
+  void context.resume().then(
+    () => {
+      audioUnlocked = true;
+      restAudio(context);
+    },
+    () => undefined,
+  );
+}
+
+export async function playNotificationSound(
   kind: keyof typeof attentionTones,
   shouldPlay: () => boolean,
 ): Promise<void> {
   const context = audioContext;
-  if (!context || context.state !== "running" || !shouldPlay()) return Promise.resolve();
+  if (!context || !audioUnlocked || !shouldPlay()) return;
+  soundsPending += 1;
+  await context.resume().catch(() => undefined);
+  soundsPending -= 1;
   const now = context.currentTime;
-  if (now < playingUntil) return Promise.resolve();
+  if (context.state !== "running" || now < playingUntil) return restAudio(context);
   for (const [index, frequency] of attentionTones[kind].entries()) {
     const start = now + index * attentionToneStep;
     const end = start + attentionNoteLength;
@@ -116,8 +132,10 @@ export function playNotificationSound(
     oscillator.onended = () => {
       oscillator.disconnect();
       volume.disconnect();
+      soundsPending -= 1;
+      restAudio(context);
     };
+    soundsPending += 1;
     playingUntil = end;
   }
-  return Promise.resolve();
 }

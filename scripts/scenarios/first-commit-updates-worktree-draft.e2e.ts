@@ -78,11 +78,11 @@ test(
       ),
     );
 
-    // The draft reads the folders once in Current checkout, so entering New worktree is the
+    // The draft reads the folders once in Project folder, so entering New folder copy is the
     // only read after the commit.
     await workspace.tap();
-    await screen.getByRole("option", "New worktree", { exact: true }).tap();
-    const repositories = screen.getByRole("button", /^Repositories in the new worktree/);
+    await screen.getByRole("option", "New folder copy", { exact: true }).tap();
+    const repositories = screen.getByRole("button", /^Repositories in the new folder copy/);
     await app.screenshot("repository-after-first-commit");
     await expect(repositories).toBeVisible();
     await repositories.tap();

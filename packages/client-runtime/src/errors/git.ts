@@ -54,6 +54,12 @@ export const programsRunning = (error: unknown): ReadonlyArray<AgentProgram> | n
 export function gitCommandErrorText(error: unknown): MarkedText | undefined {
   const programs = programsRunning(error);
   if (programs !== null) return programsRunningText(programs);
+  if (isGitCommandError(error) && error.reason === "author_unknown")
+    return [
+      msg(
+        'Git needs a name and email for your commits. In a terminal, run git config --global user.name "Your name" and git config --global user.email "you@example.com", then commit again.',
+      ),
+    ];
   return isGitCommandError(error) && error.reason === "special_file" && error.file !== undefined
     ? [
         msg`${{ file: error.file }} is not a normal file, so Git cannot read this folder. Remove it and try again.`,

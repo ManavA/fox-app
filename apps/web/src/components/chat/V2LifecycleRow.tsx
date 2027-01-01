@@ -572,7 +572,7 @@ function SubagentTimelineLink(props: {
   const request = !props.event && threadId ? requests?.get(threadId) : undefined;
   const asksThere = !props.event && remote?.needsApprovalAt !== undefined;
   const attention =
-    request === "approval"
+    request?.kind === "approval"
       ? gt`Needs approval`
       : request
         ? gt`Needs input`
@@ -587,7 +587,7 @@ function SubagentTimelineLink(props: {
   const reportedProgress = (agent?.progress ?? props.progress)?.trim();
   const progress = (!settled ? props.liveProgress?.trim() : undefined) || reportedProgress;
   const rawDetail = settled ? result || progress : progress || result;
-  const asks = asksThere ? remote?.needsApprovalFor : undefined;
+  const asks = asksThere ? remote?.needsApprovalFor : (request?.summary ?? undefined);
   const detail = asks ?? subagentCardDetail(rawDetail || props.background?.prompt.slice(0, 500));
   const failed = status === "failed";
   const tokens = agent ? projectedSubagentsToRuntime([agent])[0]?.usage?.totalTokens : undefined;
@@ -911,7 +911,13 @@ export function HandoffRow(props: {
   const entries = settings ? applyProviderInstanceSettings(derived, settings, null) : derived;
   return (
     <TimelineSystemDivider
-      label={props.pending ? gt`Context handoff pending` : gt`Context handoff`}
+      label={
+        props.pending
+          ? gt`Context handoff pending`
+          : props.failed
+            ? gt`Context handoff failed`
+            : gt`Context handoff`
+      }
       icon={ArrowRightLeftIcon}
       centerDetail
       tone={props.failed ? "danger" : "neutral"}

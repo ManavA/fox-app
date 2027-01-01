@@ -96,7 +96,7 @@ export function detailScreens(m: MessageResolver) {
       <DetailStack.Screen
         name="NewChatEnvironment"
         component={NewChatEnvironmentScreen}
-        options={{ title: m(msg("Environment")) }}
+        options={{ title: m(msg("Computer")) }}
       />
       <DetailStack.Screen
         name="Wrapped"
@@ -266,7 +266,7 @@ export function detailScreens(m: MessageResolver) {
       <DetailStack.Screen
         name="GitBranches"
         component={GitBranchesScreen}
-        options={{ title: m(msg("Branches & worktrees")) }}
+        options={{ title: m(msg("Branches & folder copies")) }}
       />
       <DetailStack.Screen
         name="GitConfirm"
@@ -319,7 +319,7 @@ export function detailScreens(m: MessageResolver) {
       <DetailStack.Screen
         name="ThreadHandoff"
         component={ThreadHandoffSheet}
-        options={{ title: m(msg("Continue on another machine")) }}
+        options={{ title: m(msg("Continue on another computer")) }}
       />
       <DetailStack.Screen
         name="ThreadWorkspace"

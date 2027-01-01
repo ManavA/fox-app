@@ -9,14 +9,16 @@ import { OwnerWindowContext } from "../../lib/ownerWindow";
 import { act, render } from "../../../test/render";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { PortalContainerContext } from "../ui/portal-container";
-import { ProviderModelPicker } from "./ProviderModelPicker";
+import { ProviderModelPicker, RECENT_MODELS_STORAGE_KEY } from "./ProviderModelPicker";
 
 const instanceId = ProviderInstanceId.make("codex");
 
 function Picker({
   keybindings = [],
   onOpenProviderSetup,
+  composer = false,
 }: {
+  composer?: boolean;
   keybindings?: ResolvedKeybindingsConfig;
   onOpenProviderSetup?: (instanceId: ProviderInstanceId) => void;
 }) {
@@ -71,6 +73,7 @@ function Picker({
             ],
           ])
         }
+        {...(composer ? { isComposerOwned: true, effortColumn: <div>Model settings</div> } : {})}
         settingLabel="Fallback model"
         onInstanceModelChange={(_, selected) => setModel(selected)}
       />
@@ -171,4 +174,73 @@ it("locks background scroll on the owning pop-out window instead of the main win
   );
   expect(wheel(popout.document.body)).toBe(false);
   expect(popout.document.body.style.overflow).toBe("");
+});
+
+it("keeps the composer picker open for tuning and accepts the highlighted model on Return", async () => {
+  await using screen = await render(<Picker composer />);
+  await page.getByRole("button", { name: "Fallback model: Original model" }).click();
+  const search = page.getByPlaceholder("Search models...");
+  await search.fill("Target");
+  await page.getByRole("option", { name: /Target model/ }).click();
+  await expect.element(search).toBeVisible();
+  await expect.element(page.getByText("Model settings")).toBeVisible();
+  await expect
+    .element(screen.getByRole("status", { name: "Selected model" }))
+    .toHaveTextContent("target");
+
+  await search.click();
+  await userEvent.keyboard("{ArrowDown}{Enter}");
+  await expect.element(search).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("button", { name: "Fallback model: Target model" }))
+    .toHaveFocus();
+});
+
+it("still lists the models used last after a reload", async () => {
+  localStorage.removeItem(RECENT_MODELS_STORAGE_KEY);
+  await using cleanup = {
+    [Symbol.asyncDispose]: async () => localStorage.removeItem(RECENT_MODELS_STORAGE_KEY),
+  };
+  void cleanup;
+  const recent = page.getByText("Recent", { exact: true });
+  {
+    await using _screen = await render(<Picker composer />);
+    await page.getByRole("button", { name: "Fallback model: Original model" }).click();
+    await expect.element(recent).not.toBeInTheDocument();
+    await page.getByRole("option", { name: /Target model/ }).click();
+  }
+  await using _reloaded = await render(<Picker composer />);
+  await page.getByRole("button", { name: "Fallback model: Original model" }).click();
+  await expect.element(recent).toBeVisible();
+});
+
+it("keeps a model in its row while the open picker takes both clicks of a double click", async () => {
+  localStorage.setItem(
+    RECENT_MODELS_STORAGE_KEY,
+    JSON.stringify([{ instanceId, model: "original" }]),
+  );
+  using _cleanup = {
+    [Symbol.dispose]: () => localStorage.removeItem(RECENT_MODELS_STORAGE_KEY),
+  };
+  await using screen = await render(<Picker composer />);
+  const trigger = page.getByRole("button", { name: /^Fallback model:/ });
+  const names = () =>
+    page
+      .getByRole("option")
+      .elements()
+      .map((row) => /Original|Target/.exec(row.textContent)?.[0]);
+  await trigger.click();
+  await expect.element(page.getByText("Recent", { exact: true })).toBeVisible();
+  expect(names()).toEqual(["Original", "Target"]);
+  await page.getByRole("option", { name: /Target model/ }).click();
+  await expect
+    .element(screen.getByRole("status", { name: "Selected model" }))
+    .toHaveTextContent("target");
+  expect(names()).toEqual(["Original", "Target"]);
+
+  await trigger.click();
+  await expect.element(page.getByPlaceholder("Search models...")).not.toBeInTheDocument();
+  await trigger.click();
+  await expect.element(page.getByPlaceholder("Search models...")).toBeVisible();
+  expect(names()).toEqual(["Target", "Original"]);
 });

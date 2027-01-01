@@ -22,7 +22,7 @@ import {
 
 export interface SidebarThreadHeaderProps {
   hasProjects: boolean;
-  listSwitch: ReactNode;
+  viewMenu: ReactNode;
   projectScope: ReactNode;
   onNewThread: (event: ReactMouseEvent) => void;
   onNewProject?: (() => void) | undefined;
@@ -37,13 +37,14 @@ export interface SidebarThreadHeaderProps {
   onSearchKeyDown: (event: ReactKeyboardEvent<HTMLInputElement>) => void;
   isSearching: boolean;
   searchResultKeys: ReadonlyArray<string>;
+  highlightsFirstResult: boolean;
   searchHighlight: SearchHighlight;
   onClearSearch: () => void;
 }
 
 export function SidebarThreadHeader({
   hasProjects,
-  listSwitch,
+  viewMenu,
   projectScope,
   onNewThread,
   onNewProject,
@@ -58,6 +59,7 @@ export function SidebarThreadHeader({
   onSearchKeyDown,
   isSearching,
   searchResultKeys,
+  highlightsFirstResult,
   searchHighlight,
   onClearSearch,
 }: SidebarThreadHeaderProps) {
@@ -68,7 +70,7 @@ export function SidebarThreadHeader({
 
   return (
     <div data-sidebar-thread-header="" className="flex flex-col gap-1">
-      <div className="isolate flex items-center gap-1">
+      <div data-calm="" className="isolate flex items-center gap-1">
         <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
           <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
           <SidebarSearchInput
@@ -79,6 +81,7 @@ export function SidebarThreadHeader({
             onKeyDown={onSearchKeyDown}
             isSearching={isSearching}
             resultKeys={searchResultKeys}
+            highlightsFirst={highlightsFirstResult}
             highlight={searchHighlight}
           />
           {isSearching ? (
@@ -98,10 +101,12 @@ export function SidebarThreadHeader({
           ) : null}
         </div>
         {hasProjects ? (
-          <div className="flex shrink-0 items-center">
-            {listSwitch}
-            {projectScope}
-          </div>
+          <>
+            <div data-calm-reveal="" className="flex shrink-0 items-center">
+              {projectScope}
+            </div>
+            {viewMenu}
+          </>
         ) : null}
       </div>
       <div className="flex flex-col gap-0.5">
@@ -178,11 +183,12 @@ function SidebarSearchInput({
   onKeyDown: (event: ReactKeyboardEvent<HTMLInputElement>) => void;
   isSearching: boolean;
   resultKeys: ReadonlyArray<string>;
+  highlightsFirst: boolean;
   highlight: SearchHighlight;
 }) {
   const gt = useGT();
   const activeIndex = useStore(props.highlight, ({ key }) =>
-    activeSearchResultIndex(props.resultKeys, key, !props.isSearching),
+    activeSearchResultIndex(props.resultKeys, key, !props.highlightsFirst),
   );
   const resultsVisible = props.resultKeys.length > 0;
   return (
@@ -200,7 +206,13 @@ function SidebarSearchInput({
       role="combobox"
       aria-autocomplete="list"
       aria-expanded={resultsVisible}
-      aria-controls={resultsVisible ? "sidebar-thread-search-results" : undefined}
+      aria-controls={
+        !resultsVisible
+          ? undefined
+          : props.isSearching
+            ? "sidebar-thread-search-results sidebar-more-search-results"
+            : "sidebar-thread-search-results"
+      }
       aria-activedescendant={
         resultsVisible && activeIndex >= 0 ? searchResultElementId(activeIndex) : undefined
       }

@@ -231,7 +231,14 @@ describe("shared agent activity policy", () => {
         nextAggregate: { ...base, activeCount: 2, activities: [...base.activities, attentionRow] },
         preferences,
       }),
-    ).toEqual({ title: "Blocked thread", body: "Approval: Project" });
+    ).toEqual({ title: "Blocked thread", body: "Needs approval · Project" });
+    const says = (row: object) =>
+      AgentActivityAlerts.alertForActivityRows([{ ...attentionRow, ...row }])?.body;
+    expect(says({ asks: "command" })).toBe("Wants to run a command · Project");
+    expect(says({ asks: "a newer kind" })).toBe("Needs approval · Project");
+    expect(says({ phase: "waiting_for_input", asks: "question" })).toBe("Has a question · Project");
+    expect(says({ phase: "waiting_for_input" })).toBe("Needs you · Project");
+    expect(says({ phase: "completed", status: "Done" })).toBe("Done: Project");
     expect(
       AgentActivityAlerts.alertForAttentionTransition({
         previousAggregate: null,

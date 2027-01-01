@@ -54,11 +54,12 @@ import {
   createRuntimeCommand,
   squashAtomCommandFailure,
   type QueryAnswerHandler,
+  personAwayAtom,
 } from "./runtime.ts";
 
 const QUERY_ENVIRONMENT = new PrimaryConnectionTarget({
   environmentId: EnvironmentId.make("query-environment"),
-  label: "Query environment",
+  label: "Query computer",
   httpBaseUrl: "https://query.example.test",
   wsBaseUrl: "wss://query.example.test",
 });
@@ -97,6 +98,7 @@ const makeEnvironmentQueryHarness = Effect.fn("TestEnvironmentQuery.makeHarness"
   {
     refreshTrigger,
     refreshIntervalMs,
+    refreshWaitsForPerson,
     idleTtlMs,
     persistence,
     initialState,
@@ -106,6 +108,7 @@ const makeEnvironmentQueryHarness = Effect.fn("TestEnvironmentQuery.makeHarness"
   }: {
     readonly refreshTrigger?: Atom.Atom<unknown>;
     readonly refreshIntervalMs?: number;
+    readonly refreshWaitsForPerson?: boolean;
     readonly onAnswer?: QueryAnswerHandler<undefined, A>;
     readonly isFinal?: (value: A) => boolean;
     readonly idleTtlMs?: number;
@@ -173,6 +176,7 @@ const makeEnvironmentQueryHarness = Effect.fn("TestEnvironmentQuery.makeHarness"
     execute: () => execute,
     ...(refreshTrigger === undefined ? {} : { refreshTrigger: () => refreshTrigger }),
     ...(refreshIntervalMs === undefined ? {} : { refreshIntervalMs }),
+    ...(refreshWaitsForPerson === undefined ? {} : { refreshWaitsForPerson }),
     ...(idleTtlMs === undefined ? {} : { idleTtlMs }),
     ...(isFinal === undefined ? {} : { isFinal }),
     ...(onAnswer === undefined ? {} : { onAnswer }),
@@ -2081,7 +2085,7 @@ describe("environment query lifecycle", () => {
         const firstSettled = Latch.makeUnsafe();
         const unavailable = new EnvironmentRpcUnavailableError({
           environmentId: QUERY_ENVIRONMENT.environmentId,
-          message: "Query environment is not connected.",
+          message: "Query computer is not connected.",
         });
         let executions = 0;
         const execute = Effect.suspend(() => {
@@ -2169,7 +2173,7 @@ describe("environment query lifecycle", () => {
     Effect.gen(function* () {
       const unavailable = new EnvironmentRpcUnavailableError({
         environmentId: QUERY_ENVIRONMENT.environmentId,
-        message: "The environment did not respond to the request.",
+        message: "The computer did not respond to the request.",
       });
       const harness = yield* makeEnvironmentQueryHarness(Effect.fail(unavailable));
       const registry = yield* mountEnvironmentQuery(harness.atom);
@@ -2193,11 +2197,11 @@ describe("environment query lifecycle", () => {
       }),
       expected: new EnvironmentRpcUnavailableError({
         environmentId: QUERY_ENVIRONMENT.environmentId,
-        message: "Environment Query environment is not connected.",
+        message: "Computer Query computer is not connected.",
       }),
     },
     {
-      condition: "while the environment is offline",
+      condition: "while the computer is offline",
       state: queryConnectionState({
         network: "offline",
         phase: "offline",
@@ -2340,6 +2344,33 @@ describe("environment query lifecycle", () => {
       registry.set(trigger, 3);
       expect(executions).toBe(2);
 
+      expect(yield* read).toBe(3);
+    }),
+  );
+
+  it.effect("holds an interval refresh while nobody is there and runs it on their return", () =>
+    Effect.gen(function* () {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      yield* Effect.addFinalizer(() => Effect.sync(() => vi.useRealTimers()));
+      let executions = 0;
+      const harness = yield* makeEnvironmentQueryHarness(
+        Effect.sync(() => (executions += 1)),
+        { refreshIntervalMs: 1_000, refreshWaitsForPerson: true },
+      );
+      const registry = AtomRegistry.make();
+      yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+      const read = readEnvironmentQuery(registry, harness.atom);
+      const unmount = registry.mount(harness.atom);
+      yield* Effect.addFinalizer(() => Effect.sync(unmount));
+      expect(yield* read).toBe(1);
+
+      registry.set(personAwayAtom, true);
+      vi.advanceTimersByTime(10_000);
+      expect(yield* read).toBe(1);
+
+      registry.set(personAwayAtom, false);
+      expect(yield* read).toBe(2);
+      vi.advanceTimersByTime(1_000);
       expect(yield* read).toBe(3);
     }),
   );

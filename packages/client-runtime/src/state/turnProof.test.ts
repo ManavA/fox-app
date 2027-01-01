@@ -69,7 +69,7 @@ describe("turn proof", () => {
     expect(deriveRecordedTurnProofs([summary], [change("04")]).has(runId)).toBe(false);
   });
 
-  it("includes only paths with evidence from this turn", () => {
+  it("counts the files that Changes counts, those of a command included", () => {
     const mixed = {
       ...summary,
       files: [
@@ -78,9 +78,10 @@ describe("turn proof", () => {
       ],
     };
     expect(deriveRecordedTurnProofs([mixed], [edit]).get(runId)).toMatchObject({
-      totals: { files: 1, additions: 4, deletions: 2 },
-      files: [expect.objectContaining({ path: "src/view.tsx" })],
+      totals: { files: 2, additions: 29, deletions: 2 },
+      files: [{ path: "src/view.tsx" }, { path: "other.js" }],
     });
+    expect(deriveRecordedTurnProofs([mixed], []).has(runId)).toBe(false);
   });
 
   it.each([

@@ -49,7 +49,7 @@ async function reportUnavailableEnvironment(): Promise<void> {
   toastManager.add({
     type: "error",
     title: m(msg("ChatGPT sign-in couldn't finish")),
-    description: m(msg("The environment it was for isn't available on this device.")),
+    description: m(msg("The computer it was for isn't available on this device.")),
   });
 }
 
@@ -80,7 +80,7 @@ async function completeProviderAuth(delivery: ProviderAuthDelivery): Promise<voi
     toastManager.add({
       type: "error",
       title: m(msg("ChatGPT sign-in couldn't finish")),
-      description: m(msg("Reconnect to the environment and try again.")),
+      description: m(msg("Reconnect to the computer and try again.")),
     });
   }
 }

@@ -34,6 +34,7 @@ export type ThreadActionMenuId =
   | "mark-unread"
   | "organize"
   | "hand-off"
+  | "add-to-project"
   | "share-guest"
   | "move-workspace"
   | "continue-elsewhere"
@@ -150,6 +151,8 @@ export interface ThreadActionMenuState {
   /** The thread's agent can continue in its own terminal session on this machine. */
   readonly canContinueInTerminal?: boolean;
   readonly canMoveWorkspace?: boolean;
+  /** The chat works in a copy whose result can go into the project folder. */
+  readonly canAddToProject?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
   /** Only for the open thread's menu: elsewhere these shortcuts would act on another thread. */
@@ -422,11 +425,11 @@ export function buildSidebarThreadMenuItems(
           state.isSettled
             ? {
                 id: "unsettle" as const,
-                label: resolve(msg({ context: "verb, un-settle the thread" })`Un-settle`),
+                label: resolve(msg({ context: "verb, un-settle the thread" })`Not done`),
               }
             : {
                 id: "settle" as const,
-                label: resolve(msg({ context: "verb, settle the thread" })`Settle`),
+                label: resolve(msg({ context: "verb, settle the thread" })`Mark done`),
               },
         ]
       : []),
@@ -470,7 +473,7 @@ export function buildSidebarThreadMenuItems(
       ? [
           {
             id: "continue-elsewhere" as const,
-            label: resolve(msg("Continue on another machine…")),
+            label: resolve(msg("Continue on another computer…")),
             // A move waits for nothing: the server refuses one while a turn runs.
             disabled: state.isRunning,
           },
@@ -482,6 +485,15 @@ export function buildSidebarThreadMenuItems(
   ];
   const groupedItems = joinMenuGroups([
     status,
+    state.canAddToProject
+      ? [
+          {
+            id: "add-to-project" as const,
+            label: resolve(msg("Add to project")),
+            disabled: state.isRunning,
+          },
+        ]
+      : [],
     [
       {
         id: "rename",
@@ -590,6 +602,16 @@ export function buildThreadActionMenuItems(
           },
         ]
       : []),
+    ...(state.canAddToProject
+      ? [
+          {
+            id: "add-to-project" as const,
+            label: resolve(msg("Add to project")),
+            icon: "folder-input",
+            disabled: state.isRunning,
+          },
+        ]
+      : []),
     ...(state.supports.pinning
       ? [
           state.isPinned
@@ -602,10 +624,14 @@ export function buildThreadActionMenuItems(
           state.isSettled
             ? {
                 id: "unsettle" as const,
-                label: resolve(msg("Un-settle chat")),
+                label: resolve(msg("Mark chat as not done")),
                 icon: "circle-check",
               }
-            : { id: "settle" as const, label: resolve(msg("Settle chat")), icon: "circle-check" },
+            : {
+                id: "settle" as const,
+                label: resolve(msg("Mark chat as done")),
+                icon: "circle-check",
+              },
         ]
       : []),
     ...(state.supports.snooze
@@ -672,7 +698,7 @@ export function buildThreadActionMenuItems(
       ? [
           {
             id: "continue-elsewhere" as const,
-            label: resolve(msg("Continue on another machine…")),
+            label: resolve(msg("Continue on another computer…")),
             icon: "monitor-up",
             // A move waits for nothing: the server refuses one while a turn runs.
             disabled: state.isRunning,
@@ -702,7 +728,7 @@ export function buildThreadActionMenuItems(
       ? [
           {
             id: "auto-settle" as const,
-            label: resolve(msg("Auto-settle behavior")),
+            label: resolve(msg("When a chat is done by itself")),
             icon: "timer",
             children: [
               {

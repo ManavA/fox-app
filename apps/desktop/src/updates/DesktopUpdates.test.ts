@@ -1,5 +1,7 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Removes the temporary home that the real settings file uses.
 import * as NodeFSP from "node:fs/promises";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Generates an Ed25519 fixture key.
+import * as NodeCrypto from "node:crypto";
 
 import { assert, describe, expect, it } from "@effect/vitest";
 import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@t3tools/contracts/desktopBootstrap";
@@ -24,6 +26,7 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
 import * as DesktopUpdates from "./DesktopUpdates.ts";
+import { signReleasePolicy } from "./releasePolicy.ts";
 import { flushCallbacks, makeHarness, type UpdatesHarnessOptions } from "./updatesTestHarness.ts";
 
 const encodeUpdateState = Schema.encodeEffect(DesktopUpdateStateSchema);
@@ -287,6 +290,161 @@ describe("DesktopUpdates", () => {
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
+
+  it.effect("installs a downloaded offer on confirmed quit", () => {
+    const harness = makeHarness();
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        harness.emit("update-available", { version: "1.2.4" });
+        yield* flushCallbacks;
+        harness.emit("update-downloaded", { version: "1.2.4" });
+        yield* flushCallbacks;
+        const step = (name: string) => Effect.sync(() => void harness.installSteps.push(name));
+        assert.isTrue(
+          yield* updates.installOnQuit({ beforeStop: step("before"), afterStop: step("after") }),
+        );
+        assert.equal(harness.quitAndInstalls(), 1);
+        assert.isTrue(
+          harness.installSteps.indexOf("before") < harness.installSteps.indexOf("closeSshTunnels"),
+        );
+        // The choice at quit is carried out, then the installer ends the app.
+        assert.deepEqual(harness.installSteps.slice(-2), ["after", "quitAndInstall"]);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect("does not retry a failed automatic install while idle", () => {
+    const harness = makeHarness({
+      systemIdleSeconds: 600,
+      prepareInstall: Effect.fail(
+        new ElectronUpdater.ElectronUpdaterQuitAndInstallError({
+          channel: "latest",
+          isSilent: true,
+          isForceRunAfter: true,
+          cause: new Error("Update cannot start"),
+        }),
+      ),
+    });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        harness.emit("update-available", { version: "1.2.4" });
+        yield* flushCallbacks;
+        harness.emit("update-downloaded", { version: "1.2.4" });
+        yield* flushCallbacks;
+        assert.isFalse(
+          yield* updates.installOnQuit({ beforeStop: Effect.void, afterStop: Effect.void }),
+        );
+        assert.equal((yield* updates.getState).errorContext, "install");
+        const steps = [...harness.installSteps];
+        yield* TestClock.adjust("10 seconds");
+        assert.isFalse(
+          yield* updates.installOnQuit({ beforeStop: Effect.void, afterStop: Effect.void }),
+        );
+        assert.deepEqual(harness.installSteps, steps);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect.each(["chat", "terminal"] as const)(
+    "keeps a downloaded update waiting while a %s is running",
+    (kind) =>
+      Effect.gen(function* () {
+        const installed = yield* Deferred.make<void>();
+        let busy = true;
+        const harness = makeHarness({
+          systemIdleSeconds: 600,
+          quitAndInstall: Deferred.succeed(installed, undefined).pipe(Effect.asVoid),
+          whileIdle: (operation) =>
+            Effect.gen(function* () {
+              if (busy) return { outcome: "busy", blockers: [{ kind, title: "Work" }] } as const;
+              yield* operation;
+              return { outcome: "switched" } as const;
+            }),
+        });
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const updates = yield* DesktopUpdates.DesktopUpdates;
+            yield* updates.configure;
+            harness.emit("update-available", { version: "1.2.4" });
+            yield* flushCallbacks;
+            harness.emit("update-downloaded", { version: "1.2.4" });
+            yield* flushCallbacks;
+            yield* TestClock.adjust("11 minutes");
+            assert.equal(harness.quitAndInstalls(), 0);
+            busy = false;
+            yield* TestClock.adjust("5 seconds");
+            assert.equal(harness.quitAndInstalls(), 0);
+            yield* TestClock.adjust("5 minutes");
+            yield* Deferred.await(installed);
+            assert.equal(harness.quitAndInstalls(), 1);
+          }),
+        ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+      }),
+  );
+
+  it.effect("holds a build that did not complete either startup", () => {
+    const harness = makeHarness({
+      installRecord: JSON.stringify({
+        fromVersion: "1.2.3",
+        targetVersion: "1.2.4",
+        startupAttempts: 2,
+      }),
+    });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        harness.emit("update-available", { version: "1.2.4" });
+        yield* flushCallbacks;
+        const state = yield* updates.getState;
+        assert.equal(state.rejectedVersion, "1.2.4");
+        assert.isNull(state.availableVersion);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect.each(["withdrawn", "wrong signature"] as const)(
+    "cancels a pending restart when the feed returns %s",
+    (mode) => {
+      const { publicKey, privateKey } = NodeCrypto.generateKeyPairSync("ed25519");
+      const pin = publicKey.export({ type: "spki", format: "der" }).toString("base64");
+      const key = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+      const harness = makeHarness({
+        appUpdateYml: `provider: generic\nurl: https://updates.example.invalid\nreleasePolicyPublicKey: ${pin}\n`,
+        systemIdleSeconds: 600,
+      });
+      const info = {
+        version: "1.2.4",
+        files: [{ url: "Fox.zip", sha512: Buffer.alloc(64).toString("base64"), size: 2000 }],
+      };
+      const offered = { ...info, policySignature: signReleasePolicy(info, key) };
+      const withdrawn = { ...info, withdrawn: true };
+      const revised =
+        mode === "withdrawn"
+          ? { ...withdrawn, policySignature: signReleasePolicy(withdrawn, key) }
+          : { ...offered, withdrawn: true };
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          harness.emit("update-available", offered);
+          yield* flushCallbacks;
+          harness.emit("update-downloaded", offered);
+          yield* flushCallbacks;
+          assert.equal((yield* updates.getState).downloadedVersion, "1.2.4");
+          harness.emit("update-available", revised);
+          yield* flushCallbacks;
+          assert.isNull((yield* updates.getState).downloadedVersion);
+          yield* TestClock.adjust("5 seconds");
+          assert.equal(harness.quitAndInstalls(), 0);
+        }),
+      ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+    },
+  );
 
   it.effect("preserves a queued installer when the feed has no update", () => {
     const harness = makeHarness();
@@ -648,24 +806,31 @@ describe("DesktopUpdates", () => {
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
 
-  it.effect("checks only when asked while automatic updates are off", () => {
+  it.effect("keeps checking when an older renderer tries to disable automatic updates", () => {
     const harness = makeHarness({ appVersion: beta });
     return Effect.scoped(
       Effect.gen(function* () {
         const updates = yield* DesktopUpdates.DesktopUpdates;
         yield* updates.configure;
-        assert.isFalse((yield* updates.setPreferences({ automatic: false })).automatic);
-        yield* TestClock.adjust("3 hours");
-        harness.emit("resume");
-        yield* TestClock.adjust("1 minute");
-        assert.equal(harness.checkCount(), 0);
-
-        assert.isTrue((yield* updates.check("web-ui")).checked);
+        assert.isTrue((yield* updates.setPreferences({ automatic: false })).automatic);
+        yield* TestClock.adjust("16 seconds");
         assert.equal(harness.checkCount(), 1);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
 
-        assert.isTrue((yield* updates.setPreferences({ automatic: true })).automatic);
-        yield* TestClock.adjust("1 hour");
-        assert.isAbove(harness.checkCount(), 1);
+  it.effect("checks again when the network comes back", () => {
+    let online = false;
+    const harness = makeHarness({ online: Effect.sync(() => online) });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        yield* TestClock.adjust("16 seconds");
+        assert.equal(harness.checkCount(), 1);
+        online = true;
+        yield* TestClock.adjust("4 seconds");
+        assert.equal(harness.checkCount(), 2);
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
@@ -1055,6 +1220,8 @@ describe("DesktopUpdates", () => {
         const updates = yield* DesktopUpdates.DesktopUpdates;
         yield* updates.configure;
         assert.isUndefined((yield* updates.getState).notAppliedVersion);
+        yield* updates.markStartupHealthy;
+        assert.equal((yield* updates.getState).updatedVersion, "1.2.3");
         assert.isUndefined(harness.previousInstallRecord());
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));

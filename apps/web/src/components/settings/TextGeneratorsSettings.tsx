@@ -6,6 +6,8 @@ import {
   textGeneratorDisplayName,
   textGeneratorKeyNote,
   textGeneratorKeyProblem,
+  textGeneratorPresetRequiresKey,
+  textGeneratorPresetUsesUrl,
 } from "@t3tools/client-runtime/text-generators";
 import { secretForUrl } from "@t3tools/client-runtime/secret-request";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -13,6 +15,7 @@ import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { SecretReference } from "@t3tools/contracts/secretReference";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import {
+  LOCAL_TEXT_GENERATOR_MODEL,
   TextGeneratorConfig,
   type TextGeneratorModel,
   type TextGeneratorUpdate,
@@ -93,8 +96,8 @@ export function TextGeneratorsSettings({
   const settings = useEnvironmentSettings(environmentId);
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
   const saveSettings = useSaveEnvironmentSettings(environmentId);
-  const acceptsUpdates =
-    useServerConfigs().get(environmentId)?.environment.capabilities.textGeneratorUpdates === true;
+  const capabilities = useServerConfigs().get(environmentId)?.environment.capabilities;
+  const acceptsUpdates = capabilities?.textGeneratorUpdates === true;
   const [editing, setEditing] = useState<Editing | null>(null);
   const [removing, setRemoving] = useState<{
     readonly id: ProviderInstanceId;
@@ -135,7 +138,13 @@ export function TextGeneratorsSettings({
                 />
               }
               name={name}
-              detail={<bdi dir="ltr">{config.baseUrl.replace(/^https?:\/\//, "")}</bdi>}
+              detail={
+                <bdi dir="ltr">
+                  {config.kind === "local"
+                    ? LOCAL_TEXT_GENERATOR_MODEL.name
+                    : config.baseUrl.replace(/^https?:\/\//, "")}
+                </bdi>
+              }
               enabled={config.enabled}
               readOnly={readOnly}
               menuItems={
@@ -161,6 +170,7 @@ export function TextGeneratorsSettings({
         <TextGeneratorWizard
           environmentId={environmentId}
           editing={editing}
+          supportsLocal={capabilities?.localTextGenerator === true}
           generators={settings.textGenerators}
           providers={providers}
           onClose={() => setEditing((current) => (current === editing ? null : current))}
@@ -221,6 +231,7 @@ const TASKS = [
 function TextGeneratorWizard({
   environmentId,
   editing,
+  supportsLocal,
   generators,
   providers,
   onClose,
@@ -229,6 +240,7 @@ function TextGeneratorWizard({
 }: {
   readonly environmentId: EnvironmentId;
   readonly editing: Editing;
+  readonly supportsLocal: boolean;
   readonly generators: Readonly<Record<ProviderInstanceId, TextGeneratorConfig>>;
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly onClose: () => void;
@@ -263,29 +275,32 @@ function TextGeneratorWizard({
   // The live entry, which also covers one this wizard just added and Back returned to.
   const current =
     savedId !== null && Object.hasOwn(generators, savedId) ? generators[savedId] : undefined;
+  const kind = existing?.kind ?? preset.kind;
+  const usesKey = kind !== "local";
   const key = secretForUrl(
     current === undefined ? null : { url: current.baseUrl, secret: current.apiKey },
     baseUrl.trim(),
     typeof keyDraft === "string" ? keyDraft.trim() : keyDraft,
   );
-  const kind = existing?.kind ?? preset.kind;
   const config = decodeTextGenerator({
     kind,
     ...(label.trim() ? { label: label.trim() } : {}),
-    baseUrl: baseUrl.trim(),
-    apiKey: key.value,
+    baseUrl: usesKey ? baseUrl.trim() : "",
+    apiKey: usesKey ? key.value : "",
     enabled: current?.enabled ?? existing?.enabled ?? true,
   });
-  const keyRequired = existing === null && preset.id !== "custom";
-  // Presets know their URL; only a custom endpoint, or one already saved as such, asks for it.
+  const keyRequired = existing === null && textGeneratorPresetRequiresKey(preset);
   const showBaseUrl =
-    existing === null
-      ? preset.id === "custom"
-      : !["openai", "anthropic", "openrouter"].includes(textGeneratorBrand(existing));
+    usesKey &&
+    (existing === null
+      ? textGeneratorPresetUsesUrl(preset)
+      : !["openai", "anthropic", "openrouter"].includes(textGeneratorBrand(existing)));
   const urlProblem = Option.isNone(config) ? gt`Enter an http:// or https:// address.` : null;
-  const keyProblem = !keyValid
-    ? gt`Enter a valid secret reference.`
-    : textGeneratorKeyProblem(key, keyRequired, messages);
+  const keyProblem = !usesKey
+    ? null
+    : !keyValid
+      ? gt`Enter a valid secret reference.`
+      : textGeneratorKeyProblem(key, keyRequired, messages);
   const name = Option.isSome(config)
     ? textGeneratorDisplayName(config.value, messages)
     : messages(preset.label);
@@ -340,7 +355,11 @@ function TextGeneratorWizard({
               ? gt`Edit ${{ name: textGeneratorDisplayName(existing, messages) }}`
               : gt`Add a text generator`
           }
-          description={gt`Writes chat titles, commit messages, and other short text without starting a coding agent. Your API key is stored on this environment.`}
+          description={
+            usesKey
+              ? gt`Writes chat titles, commit messages, and other short text without starting a coding agent. Your API key is stored on this computer.`
+              : gt`Writes chat titles, commit messages, and pull request text on this computer.`
+          }
         >
           {existing?.enabled === false ? null : (
             <WizardSteps
@@ -371,9 +390,11 @@ function TextGeneratorWizard({
                     <div
                       role="radiogroup"
                       aria-label={gt`Service`}
-                      className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+                      className="grid grid-cols-2 gap-2 sm:grid-cols-3"
                     >
-                      {TEXT_GENERATOR_PRESETS.map((candidate) => {
+                      {TEXT_GENERATOR_PRESETS.filter(
+                        (candidate) => candidate.kind !== "local" || supportsLocal,
+                      ).map((candidate) => {
                         const selected = candidate.id === preset.id;
                         return (
                           <button
@@ -393,7 +414,7 @@ function TextGeneratorWizard({
                               setAttempted(false);
                             }}
                           >
-                            {candidate.id === "custom" ? (
+                            {candidate.id === "custom" || candidate.kind === "local" ? (
                               <ServerIcon className="size-5" aria-hidden />
                             ) : (
                               <ProviderInstanceIcon
@@ -402,7 +423,7 @@ function TextGeneratorWizard({
                                 badgeContent="none"
                               />
                             )}
-                            {candidate.id === "custom" ? gt`Custom` : candidate.label}
+                            {candidate.id === "custom" ? gt`Custom` : messages(candidate.label)}
                           </button>
                         );
                       })}
@@ -432,34 +453,36 @@ function TextGeneratorWizard({
                     <FieldProblem>{attempted ? urlProblem : null}</FieldProblem>
                   </div>
                 ) : null}
-                <div className="grid gap-1.5">
-                  <Label htmlFor="text-generator-key">
-                    {keyRequired ? gt`API key` : gt`API key (optional)`}
-                  </Label>
-                  <SecretSourceInput
-                    id="text-generator-key"
-                    aria-label={gt`API key`}
-                    value={keyDraft}
-                    aria-invalid={attempted && keyProblem !== null}
-                    configured={key.stored}
-                    sources={secretSources}
-                    environmentId={environmentId}
-                    onChange={(event) => {
-                      setKeyDraft(event.target.value);
-                      setCheckError(null);
-                    }}
-                    onSecretChange={(secret) => setKeyDraft(secret ?? "")}
-                    autoFocus={existing === null && preset.id !== "custom"}
-                    onValidityChange={setKeyValid}
-                  />
-                  {attempted && keyProblem !== null ? (
-                    <FieldProblem>{keyProblem}</FieldProblem>
-                  ) : key.leftBehind && keyDraft === "" ? (
-                    <p className="text-xs text-muted-foreground">
-                      {textGeneratorKeyNote(messages)}
-                    </p>
-                  ) : null}
-                </div>
+                {usesKey ? (
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="text-generator-key">
+                      {keyRequired ? gt`API key` : gt`API key (optional)`}
+                    </Label>
+                    <SecretSourceInput
+                      id="text-generator-key"
+                      aria-label={gt`API key`}
+                      value={keyDraft}
+                      aria-invalid={attempted && keyProblem !== null}
+                      configured={key.stored}
+                      sources={secretSources}
+                      environmentId={environmentId}
+                      onChange={(event) => {
+                        setKeyDraft(event.target.value);
+                        setCheckError(null);
+                      }}
+                      onSecretChange={(secret) => setKeyDraft(secret ?? "")}
+                      autoFocus={existing === null && preset.id !== "custom"}
+                      onValidityChange={setKeyValid}
+                    />
+                    {attempted && keyProblem !== null ? (
+                      <FieldProblem>{keyProblem}</FieldProblem>
+                    ) : key.leftBehind && keyDraft === "" ? (
+                      <p className="text-xs text-muted-foreground">
+                        {textGeneratorKeyNote(messages)}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
                 <div className="grid gap-1.5">
                   <Label htmlFor="text-generator-label">
                     <T>Name (optional)</T>

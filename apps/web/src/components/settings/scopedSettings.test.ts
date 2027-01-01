@@ -274,7 +274,7 @@ describe("scoped settings writes", () => {
     const unsupported = [
       {
         label: server.label,
-        message: "This environment does not support this setting. Update Fox on it.",
+        message: "This computer does not support this setting. Update Fox on it.",
       },
     ];
 

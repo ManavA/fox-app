@@ -5,26 +5,32 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, Var } from "gt-react";
 import React, { startTransition, useEffect, useEffectEvent, useRef, useState } from "react";
 
+import { cancelJoin, computerName, joinOverRelay } from "../../connection/computerTunnel";
 import { connectPairing } from "../../connection/onboarding";
 import {
   peekPairingTokenFromUrl,
   stripPairingTokenFromUrl,
   submitServerAuthCredential,
 } from "../../environments/primary";
-import { readHostedPairingRequest } from "../../hostedPairing";
-import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
+import { lostHostedPairingRequest, takeHostedPairingRequest } from "../../hostedPairing";
+import { JoinRefused, type JoinRefusal } from "@t3tools/shared/foxLink/browserLink";
+import { getPairingTokenFromUrl, resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
 import { useAtomCommand } from "../../state/use-atom-command";
 import type { MessageResolver } from "../../i18n/messages";
 
+/** The token itself, also when the whole link was pasted into the field. */
+const pairingTokenIn = (value: string) =>
+  (URL.canParse(value) ? getPairingTokenFromUrl(new URL(value)) : null) ?? value;
+
 export function PairingPendingSurface() {
   const gt = useGT();
   return (
     <StandalonePage>
       <StandalonePageHeader
-        title={gt`Pairing with this environment`}
+        title={gt`Pairing with this computer`}
         description={gt`Validating the pairing link and preparing your session.`}
       />
     </StandalonePage>
@@ -71,7 +77,7 @@ export function PairingRouteSurface({
 
   const handleSubmit = async (event?: React.SubmitEvent<HTMLFormElement>) => {
     event?.preventDefault();
-    await submitCredential(credential);
+    await submitCredential(pairingTokenIn(credential));
   };
 
   const autoSubmit = useEffectEvent((token: string) => {
@@ -89,10 +95,24 @@ export function PairingRouteSurface({
     autoSubmit(autoPairToken);
   }, [autoPairToken]);
 
+  // A link pasted into the address bar of this page changes only its hash, which reloads nothing.
+  const followLink = useEffectEvent(() => {
+    const token = peekPairingTokenFromUrl();
+    if (token === null || isSubmitting) return;
+    stripPairingTokenFromUrl();
+    setCredential(token);
+    void submitCredential(token);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for a pairing link opened in this same page
+  useEffect(() => {
+    window.addEventListener("hashchange", followLink);
+    return () => window.removeEventListener("hashchange", followLink);
+  }, []);
+
   return (
     <StandalonePage>
       <StandalonePageHeader
-        title={gt`Pair with this environment`}
+        title={gt`Pair with this computer`}
         description={describeAuthGate(auth.bootstrapMethods, messages)}
       />
 
@@ -144,15 +164,38 @@ export function PairingRouteSurface({
   );
 }
 
-export function HostedPairingRouteSurface() {
+const JOIN_REFUSED: Record<JoinRefusal, string> = {
+  used: msg(
+    "This code was already used or withdrawn. Make a new code on the computer and scan it.",
+  ),
+  full: msg(
+    "That computer already has 20 browsers. Remove one there in Settings, under Sharing & access, then make a new code.",
+  ),
+  limit: msg(
+    "The relay asks to wait, mostly because its limit for today is reached. Try again later.",
+  ),
+  unreachable: msg(
+    "The computer did not answer. Check that Fox is open there, or make a new code.",
+  ),
+};
+
+export function HostedPairingRouteSurface({
+  nextPath = "/",
+  onPaired,
+}: {
+  /** Where "Open app" leads: the chat that the link was made for, else the start page. */
+  readonly nextPath?: string;
+  readonly onPaired?: () => void;
+}) {
   const m = useMessages();
   const connectPairingEnvironment = useAtomCommand(connectPairing, {
     reportFailure: false,
   });
-  const [request] = useState(readHostedPairingRequest);
+  const [request] = useState(takeHostedPairingRequest);
   // The origin shows the scheme along with the host.
   const [origin] = useState(() => {
     if (!request) return null;
+    if (request.invitation) return URL.parse(request.invitation.relay)?.origin ?? null;
     try {
       return new URL(
         resolveRemotePairingTarget({ host: request.host, pairingCode: request.token }).httpBaseUrl,
@@ -162,20 +205,32 @@ export function HostedPairingRouteSurface() {
     }
   });
   const gt = useGT();
-  const [status, setStatus] = useState<"confirm" | "pairing" | "paired" | "error">(
+  const [status, setStatus] = useState<"confirm" | "named" | "pairing" | "paired" | "error">(
     origin ? "confirm" : "error",
   );
   const [message, setMessage] = useState(() =>
     origin
-      ? m(msg("This link adds a backend to this browser. Continue only if you trust it."))
+      ? request?.invitation
+        ? m(msg("This browser can then use Fox there. Continue only if you made this code."))
+        : m(msg("This link adds a backend to this browser. Continue only if you trust it."))
       : request
         ? m(msg("This pairing link has an invalid backend host."))
-        : m(msg("This pairing link is missing its backend host or token.")),
+        : lostHostedPairingRequest()
+          ? m(msg("This page was loaded again, so the code is gone. Scan the code again."))
+          : m(msg("This pairing link is missing its backend host or token.")),
   );
   const [canRetry, setCanRetry] = useState(false);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const firstStatusRef = useRef(status);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the button that had the focus is gone with the last step
+  useEffect(() => {
+    if (status !== firstStatusRef.current) titleRef.current?.focus();
+  }, [status]);
   // Nothing is sent to the link's host until the user confirms.
-  // The token stays in the URL until then: the root route picks this page from it.
   const tokenSubmittedRef = useRef(false);
+  /** The relay's code works once, so a second try keeps the address it gave. */
+  const joinedHostRef = useRef<string | null>(null);
+  const [computer, setComputer] = useState<string | null>(null);
 
   const submitHostedPairingRequest = async () => {
     if (!request) {
@@ -200,16 +255,35 @@ export function HostedPairingRouteSurface() {
     tokenSubmittedRef.current = true;
     stripPairingTokenFromUrl();
 
+    if (request.invitation && computer === null) {
+      try {
+        joinedHostRef.current ??= await joinOverRelay(request.invitation);
+        setComputer(await computerName(joinedHostRef.current));
+      } catch (cause) {
+        tokenSubmittedRef.current = false;
+        setStatus("error");
+        const why = cause instanceof JoinRefused ? cause.why : "unreachable";
+        setCanRetry(why === "unreachable" || why === "limit");
+        setMessage(m(JOIN_REFUSED[why]));
+        return;
+      }
+      // Anybody can make a code. Only the name shows whose computer it is, so ask before signing in.
+      tokenSubmittedRef.current = false;
+      setStatus("named");
+      setMessage(gt`This computer answered. Continue only if it is yours.`);
+      return;
+    }
     const result = await connectPairingEnvironment({
-      host: request.host,
+      host: joinedHostRef.current ?? request.host,
       pairingCode: request.token,
     });
     if (result._tag === "Success") {
+      onPaired?.();
       setStatus("paired");
       setMessage(
         request.label
           ? gt`${{ environment: request.label }} is saved in this browser.`
-          : gt`The environment is saved in this browser.`,
+          : gt`The computer is saved in this browser.`,
       );
       return;
     }
@@ -222,33 +296,65 @@ export function HostedPairingRouteSurface() {
     );
   };
 
+  const cancel = async () => {
+    stripPairingTokenFromUrl();
+    if (joinedHostRef.current !== null) {
+      await cancelJoin(joinedHostRef.current).catch(() => undefined);
+    }
+    window.location.href = "/";
+  };
+  const cancelButton = (
+    <Button size="sm" variant="outline" onClick={() => void cancel()}>
+      <T>Cancel</T>
+    </Button>
+  );
+
   return (
     <StandalonePage>
       <StandalonePageHeader
+        titleRef={titleRef}
+        announce={status === "error" ? "alert" : "status"}
         title={
           status === "paired"
-            ? gt`Backend paired`
+            ? request?.invitation
+              ? gt`Connected to the computer`
+              : gt`Backend paired`
             : status === "error"
               ? gt`Pairing failed`
               : status === "confirm"
-                ? gt`Add this backend?`
-                : gt`Pairing backend`
+                ? request?.invitation
+                  ? gt`Connect to this computer?`
+                  : gt`Add this backend?`
+                : status === "named"
+                  ? gt`Use ${{ computer }}?`
+                  : gt`Pairing backend`
         }
         description={message}
       />
 
       {request ? (
         <div className="mt-5 rounded-lg border border-border/70 bg-background/55 px-3 py-3 text-xs leading-relaxed text-muted-foreground">
-          <T>
-            Host:{" "}
-            <span className="font-mono text-foreground/80">
-              <Var>{origin ?? request.host}</Var>
-            </span>
-          </T>
+          {request.invitation ? (
+            <T>
+              Relay:{" "}
+              <span className="font-mono text-foreground/80">
+                <Var>{origin ?? request.host}</Var>
+              </span>
+              . Encrypted between this browser and your computer. The relay cannot read it. You
+              trust the site that serves this page.
+            </T>
+          ) : (
+            <T>
+              Host:{" "}
+              <span className="font-mono text-foreground/80">
+                <Var>{origin ?? request.host}</Var>
+              </span>
+            </T>
+          )}
         </div>
       ) : null}
 
-      {status === "error" ? (
+      {status === "error" && request && !request.invitation ? (
         <Alert variant="error" className="mt-5">
           <AlertDescription>
             <T>
@@ -260,33 +366,33 @@ export function HostedPairingRouteSurface() {
       ) : null}
 
       <div className="mt-6 flex flex-wrap gap-2">
-        {status === "confirm" ? (
+        {status === "confirm" || status === "named" ? (
           <>
             <Button size="sm" onClick={() => void submitHostedPairingRequest()}>
-              <T>Add backend</T>
+              {status === "named" ? (
+                <T>Continue</T>
+              ) : request?.invitation ? (
+                <T>Connect</T>
+              ) : (
+                <T>Add backend</T>
+              )}
             </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                stripPairingTokenFromUrl();
-                window.location.href = "/";
-              }}
-            >
-              <T>Cancel</T>
-            </Button>
+            {cancelButton}
           </>
         ) : status === "pairing" ? (
           <Button disabled size="sm">
             <T>Pairing...</T>
           </Button>
         ) : canRetry ? (
-          <Button size="sm" onClick={() => void submitHostedPairingRequest()}>
-            <T>Try again</T>
-          </Button>
+          <>
+            <Button size="sm" onClick={() => void submitHostedPairingRequest()}>
+              <T>Try again</T>
+            </Button>
+            {cancelButton}
+          </>
         ) : null}
         {status === "paired" ? (
-          <Button size="sm" variant="outline" onClick={() => (window.location.href = "/")}>
+          <Button size="sm" variant="outline" onClick={() => (window.location.href = nextPath)}>
             <T>Open app</T>
           </Button>
         ) : null}
@@ -312,11 +418,11 @@ function describeAuthGate(
 ): string {
   if (bootstrapMethods.includes("desktop-bootstrap")) {
     return resolve(
-      msg("This environment expects a trusted pairing credential before the app can connect."),
+      msg("This computer expects a trusted pairing credential before the app can connect."),
     );
   }
 
-  return resolve(msg("Enter a pairing token to start a session with this environment."));
+  return resolve(msg("Enter a pairing token to start a session with this computer."));
 }
 
 function describeSupportedMethods(
@@ -329,7 +435,7 @@ function describeSupportedMethods(
   ) {
     return resolve(
       msg(
-        "Desktop-managed pairing and one-time pairing tokens are both accepted for this environment.",
+        "Desktop-managed pairing and one-time pairing tokens are both accepted for this computer.",
       ),
     );
   }
@@ -337,14 +443,14 @@ function describeSupportedMethods(
   if (bootstrapMethods.includes("desktop-bootstrap")) {
     return resolve(
       msg(
-        "This environment is desktop-managed. Open it from the desktop app or paste a bootstrap credential if one was issued explicitly.",
+        "This computer is desktop-managed. Open it from the desktop app or paste a bootstrap credential if one was issued explicitly.",
       ),
     );
   }
 
   return resolve(
     msg(
-      "This environment accepts one-time pairing tokens. Pairing links can open this page directly, or you can paste the token here.",
+      "This computer accepts one-time pairing tokens. Pairing links can open this page directly, or you can paste the token here.",
     ),
   );
 }

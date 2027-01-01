@@ -167,7 +167,7 @@ async function saveVoiceDestination(
       m(msg("Could not save transcription choice")),
       m(
         msg(
-          "Dictation on an environment is off for this session. Save again before closing the app, or your previous choice may return when it restarts.",
+          "Dictation on a computer is off for this session. Save again before closing the app, or your previous choice may return when it restarts.",
         ),
       ),
     );
@@ -197,7 +197,7 @@ function EnvironmentDestinationRow(props: {
           ? m(msg("Not connected"))
           : !usable
             ? m(msg("Transcription unavailable"))
-            : (props.displayUrl ?? m(msg("Send finished recordings to this environment.")))
+            : (props.displayUrl ?? m(msg("Send finished recordings to this computer.")))
       }
       onPress={() => {
         if (props.selected) return;
@@ -210,7 +210,7 @@ function EnvironmentDestinationRow(props: {
           message: m(
             msg`Finished recordings will be sent to ${{ destination: props.displayUrl ?? props.label }} for transcription. You can switch back to This device at any time.`,
           ),
-          confirmTitle: m(msg("Use environment")),
+          confirmTitle: m(msg("Use computer")),
         }).then((confirmed) => {
           if (confirmed) void saveVoiceDestination(props.environmentId, m);
         });
@@ -243,7 +243,7 @@ function LocalModelMethodRow(props: {
         title={m(msg("Local model"))}
         description={
           !connection
-            ? m(msg("Not available on this environment"))
+            ? m(msg("Not available on this computer"))
             : status?.supported === false
               ? status.reason
               : m(msg("Checking…"))
@@ -460,7 +460,7 @@ function EnvironmentVoiceStatus(props: {
         title={m(msg("Local model"))}
         subtitle={
           !connection
-            ? m(msg("Not available on this environment"))
+            ? m(msg("Not available on this computer"))
             : status?.supported === false
               ? status.reason
               : m(msg("Checking…"))
@@ -777,7 +777,7 @@ export function VoiceScreen() {
         })}
         {grant !== null && grantEnvironment === undefined ? (
           <ChoiceRow
-            title={m(msg("Previously selected environment"))}
+            title={m(msg("Previously selected computer"))}
             description={m(msg("No longer paired"))}
             selected
             disabled
@@ -795,12 +795,12 @@ export function VoiceScreen() {
                   Platform.OS === "android"
                     ? m(
                         msg(
-                          "On-device transcription is not available on this device. Choose a connected environment above to transcribe with a local server model or a cloud provider.",
+                          "On-device transcription is not available on this device. Choose a connected computer above to transcribe with a local server model or a cloud provider.",
                         ),
                       )
                     : m(
                         msg(
-                          "Dictation on this device needs iOS 26 or later, a supported device, and a supported language. Choose a connected environment above to transcribe on a server or cloud provider.",
+                          "Dictation on this device needs iOS 26 or later, a supported device, and a supported language. Choose a connected computer above to transcribe on a server or cloud provider.",
                         ),
                       ),
               })}
@@ -958,11 +958,7 @@ export function VoiceAdvancedScreen() {
         />
       ) : presentations.length > 0 ? (
         <Note>
-          {m(
-            msg(
-              "Choose an environment under Transcribe on to manage its models and cloud provider.",
-            ),
-          )}
+          {m(msg("Choose a computer under Transcribe on to manage its models and cloud provider."))}
         </Note>
       ) : null}
 
@@ -1172,7 +1168,7 @@ export function CloudVoiceScreen() {
     if (result._tag === "Failure") {
       alert(
         m(msg("Could not update the API key")),
-        m(msg("Check the environment connection and your settings permissions.")),
+        m(msg("Check the computer connection and your settings permissions.")),
       );
       return;
     }
@@ -1189,7 +1185,7 @@ export function CloudVoiceScreen() {
             icon="arrow.clockwise"
             title={
               !connection
-                ? m(msg("Environment not connected"))
+                ? m(msg("Computer not connected"))
                 : keysResult._tag === "Failure"
                   ? m(msg("Could not load keys · Retry"))
                   : m(msg("Checking API keys…"))
@@ -1216,7 +1212,7 @@ export function CloudVoiceScreen() {
             const isActive = active?.provider === provider;
             const description =
               key === undefined
-                ? m(msg("Update the environment to use this provider"))
+                ? m(msg("Update the computer to use this provider"))
                 : isActive && routed
                   ? canManage
                     ? m(msg`${{ model: activeModel ?? "" }} · Tap to change model or key`)
@@ -1229,7 +1225,7 @@ export function CloudVoiceScreen() {
                         : m(msg("API key saved"))
                       : canManage
                         ? m(msg("Add an API key to use this provider"))
-                        : m(msg("Ask an environment administrator to add an API key"));
+                        : m(msg("Ask a computer administrator to add an API key"));
             return (
               <ChoiceRow
                 key={provider}
@@ -1323,7 +1319,7 @@ export function CloudVoiceScreen() {
         ? key && !credential
           ? m(
               msg(
-                "Uses the API key saved on this environment. The model choice applies only to this device.",
+                "Uses the API key saved on this computer. The model choice applies only to this device.",
               ),
             )
           : m(msg`Anyone with dictation access to ${{ environment: envLabel }} can bill this key.`)
@@ -1481,7 +1477,7 @@ export function CloudVoiceScreen() {
           {key && canManage ? (
             <ConfirmRow
               icon="trash"
-              title={m(msg("Remove key from environment"))}
+              title={m(msg("Remove key from computer"))}
               confirmTitle={m(
                 msg`Remove the ${{ provider: label }} key from ${{ environment: envLabel }}?`,
               )}
@@ -1601,11 +1597,7 @@ export function VoiceModelsScreen() {
     return (
       <SettingsPage lazy>
         <Note>
-          {m(
-            msg(
-              "This environment is not connected, or this connection can't use its voice models.",
-            ),
-          )}
+          {m(msg("This computer is not connected, or this connection can't use its voice models."))}
         </Note>
       </SettingsPage>
     );
@@ -1615,13 +1607,13 @@ export function VoiceModelsScreen() {
     <SettingsPage lazy>
       {status?.supported === false ? <Note>{status.reason}</Note> : null}
       {canManage ? null : (
-        <Note>{m(msg("This connection can't change this environment's settings."))}</Note>
+        <Note>{m(msg("This connection can't change this computer's settings."))}</Note>
       )}
       <GroupedSection
         {...(modelsResult._tag === "Initial"
           ? { footer: m(msg("Loading models…")) }
           : models.length === 0 && !AsyncResult.isFailure(modelsResult)
-            ? { footer: m(msg("This environment has no models to list.")) }
+            ? { footer: m(msg("This computer has no models to list.")) }
             : {})}
       >
         {AsyncResult.isFailure(modelsResult) && models.length === 0 ? (

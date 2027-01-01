@@ -67,10 +67,11 @@ test(
       document.dispatchEvent(new Event("scenario-offline"));
       return null;
     });
-    await screen.getByRole("button", "Environment disconnected", { exact: true }).waitFor();
+    await screen.getByRole("button", "Computer disconnected", { exact: true }).waitFor();
     await row.hover();
-    await row.getByRole("button", "Settle chat", { exact: true }).tap();
-    const pending = row.getByText("Pending", { exact: true });
+    await row.getByRole("button", "Mark chat as done", { exact: true }).tap();
+    // The pointer on the row covers the label, so read the row's name.
+    const pending = row.getByRole("button", /, Pending,/);
     await pending.waitFor();
 
     await withClient((client) =>

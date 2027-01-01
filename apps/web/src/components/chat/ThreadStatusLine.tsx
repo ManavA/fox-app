@@ -1,8 +1,11 @@
+import { WORKSPACE_PREPARATION_INPUT } from "@t3tools/client-runtime/state/turn-item-presentation";
+import { observeVisibleAnimation } from "../../lib/visibleAnimation";
+import { WorkingMark } from "../ui/working-mark";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { snoozeRemainingLabel } from "@t3tools/client-runtime/state/thread-settled";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { formatReadToolLabel } from "@t3tools/shared/toolActivityCopy";
 import { useQuietThreadVisibleTurnItemsValue } from "../../state/entities";
 import { selectLiveActivityFallback } from "./threadSelections";
 import { agentActivityText, shortAgentActivityText, useAgentActivity } from "../AgentActivityLine";
@@ -84,11 +87,11 @@ export function SettledThreadStatusLine(props: {
       icon={<CheckCircle2Icon />}
       label={
         props.settledAt
-          ? gt`Settled ${{ time: formatRelativeTimeLabel(props.settledAt, messages, nowMs) }}`
-          : gt({ context: "thread status" })`Settled`
+          ? gt`Done ${{ time: formatRelativeTimeLabel(props.settledAt, messages, nowMs) }}`
+          : gt({ context: "thread status" })`Done`
       }
       clockMinute={nowMinute}
-      actionLabel={props.isUnsettling ? gt`Un-settling...` : gt`Un-settle`}
+      actionLabel={props.isUnsettling ? gt`Moving back...` : gt`Not done`}
       actionDisabled={props.actionDisabled}
       onAction={props.onAction}
     />
@@ -108,10 +111,13 @@ type LiveChatActivityProps = {
 function useLiveChatActivity(props: LiveChatActivityProps, short: boolean) {
   const gt = useGT();
   const messages = useMessages();
-  const streamed = useAgentActivity(
+  const latest = useAgentActivity(
     props.status === null ? props.threadRef : null,
     props.startedAt === null ? 0 : Date.parse(props.startedAt),
   );
+  // Fox's own step before the turn stays the latest line until the agent reports one.
+  const streamed =
+    latest?.kind === "command" && latest.text === "Preparing workspace" ? null : latest;
   const selectActivity = (rows: Parameters<typeof selectLiveActivityFallback>[0]) =>
     selectLiveActivityFallback(rows, props.runId);
   const fallback = useQuietThreadVisibleTurnItemsValue(
@@ -121,13 +127,16 @@ function useLiveChatActivity(props: LiveChatActivityProps, short: boolean) {
   if (props.status !== null) return props.status;
   if (fallback?.kind === "answer") return gt`Writing the answer`;
   if (fallback?.kind === "helper") return gt`Waiting for an agent`;
-  if (fallback?.kind === "read") return formatReadToolLabel(fallback.text, 0, messages);
   const line =
-    fallback?.kind === "thinking" && streamed?.kind !== "thinking"
+    (fallback?.kind === "thinking" && streamed?.kind !== "thinking") ||
+    // The chat knows the steps before this one, so it can name the app better.
+    (fallback?.kind === "tool" && streamed?.kind === "tool" && fallback.text === streamed.text)
       ? fallback
       : (streamed ?? fallback);
   if (line === null) return gt`Working`;
   const text = line.text.trim();
+  if (line.kind === "command" && text === WORKSPACE_PREPARATION_INPUT)
+    return gt`Preparing the workspace`;
   const command = commandDisplayText(text);
   if (short)
     return line.kind === "command" ? `$ ${command}` : shortAgentActivityText(line, messages);
@@ -158,11 +167,12 @@ export function LiveChatActivity(
   const gt = useGT();
   const messages = useMessages();
   const label = useLiveChatActivity(props, false);
+  const touch = useMediaQuery("(pointer: coarse), (max-width: 639px)");
   const { startedAt } = props;
   if (props.terminal) {
     return (
       <div data-testid="chat-live-activity" data-terminal-activity="">
-        <span data-terminal-activity-mark aria-hidden />
+        <span ref={observeVisibleAnimation} data-terminal-activity-mark aria-hidden />
         <span dir="auto" className="min-w-0 truncate">
           {label.replace(/[.…]+$/u, "")}…
         </span>
@@ -186,7 +196,7 @@ export function LiveChatActivity(
                   className="hover:underline"
                   onClick={props.onStop}
                 >
-                  {props.stopShortcut
+                  {props.stopShortcut && !touch
                     ? gt`${{ shortcut: props.stopShortcut.toLowerCase() }} to stop`
                     : gt`Stop`}
                 </button>
@@ -203,7 +213,7 @@ export function LiveChatActivity(
       data-testid="chat-live-activity"
       className="flex min-w-0 items-center gap-1.5 px-1 pb-1.5 text-xs text-muted-foreground tabular-nums"
     >
-      <span aria-hidden="true">*</span>
+      <WorkingMark className="size-3" />
       <span dir="auto" className="min-w-0 truncate">
         {label}
       </span>
@@ -219,7 +229,7 @@ export function LiveChatActivity(
           />
         </>
       )}
-      {props.stopShortcut ? (
+      {props.stopShortcut && !touch ? (
         <span className="shrink-0">· {gt`${{ shortcut: props.stopShortcut }} to stop`}</span>
       ) : null}
     </div>

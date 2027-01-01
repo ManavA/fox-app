@@ -1,3 +1,4 @@
+import { carryThinkingToFewerSteps } from "./modelTraits.ts";
 import type { ProviderOptionDescriptor } from "@t3tools/contracts/model";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -52,5 +53,26 @@ describe("buildTraitsTriggerDisplay", () => {
     });
 
     expect(display).toMatchObject({ label: "Rápido", speedIcon: "fast" });
+  });
+});
+
+describe("carryThinkingToFewerSteps", () => {
+  it("preserves a named step and rounds relative ties toward lower thinking", () => {
+    const levels = (ids: string[], currentValue: string) => ({
+      id: "effort",
+      label: "Thinking",
+      role: "reasoning" as const,
+      type: "select" as const,
+      options: ids.map((id) => ({ id, label: id })),
+      currentValue,
+    });
+    const to = levels(["low", "high"], "high");
+    expect(
+      carryThinkingToFewerSteps([levels(["low", "medium", "high"], "medium")], [to])?.value,
+    ).toBe("low");
+    expect(
+      carryThinkingToFewerSteps([levels(["high", "higher", "highest"], "high")], [to])?.value,
+    ).toBe("high");
+    expect(carryThinkingToFewerSteps([to], [to])).toBeNull();
   });
 });

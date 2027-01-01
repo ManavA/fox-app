@@ -129,7 +129,7 @@ function PendingHandoffRequest(props: {
   const targetsError =
     targetsResult._tag === "Failure"
       ? (errorDisplayMessage(Cause.squash(targetsResult.cause), m) ??
-        m(msg("Could not load linked machines.")))
+        m(msg("Could not load linked computers.")))
       : null;
   const [picked, setPicked] = useState<EnvironmentId | null>(null);
   const [access, setAccess] = useState<AuthMcpClientAccess>(HANDOFF_LINK_DEFAULT_ACCESS);
@@ -262,7 +262,7 @@ function PendingHandoffRequest(props: {
     <Card>
       <View layout={{ gap: 4 }}>
         <Text fontSize={16} fontWeight="bold" color={theme.foreground}>
-          {m(msg("Move this chat to another machine?"))}
+          {m(msg("Move this chat to another computer?"))}
         </Text>
         <RequestNote>
           {outboxWaiting
@@ -272,9 +272,9 @@ function PendingHandoffRequest(props: {
                 ),
               )
             : targetsData === null
-              ? (targetsError ?? m(msg("Asking linked machines…")))
+              ? (targetsError ?? m(msg("Asking linked computers…")))
               : options.length === 0 && linkable.length === 0
-                ? m(msg("This machine has no linked machines."))
+                ? m(msg("This computer has no linked computers."))
                 : m(
                     msg(
                       "It moves with its conversation and its code, uncommitted changes included. This copy becomes read-only.",
@@ -286,11 +286,11 @@ function PendingHandoffRequest(props: {
         <RequestError message={error} />
       ) : !canMove ? (
         <RequestNote>
-          {m(msg("Only someone who can run agents on this machine can move it or decline."))}
+          {m(msg("Only someone who can run agents on this computer can move it or decline."))}
         </RequestNote>
       ) : null}
       {options.length > 0 || linkable.length > 0 ? (
-        <GroupedSection title={m(msg("Machine"))}>
+        <GroupedSection title={m(msg("Computer"))}>
           {[
             ...options.map((option) => (
               <ChoiceRow
@@ -330,7 +330,7 @@ function PendingHandoffRequest(props: {
         <>
           <RequestNote>
             {m(
-              msg`This machine is not linked to ${{ machine: toLink.label }} yet. Moving the chat links them first, with a code this device creates there. Choose what agents here may do there.`,
+              msg`This computer is not linked to ${{ machine: toLink.label }} yet. Moving the chat links them first, with a code this device creates there. Choose what agents here may do there.`,
             )}
           </RequestNote>
           <GroupedSection title={m(msg("What agents here may do there"))}>
@@ -350,7 +350,7 @@ function PendingHandoffRequest(props: {
       {project.picker}
       {needsProject && project.picker === null && project.clone === undefined ? (
         <RequestNote>
-          {chosen?.reason ?? m(msg("No project is available on this machine."))}
+          {chosen?.reason ?? m(msg("No project is available on this computer."))}
         </RequestNote>
       ) : null}
       <Button

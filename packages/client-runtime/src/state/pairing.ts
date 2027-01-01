@@ -88,6 +88,15 @@ export function createPairingEnvironmentAtoms<R, E>(
       tag: WS_METHODS.pairingSetRelay,
       ...inOrder,
     }),
+    offerBrowserLink: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:pairing:offer-browser-link",
+      tag: WS_METHODS.pairingOfferBrowserLink,
+    }),
+    browserLinkProgress: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:pairing:browser-link-progress",
+      tag: WS_METHODS.pairingBrowserLinkProgress,
+      idleTtlMs: 0,
+    }),
     memory: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:pairing:memory",
       tag: WS_METHODS.pairingMemorySubscribe,

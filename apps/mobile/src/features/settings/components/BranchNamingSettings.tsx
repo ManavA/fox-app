@@ -61,7 +61,7 @@ export function BranchNamingSettings(props: {
   useEffect(() => () => saveDrafts(), []);
   return (
     <SettingsSection
-      title={gt`Worktree branch naming`}
+      title={gt`Folder copy branch naming`}
       trailing={
         props.mode === null ? (
           <Text className="text-xs text-foreground-muted">
@@ -84,7 +84,7 @@ export function BranchNamingSettings(props: {
       {props.mode === "static" ? (
         <View className="gap-2 px-4 py-3">
           <Text className="text-sm text-foreground-muted">
-            {gt`Use ${{ short: "t3" }} or ${{ slash: "t3/" }} for ${{ example: "t3/add-search" }}. Leave empty for no prefix.`}
+            {gt`Use ${{ short: "fox" }} or ${{ slash: "fox/" }} for ${{ example: "fox/add-search" }}. Leave empty for no prefix.`}
           </Text>
           <AppTextInput
             key={props.prefix}

@@ -166,6 +166,6 @@ for (const file of NodeFS.readdirSync(assets, { withFileTypes: true })) {
   if (content.byteLength < 4096) continue;
   const compressed = NodeZlib.gzipSync(content, { level: 9 });
   if (compressed.byteLength + 4096 >= content.byteLength) continue;
-  NodeFS.writeFileSync(source + ".fox-gzip", compressed);
+  NodeFS.writeFileSync(source + ".gz", compressed);
   NodeFS.unlinkSync(source);
 }

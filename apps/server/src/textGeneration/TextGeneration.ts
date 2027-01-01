@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import { TextGenerationError } from "@t3tools/contracts/git";
+import { DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
@@ -93,6 +94,8 @@ export const make = Effect.gen(function* () {
       service: ProviderTextGeneration,
       modelSelection: ModelSelection,
     ) => Effect.Effect<A, TextGenerationError>,
+    /** Given, only a provider that is ready or runs the chat is asked; without one, this is the result. */
+    noProviderReady?: A,
   ) {
     const textGenerator = yield* textGenerators.runner(selection.instanceId);
     const rejectedId = selection.instanceId;
@@ -135,7 +138,15 @@ export const make = Effect.gen(function* () {
       (textGenerator !== undefined ||
         (selected !== undefined && !investigates(selected.instanceId)));
     // Only a failed probe counts: a pending one is also not installed yet.
+    const notReady =
+      noProviderReady !== undefined &&
+      (selected === undefined ||
+        !selected.installed ||
+        !isProviderAvailable(selected) ||
+        selected.status === "error" ||
+        selected.auth.status === "unauthenticated");
     const unusable =
+      notReady ||
       cannotInvestigate ||
       selectedDisabled ||
       (selected?.enabled === true &&
@@ -188,9 +199,37 @@ export const make = Effect.gen(function* () {
           provider.status !== "error" &&
           (operation !== "generateReviewGuide" || investigates(provider.instanceId)),
       );
+      // The chat's own agent, which the fallback list may not know or whose check may still run.
+      const chatWriter = (): ModelSelection | undefined => {
+        const provider = snapshots.find((candidate) => candidate.instanceId === threadInstanceId);
+        if (
+          provider === undefined ||
+          !provider.enabled ||
+          provider.status === "error" ||
+          provider.auth.status === "unauthenticated" ||
+          provider.vendor !== undefined ||
+          !isProviderAvailable(provider) ||
+          !isProviderTextGenerationCapable(provider)
+        ) {
+          return undefined;
+        }
+        if (provider.instanceId === rejected.instanceId) return rejected;
+        const writers = provider.models.filter((entry) => entry.supportsTextGeneration !== false);
+        const model =
+          DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER[provider.driver] ??
+          (writers.find((entry) => entry.isDefault) ?? writers[0])?.slug;
+        return model === undefined ? undefined : { instanceId: provider.instanceId, model };
+      };
       // Another instance first; the rejected instance's other models only when none qualifies.
-      selection =
-        fallbackWhere(false) ?? fallbackWhere(true) ?? vendorWriter(threadProvider) ?? selection;
+      const fallback =
+        fallbackWhere(false) ??
+        fallbackWhere(true) ??
+        vendorWriter(threadProvider) ??
+        (noProviderReady === undefined ? undefined : chatWriter());
+      if (fallback === undefined && unusable && noProviderReady !== undefined) {
+        return noProviderReady;
+      }
+      selection = fallback ?? selection;
     }
     if (cannotInvestigate && selection.instanceId === rejectedId) {
       return yield* new TextGenerationError({
@@ -297,6 +336,7 @@ export const make = Effect.gen(function* () {
               modelSelection,
             });
           }),
+        { title: "", noProviderReady: true },
       );
     }),
   });
@@ -304,4 +344,7 @@ export const make = Effect.gen(function* () {
 
 export const layer = Layer.effect(TextGeneration, make).pipe(
   Layer.provideMerge(TextGenerators.layer),
+);
+export const layerWithLocalGeneration = Layer.effect(TextGeneration, make).pipe(
+  Layer.provideMerge(TextGenerators.layerWithDecisionEngine),
 );

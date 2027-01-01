@@ -27,6 +27,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { holdsUpdate } from "../background/memoryWork.ts";
 
 export class VendorCliInstallationError extends Schema.TaggedError<VendorCliInstallationError>()(
   "VendorCliInstallationError",
@@ -84,6 +85,7 @@ const DISPLAY_NAMES: Record<VendorCliInstallDriver, string> = {
   claudeAgent: "Claude Code",
   codex: "Codex",
   antigravity: "Antigravity",
+  opencode: "OpenCode",
 };
 const SCRIPT_TIMEOUT = "15 minutes";
 const VERSION_TIMEOUT = "30 seconds";
@@ -109,26 +111,24 @@ export interface VendorCliInstallationOptions {
   readonly scriptCommand?: (
     driver: VendorCliInstallDriver,
     platform: NodeJS.Platform,
-  ) => { readonly command: string; readonly args: ReadonlyArray<string> };
+  ) => { readonly command: string; readonly args: ReadonlyArray<string> } | null;
 }
 
 function defaultScriptCommand(driver: VendorCliInstallDriver, platform: NodeJS.Platform) {
+  const command = vendorCliInstallCommand(
+    driver,
+    platform === "win32" ? "windows" : platform === "darwin" ? "darwin" : "linux",
+  );
+  if (command === null) return null;
   if (platform === "win32") {
     return {
       command: "powershell.exe",
-      args: [
-        "-NoProfile",
-        "-NonInteractive",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-Command",
-        vendorCliInstallCommand(driver, "windows"),
-      ],
+      args: ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command],
     };
   }
   return {
     command: "/bin/sh",
-    args: ["-c", vendorCliInstallCommand(driver, platform === "darwin" ? "darwin" : "linux")],
+    args: ["-c", command],
   };
 }
 
@@ -160,6 +160,7 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
     claudeAgent: yield* SubscriptionRef.make(idle("claudeAgent")),
     codex: yield* SubscriptionRef.make(idle("codex")),
     antigravity: yield* SubscriptionRef.make(idle("antigravity")),
+    opencode: yield* SubscriptionRef.make(idle("opencode")),
   } satisfies Record<VendorCliInstallDriver, SubscriptionRef.SubscriptionRef<ProviderInstallState>>;
   // The one install running per driver. While it runs, its operation is the driver's state.
   const running = new Map<
@@ -189,7 +190,11 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
   ) {
     const name = DISPLAY_NAMES[driver];
     const missing = () =>
-      failure(driver, "verify", `The ${name} installer finished, but Fox cannot find the CLI.`);
+      failure(
+        driver,
+        "verify",
+        `The ${name} installer finished, but Fox cannot find the CLI. Check the internet connection.`,
+      );
     const executablePath = yield* resolveCommandPath(vendorCliBinary(driver), { env }).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, path),
@@ -236,6 +241,13 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
     env: NodeJS.ProcessEnv,
   ) {
     const script = scriptCommand(driver, platform);
+    if (script === null) {
+      return yield* failure(
+        driver,
+        "install",
+        `${DISPLAY_NAMES[driver]} has no installer for this computer.`,
+      );
+    }
     return yield* Effect.gen(function* () {
       const child = yield* spawner.spawn(
         ChildProcess.make(script.command, script.args, {
@@ -418,6 +430,7 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
         // Uninterruptible outside `run`, so the bookkeeping always finishes.
         const fiber = yield* Effect.forkIn(
           Effect.interruptible(run).pipe(
+            holdsUpdate("agent-install", name),
             Effect.onError((cause) =>
               settle(
                 Cause.hasInterruptsOnly(cause)

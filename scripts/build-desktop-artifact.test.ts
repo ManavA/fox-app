@@ -478,7 +478,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
 
   it.effect("packages Fox for macOS under its own id with its own update feed", () =>
     Effect.gen(function* () {
-      const fox = (host: NodeJS.Platform, mockUpdates = false) =>
+      const fox = (host: NodeJS.Platform, mockUpdates = false, arch: "arm64" | "x64" = "arm64") =>
         createBuildConfig(
           "mac",
           "dir",
@@ -488,7 +488,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
           undefined,
           undefined,
           false,
-          "arm64",
+          arch,
           [],
           true,
         ).pipe(Effect.provideService(HostProcess.Platform, host));
@@ -503,6 +503,19 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       assert.deepInclude(config.extraResources as Array<object>, {
         from: NodePath.resolve(import.meta.dirname, "fox-mac/app-update.yml"),
         to: "app-update.yml",
+      });
+      assert.deepInclude(config.extraResources as Array<object>, {
+        from: "apps/desktop/prod-resources/decision-runner",
+        to: "decision-runner",
+      });
+      assert.include(
+        config.files as string[],
+        "!apps/desktop/{resources,prod-resources}/decision-runner/**/*",
+      );
+      const x64 = yield* fox("linux", false, "x64");
+      assert.notDeepInclude(x64.extraResources as Array<object>, {
+        from: "apps/desktop/prod-resources/decision-runner",
+        to: "decision-runner",
       });
       const mock = yield* fox("linux", true);
       assert.deepInclude(mock.extraResources as Array<object>, {
@@ -706,6 +719,26 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       }),
     ),
   );
+
+  it("leaves the tests of packages and Linux terminal parts out of the Mac app", () => {
+    const packed = (file: string) =>
+      ![...DESKTOP_FILE_EXCLUSIONS, ...resolveMacFileExclusions("arm64")].some((glob) =>
+        NodePath.matchesGlob(file, glob.slice(1)),
+      );
+    assert.deepStrictEqual(
+      [
+        "node_modules/global-agent/dist/utilities/parseProxyUrl.test.js",
+        "node_modules/@statsig/client-core/src/__tests__/MockOverrideAdapter.js",
+        "node_modules/node-pty/prebuilds/linux-arm64/pty.node",
+        "node_modules/global-agent/dist/utilities/parseProxyUrl.js",
+        "node_modules/node-pty/prebuilds/darwin-arm64/pty.node",
+      ].filter(packed),
+      [
+        "node_modules/global-agent/dist/utilities/parseProxyUrl.js",
+        "node_modules/node-pty/prebuilds/darwin-arm64/pty.node",
+      ],
+    );
+  });
 
   it("drops the other architecture's Darwin prebuilds from single-architecture Mac builds", () => {
     const excludes = (arch: "arm64" | "x64" | "universal", file: string) =>

@@ -1,5 +1,6 @@
 import "~/index.css";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { scopeProject } from "@t3tools/client-runtime/state/models";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -35,8 +36,10 @@ import {
   getClientSettings,
   persistClientSettingsPatch,
 } from "../../hooks/useSettings";
-import { cycleChatDetail } from "./ChatDetailMenu";
+import { cycleChatDetail, readChatDetail, setChatDetail } from "../../chatDetailStore";
 import { ChatHeader } from "./ChatHeader";
+
+const CHAT = scopeThreadRef(EnvironmentId.make("environment"), ThreadId.make("thread"));
 
 function header(title: string) {
   const environmentId = EnvironmentId.make("environment");
@@ -171,19 +174,22 @@ it("changes how much of the agent's work chats show", async () => {
     [Symbol.dispose]: () => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS),
   };
   await using screen = await render(header("New thread"));
-  await screen.getByRole("button", { name: "Chat detail: Normal" }).click();
+  await screen.getByRole("button", { name: "Chat detail: Answer first" }).click();
   await expect
     .element(page.getByText("Applies to the whole chat, also earlier messages."))
     .toBeVisible();
-  await page.getByRole("menuitemradio", { name: /^Everything/ }).click();
+  await page.getByRole("menuitemradio", { name: /^Full output/ }).click();
   await expect
-    .element(screen.getByRole("button", { name: "Chat detail: Everything" }))
+    .element(screen.getByRole("button", { name: "Chat detail: Full output" }))
     .toBeVisible();
-  expect(getClientSettings().chatDetail).toBe("everything");
+  expect(readChatDetail(scopedThreadKey(CHAT))).toBe("everything");
+  expect(getClientSettings().chatDetail).toBe("brief");
 
   // What the shortcut and the command palette run.
-  cycleChatDetail();
-  await expect.element(screen.getByRole("button", { name: "Chat detail: Brief" })).toBeVisible();
+  cycleChatDetail(CHAT);
+  await expect
+    .element(screen.getByRole("button", { name: "Chat detail: Answer first" }))
+    .toBeVisible();
 });
 
 it("keeps chat controls as labelled icons in a narrow pane", async () => {
@@ -219,8 +225,10 @@ it("keeps chat controls as labelled icons in a narrow pane", async () => {
   );
   await expect.element(screen.getByRole("button", { name: "Check & search" })).toBeVisible();
   await expect.element(screen.getByText("Check & search", { exact: true })).not.toBeVisible();
-  await expect.element(screen.getByRole("button", { name: "Chat detail: Normal" })).toBeVisible();
-  await expect.element(screen.getByText("Normal", { exact: true })).not.toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Chat detail: Answer first" }))
+    .toBeVisible();
+  await expect.element(screen.getByText("Answer first", { exact: true })).not.toBeVisible();
   await expect.element(screen.getByRole("heading", { name: "Fix login redirects" })).toBeVisible();
 });
 
@@ -231,16 +239,18 @@ it("keeps the chat detail choices and omits the transcript toggle in the Termina
   };
   await using screen = await render(header("New thread"));
   await screen.getByRole("button", { name: /^Chat detail:/ }).click();
-  await expect.element(page.getByRole("menuitemradio", { name: "Everything" })).toBeVisible();
+  await expect.element(page.getByRole("menuitemradio", { name: "Full output" })).toBeVisible();
   await expect
     .element(page.getByRole("menuitemcheckbox", { name: /Terminal view/ }))
     .not.toBeInTheDocument();
   await userEvent.keyboard("{Escape}");
 
-  cycleChatDetail();
-  expect(getClientSettings().chatDetail).toBe("everything");
+  cycleChatDetail(CHAT);
+  cycleChatDetail(CHAT);
   await persistClientSettingsPatch({ look: "standard" }, async () => {});
-  await screen.getByRole("button", { name: "Chat detail: Everything" }).click();
-  await expect.element(page.getByRole("menuitemradio", { name: /^Everything/ })).toBeVisible();
-  await expect.element(page.getByRole("menuitemcheckbox", { name: /Terminal view/ })).toBeVisible();
+  await screen.getByRole("button", { name: "Chat detail: Full output" }).click();
+  await expect.element(page.getByRole("menuitemradio", { name: /^Full output/ })).toBeVisible();
+  await page.getByRole("menuitem", { name: "More" }).click();
+  await expect.element(page.getByRole("menuitemcheckbox", { name: "Terminal view" })).toBeVisible();
+  setChatDetail(CHAT, "brief");
 });

@@ -2,7 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import { expect, it } from "vite-plus/test";
 
-import { fitPromptsToAnyWidth, withoutIdlePrompt } from "./PromptRedraws.ts";
+import { fitPromptsToAnyWidth, withoutIdlePrompt } from "@t3tools/shared/terminalPromptRedraws";
 import { terminalScreen } from "./terminalScreen.ts";
 
 const reset = "\x1b[?25h\x1b[>4m";
@@ -16,8 +16,25 @@ const redraw = (rows: number) => `\r\r${"\x1b[A".repeat(rows)}${clear}${drawn}`;
 it("keeps the output above a prompt that was drawn again at another width", () => {
   const history = ran("one") + ran("two") + prompt + redraw(2) + redraw(1) + redraw(1) + redraw(0);
   expect(fitPromptsToAnyWidth(history)).toBe(
-    `${ran("one")}${ran("two")}\x1b]133;A;redraw=0\x07\r${clear}${drawn}`,
+    `${ran("one")}${ran("two")}\x1b]133;A;redraw=0\x07\r${clear}\x1b[?2004h${drawn}`,
   );
+});
+
+it("keeps what was switched on or off between two drawings", () => {
+  const waiting = `${prompt}\x1b[?1h\x1b=`;
+  const settled = fitPromptsToAnyWidth(
+    `${waiting}${redraw(1)}\x1b[?2004l\x1b[?25l${redraw(1)}\x1b[?25h`,
+  );
+  expect(settled.split("person@computer")).toHaveLength(2);
+  const modes = settled.match(/\x1b(?:\[\?\d+[hl]|=)/gu);
+  expect(modes).toEqual([
+    "\x1b[?2004h",
+    "\x1b[?1h",
+    "\x1b=",
+    "\x1b[?2004l",
+    "\x1b[?25l",
+    "\x1b[?25h",
+  ]);
 });
 
 it("keeps the text typed at the last drawing", () => {

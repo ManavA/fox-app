@@ -272,7 +272,7 @@ async function openScratchDraft(request: LinkedDraftRequest) {
   if (environmentId === null) {
     alert(
       m(msg("Could not start without a project")),
-      m(msg("No connected environment offers chats without a project.")),
+      m(msg("No connected computer offers chats without a project.")),
     );
     return;
   }
@@ -307,7 +307,7 @@ function cloneRepository(
     appAtomRegistry.get(workspaceConnections.environmentsAtom)[0]?.environmentId ??
     null;
   if (environmentId === null) {
-    alert(m(msg("Could not clone")), m(msg("Connect an environment first.")));
+    alert(m(msg("Could not clone")), m(msg("Connect a computer first.")));
     return;
   }
   const hasConfig = appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId)) !== null;

@@ -85,7 +85,7 @@ export function ProviderModelsScreen() {
     presentation === null || access === null
       ? {
           title: m(msg("Device unavailable")),
-          description: m(msg("This environment is no longer saved on this device.")),
+          description: m(msg("This computer is no longer saved on this device.")),
           error: null,
         }
       : access.kind === "editable" || access.kind === "read-only"

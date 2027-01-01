@@ -11,7 +11,7 @@ import { useMessages } from "gt-react-native";
 
 import { useEnvironmentServerConfig } from "../../state/entities";
 import { useEnvironmentConnection } from "../../state/presentation";
-import { useProjectHasThreads } from "../../state/project-has-threads";
+import { useProjectFolderTaken, useProjectHasThreads } from "../../state/project-has-threads";
 import { projectEnvironment } from "../../state/projects";
 import { useEnvironmentQuery } from "../../state/query";
 import { environmentSession } from "../../state/session";
@@ -66,6 +66,7 @@ export function useNewTaskProjectDefaults(project: EnvironmentProject | null) {
     t3ProjectFile,
   );
   const projectHasThreads = useProjectHasThreads(project);
+  const folderTaken = useProjectFolderTaken(project);
   const defaultWorkspaceMode = isScratch
     ? "local"
     : resolveNewThreadEnvMode({
@@ -74,6 +75,13 @@ export function useNewTaskProjectDefaults(project: EnvironmentProject | null) {
         newProjectsRoot: serverConfig?.newProjectsRoot,
         projectHasThreads,
       });
+  /** An untouched draft starts in a copy of the folder's present files while an agent works there. */
+  const ownCopy =
+    folderTaken &&
+    !isScratch &&
+    defaultWorkspaceMode === "local" &&
+    projectSettings.settings.secondChatOwnCopy &&
+    serverConfig?.environment.capabilities.resultHome === true;
   // While t3.json loads, the environment default is provisional; t3.json may replace it.
   const defaultWorkspaceModeSettled =
     projectSettings.sources.defaultThreadEnvMode !== "environment" ||
@@ -88,6 +96,7 @@ export function useNewTaskProjectDefaults(project: EnvironmentProject | null) {
     isScratch,
     projectSettings,
     defaultWorkspaceMode,
+    ownCopy,
     defaultWorkspaceModeSettled,
     retryFailedProjectFile,
   };

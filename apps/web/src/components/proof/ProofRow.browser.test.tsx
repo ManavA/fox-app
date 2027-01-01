@@ -116,6 +116,7 @@ it("omits Proof for a notes-only turn with changes from another tab", async () =
         },
         currentRunId: runId,
         workspace: null,
+        lastChangedRunId: runId,
       }}
     >
       <p>Notes saved.</p>

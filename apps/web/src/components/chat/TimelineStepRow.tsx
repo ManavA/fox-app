@@ -486,13 +486,13 @@ export function StepResult({ entry }: { entry: TimelineWorkEntry }) {
           aria-label={gt`${{ additions: changes.additions ?? 0 }} additions, ${{ deletions: changes.deletions ?? 0 }} deletions`}
         >
           {changes.additions ? (
-            <span aria-hidden className="text-diff-addition">
+            <span aria-hidden className="text-diff-addition-foreground">
               +{changes.additions}
             </span>
           ) : null}
           {changes.additions && changes.deletions ? " " : null}
           {changes.deletions ? (
-            <span aria-hidden className="text-diff-deletion">
+            <span aria-hidden className="text-diff-deletion-foreground">
               -{changes.deletions}
             </span>
           ) : null}
@@ -576,7 +576,7 @@ export function StepLabel({
   const at = target ? (command ? label.lastIndexOf(target) : label.indexOf(target)) : -1;
   const commandText =
     command && target ? (
-      <span className="font-mono text-secondary-label opacity-90 contrast-more:opacity-100">
+      <span className="font-mono text-secondary-label">
         <InlineShellCommand code={target} />
       </span>
     ) : null;

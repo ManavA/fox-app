@@ -1048,6 +1048,13 @@ export interface ProviderAdapterSessionRuntime {
       readonly providerThread: OrchestrationV2ProviderThread;
     },
   ) => Effect.Effect<boolean, ProviderAdapterError>;
+  /**
+   * Starts the process a turn needs while the folder's snapshot is still being taken. Sends no
+   * prompt. A failure is left for `startTurn`, which opens again and reports it.
+   */
+  readonly prepareTurn?: (
+    input: ProviderAdapterTurnInput,
+  ) => Effect.Effect<void, ProviderAdapterError>;
   readonly startTurn: (
     input: ProviderAdapterTurnInput,
   ) => Effect.Effect<void, ProviderAdapterError>;

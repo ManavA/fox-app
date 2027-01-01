@@ -21,6 +21,7 @@ import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
@@ -100,9 +101,11 @@ export class ComputerControl extends Context.Service<
     ) => Effect.Effect<ComputerControlStatus, ComputerControlError>;
     readonly run: (
       caller: ComputerCaller,
-      method: "apps" | "look" | "act",
+      method: "apps" | "look" | "act" | "map",
       params: unknown,
     ) => Effect.Effect<ComputerHelper.HelperResult, ComputerControlError>;
+    /** Keeps every agent from the computer until the scope closes. */
+    readonly occupy: (reason: string) => Effect.Effect<void, ComputerControlError, Scope.Scope>;
     /** Turns the setting on once the person says yes in the desktop app. */
     readonly turnOn: Effect.Effect<ComputerControlStatus, ComputerControlError>;
     /** Reads the title of Fox's own test window and nothing else. Only the person's setup calls it. */
@@ -136,6 +139,7 @@ export const make = Effect.gen(function* () {
     | undefined;
   let stoppedAt: number | undefined;
   let stops = 0;
+  let occupied: string | undefined;
   let offeredPermission = false;
   let approved: boolean | undefined;
   let untilQuit = false;
@@ -313,6 +317,7 @@ export const make = Effect.gen(function* () {
         "Computer control needs the Fox desktop app running on this computer.",
       );
     }
+    if (occupied !== undefined) return yield* refuse("busy", `${occupied} Try again later.`);
     if (holder !== undefined && holder.caller.threadId !== caller.threadId) {
       return yield* refuse(
         "busy",
@@ -406,6 +411,27 @@ export const make = Effect.gen(function* () {
       return yield* status;
     }),
     stop,
+    occupy: Effect.fn("ComputerControl.occupy")(function* (reason) {
+      yield* turn.withPermits(1)(
+        Effect.suspend(() => {
+          if (occupied !== undefined) return Effect.fail(refuse("busy", occupied));
+          if (holder !== undefined)
+            return Effect.fail(
+              refuse(
+                "busy",
+                `"${holder.caller.title}" is controlling the computer. Stop it first.`,
+              ),
+            );
+          occupied = reason;
+          return Effect.void;
+        }),
+      );
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          occupied = undefined;
+        }),
+      );
+    }),
     turnEnded: Effect.fn("ComputerControl.turnEnded")(function* (threadId, at) {
       if (holder?.caller.threadId !== threadId) return;
       if (DateTime.toEpochMillis(at) < holder.calledAt) return;

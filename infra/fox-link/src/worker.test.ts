@@ -5,6 +5,7 @@ import {
   endRoom,
   openAlert,
   openToPeer,
+  registerLink,
   sealAlert,
   sendAlert,
   turnAlertsOn,
@@ -40,6 +41,10 @@ const connect = (
     readonly role?: "host" | "guest";
     readonly seen?: Array<Buffer | string>;
     readonly invite?: string;
+    readonly vouch?: true;
+    readonly guest?: true;
+    readonly pingEveryMs?: () => number;
+    readonly onLease?: (expiresAt: number) => void;
   } = {},
 ) => {
   const { seen, ...rest } = extra;
@@ -396,6 +401,197 @@ describe("the relay in Cloudflare's local runtime", () => {
       invite: "a-long-enough-word-for-laptop",
     });
     await computer.until("alone");
+  });
+
+  it("keeps a browser with a computer that vouches for it when strangers share its address", async () => {
+    const word = "a-long-enough-word-for-laptop";
+    await using worker = await startWorker({ ACCESS: "invite", INVITE_LAPTOP: word });
+    let last = 0;
+    for (let tries = 0; tries <= 60; tries++) {
+      last = (await platform.post(`${worker.url}/v1/link`, { authorization: "", body: "" })).status;
+    }
+    expect(last).toBe(429);
+    const pair = makePair();
+    using computer = connect(worker, pair.computer, pair.computerRoom, {
+      invite: word,
+      vouch: true,
+    });
+    await computer.until("alone");
+    using phone = connect(worker, pair.phone, pair.phoneRoom, { guest: true });
+    await phone.until("ready");
+  });
+
+  it("grants relay access to the signed device only when registration is on", async () => {
+    await using worker = await startWorker({ ACCESS: "invite" });
+    const pair = makePair();
+    const signed = async (signer: Device) => {
+      const payload = Buffer.from(
+        JSON.stringify({
+          host: worker.host,
+          key: Buffer.from(pair.computer.identity.publicKey).toString("base64url"),
+          at: platform.now(),
+          nonce: Buffer.from(platform.random(16)).toString("base64url"),
+        }),
+      ).toString("base64url");
+      const signature = await signer.identity.sign(
+        new TextEncoder().encode(`fox-link/1 register\n${payload}`),
+      );
+      return platform.post(`${worker.url}/v1/register`, {
+        authorization: `Fox ${payload}.${Buffer.from(signature).toString("base64url")}`,
+        body: "",
+      });
+    };
+    expect((await signed(pair.computer)).status).toBe(503);
+    await worker.change({ ACCESS: "invite", REGISTRATION: "on" });
+    expect((await signed(pair.phone)).status).toBe(403);
+    const enrolled = await signed(pair.computer);
+    expect(enrolled.status).toBe(200);
+    expect(JSON.parse(enrolled.text)).toMatchObject({ expiresAt: expect.any(Number) });
+    const lease = resolvers<number>();
+    using computer = connect(worker, pair.computer, pair.computerRoom, { onLease: lease.resolve });
+    await computer.until("alone");
+    expect(await lease.promise).toBe(JSON.parse(enrolled.text).expiresAt);
+    using phone = connect(worker, pair.phone, pair.phoneRoom);
+    expect(await phone.until("over")).toEqual({ at: "over", why: "refused" });
+  });
+
+  it("caps accepted registrations across concurrent requests and can pause or stop access", async () => {
+    const settings = {
+      ACCESS: "invite",
+      REGISTRATION: "on",
+      DAILY_REGISTRATIONS: "2",
+      DAILY_REGISTRATIONS_PER_NETWORK: "1",
+    };
+    await using worker = await startWorker(settings);
+    const [first, second, third] = [makePair(), makePair(), makePair()];
+    const register = (device: Device, network: string) =>
+      registerLink({
+        relay: worker.url,
+        identity: device.identity,
+        platform: {
+          ...platform,
+          post: async (url, { authorization, body }) => {
+            // oxlint-disable-next-line effecttsgo/global-fetch -- The local Worker uses the test network address.
+            const response = await fetch(url, {
+              method: "POST",
+              headers: { authorization, "cf-connecting-ip": network },
+              body,
+            });
+            return { status: response.status, text: await response.text() };
+          },
+        },
+      });
+    const results = await Promise.all([
+      register(first.computer, "2001:db8:1:2::1"),
+      register(second.computer, "2001:db8:1:2::2"),
+    ]);
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    expect(results.find((result) => !result.ok)).toMatchObject({ reason: "limit", status: 429 });
+    const accepted = results[0]?.ok ? first : second;
+    const limited = accepted === first ? second : first;
+    expect(await register(accepted.computer, "192.0.2.1")).toMatchObject({
+      ok: true,
+      expiresAt: expect.any(Number),
+    });
+    expect(await register(limited.computer, "192.0.2.1")).toMatchObject({
+      ok: true,
+      expiresAt: expect.any(Number),
+    });
+    expect(await register(third.computer, "192.0.2.2")).toMatchObject({
+      reason: "limit",
+      status: 429,
+    });
+
+    await worker.change({ ...settings, REGISTRATION: "paused" });
+    expect(await register(accepted.computer, "192.0.2.1")).toMatchObject({
+      ok: true,
+      expiresAt: expect.any(Number),
+    });
+    expect(await register(third.computer, "192.0.2.2")).toMatchObject({
+      reason: "refused",
+      status: 403,
+    });
+    using computer = connect(worker, accepted.computer, accepted.computerRoom);
+    await computer.until("alone");
+
+    // A page of another origin may ask, and may read the answer.
+    for (const method of ["OPTIONS", "POST"]) {
+      // oxlint-disable-next-line effecttsgo/global-fetch -- Talks to the local Worker.
+      const { headers } = await fetch(`${worker.url}/v1/register`, { method });
+      expect(headers.get("access-control-allow-origin")).toBe("*");
+      expect(headers.get("access-control-allow-headers")).toContain("authorization");
+    }
+
+    await worker.change({ ...settings, REGISTRATION: "off" });
+    expect(await register(accepted.computer, "192.0.2.1")).toMatchObject({
+      reason: "off",
+      status: 503,
+    });
+    using retry = connect(worker, accepted.computer, accepted.computerRoom);
+    expect(await retry.until("over")).toEqual({ at: "over", why: "refused" });
+  });
+
+  it("lets in a browser its invited computer vouches for, which never sees the word", async () => {
+    const word = "a-long-enough-word-for-laptop";
+    await using worker = await startWorker({ ACCESS: "invite", INVITE_LAPTOP: word });
+    const pair = makePair();
+    const seen: Array<Buffer | string> = [];
+    const asGuest = { guest: true, seen } as const;
+    using early = connect(worker, pair.phone, pair.phoneRoom, asGuest);
+    expect(await early.until("over")).toEqual({ at: "over", why: "refused" });
+    using _computer = connect(worker, pair.computer, pair.computerRoom, {
+      invite: word,
+      vouch: true,
+      onStream: (stream) => void stream.readable.pipeTo(stream.writable).catch(() => undefined),
+    });
+    await _computer.until("alone");
+    using phone = connect(worker, pair.phone, pair.phoneRoom, asGuest);
+    await phone.until("ready");
+    const stream = await phone.line.open();
+    await stream.writable.getWriter().write(Buffer.from("hello"));
+    expect(Buffer.from((await stream.readable.getReader().read()).value!).toString()).toBe("hello");
+    const large = await phone.line.open();
+    const size = 20 * 1024 * 1024;
+    const sending = large.writable.getWriter();
+    void sending.write(new Uint8Array(size)).then(() => sending.close());
+    let echoed = 0;
+    for await (const chunk of large.readable) echoed += chunk.length;
+    expect(echoed, "it keeps to the slower pace it was told").toBe(size);
+    using stranger = connect(worker, makeDevice(), pair.phoneRoom, asGuest);
+    expect(await stranger.until("over")).toEqual({ at: "over", why: "refused" });
+
+    await worker.change({ ACCESS: "invite", INVITE_LAPTOP: "" });
+    expect(await phone.until("over")).toEqual({ at: "over", why: "refused" });
+    expect(Buffer.concat(seen.map((each) => Buffer.from(each))).includes(word)).toBe(false);
+  });
+
+  it("answers an idle browser's signs of life without counting them", async () => {
+    await using worker = await startWorker();
+    const pair = makePair();
+    const seen: Array<Buffer | string> = [];
+    const browser = nodePlatform(seen);
+    let answered = 0;
+    using phone = connect(worker, pair.phone, pair.phoneRoom, {
+      pingEveryMs: () => 20,
+      platform: {
+        ...browser,
+        socket: (url: string, protocols: Array<string>) => {
+          const socket = browser.socket(url, protocols);
+          Object.assign(socket, { ping: undefined });
+          (socket as unknown as NodeJS.EventEmitter).on("message", (data) => {
+            if (String(data) === "pong") answered++;
+          });
+          return socket;
+        },
+      },
+    } as never);
+    await phone.until("alone");
+    await expect.poll(() => answered).toBeGreaterThan(5);
+    phone.line.stop();
+    await endRoom(phone.options);
+    expect((await worker.stored("Budget", "day")).spent).toContainEqual(
+      expect.objectContaining({ subject: "all", messages: 0 }),
+    );
   });
 
   it("ends open connections when it is switched off", async () => {

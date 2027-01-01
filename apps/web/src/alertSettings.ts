@@ -8,7 +8,7 @@ export const alertKinds = ["needs-you", "done", "failed"] as const;
 
 export const alertSettings = {
   "needs-you": { key: "needsYouAlert", label: msg("Needs you") },
-  done: { key: "doneAlert", label: msg("Done") },
+  done: { key: "doneAlert", label: msg("New result") },
   failed: { key: "failedAlert", label: msg("Failed") },
 } as const;
 

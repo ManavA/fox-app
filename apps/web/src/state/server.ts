@@ -249,6 +249,14 @@ function sameProviderMaps<T>(
   return true;
 }
 
+export const supportsQueueJoinAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make(
+    (get) =>
+      get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities.queueJoin ===
+      true,
+  ),
+);
+
 export const environmentProvidersIgnoringCheckedAtAtom = Atom.family(
   (environmentId: EnvironmentId) =>
     Atom.make((get): ReadonlyArray<ServerProvider> | null => {

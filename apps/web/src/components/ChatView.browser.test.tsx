@@ -8,6 +8,8 @@ import type {
   TerminalWriteInput,
 } from "@t3tools/contracts/terminal";
 import { layoutIssues } from "../../test/layoutIssues";
+import { setChatDetail } from "../chatDetailStore";
+import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { removePane } from "../panes/paneTree";
 import {
   addWorkspacePalettePane,
@@ -61,7 +63,7 @@ import { FoxError, type FoxMapResult, type FoxReadyResult } from "@t3tools/contr
 import type { CodeGraphInput, CodeGraphResult } from "@t3tools/contracts/project";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { AppLook, ChatDetail, DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   decodeComposerContextFragment,
@@ -97,7 +99,11 @@ import "~/components/pullRequest/PullRequestDetailPanel";
 import "~/index.css";
 import { deriveTimelineWorking } from "~/components/ChatView.logic";
 import { environmentCatalog } from "~/connection/catalog";
-import { __setClientSettingsForTests, updateClientSettings } from "~/hooks/useSettings";
+import {
+  __setClientSettingsForTests,
+  getClientSettings,
+  updateClientSettings,
+} from "~/hooks/useSettings";
 import { createLocalApi } from "~/localApi";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
@@ -140,6 +146,7 @@ import {
   type FakeDriver,
 } from "../../test/fakeEnvironment";
 import { openApp } from "../../test/openApp";
+import { readPromptTarget } from "./prompts/promptTarget";
 import { startMainAppLocationTracking } from "./sidebar/mainAppLocation";
 import { THREAD_SIDEBAR_WIDTH_STORAGE_KEY } from "./threadSidebarWidth";
 import { chooseAudioDestination } from "~/speech/voiceConsent";
@@ -391,7 +398,7 @@ function hostClockAhead(aheadMs: number): Disposable {
   };
 }
 
-it("a first New worktree send reaches launch while Git status is pending", async () => {
+it("a first New folder copy send reaches launch while Git status is pending", async () => {
   using _environment = installFakeEnvironment([]);
   using _refs = answerRpc(WS_METHODS.vcsListRefs, () =>
     Effect.succeed({
@@ -429,7 +436,7 @@ it("a first New worktree send reaches launch while Git status is pending", async
   expect(launch.calls[0]?.workspaceStrategy).toEqual({ type: "worktree" });
   const projectCheck = page.getByText("Check project and base branch", { exact: true }).first();
   await expect.element(projectCheck).toBeVisible();
-  const setup = page.getByRole("region", { name: "Worktree setup" });
+  const setup = page.getByRole("region", { name: "Folder copy setup" });
   await expect.element(setup.getByText("Check out files")).toBeVisible();
   await expect.element(setup.getByText("Start agent")).toBeVisible();
   await expect.element(setup.getByText(/^\d\.\ds$/).first()).toBeVisible();
@@ -1282,6 +1289,72 @@ it("/race opens the race picker outside the Terminal look, above matching skills
   await expect.element(editor).toHaveTextContent("");
 });
 
+it("keeps a space between the typed text and a saved prompt", async () => {
+  const thread = threadWithHistory("saved-prompt", 1);
+  using _environment = installFakeEnvironment([thread], { savedPrompts: true });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const editor = page.getByTestId("composer-editor");
+  await userEvent.click(editor);
+  await userEvent.keyboard("Please look at this.");
+  await vi.waitFor(() => expect(readPromptTarget()).not.toBeNull());
+  readPromptTarget()!.use("Fix the tests");
+  await expect.element(editor).toHaveTextContent("Please look at this. Fix the tests");
+});
+
+it("configures a race from the model picker with an effort for each selected model", async () => {
+  const thread = threadWithHistory("race-in-picker", 1);
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    providers: [
+      {
+        ...CODEX_PROVIDER,
+        models: CODEX_PROVIDER.models.map((model) => ({
+          ...model,
+          capabilities: {
+            optionDescriptors: [
+              {
+                id: "reasoningEffort",
+                role: "reasoning",
+                type: "select",
+                label: "Thinking",
+                options: [
+                  { id: "low", label: "Low", isDefault: true },
+                  { id: "high", label: "High" },
+                ],
+              },
+            ],
+          },
+        })),
+      },
+    ],
+  });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const trigger = document.querySelector<HTMLElement>("[data-chat-provider-model-picker]");
+  if (!trigger) throw new Error("composer model picker trigger missing");
+  await userEvent.click(trigger);
+  const picker = page.getByRole("dialog", { name: "Choose model" });
+  const race = picker.getByRole("button", { name: "Race", exact: true });
+  (race.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(picker.getByRole("combobox", { name: "Search models..." })).toHaveFocus();
+  (picker.getByRole("button", { name: "Cancel" }).element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(race).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(picker.getByText("2 selected")).toBeVisible();
+  await picker.getByRole("combobox", { name: /Effort for .*GPT-5.4/ }).selectOptions("high");
+  await picker.getByRole("option", { name: /GPT-5.5/ }).click();
+  await expect.element(picker.getByText("1 selected")).toBeVisible();
+  await expect.element(picker.getByRole("button", { name: "Done" })).toBeDisabled();
+  await picker.getByRole("option", { name: /GPT-5.5/ }).click();
+  await expect
+    .element(picker.getByRole("combobox", { name: /Effort for .*GPT-5.4/ }))
+    .toHaveValue("high");
+  await picker.getByRole("button", { name: "Done" }).click();
+  await expect.element(picker).not.toBeInTheDocument();
+  await expect.element(page.getByText("Race: GPT-5.4, GPT-5.5")).toBeVisible();
+});
+
 it("the race picker lists an agent that is not ready, and opens its settings", async () => {
   const thread = threadWithHistory("race-unready", 1);
   using _environment = installFakeEnvironment([thread], {
@@ -1357,7 +1430,7 @@ it("returns focus to the pop-out composer when one of its menus closes", async (
   const popoutWindow = threadPopoutWindow(threadRef)!;
   const popout = popoutWindow.document;
   const trigger = await vi.waitFor(() => {
-    const button = popout.querySelector<HTMLButtonElement>('button[aria-label="GPT-5.4"]');
+    const button = popout.querySelector<HTMLButtonElement>('button[aria-label^="GPT-5.4"]');
     expect(button).not.toBeNull();
     return button!;
   });
@@ -2126,7 +2199,7 @@ it("a model picked for an existing thread reaches the server before any message 
   const modelSets = () =>
     dispatchedCommands().filter((command) => command.type === "thread.model-selection.set");
 
-  await page.getByRole("button", { name: "GPT-5.4", exact: true }).click();
+  await page.getByRole("button", { name: /^GPT-5\.4(,|$)/ }).click();
   await page.getByRole("option", { name: /GPT-5\.5/ }).click();
   await vi.waitFor(() =>
     expect(modelSets()).toEqual([
@@ -2141,7 +2214,7 @@ it("a model picked for an existing thread reaches the server before any message 
   await userEvent.keyboard("{Escape}");
   await app.router.navigate({ href: `/${ENVIRONMENT_ID}/${aliasThread.id}` });
   await expect.element(page.getByText("Answer 0 for thread-model-alias.")).toBeVisible();
-  await page.getByRole("button", { name: "GPT-5.4", exact: true }).click();
+  await page.getByRole("button", { name: /^GPT-5\.4(,|$)/ }).click();
   await page.getByRole("option", { name: /GPT-5\.4/ }).click();
   await vi.waitFor(() =>
     expect(modelSets().at(-1)).toEqual(
@@ -2331,9 +2404,12 @@ it.each([
   await expect.element(page.getByText(`Answer 0 for old-${kind}.`, { exact: true })).toBeVisible();
   await expect
     .element(
-      page.getByText(kind === "model" ? "Model unavailable" : "Provider unavailable", {
-        exact: true,
-      }),
+      page.getByText(
+        kind === "model"
+          ? "Codex does not list gpt-4-retired. Choose another model."
+          : "Provider unavailable",
+        { exact: true },
+      ),
     )
     .toBeVisible();
 });
@@ -2342,7 +2418,7 @@ it("explains why a chat on a removed machine cannot open", async () => {
   using _environment = installFakeEnvironment([threadWithHistory("local-chat", 1)]);
   await using _app = await openTabsApp("/removed-machine/old-chat");
   await expect.element(page.getByText("Chat unavailable", { exact: true })).toBeVisible();
-  await expect.element(page.getByRole("link", { name: "Open Environments" })).toBeVisible();
+  await expect.element(page.getByRole("link", { name: "Open Computers" })).toBeVisible();
 });
 
 it("opens Check & search beside chat from the workspace header", async () => {
@@ -2518,7 +2594,10 @@ it("reuses one workspace pane for shared panel requests", async () => {
   };
   for (const [opener, open] of Object.entries(opens)) {
     await act(open);
-    expect.soft(pane.all(), opener).toHaveLength(1);
+    // Changes alone need no row of tabs, so that pane is named after them.
+    const opened =
+      opener === "changes" ? page.getByRole("region", { name: "Changes", exact: true }) : pane;
+    expect.soft(opened.all(), opener).toHaveLength(1);
   }
   await expect.element(page.getByTestId("composer-editor").first()).toBeVisible();
   await pane.getByRole("button", { name: "Close pane" }).click();
@@ -2621,7 +2700,7 @@ it("does not make an empty server chat's outer column a scroll container", async
   expect(column.scrollHeight).toBe(column.clientHeight);
 });
 
-it("keeps the composer foot opaque and puts the scroll button at the right edge", async () => {
+it("keeps the composer backdrop opaque and keeps the scroll button in the window, outside the content lane where it is wide", async () => {
   await page.viewport(1100, 780);
   const thread = threadWithHistory("scroll-layout", 24);
   using _environment = installFakeEnvironment([thread]);
@@ -2638,16 +2717,22 @@ it("keeps the composer foot opaque and puts the scroll button at the right edge"
   const overlay = document.querySelector<HTMLElement>("[data-chat-composer-overlay]")!;
   const bounds = button.getBoundingClientRect();
   expect(bounds.width).toBeCloseTo(bounds.height, 0);
-  expect(bounds.right).toBeCloseTo(composer.getBoundingClientRect().right, 0);
+  expect(bounds.right).toBeLessThanOrEqual(overlay.getBoundingClientRect().right);
   expect(bounds.bottom).toBeLessThanOrEqual(composer.getBoundingClientRect().top);
   expect(getComputedStyle(button).backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
-  expect(getComputedStyle(overlay, "::after").backgroundColor).toBe(
+  expect(getComputedStyle(overlay).backgroundColor).toBe(
     getComputedStyle(
       overlay.closest("[data-chat-canvas]")!.querySelector("[data-workspace-area=conversation]")!,
     ).backgroundColor,
   );
-});
 
+  await page.viewport(1600, 780);
+  await userEvent.wheel(timeline, { delta: { x: 0, y: -650 } });
+  await expect.element(control).toBeVisible();
+  expect(control.element().getBoundingClientRect().left).toBeGreaterThanOrEqual(
+    composer.getBoundingClientRect().right,
+  );
+});
 it("splits an empty chat without a scrollbar and closes the split with Escape", async () => {
   await page.viewport(1400, 900);
   const first = threadWithHistory("draft-split", 1);
@@ -3707,7 +3792,7 @@ it(
     );
     await userEvent.keyboard("{ControlOrMeta>}k{/ControlOrMeta}");
     await palette.getByRole("combobox").fill("Open Changes beside");
-    await palette.getByRole("option", { name: "Open Changes beside", exact: true }).click();
+    await palette.getByRole("option", { name: /^Open Changes beside/ }).click();
     await expect.element(page.getByRole("region", { name: "Changes" })).toBeVisible();
     await vi.waitFor(() =>
       expect(app.router.state.location.pathname).toBe("/" + ENVIRONMENT_ID + "/" + first.id),
@@ -3763,7 +3848,9 @@ it(
     }
     await typed;
     await expect.element(main).toHaveTextContent("keep typing");
-    await expect.element(side.getByText(`printf ${second.id}`, { exact: true })).toBeVisible();
+    await expect
+      .element(side.getByText(`printf ${second.id}`, { exact: true }).first())
+      .toBeVisible();
   },
 );
 
@@ -3855,11 +3942,11 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
   const compactAndSend = page.getByRole("button", { name: "Compact and send" });
   await expect.element(compactAndSend).toBeVisible();
 
-  await page.getByRole("button", { name: "Claude Opus 4.6", exact: true }).click();
+  await page.getByRole("button", { name: /^Claude Opus 4\.6(,|$)/ }).click();
   // The picker lists only the active provider's models until you search.
   await userEvent.type(page.getByPlaceholder("Search models..."), "GPT-5.4");
   await page.getByRole("option", { name: "GPT-5.4", exact: false }).click();
-  await expect.element(page.getByRole("button", { name: "GPT-5.4", exact: true })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: /^GPT-5\.4(,|$)/ })).toBeVisible();
   await expect.element(compactAndSend).not.toBeInTheDocument();
   // Picking a model leaves the composer's settings menu open.
   await userEvent.keyboard("{Escape}");
@@ -3898,7 +3985,7 @@ it("the context meter drops Claude's limit when Codex is picked, before any mess
   const claudeContext = page.getByText("250k / 1m", { exact: true });
   await expect.element(claudeContext).toBeVisible();
 
-  await page.getByRole("button", { name: "Claude Opus 4.6", exact: true }).click();
+  await page.getByRole("button", { name: /^Claude Opus 4\.6(,|$)/ }).click();
   await userEvent.type(page.getByPlaceholder("Search models..."), "GPT-5.4");
   await page.getByRole("option", { name: "GPT-5.4", exact: false }).click();
   await expect.element(page.getByText("Context handoff pending")).toBeVisible();
@@ -3932,7 +4019,7 @@ it("the empty thread the server made on Codex uses the agent that is set up", as
 
   await expect.element(page.getByRole("button", { name: /Opus 4\.6/ })).toBeVisible();
   await expect
-    .element(page.getByRole("button", { name: "GPT-5.4", exact: true }))
+    .element(page.getByRole("button", { name: /^GPT-5\.4(,|$)/ }))
     .not.toBeInTheDocument();
   await expect.element(page.getByText(/Codex is not set up/)).not.toBeInTheDocument();
 
@@ -3962,7 +4049,7 @@ it("keeps Codex while it is still being checked", async () => {
     auth: { status: "unknown" },
   });
 
-  await expect.element(page.getByRole("button", { name: "GPT-5.4", exact: true })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: /^GPT-5\.4(,|$)/ })).toBeVisible();
 });
 
 it("folds large logs containing thread links in both focused and redirected pastes", async () => {
@@ -4046,7 +4133,7 @@ it("a tool call's start and finish reach the timeline without rendering the chat
   command("warm-up", 2, "running");
   command("warm-up", 2, "completed");
   await vi.waitFor(() => expect(delivered()).toContainEqual(["warm-up", "completed"]));
-  await expect.element(page.getByText("pwd", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("pwd", { exact: true }).first()).toBeVisible();
   const renders = vi.mocked(deriveTimelineWorking);
   renders.mockClear();
 
@@ -4055,7 +4142,7 @@ it("a tool call's start and finish reach the timeline without rendering the chat
     command(id, index + 3, "completed");
   }
   await vi.waitFor(() => expect(delivered()).toContainEqual(["second", "completed"]));
-  await expect.element(page.getByText("ls second", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("ls second", { exact: true }).first()).toBeVisible();
   expect(renders, "ChatView rendered for a tool status change").not.toHaveBeenCalled();
 });
 
@@ -5067,3 +5154,90 @@ it.each([
     expect(warning.query()).toBeNull();
   },
 );
+
+/** One finished turn: a question, seven commands, the answer. */
+function chatWithWork(name: string) {
+  const chat = threadWithHistory(name, 1);
+  const [question, answer] = chat.items;
+  const commands = Array.from({ length: 7 }, (_, index) => ({
+    ...question!,
+    id: TurnItemId.make(`${name}-command-${index}`),
+    ordinal: index + 1,
+    type: "command_execution" as const,
+    status: "completed" as const,
+    input: `npm test part-${index}`,
+    output: `one\ntwo\nthree\nfour\nmiddle of part-${index}\nsix\nseven\neight\nnine\n`,
+    exitCode: 0,
+  }));
+  return {
+    ...chat,
+    items: [question!, ...commands, { ...answer!, ordinal: 8 }] as typeof chat.items,
+  };
+}
+
+const restoring = (undo: () => void) => ({ [Symbol.dispose]: undo });
+const conversation = () => document.querySelector("[data-assistant-citation-viewport]")!;
+const shownCommands = () => document.querySelectorAll("[data-work-entry-id]").length;
+
+it("offers each amount in the palette and keeps it for that chat", async () => {
+  await page.viewport(1280, 900);
+  const chat = chatWithWork("amount-one");
+  const other = chatWithWork("amount-two");
+  using _environment = installFakeEnvironment([chat, other]);
+  await using app = await openApp(`/${ENVIRONMENT_ID}/${chat.id}`);
+  using _detail = restoring(() => setChatDetail(scopeThreadRef(ENVIRONMENT_ID, chat.id), "brief"));
+  await expect
+    .element(page.getByRole("button", { name: "Chat detail: Answer first" }))
+    .toBeVisible();
+  expect(shownCommands()).toBe(0);
+  const pick = async (words: string, title: string) => {
+    // A request made before the palette has loaded is dropped.
+    await vi.waitFor(async () => {
+      await act(async () => openCommandPalette({ query: words }));
+      expect(isCommandPaletteOpen()).toBe(true);
+    });
+    const first = page.getByRole("dialog").getByRole("option").first();
+    await expect.element(first).toMatchTextContent(title);
+    await first.click();
+  };
+  await pick("every step", "Chat detail: Every step");
+  await vi.waitFor(() => expect(shownCommands()).toBe(7));
+  expect(getClientSettings().chatDetail).toBe("brief");
+  await act(() =>
+    app.router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ENVIRONMENT_ID, threadId: other.id },
+    }),
+  );
+  await expect
+    .element(page.getByRole("button", { name: "Chat detail: Answer first" }))
+    .toBeVisible();
+  await act(() =>
+    app.router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ENVIRONMENT_ID, threadId: chat.id },
+    }),
+  );
+  await expect.element(page.getByRole("button", { name: "Chat detail: Every step" })).toBeVisible();
+  await pick("answer first", "Chat detail: Answer first");
+  await vi.waitFor(() => expect(shownCommands()).toBe(0));
+});
+
+it.each(
+  AppLook.literals.flatMap((look) => ChatDetail.literals.map((detail) => [look, detail] as const)),
+)("shows the %s look with %s", async (look, detail) => {
+  await page.viewport(1280, 900);
+  const chat = chatWithWork(`amount-${look}-${detail}`);
+  using _environment = installFakeEnvironment([chat]);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${chat.id}`);
+  using _detail = restoring(() =>
+    act(async () => updateClientSettings({ look: "standard", chatDetail: "brief" })),
+  );
+  await act(async () => updateClientSettings({ look, chatDetail: detail }));
+  await expect.element(page.getByText(/Answer 0 for amount/)).toBeVisible();
+  expect(document.documentElement.dataset.appLook).toBe(look);
+  await vi.waitFor(() => expect(shownCommands()).toBe(detail === "brief" ? 0 : 7));
+  const text = conversation().textContent;
+  expect(text.includes("middle of part-6")).toBe(detail === "everything");
+  expect(layoutIssues(conversation())).toEqual([]);
+});

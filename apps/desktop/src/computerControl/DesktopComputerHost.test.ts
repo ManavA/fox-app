@@ -9,6 +9,7 @@ import * as DesktopComputerHost from "./DesktopComputerHost.ts";
 const setup = Effect.gen(function* () {
   const calls: Array<string> = [];
   let stop = () => {};
+  let act: ((action: "pause" | "resume" | "stop") => void) | undefined;
   let failToShow = false;
   const answer = yield* Deferred.make<boolean>();
   const host = yield* DesktopComputerHost.makeWith({
@@ -21,6 +22,17 @@ const setup = Effect.gen(function* () {
     nameApp: (app) => calls.push(`name ${app}`),
     setPaused: (paused) => calls.push(paused ? "pause" : "go on"),
     hide: () => calls.push("hide"),
+    recording: {
+      show: (onAction) =>
+        Effect.suspend(() => {
+          act = onAction;
+          return failToShow ? Effect.fail("No display") : Effect.void;
+        }),
+      setPaused: (paused) => Effect.sync(() => calls.push(`recording ${paused}`)),
+      hide: () => {
+        act = undefined;
+      },
+    },
     approval: {
       read: Effect.succeed(false),
       ask: Effect.andThen(
@@ -57,6 +69,7 @@ const setup = Effect.gen(function* () {
     reading,
     answer,
     pressStop: () => stop(),
+    pressSign: () => act,
     breakDisplay: () => {
       failToShow = true;
     },
@@ -80,6 +93,25 @@ it.effect("reports the indicator only once it is on the screen, and passes Stop 
     expect(calls.at(-1)).toBe("hide");
     expect(yield* host.inUse).toBe(false);
     expect(lines.at(-1)).toBe('{"type":"stop"}\n');
+  }).pipe(Effect.scoped),
+);
+
+it.effect("shows the recording sign until it is told to hide it, and passes its buttons on", () =>
+  Effect.gen(function* () {
+    const { host, calls, lines, pressSign, breakDisplay } = yield* setup;
+    yield* host.handleCommandLine('{"type":"showRecording"}');
+    expect(lines).toEqual(['{"type":"recordingShown"}\n']);
+    pressSign()?.("pause");
+    yield* Effect.yieldNow;
+    expect(lines.at(-1)).toBe('{"type":"recording","action":"pause"}\n');
+    yield* host.handleCommandLine('{"type":"setRecording","paused":true}');
+    expect(calls.at(-1)).toBe("recording true");
+    yield* host.handleCommandLine('{"type":"hideRecording"}');
+    expect(pressSign()).toBeUndefined();
+    breakDisplay();
+    yield* host.handleCommandLine('{"type":"showRecording"}');
+    expect(lines).toHaveLength(2);
+    expect(pressSign()).toBeUndefined();
   }).pipe(Effect.scoped),
 );
 

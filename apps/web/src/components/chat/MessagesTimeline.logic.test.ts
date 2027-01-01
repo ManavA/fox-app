@@ -40,6 +40,83 @@ import {
   workEntryIsVisibleInGroup,
 } from "./MessagesTimeline.logic";
 
+it.each([
+  { running: true, tool: false, answer: false },
+  { running: false, tool: true, answer: false },
+  { running: false, tool: false, answer: true },
+  { running: false, tool: false, answer: false },
+])(
+  "shows an empty reply only for a settled turn with no result ($running, $tool, $answer)",
+  ({ running, tool, answer }) => {
+    const source = makeStreamingTimelineFixture();
+    const visibleTurnItems = source.visibleTurnItems.flatMap((row) => {
+      if (row.item.id === "live-work" && !tool) return [];
+      if (row.item.id !== "live-assistant-item" || row.item.type !== "assistant_message")
+        return [row];
+      const blank = {
+        ...row,
+        item: { ...row.item, streaming: false, status: "completed" as const },
+      };
+      return answer
+        ? [
+            blank,
+            {
+              ...blank,
+              item: {
+                ...blank.item,
+                id: TurnItemId.make("answer-item"),
+                messageId: MessageId.make("answer"),
+                text: "Done.",
+              },
+            },
+          ]
+        : [blank];
+    });
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems,
+        optimisticMessages: [],
+      }),
+      latestRun: {
+        runId: source.runId,
+        status: running ? "running" : "completed",
+        startedAt: source.time(5),
+        completedAt: running ? null : source.time(10),
+      },
+      runningRunId: running ? source.runId : null,
+      isWorking: running,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    expect(rows.some((row) => row.kind === "message" && row.message.id === "live-assistant")).toBe(
+      !running && !tool && !answer,
+    );
+  },
+);
+
+it("marks the last message of a run that was stopped as stopped, not as its answer", () => {
+  const source = makeStreamingTimelineFixture();
+  const stopped = (status: "interrupted" | "completed") =>
+    deriveMessagesTimelineRows({
+      timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: source.visibleTurnItems,
+        optimisticMessages: [],
+      }),
+      latestRun: {
+        runId: source.runId,
+        status,
+        startedAt: source.time(5),
+        completedAt: source.time(40),
+      },
+      runningRunId: null,
+      isWorking: false,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    }).some((row) => "stopped" in row && row.stopped === true);
+  expect(stopped("interrupted")).toBe(true);
+  expect(stopped("completed")).toBe(false);
+});
+
 describe("chat detail", () => {
   const rowsAt = (
     chatDetail: "brief" | "normal" | "everything",
@@ -2841,6 +2918,25 @@ describe("linked timeline resources", () => {
     projectedItem: { item: { id, type, runId: eventRunId } } as OrchestrationV2ProjectedTurnItem,
   });
   const common = { isWorking: false, turnDiffSummaries: [], supportsConversationRollback: false };
+
+  it("leaves the agents of a race to the race's own card", () => {
+    // Outside a run, so that no fold hides the rows.
+    const racer = event("racer", "subagent", null as never);
+    const rows = deriveMessagesTimelineRows({
+      ...common,
+      timelineEntries: [
+        {
+          ...racer,
+          projectedItem: {
+            item: { ...racer.projectedItem.item, raceWorker: true },
+          } as OrchestrationV2ProjectedTurnItem,
+        },
+        event("helper", "subagent", null as never),
+      ],
+    });
+    expect(JSON.stringify(rows)).toContain("helper");
+    expect(JSON.stringify(rows)).not.toContain("racer");
+  });
 
   it.each([
     { status: "completed", envelope: "direct", role: "general" },

@@ -324,7 +324,7 @@ export function useClientSettings<T = ClientSettings>(
   );
 }
 
-export function useChatDetailPreference() {
+export function useGeneralChatDetail() {
   return useClientSettings((settings) => ({
     detail: settings.chatDetail,
     revision: chatDetailRevision,
@@ -602,7 +602,7 @@ export function usePrimarySettingsAvailable(): boolean {
 
 function deniedSettingsDescription(environmentLabel: string | null | undefined, m: M): string {
   return environmentLabel == null
-    ? m(msg("This connection lacks permission to change settings on the selected environment."))
+    ? m(msg("This connection lacks permission to change settings on the selected computer."))
     : m(
         msg`This connection lacks permission to change settings on ${{ environments: environmentLabel }}.`,
       );

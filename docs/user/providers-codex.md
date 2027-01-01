@@ -1,6 +1,6 @@
 # Codex
 
-Fox runs OpenAI's Codex CLI on your environment and uses the CLI's own sign-in.
+Fox runs OpenAI's Codex CLI on your computer and uses the CLI's own sign-in.
 
 ## Set up Codex
 
@@ -9,9 +9,9 @@ Click **Set up** next to Codex on the Welcome page, or select Codex in **Setting
 - **Same computer**: OpenAI's sign-in page opens in your browser. Sign in with your ChatGPT account and Fox updates.
 - **Another device**: Fox shows a code. Open the link, enter the code, and sign in. The first time, turn on device code sign-in in your ChatGPT security settings.
 - **API key**: Choose **Use API key** instead of **Sign in** and paste your key.
-- **Your own login**: You can also run `codex login` on the environment's machine. To use a custom binary or `CODEX_HOME`, set **Command** or **Config folder** in a Codex provider's settings. See [provider setup](./install.md#providers).
+- **Your own login**: You can also run `codex login` on that computer. To use a custom binary or `CODEX_HOME`, set **Command** or **Config folder** in a Codex provider's settings. See [provider setup](./install.md#providers).
 
-If provider status checks time out on a slower machine, set `T3CODE_CODEX_PROBE_TIMEOUT_MS=60000` in the server environment and restart. See [Provider check timeouts](./install.md#provider-check-timeouts).
+If provider status checks time out on a slower computer, set `T3CODE_CODEX_PROBE_TIMEOUT_MS=60000` in the server environment and restart. See [Provider check timeouts](./install.md#provider-check-timeouts).
 
 ## Use multiple accounts
 
@@ -42,7 +42,7 @@ Use the Codex CLI sign-in above for a better experience. It gives you Fast and U
 To move a connection to the Codex CLI on web or desktop, open it in **Settings → Providers** and choose **Switch** under **Switch to Codex CLI**:
 
 - Finish running chats first. Switching stops them, keeps chat history, and continues each chat in a new session from a summary.
-- The main Codex provider uses the Codex CLI sign-in on that environment. It may be a different account or an API key, so check the account on the page before you start a turn. If the CLI is missing or signed out, install it and sign in on the same page.
+- The main Codex provider uses the Codex CLI sign-in on that computer. It may be a different account or an API key, so check the account on the page before you start a turn. If the CLI is missing or signed out, install it and sign in on the same page.
 - Other connections keep their own account folder and CLI sign-in.
 - Choose **Switch back** on the same page to return to the ChatGPT connection.
 
@@ -57,7 +57,7 @@ To add a connection anyway, open **Settings → Providers → Add provider → C
 - Choose **Persistent** under **Reasoning** in the model picker to let Codex work longer on a task. This can use up your limits faster. Choose another level to turn it off. Only models and accounts that offer Persistent show it.
 - **Default reasoning**: New chats and delegated tasks start at `model_reasoning_effort` from `config.toml` when the model offers that level. Otherwise they use the model's own default. A level you choose or save as a default in Fox wins.
 - **Image generation**: Supported when your Codex version, model, and account allow it. If disabled in Codex config, add `-c features.image_generation=true` to the instance's **Launch arguments** (applies to new sessions).
-- To generate audio, type `$sound` in a Codex chat, select **Sound**, and describe the clip. Try “Make a five-second stereo loop of rain falling on a tent.” Fox saves the WAV in the chat. Open it to play or download it. The Sound plugin must be installed and enabled for the Codex account on that environment.
+- To generate audio, type `$sound` in a Codex chat, select **Sound**, and describe the clip. Try “Make a five-second stereo loop of rain falling on a tent.” Fox saves the WAV in the chat. Open it to play or download it. The Sound plugin must be installed and enabled for the Codex account on that computer.
 - **Async questions**: Codex can ask a question while continuing to work; answer in the question panel (steers the active turn or starts a new one) or dismiss it without sending.
 - **App access approvals**: Respond to external app access requests directly in chat (one-time, session, or permanent depending on the tool).
 - **MCP OAuth sign-in**: Open **Settings → Tools**, select **Sign in** next to the server, approve in your browser, and paste the final redirect URL into **Finish sign-in** (requires provider management permission).
@@ -67,4 +67,4 @@ To add a connection anyway, open **Settings → Providers → Add provider → C
 
 ## OpenAI Chrome extension
 
-Using your signed-in Chrome profile via [OpenAI's Chrome extension](https://learn.chatgpt.com/docs/chrome-extension) requires a browser connection for the Codex chat. For remote environments, forward the remote page's port or use a reachable URL—Fox's built-in preview browser uses its own separate session.
+Using your signed-in Chrome profile via [OpenAI's Chrome extension](https://learn.chatgpt.com/docs/chrome-extension) requires a browser connection for the Codex chat. For other computers, forward the remote page's port or use a reachable URL—Fox's built-in preview browser uses its own separate session.

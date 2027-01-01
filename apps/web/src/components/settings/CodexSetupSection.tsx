@@ -361,7 +361,7 @@ function ManagedCodexSetup({
     setError(
       handoffQuery.data?.phase === "auth"
         ? (handoffQuery.data.state.message ?? gt`ChatGPT sign-in could not finish. Try again.`)
-        : gt`ChatGPT sign-in on the primary environment was interrupted. Try again.`,
+        : gt`ChatGPT sign-in on the primary computer was interrupted. Try again.`,
     );
     setHandoff(null);
   }
@@ -665,7 +665,7 @@ function ManagedCodexSetup({
         </form>
         {handoffUrl ? (
           <Button size="sm" variant="outline" render={<a href={handoffUrl} />}>
-            <T>Use T3 desktop for automatic return</T>
+            <T>Use Fox desktop for automatic return</T>
           </Button>
         ) : null}
       </div>

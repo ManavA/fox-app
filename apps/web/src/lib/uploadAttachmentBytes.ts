@@ -1,16 +1,67 @@
 import { msg } from "gt-react";
+import { RELAY_FILE_MAX_BYTES } from "@t3tools/shared/foxLink/browserLink";
 import { translatableError } from "@t3tools/client-runtime/errors";
 
-const UPLOAD_STALL_TIMEOUT_MS = 5 * 60_000;
+import { isTunnelUrl, sendOverTunnel } from "../connection/computerTunnel";
 
-export function uploadBytes(input: {
+const UPLOAD_STALL_TIMEOUT_MS = 5 * 60_000;
+/** The relay says at once when bytes pass, so a stall shows sooner than on the direct way. */
+const RELAY_STALL_TIMEOUT_MS = 60_000;
+
+interface Upload {
   readonly url: string;
   readonly file: File;
   readonly mimeType: string;
   readonly signal: AbortSignal;
   readonly onProgress: (progress: number) => void;
   readonly onTransportFailure: () => void;
-}): Promise<void> {
+}
+
+const rejected = (status: number) => translatableError(msg`Upload rejected (${{ status }})`);
+export const TOO_LARGE_FOR_RELAY = msg("Files over 32 MB cannot go through the relay.");
+
+/** `XMLHttpRequest` cannot use the tunnel. */
+export async function uploadOverRelay(
+  input: Upload,
+  send: typeof sendOverTunnel = sendOverTunnel,
+): Promise<void> {
+  if (input.file.size > RELAY_FILE_MAX_BYTES) throw translatableError(TOO_LARGE_FOR_RELAY);
+  const stalled = new AbortController();
+  let timer: ReturnType<typeof setTimeout>;
+  const moves = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => stalled.abort(), RELAY_STALL_TIMEOUT_MS);
+  };
+  moves();
+  const response = await send(
+    input.url,
+    {
+      method: "POST",
+      headers: { "Content-Type": input.mimeType },
+      body: input.file,
+      signal: AbortSignal.any([input.signal, stalled.signal]),
+    },
+    (sent) => {
+      moves();
+      // The last part of it is the computer's answer.
+      input.onProgress(Math.min(0.99, sent / input.file.size));
+    },
+  )
+    .catch(() => {
+      if (input.signal.aborted) throw translatableError(msg("Upload cancelled"));
+      input.onTransportFailure();
+      throw translatableError(
+        stalled.signal.aborted ? msg("Upload timed out") : msg("Upload failed"),
+      );
+    })
+    .finally(() => clearTimeout(timer));
+  if (response.status === 413) throw translatableError(TOO_LARGE_FOR_RELAY);
+  if (!response.ok) throw rejected(response.status);
+  input.onProgress(1);
+}
+
+export function uploadBytes(input: Upload): Promise<void> {
+  if (isTunnelUrl(input.url)) return uploadOverRelay(input);
   const xhr = new XMLHttpRequest();
   return new Promise<void>((resolve, reject) => {
     if (input.signal.aborted) {
@@ -33,7 +84,7 @@ export function uploadBytes(input: {
       if (xhr.status >= 200 && xhr.status < 300) {
         resolve();
       } else {
-        reject(translatableError(msg`Upload rejected (${{ status: xhr.status }})`));
+        reject(rejected(xhr.status));
       }
     });
     xhr.addEventListener("error", () => {

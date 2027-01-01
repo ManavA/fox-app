@@ -56,7 +56,7 @@ export function PullRequestLabelsScreen({ route }: StaticScreenProps<PullRequest
       : !connected
         ? gt`Reconnect to change labels.`
         : !canWrite
-          ? gt`This device isn't allowed to change source control on this environment.`
+          ? gt`This device isn't allowed to change source control on this computer.`
           : pr.capabilities.labels !== true
             ? gt`This provider doesn't support changing labels.`
             : gt`Changing labels needs triage access on this repository.`;

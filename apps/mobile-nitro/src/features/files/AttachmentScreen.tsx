@@ -227,7 +227,7 @@ function AttachmentContent(props: {
           <ListMessage
             icon="exclamationmark.triangle"
             title={m(msg("File unavailable"))}
-            detail={m(msg("Reconnect to this environment and try again."))}
+            detail={m(msg("Reconnect to this computer and try again."))}
           />
         </>
       ) : textual ? (

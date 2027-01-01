@@ -1,8 +1,10 @@
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AuthTerminalOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { FoxError } from "@t3tools/contracts/fox";
 import * as Schema from "effect/Schema";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { useState, type ReactNode } from "react";
 
 import { projectEnvironment } from "../../state/projects";
@@ -21,6 +23,14 @@ export function FoxNotice({ children }: { readonly children: ReactNode }) {
   );
 }
 
+function TryAgain({ onRetry }: { readonly onRetry: () => void }) {
+  return (
+    <Button size="sm" variant="outline" onClick={onRetry}>
+      <T>Try again</T>
+    </Button>
+  );
+}
+
 function FoxUnindexed({
   environmentId,
   projectId,
@@ -32,20 +42,25 @@ function FoxUnindexed({
   "environmentId" | "projectId" | "worktreePath" | "onRetry" | "onIndexWorktree"
 >) {
   const gt = useGT();
+  const m = useMessages();
   const canIndex = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const indexProject = useAtomCommand(projectEnvironment.foxdbIndex, { reportFailure: false });
   const [indexing, setIndexing] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
 
   if (!canIndex) {
     return <p>{gt`Indexing requires terminal access.`}</p>;
   }
   const index = async () => {
-    if (worktreePath !== null) return (await onIndexWorktree?.()) != null;
+    if (worktreePath !== null) {
+      return (await onIndexWorktree?.()) == null ? gt`Indexing failed.` : null;
+    }
     const result = await indexProject({ environmentId, input: { projectId } });
-    if (result._tag !== "Success") return false;
+    if (result._tag !== "Success") {
+      return thrownErrorMessage(squashAtomCommandFailure(result), m) ?? gt`Indexing failed.`;
+    }
     onRetry();
-    return true;
+    return null;
   };
   return (
     <>
@@ -56,22 +71,19 @@ function FoxUnindexed({
           variant="outline"
           disabled={indexing}
           onClick={() => {
-            setFailed(false);
+            setFailed(null);
             setIndexing(true);
             void index()
-              .then(
-                (ok) => setFailed(!ok),
-                () => setFailed(true),
-              )
+              .then(setFailed, () => setFailed(gt`Indexing failed.`))
               .finally(() => setIndexing(false));
           }}
         >
           {indexing ? <T>Indexing…</T> : <T>Index</T>}
         </Button>
       )}
-      {failed ? (
+      {failed !== null ? (
         <p role="alert" className="text-destructive-foreground">
-          <T>Indexing failed.</T>
+          {failed}
         </p>
       ) : null}
     </>
@@ -96,15 +108,14 @@ export function FoxProblem(props: FoxProblemProps) {
     case "missing":
       return (
         <FoxNotice>
-          <p>{gt`foxdb is not installed on this project's host.`}</p>
-          <FoxdbInstallHelp environmentId={props.environmentId} />
+          <FoxdbInstallHelp environmentId={props.environmentId} onCheck={props.onRetry} />
         </FoxNotice>
       );
     case "too-old":
       return (
         <FoxNotice>
-          <p>{gt`foxdb on this project's host is too old for this view.`}</p>
-          <FoxdbInstallHelp environmentId={props.environmentId} />
+          <p>{gt`The FoxDB on this computer is too old for this.`}</p>
+          <FoxdbInstallHelp environmentId={props.environmentId} onCheck={props.onRetry} />
         </FoxNotice>
       );
     case "unindexed":
@@ -116,7 +127,7 @@ export function FoxProblem(props: FoxProblemProps) {
     case "no-commit":
       return (
         <FoxNotice>
-          <p>{gt`This checkout has no commits.`}</p>
+          <p>{gt`This folder has no commits.`}</p>
         </FoxNotice>
       );
     case "no-git":
@@ -135,12 +146,14 @@ export function FoxProblem(props: FoxProblemProps) {
       return (
         <FoxNotice>
           <p>{gt`The check timed out.`}</p>
+          <TryAgain onRetry={props.onRetry} />
         </FoxNotice>
       );
     case "failed":
       return (
         <FoxNotice>
           <p>{gt`The check failed.`}</p>
+          <TryAgain onRetry={props.onRetry} />
         </FoxNotice>
       );
   }
@@ -160,9 +173,7 @@ export function FoxQueryProblem({
   ) : (
     <FoxNotice>
       <p>{error}</p>
-      <Button size="sm" variant="outline" onClick={props.onRetry}>
-        <T>Try again</T>
-      </Button>
+      <TryAgain onRetry={props.onRetry} />
     </FoxNotice>
   );
 }

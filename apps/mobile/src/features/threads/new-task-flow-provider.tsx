@@ -131,7 +131,7 @@ export function branchBadgeLabel(
     return resolve(msg({ context: "branch badge, the checked-out branch" })`current`);
   }
   if (input.branch.worktreePath && input.branch.worktreePath !== input.project?.workspaceRoot) {
-    return resolve(msg({ context: "branch badge, checked out in another worktree" })`worktree`);
+    return resolve(msg({ context: "branch badge, checked out in another worktree" })`folder copy`);
   }
   if (input.branch.isRemote) {
     return resolve(msg({ context: "branch badge, a remote-tracking branch" })`remote`);
@@ -167,6 +167,7 @@ type NewTaskFlowContextValue = {
     selection: ComposerDraftWorkspaceSelection | undefined,
   ) => ComposerDraftWorkspaceSelection;
   readonly startFromOrigin: boolean;
+  readonly includeChanges: boolean;
   readonly pullRequestReference: string | undefined;
   readonly draftKey: string | null;
   readonly prompt: string;
@@ -431,6 +432,7 @@ export function NewTaskFlowProvider(
       tracksGitRepositories,
       branches: allBranchRefs,
       projectCwd: selectedProject?.workspaceRoot ?? null,
+      ownCopy: projectDefaults.ownCopy,
     });
   const workspaceSelection = resolveWorkspaceSelection(selectedProjectDraft.workspaceSelection);
   const workspaceMode = workspaceSelection.mode;
@@ -455,7 +457,9 @@ export function NewTaskFlowProvider(
     messages,
   );
   const startFromOrigin =
-    isGitRepo && (draftStartFromOrigin ?? projectSettings.settings.newWorktreesStartFromOrigin);
+    isGitRepo &&
+    workspaceSelection.includeChanges !== true &&
+    (draftStartFromOrigin ?? projectSettings.settings.newWorktreesStartFromOrigin);
   const defaultRuntimeMode = projectSettings.settings.defaultRuntimeMode;
   const managedPolicy = selectedEnvironmentServerConfig?.managedPolicy;
   const runtimeMode = resolveNewThreadRuntimeMode(
@@ -708,7 +712,7 @@ export function NewTaskFlowProvider(
     if (!isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       Dialog.alert(
-        messages(msg("Could not switch machine")),
+        messages(msg("Could not switch computer")),
         errorDisplayMessage(error, messages) ??
           (triage?._tag === "Failure"
             ? messages(msg("The server could not prepare triage."))
@@ -885,6 +889,7 @@ export function NewTaskFlowProvider(
         ...((workspaceSelection?.startFromOrigin ?? startFromOrigin)
           ? { startFromOrigin: true }
           : {}),
+        ...(workspaceSelection.includeChanges ? { includeChanges: true } : {}),
         ...(mode === "worktree" ? worktreeCreation(workspaceSelection.repositories) : {}),
         ...(draft.group ? { group: draft.group } : {}),
       },
@@ -1000,6 +1005,7 @@ export function NewTaskFlowProvider(
     workspaceCwd,
     resolveWorkspaceSelection,
     startFromOrigin,
+    includeChanges: workspaceSelection.includeChanges === true,
     draftKey: selectedProjectDraftKey,
     pullRequestReference: selectedProjectDraft.workspaceSelection?.pullRequestReference,
     prompt,

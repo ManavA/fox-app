@@ -17,6 +17,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { findDisconnectedFolder } from "@t3tools/shared/disconnectedFolder";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -26,6 +27,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
 import * as AgentMcpServers from "../mcp/AgentMcpServers.ts";
@@ -44,6 +46,7 @@ import * as ServerSettingsService from "../serverSettings.ts";
 import { savedSkillFolders } from "../savedSkills/savedSkillFiles.ts";
 import { describeSkills } from "./foxNotes.ts";
 import { writeFoxSkills } from "./foxSkills.ts";
+import { keepShownNotes } from "./shownNotes.ts";
 
 export interface FoxAgentSession {
   readonly instanceId: ProviderInstanceId;
@@ -101,6 +104,9 @@ export class FoxAgents extends Context.Service<
 const FOX_FIRST_INSTRUCTION =
   "Use Fox skills for specs, plans, builds, tests, debugging, design, research, reviews, verification, commits, pull requests, handoffs, retrospectives, and delegation. Use other packs for the rest. AGENTS.md, CLAUDE.md, and explicit requests take precedence.";
 const NOTHING: FoxForSession = { server: undefined, skills: undefined, savedSkills: [] };
+/** Its own tool list says how to save a note, not that a person who asks for it means this one. */
+const REMEMBER_INSTRUCTION =
+  "When the person asks you to remember something for later, save it with fox_memory op=note: one short sentence in text, scope=project, or scope=all when it holds for every project.";
 const RETRY_AFTER_MS = 60_000;
 const ASK_AGAIN_AFTER_MS = 5 * 60_000;
 const PROMPT_MAX_CHARS = 8_000;
@@ -157,6 +163,7 @@ const make = Effect.gen(function* () {
   const platform = yield* HostProcess.Platform;
   const findExecutable = yield* Foxdb.makeExecutableFinder;
   const scope = yield* Scope.Scope;
+  const sql = yield* SqlClient.SqlClient;
   const files = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
   const hostLayer = Layer.mergeAll(
     Layer.succeed(HostProcess.Environment, env),
@@ -429,6 +436,12 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  const keepShown = Effect.fn("FoxAgents.keepShown")(function* (threadId: string, output: string) {
+    const at = DateTime.formatIso(yield* DateTime.now);
+    const write = keepShownNotes(sql, { threadId, output, at });
+    if (write !== undefined) yield* write.pipe(Effect.ignore);
+  });
+
   const context: FoxAgents["Service"]["context"] = Effect.fn("FoxAgents.context")(
     function* (input) {
       const { cwd } = input;
@@ -483,7 +496,9 @@ const make = Effect.gen(function* () {
         ],
         { concurrency: "unbounded" },
       );
-      return [note, found].filter(Boolean).join("\n\n") || undefined;
+      yield* keepShown(input.threadId, `${note}\n${found}`);
+      const remember = input.first && !takesNoServers(instance) ? REMEMBER_INSTRUCTION : "";
+      return [note, remember, found].filter(Boolean).join("\n\n") || undefined;
     },
     Effect.catchCause(() => Effect.undefined),
   );

@@ -47,8 +47,8 @@ export function SettingsProviderEnvironmentsRouteScreen({
         {row === undefined ? (
           <Text className="px-2 text-base text-foreground-muted">
             {online.length === 0
-              ? gt`Connect an environment to change its settings.`
-              : gt`This account is no longer set up on a connected environment.`}
+              ? gt`Connect a computer to change its settings.`
+              : gt`This account is no longer set up on a connected computer.`}
           </Text>
         ) : (
           <AccountEnvironments row={row} environments={environments} />
@@ -70,7 +70,7 @@ function AccountEnvironments(props: {
   return (
     <SettingsSection
       separated
-      title={gt`Environments`}
+      title={gt`Computers`}
       {...(readOnly === undefined ? {} : { footer: m(readOnly) })}
     >
       {sortMatrixEnvironments(row, environments).map((environment) => {

@@ -15,11 +15,12 @@ import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { ScrollArea } from "../ui/scroll-area";
 import GitActionsControl from "../GitActionsControl";
-import { CollisionRows } from "../fox/CollisionRows";
+import { ClashLine } from "../fox/CollisionRows";
 import { useWorkspaceRightPanel } from "./ChatRightPanelContext";
 import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
 import { ThreadDetailsMachineLoad } from "./ThreadDetailsMachineLoad";
 import { ThreadDetailsTasks } from "./ThreadDetailsTasks";
+import { ThreadDetailsCost } from "./ThreadDetailsCost";
 import {
   ThreadDetailsContext,
   ThreadDetailsUsage,
@@ -76,7 +77,7 @@ function ThreadDetailsRows(props: ThreadDetailsPanelProps) {
           workspaceMutationId={props.workspaceMutationId}
         />
       ) : null}
-      <CollisionRows environmentId={environmentId} threadId={threadId} group />
+      <ClashLine environmentId={environmentId} threadId={threadId} />
       {gitCwd && project && (folderIsRepo || tracksFolders || worktreePath !== null) ? (
         <ThreadRepositorySections
           environmentId={environmentId}
@@ -101,6 +102,7 @@ function ThreadDetailsRows(props: ThreadDetailsPanelProps) {
         showSideChats
       />
       {props.taskList ? <ThreadDetailsTasks plan={props.taskList} compact={false} /> : null}
+      <ThreadDetailsCost threadRef={scopeThreadRef(environmentId, threadId)} />
       <ThreadDetailsUsage {...props.usage} environmentId={environmentId} cwd={gitCwd} />
       {props.usage.contextWindow ? (
         <ThreadDetailsContext usage={props.usage.contextWindow} />
@@ -120,6 +122,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
       <div
         {...workspaceAreaProps("details", 3, label)}
         className="chat-content-lane -mt-2"
+        data-calm=""
         data-thread-details-card
         data-thread-details-panel="timeline"
       >
@@ -127,6 +130,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           type="button"
           aria-expanded={props.expanded}
           onClick={props.onToggle}
+          data-calm-reveal=""
           className="flex min-h-7 items-center gap-1 rounded px-1.5 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
         >
           <ChevronRightIcon

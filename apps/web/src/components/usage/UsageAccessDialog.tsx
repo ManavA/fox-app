@@ -179,8 +179,10 @@ function UsageAccessActions({ choices }: { readonly choices: UsageAccessChoices 
 /** The Usage page's own content until every listed agent has an answer. The rest of the app stays usable. */
 export function UsageAccessQuestion({
   prompts,
+  onOnlyFox,
 }: {
   readonly prompts: readonly UsageAccessPrompt[];
+  readonly onOnlyFox?: (() => void) | undefined;
 }) {
   const choices = useUsageAccessChoices(prompts, () => {});
   return (
@@ -202,7 +204,12 @@ export function UsageAccessQuestion({
         disabled={choices.saving}
         onToggle={choices.toggle}
       />
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-wrap justify-end gap-2">
+        {onOnlyFox ? (
+          <Button variant="ghost" className="me-auto" onClick={onOnlyFox}>
+            <T>Only chats in Fox</T>
+          </Button>
+        ) : null}
         <UsageAccessActions choices={choices} />
       </div>
     </section>

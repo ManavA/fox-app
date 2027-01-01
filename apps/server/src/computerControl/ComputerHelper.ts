@@ -25,6 +25,8 @@ const HelperLine = Schema.fromJsonString(
   Schema.Struct({
     event: Schema.optionalKey(Schema.String),
     protocol: Schema.optionalKey(Schema.Int),
+    /** What a person did while they show a task. */
+    item: Schema.optionalKey(Schema.Unknown),
     id: Schema.optionalKey(Schema.Int),
     /** Where the call spent its time. For the trace, not for the agent. */
     timing: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
@@ -42,6 +44,9 @@ const HelperLine = Schema.fromJsonString(
 );
 const decodeLine = Schema.decodeUnknownEffect(HelperLine);
 const encodeRequest = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+
+/** Comes through `recorded` when the helper went away. */
+export const LOST = Symbol("lost");
 
 export type HelperResult = Readonly<Record<string, unknown>>;
 
@@ -65,6 +70,8 @@ export class ComputerHelper extends Context.Service<
     readonly stopPresses: PubSub.PubSub<void>;
     /** Whether a call waits because the user moves the pointer. */
     readonly pauses: PubSub.PubSub<boolean>;
+    /** What a person does while they show a task. */
+    readonly recorded: PubSub.PubSub<unknown>;
     readonly stop: Effect.Effect<void>;
   }
 >()("t3/computerControl/ComputerHelper") {}
@@ -90,6 +97,7 @@ export const makeWith = Effect.fn("ComputerHelper.makeWith")(function* (command:
   const starting = yield* Semaphore.make(1);
   const stopPresses = yield* PubSub.unbounded<void>();
   const pauses = yield* PubSub.unbounded<boolean>();
+  const recorded = yield* PubSub.unbounded<unknown>();
   let running: Running | undefined;
   let nextId = 0;
   let cancels = 0;
@@ -127,6 +135,7 @@ export const makeWith = Effect.fn("ComputerHelper.makeWith")(function* (command:
     };
     const ended = Effect.gen(function* () {
       if (running === current) running = undefined;
+      yield* PubSub.publish(recorded, LOST);
       const failure = helperFailed(
         "The computer control helper stopped. Try again; it starts by itself.",
       );
@@ -142,7 +151,7 @@ export const makeWith = Effect.fn("ComputerHelper.makeWith")(function* (command:
         Effect.gen(function* () {
           const message = yield* decodeLine(line).pipe(Effect.option);
           if (Option.isNone(message)) return;
-          const { event, protocol, id, ok, error, timing } = message.value;
+          const { event, protocol, item, id, ok, error, timing } = message.value;
           if (event === "ready") {
             yield* protocol === PROTOCOL
               ? Deferred.succeed(ready, undefined)
@@ -151,6 +160,7 @@ export const makeWith = Effect.fn("ComputerHelper.makeWith")(function* (command:
                   helperFailed("The computer control helper is from another version of Fox."),
                 );
           }
+          if (event === "recorded") yield* PubSub.publish(recorded, item);
           if (event === "stop") yield* PubSub.publish(stopPresses, undefined);
           if (event === "paused" || event === "resumed") {
             yield* PubSub.publish(pauses, event === "paused");
@@ -189,6 +199,7 @@ export const makeWith = Effect.fn("ComputerHelper.makeWith")(function* (command:
     cancel,
     stopPresses,
     pauses,
+    recorded,
     stop: Effect.suspend(() => {
       const current = running;
       running = undefined;

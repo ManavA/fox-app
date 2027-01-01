@@ -26,7 +26,7 @@ export function FormEnvironments<Environment extends MatrixEnvironment>(props: {
   const fixedNote = environmentFormFixedNote(targets);
   return (
     <GroupedSection
-      title={m(msg("Environments"))}
+      title={m(msg("Computers"))}
       separated
       problem={environmentFormProblem(targets, props.attempted && !saving, m)}
       {...(fixedNote === null ? {} : { footer: m(fixedNote) })}

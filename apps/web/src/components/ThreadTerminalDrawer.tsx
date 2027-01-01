@@ -77,6 +77,7 @@ import {
   type TerminalFindMatch,
 } from "@t3tools/terminal-ghostty/surface";
 import { webGhosttyHost } from "~/terminal/ghostty/host";
+import { terminalEffects } from "~/terminal/terminalEffects";
 import { formatThreadFindCount } from "./chat/threadFind";
 import { FindBar } from "./FindBar";
 import { useOpenInPreferredEditor } from "../editorPreferences";
@@ -147,6 +148,7 @@ import {
   type TerminalNames,
 } from "./terminal/TerminalList";
 import { TERMINAL_ACTIONS } from "./terminal/terminalActions";
+import { OpenSessionOnDevice } from "./onboarding/OpenSessionOnDevice";
 import { openTerminalLinkInPreview } from "./preview/openTerminalLinkInPreview";
 import { useOpenInSystemBrowser } from "../browser/useOpenInSystemBrowser";
 import { isLegacyPlainWriteAbort, terminalInputWriter } from "./terminal/terminalInputWriter";
@@ -463,6 +465,7 @@ interface TerminalViewportProps {
   onAddTerminalContext?: (selection: TerminalContextSelection) => void;
   /** Focuses the viewport when it mounts; otherwise focus arrives through `focusTerminal`. */
   autoFocus?: boolean;
+  existingOnly?: boolean;
   visible: boolean;
   keybindings: ResolvedKeybindingsConfig;
 }
@@ -478,6 +481,7 @@ export function TerminalViewport(props: TerminalViewportProps) {
     props.threadRef.environmentId,
     props.threadId,
     props.terminalId,
+    props.existingOnly ?? false,
     props.cwd,
     props.worktreePath ?? null,
     runtimeEnvSignature(props.runtimeEnv),
@@ -676,6 +680,7 @@ function TerminalSessionViewport({
   onSessionExited,
   onAddTerminalContext,
   autoFocus = false,
+  existingOnly = false,
   visible,
   keybindings,
 }: TerminalViewportProps) {
@@ -839,6 +844,10 @@ function TerminalSessionViewport({
   const cursorBlink = useClientSettings((settings) => settings.terminalCursorBlink);
   const optionAsAlt = useClientSettings((settings) => settings.terminalOptionAsAlt);
   const readOptionAsAlt = useEffectEvent(() => optionAsAlt);
+  const cursorTrail = useClientSettings((settings) => settings.terminalCursorTrail);
+  const smoothScrolling = useClientSettings((settings) => settings.terminalSmoothScrolling);
+  const copyLight = useClientSettings((settings) => settings.terminalCopyLight);
+  const readTerminalEffects = useEffectEvent(() => ({ cursorTrail, smoothScrolling, copyLight }));
   const readCursor = useEffectEvent(() => ({ style: cursorStyle, blink: cursorBlink }));
   const showsCommandMarks = useAtomValue(
     configAtom,
@@ -910,10 +919,14 @@ function TerminalSessionViewport({
   const terminalSessionAtom = attachedTerminalSessionAtom(environmentId, {
     threadId,
     terminalId,
-    cwd,
-    ...(worktreePath !== undefined ? { worktreePath } : {}),
-    ...(runtimeEnv ? { env: runtimeEnv } : {}),
-    ...(providerInstanceId ? { providerInstanceId } : {}),
+    ...(existingOnly
+      ? {}
+      : {
+          cwd,
+          ...(worktreePath !== undefined ? { worktreePath } : {}),
+          ...(runtimeEnv ? { env: runtimeEnv } : {}),
+          ...(providerInstanceId ? { providerInstanceId } : {}),
+        }),
     ...(historyLines > DEFAULT_TERMINAL_HISTORY_LINES
       ? { maxHistoryBytes: terminalBufferBytes(historyLines) }
       : {}),
@@ -921,6 +934,7 @@ function TerminalSessionViewport({
   // Attaching starts with the viewport, while the WASM surface is still loading;
   // the surface reads the session itself, so output chunks never re-render here.
   useAtomMount(terminalSessionAtom);
+  const sharing = useAtomValue(terminalSessionAtom, (session) => session.sharing);
   const readTerminalSession = useEffectEvent(() => appAtomRegistry.get(terminalSessionAtom));
   const [messageTarget, setMessageTarget] = useState(() =>
     readTerminalMessageDraftTarget(messageKey),
@@ -1238,6 +1252,7 @@ function TerminalSessionViewport({
         onResize: (cols, rows) => void resizeTerminal(cols, rows),
         onSharedSizeChange: setSizedElsewhere,
         onSelectionChange: () => {},
+        ...terminalEffects(mount, readTerminalEffects),
         beforeKey: (event) => handleBeforeKey(event),
         onPasteFiles: pasteTerminalFiles,
         confirmPaste: async (text) => {
@@ -1400,6 +1415,7 @@ function TerminalSessionViewport({
       };
 
       const copySelection = async (text: string, requestId: number) => {
+        terminalRef.current?.showCopied();
         try {
           await writeTextToClipboard(text, {
             target: "terminal selection",
@@ -2082,6 +2098,28 @@ function TerminalSessionViewport({
         tabIndex={-1}
         className="relative min-h-0 flex-1 overflow-hidden bg-(--terminal-background)"
       />
+      {sharing?.lastInputDevice ||
+      sharing?.followingSize ||
+      (sizedElsewhere && canTakeOverSize && canOperateTerminal) ? (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t bg-card px-2 py-1">
+          {sharing?.lastInputDevice || sharing?.followingSize ? (
+            <span
+              role="status"
+              className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground"
+            >
+              {sharing.lastInputDevice ? (
+                <span className="truncate">
+                  {gt`Last input from ${{ device: sharing.lastInputDevice }}`}
+                </span>
+              ) : null}
+              {sharing.followingSize ? <span>{gt`Following another device’s size`}</span> : null}
+            </span>
+          ) : null}
+          {(sizedElsewhere || sharing?.followingSize) && canTakeOverSize && canOperateTerminal ? (
+            <Button size="xs" variant="outline" onClick={takeOverSize}>{gt`Use my size`}</Button>
+          ) : null}
+        </div>
+      ) : null}
       {startFailed && canOperateTerminal ? (
         <div className="flex shrink-0 border-t px-2 py-1">
           <Button size="xs" variant="ghost" disabled={isOpening} onClick={() => void tryAgain()}>
@@ -2162,11 +2200,6 @@ function TerminalSessionViewport({
         >
           {gt`Copy mode`}
         </span>
-      ) : null}
-      {sizedElsewhere && canTakeOverSize && canOperateTerminal && !copyMode && !find.open ? (
-        <div className="absolute end-2 top-1 z-10 opacity-0 group-focus-within/viewport:opacity-100 group-hover/viewport:opacity-100">
-          <Button size="xs" variant="outline" onClick={takeOverSize}>{gt`Use my size`}</Button>
-        </div>
       ) : null}
       {find.open ? (
         <FindBar
@@ -2846,6 +2879,10 @@ export default function ThreadTerminalDrawer({
           }}
         />
       ) : null}
+      <OpenSessionOnDevice
+        key={resolvedActiveTerminalId}
+        chat={{ ...threadRef, terminalId: resolvedActiveTerminalId }}
+      />
       <TerminalActionButton
         disabled={!canOperateTerminal}
         onClick={onSplitTerminalAction}

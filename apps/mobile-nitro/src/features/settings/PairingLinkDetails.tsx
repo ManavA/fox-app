@@ -130,7 +130,7 @@ export function PairingLinkDetails(props: {
         ].join(" ")}
       >
         <MatrixListRow
-          title={m(msg("Environment"))}
+          title={m(msg("Computer"))}
           value={environment.label}
           valueIcon={
             <Icon name={MACHINE_SYMBOLS[environment.machine]} size={18} color={theme.iconMuted} />

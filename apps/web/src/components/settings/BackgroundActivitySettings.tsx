@@ -462,7 +462,7 @@ export function BackgroundActivitySettingsRow() {
               <SelectItem hideIndicator value="advanced" disabled={!isEnvironmentScope}>
                 {isEnvironmentScope
                   ? m(BACKGROUND_ACTIVITY_PROFILE_OPTION_LABELS.advanced)
-                  : gt`Advanced (one environment)`}
+                  : gt`Advanced (one computer)`}
               </SelectItem>
             </SelectPopup>
           </Select>

@@ -28,7 +28,7 @@ export function FoxMapChanges({
   return (
     <FoxSection title={gt`Changing now`}>
       {checkouts.length === 0 ? (
-        <p>{gt`No checkout of this project has unfinished changes.`}</p>
+        <p>{gt`No folder of this project has unfinished changes.`}</p>
       ) : (
         <ul className="flex w-full flex-col gap-2">
           {(all ? checkouts : checkouts.slice(0, CHECKOUTS)).map((checkout) => {

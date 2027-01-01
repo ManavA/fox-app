@@ -89,7 +89,7 @@ vi.mock(import("../../state/environments"), () => ({
   useEnvironments: (() => []) as never,
   usePrimaryEnvironment: (() => null) as never,
   useEnvironmentLabel: ((id: EnvironmentId | null) =>
-    id !== null && id === state.connectedEnvironment ? "Linked machine" : null) as never,
+    id !== null && id === state.connectedEnvironment ? "Linked computer" : null) as never,
   useEnvironmentConnected: ((id: EnvironmentId | null) =>
     id !== null && id === state.connectedEnvironment) as never,
   useEnvironmentProvidersIgnoringCheckedAt: () => state.providers,
@@ -333,7 +333,7 @@ it("shows a queued follow-up to a linked-environment thread in that thread's one
   const remoteChild = {
     environmentId: EnvironmentId.make("linked"),
     threadId: ThreadId.make("remote-thread"),
-    label: "Linked machine",
+    label: "Linked computer",
   };
   const task = (id: string, status: string, startedAt: string, completedAt: string | null) => ({
     id: NodeId.make(id),
@@ -374,7 +374,7 @@ it("shows a queued follow-up to a linked-environment thread in that thread's one
       showSideChats
     />,
   );
-  await expect.element(screen.getByText("Lineage · 1 running")).toBeVisible();
+  await expect.element(screen.getByText("Agents in this chat · 1 running")).toBeVisible();
   // Previous agents stays collapsed, so every visible row is in the active group.
   expect(screen.getByRole("button", { name: /Remote work/ }).all()).toHaveLength(1);
 });
