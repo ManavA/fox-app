@@ -3,15 +3,17 @@ import FoxKit
 
 final class ComposerQueue: Surface {
   weak var chat: Conversation?
-  private var expanded = false
+  private(set) var summary = ""
+  private(set) var nextPrompt: String?
+  private(set) var count = 0
+  private var showAll = false
   private var shown = 0
-  private let rule = Surface()
   private var state: State?
 
   private struct State: Equatable {
     let items: [ChatMessage]
     let edit: QueuedPromptEdit?
-    let expanded, online, sending, changing, joins, canWrite: Bool
+    let expanded, showAll, online, sending, changing, joins, canWrite: Bool
   }
 
   init(_ chat: Conversation) {
@@ -29,7 +31,12 @@ final class ComposerQueue: Surface {
     let s = chat.s
     var items = chat.queuedComposerItems
     let edit = chat.draft.queueEdit
-    let next = State(items: items, edit: edit, expanded: expanded, online: chat.online, sending: chat.draft.sending,
+    if items.isEmpty && edit == nil {
+      showAll = false
+    }
+    let open = chat.taskProgressLine.expanded
+    if !open && edit == nil { showAll = false }
+    let next = State(items: items, edit: edit, expanded: open, showAll: showAll, online: chat.online, sending: chat.draft.sending,
       changing: chat.draft.changesQueue, joins: chat.queueJoins, canWrite: chat.mayReply)
     guard next != state else { return }
     state = next
@@ -39,34 +46,61 @@ final class ComposerQueue: Surface {
       item.state = .queued
       items.insert(item, at: 0)
     }
-    let limited = !expanded && items.count > 3 ? Array(items.prefix(2)) : items
-    var rows = limited.enumerated().map { row($1, position: $0 + 1, of: items.count, editing: $1.runID == edit?.run) }
-    if let bar = bar(chat.queuedComposerItems, editing: edit != nil) { rows.insert(bar, at: 0) }
-    if items.count > 3 {
-      let title = expanded ? "Show fewer" : "Show \(items.count - 2) more"
-      let more = s.button(title) { [weak self] in
-        guard let self else { return }
-        expanded.toggle()
-        self.chat?.refresh()
+    var rows = [QueueRow]()
+    count = items.count
+    nextPrompt = Self.nextPrompt(items, online: chat.online)
+    summary = items.isEmpty ? "" : summaryText(items)
+    if !open, let edit, let index = items.firstIndex(where: { $0.runID == edit.run }) {
+      rows.append(row(items[index], position: index + 1, of: items.count, editing: true))
+    } else if open {
+      if let bar = bar(chat.queuedComposerItems, editing: edit != nil) { rows.append(bar) }
+      let limited = !showAll && edit == nil && items.count > 3 ? Array(items.prefix(2)) : items
+      rows += limited.enumerated().map { row($1, position: $0 + 1, of: items.count, editing: $1.runID == edit?.run) }
+      if items.count > 3 && edit == nil {
+        let title = showAll ? NativeStrings.text("Show fewer")
+          : NativeStrings.format("Show %1$@ more", (items.count - 2).formatted(.number.locale(NativeStrings.locale)))
+        let more = s.button(title) { [weak self] in
+          guard let self else { return }
+          showAll.toggle()
+          self.chat?.refresh()
+        }
+        more.alignment = .left
+        more.contentTintColor = s.muted
+        let line = QueueRow()
+        line.trailing = [(more, ceil(more.intrinsicContentSize.width) + 8)]
+        line.leads = true
+        line.build()
+        rows.append(line)
       }
-      more.alignment = .left
-      more.contentTintColor = s.muted
-      let line = QueueRow()
-      line.trailing = [(more, ceil(more.intrinsicContentSize.width) + 8)]
-      line.leads = true
-      rows.append(line)
     }
     shown = rows.count
     isHidden = rows.isEmpty
-    rule.paint(s.composerLine)
-    subviews = rows + [rule]
+    subviews = rows
     needsLayout = true
   }
 
   func drop(run: String, by distance: CGFloat) {
     guard let chat, let from = chat.queuedComposerItems.firstIndex(where: { $0.runID == run }) else { return }
-    let last = (expanded || chat.queuedComposerItems.count <= 3 ? chat.queuedComposerItems.count : 2) - 1
+    let last = (showAll || chat.draft.queueEdit != nil || chat.queuedComposerItems.count <= 3 ? chat.queuedComposerItems.count : 2) - 1
     chat.moveQueued(from, to: min(last, max(0, from + Int((distance / Measures.composerQueueRow).rounded()))))
+  }
+
+  private func summaryText(_ items: [ChatMessage]) -> String {
+    let count = NativeStrings.format("%1$@ queued", items.count.formatted(.number.locale(NativeStrings.locale)))
+    let held = items.first(where: { $0.queue?.held == true })?.queue
+    let detail = held.map { Self.pause($0.heldReason) } ?? nextPrompt
+    return [count, detail].compactMap { $0 }.joined(separator: " · ")
+  }
+
+  private static func nextPrompt(_ items: [ChatMessage], online: Bool) -> String? {
+    guard online, !items.contains(where: { $0.queue?.held == true || $0.queue?.waitsForUpdate == true }),
+      let next = items.first, let position = next.queue?.position,
+      next.queue?.automatic == false, items.dropFirst().allSatisfy({
+        $0.queue?.automatic == false && ($0.queue?.position ?? position) > position
+      })
+    else { return nil }
+    let prompt = next.promptText.split(whereSeparator: \.isNewline).joined(separator: " ")
+    return NativeStrings.format("Next: %1$@", prompt.isEmpty ? NativeStrings.text("Queued attachment") : prompt)
   }
 
   private static func pause(_ reason: String?) -> String {
@@ -117,7 +151,7 @@ final class ComposerQueue: Surface {
     let s = chat.s
     let line = QueueRow()
     let text = item.promptText.split(whereSeparator: \.isNewline).joined(separator: " ")
-    let label = s.label(editing ? "Editing in the composer" : text.isEmpty ? "Queued attachment" : text, -2,
+    let label = s.label(editing ? "Editing in the composer" : text.isEmpty ? NativeStrings.text("Queued attachment") : text, -2,
       editing ? s.muted : s.boxInk)
     label.toolTip = item.promptText
     line.label = label
@@ -182,8 +216,6 @@ final class ComposerQueue: Surface {
     for (index, row) in subviews.compactMap({ $0 as? QueueRow }).enumerated() {
       put(row, 0, 2 + CGFloat(index) * Measures.composerQueueRow, bounds.width, Measures.composerQueueRow)
     }
-    put(rule, Measures.composerTextInset, bounds.height - 1, bounds.width - 2 * Measures.composerTextInset,
-      Measures.hairline(in: window))
   }
 }
 

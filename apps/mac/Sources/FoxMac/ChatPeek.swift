@@ -180,6 +180,7 @@ extension Workspace {
     let place = facts(for: view.id)
     view.online = place.connected
     view.activeRunID = info?.activeRunID
+    view.workflowOrigin = info?.workflowRun
     let instance = info?.model?.instanceId ?? ""
     let provider = place.providers.first { $0.instanceId == instance }
     view.transcript.setAgent(provider?.title ?? view.rememberedModel?.title ?? (instance.isEmpty ? "Agent" : instance),

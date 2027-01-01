@@ -333,3 +333,25 @@ private let frames = #"""
     #expect(TerminalFileLocation(invalid, cwd: "/sample/trail-map") == nil)
   }
 }
+
+@Test func taskProgressUsesTheReportedRunningStepAndKnownNextStep() throws {
+  func progress(_ status: String) throws -> TaskProgress? {
+    let data = Data("""
+      {"id":"route-tasks","runId":"trail-run","type":"todo_list","status":"completed","steps":[
+        {"id":"check","text":"Check trail-map labels","status":"completed","durationMs":42000},
+        {"id":"review","text":"Review field notes","status":"\(status)"},
+        {"id":"print","text":"Print the map","status":"pending"}
+      ]}
+      """.utf8)
+    return try JSONDecoder().decode(WireItem.self, from: data).row?.taskProgress
+  }
+
+  let decoded = try progress("running")
+  let active = try #require(decoded)
+  #expect(active.position == 2)
+  #expect(active.total == 3)
+  #expect(active.current.text == "Review field notes")
+  #expect(active.next?.text == "Print the map")
+  #expect(active.steps.first?.durationMs == 42000)
+  #expect(try progress("completed") == nil)
+}

@@ -191,28 +191,32 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
   const toRunAt = (
     row: WorkflowStore.RunSummaryRow,
     resumes: string | null,
-  ): WorkflowStore.WorkflowRun => ({
-    runId: row.run_id,
-    workflow: row.workflow,
-    version: Number(row.version),
-    title: row.title,
-    status: row.status,
-    detail: row.detail,
-    result: row.result_json === null ? null : WorkflowStore.jsonValue(row.result_json),
-    pauses: Number(row.pauses),
-    retired: row.ended_at === null && !byTag.has(row.engine_tag),
-    resumesAt: resumes,
-    parentRunId: row.parent_run_id,
-    parentStep: row.parent_wait,
-    // Left out of a run with none: most have none, and every run is in each whole list sent.
-    ...(row.tags_json === "[]"
-      ? {}
-      : { tags: WorkflowStore.jsonValue(row.tags_json) as ReadonlyArray<string> }),
-    ...(row.subject_json === null ? {} : { subject: WorkflowStore.subjectOf(row.subject_json) }),
-    startedAt: row.started_at,
-    updatedAt: row.updated_at,
-    endedAt: row.ended_at,
-  });
+  ): WorkflowStore.WorkflowRun => {
+    const plannedSteps = definitionByTag.get(row.engine_tag)?.plannedSteps;
+    return {
+      runId: row.run_id,
+      workflow: row.workflow,
+      version: Number(row.version),
+      title: row.title,
+      status: row.status,
+      detail: row.detail,
+      result: row.result_json === null ? null : WorkflowStore.jsonValue(row.result_json),
+      pauses: Number(row.pauses),
+      retired: row.ended_at === null && !byTag.has(row.engine_tag),
+      resumesAt: resumes,
+      parentRunId: row.parent_run_id,
+      parentStep: row.parent_wait,
+      // Left out of a run with none: most have none, and every run is in each whole list sent.
+      ...(row.tags_json === "[]"
+        ? {}
+        : { tags: WorkflowStore.jsonValue(row.tags_json) as ReadonlyArray<string> }),
+      ...(row.subject_json === null ? {} : { subject: WorkflowStore.subjectOf(row.subject_json) }),
+      startedAt: row.started_at,
+      updatedAt: row.updated_at,
+      endedAt: row.ended_at,
+      ...(plannedSteps === undefined ? {} : { plannedSteps }),
+    };
+  };
   const requireRun = Effect.fn("WorkflowEngine.requireRun")(function* (runId: string) {
     const row = yield* store.run(runId);
     if (row === undefined) return yield* new WorkflowRunNotFoundError({ runId });

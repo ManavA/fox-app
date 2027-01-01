@@ -366,6 +366,7 @@ extension Conversation {
     guard draft.queueEdit?.run != run else { return }
     cancelQueueEdit(preserveChanges: true)
     openQueueEdit(entry)
+    taskProgressLine.reveal()
     replaceComposerPrompt(entry.text)
     window?.makeFirstResponder(editor)
   }

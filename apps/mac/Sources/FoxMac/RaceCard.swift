@@ -117,14 +117,14 @@ extension NativeStrings {
       let available = race?.availableWorkerIds?.contains(worker.workerId) ?? !undone
       return Row(id: worker.workerId,
         title: worker.title + (worker.effort.map { " · " + $0.label } ?? ""),
-        line: Self.line(worker, state: state, result: result, measured: measured), state: state,
+        line: Self.line(worker, state: state, result: result, measured: measured, race: race != nil), state: state,
         badge: worker.workerId == fastest ? "Fastest" : worker.workerId == smallest ? "Smallest change" : nil,
-        elapsed: worker.elapsed(at: now),
+        elapsed: state == .waiting ? nil : worker.elapsed(at: now),
         canKeep: open && available && state == .done && (result?.files ?? 0) > 0
           && result?.checkReason != "checkout-changed",
         suggested: keptID == nil && race?.suggestion?.workerId == worker.workerId,
         hasChanges: (result?.files ?? worker.changedFiles?.count ?? 0) > 0 && (available || keptID == worker.workerId),
-        mark: state != .done ? .none : result?.checks == "passed" ? .passed : result?.checks == "failed" ? .failed : .unknown,
+        mark: race == nil || state != .done ? .none : result?.checks == "passed" ? .passed : result?.checks == "failed" ? .failed : .unknown,
         warning: state == .done && result?.checks == "failed" ? result.map(Self.check) : nil)
     }
     kept = rows.first { $0.id == keptID }
@@ -136,7 +136,7 @@ extension NativeStrings {
   }
 
   private static func line(_ worker: WorkGroups.Group.Worker, state: WorkerState,
-    result: WorkGroups.Group.Race.Evidence?, measured: Bool) -> String {
+    result: WorkGroups.Group.Race.Evidence?, measured: Bool, race: Bool) -> String {
     let said = [worker.reason, worker.lastActivity?.text, worker.lastLine].compactMap { $0 }
       .map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }.first { !$0.isEmpty }
     switch state {
@@ -145,6 +145,7 @@ extension NativeStrings {
     case .working, .failed: return said ?? NativeStrings.text(state.title)
     case .done: break
     }
+    if !race { return said ?? NativeStrings.text(state.title) }
     guard let result else {
       return NativeStrings.text(measured ? "Could not compare this result" : "Checking the result…")
     }
@@ -314,6 +315,13 @@ extension NativeStrings {
   private var rows = [String: AgentRow]()
   private let foot = TranscriptLabel(labelWithString: "")
   private let check = NSImageView()
+  private var expanded = false
+  private lazy var summary = s.button("") { [weak self] in
+    guard let self else { return }
+    expanded.toggle()
+    refresh()
+    resized?()
+  }
   private var buttons = [SoftButton]()
   private var clock: Task<Void, Never>?
   private(set) var problem: String?
@@ -344,17 +352,28 @@ extension NativeStrings {
     check.setAccessibilityElement(false)
     addSubview(foot)
     addSubview(check)
+    summary.alignment = .left
+    summary.imagePosition = .imageTrailing
+    summary.lineBreakMode = .byTruncatingTail
+    addSubview(summary)
     setAccessibilityElement(true)
     setAccessibilityRole(.group)
-    setAccessibilityLabel(NativeStrings.text("Race"))
+    setAccessibilityLabel(NativeStrings.text(group.race == nil ? "Agents" : "Race"))
   }
 
   required init?(coder: NSCoder) { fatalError() }
   deinit { clock?.cancel() }
 
   var folded: Bool { board.kept != nil }
+  var showsProgress: Bool { !board.finished }
+  var inProgressLine = false {
+    didSet { if oldValue != inProgressLine { refresh() } }
+  }
+  var workerStates: [WorkerState] { board.rows.map(\.state) }
+  private var showsRows: Bool { !folded && (!showsProgress || expanded || inProgressLine) }
+  private var summaryHeight: CGFloat { showsProgress && !inProgressLine ? 26 : 0 }
   private var showsFoot: Bool { folded || board.undone || problem != nil }
-  var height: CGFloat { (folded ? 0 : CGFloat(board.rows.count) * AgentRow.height) + (showsFoot ? Self.footHeight : 0) }
+  var height: CGFloat { summaryHeight + (showsRows ? CGFloat(board.rows.count) * AgentRow.height : 0) + (showsFoot ? Self.footHeight : 0) }
 
   func update(_ next: WorkGroups.Group, mayKeep: Bool) {
     let before = height
@@ -367,7 +386,16 @@ extension NativeStrings {
   }
 
   private func refresh() {
-    let shown = folded ? [] : board.rows
+    let shown = showsRows ? board.rows : []
+    summary.isHidden = summaryHeight == 0
+    if !summary.isHidden {
+      let line = Self.progressWords(workerStates)
+      summary.image = s.symbol(expanded ? "chevron.down" : "chevron.right", size: 11)
+      summary.title = line
+      summary.setAccessibilityLabel(line)
+      summary.setAccessibilityExpanded(expanded)
+      summary.toolTip = line
+    }
     for id in Array(rows.keys) where !shown.contains(where: { $0.id == id }) {
       rows.removeValue(forKey: id)?.removeFromSuperview()
     }
@@ -397,6 +425,27 @@ extension NativeStrings {
     refreshFoot()
     needsLayout = true
     runClock()
+  }
+
+  static func progressWords(_ states: [WorkerState]) -> String {
+    let working = states.filter { $0 == .working }.count
+    let waiting = states.filter { $0 == .waiting }.count
+    let needsYou = states.filter { $0 == .needsYou }.count
+    let digits = IntegerFormatStyle<Int>.number.locale(NativeStrings.locale)
+    var parts = [String]()
+    if working > 0 {
+      parts.append(working == 1 ? NativeStrings.text("1 agent works")
+        : NativeStrings.format("%1$@ agents work", working.formatted(digits)))
+    }
+    if waiting > 0 {
+      parts.append(waiting == 1 ? NativeStrings.text(working == 0 ? "1 agent waits" : "1 waits")
+        : NativeStrings.format("%1$@ wait", waiting.formatted(digits)))
+    }
+    if needsYou > 0 {
+      parts.append(needsYou == 1 ? NativeStrings.text("1 needs you")
+        : NativeStrings.format("%1$@ need you", needsYou.formatted(digits)))
+    }
+    return parts.joined(separator: ", ")
   }
 
   private func refreshFoot() {
@@ -507,7 +556,9 @@ extension NativeStrings {
         do { try await Task.sleep(for: .seconds(1)) } catch { return }
         guard let self else { return }
         if window?.isVisible == true {
-          for worker in group.workers { rows[worker.workerId]?.tick(worker.elapsed()) }
+          for worker in group.workers where WorkerState(worker.state) != .waiting {
+            rows[worker.workerId]?.tick(worker.elapsed())
+          }
         }
       }
     }
@@ -520,8 +571,10 @@ extension NativeStrings {
 
   override func layout() {
     super.layout()
-    var y: CGFloat = 0
-    if !folded {
+    let yStart = summaryHeight
+    if !summary.isHidden { put(summary, 8, 0, max(0, bounds.width - 16), yStart) }
+    var y = yStart
+    if showsRows {
       for item in board.rows {
         guard let row = rows[item.id] else { continue }
         put(row, 0, y, bounds.width, AgentRow.height)
@@ -568,11 +621,15 @@ extension Conversation {
     guard let remote = server as? RemoteServer else { return }
     raceTask = Task { [weak self, id] in
       do {
-        for try await groups in remote.watchGroups(of: id, racesOnly: true) {
+        for try await groups in remote.watchGroups(of: ComputerID.local(id), racesOnly: false) {
           guard !Task.isCancelled, let self else { return }
-          showRaces(groups.swarms.filter { $0.race != nil })
+          showRaces(groups.swarms.filter { group in
+            group.race != nil || group.workers.contains { WorkerState($0.state).active }
+          })
         }
       } catch {}
+      guard !Task.isCancelled, let self else { return }
+      showRaces(transcript.raceCards.values.filter { !$0.showsProgress }.map(\.group))
     }
   }
 
@@ -585,6 +642,7 @@ extension Conversation {
     let gone = Set(transcript.raceCards.keys).subtracting(groups.map(\.swarmId))
     for id in gone { transcript.raceCards.removeValue(forKey: id)?.removeFromSuperview() }
     transcript.placeRaces()
+    needsLayout = true
   }
 
   private func raceCard(_ group: WorkGroups.Group) -> RaceCard {
@@ -601,6 +659,7 @@ extension Conversation {
     }
     card.resized = { [weak self, weak card] in
       if let id = card?.group.swarmId { self?.transcript.raceResized(id) }
+      self?.needsLayout = true
     }
     card.decide = { [weak self] group, worker, discard, programs in
       guard let remote = self?.server as? RemoteServer else { throw FoxClientError.disconnected }

@@ -173,7 +173,10 @@ final class Conversation: Surface, NSTextViewDelegate {
   }()
 
   var isHero: Bool {
-    draft.newChat != nil || (!draft.launched && hasSnapshot && transcript.items.isEmpty)
+    draft.newChat != nil || (!draft.launched && hasSnapshot && transcript.items.isEmpty
+      && queuedComposerItems.isEmpty && draft.queueEdit == nil && workflowProgress.isEmpty
+      && planList?.plans.contains(where: \.going) != true
+      && !transcript.raceCards.values.contains(where: \.showsProgress))
   }
   lazy var draftStart: DraftStart = DraftStart(s, create: { [weak self] in self?.showNewProject() },
     open: { [weak self] in self?.openDraftFolder() },
@@ -376,6 +379,17 @@ final class Conversation: Surface, NSTextViewDelegate {
   }()
   lazy var sendingStatus = s.label("", -2, s.muted)
   lazy var runStatus = s.label("", -3, s.muted)
+  lazy var taskProgressLine = TaskProgressLine(s) { [weak self] in
+    self?.queueList.update()
+    self?.needsLayout = true
+  }
+  private var latestTaskList: ChatMessage?
+  var composerTaskList: ChatMessage? {
+    guard !isHero, working, let activeRunID,
+      (latestTaskList?.taskReportingRunID ?? latestTaskList?.runID) == activeRunID,
+      latestTaskList?.taskProgress != nil else { return nil }
+    return latestTaskList
+  }
   var runningStep: String? { didSet { if runningStep != oldValue { needsLayout = true } } }
   var runningCommand: String? { didSet { if runningCommand != oldValue { needsLayout = true } } }
   var queuedComposerItems = [ChatMessage]()
@@ -432,7 +446,14 @@ final class Conversation: Surface, NSTextViewDelegate {
   var teamAddresses = [TeamAddress]()
   var nextPromptTask: Task<Void, Never>?
   var planTask: Task<Void, Never>?
-  var planList: PlanList?
+  var planList: PlanList? { didSet { if oldValue != planList { needsLayout = true } } }
+  var workflowOrigin: WorkflowOrigin? {
+    didSet { if oldValue != workflowOrigin { watchWorkflowProgress() } }
+  }
+  var workflowProgress = [String]() {
+    didSet { if oldValue != workflowProgress { needsLayout = true } }
+  }
+  var workflowProgressTask: Task<Void, Never>?
   var displaysInlineFile = false
   lazy var attachmentPersistence = s.label("Draft images may not persist.", -2, s.muted)
   lazy var modelControl: ActionButton = {
@@ -497,6 +518,7 @@ final class Conversation: Surface, NSTextViewDelegate {
             do { try await Task.sleep(for: .seconds(1)) } catch { return }
             guard let self else { return }
             if !runStatus.isHidden { updateRunStatus() }
+            if !taskProgressLine.isHidden { taskProgressLine.updateTime() }
           }
         }
       } else if !working {
@@ -658,6 +680,10 @@ final class Conversation: Surface, NSTextViewDelegate {
       stream = nil
       raceTask?.cancel()
       raceTask = nil
+      planTask?.cancel()
+      planTask = nil
+      planList = nil
+      watchWorkflowProgress()
     }
     workerApprovals.observe(waitingWorkers, live: live && window != nil && online)
     followNotices()
@@ -675,6 +701,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     watchRaces()
     watchNextPrompt()
     watchPlans()
+    watchWorkflowProgress()
     stream?.cancel()
     stream = Task { [weak self, server, id] in
       do {
@@ -754,12 +781,14 @@ final class Conversation: Surface, NSTextViewDelegate {
     let previous = queuedComposerItems
     let previousRequests = pendingComposerRequests
     let previousPlan = composerPlan
+    let previousTaskList = latestTaskList
     func isRequest(_ row: ChatMessage) -> Bool {
       row.requestID != nil && [.waiting, .running, .pending].contains(row.state) && !row.responses.isEmpty
     }
     switch change {
     case .snapshot(let rows):
       pendingComposerRequests = rows.filter(isRequest)
+      latestTaskList = rows.last { $0.planSteps != nil }
       composerPlan = rows.last(where: { $0.proposedPlan == true || $0.role == .user }).flatMap {
         $0.proposedPlan == true && !$0.streaming ? $0 : nil
       }
@@ -778,6 +807,7 @@ final class Conversation: Surface, NSTextViewDelegate {
           } else {
             draft.queueFiles?.files += edit.added ?? []
           }
+          taskProgressLine.reveal()
           replaceComposerPrompt(edit.text)
         } else if let workspace {
           draft.pendingQueueEdit = nil
@@ -833,9 +863,14 @@ final class Conversation: Surface, NSTextViewDelegate {
       if waits(row) {
         if transcript.items.contains(where: { $0.id == row.id }) { transcript.accept(.remove(row.id)) }
       } else { transcript.accept(.upsert(visibleRow(row))) }
-    case .remove:
+      if row.planSteps != nil || row.id == latestTaskList?.id {
+        latestTaskList = transcript.items.last { $0.planSteps != nil }
+      }
+    case .remove(let id):
       transcript.accept(change)
+      if id == latestTaskList?.id { latestTaskList = transcript.items.last { $0.planSteps != nil } }
     }
+    if previousTaskList != latestTaskList { needsLayout = true }
     switch change {
     case .snapshot, .remove: workspace?.needsLayout = true
     case .upsert(let row):
@@ -856,7 +891,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     workspace?.refreshSupplement(for: self)
   }
   required init?(coder: NSCoder) { fatalError() }
-  deinit { nextPromptTask?.cancel(); planTask?.cancel(); escapeTimer?.cancel(); projectToolsTask?.cancel(); contextUsageTask?.cancel(); stream?.cancel(); raceTask?.cancel(); suggestionTask?.cancel(); resumeTask?.cancel(); checkoutTask?.cancel(); draftBranchTask?.cancel(); scratchTask?.cancel() }
+  deinit { nextPromptTask?.cancel(); planTask?.cancel(); workflowProgressTask?.cancel(); escapeTimer?.cancel(); projectToolsTask?.cancel(); contextUsageTask?.cancel(); stream?.cancel(); raceTask?.cancel(); suggestionTask?.cancel(); resumeTask?.cancel(); checkoutTask?.cancel(); draftBranchTask?.cancel(); scratchTask?.cancel() }
   #if !FOX_STORE
     func textView(_ view: NSTextView, shouldChangeTextIn range: NSRange, replacementString text: String?) -> Bool {
       if let text { voicePlace?.edit(range, length: (text as NSString).length) }
@@ -1292,8 +1327,8 @@ final class Conversation: Surface, NSTextViewDelegate {
     let column = isHero ? Measures.column : s.column
     let lane = Measures.chatColumn(in: bounds.width, maximum: column)
     let w = lane.width
-    let queueHeight = queueList.height
-    let sessionHeight: CGFloat = (draft.freshContext ? Measures.composerSessionHeight : 0) + queueHeight
+    let editingQueueHeight: CGFloat = draft.queueEdit != nil && !taskProgressLine.expanded ? queueList.height : 0
+    let sessionHeight = (draft.freshContext ? Measures.composerSessionHeight : 0) + editingQueueHeight
     let textWidth = ceil((draft.text as NSString).size(withAttributes: [.font: s.font()]).width)
     let held = fileDraft
     let canInlineFile = !composerRequest.questionActive && held.files.count == 1 && held.failedUploads.isEmpty && held.files[0].previewKind == .file
@@ -1494,11 +1529,21 @@ final class Conversation: Surface, NSTextViewDelegate {
     let cardGap: CGFloat = hasCard ? 12 : 0
     let activityHeight: CGFloat = !isHero && !hasCard
       && (working && !transcript.hasWorkingHeader) ? 24 : 0
-    let cardStart = base - noticeSpace - cardHeight - cardGap - activityHeight
+    let groups = isHero ? [] : transcript.raceCards.values
+      .filter(\.showsProgress)
+      .sorted { ($0.group.createdAt ?? "", $0.group.swarmId) < ($1.group.createdAt ?? "", $1.group.swarmId) }
+    taskProgressLine.show(composerTaskList, queue: isHero ? nil : queueList, groups: groups,
+      workflow: isHero ? [] : workflowProgress, commander: isHero ? [] : (planList?.plans.filter(\.going) ?? []))
+    let progressHeight = taskProgressLine.height(for: w)
+    let cardStart = base - noticeSpace - cardHeight - cardGap - activityHeight - progressHeight
+    taskProgressLine.isHidden = progressHeight == 0
+    if progressHeight > 0 {
+      put(taskProgressLine, composerX, base - noticeSpace - progressHeight, w, progressHeight)
+    }
     runStatus.isHidden = activityHeight == 0
     if activityHeight > 0 {
       updateRunStatus()
-      put(runStatus, composerX, base - noticeSpace - 24, w, 16)
+      put(runStatus, composerX, base - noticeSpace - progressHeight - 24, w, 16)
     }
     put(transcript, 0, awayBar, bounds.width,
       max(0, cardStart - Measures.composerTranscriptGap - awayBar - requests))
@@ -1518,10 +1563,14 @@ final class Conversation: Surface, NSTextViewDelegate {
     put(composer, composerX, base, w, h)
     composer.isHidden = left || !draftStart.isHidden
     placeComposerLine()
-    composer.put(queueList, 0, 0, w, queueHeight)
-    composer.put(freshSessionNote, Measures.composerTextInset, 7 + queueHeight, w - Measures.composerTextInset - 42, 18)
+    if editingQueueHeight > 0 {
+      composer.put(queueList, 0, 0, w, editingQueueHeight)
+    } else if queueList.superview === composer {
+      queueList.removeFromSuperview()
+    }
+    composer.put(freshSessionNote, Measures.composerTextInset, 7 + editingQueueHeight, w - Measures.composerTextInset - 42, 18)
     freshSessionNote.toolTip = freshSessionNote.stringValue
-    composer.put(freshSessionButton, w - 34, 4 + queueHeight, 24, 23)
+    composer.put(freshSessionButton, w - 34, 4 + editingQueueHeight, 24, 23)
     if !canInlineFile { composer.put(files, 12, 6 + sessionHeight, w - 24, Measures.composerPicture + 6) }
     if warnsImage { composer.put(attachmentPersistence, 13, 61 + sessionHeight, w - 26, 17) }
     draftRaceSummary.isHidden = raceHeight == 0

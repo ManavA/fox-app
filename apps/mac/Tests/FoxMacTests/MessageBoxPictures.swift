@@ -137,6 +137,8 @@ import Testing
         box.chat.working = true
         box.chat.refresh()
         try shot("queue")
+        try #require(lookViews(box.chat.queueList).compactMap { $0 as? ActionButton }
+          .first { $0.accessibilityLabel() == NativeStrings.text("Show queued messages") }).performClick(nil)
         lookViews(box.chat.queueList).compactMap { $0 as? QueueRow }.first { $0.quiet }?.point(true)
         await pause()
         try shot("queue-pointed")

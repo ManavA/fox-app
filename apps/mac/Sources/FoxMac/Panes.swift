@@ -1311,6 +1311,7 @@ extension Workspace {
         chat.workerApprovals.enabled = place.connected
         chat.workerApprovals.observe(chat.waitingWorkers, live: live && place.connected && chat.window != nil)
         chat.activeRunID = info?.activeRunID
+        chat.workflowOrigin = info?.workflowRun
         let instance = info?.model?.instanceId ?? ""
         let provider = place.providers.first { $0.instanceId == instance }
         chat.transcript.setAgent(

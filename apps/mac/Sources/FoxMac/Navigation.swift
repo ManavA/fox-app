@@ -94,6 +94,7 @@ private final class ChatCell: NSTableCellView {
   /// Turns the color of the project on or off.
   var colorProject: ((Bool) -> Void)?
   weak var name: NSTextField?
+  weak var taskCount: NSTextField?
   var restingTrailing: CGFloat = 29
   var hoverTrailing: CGFloat = 82
   private var hovering = false
@@ -115,10 +116,18 @@ private final class ChatCell: NSTableCellView {
   /// The title takes the room first, and the computer stands right behind it.
   private func placeName() {
     guard let name else { return }
-    let room = max(0, bounds.width - name.frame.minX - (hovering ? hoverTrailing : restingTrailing))
-    guard let computer, !hovering else { name.frame.size.width = room; return }
-    name.frame.size.width = min(ceil(name.intrinsicContentSize.width), max(0, room - 18))
-    computer.frame.origin.x = name.frame.maxX + 3
+    let trailing = hovering ? hoverTrailing : restingTrailing
+    let room = max(0, bounds.width - name.frame.minX - trailing)
+    let countRoom = taskCount.map { SourceList.wholeWidth($0) + 5 } ?? 0
+    let computerRoom: CGFloat = computer == nil || hovering ? 0 : 18
+    let showsCount = !hovering && countRoom > 0
+      && room >= SourceList.wholeWidth(name) + computerRoom + countRoom
+    taskCount?.isHidden = !showsCount
+    let nameRoom = max(0, room - computerRoom - (showsCount ? countRoom : 0))
+    name.frame.size.width =
+      showsCount || computerRoom > 0 ? min(SourceList.wholeWidth(name), nameRoom) : nameRoom
+    if !hovering { computer?.frame.origin.x = name.frame.maxX + 3 }
+    if showsCount { taskCount?.frame.origin.x = name.frame.maxX + computerRoom + 5 }
   }
   override func layout() {
     super.layout()
@@ -1631,6 +1640,11 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       cell.alphaValue = away ? 0.5 : 1
       let titleStart = SidebarAction.projectLabelX + indent
       cell.put(label, titleStart, y, w - titleStart - 12, titleHeight)
+      if let progress = sidebarProgress(chat) {
+        let count = s.label(progress, -2, s.sidebarMuted)
+        cell.taskCount = count
+        cell.put(count, titleStart, y, Self.wholeWidth(count), titleHeight)
+      }
       if let summary = e.summary {
         let detail = s.label(summary, -3.5, s.sidebarMuted)
         detail.autoresizingMask = [.width]
@@ -1768,6 +1782,13 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     }
   }
 
+  private func sidebarProgress(_ chat: Chat) -> String? {
+    guard chat.status == .working, let count = chat.todoProgress,
+      count.current > 0, count.current <= count.total else { return nil }
+    let digits = IntegerFormatStyle<Int>.number.locale(NativeStrings.locale)
+    return "\(count.current.formatted(digits))/\(count.total.formatted(digits))"
+  }
+
   private func placeCustomChat(
     _ chat: Chat, layout: [String: [String]], in cell: ChatCell, width: CGFloat, selected: Bool
   ) {
@@ -1781,6 +1802,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         ? line + ["spacer", "time"] : line
       let height: CGFloat = line.contains("title:wrap") ? 34 : 20
       var views: [(NSView, CGFloat)] = []
+      var taskProgress: (index: Int, field: NSTextField, width: CGFloat)?
       var spacers = 0
       for token in tokens {
         let id = AppearanceSidebarRows.id(token)
@@ -1838,6 +1860,14 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
           }
         }
         views.append((view, preferred))
+        if id == "title", let progress = sidebarProgress(chat) {
+          let count = s.label(progress, -1, s.sidebarMuted)
+          taskProgress = (views.count, count, Self.wholeWidth(count))
+        }
+      }
+      if let taskProgress, views.reduce(CGFloat.zero, { $0 + $1.1 }) + taskProgress.width
+        + CGFloat(views.count) * 6 <= width - 24 {
+        views.insert((taskProgress.field, taskProgress.width), at: taskProgress.index)
       }
       let available = max(0, width - 24 - CGFloat(max(0, views.count - 1)) * 6)
       let total = views.reduce(CGFloat.zero) { $0 + $1.1 }
