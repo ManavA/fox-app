@@ -12,7 +12,7 @@ from pathlib import Path
 MAIN = "apps/desktop/dist-electron/main.cjs"
 RENDERER = "apps/server/dist/client"
 # Swift stores texts of up to 15 bytes inside the code, so only a longer one is searchable.
-NATIVE_CARD_TEXT = b"Press Show again in Fox. It opens System Settings anew."
+NATIVE_CARD_TEXT = b"Go back to Fox. It can open System Settings anew."
 HELPER = "Contents/Resources/computer-control/t3-computer-control"
 
 

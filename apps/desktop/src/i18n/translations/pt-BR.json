@@ -272,5 +272,8 @@
   "b735e7e1037e8c2a": ["O Fox ", ["version"], " está disponível."],
   "50423d47fe8e463f": "Esta cópia não pode instalar atualizações. Execute o AppImage diretamente ou instale o pacote .deb no Ubuntu ou Debian.",
   "9145a516edab8a43": "Agora não",
-  "9836bb67559ddebc": "Abrir página de downloads"
+  "9836bb67559ddebc": "Abrir página de downloads",
+  "3d9940586203bb7d": "Reabrir os Ajustes do Sistema?",
+  "b7e57db2558a4588": "O Fox ainda não está na lista. Os Ajustes do Sistema precisam ser encerrados e reabertos para mostrá-lo.",
+  "2a5881d09a9911c8": "Encerrar e reabrir"
 }

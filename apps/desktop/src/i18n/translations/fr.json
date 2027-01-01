@@ -272,5 +272,8 @@
   "b735e7e1037e8c2a": ["Fox ", ["version"], " est disponible."],
   "50423d47fe8e463f": "Cette copie ne peut pas installer les mises à jour. Lancez directement l’AppImage ou installez le paquet .deb sous Ubuntu ou Debian.",
   "9145a516edab8a43": "Pas maintenant",
-  "9836bb67559ddebc": "Voir les téléchargements"
+  "9836bb67559ddebc": "Voir les téléchargements",
+  "3d9940586203bb7d": "Rouvrir Réglages Système ?",
+  "b7e57db2558a4588": "Fox n’est pas encore dans la liste. Réglages Système doit quitter et se rouvrir pour l’afficher.",
+  "2a5881d09a9911c8": "Quitter et rouvrir"
 }

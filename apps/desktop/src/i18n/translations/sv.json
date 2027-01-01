@@ -102,7 +102,7 @@
   "69a369f4b19909de": "Skärminspelning",
   "dd571959ae45d352": ["Agenter kan se appen de arbetar i. Om macOS ber om att avsluta ", ["app"], " väljer du ”Senare”."],
   "86c4bcbef4fc67eb": ["Tillåt ", ["app"], " på den här Mac-datorn"],
-  "47fc369e9a4a7dd4": "Full skivåtkomst",
+  "47fc369e9a4a7dd4": "Full skivtillgång",
   "ef12f05d3e016fff": "Agenter kan läsa mappar som macOS skyddar utan att fråga varje gång.",
   "09c824c2dfe2fb8c": "Aviseringar",
   "6b4fe234cf542f84": "Fox säger till när en agent behöver dig eller är klar.",
@@ -272,5 +272,8 @@
   "b735e7e1037e8c2a": ["Fox ", ["version"], " är tillgänglig."],
   "50423d47fe8e463f": "Den här kopian kan inte installera uppdateringar. Kör AppImage-filen direkt eller installera .deb-paketet på Ubuntu eller Debian.",
   "9145a516edab8a43": "Inte nu",
-  "9836bb67559ddebc": "Öppna nedladdningssidan"
+  "9836bb67559ddebc": "Öppna nedladdningssidan",
+  "3d9940586203bb7d": "Öppna Systeminställningar igen?",
+  "b7e57db2558a4588": "Fox finns inte i listan än. Systeminställningar måste avslutas och öppnas igen för att visa Fox.",
+  "2a5881d09a9911c8": "Avsluta och öppna igen"
 }

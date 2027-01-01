@@ -1,6 +1,262 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Go back to Fox. It can open System Settings anew.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geh zurück zu Fox. Fox kann die Systemeinstellungen neu öffnen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vuelve a Fox. Puede abrir de nuevo Ajustes del Sistema."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revenez dans Fox. Il peut rouvrir Réglages Système."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox に戻ってください。システム設定を開き直せます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox로 돌아가세요. Fox가 시스템 설정을 새로 열 수 있습니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wróć do Foxa. Może on otworzyć Ustawienia systemowe od nowa."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volte ao Fox. Ele pode reabrir os Ajustes do Sistema."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вернитесь в Fox. Он может заново открыть Системные настройки."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gå tillbaka till Fox. Där kan du öppna Systeminställningar på nytt."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回到 Fox，它可以重新打开“系统设置”。"
+          }
+        }
+      }
+    },
+    "Open System Settings again?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Systemeinstellungen neu öffnen?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Abrir de nuevo Ajustes del Sistema?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rouvrir Réglages Système ?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "システム設定を開き直しますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시스템 설정을 다시 열까요?"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otworzyć ponownie Ustawienia systemowe?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reabrir os Ajustes do Sistema?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть Системные настройки заново?"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öppna Systeminställningar igen?"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新打开“系统设置”？"
+          }
+        }
+      }
+    },
+    "Fox is not in the list yet. System Settings has to quit and open again to show it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox ist noch nicht in der Liste. Die Systemeinstellungen müssen beendet und neu geöffnet werden, um Fox zu zeigen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox aún no está en la lista. Ajustes del Sistema debe cerrarse y abrirse de nuevo para mostrarlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox n’est pas encore dans la liste. Réglages Système doit quitter et se rouvrir pour l’afficher."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox はまだリストにありません。表示するには、システム設定を終了して開き直す必要があります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox가 아직 목록에 없습니다. 표시하려면 시스템 설정을 종료하고 다시 열어야 합니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Foxa nie ma jeszcze na liście. Aby go pokazać, Ustawienia systemowe muszą się zamknąć i otworzyć ponownie."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Fox ainda não está na lista. Os Ajustes do Sistema precisam ser encerrados e reabertos para mostrá-lo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox пока нет в списке. Чтобы он появился, Системные настройки нужно закрыть и открыть снова."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox finns inte i listan än. Systeminställningar måste avslutas och öppnas igen för att visa Fox."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox 还不在列表中。“系统设置”需要退出并重新打开才能显示它。"
+          }
+        }
+      }
+    },
+    "Quit and open again": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beenden und neu öffnen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerrar y abrir de nuevo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitter et rouvrir"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "終了して開き直す"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "종료하고 다시 열기"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zamknij i otwórz ponownie"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Encerrar e reabrir"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закрыть и открыть снова"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avsluta och öppna igen"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退出并重新打开"
+          }
+        }
+      }
+    },
     "OpenCode models": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "OpenCode-Modelle"}},
       "es": {"stringUnit": {"state": "translated", "value": "Modelos de OpenCode"}},
@@ -2333,70 +2589,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fox 还不在列表中"
-          }
-        }
-      }
-    },
-    "Press Show again in Fox. It opens System Settings anew.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Drücke in Fox „Erneut zeigen“. Das öffnet die Systemeinstellungen neu."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pulsa «Mostrar de nuevo» en Fox. Vuelve a abrir Ajustes del Sistema."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Appuyez sur « Afficher à nouveau » dans Fox. Cela rouvre Réglages Système."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fox で「もう一度表示」を押すと、システム設定を開き直します。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fox에서 ‘다시 표시’를 누르세요. 시스템 설정을 새로 엽니다."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Naciśnij „Pokaż ponownie” w Foxie. Otworzy to Ustawienia systemowe od nowa."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pressione “Mostrar de novo” no Fox. Isso reabre os Ajustes do Sistema."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Нажмите «Показать снова» в Fox. Системные настройки откроются заново."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tryck på ”Visa igen” i Fox. Då öppnas Systeminställningar på nytt."
-          }
-        },
-        "zh": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在 Fox 中按“再次显示”，会重新打开“系统设置”。"
           }
         }
       }
@@ -67633,7 +67825,7 @@
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Full skivåtkomst"
+            "value": "Full skivtillgång"
           }
         },
         "zh": {

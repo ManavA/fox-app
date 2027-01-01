@@ -298,6 +298,47 @@
       #expect(await permissions.states()["accessibility"] == "Not granted")
     }
 
+    @Test func systemSettingsQuitsOnlyAfterAYesInFox() async throws {
+      let helper = try talkingHelper(#"{"event":"missing","id":"accessibility"}"#)
+      defer { helper.remove() }
+      let permissions = EnginePermissions(helper: helper.program, defaults: try #require(UserDefaults(suiteName: UUID().uuidString)),
+        system: .init(notifications: { (true, false) }, microphone: { (true, false) }), version: Self.new)
+      defer { permissions.leave() }
+      var changes = 0, answers = [(Bool) -> Void]()
+      permissions.onChange = { changes += 1 }
+      permissions.askAnew = { answers.append($0) }
+      permissions.allow("accessibility", onward: false)
+      await until { changes > 0 }
+      permissions.returned()
+      permissions.returned()
+      permissions.allow("accessibility", onward: false)
+      #expect(answers.count == 1)
+      answers[0](false)
+      permissions.returned()
+      #expect(answers.count == 1 && helper.log.count == 1)
+      permissions.allow("accessibility", onward: false)
+      try #require(answers.count == 2)
+      answers[1](true)
+      await until { helper.log.count == 2 }
+      #expect(helper.log.last?.contains(#""anew":true"#) == true)
+      #expect(!helper.log[0].contains(#""anew""#))
+    }
+
+    @Test func theRowThatIsNotInTheListOffersToShowItAgain() throws {
+      let card = FirstRunPermissionCard(Style(Preferences()), rows: EnginePermissions.rows(system: Self.new), allow: { _ in },
+        control: { _ in }, allowAll: {}, superAgent: { _ in }, test: {})
+      card.show(states: ["accessibility": "Not in the list", "full-disk-access": "Not granted"], control: false,
+        controlReady: true, controlHint: nil, waiting: nil, plus: true,
+        superAgent: SuperAgentState(on: false, available: true, managed: false, asking: false, untilQuit: false, here: true,
+          known: true, waiting: false, message: nil), testing: false, result: nil, popping: false)
+      func labels(_ view: NSView) -> [String] {
+        [view.accessibilityLabel() ?? ""] + view.subviews.flatMap(labels)
+      }
+      let shown = labels(card)
+      #expect(shown.contains(NativeStrings.text("Show again") + ": " + NativeStrings.text("System & App Protection Override")))
+      #expect(shown.contains(NativeStrings.text("Allow") + ": " + NativeStrings.text("Full Disk Access")))
+    }
+
     @Test func theNewListsSpeakOfASwitchOnlyForTheScreen() {
       for id in SuperAgentFlow.needs {
         let words = EnginePermissions.steps(id).values.joined(separator: " ")
@@ -389,6 +430,28 @@
       #expect(!joined.state.switched && joined.state.hint == "Quit Fox, choose Stop everything, then open it again.")
       try await Task.sleep(for: .milliseconds(50))
       #expect(!mac.events.contains("forget") && !mac.events.contains("on"))
+    }
+
+    @Test func aSlowTurnOffDoesNotHideALaterYes() async throws {
+      var mode = try modeValue(true), sent = [Bool]()
+      var forgotten: CheckedContinuation<Void, Never>?
+      let flow = SuperAgentFlow(.init(mode: { mode }, turn: { on in
+        sent.append(on)
+        mode = try modeValue(on)
+      }, states: { ["accessibility": "Granted", "screen-recording": "Granted", "full-disk-access": "Granted"] },
+        walk: { _ in }, leave: {}, front: {}, canAsk: { true },
+        forget: { await withCheckedContinuation { forgotten = $0 } }))
+      await flow.refresh()
+      flow.set(false)
+      let off = flow.work
+      await until { forgotten != nil }
+      mode = try modeValue(false)
+      await flow.refresh()
+      flow.set(true)
+      await until { flow.state.on }
+      forgotten?.resume()
+      await off?.value
+      #expect(flow.state.on && sent == [true])
     }
 
     @Test func turnOffWorksWithoutTheServer() async throws {

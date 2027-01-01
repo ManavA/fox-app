@@ -55,6 +55,7 @@ import FoxKit
     if main.isVisible { workspace.becameActiveForComposer() }
     #if !FOX_STORE
       firstRun?.returnedToFox()
+      localSetup?.permissions.returned()
     #endif
   }
   func offerFirstRun(upgraded: Bool = false) {

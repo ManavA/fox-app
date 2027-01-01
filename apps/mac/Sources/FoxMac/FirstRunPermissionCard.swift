@@ -115,7 +115,7 @@
         lines[row.id]?.hint = EnginePermissions.hint(row, state: states[row.id], waits: waits, plus: plus)
           .map { NativeStrings.text($0) }
         lines[row.id]?.waits = waits
-        let title = NativeStrings.text(waits ? "Show again" : "Allow")
+        let title = NativeStrings.text(waits || states[row.id] == "Not in the list" ? "Show again" : "Allow")
         if buttons[row.id]?.title != title { buttons[row.id]?.title = title }
         buttons[row.id]?.setAccessibilityLabel(title + ": " + NativeStrings.text(row.name))
       }

@@ -125,6 +125,11 @@
     private let version: OperatingSystemVersion
     /// The row whose page is open for long without a grant.
     private var missing: String?
+    /// Fox asked about it when the person came back.
+    private var offered = false
+    private var asking = false
+    /// System Settings has to quit for it, so the person says yes first.
+    var askAnew: ((_ answer: @escaping (Bool) -> Void) -> Void)?
     private var card: Card?
     private var opening: Task<Void, Never>?
     private(set) var walking: Walk?
@@ -193,6 +198,8 @@
       if card == nil || origin == nil { origin = NSApp?.keyWindow }
       if card?.finished == true {
         afterwards = walking
+      } else if let card, missing == start, askAnew != nil {
+        offerAnew(in: card)
       } else if let card {
         remember(start)
         begin(start, in: card)
@@ -212,7 +219,7 @@
       guard let card else { return }
       card.process.terminate()
       self.card = nil
-      missing = nil
+      (missing, offered) = (nil, false)
       onEnd?()
       onWalk?(nil)
       change()
@@ -308,10 +315,28 @@
       system.ask(id, state == "Some apps")
     }
 
-    private func begin(_ id: String, in card: Card) {
-      missing = nil
+    private func begin(_ id: String, in card: Card, anew: Bool = false) {
+      (missing, offered) = (nil, false)
       ask(id, in: card)
-      send(["type": "start", "id": id], to: card)
+      send(anew ? ["type": "start", "id": id, "anew": true] : ["type": "start", "id": id], to: card)
+    }
+
+    /// The person is back in Fox while the list does not show it.
+    func returned() {
+      guard let card, missing != nil, !offered else { return }
+      offerAnew(in: card)
+    }
+
+    private func offerAnew(in card: Card) {
+      guard let id = missing, let askAnew, !asking else { return }
+      (asking, offered) = (true, true)
+      askAnew { [weak self] yes in
+        guard let self else { return }
+        asking = false
+        guard yes, self.card === card, !card.finished, card.states[id] != "Granted" else { return }
+        remember(id)
+        begin(id, in: card, anew: true)
+      }
     }
 
     private func focus(_ id: String) {
@@ -357,6 +382,7 @@
       case ("missing", let id):
         missing = id
         change()
+      case ("anew", _?): offerAnew(in: card)
       case ("end", _): card.finished = card.finished || event.done == true
       case ("restart", _):
         restarting = true
@@ -380,7 +406,7 @@
     private func ended(_ card: Card?) {
       guard self.card === card else { return }
       self.card = nil
-      missing = nil
+      (missing, offered) = (nil, false)
       let wish = card?.finished == true && walking?.superAgent == true
       walking = nil
       if !restarting && !wish { forget() }
@@ -450,7 +476,7 @@
         "switch": text("Turn on the switch for Fox"),
         "part": text("Fox may use only some apps") + "\n"
           + text("Press (i) beside Fox, then turn on “Control Your Entire Mac and All Apps”."),
-        "missing": text("Fox is not in the list yet") + "\n" + text("Press Show again in Fox. It opens System Settings anew."),
+        "missing": text("Fox is not in the list yet") + "\n" + text("Go back to Fox. It can open System Settings anew."),
         "restart": text("Restart Fox"),
       ]
     }
