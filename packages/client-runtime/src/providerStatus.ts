@@ -139,7 +139,8 @@ export function getProviderSummary(provider: ServerProvider | undefined, resolve
       detail: provider.message ?? resolve(msg("The provider failed its startup checks.")),
     };
   }
-  if (provider.auth.status === "authenticated") {
+  // OpenCode lists the models it can reach. It has no account of its own to be signed in to.
+  if (provider.auth.status === "authenticated" && provider.driver !== "opencode") {
     const authLabel = providerAuthLabel(provider, resolve);
     return {
       headline: authLabel

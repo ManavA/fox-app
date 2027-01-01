@@ -232,6 +232,13 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
     } satisfies VendorCliExecutable;
   });
 
+  // OpenCode's script installs the version this variable names, whatever the person set it for.
+  const scriptEnvironment = (driver: VendorCliInstallDriver, env: NodeJS.ProcessEnv) => {
+    if (driver !== "opencode") return env;
+    const { VERSION: _version, ...rest } = env;
+    return rest;
+  };
+
   /**
    * Runs the vendor script to the end and returns its exit code. The script's output is read and
    * dropped: install status reaches every subscriber, so it never carries script text.
@@ -251,7 +258,7 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
     return yield* Effect.gen(function* () {
       const child = yield* spawner.spawn(
         ChildProcess.make(script.command, script.args, {
-          env,
+          env: scriptEnvironment(driver, env),
           extendEnv: false,
           // No TTY and no input: a script that asks a question reads end-of-file and stops.
           stdin: "ignore",

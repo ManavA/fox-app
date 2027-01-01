@@ -93,9 +93,12 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("VendorCliInsta
   it.live("finds OpenCode in ~/.opencode/bin, which no PATH names yet", () =>
     Effect.gen(function* () {
       const { home, service, env, finished } = yield* makeHarness(
-        `mkdir -p "$HOME/.opencode/bin"\ncat > "$HOME/.opencode/bin/opencode" <<'EOF'\n#!/bin/sh\necho 'opencode v2.7.0'\nEOF\nchmod +x "$HOME/.opencode/bin/opencode"\n`,
+        `[ -z "$VERSION" ] || exit 7\nmkdir -p "$HOME/.opencode/bin"\ncat > "$HOME/.opencode/bin/opencode" <<'EOF'\n#!/bin/sh\necho 'opencode v2.7.0'\nEOF\nchmod +x "$HOME/.opencode/bin/opencode"\n`,
       );
-      const started = yield* service.start({ driver: "opencode", env });
+      const started = yield* service.start({
+        driver: "opencode",
+        env: { ...env, VERSION: "0.0.1" },
+      });
       assert.deepInclude(yield* finished("opencode", started.operationId), {
         phase: "succeeded",
         executablePath: `${home}/.opencode/bin/opencode`,

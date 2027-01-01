@@ -32,6 +32,15 @@ describe("getProviderSummary", () => {
     });
   });
 
+  it("calls OpenCode ready, since it has no account to be signed in to", () => {
+    const summary = getProviderSummary({
+      ...provider,
+      driver: ProviderDriverKind.make("opencode"),
+      auth: { status: "authenticated", type: "opencode" },
+    });
+    expect(summary.headline).toBe("Ready");
+  });
+
   it("keeps authentication failures actionable when their provider status is error", () => {
     expect(
       getProviderSummary({
