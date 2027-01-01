@@ -121,11 +121,48 @@
       #expect(app.workspace.p.importedTerminalLook == look)
     }
 
+    @Test func lookChoicesFitInANarrowWindow() throws {
+      let (page, _, _) = try setupPage(.look)
+      let window = window(page, width: 500, height: 610)
+      defer { window.close() }
+      let cards = allViews(page).compactMap { $0 as? AppearanceCard }
+      let dark = try #require(cards.first { $0.accessibilityLabel() == "Dark" })
+      let standard = try #require(cards.first { $0.accessibilityLabel() == "Standard" })
+      #expect(!dark.convert(dark.bounds, to: page).intersects(standard.convert(standard.bounds, to: page)))
+
+      try pressSetup("All themes", on: page)
+      page.layoutSubtreeIfNeeded()
+      let gallery = try #require(allViews(page).compactMap { $0 as? FirstRunThemeGallery }.first)
+      let scroll = try #require(gallery.enclosingScrollView)
+      let rows = gallery.subviews.compactMap { $0 as? FirstRunChoiceRow }
+      #expect(!rows.isEmpty && rows.allSatisfy { $0.frame.maxX <= scroll.contentView.bounds.width + 1 })
+    }
+
+    @Test func lightAndDarkKeepTheirOwnTheme() throws {
+    let (page, _, _) = try setupPage(.look)
+    let app = try #require(page.app)
+    func choice(_ title: String) throws -> ActionButton {
+      page.layoutSubtreeIfNeeded()
+      return try #require(allViews(page).compactMap { $0 as? ActionButton }.first {
+        $0.accessibilityLabel() == title && !$0.isHiddenOrHasHiddenAncestor
+      })
+    }
+    try choice("Light").performClick(nil)
+    try choice(Look.fox.label).performClick(nil)
+    try choice("Dark").performClick(nil)
+    try choice(Look.oled.label).performClick(nil)
+    try choice("Light").performClick(nil)
+    #expect(app.workspace.p.theme(for: .light) == .fox)
+    #expect(app.workspace.p.theme(for: .dark) == .oled)
+    #expect(try choice(Look.fox.label).accessibilityValue() as? Int == 1)
+
+    }
+
     @Test func theLastPageNamesTheKeysAndTheUsageData() throws {
       let (page, progress, _) = try setupPage(.done)
       #expect(shown("All set", on: page) && shown("Three keys worth knowing.", on: page))
       for name in ["Search and commands", "New chat", "Show the terminal"] { #expect(shown(name, on: page), "\(name)") }
-      #expect(shown("Fox sends no usage data.", on: page))
+      #expect(shown("Fox sends no usage data unless you set that up.", on: page))
       #expect(button("Continue", on: page) == nil && !progress.isComplete)
     }
 
@@ -166,9 +203,9 @@
 
     @Test func theAgentPageSaysWhatItIsForAndCountsWhatIsReady() throws {
       let (page, _, _) = try setupPage(.agents)
-      #expect(shown("Connect your agents", on: page) && shown("Fox works with the agents you already pay for.", on: page))
+      #expect(shown("Connect your agents", on: page) && shown("One agent is enough to start a chat.", on: page))
       page.showAgentPreview([try agent("codex", "Codex")])
-      #expect(shown("Fox works with the agents you already pay for. One is enough.", on: page))
+      #expect(shown("One agent is enough to start a chat.", on: page))
       page.showAgentPreview([try agent("codex", "Codex", auth: "authenticated")])
       #expect(shown("1 agent is ready.", on: page))
       page.showAgentPreview([try agent("codex", "Codex", auth: "authenticated"), try agent("claudeAgent", "Claude Code", auth: "authenticated")])

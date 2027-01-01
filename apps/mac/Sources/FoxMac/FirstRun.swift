@@ -340,11 +340,10 @@ enum FirstRunMeasures {
     case .welcome: return text("Pick a look, connect your agents and bring your work.\nIt takes about a minute.")
     case .look: return text("Choose light or dark, a style and a theme.")
     case .agents:
-      guard let readyAgentCount else { return text("Fox works with the agents you already pay for.") }
-      return switch readyAgentCount {
-      case 0: text("Fox works with the agents you already pay for. One is enough.")
+      return switch readyAgentCount ?? 0 {
+      case 0: text("One agent is enough to start a chat.")
       case 1: text("1 agent is ready.")
-      default: text("%d agents are ready.").replacingOccurrences(of: "%d", with: "\(readyAgentCount)")
+      case let count: text("%d agents are ready.").replacingOccurrences(of: "%d", with: "\(count)")
       }
     case .permissions:
       let use = text("Agents can then use your apps. A Stop button stays on the screen.")
@@ -676,6 +675,7 @@ enum FirstRunMeasures {
     guard let app else { return }
     var value = app.workspace.p
     change(&value)
+    if value.mode != app.workspace.p.mode { themeOffset = nil }
     app.workspace.apply(value)
     app.save()
   }
@@ -993,7 +993,7 @@ enum FirstRunMeasures {
       guard let keys = commands.first(where: { $0.title == title })?.shortcutKeys, !keys.isEmpty else { continue }
       card.add(FirstRunKeyCap.row(text(name), keys: keys, style: style), height: M.keyRow)
     }
-    let note = style.softLabel(text("Fox sends no usage data."), 11, muted: true)
+    let note = style.softLabel(text("Fox sends no usage data unless you set that up."), 11, muted: true)
     #if FOX_STORE
       let page = "Privacy Policy"
     #else
