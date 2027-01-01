@@ -79,7 +79,7 @@
       await until { ended == 1 }
       #expect(helper.log == ["open", "accessibility", "notifications", "finish"])
       #expect(!permissions.isOpen && permissions.takeWalk() == nil)
-      #expect(defaults.data(forKey: "permission-card-walk") == nil)
+      #expect(defaults.data(forKey: "permission-card-open") == nil)
       let states = await permissions.states()
       #expect(states["full-disk-access"] == "Not granted" && states["accessibility"] == "Granted")
     }
@@ -108,9 +108,9 @@
       permissions.walk(SuperAgentFlow.needs, superAgent: true)
       await until { restarts == 1 && !permissions.isOpen }
       let (late, _) = try make(helper, defaults)
-      let saved = defaults.data(forKey: "permission-card-walk")
+      let saved = defaults.data(forKey: "permission-card-open")
       #expect(late.takeWalk(now: .now + 3600) == nil)
-      defaults.set(saved, forKey: "permission-card-walk")
+      defaults.set(saved, forKey: "permission-card-open")
       let walk = try #require(late.takeWalk())
       #expect(walk.focus == "screen-recording" && walk.superAgent && walk.plan == SuperAgentFlow.needs)
       #expect(late.takeWalk() == nil)

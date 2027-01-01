@@ -95,7 +95,7 @@
       }
     }
 
-    private static let marker = "permission-card-walk"
+    private static let marker = "permission-card-open"
     /// A later start of Fox must not open the card by itself.
     private static let resumes: TimeInterval = 10 * 60
     private let helper: URL?
