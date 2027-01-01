@@ -96,7 +96,7 @@ This list shows at a glance which agent needs you. A new Fox starts with it. If 
 
 Pinned chats stay on top, and **Snoozed** and **Done** stay below. Rows keep their place while you move the mouse over the list. A usage limit that Fox will continue from by itself stays in **Working**.
 
-When a worker asks, the chat that started it is in **Needs you** once, with the worker's name in front of the reason. That chat does not count as finished until the worker has its answer. The computer's name shows only while more than one computer is connected. The list, the alerts, the number on the app icon, `mod+;` and the bar at the top of a phone all follow the same rule.
+When a worker asks, the chat that started it is in **Needs you** once, with the worker's name in front of the reason. That chat does not count as finished until the worker has its answer. The computer's name shows only while more than one computer is connected. The list, the alerts, the number on the app icon, `mod+;` and the bar at the top of a phone all follow the same rule. A snoozed chat stays out until its time, unless something new is asked there. If the computer of the first chat is away, the worker that asks is listed itself.
 
 If the setup script of a new worktree fails, your message stays in the chat. Choose **Retry** in the setup card to run the script again. Fox then sends the message once.
 
