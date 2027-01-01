@@ -36,7 +36,7 @@ import AppKit
     step = style.softLabel("", 12, muted: true)
     answered = style.softLabel(NativeStrings.text(Self.answer), 14, wraps: true)
     name = style.softLabel(Self.file, 12, .semibold)
-    send = SoftButton(NativeStrings.text("Send"), .primary, style: style) {}
+    send = SoftButton(NativeStrings.text("Send"), .primary, style: style, arrow: true) {}
     changes = SoftButton(NativeStrings.text("Changes") + "  +1 −1", style: style, height: 24) {}
     undo = SoftButton("", .plain, style: style, height: 24) {}
     rows = Self.lines.map { kind, text in
