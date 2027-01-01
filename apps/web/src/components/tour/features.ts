@@ -369,6 +369,9 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
             text: msg(
               "Press the arrow to send. The recorded answer uses your notes, which are all that a new chat knows of older ones.",
             ),
+            otherwise: msg(
+              "Click in this field and press Enter. The recorded answer uses your notes, which are all that a new chat knows of older ones.",
+            ),
             place: { kind: "message", run: "note", anchor: SEND },
           },
         ],
@@ -586,7 +589,12 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
         steps: [
           {
             text: msg("Press this button and choose how much the chat shows. It changes at once."),
-            place: { kind: "answer", anchor: tourMark("detail") },
+            instead: {
+              "side-menu": msg(
+                'Press this button to open the menu, then "Settings". Under "Chat detail" you choose how much every chat shows.',
+              ),
+            },
+            place: { kind: "answer", anchor: `${tourMark("detail")}, ${tourMark("side-menu")}` },
           },
         ],
       },

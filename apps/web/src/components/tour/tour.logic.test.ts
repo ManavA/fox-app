@@ -116,6 +116,16 @@ describe("the card", () => {
     });
   });
 
+  it("stays beside the control when the rest of the page could only be kept free from afar", () => {
+    const view = { width: 1100, height: 780 };
+    const target = { left: 10, top: 45, width: 180, height: 40 };
+    const heading = { left: 300, top: 60, width: 700, height: 260 };
+    const place = placeGuide({ card, view, target, message: [], others: [heading] });
+    expect(place.top - target.top - target.height).toBeLessThanOrEqual(12);
+    const open = placeGuide({ card, view, target, message: [heading], others: [] });
+    expect(open.top).toBeGreaterThanOrEqual(heading.top + heading.height);
+  });
+
   it("lights the upper part of a control that leaves no room for the card", () => {
     const view = { width: 1100, height: 780 };
     const list = { left: 200, top: 60, width: 800, height: 710 };

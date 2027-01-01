@@ -2849,7 +2849,7 @@ code {
   z-index: 60;
   border-radius: 0.625rem;
   outline: 3px solid var(--primary);
-  box-shadow: 0 0 0 9999px rgb(0 0 0 / 35%);
+  box-shadow: 0 0 0 9999px rgb(0 0 0 / 35%) !important;
   pointer-events: none;
 }
 .tour-spot::after {

@@ -578,7 +578,7 @@ const SCENES: Record<string, Scene> = {
       await expect.element(page.getByText("Find anything")).toBeVisible();
       // The walkthrough dims the rest of the window on purpose, so this is measured without it.
       const bright = document.createElement("style");
-      bright.textContent = `.tour-spot, [data-workspace-area="tour"] { box-shadow: none; }`;
+      bright.textContent = `.tour-spot, [data-workspace-area="tour"] { box-shadow: none !important; }`;
       document.querySelector('section[aria-label="Walkthrough"]')!.append(bright);
       // The card covers half of this line. The chat scene measures it uncovered.
       document

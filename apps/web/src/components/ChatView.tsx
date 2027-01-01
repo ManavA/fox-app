@@ -758,6 +758,7 @@ function TerminalChatsToggle({ shortcut }: { shortcut: string | null }) {
       aria-label={gt`Chats`}
       aria-expanded={sidebar.isMobile ? sidebar.openMobile : sidebar.open}
       data-sidebar="trigger"
+      data-tour="side-menu"
       className="hover:underline"
       onClick={sidebar.toggleSidebar}
     >

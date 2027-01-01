@@ -132,17 +132,23 @@ function useContent(
           actions: [{ label: gt`Open the chat`, run: () => start(tour.environmentId) }],
         };
       }
+      // The Terminal style has no arrow.
+      const hasArrow = mark === "send";
       if (tour.example) {
         return {
           title,
-          text: gt`Press the arrow to send this message. A recorded run answers, marked "Example", and it costs nothing.`,
+          text: hasArrow
+            ? gt`Press the arrow to send this message. A recorded run answers, marked "Example", and it costs nothing.`
+            : gt`Click in this field and press Enter to send the message. A recorded run answers, marked "Example", and it costs nothing.`,
         };
       }
       const provider = providers.find(({ instanceId }) => instanceId === draftAgent);
       const agent = provider ? resolveProviderInstanceDisplayName(provider) : gt`Your agent`;
       return {
         title,
-        text: gt`Press the arrow to send this message. ${{ agent }} then fixes a small error and uses your own account, about as much as one small task.`,
+        text: hasArrow
+          ? gt`Press the arrow to send this message. ${{ agent }} then fixes a small error and uses your own account, about as much as one small task.`
+          : gt`Click in this field and press Enter to send the message. ${{ agent }} then fixes a small error and uses your own account, about as much as one small task.`,
         actions: [playInstead],
       };
     }

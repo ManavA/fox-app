@@ -44,6 +44,7 @@ async function open(
   path = `/${ENVIRONMENT_ID}/${chat.id}`,
   providers = [CODEX_PROVIDER],
   shown = chat,
+  look: "standard" | "terminal" = "standard",
 ) {
   const environment = installFakeEnvironment([shown], {
     providers,
@@ -59,6 +60,7 @@ async function open(
     __setClientSettingsForTests({
       ...DEFAULT_CLIENT_SETTINGS,
       windowLayout: "tabs",
+      look,
       onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
     }),
   );
@@ -297,4 +299,22 @@ it("puts the error back before the walk when a card had it fixed", async () => {
   await page.getByRole("button", { name: "Start again" }).click();
   await expect.element(card.getByText("Ask an agent")).toBeVisible();
   expect(asked.at(-1)).toMatchObject({ putErrorBack: true });
+});
+
+it("leads to what the Terminal style has in place of the arrow and the search", async () => {
+  await page.viewport(1280, 800);
+  await using _app = await open(undefined, undefined, undefined, "terminal");
+  openSampleTour({ step: "find", chat: chat.id });
+  await expect.element(card.getByText(/^Press this button to open the menu/u)).toBeVisible();
+  expect(document.querySelector("[data-tour-target]")!.textContent).toMatch(/chats$/iu);
+  expect(getComputedStyle(document.querySelector("[data-tour-spot]")!).boxShadow).not.toBe("none");
+  await page.getByRole("button", { name: "Chats", exact: true }).first().click();
+  await expect.element(card.getByText(/^Press "Search" and type/u)).toBeVisible();
+  saveTour(null);
+  await page.getByRole("button", { name: "New chat", exact: true }).first().click();
+  await expect.element(page.getByRole("heading", { name: /What should we build/u })).toBeVisible();
+  await userEvent.click(document.querySelector('[contenteditable="true"]')!);
+  await userEvent.keyboard("Hello");
+  openSampleTour({ step: "ask", chats: [chat.id] });
+  await expect.element(card.getByText(/press Enter to send the message/u)).toBeVisible();
 });

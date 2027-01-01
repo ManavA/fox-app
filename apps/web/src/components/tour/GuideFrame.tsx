@@ -23,8 +23,8 @@ const TOP_BAR = 44;
 const POPUPS = ["menu", "popover", "select", "combobox"]
   .map((kind) => `[data-slot="${kind}-popup"]`)
   .join(", ");
-/** The card keeps off these while there is room beside them. */
-const KEEP_FREE = `h1, diffs-container, [data-new-project-form], [data-tour-free], [data-plan-id]`;
+/** The card keeps off these while that leaves it near its control. */
+const KEEP_FREE = `h1, diffs-container, [data-new-project-form], [data-plan-id]`;
 /** Pages that open in a window of their own are not questions. */
 const ASKS_FIRST =
   '[data-slot="dialog-popup"]:not([data-app-modal]), [data-slot="command-dialog-popup"]';
@@ -163,8 +163,8 @@ export function useSeen(
       const spotNow = JSON.stringify(spot);
       if (spotNow !== lastSpot) place = null;
       lastSpot = spotNow;
-      const boxesOf = (selectors: string) =>
-        [...page.querySelectorAll(selectors), ...document.querySelectorAll(POPUPS)]
+      const boxesOf = (root: ParentNode, selectors: string) =>
+        [...root.querySelectorAll(selectors)]
           .filter((other) => element === null || !(other === element || other.contains(element)))
           .map(visibleBoxOf)
           .filter(isShown);
@@ -172,8 +172,11 @@ export function useSeen(
         card: size,
         view,
         target: spot,
-        message,
-        others: [...boxesOf(KEEP_FREE), { left: 0, top: 0, width: view.width, height: TOP_BAR }],
+        message: [...message, ...boxesOf(document, `${POPUPS}, [data-tour-free]`)],
+        others: [
+          ...boxesOf(page, KEEP_FREE),
+          { left: 0, top: 0, width: view.width, height: TOP_BAR },
+        ],
         present: place,
       });
       const sideMenu = findTarget(SIDE_MENU);

@@ -134,9 +134,12 @@ export function roomBeside(
   return height < LEAST_SPOT ? target : { ...target, height: Math.min(target.height, height) };
 }
 
+/** Farther away than this, the eye no longer joins the card to its control. */
+const NEAR = 96;
+
 /**
  * The place of the card: beside the control and free of the message box, and of the other things
- * too when there is room. With no room at all it lies at the lower edge.
+ * too when that leaves it near. With no room at all it lies at the lower edge.
  */
 export function placeGuide({
   card,
@@ -153,8 +156,15 @@ export function placeGuide({
   readonly others: ReadonlyArray<Box>;
   readonly present?: Pick<Box, "left" | "top"> | null;
 }): Pick<Box, "left" | "top"> {
+  const free = placeCard(card, view, target, [...message, ...others], present);
+  if (
+    free !== null &&
+    (target === null ||
+      distance({ ...free, width: card.width, height: card.height }, target) <= NEAR)
+  ) {
+    return free;
+  }
   return (
-    placeCard(card, view, target, [...message, ...others], present) ??
     placeCard(card, view, target, message, present) ?? {
       left: Math.max(0, (view.width - card.width) / 2),
       top: Math.max(0, view.height - card.height - GAP),
