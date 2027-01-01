@@ -682,7 +682,6 @@ extension Settings {
         host.patch([key: .bool($0)])
       }
     }
-    let answer = host.answer("fox.agents")
     let providers = (host.config["providers"]?.elements ?? []).map { ProviderSummary($0, hidePrivateDetails: workspace.p.broadcastMode == true) }
     let foxdb = ["fox": "FoxDB on", "hints": "FoxDB context only", "settings": "FoxDB from Fox settings", "own": "Own FoxDB",
       "off": "FoxDB off", "missing": repairable ? "FoxDB unavailable" : "FoxDB missing",
