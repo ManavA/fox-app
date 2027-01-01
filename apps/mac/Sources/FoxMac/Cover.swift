@@ -37,7 +37,8 @@ extension Application {
   /// These lead to another chat, or act on the chats that are chosen in the sidebar.
   private static let chatCommandsOnPages: Set<String> = ["Next Chat Needing Attention", "Start triage", "Restore Last Archived Chat",
     "Rename Chat…", "Archive Chat", "Mark done", "Not done", "Delete…", "Snooze…", "Wake", "Mark as Read", "New Group…",
-    "Add to Group…", "Remove from Group", "Rename Group…", "Dissolve Group", "Stop Run", "Allow Computer Control…",
+    "Add to Group…", "Remove from Group", "Rename Group…", "Dissolve Group", "Stop Run", "Stop everything",
+    "Continue everything that I stopped", "Allow Computer Control…",
     "Turn Off Computer Control", "Stop Computer Control"]
 }
 

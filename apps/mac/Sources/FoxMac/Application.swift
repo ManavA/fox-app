@@ -363,6 +363,8 @@ import FoxKit
     quickEntry = nil
   }
   let attention = Attention()
+  /// What the person stopped since Fox started, for "Continue everything that I stopped".
+  var stoppedRuns = Set<StoppedRun>()
   private let quitShortcutMonitor = QuitShortcutMonitor()
   lazy var deviceTelemetryFleet: GeneralTelemetryFleet = {
     let fleet = GeneralTelemetryFleet()
@@ -940,6 +942,8 @@ import FoxKit
     #endif
     add("File", "Add Project…") { _, w in w.addProject() }
     add("Chat", "Stop Agent Group…") { _, w in if let id = w.selected?.chatID { w.stopGroup(id) } }
+    add("Chat", "Stop everything") { _, w in w.askToStopEverything() }
+    add("Chat", "Continue everything that I stopped") { _, w in w.askToContinueStopped() }
     add("Chat", "Rename Chat…") { _, w in
       if let chat = w.shell.chats.first(where: { $0.id == w.selected?.chatID }) { w.rename(chat) }
     }

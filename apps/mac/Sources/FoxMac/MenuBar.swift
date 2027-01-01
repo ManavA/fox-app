@@ -40,7 +40,7 @@ enum MenuEntry: ExpressibleByStringLiteral, Sendable {
       "Larger Text", "Smaller Text", "Actual Size",
     ]),
     ("Chat", [
-      "Stop", "Next Chat Needing Attention", "-",
+      "Stop", "Stop everything", "Continue everything that I stopped", "Next Chat Needing Attention", "-",
       "Choose Model", "Plan mode", "Attach Files…", "-",
       "Rename Chat…", "Mark done", "Snooze…", "Archive Chat", "Delete…", "-",
       .sub("Group", ["New Group…", "Add to Group…", "Remove from Group", "-", "Rename Group…", "Dissolve Group", "-",
@@ -245,6 +245,8 @@ extension Application: NSMenuItemValidation {
       let mode = chat?.draft.newChat?.interactionMode ?? chat?.existingCheckout?.interactionMode ?? "default"
       return .init(enabled: chat.map { $0.online && !$0.working } == true, checked: chat != nil && mode == (title == "Plan mode" ? "plan" : "default"))
     case "Keep full history": return .init(enabled: chat != nil, checked: chat?.draft.keepFullHistory == true)
+    case "Stop everything": return .init(enabled: !w.runningChats.isEmpty)
+    case "Continue everything that I stopped": return .init(enabled: !w.continuableChats.isEmpty)
     case "Stop": return .init(enabled: chat?.working == true)
     case "Next Chat Needing Attention":
       return .init(enabled: w.shell.chats.contains { $0.status == .needsYou && $0.id != w.current?.id })
