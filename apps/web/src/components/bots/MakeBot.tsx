@@ -93,8 +93,9 @@ export function MakeBot({
   const begin = (
     start: Pick<BotProfile, "name" | "icon" | "role">,
     routine: BotRoutineDraft | null,
-    projectId = here?.id,
+    named?: BotProfile["projectId"],
   ) => {
+    const projectId = named ?? here?.id;
     const agent = projectId === undefined ? null : agentIn(projectId);
     if (projectId === undefined || agent === null) return;
     setDraft({
