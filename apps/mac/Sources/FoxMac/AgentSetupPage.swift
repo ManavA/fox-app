@@ -185,18 +185,35 @@
     @Published private(set) var pageProblem = false
     @Published private(set) var signInProblem: String?
     @Published private(set) var confirmed = false
-    enum AccountCheck: Equatable { case running, browser, failed(String) }
-    /// Checks that go on without the page, by agent.
+    enum AccountCheck: Equatable {
+      case running, browser, asks, elsewhere, failed(String)
+
+      /// What goes on, in words. Nil after the end.
+      var words: String? {
+        switch self {
+        case .running: "Checking your sign-in…"
+        case .browser: AgentSignInWords.browser
+        case .asks: AgentSignInWords.asks
+        case .elsewhere: AgentSignInWords.elsewhereNow
+        case .failed: nil
+        }
+      }
+    }
+    /// What goes on without the page, by agent.
     @Published var checks = [String: AccountCheck]() {
       didSet { if checks != oldValue { NotificationCenter.default.post(name: .nativeAgentCheckChanged, object: nil) } }
     }
-    private var follows = [String: (flow: String, task: Task<Void, Never>, asks: Bool)]()
+    /// Why the last Cancel did not work, by agent.
+    @Published private(set) var problems = [String: String]() {
+      didSet { if problems != oldValue { NotificationCenter.default.post(name: .nativeAgentCheckChanged, object: nil) } }
+    }
+    /// The server owns a running sign-in, so these only repeat its newest state.
+    private var follows = [String: (task: Task<Void, Never>, state: AgentSignIn?)]()
     /// The flow whose answer is on its way to the server.
     private var answering: String?
     private var sent: String?
     /// The question of each flow that has its answer, also after the page was left.
     private var accepted = [String: String]()
-    private var unsure: String?
     /// The newest account check of each agent: an older one no longer counts.
     private var accountChecks = [String: UUID]()
     private var following: String?
@@ -223,6 +240,7 @@
         for try await snapshot in server.setupAgents() {
           loaded = true
           agents = snapshot.map(SetupRow.init)
+          agents.forEach { attend($0) }
         }
       } catch  where !Task.isCancelled {
         failure = "Couldn’t load agents. Try again."
@@ -255,9 +273,7 @@
 
     /// Asks the agent who is signed in, without a new login.
     func checkAccount(_ row: SetupRow) {
-      guard let server, checks[row.id] != .running else { return }
-      follows[row.id]?.task.cancel()
-      follows[row.id] = nil
+      guard let server, checks[row.id]?.words == nil else { return }
       checks[row.id] = .running
       let id = UUID()
       accountChecks[row.id] = id
@@ -273,51 +289,60 @@
       }
     }
 
-    /// The person has done their part, so the rest goes on without the page.
-    private func keep(_ row: SetupRow, flow: String, answered: String?, browser: Bool = false) {
-      guard let server else { return }
-      accountChecks[row.id] = nil
-      checks[row.id] = browser ? .browser : .running
-      let task = Task { [weak self] in
-        var result: AccountCheck? = .failed("Couldn’t refresh the connection.")
+    /// Shows what the server says about this agent's sign-in while its page is closed.
+    func attend(_ row: SetupRow, _ state: AgentSignIn? = nil) {
+      guard let server, row.canAuthenticate, focused?.id != row.id, follows[row.id] == nil else { return }
+      let task = Task { [weak self, ending = stopping[row.id]] in
+        _ = await ending?.result
+        guard !Task.isCancelled else { return }
+        var shown = state?.running == true ? state : nil
         do {
-          following: for try await state in server.agentSignInStates(row.id) {
+          for try await state in server.agentSignInStates(row.id) {
             guard !Task.isCancelled else { return }
-            self?.follows[row.id]?.asks = state.phase == "waiting"
-            switch state.phase {
-            case _ where state.flowId != flow, "succeeded":
+            self?.follows[row.id]?.state = state
+            if state.running { shown = state; self?.show(row); continue }
+            guard let last = shown else { continue }
+            shown = nil
+            if state.flowId != last.flowId || state.phase == "succeeded" || last.flowId == nil {
               try? await server.refreshSetupAgent(row.id)
-              result = nil
-              break following
-            case "failed":
-              result = .failed(state.message ?? "Sign-in failed. Start again.")
-              break following
-            case "cancelled", "idle":
-              result = nil
-              break following
-            case "waiting" where state.interaction != nil && state.interaction?.id != answered:
-              self?.checks[row.id] = .failed(AgentSignInWords.asksAgain)
-            case "waiting" where browser: self?.checks[row.id] = .browser
-            default: self?.checks[row.id] = .running
+              guard !Task.isCancelled else { return }
             }
+            let failed = state.phase == "failed" && state.flowId != nil && state.flowId == last.flowId
+            self?.ended(row, failed ? .failed(state.message ?? "Sign-in failed. Start again.") : nil)
           }
         } catch {}
-        if !Task.isCancelled { self?.finish(row, flow, result) }
+        guard !Task.isCancelled else { return }
+        self?.follows[row.id] = nil
+        if shown != nil { self?.ended(row, .failed("Couldn’t refresh the connection.")) }
       }
-      follows[row.id] = (flow, task, true)
+      follows[row.id] = (task, state)
+      show(row)
     }
 
-    private func finish(_ row: SetupRow, _ flow: String, _ result: AccountCheck?) {
-      guard let follow = follows[row.id], follow.flow == flow else { return }
-      follow.task.cancel()
-      follows[row.id] = nil
+    private func show(_ row: SetupRow) {
+      guard let state = follows[row.id]?.state, state.running else { return }
+      accountChecks[row.id] = nil
+      let taken = state.flowId.flatMap { accepted[$0] }
+      checks[row.id] = state.flowId == nil ? .elsewhere
+        : state.phase != "waiting" || taken != nil && taken == state.interaction?.id ? .running
+        : state.finishesInBrowser(here: local) ? .browser
+        : state.interaction == nil ? .running : .asks
+    }
+
+    private func ended(_ row: SetupRow, _ result: AccountCheck?) {
+      problems[row.id] = nil
       checks[row.id] = result
     }
 
     /// The page shows the sign-in itself again.
     private func takeBack(_ row: SetupRow) {
-      guard let follow = follows[row.id] else { return }
-      finish(row, follow.flow, nil)
+      guard let follow = follows.removeValue(forKey: row.id) else { return }
+      follow.task.cancel()
+      if follow.state?.running == true { ended(row, nil) }
+    }
+
+    func canCancel(_ row: SetupRow) -> Bool {
+      row.driver == "github" ? waitingDevice != nil : follows[row.id]?.state?.cancels != nil
     }
 
     func enable(_ row: SetupRow) {
@@ -523,7 +548,7 @@
     }
 
     func cancelSignIn() {
-      guard let row = focused, let flow = auth?.flowId else { return }
+      guard let row = focused, let flow = auth?.cancels else { return }
       stopAction()
       wantsPage = false
       let task = stop(row, flow)
@@ -538,14 +563,16 @@
       return task
     }
 
-    /// Stops a sign-in that waits for the browser without its page.
+    /// Stops a sign-in without its page. Only the server says that it ended.
     func cancelWaiting(_ row: SetupRow) {
       if row.driver == "github" { cancelGitHub(); return }
-      guard let follow = follows[row.id] else { return }
-      finish(row, follow.flow, nil)
-      let task = stop(row, follow.flow)
+      guard let flow = follows[row.id]?.state?.cancels else { return }
+      problems[row.id] = nil
+      let task = stop(row, flow)
       Task { [weak self] in
-        do { try await task?.value } catch { if self?.checks[row.id] == nil { self?.checks[row.id] = .failed("Couldn’t cancel the sign-in. Try again.") } }
+        do { try await task?.value } catch {
+          if self?.follows[row.id]?.state?.cancels == flow { self?.problems[row.id] = "Couldn’t cancel the sign-in. Try again." }
+        }
       }
     }
 
@@ -565,12 +592,12 @@
     }
 
     func clear() {
-      let row = focused
+      let row = focused, left = auth
       let flow = auth?.running == true ? auth?.flowId : nil
       let cancelGitHub = row?.driver == "github" && busy && device == nil
       let browser = auth?.finishesInBrowser(here: local) == true, prompt = device
       let sending = flow != nil && answering == flow
-      let past = sending || answered || auth?.phase == "verifying" || unsure != nil && unsure == flow
+      let past = sending || answered || auth?.phase == "verifying"
       let question = auth?.interaction?.id
       if sending, let flow { accepted[flow] = question }
       stopAction(letFinish: sending)
@@ -593,10 +620,10 @@
       auth = nil
       device = nil
       failure = nil
-      if let row, let flow { 
-        if past { keep(row, flow: flow, answered: question) }
-        else if browser { keep(row, flow: flow, answered: question, browser: true) }
-        else { stop(row, flow) }
+      if let row {
+        let ends = flow != nil && !past && !browser
+        if ends, let flow { stop(row, flow) }
+        attend(row, ends ? nil : left)
       }
       if row?.driver == "github", let prompt { waitingDevice = prompt; checks[Self.github] = .browser }
       if cancelGitHub { Task { [server] in try? await server?.cancelGitHubSignIn() } }
@@ -697,28 +724,22 @@
       defer { if answering == flow { answering = nil } }
       do { try await send() } catch {
         guard case FoxClientError.rejected = error else {
-          // The agent may have the answer: only its next state can tell.
-          unsure = flow
-          if follows[row.id]?.flow == flow { doubt(row, flow) }
+          // The agent may have the answer: only its state can tell.
+          accepted[flow] = nil
+          show(row)
           throw error
         }
         if sent == accepted[flow] { objectWillChange.send(); sent = nil }
         accepted[flow] = nil
-        if follows[row.id]?.flow == flow {
+        if follows[row.id]?.state?.flowId == flow {
           var reason = "Couldn’t send the sign-in response."
           if case FoxClientError.rejected(let words) = error, words != "RPC" { reason = words }
-          finish(row, flow, .failed(reason))
+          takeBack(row)
+          checks[row.id] = .failed(reason)
           stop(row, flow)
+          attend(row)
         }
         throw error
-      }
-    }
-
-    private func doubt(_ row: SetupRow, _ flow: String) {
-      Task { [weak self] in
-        try? await Task.sleep(for: .seconds(30))
-        guard let self, let follow = follows[row.id], follow.flow == flow, follow.asks else { return }
-        checks[row.id] = .failed(AgentSignInWords.asksAgain)
       }
     }
 
@@ -992,8 +1013,7 @@
     }
 
     private func hint(_ row: SetupRow) -> String? {
-      if model.checks[row.id] == .running { return "Checking your sign-in…" }
-      if model.checks[row.id] == .browser { return AgentSignInWords.browser }
+      if let words = model.checks[row.id]?.words { return words }
       if row.ready { return nil }
       switch row.driver {
       case "cursor": return "Runs on Cursor. Needs a paid Grok Build plan."
@@ -1016,10 +1036,8 @@
             if let hint = hint(row) { Text(NativeStrings.text(hint)).font(words(11)).foregroundStyle(muted).lineLimit(1) }
           }
           Spacer(minLength: 8)
-          if model.checks[row.id] == .running {
-            checking(row)
-          } else if model.checks[row.id] == .browser {
-            waitingForBrowser(row)
+          if let now = model.checks[row.id]?.words {
+            goingOn(row, now)
           } else if row.ready {
             HStack(spacing: 5) {
               Image(systemName: "checkmark.circle.fill").font(.system(size: 13, weight: .semibold))
@@ -1039,23 +1057,18 @@
     }
 
     private func failedCheck(_ row: SetupRow) -> String? {
-      if case .failed(let reason) = model.checks[row.id] { reason } else { nil }
+      if case .failed(let reason) = model.checks[row.id] { reason } else { model.problems[row.id] }
     }
 
-    @ViewBuilder private func checking(_ row: SetupRow) -> some View {
+    @ViewBuilder private func goingOn(_ row: SetupRow, _ now: String) -> some View {
       ProgressView().controlSize(.small)
-      if !embedded { Text(NativeStrings.text("Checking your sign-in…")).font(words(12)).foregroundStyle(muted) }
+      if !embedded { Text(NativeStrings.text(now)).font(words(12)).foregroundStyle(muted) }
       Button(NativeStrings.text("Details…")) { model.select(row) }
         .accessibilityLabel(NativeStrings.text("Details…") + " " + row.title)
-    }
-
-    @ViewBuilder private func waitingForBrowser(_ row: SetupRow) -> some View {
-      ProgressView().controlSize(.small)
-      if !embedded { Text(NativeStrings.text(AgentSignInWords.browser)).font(words(12)).foregroundStyle(muted) }
-      Button(NativeStrings.text("Details…")) { model.select(row) }
-        .accessibilityLabel(NativeStrings.text("Details…") + " " + row.title)
-      Button(NativeStrings.text("Cancel")) { model.cancelWaiting(row) }
-        .accessibilityLabel(NativeStrings.text("Cancel") + ": " + row.title)
+      if model.canCancel(row) {
+        Button(NativeStrings.text("Cancel")) { model.cancelWaiting(row) }
+          .accessibilityLabel(NativeStrings.text("Cancel") + ": " + row.title)
+      }
     }
 
     private func checkAgain(_ row: SetupRow) -> some View {
@@ -1075,10 +1088,8 @@
           if !row.enabled {
             Button(NativeStrings.text("Turn on")) { model.enable(row) }.disabled(model.busy)
           }
-          if model.checks[row.id] == .running {
-            checking(row)
-          } else if model.checks[row.id] == .browser {
-            waitingForBrowser(row)
+          if let now = model.checks[row.id]?.words {
+            goingOn(row, now)
           } else {
             if row.unchecked { checkAgain(row) }
             Button(NativeStrings.text(row.actionTitle)) { model.select(row, signIn: true) }.disabled(model.busy)

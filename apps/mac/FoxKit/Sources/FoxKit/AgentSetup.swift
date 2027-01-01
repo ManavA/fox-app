@@ -41,9 +41,12 @@ package struct AgentSignIn: Decodable, Sendable {
   }
   package let phase: String
   package let flowId: String?
+  /// The running sign-in of another window or device, which this one can only cancel.
+  package var otherFlowId: String? = nil
   package let authorizationUrl, message: String?
   package let methods: [Method]?
   package let interaction: Interaction?
+  package var cancels: String? { running ? flowId ?? otherFlowId : nil }
   package var running: Bool { ["starting", "waiting", "verifying"].contains(phase) }
   /// The person approves it in the browser, and the agent then goes on without an answer in Fox.
   /// The last page of another computer's sign-in does not load here, and its address is the answer.

@@ -27,9 +27,12 @@ const http = NodeHttp.createServer((request, response) => {
 });
 const sockets = new WebSocketServer({ server: http });
 const calls = [];
+// The state that outlives a lost connection.
+let kept;
 sockets.on("connection", (connection) => {
-  let auth;
+  const subscribers = new Map();
   let flow = 0;
+  let failCancel = false;
   let stopping = false;
   let method;
   let failSettings = false;
@@ -43,11 +46,24 @@ sockets.on("connection", (connection) => {
     message: null,
     interaction: null,
   };
-  let state = empty;
+  const idle = (instanceId) => ({
+    ...empty,
+    instanceId,
+    ...(instanceId === "codex" && {
+      methods: [
+        { id: "chatgpt", name: "ChatGPT account" },
+        { id: "apiKey", name: "API key" },
+      ],
+    }),
+  });
+  let state = kept ?? empty;
+  kept = undefined;
+  const running = () => ["starting", "waiting", "verifying"].includes(state.phase);
   const send = (message) => connection.send(JSON.stringify(message));
   const publish = (next) => {
     state = { ...state, ...next };
-    if (auth !== undefined) send({ _tag: "Chunk", requestId: auth, values: [state] });
+    const id = subscribers.get(state.instanceId);
+    if (id !== undefined) send({ _tag: "Chunk", requestId: id, values: [state] });
   };
   const exit = (id, value) =>
     send({ _tag: "Exit", requestId: id, exit: { _tag: "Success", value } });
@@ -85,21 +101,11 @@ sockets.on("connection", (connection) => {
   // Codex offers two ways. The way "stuck" cannot be cancelled.
   const codex = (id, tag, payload) => {
     switch (tag) {
-      case "provider.auth.subscribe":
-        if (state.instanceId === "codex") return false;
-        state = {
-          ...empty,
-          instanceId: "codex",
-          methods: [
-            { id: "chatgpt", name: "ChatGPT account" },
-            { id: "apiKey", name: "API key" },
-          ],
-        };
-        return false;
       case "provider.auth.start":
         if (stopping) return false;
         flow += 1;
         method = payload.methodId;
+        if (state.instanceId !== "codex") state = idle("codex");
         publish({ phase: "starting", flowId: `flow-${flow}`, interaction: null });
         publish({
           phase: "waiting",
@@ -160,6 +166,15 @@ sockets.on("connection", (connection) => {
       );
       return exit(id, {});
     }
+    if (tag === "fixture.elsewhere") {
+      state = { ...idle(payload.instanceId), phase: "waiting", otherFlowId: "flow-old" };
+      publish({});
+      return exit(id, {});
+    }
+    if (tag === "fixture.failCancel") {
+      failCancel = true;
+      return exit(id, {});
+    }
     if (tag === "fixture.slowRefresh") {
       slowRefresh = true;
       return exit(id, {});
@@ -173,16 +188,25 @@ sockets.on("connection", (connection) => {
       return exit(id, {});
     }
     calls.push({ tag, payload });
+    if (failCancel && /cancel/i.test(tag)) {
+      failCancel = false;
+      return refuse(id, "Not now.");
+    }
     if (payload?.instanceId === "codex" && codex(id, tag, payload)) return;
     switch (tag) {
       case "provider.auth.subscribe":
-        auth = id;
+        subscribers.set(payload.instanceId, id);
+        if (state.instanceId !== payload.instanceId) {
+          if (running())
+            return send({ _tag: "Chunk", requestId: id, values: [idle(payload.instanceId)] });
+          state = idle(payload.instanceId);
+        }
         return publish({});
       case "provider.auth.start": {
         if (stopping) return refuse(id, "Antigravity setup is already in progress.");
         flow += 1;
         const starting = {
-          ...empty,
+          ...idle(payload.instanceId),
           phase: "starting",
           flowId: `flow-${flow}`,
           message: "Starting Google sign-in.",
@@ -197,7 +221,8 @@ sockets.on("connection", (connection) => {
         const code = payload.response.values.code;
         // Some agents take an answer and stay in the same question while they check it.
         if (code === "slow") return exit(id, state);
-        if (code === "drop") return setTimeout(() => connection.terminate(), 100);
+        if (code === "lost") kept = state;
+        if (code === "drop" || code === "lost") return setTimeout(() => connection.terminate(), 100);
         if (code === "late no")
           return setTimeout(
             () => refuse(id, "Paste the code from the Antigravity page, or that page's full URL."),
@@ -225,6 +250,7 @@ sockets.on("connection", (connection) => {
       case "provider.auth.cancel":
         publish({
           phase: "cancelled",
+          otherFlowId: undefined,
           authorizationUrl: null,
           interaction: null,
           message: "Google sign-in was cancelled.",

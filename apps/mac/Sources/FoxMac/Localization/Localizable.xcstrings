@@ -1,6 +1,30 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Another sign-in is running…": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Eine andere Anmeldung läuft…"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Hay otro inicio de sesión en curso…"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Une autre connexion est en cours…"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "別のサインインが進行中です…"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "다른 로그인이 진행 중입니다…"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Trwa inne logowanie…"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Outro login está em andamento…"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Выполняется другой вход…"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "En annan inloggning pågår…"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "另一个登录正在进行…"}}
+    } },
+    "Your answer is needed. Open the details.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Deine Antwort wird gebraucht. Öffne die Details."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Se necesita tu respuesta. Abre los detalles."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Votre réponse est nécessaire. Ouvrez les détails."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "回答が必要です。詳細を開いてください。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "답변이 필요합니다. 세부 정보를 여세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Potrzebna jest twoja odpowiedź. Otwórz szczegóły."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Sua resposta é necessária. Abra os detalhes."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Нужен ваш ответ. Откройте подробности."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Ditt svar behövs. Öppna detaljerna."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "需要你的回答。请打开详细信息。"}}
+    } },
     "The pull request has other commits than this folder. Pull or push first, so that the lines match.": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Die Pull-Anfrage hat andere Commits als dieser Ordner. Hole oder übertrage sie zuerst, damit die Zeilen stimmen."}},
       "es": {"stringUnit": {"state": "translated", "value": "La solicitud tiene commits distintos a los de esta carpeta. Descárgalos o súbelos primero para que las líneas coincidan."}},
@@ -984,18 +1008,6 @@
       "ru": {"stringUnit": {"state": "translated", "value": "Удалить сохранённый ключ API для %1$@? Его работающие чаты остановятся."}},
       "sv": {"stringUnit": {"state": "translated", "value": "Ta bort den sparade API-nyckeln för %1$@? Dess pågående chattar stoppas."}},
       "zh": {"stringUnit": {"state": "translated", "value": "要移除已保存的 %1$@ API 密钥吗？这会停止其正在运行的聊天。"}}
-    } },
-    "This sign-in asks another question. Open it to answer.": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Diese Anmeldung stellt noch eine Frage. Öffne sie, um zu antworten."}},
-      "es": {"stringUnit": {"state": "translated", "value": "Este inicio de sesión hace otra pregunta. Ábrelo para responder."}},
-      "fr": {"stringUnit": {"state": "translated", "value": "Cette connexion pose une autre question. Ouvrez-la pour répondre."}},
-      "ja": {"stringUnit": {"state": "translated", "value": "このサインインにはもう1つ質問があります。開いて答えてください。"}},
-      "ko": {"stringUnit": {"state": "translated", "value": "이 로그인에 질문이 하나 더 있습니다. 열어서 답하세요."}},
-      "pl": {"stringUnit": {"state": "translated", "value": "To logowanie zadaje kolejne pytanie. Otwórz je, aby odpowiedzieć."}},
-      "pt-BR": {"stringUnit": {"state": "translated", "value": "Este login faz outra pergunta. Abra-o para responder."}},
-      "ru": {"stringUnit": {"state": "translated", "value": "У этого входа есть ещё один вопрос. Откройте его, чтобы ответить."}},
-      "sv": {"stringUnit": {"state": "translated", "value": "Den här inloggningen ställer en fråga till. Öppna den för att svara."}},
-      "zh": {"stringUnit": {"state": "translated", "value": "此登录还有一个问题。打开它来回答。"}}
     } },
     "OpenCode models": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "OpenCode-Modelle"}},
