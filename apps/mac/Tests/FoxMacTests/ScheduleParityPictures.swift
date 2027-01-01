@@ -44,6 +44,14 @@ extension DailyPictures {
       let bare = try ScheduleFormProbe.fixture(look, changes: ["vcs.listRefs": .object(["refs": .array([]), "isRepo": .bool(false)])])
       try Self.save(try await ScheduleFormProbe(bare, draft: ScheduleText.examples[0]).form, "no-git-new-" + tone)
       try Self.save(try await ScheduleFormProbe(bare, task: hook).form, "no-git-saved-" + tone)
+      let zoned = try ScheduleFormProbe.fixture(look, changes: ["scheduledTasks.subscribe": .object([
+        "tasks": .array([ScheduleFormProbe.value(#"{"id":"n","title":"News of the day","prompt":"Write down what is new.","projectId":"trail-map","enabled":true,"schedule":{"type":"fixed_time","timeOfDay":"09:00"},"workspaceStrategy":{"type":"root"}}"#)]),
+        "timeZone": .string("Pacific/Kiritimati")])])
+      let refused = try await ScheduleFormProbe(zoned, draft: ScheduleText.examples[0])
+      await zoned.host.failNext("scheduledTasks.upsert")
+      await refused.submit()
+      try Self.save(zoned.settings, "zone-list-" + tone)
+      try Self.save(refused.form, "refused-" + tone)
       for (read, name) in [(false, "deliveries-"), (true, "delivery-")] {
         let box = SettingsForm(fixture.workspace.s, title: NativeStrings.text("Deliveries") + " · Triage new issues", verb: "Done", language: Self.language)
         let list = WebhookDeliveries("hook", host: fixture.host, style: fixture.workspace.s)

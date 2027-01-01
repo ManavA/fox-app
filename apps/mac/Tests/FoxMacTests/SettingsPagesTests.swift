@@ -137,6 +137,7 @@ struct SettingsPagesTests {
   }
 
   @Test func schedulesReadAndWriteEveryNativeKind() throws {
+    func refs(_ json: String) throws -> [Branch] { try JSONDecoder().decode([Branch].self, from: Data(json.utf8)) }
     let monday = try value(#"{"type":"fixed_time","timeOfDay":"09:30","weekdays":[1,2,3,4,5]}"#)
     #expect(ScheduleText.timing(monday) == "Weekdays at 09:30")
     let style = Style(Preferences())
@@ -155,8 +156,8 @@ struct SettingsPagesTests {
     past.moment.dateValue = Date(timeIntervalSince1970: 4_070_941_200)
     #expect(past.value == .object(["type": .string("once"), "runAt": .string("2099-01-01T09:00:00Z")]))
     #expect(ScheduleText.timing(ScheduleText.examples[2].schedule) == "Every 6 hours")
-    #expect(ScheduleText.base([try value(#"{"name":"origin/main"}"#), try value(#"{"name":"trunk","isDefault":true}"#)]) == "trunk")
-    #expect(ScheduleText.base([try value(#"{"name":"origin/master"}"#)]) == "origin/master")
+    #expect(ScheduleText.base(try refs(#"[{"name":"origin/main","current":false},{"name":"trunk","current":false,"isDefault":true}]"#)) == "trunk")
+    #expect(ScheduleText.base(try refs(#"[{"name":"origin/master","current":false}]"#)) == "origin/master")
     #expect(ScheduleText.base([]) == "main")
   }
 

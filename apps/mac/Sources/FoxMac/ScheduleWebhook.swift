@@ -10,6 +10,7 @@ final class WebhookAddressRow: FormRows {
   private let copy: SoftButton, replace: SoftButton
   private let hint: NSTextField, problem: NSTextField
   var pasteboard = NSPasteboard.general
+  var replaced: (JSONValue) -> Void = { _ in }
 
   init?(_ task: JSONValue?, base: String?, host: (any ProjectSettingsHost)?, enabled: Bool, style: Style) {
     guard let id = task?["id"]?.string, let endpoint = task?["webhook"], endpoint["path"]?.string != nil else { return nil }
@@ -86,7 +87,10 @@ final class WebhookAddressRow: FormRows {
     problem.stringValue = ""
     do {
       let answer = try await host.projectSettingsRequest("scheduledTasks.rotateWebhookToken", ["id": .string(task)])
-      if let endpoint = answer["task"]?["webhook"] { show(endpoint) }
+      if let endpoint = answer["task"]?["webhook"] {
+        show(endpoint)
+        replaced(endpoint)
+      }
     } catch {
       problem.stringValue = NativeStrings.text("Could not rotate webhook URL") + ": " + settingsRefusal(error)
       refresh()

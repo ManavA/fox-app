@@ -84,9 +84,14 @@ import Testing
     form.dialog.layout()
     form.dialog.panel.contentView?.layoutSubtreeIfNeeded()
   }
-  func sent(at line: SourceLocation = #_sourceLocation) async throws -> [String: JSONValue] {
-    #expect(save() == nil, sourceLocation: line)
+  func submit() async {
+    form.submit()
+    await form.work?.value
     await fixture.settings.hostState.write?.value
+  }
+  func sent(at line: SourceLocation = #_sourceLocation) async throws -> [String: JSONValue] {
+    await submit()
+    #expect(form.problemText.isEmpty, sourceLocation: line)
     return try #require(await fixture.host.requests("scheduledTasks.upsert").last, sourceLocation: line)
   }
 }
@@ -109,12 +114,91 @@ private let hook = #"{"id":"hook","title":"Triage","prompt":"Read {{body}}","pro
     #expect(!failed.texts.contains("Could not load scheduled tasks") && failed.texts.contains("Nightly dependency check"))
   }
 
+  @Test func aRefusedSaveKeepsTheEditorAndItsText() async throws {
+    let form = try await ScheduleFormProbe()
+    try form.type("Name", "News")
+    try form.type("Prompt", "Write down what is new.")
+    await form.fixture.host.failNext("scheduledTasks.upsert")
+    await form.submit()
+    #expect(!form.form.saved && form.form.problemText == "Not saved: Write failed")
+    #expect(form.form.showsProblem, "A long form scrolls to its problem.")
+    #expect(try form.view("Prompt", NSTextView.self).string == "Write down what is new.")
+    let sent = try await form.sent()
+    #expect(form.form.saved && sent["title"] == .string("News"))
+    #expect(await form.fixture.host.requests("scheduledTasks.upsert").count == 2)
+  }
+
   @Test func aTaskThatIsGoneIsNotMadeAgain() async throws {
     let form = try await ScheduleFormProbe(task: hook)
     await form.fixture.host.failNext("scheduledTasks.upsert")
-    let sent = try await form.sent()
+    await form.submit()
+    let sent = try #require(await form.fixture.host.requests("scheduledTasks.upsert").last)
     #expect(sent["id"] == .string("hook") && sent["requireExisting"] == .bool(true))
-    #expect(form.fixture.settings.notice.stringValue == "Not saved: Write failed")
+    #expect(!form.form.saved && form.form.problemText == "Not saved: Write failed")
+  }
+
+  @Test func aModelThatIsNotOfferedStays() async throws {
+    let task = #"{"id":"n","title":"News","prompt":"Read","projectId":"trail-map","enabled":true,"schedule":{"type":"fixed_time","timeOfDay":"09:00"},"workspaceStrategy":{"type":"root"},"modelSelection":{"instanceId":"codex","model":"hidden-one","options":[{"id":"effort","value":"high"}]}}"#
+    let form = try await ScheduleFormProbe(task: task)
+    #expect(try form.view("Model", NSPopUpButton.self).titleOfSelectedItem == "Codex · hidden-one")
+    try form.type("Name", "News again")
+    #expect(try await form.sent()["modelSelection"] == value(task)["modelSelection"])
+    try form.choose("Model", "Codex · GPT-5.4")
+    #expect(try await form.sent()["modelSelection"] == value(#"{"instanceId":"codex","model":"gpt-5.4"}"#))
+  }
+
+  @Test func onlyWhatThePersonChangedIsSaved() async throws {
+    let old = #"{"id":"n","title":"News","prompt":"Read","projectId":"trail-map","enabled":true,"threadId":null,"schedule":{"type":"fixed_time","timeOfDay":"09:00"},"workspaceStrategy":{"type":"root"},"gateScript":"make old","modelSelection":{"instanceId":"codex","model":"gpt-5.4"}}"#
+    let live = #"{"id":"n","title":"News","prompt":"Read all","projectId":"trail-map","enabled":false,"threadId":"scale","threadMode":"continue","schedule":{"type":"fixed_time","timeOfDay":"10:00","weekdays":[1]},"workspaceStrategy":{"type":"worktree","baseRef":"legend"},"gateScript":"make new","modelSelection":{"instanceId":"claude","model":"claude-sonnet"}}"#
+    let form = try await ScheduleFormProbe(ScheduleFormProbe.fixture(tasks: [live]), task: old)
+    try form.type("Name", "Good news")
+    var sent = try await form.sent()
+    #expect(sent["title"] == .string("Good news") && sent["prompt"] == .string("Read all") && sent["enabled"] == .bool(false))
+    for key in ["schedule", "workspaceStrategy", "modelSelection", "threadId", "threadMode"] { #expect(try sent[key] == value(live)[key], "\(key)") }
+    #expect(sent["gateScript"] == nil && sent["unbindThread"] == nil)
+    try form.view("Time", NSDatePicker.self).dateValue = #require(Calendar.current.date(bySettingHour: 11, minute: 0, second: 0, of: .now))
+    sent = try await form.sent()
+    #expect(try sent["schedule"] == value(#"{"type":"fixed_time","timeOfDay":"11:00","weekdays":[1]}"#))
+  }
+
+  @Test func anIntervalKeepsItsSeconds() async throws {
+    let task = #"{"id":"n","title":"News","prompt":"Read","projectId":"trail-map","enabled":true,"schedule":{"type":"interval","everyMs":90000},"workspaceStrategy":{"type":"root"}}"#
+    let form = try await ScheduleFormProbe(task: task)
+    #expect(try form.view("Number", NSTextField.self).stringValue == "1.5")
+    try form.type("Name", "Good news")
+    #expect(try await form.sent()["schedule"]?["everyMs"] == .number(90_000))
+    try form.type("Number", "2,5")
+    #expect(try await form.sent()["schedule"]?["everyMs"] == .number(150_000))
+    try form.type("Number", "0.5")
+    #expect(form.save() == "Enter a number, from one minute up to one year.")
+    #expect(ScheduleText.timing(try value(task)["schedule"] ?? .null).contains("30"))
+  }
+
+  @Test func aTaskWhoseMomentHasPassedCanBeCorrected() async throws {
+    let task = #"{"id":"n","title":"News","prompt":"Read","projectId":"trail-map","enabled":false,"schedule":{"type":"once","runAt":"2020-01-01T09:00:00.000Z"},"workspaceStrategy":{"type":"root"}}"#
+    let form = try await ScheduleFormProbe(task: task)
+    #expect(form.words.contains("This time has passed."))
+    try form.type("Name", "Good news")
+    #expect(try await form.sent()["schedule"] == value(task)["schedule"])
+    let moment = try form.view("Date and time", NSDatePicker.self)
+    moment.dateValue = Date(timeIntervalSince1970: 4_070_941_200)
+    _ = moment.target?.perform(moment.action)
+    #expect(form.words.contains("This task is paused. Turn it on in the list."))
+  }
+
+  @Test func theTimeZoneOfTheComputerIsNamed() async throws {
+    let task = #"{"id":"n","title":"News","prompt":"Read","projectId":"trail-map","enabled":true,"schedule":{"type":"fixed_time","timeOfDay":"09:00"},"workspaceStrategy":{"type":"root"}}"#
+    let far = TimeZone.current.secondsFromGMT() == 50_400 ? "Etc/UTC" : "Pacific/Kiritimati"
+    let fixture = try ScheduleFormProbe.fixture(changes: ["scheduledTasks.subscribe": .object(["tasks": .array([value(task)]), "timeZone": .string(far)])])
+    let form = try await ScheduleFormProbe(fixture, task: task)
+    var calendar = Calendar.current
+    calendar.timeZone = try #require(TimeZone(identifier: far))
+    let next = try #require(ScheduleText.next(try value(task)["schedule"] ?? .null, after: .now, calendar: calendar))
+    #expect(form.words.contains { $0.contains(ScheduleText.day(next)) && $0.contains("The time above is in ") })
+    #expect(fixture.texts.contains { $0.hasPrefix("Daily at 09:00 (") })
+    let near = try ScheduleFormProbe.fixture(changes: ["scheduledTasks.subscribe": .object(["tasks": .array([value(task)]), "timeZone": .string(TimeZone.current.identifier)])])
+    await near.open(.scheduling)
+    #expect(near.texts.contains { $0.hasPrefix("Daily at 09:00 · ") })
   }
 
   @Test func theEmptyPageSaysHowARunWorks() async throws {
@@ -156,7 +240,8 @@ private let hook = #"{"id":"hook","title":"Triage","prompt":"Read {{body}}","pro
     let host = HostPage(page: fixture.settings, rows: here.rows, scope: here.scope, target: target, environments: [first, target])
     let (form, save) = try #require(fixture.settings.scheduleForm(host, task: nil, draft: ScheduleText.examples[0]))
     form.finish(save)
-    #expect(save() == nil)
+    form.submit()
+    await form.work?.value
     await fixture.settings.hostState.write?.value
     #expect(await desk.requests("scheduledTasks.upsert").last?["projectId"] == .string("harbour"))
     #expect(await fixture.host.requests("scheduledTasks.upsert").isEmpty)
@@ -343,6 +428,26 @@ private let hook = #"{"id":"hook","title":"Triage","prompt":"Read {{body}}","pro
     #expect(sent["threadMode"] == nil && sent["threadId"] == nil && sent["sendMode"] == nil)
   }
 
+  @Test func aTaskThatLeavesItsChatStaysOutOfTheProjectFolder() async throws {
+    let task = #"{"id":"n","title":"News","prompt":"Read","projectId":"trail-map","enabled":true,"threadId":"scale","threadMode":"continue","schedule":{"type":"fixed_time","timeOfDay":"09:00"},"workspaceStrategy":{"type":"root"}}"#
+    let form = try await ScheduleFormProbe(task: task)
+    try form.choose("Destination", "New chat each run")
+    #expect(try form.view("Workspace", NSPopUpButton.self).indexOfSelectedItem == 1)
+    let sent = try await form.sent()
+    #expect(sent["workspaceStrategy"] == .object(["type": .string("worktree"), "baseRef": .string("main"), "startFromOrigin": .bool(true)]))
+    #expect(sent["threadId"] == .null && sent["unbindThread"] == .bool(true))
+  }
+
+  @Test func everyBranchCanBeTheBase() async throws {
+    var asked = [Int]()
+    let answer = try await ScheduleFolder.answer { cursor in
+      asked.append(cursor)
+      return .object(["isRepo": .bool(true), "refs": .array((cursor..<min(cursor + 200, 450)).map { .object(["name": .string("b\($0)"), "current": .bool(false)]) }),
+        "nextCursor": cursor + 200 < 450 ? .number(Double(cursor + 200)) : .null])
+    }
+    #expect(asked == [0, 200, 400] && answer.refs.count == 450 && answer.isRepo == true)
+  }
+
   // MARK: Webhook
 
   @Test func aWebhookIsOneMoreWayToStart() async throws {
@@ -419,6 +524,16 @@ private let hook = #"{"id":"hook","title":"Triage","prompt":"Read {{body}}","pro
     address.pasteboard = board
     try await form.press("Copy webhook URL")
     #expect(board.string(forType: .string) == "https://hooks.example/new")
+  }
+
+  @Test func aReplacedAddressIsInTheNextEditorToo() async throws {
+    let fixture = try ScheduleFormProbe.fixture(tasks: [hook], changes: [
+      "scheduledTasks.rotateWebhookToken": value(#"{"task":{"id":"hook","webhook":{"path":"/hooks/new","url":null,"hasSecret":true}}}"#)])
+    let form = try await ScheduleFormProbe(fixture, task: hook)
+    await form.views.compactMap { $0 as? WebhookAddressRow }.first?.rotate()
+    let page = fixture.settings.hostPage(try fixture.rows)
+    let task = try #require(page.answer("scheduledTasks.subscribe")?["tasks"]?.elements.first)
+    #expect(task["webhook"]?["path"] == .string("/hooks/new") && task["title"] == .string("Triage"))
   }
 
   @Test func theRequestsOfAWebhookCanBeRead() async throws {

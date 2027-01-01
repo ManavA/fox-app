@@ -45,6 +45,22 @@ final class ScheduleFolder: FormRows {
     var refs: [Branch]
     var copies: Bool?
   }
+  static func answer(_ ask: (Int) async throws -> JSONValue) async throws -> (refs: [Branch], isRepo: Bool?) {
+    var refs = [Branch](), cursor = 0, isRepo: Bool?
+    while true {
+      let page = try await ask(cursor)
+      refs += page["refs"]?.decode([Branch].self) ?? []
+      isRepo = page["isRepo"]?.bool
+      guard let next = page["nextCursor"]?.number.map({ Int($0) }), next > cursor, refs.count < 10_000 else { return (refs, isRepo) }
+      cursor = next
+    }
+  }
+
+  static func answer(_ folder: String, from server: any ProjectSettingsHost) async throws -> (refs: [Branch], isRepo: Bool?) {
+    try await answer { cursor in
+      try await server.projectSettingsRequest("vcs.listRefs", ["cwd": .string(folder), "limit": .number(200), "cursor": .number(Double(cursor))])
+    }
+  }
   private(set) var canCopy = true
   var learned: () -> Void = {}
   /// The saved choice stays in view, also when the project has no Git repository.
@@ -196,7 +212,7 @@ final class ScheduleFolder: FormRows {
       "worktreePath": .string(path.stringValue.trimmingCharacters(in: .whitespacesAndNewlines))])
     case .copy:
       var fields: [String: JSONValue] = ["type": .string("worktree"), "startFromOrigin": .bool(startsFromRemote)]
-      fields["baseRef"] = (base ?? automatic).map(JSONValue.string)
+      fields["baseRef"] = (base ?? (kept ? nil : automatic)).map(JSONValue.string)
       return .object(fields)
     }
   }
@@ -219,6 +235,8 @@ final class ScheduleDestination: FormRows {
   private var title: String?
   private(set) var thread: String?
   var switched: () -> Void = {}
+  /// The task no longer writes into the chat that it was bound to.
+  var left: () -> Void = {}
 
   init(_ task: JSONValue?, project: String, sendsModes: Bool, style: Style, chats: @escaping () -> [Chat],
     search: @escaping (String) async throws -> JSONValue) {
@@ -265,7 +283,10 @@ final class ScheduleDestination: FormRows {
   private var choosesDelivery: Bool { sendsModes && threadMode == "continue" }
 
   private func update() {
-    if !oneChat { leave() }
+    if !oneChat, thread != nil {
+      leave()
+      left()
+    }
     chat.title = thread == nil ? NativeStrings.text("Started by the first run")
       : chats().first { $0.id == thread }.map(Self.name) ?? title ?? NativeStrings.text("Chat")
     let words = switch (threadMode, thread == nil) {

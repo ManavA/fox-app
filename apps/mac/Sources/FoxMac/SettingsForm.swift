@@ -10,7 +10,11 @@ final class SettingsForm {
   private weak var first: NSView?
   private var save: () -> String? = { nil }
   private var closed: () -> Void = {}
-  private var saved = false
+  private(set) var saved = false
+  private(set) var work: Task<Void, Never>?
+  private var sending = false
+  /// Set by the save: the form stays open until this is done, and shows why it was refused.
+  var send: (() async throws -> Void)?
   var second: (title: String, run: () -> Void)?
 
   init(_ style: Style, title: String, verb: String = "Save", language: String? = NativeStrings.choice) {
@@ -120,15 +124,36 @@ final class SettingsForm {
   }
 
   func submit() {
+    guard !sending else { return }
     if let text = save() {
       tell(text)
       return
     }
+    guard let send else { return end() }
+    sending = true
+    done?.isEnabled = false
+    tell("Saving…", calm: true)
+    work = Task {
+      do {
+        try await send()
+        tell("")
+        end()
+      } catch { tell(Settings.refusal(error)) }
+      sending = false
+      done?.isEnabled = true
+    }
+  }
+
+  private func end() {
     saved = true
     dialog.close()
   }
 
   var problemText: String { problem.stringValue }
+  var showsProblem: Bool {
+    guard let scroll = problem.enclosingScrollView, let content = scroll.documentView else { return false }
+    return scroll.documentVisibleRect.contains(problem.convert(problem.bounds, to: content))
+  }
   var verbTitle: String {
     get { done?.title ?? "" }
     set {
@@ -143,6 +168,8 @@ final class SettingsForm {
     problem.textColor = calm ? style.text : style.red
     dialog.resizeNote(problem)
     guard !text.isEmpty else { return }
+    dialog.panel.contentView?.layoutSubtreeIfNeeded()
+    problem.scrollToVisible(problem.bounds)
     NSAccessibility.post(element: problem, notification: .announcementRequested, userInfo: [
       .announcement: problem.stringValue, .priority: NSAccessibilityPriorityLevel.high.rawValue,
     ])

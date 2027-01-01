@@ -328,6 +328,19 @@ extension Settings {
     return changed
   }
 
+  static func refusal(_ error: Error) -> String {
+    error as? FoxClientError == .disconnected ? NativeStrings.text("Not saved. Check the connection and try again.")
+      : said("Not saved: %1$@", settingsRefusal(error))
+  }
+
+  /// Keeps an answer that changed without a new read, so the page and the next dialog do not show the old one.
+  func hostChange(_ method: String, on environment: String, _ change: (JSONValue) -> JSONValue) {
+    let key = HostQuery(method).key(environment)
+    guard let value = hostState.answers[key] else { return }
+    hostState.answers[key] = change(value)
+    redrawHostPage()
+  }
+
   func hostMutation(_ rows: SettingsRows, _ run: @escaping () async throws -> Void) {
     let previous = hostState.write
     let generation = hostGeneration
@@ -339,9 +352,7 @@ extension Settings {
       do { try await run() } catch { refusal = error }
       guard let self, let rows, hostGeneration == generation else { return }
       if let refusal {
-        notice.stringValue = refusal as? FoxClientError == .disconnected
-          ? NativeStrings.text("Not saved. Check the connection and try again.")
-          : said("Not saved: %1$@", settingsRefusal(refusal))
+        notice.stringValue = Self.refusal(refusal)
         NSAccessibility.post(element: notice, notification: .announcementRequested, userInfo: [
           .announcement: notice.stringValue, .priority: NSAccessibilityPriorityLevel.high.rawValue,
         ])

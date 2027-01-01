@@ -19,8 +19,17 @@ final class ScheduleTime: Surface, NSTextFieldDelegate {
   private let sets: [[Int]]
   private let now: () -> Date
   private let webhook: String?
+  private let original: JSONValue?
+  private let paused: Bool
+  private let zone: TimeZone?
+  private var opened = ""
 
-  init(_ schedule: JSONValue, webhook: String? = nil, style: Style, now: @escaping () -> Date = { .now }) {
+  /// `saved` keeps a schedule that is not touched as it is, also one that this line cannot show exactly.
+  init(_ schedule: JSONValue, webhook: String? = nil, saved: Bool = false, paused: Bool = false, zone: TimeZone? = nil,
+    style: Style, now: @escaping () -> Date = { .now }) {
+    original = saved ? schedule : nil
+    self.paused = paused
+    self.zone = zone
     self.webhook = webhook
     self.style = style
     self.now = now
@@ -29,8 +38,8 @@ final class ScheduleTime: Surface, NSTextFieldDelegate {
     sets = Self.sets + (chosen.count == 7 || Self.sets.contains(chosen) ? [] : [chosen])
     let names = ["Every day", "Weekdays", "Weekends"] + ScheduleText.days
       + (sets.count > Self.sets.count ? [ScheduleText.short(chosen)] : [])
-    let minutes = max(1, Int((schedule["everyMs"]?.number ?? 3_600_000) / 60_000))
-    let step = Self.units.last { minutes.isMultiple(of: $0.1) } ?? Self.units[0]
+    let minutes = (schedule["everyMs"]?.number ?? 3_600_000) / 60_000
+    let step = Self.units.last { minutes.truncatingRemainder(dividingBy: Double($0.1)) == 0 } ?? Self.units[0]
     let kinds = webhook == nil ? Self.kinds.dropLast() : Self.kinds[...]
     kind = Choice("Schedule", kinds.map(\.0), kinds.first { $0.1 == type }?.0 ?? Self.kinds[0].0) { _ in }
     unit = Choice("Unit", Self.units.map(\.0), step.0) { _ in }
@@ -39,7 +48,7 @@ final class ScheduleTime: Surface, NSTextFieldDelegate {
     super.init(frame: .zero)
     well.paint(style.settingsControlFill, style.corner(8), style.settingsContrastEdge)
     addSubview(well)
-    count.stringValue = String(minutes / step.1)
+    count.stringValue = (minutes / Double(step.1)).formatted(.number.grouping(.never).precision(.fractionLength(0...3)).locale(NativeStrings.locale))
     let clock = (schedule["timeOfDay"]?.string ?? "09:00").split(separator: ":").compactMap { Int($0) }
     let calendar = Calendar.current
     time.dateValue = calendar.date(bySettingHour: clock.first ?? 9, minute: clock.last ?? 0, second: 0, of: now()) ?? now()
@@ -76,6 +85,7 @@ final class ScheduleTime: Surface, NSTextFieldDelegate {
       choice.choose = { [weak self] _ in self?.changed() }
       choice.sizeToFit()
     }
+    opened = state
     changed()
   }
 
@@ -87,14 +97,22 @@ final class ScheduleTime: Surface, NSTextFieldDelegate {
 
   private var type: String { Self.kinds[max(0, kind.indexOfSelectedItem)].1 }
 
+  private var state: String {
+    [type, count.stringValue, "\(unit.indexOfSelectedItem)", "\(time.dateValue)", "\(moment.dateValue)", "\(days.indexOfSelectedItem)"]
+      .joined(separator: "|")
+  }
+  private var untouched: JSONValue? { state == opened ? original : nil }
+
   var value: JSONValue? {
+    if let untouched { return untouched }
     switch type {
     case "webhook": return .object(["type": .string(type)])
     case "interval":
-      guard let number = Int(count.stringValue.trimmingCharacters(in: .whitespaces)), number > 0 else { return nil }
-      let minutes = number.multipliedReportingOverflow(by: Self.units[unit.indexOfSelectedItem].1)
-      guard !minutes.overflow, minutes.partialValue <= 525_600 else { return nil }
-      return .object(["type": .string(type), "everyMs": .number(Double(minutes.partialValue) * 60_000)])
+      let text = count.stringValue.trimmingCharacters(in: .whitespaces).replacing(",", with: ".")
+      guard let number = Double(text) else { return nil }
+      let minutes = number * Double(Self.units[unit.indexOfSelectedItem].1)
+      guard (1...525_600).contains(minutes) else { return nil }
+      return .object(["type": .string(type), "everyMs": .number((minutes * 60_000).rounded())])
     case "once":
       guard moment.dateValue > now() else { return nil }
       return .object(["type": .string(type), "runAt": .string(ISO8601DateFormatter().string(from: moment.dateValue))])
@@ -109,7 +127,7 @@ final class ScheduleTime: Surface, NSTextFieldDelegate {
   }
 
   var problem: String {
-    type == "once" ? "Choose a date and time to come." : "Enter a whole number, up to one year."
+    type == "once" ? "Choose a date and time to come." : "Enter a number, from one minute up to one year."
   }
 
   func controlTextDidChange(_ notification: Notification) { changed() }
@@ -122,9 +140,18 @@ final class ScheduleTime: Surface, NSTextFieldDelegate {
       switched()
       return
     }
-    let date = value.flatMap { ScheduleText.next($0, after: now()) }
-    next.stringValue = date.map { NativeStrings.format("Next run %@", ScheduleText.day($0)) } ?? NativeStrings.text(problem)
-    next.textColor = date == nil ? style.red : style.muted
+    var calendar = Calendar.current
+    if let zone { calendar.timeZone = zone }
+    let date = value.flatMap { ScheduleText.next($0, after: now(), calendar: calendar) }
+    let fine = date != nil || untouched != nil
+    if let date, !paused {
+      let run = NativeStrings.format("Next run %@", ScheduleText.day(date))
+      next.stringValue = (isDaily ? ScheduleText.zone(zone, at: date) : nil).map { run + ". " + said("The time above is in %1$@.", $0) } ?? run
+    } else {
+      next.stringValue = NativeStrings.text(!fine ? problem : date == nil ? "This time has passed." : "This task is paused. Turn it on in the list.")
+    }
+    next.toolTip = next.stringValue
+    next.textColor = fine ? style.muted : style.red
     needsLayout = true
     switched()
   }
@@ -172,6 +199,13 @@ extension ScheduleText {
         return date
       }.first
     }
+  }
+
+  /// The name of a time zone whose clock differs from the one of this Mac.
+  @MainActor static func zone(_ zone: TimeZone?, at date: Date = .now) -> String? {
+    guard let zone, zone.secondsFromGMT(for: date) != TimeZone.current.secondsFromGMT(for: date) else { return nil }
+    if ["Etc/UTC", "UTC", "GMT"].contains(zone.identifier) { return "UTC" }
+    return zone.localizedName(for: .shortGeneric, locale: NativeStrings.locale) ?? zone.identifier
   }
 
   @MainActor static func day(_ date: Date) -> String {
