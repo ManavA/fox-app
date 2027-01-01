@@ -208,4 +208,32 @@ actor PromptServer: FoxServer, ProjectSettingsHost {
       #expect(rows.contains { $0.extraActions.contains { $0.0 == "Save as prompt" } } == offered)
     }
   }
+
+  @Test func aLongFormOpensAtItsTopAndStaysThere() throws {
+    let form = SettingsForm(style, title: "Long")
+    let fields = (0..<14).map { form.field("Field \($0)") }
+    form.finish { nil }
+    form.dialog.layout()
+    let scroll = try #require(fields[0].enclosingScrollView), stack = try #require(scroll.documentView)
+    func top() -> CGFloat { stack.bounds.height - scroll.documentVisibleRect.maxY }
+    #expect(stack.bounds.height > scroll.bounds.height && abs(top()) < 1)
+    stack.scroll(NSPoint(x: 0, y: scroll.documentVisibleRect.minY - 40))
+    form.resize(try #require(fields[13].superview), to: 90)
+    #expect(abs(top() - 40) < 1)
+  }
+
+  @Test func theButtonsOfAListAreWhole() async throws {
+    let list = PromptList(style, SavedPrompts(PromptServer([review, notes]), project: "p"), use: { _ in }, edit: { _ in })
+    await list.load()
+    list.frame = NSRect(x: 0, y: 0, width: 460, height: 110)
+    list.layoutSubtreeIfNeeded()
+    let history = ScheduleHistoryList([("Started", nil, false, "c")], style: style) { _ in }
+    history.frame = NSRect(x: 0, y: 0, width: 460, height: 40)
+    history.layoutSubtreeIfNeeded()
+    for button in (lookViews(list) + lookViews(history)).compactMap({ $0 as? NSButton }) {
+      let clip = try #require(button.enclosingScrollView).contentView
+      #expect(clip.convert(clip.bounds, to: nil).insetBy(dx: -0.5, dy: -0.5).contains(button.convert(button.bounds, to: nil)))
+      #expect(button.frame.width >= button.intrinsicContentSize.width)
+    }
+  }
 }

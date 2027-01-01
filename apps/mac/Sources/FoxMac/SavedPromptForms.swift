@@ -127,7 +127,7 @@ final class PromptList: Surface {
   private let style: Style
   private let prompts: SavedPrompts
   private let use: (SavedPrompt) -> Void, edit: (SavedPrompt) -> Void
-  private let scroll = NSScrollView(), content = Surface()
+  private let scroll = OverlayScroll(), content = Surface()
   private let note: NSTextField
   private var items = [(prompt: SavedPrompt, removed: Bool)]()
   var changed: () -> Void = {}

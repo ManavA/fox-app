@@ -280,11 +280,11 @@ extension Conversation {
       let commands = skillOnly ? [] : provider?.slashCommands ?? []
       var entries = commands.map { ("/" + $0.name, $0.description ?? "Agent command") }
       if !skillOnly {
-        if !working { entries.insert(("/clear", "Start with fresh context"), at: 0) }
+        if !working { entries.insert(("/clear", NativeStrings.text("Start with fresh context")), at: 0) }
         if mayRepeat { entries.insert(("/schedule", NativeStrings.text("Repeat a task, for example every weekday 9:00")), at: 0) }
         if lastAnswer != nil, online, draft.newChat == nil { entries.insert(("/fork", NativeStrings.text("Continue in a copy of this chat")), at: 0) }
         if savedPrompts != nil { entries.append(("/save-prompt", NativeStrings.text("Save this message as a prompt"))) }
-        if !modelControl.isHidden && modelControl.isEnabled { entries.insert(("/model", "Choose a model"), at: 0) }
+        if !modelControl.isHidden && modelControl.isEnabled { entries.insert(("/model", NativeStrings.text("Choose a model")), at: 0) }
       }
       entries += skills.map { (skillPrefix + $0.name, $0.shortDescription ?? $0.description ?? "Run provider skill") }
       let prompts = skillOnly || savedPrompts == nil ? [] : SavedPrompt.matching(knownPrompts, String(token.dropFirst()))

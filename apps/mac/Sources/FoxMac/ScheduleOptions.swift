@@ -112,26 +112,29 @@ final class ScheduleOptions: Surface, NSTextFieldDelegate {
     result.stringValue = ""
     tryButton.title = NativeStrings.text("Checking…")
     refresh()
-    var failed = false
     do {
       let answer = try await run(input)
       let outcome = answer["outcome"]?.string
-      failed = outcome == "failed"
+      let failed = outcome == "failed"
       let title = switch outcome {
       case "passed": NativeStrings.text("The agent would start")
       case "nothing_to_do": said("Nothing to do (exit code %1$@)", String(Int(answer["exitCode"]?.number ?? 0)))
       default: NativeStrings.text("Check failed")
       }
       let words = (answer["detail"]?.string ?? answer["output"]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-      result.stringValue = words.isEmpty ? title : title + "\n" + String(words.prefix(1_200))
+      let shown = NSMutableAttributedString(string: title, attributes: [.font: style.font(-1, .medium)])
+      if !words.isEmpty { shown.append(NSAttributedString(string: "\n" + words.prefix(1_200), attributes: [.font: style.font(-2, mono: true)])) }
+      shown.addAttribute(.foregroundColor, value: failed ? style.red : style.text, range: NSRange(location: 0, length: shown.length))
+      result.attributedStringValue = shown
     } catch {
-      failed = true
-      result.stringValue = error.localizedDescription
+      result.attributedStringValue = NSAttributedString(string: error.localizedDescription,
+        attributes: [.font: style.font(-1), .foregroundColor: style.red])
     }
-    result.textColor = failed ? style.red : style.text
     checking = false
     tryButton.title = NativeStrings.text("Try the check now")
     refresh()
+    layoutSubtreeIfNeeded()
+    result.scrollToVisible(result.bounds)
     NSAccessibility.post(element: result, notification: .announcementRequested, userInfo: [
       .announcement: result.stringValue, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
   }
@@ -228,7 +231,7 @@ extension Settings {
 
 final class ScheduleHistoryList: Surface {
   private let rows: [(text: NSTextField, detail: NSTextField?, open: NSButton?)]
-  private let scroll = NSScrollView(), content = Surface()
+  private let scroll = OverlayScroll(), content = Surface()
 
   init(_ lines: [(text: String, detail: String?, failed: Bool, chat: String?)], style: Style, open: @escaping (String) -> Void) {
     rows = lines.map { line in
