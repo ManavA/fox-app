@@ -36,7 +36,7 @@ import Testing
       #if FOX_STORE
         for page in [StoreWelcome.Page.welcome, .connect] {
           let view = StoreWelcome(style)
-          view.frame.size = size
+          view.frame.size = words == nil ? size : NSSize(width: 500, height: 610)
           view.show(page)
           try save("store-\(name)-\(page)", view, style.appearance)
         }

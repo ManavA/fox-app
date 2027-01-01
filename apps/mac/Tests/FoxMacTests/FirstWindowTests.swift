@@ -375,17 +375,14 @@ private actor KeptSignIns: WorkspaceKeyStore {
     @Test(arguments: ["en", "de", "fr", "ja", "ru"]) func aSmallStoreWindowKeepsItsButtonsApart(_ language: String) async throws {
       try await launch(appearance: try look(.light, .standard, language)) { launcher, _ in
         let page = launcher.welcome
-        page.frame.size = NSSize(width: 500, height: 430)
+        page.frame.size = launcher.main.contentMinSize
         for step in [StoreWelcome.Page.welcome, .connect] {
           page.show(step)
           page.needsLayout = true
           page.layoutSubtreeIfNeeded()
           #expect(page.bounds.contains(page.policy.frame), "\(language) \(step)")
-          #expect(page.dots.isHidden || !page.dots.frame.intersects(page.policy.frame), "\(language) \(step)")
+          #expect(!page.dots.isHidden && !page.dots.frame.intersects(page.policy.frame), "\(language) \(step)")
         }
-        page.frame.size = NSSize(width: 620, height: 510)
-        page.layoutSubtreeIfNeeded()
-        #expect(!page.dots.isHidden)
       }
     }
 

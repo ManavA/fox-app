@@ -297,7 +297,6 @@
         #endif
         middle(sample, y + 36 + M.underButtons + more)
         middle(policy, y + 36 + M.underButtons + 34 + more)
-        dots.isHidden = dots.frame.intersects(policy.frame)
         return
       }
       instructions.stringValue = hint
@@ -342,7 +341,6 @@
         y += 34
       }
       middle(policy, y)
-      dots.isHidden = dots.isHidden || dots.frame.intersects(policy.frame)
     }
   }
 #endif
