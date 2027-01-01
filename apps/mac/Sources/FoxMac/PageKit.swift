@@ -469,6 +469,9 @@ final class PageEditor: Surface, NSTextViewDelegate, Fitted {
 
   required init?(coder: NSCoder) { fatalError() }
 
+  /// The keys do what the button does, its question included.
+  private func pressSend() { if send.isEnabled { send.run?() } }
+
   func submit() {
     let value = text.string
     guard !busy, allowsEmpty || !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let perform else { return }
@@ -503,11 +506,11 @@ final class PageEditor: Surface, NSTextViewDelegate, Fitted {
   func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
     guard selector == #selector(NSResponder.insertNewline(_:)), NSApp.currentEvent?.modifierFlags.contains(.command) == true
     else { return false }
-    submit()
+    pressSend()
     return true
   }
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
-    if event.keyCode == 36, event.modifierFlags.contains(.command), window?.firstResponder === text { submit(); return true }
+    if event.keyCode == 36, event.modifierFlags.contains(.command), window?.firstResponder === text { pressSend(); return true }
     return super.performKeyEquivalent(with: event)
   }
   func height(for width: CGFloat) -> CGFloat {

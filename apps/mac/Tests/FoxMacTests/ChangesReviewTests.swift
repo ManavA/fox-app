@@ -104,4 +104,25 @@ import Testing
     let after = try #require((w.page as? PullRequestsPage)?.details.first?.view as? PullRequestView)
     #expect(after.state.pending.count == 1 && !after.state.diffLoading)
   }
+
+  @Test func theKeysAskLikeTheButton() async throws {
+    _ = NSApplication.shared
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 200), styleMask: .borderless, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    var sent = 0
+    let editor = PageEditor(Style(Preferences()), "Words", value: "Good.", action: "Submit review") { _ in sent += 1 }
+    editor.question = "Confirm approve?"
+    editor.frame = NSRect(x: 0, y: 0, width: 400, height: 200)
+    window.contentView?.addSubview(editor)
+    window.makeFirstResponder(editor.text)
+    let key = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+      windowNumber: window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+    #expect(editor.performKeyEquivalent(with: key))
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(sent == 0)
+    #expect(editor.performKeyEquivalent(with: key))
+    try await ChangesBarTests.settle { sent == 1 }
+    #expect(sent == 1)
+  }
 }
