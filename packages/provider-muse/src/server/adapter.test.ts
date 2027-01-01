@@ -684,6 +684,11 @@ describe("MuseAdapter", () => {
       const { turn, nativeId } = yield* startTurn(thread, fake);
       yield* fake.emit("approval/requested", approval(nativeId));
       const first = yield* turn.awaitRequest();
+      const card = yield* harness.awaitEventOf(
+        "turn_item.updated",
+        ({ turnItem }) => turnItem.type === "approval_request" && turnItem.requestId === first.id,
+      );
+      assert.deepPropertyVal(card.turnItem, "command", { text: "touch result.txt" });
       const seenPending = new Set(harness.eventsOf("runtime_request.updated"));
       yield* fake.emit("approval/updated", {
         ...approval(nativeId),

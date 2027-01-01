@@ -3435,6 +3435,10 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
               { type: "approval_request" }
             >["requestKind"];
             readonly prompt: string;
+            readonly command?: Extract<
+              OrchestrationV2TurnItem,
+              { type: "approval_request" }
+            >["command"];
             readonly options: Extract<
               OrchestrationV2TurnItem,
               { type: "approval_request" }
@@ -3508,6 +3512,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
               requestId,
               requestKind: body.requestKind,
               prompt: body.prompt,
+              ...(body.command === undefined ? {} : { command: body.command }),
               ...(body.options === undefined ? {} : { options: body.options }),
             }
           : {
@@ -3569,6 +3574,15 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           ));
         if (allowed) return;
       }
+      const command =
+        data.action === "shell" && toolName === "shell"
+          ? stringField(tool?.input, "command")
+          : undefined;
+      // The permission may describe only part of a script or a broader pattern.
+      const confirmsCommand =
+        command?.trim() &&
+        data.resources.length === 1 &&
+        data.resources[0]?.trim() === command.trim();
       const save = asksForAttachments ? [] : (data.save ?? []);
       yield* showRequest(
         data.sessionID,
@@ -3577,6 +3591,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           type: "approval_request",
           requestKind: openCodePermissionRequestKind(data.action, toolName),
           prompt: data.resources.length === 0 ? data.action : data.resources.join("\n"),
+          ...(confirmsCommand && command !== undefined ? { command: { text: command } } : {}),
           options: [
             { decision: "cancel", label: "Cancel" },
             { decision: "decline", label: "Decline" },

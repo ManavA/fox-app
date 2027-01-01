@@ -2327,7 +2327,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
     () =>
       Effect.gen(function* () {
         const child = "ses_f0e5aa64cffelFnoQRL0DAA9BH";
-        const { thread } = yield* openResumed(
+        const { harness, thread } = yield* openResumed(
           [
             ...promptSeq(),
             ev(
@@ -2338,6 +2338,16 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
             ev("permission.asked", { ...shellAsk, sessionID: child }),
             ...permReply(shellAsk.id, child),
             ev("permission.replied", { sessionID: child, requestID: shellAsk.id, reply: "once" }),
+            ev("session.tool.input.started", {
+              ...toolOf(SESSION, shellAsk.source.id, shellAsk.source.messageID),
+              name: "shell",
+            }),
+            ev("session.tool.called", {
+              ...toolOf(SESSION, shellAsk.source.id, shellAsk.source.messageID),
+              name: "shell",
+              input: { command: shellAsk.resources[0] },
+              executed: false,
+            }),
             ev("permission.asked", shellAsk),
             ...req("session.update", {
               sessionID: SESSION,
@@ -2371,11 +2381,19 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         const turn = yield* thread.startTurn("hi", { runtimePolicy: policy("approval-required") });
         const r1 = yield* turn.awaitRequest();
         assert.equal(r1.nativeRequestRef?.nativeId, shellAsk.id);
+        const childApproval = yield* harness.awaitEventOf(
+          "turn_item.updated",
+          ({ turnItem }) => turnItem.type === "approval_request" && turnItem.requestId === r1.id,
+        );
+        assert.notProperty(childApproval.turnItem, "command");
         yield* turn.respond({ requestId: r1.id, decision: "accept" });
-        yield* turn.respond({
-          requestId: (yield* turn.awaitRequest((r) => r.id !== r1.id)).id,
-          decision: "acceptForSession",
-        });
+        const r2 = yield* turn.awaitRequest((r) => r.id !== r1.id);
+        const shellApproval = yield* harness.awaitEventOf(
+          "turn_item.updated",
+          ({ turnItem }) => turnItem.type === "approval_request" && turnItem.requestId === r2.id,
+        );
+        assert.deepPropertyVal(shellApproval.turnItem, "command", { text: "echo FIRST" });
+        yield* turn.respond({ requestId: r2.id, decision: "acceptForSession" });
         const term = yield* turn.awaitTerminal();
         assert.equal(term.status, "failed");
         assert.include(term.failure?.message ?? "", "asked for a link to open");

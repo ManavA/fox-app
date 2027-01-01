@@ -1230,6 +1230,7 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
           title: null,
           completedAt: null,
         };
+        const command = subject?.kind === "shell" ? subject.command : undefined;
         const item: OrchestrationV2TurnItem =
           native.type === "approval"
             ? {
@@ -1244,6 +1245,7 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
                   native.value.subject.target ??
                   native.value.toolName ??
                   "Muse requests permission",
+                ...(command?.trim() ? { command: { text: command } } : {}),
                 options: museApprovalOptions(native.value),
               }
             : {
