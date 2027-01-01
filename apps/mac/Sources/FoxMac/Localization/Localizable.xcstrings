@@ -1,6 +1,78 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Paste as Text": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Als Text einsetzen"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Pegar como texto"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Coller comme texte"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "テキストとしてペースト"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "텍스트로 붙여넣기"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Wklej jako tekst"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Colar como texto"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Вставить как текст"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Klistra in som text"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "粘贴为文本"}}
+    } },
+    "Speech": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Sprachausgabe"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Habla"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Parole"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "スピーチ"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "말하기"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Mowa"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Fala"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Речь"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Tal"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "语音"}}
+    } },
+    "Start Speaking": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Sprachausgabe starten"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Empezar a hablar"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Commencer la lecture"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "読み上げを開始"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "말하기 시작"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Zacznij mówić"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Começar a falar"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Начать произношение"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Börja tala"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "开始朗读"}}
+    } },
+    "Stop Speaking": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Sprachausgabe stoppen"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Dejar de hablar"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Arrêter la lecture"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "読み上げを停止"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "말하기 중단"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Przestań mówić"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Parar de falar"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Остановить произношение"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Sluta tala"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "停止朗读"}}
+    } },
+    "Bring All to Front": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Alle nach vorne bringen"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Traer todo al frente"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Tout ramener au premier plan"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "すべてを手前に移動"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "모두 앞으로 가져오기"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Umieść wszystko na wierzchu"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Trazer todas para a frente"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Все окна на передний план"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Lägg alla överst"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "前置全部窗口"}}
+    } },
+    "Jump to latest": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Zum Neuesten springen"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Ir a lo más reciente"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Aller au plus récent"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "最新へ移動"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "최신으로 이동"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Przejdź do najnowszych"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Ir para o mais recente"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Перейти к последнему"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Hoppa till senaste"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "跳到最新"}}
+    } },
     "Compare with %1$@ in Changes first, so that the lines match.": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Vergleiche in Änderungen zuerst mit %1$@, damit die Zeilen übereinstimmen."}},
       "es": {"stringUnit": {"state": "translated", "value": "Compara primero con %1$@ en Cambios para que las líneas coincidan."}},

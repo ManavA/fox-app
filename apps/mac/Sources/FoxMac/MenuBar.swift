@@ -17,8 +17,10 @@ enum MenuEntry: ExpressibleByStringLiteral, Sendable {
   static let edit: [MenuEntry] = [
     .system("Undo", "undo:", "z"), .system("Redo", "redo:", "Z"), "-",
     .system("Cut", "cut:", "x"), .system("Copy", "copy:", "c"), .system("Paste", "paste:", "v"),
+    .system("Paste as Text", "pasteAsPlainText:", "v", [.command, .option, .shift]), .system("Delete", "delete:"),
     .system("Select All", "selectAll:", "a"), "-",
-    "Find…", "Find Next", "Find Previous",
+    "Find…", "Find Next", "Find Previous", "-",
+    .sub("Speech", [.system("Start Speaking", "startSpeaking:"), .system("Stop Speaking", "stopSpeaking:")]),
   ]
 
   static let bar: [(title: String, entries: [MenuEntry])] = [
@@ -68,7 +70,7 @@ enum MenuEntry: ExpressibleByStringLiteral, Sendable {
     ("Window", [
       .system("Minimize", "performMiniaturize:", "m"), .system("Zoom", "performZoom:"),
       .system("Enter Full Screen", "toggleFullScreen:", "f", [.command, .control]), "-",
-      "Reopen tabs and panes at launch",
+      "Reopen tabs and panes at launch", "-", .system("Bring All to Front", "arrangeInFront:"),
     ]),
     ("Help", [
       "Keyboard shortcuts", "Set Up Fox…", "-",
