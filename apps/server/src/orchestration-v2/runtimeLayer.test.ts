@@ -1267,6 +1267,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
         threadCreatedEvent(
           `${key}:thread`,
           makeThread(threadId, now, {
+            worktreePath: `/tmp/t3-${key}`,
             modelSelection,
             providerInstanceId: modelSelection.instanceId,
           }),
