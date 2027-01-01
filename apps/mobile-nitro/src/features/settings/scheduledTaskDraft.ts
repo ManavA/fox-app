@@ -6,10 +6,12 @@ import {
   scheduledTaskThreadMode,
   type ScheduledTask,
   type ScheduledTaskSendMode,
+  type ScheduledTaskWhenAsleep,
   type ScheduledTaskThreadMode,
 } from "@t3tools/contracts/scheduledTask";
 import type { ServerProviderModel } from "@t3tools/contracts/server";
 import { rebaseMobileScheduledTaskDraft } from "@t3tools/client-runtime/scheduled-task-draft-rebase";
+import { savedWhenAsleep } from "@t3tools/client-runtime/scheduled-task-when-asleep";
 import { withImplicitFastModeDefault } from "@t3tools/shared/model";
 import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
@@ -38,6 +40,7 @@ export type ScheduledTaskDraft = {
   readonly startFromOrigin: boolean;
   readonly runtimeMode: RuntimeMode;
   readonly gateScript: string;
+  readonly whenAsleep: ScheduledTaskWhenAsleep;
 };
 
 export type ScheduledTaskEditorSession = {
@@ -130,6 +133,7 @@ function draftSignature(draft: ScheduledTaskDraft): string {
     draft.startFromOrigin,
     draft.runtimeMode,
     draft.gateScript,
+    draft.whenAsleep,
   ]);
 }
 
@@ -202,6 +206,7 @@ export function createDraft(
     startFromOrigin: true,
     runtimeMode: "full-access",
     gateScript: "",
+    whenAsleep: "run_once",
   };
 }
 
@@ -221,6 +226,7 @@ export function editDraft(task: ScheduledTask): ScheduledTaskDraft {
     enabled: task.enabled,
     runtimeMode: task.runtimeMode,
     gateScript: task.gateScript ?? "",
+    whenAsleep: savedWhenAsleep(task),
   };
 }
 

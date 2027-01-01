@@ -24,6 +24,11 @@ import {
   SCHEDULED_TASK_SEND_MODE_COPY,
   SCHEDULED_TASK_SEND_MODES,
 } from "@t3tools/client-runtime/scheduled-task-send-mode";
+import {
+  SCHEDULED_TASK_WHEN_ASLEEP,
+  SCHEDULED_TASK_WHEN_ASLEEP_LABELS,
+  whenAsleepUpdate,
+} from "@t3tools/client-runtime/scheduled-task-when-asleep";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
   isAtomCommandInterrupted,
@@ -592,6 +597,7 @@ function ScheduledTaskEditor(props: {
     config?.environment.capabilities.oneTimeSchedules === true || task?.schedule.type === "once";
   const offersThreadModes = config?.environment.capabilities.scheduledTaskThreadModes === true;
   const offersGateScripts = config?.environment.capabilities.scheduledTaskGateScripts === true;
+  const offersWhenAsleep = config?.environment.capabilities.scheduledTaskWhenAsleep === true;
 
   const updateDraft = (update: (current: ScheduledTaskDraft) => ScheduledTaskDraft) =>
     updateScheduledTaskEditorDraft(update);
@@ -745,6 +751,7 @@ function ScheduledTaskEditor(props: {
         currentDraft.runtimeMode,
       interactionMode: task?.interactionMode ?? DEFAULT_PROVIDER_INTERACTION_MODE,
       ...(offersGateScripts ? { gateScript: currentDraft.gateScript.trim() || null } : {}),
+      ...(offersWhenAsleep ? whenAsleepUpdate(currentDraft.whenAsleep, task) : {}),
       creationSource: task?.creationSource ?? "mobile",
     };
     submissionPending.current = true;
@@ -1194,6 +1201,30 @@ function ScheduledTaskEditor(props: {
                 );
               })}
             </View>
+            {offersWhenAsleep ? (
+              <ValueRow
+                key="whenAsleep"
+                label={m(msg("If the computer was asleep"))}
+                value={m(SCHEDULED_TASK_WHEN_ASLEEP_LABELS[draft.whenAsleep])}
+                chevron="down"
+                disabled={disabled}
+                menu={
+                  <MenuOverlay
+                    accessibilityTitle={m(msg("If the computer was asleep"))}
+                    items={SCHEDULED_TASK_WHEN_ASLEEP.map((choice) => ({
+                      id: choice,
+                      title: m(SCHEDULED_TASK_WHEN_ASLEEP_LABELS[choice]),
+                      group: "when-asleep",
+                      on: draft.whenAsleep === choice,
+                    }))}
+                    onSelect={(id) => {
+                      const whenAsleep = SCHEDULED_TASK_WHEN_ASLEEP.find((choice) => choice === id);
+                      if (whenAsleep) updateDraft((current) => ({ ...current, whenAsleep }));
+                    }}
+                  />
+                }
+              />
+            ) : null}
           </>
         ) : draft.schedule.mode === "once" ? (
           <ValueRow

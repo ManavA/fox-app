@@ -10,11 +10,13 @@ A scheduled task sends a prompt to an agent at the times you choose. Open **Sche
 4. Choose the folder: the project folder, or a new folder copy for each run.
 5. Save.
 
-Each run is a chat in the sidebar. The computer must be awake at that time, and Fox must run on it.
+Each run is a chat in the sidebar. Fox must run on the computer.
+
+If the computer was asleep at a daily or weekly time, Fox runs the task once, about a minute after it is back. To leave such a time out, choose **Skip** under **If the computer was asleep**. Tasks you made before this choice existed skip until you change them.
 
 ## Change, pause or run now
 
-The switch of a task pauses it. Its menu has **Run now** and **Delete**, and a click on the task opens it to change it. The list shows the last run and the next one.
+The switch of a task pauses it. Its menu has **Run now** and **Delete**, and a click on the task opens it to change it. The list shows the last run and the next one. **History** in the menu shows the runs before.
 
 ## Start a task from another program
 

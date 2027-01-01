@@ -380,6 +380,7 @@ export const make = Effect.gen(function* () {
       scheduledTaskThreadModes: true,
       scheduledTaskSendMode: true,
       scheduledTaskGateScripts: true,
+      scheduledTaskWhenAsleep: true,
       memoryNotes: true,
       sampleProject: true,
       newProjectPlace: true,

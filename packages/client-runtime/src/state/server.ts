@@ -1800,6 +1800,10 @@ export function createServerEnvironmentAtoms<R, E>(
         );
       },
     }),
+    scheduledTaskHistory: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:scheduled-task:history",
+      tag: WS_METHODS.scheduledTasksHistory,
+    }),
     scheduledTaskWebhookDeliveries: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:scheduled-task:webhook-deliveries",
       tag: WS_METHODS.scheduledTasksListWebhookDeliveries,

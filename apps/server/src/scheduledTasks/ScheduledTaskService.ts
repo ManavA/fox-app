@@ -27,6 +27,8 @@ import {
   type ScheduledTaskDeleteResult,
   type ScheduledTaskGetWebhookDeliveryInput,
   type ScheduledTaskGetWebhookDeliveryResult,
+  type ScheduledTaskHistoryInput,
+  type ScheduledTaskHistoryResult,
   type ScheduledTaskListWebhookDeliveriesInput,
   type ScheduledTaskListWebhookDeliveriesResult,
   type ScheduledTaskRotateWebhookTokenInput,
@@ -96,9 +98,12 @@ import {
   isMissedFixedTimeRun,
   isSameSchedule,
   makeSlotCorrections,
+  makeWakeWaits,
+  missedFixedTimes,
   nextScheduledRunAt,
   rezonedFixedTimeSlot,
 } from "./Schedule.ts";
+import { addHistoryEntry, listHistoryEntries } from "./scheduledTaskHistory.ts";
 import {
   redactHeaders,
   redactQuery,
@@ -136,6 +141,8 @@ const isThreadLaunchError = Schema.is(ThreadLaunchService.ThreadLaunchError);
 const isOrchestratorThreadMovedError = Schema.is(OrchestratorThreadMovedError);
 const PROMPT_TOO_LONG = "The filled-in prompt is too long.";
 const GATE_TIMEOUT = "60 seconds";
+// Not executable and not found, from a POSIX shell and from cmd.exe.
+const CHECK_NOT_RUN_CODES: ReadonlySet<number> = new Set([126, 127, 9009]);
 const WEBHOOK_DELIVERY_RETENTION = 50;
 const WEBHOOK_DEDUPE_DELIVERY_RETENTION = 20;
 const WEBHOOK_FILTERED_DELIVERY_RETENTION = 20;
@@ -306,6 +313,7 @@ interface ScheduledTaskRow {
   readonly pending_outcome_message_id: MessageId | null;
   readonly run_count: number;
   readonly gate_script: string | null;
+  readonly when_asleep: string | null;
   readonly webhook_token: string | null;
   readonly webhook_secret: string | null;
 }
@@ -372,6 +380,9 @@ export class ScheduledTaskService extends Context.Service<
     readonly rotateWebhookToken: (
       input: ScheduledTaskRotateWebhookTokenInput,
     ) => Effect.Effect<ScheduledTaskMutationResult, ScheduledTaskError>;
+    readonly history: (
+      input: ScheduledTaskHistoryInput,
+    ) => Effect.Effect<ScheduledTaskHistoryResult, ScheduledTaskError>;
     readonly listWebhookDeliveries: (
       input: ScheduledTaskListWebhookDeliveriesInput,
     ) => Effect.Effect<ScheduledTaskListWebhookDeliveriesResult, ScheduledTaskError>;
@@ -548,6 +559,7 @@ const decodeRow = Effect.fnUntraced(
         : { lastRunInProgress: true }),
       runCount: row.run_count,
       ...(row.gate_script === null ? {} : { gateScript: row.gate_script }),
+      ...(row.when_asleep === null ? {} : { whenAsleep: row.when_asleep }),
       ...(webhook === undefined ? {} : { webhook }),
     });
   },
@@ -705,6 +717,7 @@ export const layer = Layer.effect(
         pending_outcome_message_id,
         run_count,
         gate_script,
+        when_asleep,
         webhook_token,
         webhook_secret
       FROM scheduled_tasks
@@ -753,6 +766,7 @@ export const layer = Layer.effect(
         pending_outcome_message_id,
         run_count,
         gate_script,
+        when_asleep,
         webhook_token,
         webhook_secret
       FROM scheduled_tasks
@@ -862,6 +876,7 @@ export const layer = Layer.effect(
           last_run_error,
           run_count,
           gate_script,
+          when_asleep,
           webhook_token,
           webhook_secret
         )
@@ -891,6 +906,7 @@ export const layer = Layer.effect(
           ${task.lastRunError},
           ${task.runCount},
           ${task.gateScript ?? null},
+          ${task.whenAsleep ?? null},
           ${webhook.token},
           ${webhook.secret}
         WHERE ${requireExisting ? 0 : 1} = 1
@@ -916,6 +932,7 @@ export const layer = Layer.effect(
           runtime_mode = excluded.runtime_mode,
           interaction_mode = excluded.interaction_mode,
           gate_script = excluded.gate_script,
+          when_asleep = excluded.when_asleep,
           link_origin_json = excluded.link_origin_json,
           updated_at = excluded.updated_at,
           -- Keep a next_run_at that a finishing run moved during this save, unless
@@ -1024,6 +1041,26 @@ export const layer = Layer.effect(
           taskError("Could not record schedule task run.", { taskId: input.id, cause }),
         ),
       );
+
+    // The history is a record beside the run, so a failed write must not fail the run.
+    const writeHistory = (entry: Parameters<typeof addHistoryEntry>[1]) =>
+      addHistoryEntry(sql, entry).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not write scheduled task history", {
+            taskId: entry.taskId,
+            cause,
+          }),
+        ),
+      );
+    const missedLine = (
+      kind: "missed" | "ran_late",
+      schedule: ScheduledTask["schedule"],
+      dueAt: DateTime.DateTime,
+      now: DateTime.Zoned,
+    ) => {
+      const { first, last, count } = missedFixedTimes(schedule, dueAt, now);
+      return { kind, at: iso(first), lastAt: iso(last), count };
+    };
 
     const usedOnce = sql`json_extract(schedule_json, '$.type') = 'once'
       AND julianday(last_run_at) >= julianday(json_extract(schedule_json, '$.runAt'))`;
@@ -1550,7 +1587,7 @@ export const layer = Layer.effect(
         Effect.asVoid,
       );
 
-    // Passed: exit 0. Skipped: any other exit. A string: the command could not finish.
+    // Passed: exit 0. Skipped: any other exit. A string: the command could not run or finish.
     const checkGate = Effect.fn("ScheduledTaskService.checkGate")(function* (
       task: ScheduledTask,
       script: string,
@@ -1606,7 +1643,12 @@ export const layer = Layer.effect(
       );
       if (Result.isFailure(result)) return `Gate script could not run: ${result.failure.message}`;
       if (result.success.timedOut) return `Gate script timed out after ${GATE_TIMEOUT}.`;
-      return result.success.code === 0 ? "passed" : "skipped";
+      const { code } = result.success;
+      if (code !== null && CHECK_NOT_RUN_CODES.has(code)) {
+        const said = result.success.stderr.trim().slice(0, 500);
+        return `The check could not run (exit code ${code}).${said ? ` ${said}` : ""}`;
+      }
+      return code === 0 ? "passed" : "skipped";
     });
 
     const runTask = Effect.fn("ScheduledTaskService.runTask")(function* (
@@ -1835,6 +1877,9 @@ export const layer = Layer.effect(
               DateTime.max(startedAt, yield* localNow),
               "gate script did not pass",
               gate === "skipped" ? undefined : gate,
+              gate === "skipped"
+                ? { kind: "nothing_to_do" }
+                : { kind: "check_failed", detail: gate },
             );
             return { task: active, threadId: null, dispatchFailed: false };
           }
@@ -2071,6 +2116,24 @@ export const layer = Layer.effect(
               if (counted.length > 0) written = yield* completion;
             }
           }
+          if (written) {
+            if (trigger === "scheduled" && Option.isSome(parsedNextRunAt)) {
+              const dueAt = parsedNextRunAt.value;
+              if (isMissedFixedTimeRun(active.schedule, dueAt, startedAt)) {
+                yield* writeHistory({
+                  ...missedLine("ran_late", active.schedule, dueAt, startedAt),
+                  taskId: task.id,
+                });
+              }
+            }
+            yield* writeHistory({
+              taskId: task.id,
+              kind: runSucceeded ? "started" : "start_failed",
+              at: startedAtIso,
+              threadId,
+              detail: lastRunError,
+            });
+          }
           // A row recreated mid-run is not this run's, so report what is stored.
           return { recorded: written ? completed : current, written };
         });
@@ -2140,6 +2203,9 @@ export const layer = Layer.effect(
       now: DateTime.DateTime,
       reason = "missed",
       runError?: string,
+      historyLine?: Omit<Parameters<typeof addHistoryEntry>[1], "taskId" | "at"> & {
+        readonly at?: string;
+      },
     ) {
       const next = nextRunAt(task, now, task.nextRunAt);
       yield* Effect.logInfo("Skipping schedule task run", {
@@ -2173,9 +2239,14 @@ export const layer = Layer.effect(
           taskError("Could not reschedule missed schedule task run.", { taskId: task.id, cause }),
         ),
       );
-      if (updated.length > 0) yield* notifyChanged;
+      if (updated.length === 0) return;
+      if (historyLine !== undefined) {
+        yield* writeHistory({ at: iso(now), ...historyLine, taskId: task.id });
+      }
+      yield* notifyChanged;
     });
 
+    const wakeWaits = makeWakeWaits();
     const slotCorrections = makeSlotCorrections();
     // Saved slots are instants, so a zone change leaves them at the old zone's time of day,
     // and a clock that was ahead leaves them further away than the schedule allows.
@@ -2235,6 +2306,7 @@ export const layer = Layer.effect(
         const now = DateTime.setZone(DateTime.makeUnsafe(nowMs), yield* localZone);
         const zone = DateTime.zoneToString(now.zone);
         const clock = slotCorrections.observe(nowMs);
+        wakeWaits.observe(nowMs);
         const previousZone = yield* Ref.get(slotsZone);
         // Until the time catches up, a run started while the clock was ahead can still save its
         // slot. That write ends the idle hint, so quiet polls skip the read.
@@ -2283,6 +2355,11 @@ export const layer = Layer.effect(
           due,
           ({ task, dueAt }) =>
             Effect.suspend(() => {
+              if (task.schedule.type === "fixed_time" && task.whenAsleep === "run_once") {
+                return wakeWaits.ready(task.id, dueAt, nowMs)
+                  ? runTask(task, "scheduled", undefined, dueAt)
+                  : Effect.void;
+              }
               // A missed slot does not skip a later one the server is back in time for.
               const slot = isMissedFixedTimeRun(task.schedule, dueAt, now)
                 ? currentFixedTimeSlot(task.schedule, now)
@@ -2292,7 +2369,11 @@ export const layer = Layer.effect(
                     task,
                     now,
                     "missed",
-                    "Missed a scheduled run because the server was not running at that time.",
+                    // Whoever chose Skip expects this; an older task reports it as before.
+                    task.whenAsleep === "skip"
+                      ? undefined
+                      : "Missed a scheduled run because the server was not running at that time.",
+                    missedLine("missed", task.schedule, dueAt, now),
                   )
                 : runTask(task, "scheduled", undefined, slot);
             }).pipe(
@@ -2349,6 +2430,11 @@ export const layer = Layer.effect(
                   : nextRunAfterRun(task, now);
               const hasIntervalSlot =
                 task.enabled && task.schedule.type === "interval" && Option.isSome(scheduledNext);
+              const hasLateSlot =
+                task.enabled &&
+                task.schedule.type === "fixed_time" &&
+                task.whenAsleep === "run_once" &&
+                Option.isSome(scheduledNext);
               // A one-time run, a still-due fixed-time slot inside its grace period, or an interval
               // run that was due when it started (not a Run now ahead of it) commits its dispatch
               // with an accepted receipt; without one, run it again.
@@ -2361,7 +2447,7 @@ export const layer = Layer.effect(
                       Option.isSome(scheduledNext) &&
                       DateTime.toEpochMillis(scheduledNext.value) <= DateTime.toEpochMillis(slot)
                     ? Option.some(slot)
-                    : hasIntervalSlot &&
+                    : (hasIntervalSlot || hasLateSlot) &&
                         Option.isSome(startedAt) &&
                         DateTime.toEpochMillis(scheduledNext.value) <=
                           DateTime.toEpochMillis(startedAt.value)
@@ -2705,6 +2791,9 @@ export const layer = Layer.effect(
       }
       const gateScript =
         input.gateScript === undefined ? existingTask?.gateScript : input.gateScript;
+      // A task from before this choice keeps skipping until the person changes it.
+      const whenAsleep =
+        input.whenAsleep ?? (existingTask === null ? "run_once" : existingTask.whenAsleep);
       const { createdFrom } = existingTask ?? initial ?? input;
       const linkOrigin = yield* WorkOrigin;
       const task: ScheduledTask = {
@@ -2738,6 +2827,7 @@ export const layer = Layer.effect(
         ...(existingTask?.lastRunInProgress === true ? { lastRunInProgress: true } : {}),
         runCount: existingTask?.runCount ?? 0,
         ...(gateScript == null ? {} : { gateScript }),
+        ...(whenAsleep === undefined ? {} : { whenAsleep }),
       };
       yield* saveTask(
         task,
@@ -3049,6 +3139,15 @@ export const layer = Layer.effect(
       missingFields: Option.getOrElse(decodeMissingFieldsJson(row.missing_fields_json), () => []),
       error: row.error,
     });
+
+    const history: ScheduledTaskService["Service"]["history"] = (input) =>
+      listHistoryEntries(sql, input.id).pipe(
+        NodeSqliteClient.readOnly,
+        Effect.map((entries) => ({ entries })),
+        Effect.mapError((cause) =>
+          taskError("Could not list the task's history.", { taskId: input.id, cause }),
+        ),
+      );
 
     const listWebhookDeliveries: ScheduledTaskService["Service"]["listWebhookDeliveries"] = (
       input,
@@ -3975,6 +4074,7 @@ export const layer = Layer.effect(
       moveThreadTasks,
       runNow,
       rotateWebhookToken,
+      history,
       listWebhookDeliveries,
       getWebhookDelivery,
       triggerWebhook,

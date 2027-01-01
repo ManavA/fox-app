@@ -299,6 +299,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   newProjectPlace: Schema.optionalKey(Schema.Boolean),
   /** Server saves and runs scheduled task `gateScript`; older servers ignore it. */
   scheduledTaskGateScripts: Schema.optionalKey(Schema.Boolean),
+  /** Server saves `whenAsleep` for scheduled tasks and answers `scheduledTasks.history`. */
+  scheduledTaskWhenAsleep: Schema.optionalKey(Schema.Boolean),
   /** Server can transcribe 16 kHz mono PCM audio on the environment machine. */
   voiceTranscription: Schema.optionalKey(Schema.Boolean),
   cloudVoiceTranscription: Schema.optionalKey(Schema.Boolean),

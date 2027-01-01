@@ -250,6 +250,10 @@ export type ScheduledTaskRunStatus = typeof ScheduledTaskRunStatus.Type;
 export const ScheduledTaskSendMode = Schema.Literals(["queue", "auto"]);
 export type ScheduledTaskSendMode = typeof ScheduledTaskSendMode.Type;
 
+/** What a daily or weekly task does with a time the computer slept through. */
+export const ScheduledTaskWhenAsleep = Schema.Literals(["run_once", "skip"]);
+export type ScheduledTaskWhenAsleep = typeof ScheduledTaskWhenAsleep.Type;
+
 export const ScheduledTaskWebhookEndpoint = Schema.Struct({
   path: TrimmedNonEmptyString,
   url: Schema.NullOr(TrimmedNonEmptyString),
@@ -314,6 +318,8 @@ export const ScheduledTask = Schema.Struct({
   runCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   /** Shell command run before each scheduled run; the run starts only if it exits 0. */
   gateScript: Schema.optional(TrimmedNonEmptyString),
+  /** Absent on tasks saved before the choice existed; they skip. */
+  whenAsleep: Schema.optional(ScheduledTaskWhenAsleep),
   webhook: Schema.optional(ScheduledTaskWebhookEndpoint),
   /** Why the task cannot run regardless of `enabled`, such as a managed policy refusing webhooks. */
   blockedByPolicy: Schema.optionalKey(Schema.String),
@@ -367,6 +373,8 @@ export const ScheduledTaskUpsertInput = Schema.Struct({
   interactionMode: ProviderInteractionMode,
   /** Omitted: keep the stored command, or none for a new task. Null clears it. */
   gateScript: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  /** Omitted: keep the stored choice, or `run_once` for a new task. */
+  whenAsleep: Schema.optional(ScheduledTaskWhenAsleep),
   createdBy: Schema.optional(OrchestrationV2Actor),
   creationSource: Schema.optional(OrchestrationV2CreationSource),
   /** Kept from the save that creates the task; later saves do not change it. */
@@ -469,6 +477,32 @@ export const ScheduledTaskGetWebhookDeliveryResult = Schema.Struct({
 });
 export type ScheduledTaskGetWebhookDeliveryResult =
   typeof ScheduledTaskGetWebhookDeliveryResult.Type;
+
+export const ScheduledTaskHistoryEntry = Schema.Struct({
+  id: Schema.Int,
+  /**
+   * `started`, `start_failed`, `nothing_to_do`, `check_failed`, `ran_late` or `missed`. Any
+   * string, so a kind added later doesn't break a client's whole list.
+   */
+  kind: Schema.String,
+  /** When the line's first event happened; for missed times, the first of them. */
+  at: IsoDateTime,
+  lastAt: IsoDateTime,
+  /** How many equal events in a row the line stands for. */
+  count: Schema.Int,
+  threadId: Schema.NullOr(ThreadId),
+  detail: Schema.NullOr(Schema.String),
+});
+export type ScheduledTaskHistoryEntry = typeof ScheduledTaskHistoryEntry.Type;
+
+export const ScheduledTaskHistoryInput = Schema.Struct({ id: ScheduledTaskId });
+export type ScheduledTaskHistoryInput = typeof ScheduledTaskHistoryInput.Type;
+
+export const ScheduledTaskHistoryResult = Schema.Struct({
+  /** Newest first. */
+  entries: Schema.Array(ScheduledTaskHistoryEntry),
+});
+export type ScheduledTaskHistoryResult = typeof ScheduledTaskHistoryResult.Type;
 
 export const ScheduledTaskMutationResult = Schema.Struct({
   task: ScheduledTask,

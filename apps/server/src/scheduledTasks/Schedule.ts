@@ -129,6 +129,54 @@ export function isMissedFixedTimeRun(
   return DateTime.toEpochMillis(now) - DateTime.toEpochMillis(dueAt) > MISSED_FIXED_TIME_GRACE_MS;
 }
 
+const MAX_COUNTED_SLOTS = 1_000;
+
+/** The fixed times from `dueAt` up to `now`, as the first, the last and how many. */
+export function missedFixedTimes(
+  schedule: ScheduledTaskSchedule,
+  dueAt: DateTime.DateTime,
+  now: DateTime.Zoned,
+) {
+  let last = dueAt;
+  let count = 1;
+  for (; count < MAX_COUNTED_SLOTS; count += 1) {
+    const next = nextScheduledRunAt(schedule, DateTime.setZone(last, now.zone));
+    if (next === null || DateTime.toEpochMillis(next) > DateTime.toEpochMillis(now)) break;
+    last = next;
+  }
+  return { first: dueAt, last, count };
+}
+
+const WAKE_WAIT_MS = MINUTE_MS;
+
+/**
+ * Holds a late run for about a minute after the computer wakes or the server starts, so the
+ * network is back first. Only memory: a restart during the wait finds the slot still due.
+ * Call `observe` once per poll, before `ready`.
+ */
+export const makeWakeWaits = () => {
+  let seenMs: number | undefined;
+  const waits = new Map<string, number>();
+  return {
+    observe: (nowMs: number) => {
+      // A gap this long between polls is another sleep, which starts the wait again.
+      if (seenMs !== undefined && Math.abs(nowMs - seenMs) > WAKE_WAIT_MS) waits.clear();
+      seenMs = nowMs;
+    },
+    ready: (id: string, dueAt: DateTime.DateTime, nowMs: number): boolean => {
+      if (nowMs - DateTime.toEpochMillis(dueAt) <= WAKE_WAIT_MS) return true;
+      const since = waits.get(id);
+      if (since === undefined) {
+        waits.set(id, nowMs);
+        return false;
+      }
+      if (nowMs - since < WAKE_WAIT_MS) return false;
+      waits.delete(id);
+      return true;
+    },
+  };
+};
+
 /**
  * Where a slot belongs when the clock that saved it at `savedAt` turned out to be ahead of
  * `now`. Null when the slot stands. An interval slot more than one interval away proves

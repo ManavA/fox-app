@@ -78,6 +78,11 @@ import {
   SCHEDULED_TASK_SEND_MODE_COPY,
   SCHEDULED_TASK_SEND_MODES,
 } from "@t3tools/client-runtime/scheduled-task-send-mode";
+import {
+  SCHEDULED_TASK_WHEN_ASLEEP,
+  SCHEDULED_TASK_WHEN_ASLEEP_LABELS,
+  whenAsleepUpdate,
+} from "@t3tools/client-runtime/scheduled-task-when-asleep";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { usePreparedConnection } from "../../state/session";
 import { buildModelOptions } from "../../lib/modelOptions";
@@ -788,6 +793,7 @@ function TaskForm({
     draft.task?.schedule.type === "once";
   const offersThreadModes = config?.environment.capabilities.scheduledTaskThreadModes === true;
   const offersGateScripts = config?.environment.capabilities.scheduledTaskGateScripts === true;
+  const offersWhenAsleep = config?.environment.capabilities.scheduledTaskWhenAsleep === true;
   const save = async () => {
     const current = readEditor();
     if (!current || current.environmentId !== environmentId) return;
@@ -896,6 +902,7 @@ function TaskForm({
         clampManagedRuntimeMode(config?.managedPolicy, draft.runtimeMode) ?? draft.runtimeMode,
       interactionMode: draft.task?.interactionMode ?? "default",
       ...(offersGateScripts ? { gateScript: draft.gateScript.trim() || null } : {}),
+      ...(offersWhenAsleep ? whenAsleepUpdate(draft.whenAsleep, draft.task) : {}),
       creationSource: draft.task?.creationSource ?? "mobile",
     };
     submissionPending.current = true;
@@ -1306,6 +1313,22 @@ function TaskForm({
                   });
                 }}
               />
+              {offersWhenAsleep ? (
+                <SettingsSelectRow
+                  label={gt`If the computer was asleep`}
+                  value={m(SCHEDULED_TASK_WHEN_ASLEEP_LABELS[draft.whenAsleep])}
+                  borderTop
+                  actions={SCHEDULED_TASK_WHEN_ASLEEP.map((choice) => ({
+                    id: choice,
+                    title: m(SCHEDULED_TASK_WHEN_ASLEEP_LABELS[choice]),
+                    state: choice === draft.whenAsleep ? "on" : undefined,
+                  }))}
+                  onSelect={(id) => {
+                    const whenAsleep = SCHEDULED_TASK_WHEN_ASLEEP.find((choice) => choice === id);
+                    if (whenAsleep) setDraft((current) => ({ ...current, whenAsleep }));
+                  }}
+                />
+              ) : null}
             </>
           ) : draft.schedule.mode === "webhook" && webhookDenial !== undefined && draft.enabled ? (
             <Text className="border-t border-border-subtle px-4 py-3 text-sm text-foreground-muted">
