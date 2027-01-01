@@ -5,7 +5,27 @@ import { page } from "vite-plus/test/browser";
 import "~/index.css";
 import { render } from "../../../test/render";
 import { type TaskListPlan } from "../../session-logic";
-import { ThreadTaskProgress } from "./ThreadDetailsTasks";
+import { ChatProgress } from "./ChatProgress";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { ENVIRONMENT_ID } from "../../../test/fakeEnvironment";
+import { useState } from "react";
+
+function TaskDisclosure({ plan }: { readonly plan: TaskListPlan }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <ChatProgress
+      thread={scopeThreadRef(ENVIRONMENT_ID, plan.threadId)}
+      task={{ plan, current: plan.steps[1]!, position: 2, total: 3, next: plan.steps[2]! }}
+      queued={0}
+      queue={null}
+      workers={undefined}
+      renderWorkers={() => null}
+      workflow={null}
+      open={open}
+      onOpenChange={setOpen}
+    />
+  );
+}
 
 it("shows the current and next task, and opens the list with time used", async () => {
   const plan: TaskListPlan = {
@@ -28,15 +48,7 @@ it("shows the current and next task, and opens the list with time used", async (
   };
   const app = (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-2 bg-background p-3 text-foreground">
-      <ThreadTaskProgress
-        progress={{
-          plan,
-          current: plan.steps[1]!,
-          position: 2,
-          total: 3,
-          next: plan.steps[2]!,
-        }}
-      />
+      <TaskDisclosure plan={plan} />
       <textarea aria-label="Message" className="min-h-20 rounded-lg border border-border p-3" />
     </div>
   );
@@ -44,14 +56,14 @@ it("shows the current and next task, and opens the list with time used", async (
   const disclosure = screen.getByRole("button", { name: /Sketch the new layout.*2 of 3/ });
 
   await expect.element(disclosure).toBeVisible();
-  await expect.element(screen.getByText("Check the layout on a small screen")).toBeVisible();
   await expect
-    .element(screen.getByText("Read the notes", { exact: false }))
-    .not.toBeInTheDocument();
+    .element(screen.getByText("Check the layout on a small screen", { exact: false }))
+    .toBeVisible();
+  await expect.element(page.getByText("Read the notes", { exact: false })).not.toBeInTheDocument();
   await disclosure.click();
-  await expect.element(screen.getByRole("list")).toBeVisible();
-  await expect.element(screen.getByText("Read the notes", { exact: false })).toBeVisible();
-  await expect.element(screen.getByText("42s")).toBeVisible();
+  await expect.element(page.getByRole("list")).toBeVisible();
+  await expect.element(page.getByText("Read the notes", { exact: false })).toBeVisible();
+  await expect.element(page.getByText("42s")).toBeVisible();
 
   if (pictures) {
     for (const [theme, width] of [

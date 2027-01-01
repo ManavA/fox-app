@@ -16193,5 +16193,16 @@
   "2563f38138b478b1": "Nachrichten für die Warteschlange werden gespeichert",
   "cde6bb8b752b89c2": [["count"], " in der Warteschlange · ", ["reason"]],
   "7d7c338c4c40a08c": [["count"], " in der Warteschlange · Als Nächstes: ", ["message"]],
-  "da9f94b14e21abcb": [["count"], " in der Warteschlange"]
+  "da9f94b14e21abcb": [["count"], " in der Warteschlange"],
+  "0341e8124c0953be": [["count", "plural", { "one": "1 Agent arbeitet", "other": [["count"], " Agenten arbeiten"] }]],
+  "15aff6b9e2af824a": "Wettlauf",
+  "2a5a8df8e48a6371": "Fortschritt",
+  "53210d90dfd815d3": ["Schritt ", ["position"], " von ", ["count"]],
+  "75ec802a4eef0f25": "Nachrichten in der Warteschlange",
+  "879e4616c9c496c7": "Agentengruppe",
+  "932b381a96b4b6c6": [["count", "plural", { "one": "1 Agent wartet", "other": [["count"], " Agenten warten"] }]],
+  "bcd02f38680bfe76": [["count", "plural", { "one": "1 Nachricht wartet", "other": [["count"], " Nachrichten warten"] }]],
+  "da54ea53b458a79f": [["count", "plural", { "one": "1 wartet", "other": [["count"], " warten"] }]],
+  "e462e5ad8a0c1254": ["als Nächstes: ", ["name"]],
+  "ec3d1bada80ba638": ["Projekt ", ["position"], " von ", ["count"]]
 }

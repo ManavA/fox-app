@@ -16002,5 +16002,16 @@
   "2563f38138b478b1": "Salvando mensagens na fila",
   "cde6bb8b752b89c2": [["count"], " na fila · ", ["reason"]],
   "7d7c338c4c40a08c": [["count"], " na fila · A seguir: ", ["message"]],
-  "da9f94b14e21abcb": [["count"], " na fila"]
+  "da9f94b14e21abcb": [["count"], " na fila"],
+  "0341e8124c0953be": [["count", "plural", { "one": "1 agente trabalha", "other": [["count"], " agentes trabalham"] }]],
+  "15aff6b9e2af824a": "Corrida",
+  "2a5a8df8e48a6371": "Progresso",
+  "53210d90dfd815d3": ["Etapa ", ["position"], " de ", ["count"]],
+  "75ec802a4eef0f25": "Mensagens na fila",
+  "879e4616c9c496c7": "Equipe de agentes",
+  "932b381a96b4b6c6": [["count", "plural", { "one": "1 agente aguarda", "other": [["count"], " agentes aguardam"] }]],
+  "bcd02f38680bfe76": [["count", "plural", { "one": "1 mensagem na fila", "other": [["count"], " mensagens na fila"] }]],
+  "da54ea53b458a79f": [["count", "plural", { "one": "1 aguarda", "other": [["count"], " aguardam"] }]],
+  "e462e5ad8a0c1254": ["a seguir: ", ["name"]],
+  "ec3d1bada80ba638": ["Projeto ", ["position"], " de ", ["count"]]
 }

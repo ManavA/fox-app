@@ -169,7 +169,9 @@ const browserTestProject = {
   },
   test: {
     name: "browser",
-    include: ["src/**/*.browser.test.{ts,tsx}"],
+    include: namedTestFiles
+      ?.filter((file) => /^apps\/web\/.*\.browser\.test\.tsx?$/.test(file))
+      .map((file) => file.slice("apps/web/".length)) ?? ["src/**/*.browser.test.{ts,tsx}"],
     hookTimeout: 15_000,
     testTimeout: 15_000,
     setupFiles: ["./test/browserSetup.ts"],

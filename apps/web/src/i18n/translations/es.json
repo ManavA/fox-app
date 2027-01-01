@@ -15999,5 +15999,16 @@
   "2563f38138b478b1": "Guardando mensajes en cola",
   "cde6bb8b752b89c2": [["count"], " en cola · ", ["reason"]],
   "7d7c338c4c40a08c": [["count"], " en cola · Siguiente: ", ["message"]],
-  "da9f94b14e21abcb": [["count"], " en cola"]
+  "da9f94b14e21abcb": [["count"], " en cola"],
+  "0341e8124c0953be": [["count", "plural", { "one": "1 agente trabaja", "other": [["count"], " agentes trabajan"] }]],
+  "15aff6b9e2af824a": "Carrera",
+  "2a5a8df8e48a6371": "Progreso",
+  "53210d90dfd815d3": ["Paso ", ["position"], " de ", ["count"]],
+  "75ec802a4eef0f25": "Mensajes en cola",
+  "879e4616c9c496c7": "Enjambre",
+  "932b381a96b4b6c6": [["count", "plural", { "one": "1 agente espera", "other": [["count"], " agentes esperan"] }]],
+  "bcd02f38680bfe76": [["count", "plural", { "one": "1 mensaje en espera", "other": [["count"], " mensajes en espera"] }]],
+  "da54ea53b458a79f": [["count", "plural", { "one": "1 espera", "other": [["count"], " esperan"] }]],
+  "e462e5ad8a0c1254": ["siguiente: ", ["name"]],
+  "ec3d1bada80ba638": ["Proyecto ", ["position"], " de ", ["count"]]
 }

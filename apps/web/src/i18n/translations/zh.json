@@ -15003,5 +15003,16 @@
   "2563f38138b478b1": "正在保存排队消息",
   "cde6bb8b752b89c2": [["count"], " 条消息排队中 · ", ["reason"]],
   "7d7c338c4c40a08c": [["count"], " 条消息排队中 · 下一项：", ["message"]],
-  "da9f94b14e21abcb": [["count"], " 条消息排队中"]
+  "da9f94b14e21abcb": [["count"], " 条消息排队中"],
+  "0341e8124c0953be": [["count", "plural", { "one": "1 个智能体在工作", "other": [["count"], " 个智能体在工作"] }]],
+  "15aff6b9e2af824a": "竞赛",
+  "2a5a8df8e48a6371": "进度",
+  "53210d90dfd815d3": ["第 ", ["position"], " 步，共 ", ["count"], " 步"],
+  "75ec802a4eef0f25": "排队的消息",
+  "879e4616c9c496c7": "智能体团队",
+  "932b381a96b4b6c6": [["count", "plural", { "one": "1 个智能体在等待", "other": [["count"], " 个智能体在等待"] }]],
+  "bcd02f38680bfe76": [["count", "plural", { "one": "1 条消息在等待", "other": [["count"], " 条消息在等待"] }]],
+  "da54ea53b458a79f": [["count", "plural", { "one": "1 个在等待", "other": [["count"], " 个在等待"] }]],
+  "e462e5ad8a0c1254": ["接下来：", ["name"]],
+  "ec3d1bada80ba638": ["第 ", ["position"], " 个项目，共 ", ["count"], " 个"]
 }

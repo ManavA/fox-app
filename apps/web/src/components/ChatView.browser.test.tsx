@@ -1004,7 +1004,7 @@ it("a send leaves a queued message alone that was opened for an edit before it e
   const draftKey = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, thread.id));
   addPreparingComposerImages(draftKey, [image]);
   await userEvent.keyboard("{Enter}");
-  await userEvent.click(page.getByRole("button", { name: /^1 queued\b/ }));
+  await userEvent.click(page.getByRole("button", { name: /^1 message waits$/ }));
   await userEvent.click(page.getByLabelText("Edit queued message"));
   // The placeholder of a queued run whose message is not loaded.
   await expect.element(editor).toHaveTextContent("Queued message");
@@ -1023,19 +1023,46 @@ it("a send leaves a queued message alone that was opened for an edit before it e
   );
 });
 
-it.each([
-  { look: "standard", detail: "brief", width: 390 },
-  { look: "monospace", detail: "normal", width: 900 },
-  { look: "terminal", detail: "everything", width: 900 },
-] as const)(
-  "loads task progress in a $look chat at $width pixels",
-  async ({ look, detail, width }) => {
+const progressCases = (["standard", "monospace", "terminal"] as const).flatMap((look) =>
+  (["brief", "normal", "everything"] as const).map((detail) => ({
+    look,
+    detail,
+    width: detail === "brief" ? 390 : 1100,
+    theme: detail === "normal" ? "dark" : "light",
+  })),
+);
+
+it.each(progressCases)(
+  "keeps progress steady in $look / $detail at $width pixels",
+  async ({ look, detail, width, theme }) => {
+    await import("~/index.css");
     await page.viewport(width, 800);
+    const root = document.documentElement;
+    const themeClasses = {
+      dark: root.classList.contains("dark"),
+      light: root.classList.contains("light"),
+    };
+    using _theme = {
+      [Symbol.dispose]() {
+        root.classList.toggle("dark", themeClasses.dark);
+        root.classList.toggle("light", themeClasses.light);
+      },
+    };
     const base = threadWithHistory("task-progress", 1);
     const run = { ...base.runs[0]!, status: "running" as const, completedAt: null };
     const thread = {
       ...base,
-      runs: [run],
+      runs: [
+        run,
+        {
+          ...run,
+          id: RunId.make("progress-queued-run"),
+          ordinal: 2,
+          userMessageId: MessageId.make("progress-queued-user"),
+          status: "queued" as const,
+          startedAt: null,
+        },
+      ],
       shell: {
         activeRunId: run.id,
         status: "running" as const,
@@ -1069,10 +1096,53 @@ it.each([
         chatDetail: detail,
       });
     });
-    const progress = page.getByRole("button", { name: /Draw the route.*2 of 3.*Check each turn/ });
+    root.classList.toggle("dark", theme === "dark");
+    root.classList.toggle("light", theme === "light");
+    const progress = page.getByRole("button", {
+      name: /Draw the route.*2 of 3.*Check each turn.*1 message waits/,
+    });
     await expect.element(progress).toBeVisible();
+    expect(document.querySelectorAll("[data-chat-progress]")).toHaveLength(1);
+
+    const editor = page.getByTestId("composer-editor");
+    const top = editor.element().getBoundingClientRect().top;
+    const answer = base.items.find((item) => item.type === "assistant_message")!;
+    for (const index of [1, 2, 3]) {
+      const text = `Drawing the route, part ${index}.\n\n${"One more turn to check. ".repeat(index * 22)}`;
+      pushThreadEvent({
+        id: EventId.make(`progress-stream-${index}`),
+        type: "turn-item.updated",
+        threadId: thread.id,
+        occurredAt: answer.updatedAt,
+        payload: { ...answer, status: "running", completedAt: null, text },
+      });
+      await expect
+        .element(page.getByText(`Drawing the route, part ${index}.`, { exact: false }))
+        .toBeVisible();
+      expect(editor.element().getBoundingClientRect().top).toBeCloseTo(top, 0);
+    }
+    const pictures = import.meta.env.VITE_PROGRESS_PICTURES;
+    if (pictures) {
+      await page.screenshot({
+        path: `${pictures}/${look}-${detail}-${theme}-${width}.png`,
+        scale: "css",
+      } as never);
+    }
     await progress.click();
+    await expect.element(page.getByLabelText("Edit queued message")).toBeVisible();
     await expect.element(page.getByText("Read the map", { exact: false })).toBeVisible();
+    const groups = Array.from(
+      document.querySelectorAll('[role="dialog"] section > h3'),
+      (group) => group.textContent,
+    );
+    expect(groups).toEqual(["Tasks", "Queued messages"]);
+    expect(editor.element().getBoundingClientRect().top).toBeCloseTo(top, 0);
+    if (pictures) {
+      await page.screenshot({
+        path: `${pictures}/${look}-${detail}-${theme}-${width}-open.png`,
+        scale: "css",
+      } as never);
+    }
   },
 );
 
@@ -3908,6 +3978,80 @@ it(
       .toBeVisible();
   },
 );
+
+it("scopes progress to each workspace chat and removes it when that run ends", async () => {
+  const running = (name: string) => {
+    const history = threadWithHistory(name, 1);
+    const run = { ...history.runs[0]!, status: "running" as const, completedAt: null };
+    return {
+      ...history,
+      runs: [run],
+      projection: {
+        plans: [
+          {
+            id: PlanId.make(`${name}-plan`),
+            threadId: history.id,
+            nodeId: NodeId.make(`${name}-node`),
+            runId: run.id,
+            reportedByRunId: run.id,
+            kind: "todo_list" as const,
+            status: "active" as const,
+            steps: [{ id: "current", text: `Work for ${name}`, status: "running" as const }],
+          },
+        ],
+      },
+    };
+  };
+  const first = running("first-chat");
+  const second = running("second-chat");
+  using _environment = installFakeEnvironment([first, second]);
+  await page.viewport(1400, 900);
+  await using _app = await openTabsApp(`/${ENVIRONMENT_ID}/${first.id}`);
+  const firstProgress = page
+    .getByRole("region", { name: "Chat", exact: true })
+    .getByRole("button", { name: /Work for first-chat/ });
+  await expect.element(firstProgress).toBeVisible();
+  const project = scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID);
+  const tabId = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, first.id));
+  await act(() =>
+    workspaceLayoutStore.getState().updateLayout((layout) =>
+      updateWorkspaceTab(layout, project, tabId, (tab) =>
+        addWorkspacePalettePane(
+          tab,
+          "side",
+          {
+            kind: "chat",
+            thread: scopeThreadRef(ENVIRONMENT_ID, second.id),
+          },
+          "horizontal",
+        ),
+      ),
+    ),
+  );
+  const side = page.getByRole("region", { name: second.title });
+  const secondProgress = side.getByRole("button", { name: /Work for second-chat/ });
+  await expect.element(secondProgress).toBeVisible();
+  await expect.element(firstProgress).toBeVisible();
+  await expect
+    .element(side.getByRole("button", { name: /Work for first-chat/ }))
+    .not.toBeInTheDocument();
+
+  const endRun = (thread: typeof first, status: "interrupted" | "completed") => {
+    const at = thread.items[0]!.updatedAt;
+    pushThreadEvent({
+      id: EventId.make(`progress-${status}`),
+      type: "run.updated",
+      threadId: thread.id,
+      occurredAt: at,
+      payload: { ...thread.runs[0]!, status, completedAt: at },
+    });
+  };
+  endRun(first, "interrupted");
+  await expect.element(firstProgress).not.toBeInTheDocument();
+  await expect.element(secondProgress).toBeVisible();
+  endRun(second, "completed");
+  await expect.element(secondProgress).not.toBeInTheDocument();
+});
 
 it("offers a finished Codex session in the chat title menu", async () => {
   const codex = ProviderInstanceId.make("codex");

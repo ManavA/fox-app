@@ -1,12 +1,12 @@
 import type { OrchestrationV2PlanStep } from "@t3tools/contracts/orchestrationV2";
 import { CheckIcon, ChevronDownIcon, CircleDotIcon, CircleIcon } from "lucide-react";
 import { msg, useGT, useMessages, type Msg } from "gt-react";
-import { useId, useState } from "react";
+import { useState } from "react";
 
 import { textDirection } from "~/textDirection";
 import { cn } from "../../lib/utils";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
-import type { ActiveTaskProgress, TaskListPlan } from "../../session-logic";
+import type { TaskListPlan } from "../../session-logic";
 import { useNowSecond } from "../../hooks/useNowSecond";
 import { Button } from "../ui/button";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
@@ -105,7 +105,7 @@ function RunningTaskDuration({ startedAt }: { readonly startedAt: string }) {
   );
 }
 
-function TaskSteps({ steps }: { readonly steps: ReadonlyArray<OrchestrationV2PlanStep> }) {
+export function TaskSteps({ steps }: { readonly steps: ReadonlyArray<OrchestrationV2PlanStep> }) {
   const gt = useGT();
   const m = useMessages();
   return (
@@ -160,48 +160,5 @@ function TaskSteps({ steps }: { readonly steps: ReadonlyArray<OrchestrationV2Pla
         </li>
       ))}
     </ul>
-  );
-}
-
-export function ThreadTaskProgress({ progress }: { readonly progress: ActiveTaskProgress }) {
-  const gt = useGT();
-  const [expanded, setExpanded] = useState(false);
-  const listId = useId();
-  const { plan, current, position, total, next } = progress;
-
-  return (
-    <div className="min-w-0" data-thread-task-progress>
-      <button
-        type="button"
-        aria-expanded={expanded}
-        aria-controls={listId}
-        onClick={() => setExpanded((value) => !value)}
-        className="flex min-h-7 w-full min-w-0 items-center gap-2 rounded px-2 text-start text-xs text-muted-foreground hover:bg-muted/50 focus-visible:outline-ring"
-      >
-        <ChevronDownIcon
-          aria-hidden
-          className={cn("size-3 shrink-0 transition-transform", !expanded && "-rotate-90")}
-        />
-        <span
-          className="min-w-0 max-w-[55%] shrink-0 truncate text-foreground/90"
-          dir={textDirection(current.text)}
-        >
-          {current.text}
-        </span>
-        <span className="shrink-0 tabular-nums">{gt`${{ position }} of ${{ count: total }}`}</span>
-        {next ? (
-          <span className="flex min-w-0 shrink items-center gap-1">
-            <span aria-hidden>·</span>
-            <span className="shrink-0">{gt`Next`}</span>
-            <span className="truncate" dir={textDirection(next.text)}>
-              {next.text}
-            </span>
-          </span>
-        ) : null}
-      </button>
-      <div id={listId} hidden={!expanded}>
-        {expanded ? <TaskSteps steps={plan.steps} /> : null}
-      </div>
-    </div>
   );
 }

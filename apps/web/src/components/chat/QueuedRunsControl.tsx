@@ -100,6 +100,7 @@ export function QueuedRunsControl({
   ...props
 }: {
   readonly ref?: Ref<QueuedRunsControlHandle>;
+  readonly disclosure?: { readonly open: boolean; readonly show: () => void };
   readonly canOperateThread: boolean;
   readonly steerShortcut?: KeybindingShortcut | null;
   readonly editShortcutLabel?: string | null;
@@ -135,7 +136,8 @@ export function QueuedRunsControl({
   const join = useAtomCommand(threadEnvironment.joinQueuedRuns);
   const split = useAtomCommand(threadEnvironment.splitQueuedRun);
   const offersJoin = useAtomValue(supportsQueueJoinAtom(props.environmentId));
-  const [expanded, setExpanded] = useState(false);
+  const [localExpanded, setExpanded] = useState(false);
+  const expanded = props.disclosure?.open ?? localExpanded;
   const queueListId = useId();
   const [busyRunId, setBusyRunId] = useState<RunId | null>(null);
   const steerInFlightRef = useRef(false);
@@ -270,7 +272,8 @@ export function QueuedRunsControl({
         return false;
       }
       if (!repeat) {
-        setExpanded(true);
+        if (props.disclosure) props.disclosure.show();
+        else setExpanded(true);
         props.onEditQueuedRun({
           runId: latest.run.id,
           messageId: latest.run.userMessageId,
@@ -383,22 +386,27 @@ export function QueuedRunsControl({
           },
         )}`}
       </span>
-      <button
-        type="button"
-        aria-expanded={expanded}
-        aria-controls={queueListId}
-        onPointerDown={(event) => event.preventDefault()}
-        onClick={() => setExpanded((value) => !value)}
-        className="flex min-h-8 w-full min-w-0 items-center justify-between gap-2 rounded-md px-1 text-start text-xs text-muted-foreground hover:bg-muted pointer-coarse:min-h-11"
-      >
-        <span className="min-w-0 truncate" dir="auto">
-          {summary}
-        </span>
-        <ChevronRightIcon
-          aria-hidden
-          className={cn("size-3 shrink-0 rtl:rotate-180", expanded && "rotate-90 rtl:rotate-90")}
-        />
-      </button>
+      {props.disclosure ? null : (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={queueListId}
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={() => setExpanded((value) => !value)}
+          className="flex min-h-8 w-full min-w-0 items-center justify-between gap-2 rounded-md px-1 text-start text-xs text-muted-foreground hover:bg-muted pointer-coarse:min-h-11"
+        >
+          <span className="min-w-0 truncate" dir="auto">
+            {summary}
+          </span>
+          <ChevronRightIcon
+            aria-hidden
+            className={cn("size-3 shrink-0 rtl:rotate-180", expanded && "rotate-90 rtl:rotate-90")}
+          />
+        </button>
+      )}
+      {expanded && props.disclosure && !props.canOperateThread && heldReason !== null ? (
+        <p className="px-1 text-xs text-muted-foreground">{heldReason}</p>
+      ) : null}
       {expanded && props.canOperateThread && queued.length > 0 ? (
         <QueueBar
           heldReason={workflow?.heldReason ?? null}

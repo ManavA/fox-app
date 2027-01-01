@@ -4,12 +4,9 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { RaceAction, RaceActionResult, Swarm, SwarmWorker } from "@t3tools/contracts/swarm";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT, useMessages } from "gt-react";
-import { useId, useState, type ReactNode } from "react";
-import { ChevronDownIcon } from "lucide-react";
+import { useState } from "react";
 import { swarmProgress } from "@t3tools/client-runtime/state/swarm-progress";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
-import { textDirection } from "~/textDirection";
-import { cn } from "~/lib/utils";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
 import { requestConfirmDialog } from "../../confirmDialog";
@@ -56,14 +53,15 @@ export function ThreadRaces({
     orchestrationEnvironment.swarm.raceAction.permissionAtom(environmentId),
   );
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-  const groups = swarms?.flatMap<{ group: Swarm; progress: WorkerGroupProgress | null }>(
-    (group) => {
-      if (group.leadThreadId !== threadId) return [];
-      const progress = swarmProgress(group.workers);
-      if (progress !== null) return progressOnly ? [{ group, progress }] : [];
-      return !progressOnly && group.race !== undefined ? [{ group, progress }] : [];
-    },
-  );
+  const groups = swarms?.flatMap<{
+    group: Swarm;
+    progress: ReturnType<typeof swarmProgress<SwarmWorker>>;
+  }>((group) => {
+    if (group.leadThreadId !== threadId) return [];
+    const progress = swarmProgress(group.workers);
+    if (progress !== null) return progressOnly ? [{ group, progress }] : [];
+    return !progressOnly && group.race !== undefined ? [{ group, progress }] : [];
+  });
   if (!groups?.length) return null;
 
   return (
@@ -94,64 +92,18 @@ export function ThreadRaces({
         ) : null;
         if (progress === null) return race ? <div key={group.swarmId}>{race}</div> : null;
         return (
-          <WorkerProgress key={group.swarmId} group={group} progress={progress}>
-            {race ?? <SwarmProgressWorkers workers={group.workers} onOpen={onOpen} />}
-          </WorkerProgress>
+          <div key={group.swarmId}>
+            {race ?? (
+              <>
+                <p dir="auto" className="px-2 py-1 text-xs font-medium">
+                  {group.title}
+                </p>
+                <SwarmProgressWorkers workers={group.workers} onOpen={onOpen} />
+              </>
+            )}
+          </div>
         );
       })}
-    </div>
-  );
-}
-
-type WorkerGroupProgress = NonNullable<ReturnType<typeof swarmProgress<SwarmWorker>>>;
-
-function WorkerProgress({
-  group,
-  progress,
-  children,
-}: {
-  readonly group: Swarm;
-  readonly progress: WorkerGroupProgress;
-  readonly children: ReactNode;
-}) {
-  const gt = useGT();
-  const id = useId();
-  const [open, setOpen] = useState(false);
-  const title = progress.current.map((worker) => worker.title).join(", ") || group.title;
-  const { next } = progress;
-  return (
-    <div className="min-w-0" data-worker-progress>
-      <button
-        type="button"
-        aria-controls={id}
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-        className="flex min-h-7 w-full min-w-0 items-center gap-2 rounded px-2 text-start text-xs text-muted-foreground hover:bg-muted/50 focus-visible:outline-ring"
-      >
-        <ChevronDownIcon aria-hidden className={cn("size-3 shrink-0", !open && "-rotate-90")} />
-        <span
-          className="min-w-0 max-w-[50%] truncate text-foreground/90"
-          dir={textDirection(title)}
-        >
-          {title}
-        </span>
-        <span className="shrink-0 tabular-nums">
-          {gt`${{ position: progress.finished }} of ${{ count: progress.total }}`}
-        </span>
-        <span className="shrink-0">{gt`Finished`}</span>
-        {next === null ? null : (
-          <span className="flex min-w-0 shrink items-center gap-1">
-            <span aria-hidden>·</span>
-            <span className="shrink-0">{gt`Next`}</span>
-            <span className="truncate" dir={textDirection(next.title)}>
-              {next.title}
-            </span>
-          </span>
-        )}
-      </button>
-      <div id={id} className="max-h-[40dvh] overflow-auto" hidden={!open}>
-        {open ? children : null}
-      </div>
     </div>
   );
 }

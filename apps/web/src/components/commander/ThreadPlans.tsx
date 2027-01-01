@@ -18,15 +18,7 @@ export function ThreadPlans({
   /** Only the apps that ask for permission, which need the person. */
   readonly askersOnly?: boolean;
 }) {
-  const supported = useServerConfigs().get(environmentId)?.environment.capabilities.plans === true;
-  const { data } = useEnvironmentQuery(
-    supported
-      ? orchestrationEnvironment.plan.subscribe({
-          environmentId,
-          input: threadId === undefined ? {} : { threadId },
-        })
-      : null,
-  );
+  const data = useThreadPlans(environmentId, threadId);
   const plans = data === null || askersOnly ? [] : data.plans;
   const asked = threadId === undefined && data?.askers !== undefined;
   if (data === null || (plans.length === 0 && !asked)) return null;
@@ -35,4 +27,16 @@ export function ThreadPlans({
       <PlanCards environmentId={environmentId} list={{ ...data, plans }} />
     </Suspense>
   );
+}
+
+export function useThreadPlans(environmentId: EnvironmentId, threadId?: ThreadId) {
+  const supported = useServerConfigs().get(environmentId)?.environment.capabilities.plans === true;
+  return useEnvironmentQuery(
+    supported
+      ? orchestrationEnvironment.plan.subscribe({
+          environmentId,
+          input: threadId === undefined ? {} : { threadId },
+        })
+      : null,
+  ).data;
 }

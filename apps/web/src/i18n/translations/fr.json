@@ -16068,5 +16068,16 @@
   "2563f38138b478b1": "Enregistrement des messages en attente",
   "cde6bb8b752b89c2": [["count"], " en attente · ", ["reason"]],
   "7d7c338c4c40a08c": [["count"], " en attente · À suivre : ", ["message"]],
-  "da9f94b14e21abcb": [["count"], " en attente"]
+  "da9f94b14e21abcb": [["count"], " en attente"],
+  "0341e8124c0953be": [["count", "plural", { "one": "1 agent travaille", "other": [["count"], " agents travaillent"] }]],
+  "15aff6b9e2af824a": "Course",
+  "2a5a8df8e48a6371": "Progression",
+  "53210d90dfd815d3": ["Étape ", ["position"], " sur ", ["count"]],
+  "75ec802a4eef0f25": "Messages en attente",
+  "879e4616c9c496c7": "Essaim",
+  "932b381a96b4b6c6": [["count", "plural", { "one": "1 agent attend", "other": [["count"], " agents attendent"] }]],
+  "bcd02f38680bfe76": [["count", "plural", { "one": "1 message en attente", "other": [["count"], " messages en attente"] }]],
+  "da54ea53b458a79f": [["count", "plural", { "one": "1 attend", "other": [["count"], " attendent"] }]],
+  "e462e5ad8a0c1254": ["ensuite : ", ["name"]],
+  "ec3d1bada80ba638": ["Projet ", ["position"], " sur ", ["count"]]
 }

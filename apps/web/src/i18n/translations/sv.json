@@ -15731,5 +15731,16 @@
   "2563f38138b478b1": "Sparar köade meddelanden",
   "cde6bb8b752b89c2": [["count"], " i kö · ", ["reason"]],
   "7d7c338c4c40a08c": [["count"], " i kö · Nästa: ", ["message"]],
-  "da9f94b14e21abcb": [["count"], " i kö"]
+  "da9f94b14e21abcb": [["count"], " i kö"],
+  "0341e8124c0953be": [["count", "plural", { "one": "1 agent arbetar", "other": [["count"], " agenter arbetar"] }]],
+  "15aff6b9e2af824a": "Kapplöpning",
+  "2a5a8df8e48a6371": "Framsteg",
+  "53210d90dfd815d3": ["Steg ", ["position"], " av ", ["count"]],
+  "75ec802a4eef0f25": "Meddelanden i kö",
+  "879e4616c9c496c7": "Agentgrupp",
+  "932b381a96b4b6c6": [["count", "plural", { "one": "1 agent väntar", "other": [["count"], " agenter väntar"] }]],
+  "bcd02f38680bfe76": [["count", "plural", { "one": "1 meddelande väntar", "other": [["count"], " meddelanden väntar"] }]],
+  "da54ea53b458a79f": [["count", "plural", { "one": "1 väntar", "other": [["count"], " väntar"] }]],
+  "e462e5ad8a0c1254": ["härnäst: ", ["name"]],
+  "ec3d1bada80ba638": ["Projekt ", ["position"], " av ", ["count"]]
 }
