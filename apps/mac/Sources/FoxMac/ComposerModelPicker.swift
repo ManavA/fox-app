@@ -967,9 +967,8 @@ struct ModelPickerSection: Identifiable {
   private var traitOrder: [Trait] {
     guard let model = selectedModel, availableSelection else { return [] }
     var order = [Trait]()
+    if model.canChooseThinking(online: online, prompt: prompt, multiple: multiple != nil) { order.append(.thinking) }
     if online {
-      if let thinking = model.thinkingOption, thinking.pickerValues.count > 1,
-        promptThinking?.isInBody != true, multiple == nil || thinking.type == "select" { order.append(.thinking) }
       if multiple == nil && model.speedOption != nil { order.append(.speed) }
       if multiple == nil && !model.moreOptions.isEmpty { order.append(.more) }
     }

@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
   var showsProgram = false
   var files = [Attachment]()
   var uploadedFiles = [Int: FoxKit.Attachment]()
-  var failedUploads = Set<Int>()
+  var failedUploads = [Int: String]()
   var runningUploads = [RunningUpload]()
   var uploadDates = [String: Date]()
   var answers = [String: String]()
@@ -322,8 +322,8 @@ final class Conversation: Surface, NSTextViewDelegate {
   let attach, send, stop: ActionButton
   lazy var draftSendArrow = NSImageView()
   lazy var draftSendSpinner = WorkingSign()
-  private var draftSendBusy: Bool {
-    draft.newChat != nil && (draft.sending || draft.sendHeld || draft.heldAttachmentSend != nil)
+  private var sendBusy: Bool {
+    draft.sending || draft.sendHeld || draft.heldAttachmentSend != nil
   }
   private lazy var draftSendImage: NSImage = {
     let image = NSImage(size: NSSize(width: 14, height: 14), flipped: false) { _ in
@@ -345,6 +345,9 @@ final class Conversation: Surface, NSTextViewDelegate {
   }()
   lazy var composerOverflow = s.button("Composer actions", "ellipsis") { [weak self] in
     self?.showComposerTools()
+  }
+  lazy var terminalThinking = s.button(NativeStrings.text("Thinking"), "brain") { [weak self] in
+    self?.showModelMenu(focusThinking: true)
   }
   lazy var stashButton = s.button("") { [weak self] in self?.takeFromStash() }
   lazy var awayNotice = AwayNotice(s) { [weak self] in
@@ -440,7 +443,8 @@ final class Conversation: Surface, NSTextViewDelegate {
   }
   weak var displayedHolder: Draft?
   var displayed = [Attachment]()
-  var displayedFailedUploads = Set<Int>()
+  var displayedFailedUploads = [Int: String]()
+  var displayedImageWarning = false
   var displayedUploads = [Bool]()
   var hidesDevicePreviews = false
   var nextPrompt: PromptSuggestion?
@@ -456,7 +460,6 @@ final class Conversation: Surface, NSTextViewDelegate {
   }
   var workflowProgressTask: Task<Void, Never>?
   var displaysInlineFile = false
-  lazy var attachmentPersistence = s.label("Draft images may not persist.", -2, s.muted)
   lazy var modelControl: ActionButton = {
     let button = s.button("Choose a model") { [weak self] in self?.showModelMenu() }
     button.setAccessibilityLabel("Model, thinking and speed")
@@ -469,8 +472,6 @@ final class Conversation: Surface, NSTextViewDelegate {
   var noticeNow: () -> Date = { .now }
   #if !FOX_STORE
     let speech = ComposerDictation()
-    var pendingVoiceDownload: String?
-    lazy var cancelVoiceDownload = s.button("Cancel download") { [weak self] in self?.cancelComposerVoiceDownload() }
     lazy var voiceStatus = s.label("", -2, s.muted)
     lazy var microphone = s.button("Dictate", "mic") { [weak self] in self?.toggleDictation() }
     lazy var chatActions = s.button("Chat actions", "ellipsis.circle") { [weak self] in
@@ -851,11 +852,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     for key in missing where draft.answers[key] == nil { recoverUnsentAnswer(key) }
     func waits(_ row: ChatMessage) -> Bool { row.state == .queued && row.role == .user && row.runID != nil }
     func visibleRow(_ row: ChatMessage) -> ChatMessage {
-      guard isRequest(row) else { return row }
-      if case .approval(_, let command, _, _) = row.detail {
-        return row.composerActivitySummary("Approval requested", subject: command)
-      }
-      return row.composerActivitySummary("Input requested", subject: nil)
+      isRequest(row) ? visibleRequest(row) : row
     }
     switch change {
     case .snapshot(let rows):
@@ -908,14 +905,37 @@ final class Conversation: Surface, NSTextViewDelegate {
     refresh()
     updateSuggestions()
   }
+  private var activeComposerRequest: ChatMessage? {
+    pendingComposerRequests.first { draft.answers[$0.id] == nil }
+  }
+
+  private func visibleRequest(_ row: ChatMessage) -> ChatMessage {
+    if case .approval(_, let command, _, _) = row.detail {
+      return row.id == activeComposerRequest?.id
+        ? row.composerActivitySummary("Approval requested", subject: command) : row
+    }
+    return row.composerActivitySummary("Input requested", subject: nil)
+  }
+
+  private func refreshComposerRequest() {
+    let previous = composerRequest.message?.id
+    let request = activeComposerRequest
+    composerRequest.show(request ?? composerPlan)
+    guard previous != request?.id else { return }
+    for row in pendingComposerRequests where row.id == previous || row.id == request?.id {
+      if case .approval = row.detail { transcript.accept(.upsert(visibleRequest(row))) }
+    }
+  }
+
   func refresh() {
     edited?()
     refreshDraftControls()
     if permission.isEnabled { permission.isHidden = false }
     if isHero { permission.font = s.font(-3) }
     refreshDraftStart()
-    composerRequest.show(pendingComposerRequests.first(where: { draft.answers[$0.id] == nil }) ?? composerPlan)
+    refreshComposerRequest()
     composerRequest.enabled = mayReply && online && !draft.sending
+    transcript.approvalsEnabled = composerRequest.enabled
     composerRequest.reason = awayName.map { $0 + " is offline" } ?? replyBlock
     refreshAwayNotice()
     refreshNotice()
@@ -949,7 +969,6 @@ final class Conversation: Surface, NSTextViewDelegate {
         ? "Stop voice input. Return stops and sends. Esc discards the recording." : "Dictate")
       voiceStatus.stringValue = speech.status ?? ""
       voiceStatus.isHidden = voiceStatus.stringValue.isEmpty
-      cancelVoiceDownload.isHidden = pendingVoiceDownload == nil
     #endif
     stop.isEnabled = online && mayReply
     send.isEnabled =
@@ -1006,18 +1025,18 @@ final class Conversation: Surface, NSTextViewDelegate {
     sendingStatus.stringValue = online ? status ?? "" : ""
     if escapeArmed, hint.isHidden, runStatus.isHidden { sendingStatus.stringValue = NativeStrings.text("Esc again to stop") }
     sendingStatus.isHidden = sendingStatus.stringValue.isEmpty
-    let draftSendStatus = draftSendBusy
-      ? (draft.sendHeld || draft.heldAttachmentSend != nil ? "Sending when ready" : "Submitting message") : nil
     let action = draft.pendingLaunch ? "Retry first message"
       : draft.queueEdit != nil ? "Update queued message" : sendQueues ? "Queue message" : working ? "Steer message"
       : draft.newChat != nil ? "Send message" : "Submit message"
-    let label = draftSendStatus ?? status ?? (approval ? "Decline and send" : action)
+    let label = status ?? (approval ? "Decline and send" : action)
     send.setAccessibilityLabel(label)
     let explains = working && label == action && draft.queueEdit == nil && !draft.pendingLaunch
-    send.toolTip = draft.pendingLaunch ? draftRetry.toolTip : !explains ? label
+    send.toolTip = draft.pendingLaunch && !sendBusy ? draftRetry.toolTip : !explains ? label
       : followUpBehavior == .steer ? "Click to steer, \u{2318}-click to queue" : "Click to queue, \u{2318}-click to steer"
-    if draft.newChat == nil { send.image = s.symbol(sendQueues && !approval ? "text.append" : "arrow.up", size: 15)?
-      .withSymbolConfiguration(.init(pointSize: 15, weight: .semibold)) }
+    if draft.newChat == nil {
+      send.image = sendBusy ? nil : s.symbol(sendQueues && !approval ? "text.append" : "arrow.up", size: 15)?
+        .withSymbolConfiguration(.init(pointSize: 15, weight: .semibold))
+    }
     #if !FOX_STORE
       chatActions.isHidden = true
     #endif
@@ -1033,7 +1052,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   private func paintSend(hovering: Bool, pressing: Bool) {
     let arrow = s.symbol("arrow.up", size: 15)?
       .withSymbolConfiguration(.init(pointSize: 15, weight: .semibold))
-    let busy = draftSendBusy && !send.isHidden
+    let busy = sendBusy && !send.isHidden
     draftSendSpinner.isHidden = !busy
     draftSendSpinner.tint = s.muted
     draftSendArrow.isHidden = draft.newChat == nil || send.isEnabled || send.isHidden || busy
@@ -1048,7 +1067,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       draftSendArrow.contentTintColor = s.muted.readable(on: [fill], minimum: s.dark ? 4.8 : 4.5)
       return
     }
-    if !working, send.image == nil { send.image = arrow }
+    if !working, !busy, send.image == nil { send.image = arrow }
     let disabledFill = s.composerSurface.mixed(toward: s.text, amount: 0.12)
     let fill = !send.isEnabled ? disabledFill
       : pressing ? s.accent : hovering ? s.sendHover : s.accent
@@ -1182,6 +1201,10 @@ final class Conversation: Surface, NSTextViewDelegate {
     if draft.loadingFiles > 0 {
       draft.heldAttachmentSend = (id, composerRequest.message?.id, mode, afterSend)
       refresh()
+      return
+    }
+    if afterSend == nil, case .immediate = mode, let moved = moveBalancedDraftForSend() {
+      moved.submit(delivery: mode, afterSend: afterSend)
       return
     }
     let freshContext = draft.freshContext
@@ -1339,16 +1362,13 @@ final class Conversation: Surface, NSTextViewDelegate {
       displayed = []
       previews()
     }
-    let warnsImage = isHero && workspace?.owner?.workspaceKey == nil && draft.files.contains { $0.mime.hasPrefix("image/") }
-    attachmentPersistence.isHidden = !warnsImage
-    let warningHeight: CGFloat = warnsImage ? Measures.composerWarningHeight : 0
     let attachmentHeight: CGFloat = held.files.isEmpty || canInlineFile ? 0 : Measures.composerAttachmentHeight
     let raceHeight: CGFloat = draft.newChat?.raceAgents == nil ? 0 : 24
     let signSpace = s.terminal ? ceil(2 * ("0" as NSString).size(withAttributes: [.font: s.promptFont()]).width) : 0
     let editorInset = Measures.composerEditorInset + signSpace
-    let resting = raceHeight + warningHeight + sessionHeight + attachmentHeight + (bounds.height < Measures.composerCompactThreshold ? Measures.compactComposerHeight : Measures.composerHeight)
+    let resting = raceHeight + sessionHeight + attachmentHeight + (bounds.height < Measures.composerCompactThreshold ? Measures.compactComposerHeight : Measures.composerHeight)
     let extraText = growth(from: resting, textWidth: w - editorInset - Measures.composerEditorInset,
-      top: raceHeight + warningHeight + sessionHeight
+      top: raceHeight + sessionHeight
         + (attachmentHeight == 0 ? Measures.composerTextTop : Measures.composerAttachmentTextTop) + (isHero ? 0 : Measures.promptTopLead))
     let typed = extraText != textGrowth
     if typed { flight = nil }
@@ -1358,16 +1378,25 @@ final class Conversation: Surface, NSTextViewDelegate {
     let noticeHeight = notice.height(for: w)
     let noticeSpace = noticeHeight == 0 ? 0 : noticeHeight + 6
     let statusHeight: CGFloat = isHero || left ? 0 : Measures.composerStatusHeight
-    let awayHeight = isHero && bounds.height >= 470 ? awayRows.height : 0
-    let heroTop = max(118 + awayHeight, floor(bounds.midY - 80 + awayHeight / 2))
-    let base = isHero ? min(heroTop, max(118 + awayHeight, bounds.height - h - 70)) : bounds.height - h - Measures.composerBottomInset - statusHeight
+    let shortHero = isHero && bounds.height < 470 && draft.newChat?.triage == nil
+    let awayHeight = !isHero ? 0 : shortHero ? min(50, awayRows.height) : awayRows.height
+    let groupHeight: CGFloat = draftGroupLabel.isHidden ? 0 : 24
+    let checkoutHeight: CGFloat = checkoutExplanation.isHidden ? 0 : 24
+    let feedbackHeight: CGFloat = draftFeedback == nil ? 0 : 72
+    let footer = max(70, 34 + checkoutHeight + feedbackHeight + noticeSpace)
+    let shortHeading = 36 + groupHeight
+    let heroMinimum = (shortHero ? shortHeading + 12 : 118) + awayHeight
+    let heroTop = max(heroMinimum, floor(bounds.midY - 80 + awayHeight / 2))
+    var base = isHero ? min(heroTop, max(heroMinimum, bounds.height - h - footer))
+      : bounds.height - h - Measures.composerBottomInset - statusHeight
     transcript.isHidden = isHero
     var raised = false
     if isHero {
       let triage = draft.newChat?.triage != nil
-      let inline = !triage && !isScratchChat && hasDraftProject && bounds.width >= 650
+      heroHeading.isHidden = shortHero || !draftStart.isHidden
+      let inline = !shortHero && !triage && !isScratchChat && hasDraftProject && bounds.width >= 650
       let chooseProject = !triage && draft.newChat != nil && !hasDraftProject && !isScratchChat
-      let inlineChoice = chooseProject && bounds.width >= 650
+      let inlineChoice = !shortHero && chooseProject && bounds.width >= 650
       heroHeading.stringValue = NativeStrings.text(triage ? "What went wrong?" : inline ? "What should we build in"
         : hasDraftProject ? "What should we build?" : inlineChoice ? "to start"
         : chooseProject ? (hasPickableDraftProject ? "Choose a project to start" : "Add a project to start")
@@ -1398,7 +1427,13 @@ final class Conversation: Surface, NSTextViewDelegate {
         .size(withAttributes: [.font: titleFont]).width)
       let availableProjectWidth = max(0, w - 16 - (inline || inlineChoice ? headingWidth + 12 : 0))
       let projectWidth = min(availableProjectWidth, ceil(projectText.size().width))
-      if inline || inlineChoice {
+      if shortHero {
+        let scratchWidth = scratchLink.isHidden ? 0 : min(166, ceil(scratchLink.intrinsicContentSize.width) + 12)
+        let width = min(max(0, w - scratchWidth - 12), projectWidth + 18)
+        let leading = floor(bounds.midX - (width + scratchWidth) / 2)
+        put(heroProject, leading, base - shortHeading, width, 27)
+        put(scratchLink, leading + width, base - shortHeading + 2, scratchWidth, 22)
+      } else if inline || inlineChoice {
         let start = floor(bounds.midX - (headingWidth + projectWidth + 8) / 2)
         heroHeading.alignment = .left
         heroProject.alignment = .left
@@ -1420,34 +1455,41 @@ final class Conversation: Surface, NSTextViewDelegate {
         put(triageMachine, x, base - 35, machine, 23)
         put(triageCommand, x + machine + 10, base - 36, command, 23)
       }
-      put(scratchLink, bounds.midX - 116, base - 39, 232, 22)
-      raised = !inline && !scratchLink.isHidden
+      if !shortHero { put(scratchLink, bounds.midX - 116, base - 39, 232, 22) }
+      raised = !shortHero && !inline && !scratchLink.isHidden
       if raised {
         heroHeading.frame.origin.y -= 33
         heroProject.frame.origin.y -= 33
       }
     }
     let composerX = lane.minX
-    var startEnd: CGFloat = 0
     if !draftStart.isHidden {
-      let feedback: CGFloat = draftFeedback == nil ? 0 : 82
-      let room = bounds.height - 24 - feedback - (awayHeight == 0 ? 0 : awayHeight + 24)
-      let height = draftStart.arrange(width: w, room: room)
-      let top = max(12 + (awayHeight == 0 ? 0 : awayHeight + 24), floor((bounds.height - height + awayHeight) / 2))
+      let earliest = 12 + (awayHeight == 0 ? 0 : awayHeight + 10)
+      let gap = 12 + groupHeight
+      let room = bounds.height - earliest - h - footer - gap
+      let height = draftStart.arrange(width: w, room: room, compact: shortHero)
+      let latest = max(earliest, bounds.height - h - footer - gap - height)
+      let centered = floor((bounds.height - height - h - footer + awayHeight) / 2)
+      let top = min(latest, max(earliest, centered))
       put(draftStart, composerX, top, w, height)
-      startEnd = top + height
+      base = top + height + gap
     }
     awayRows.isHidden = awayHeight == 0
-    if awayHeight > 0 { put(awayRows, composerX, draftStart.isHidden ? base - awayHeight - (raised ? 113 : 94) : draftStart.frame.minY - awayHeight - 24, w, awayHeight) }
+    if awayHeight > 0 {
+      let gap = shortHero ? shortHeading + 6 : raised ? 113 : 94
+      let y = draftStart.isHidden ? base - awayHeight - gap : draftStart.frame.minY - awayHeight - 10
+      put(awayRows, composerX, y, w, awayHeight)
+    }
     if isHero && !draftGroupLabel.isHidden {
       draftGroupLabel.alignment = .center
-      put(draftGroupLabel, composerX, draftStart.isHidden ? base - 24 : startEnd + 10, w, 20)
+      put(draftGroupLabel, composerX, base - 24, w, 20)
     }
+    let draftNotesY = base + h + 34
     if isHero && !checkoutExplanation.isHidden {
-      put(checkoutExplanation, composerX + 8, base + h + 34, w - 16, 22)
+      put(checkoutExplanation, composerX + 8, draftNotesY, w - 16, 22)
     }
     if isHero, draftFeedback != nil {
-      let feedbackY = draftStart.isHidden ? base + h + 35 : startEnd + (draftGroupLabel.isHidden ? 16 : 36)
+      let feedbackY = draftNotesY + checkoutHeight
       let retryWidth: CGFloat = draftRetry.isHidden ? 0 : min(w * 0.38, max(105, draftRetry.intrinsicContentSize.width + 16))
       put(draftFeedbackHeading, composerX + 12, feedbackY, w - 24 - retryWidth, 20)
       put(draftFeedbackDetail, composerX + 12, feedbackY + 22, w - 24 - retryWidth, 44)
@@ -1520,8 +1562,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     if awayBar > 0 { put(awayNotice, 0, 0, bounds.width, awayBar) }
     let requests = workerApprovals.height
     if noticeSpace > 0 {
-      let y = !isHero ? base - noticeSpace
-        : (draftStart.isHidden ? base + h + 34 : startEnd + 16) + (draftFeedback == nil ? 0 : 72) + (checkoutExplanation.isHidden ? 0 : 24)
+      let y = !isHero ? base - noticeSpace : draftNotesY + checkoutHeight + feedbackHeight
       put(notice, composerX, y, w, noticeHeight)
     }
     let hasCard = !isHero && composerRequest.message != nil
@@ -1562,7 +1603,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       if subviews.last !== findBar { addSubview(findBar, positioned: .above, relativeTo: nil) }
     }
     put(composer, composerX, base, w, h)
-    composer.isHidden = left || !draftStart.isHidden
+    composer.isHidden = left
     placeComposerLine()
     if editingQueueHeight > 0 {
       composer.put(queueList, 0, 0, w, editingQueueHeight)
@@ -1573,7 +1614,6 @@ final class Conversation: Surface, NSTextViewDelegate {
     freshSessionNote.toolTip = freshSessionNote.stringValue
     composer.put(freshSessionButton, w - 34, 4 + editingQueueHeight, 24, 23)
     if !canInlineFile { composer.put(files, 12, 6 + sessionHeight, w - 24, Measures.composerPicture + 6) }
-    if warnsImage { composer.put(attachmentPersistence, 13, 61 + sessionHeight, w - 26, 17) }
     draftRaceSummary.isHidden = raceHeight == 0
     clearDraftRace.isHidden = raceHeight == 0
     if let agents = draft.newChat?.raceAgents {
@@ -1582,11 +1622,11 @@ final class Conversation: Surface, NSTextViewDelegate {
       }
       draftRaceSummary.stringValue = "Race: " + names.joined(separator: ", ")
       let summaryWidth = min(w - 108, draftRaceSummary.intrinsicContentSize.width)
-      composer.put(draftRaceSummary, 12, warningHeight + sessionHeight + attachmentHeight + 6, summaryWidth, 19)
-      composer.put(clearDraftRace, 18 + summaryWidth, warningHeight + sessionHeight + attachmentHeight + 3, 74, 24)
+      composer.put(draftRaceSummary, 12, sessionHeight + attachmentHeight + 6, summaryWidth, 19)
+      composer.put(clearDraftRace, 18 + summaryWidth, sessionHeight + attachmentHeight + 3, 74, 24)
       clearDraftRace.isEnabled = !draft.sending && !draft.pendingLaunch
     }
-    let textY = raceHeight + warningHeight + sessionHeight
+    let textY = raceHeight + sessionHeight
       + (attachmentHeight == 0 ? Measures.composerTextTop : Measures.composerAttachmentTextTop)
     let textInset = Measures.composerTextInset + signSpace
     let hintY = textY + (isHero ? 2 : Measures.promptTopLead)
@@ -1627,7 +1667,6 @@ final class Conversation: Surface, NSTextViewDelegate {
         - Measures.composerOverflowWidth - 6 - permissionSlot - Measures.composerModelLeadingClearance < actionHeight
       composer.put(microphone, right - Measures.composerMicrophoneWidth, y, Measures.composerMicrophoneWidth, actionHeight)
       composer.put(voiceStatus, 43, y + 5, 119, 19)
-      composer.put(cancelVoiceDownload, 166, y, 113, actionHeight)
       if !microphone.isHidden { overflowRight -= Measures.composerMicrophoneWidth + Measures.composerToolGap }
     #endif
     let trailing = overflowRight - Measures.composerOverflowWidth - 6
@@ -1657,6 +1696,14 @@ final class Conversation: Surface, NSTextViewDelegate {
         modelRight -= slot + 6
       }
     }
+    let visibleThinking = s.terminal && currentModel?.canChooseThinking(online: online, prompt: draft.text) == true
+      && modelRight - Measures.composerModelLeadingClearance > 54
+    terminalThinking.isHidden = !visibleThinking
+    terminalThinking.isEnabled = modelControl.isEnabled
+    if visibleThinking {
+      composer.put(terminalThinking, modelRight - actionHeight, y, actionHeight, actionHeight)
+      modelRight -= actionHeight + 4
+    }
     let modelSpace = max(0, modelRight - Measures.composerModelLeadingClearance)
     if choice === modelControl { updateModelButton(available: modelSpace) }
     let choiceWidth = max(0, min(modelSpace, choice.intrinsicContentSize.width + Measures.composerModelPadding))
@@ -1673,8 +1720,8 @@ final class Conversation: Surface, NSTextViewDelegate {
       y - 2, Measures.sendSize, Measures.sendSize)
     if draft.newChat != nil {
       composer.put(draftSendArrow, send.frame.midX - 7, send.frame.midY - 7, 14, 14)
-      composer.put(draftSendSpinner, send.frame.midX - 8, send.frame.midY - 8, 16, 16)
     }
+    composer.put(draftSendSpinner, send.frame.midX - 8, send.frame.midY - 8, 16, 16)
     composer.put(sendOptions, w - 34, y, 25, actionHeight)
     composer.put(resumeButton, w - Measures.composerResumeWidth - Measures.composerActionInset, y,
       Measures.composerResumeWidth, actionHeight)

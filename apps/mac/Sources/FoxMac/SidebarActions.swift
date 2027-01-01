@@ -514,40 +514,7 @@ extension Workspace {
   }
 
   private func showSidebarProjectSettings(_ project: Project) {
-    #if FOX_STORE
-      guard let window, window.attachedSheet == nil else { return }
-      let canRename = mayOperate(project.id) && server is RemoteServer
-      let form = SettingsForm(s, title: "Project settings", verb: canRename ? "Save" : "Done", language: p.language)
-      form.note(project.path)
-      let name = canRename ? form.field("Project name", value: project.name) : nil
-      if name == nil { form.note(project.name) }
-      if let web = facts(for: project.id).destination.map({ Self.sidebarProjectWebURL(project, destination: $0) }) {
-        form.dialog.button("Open Project Settings in Browser") { [weak form] in
-          form?.dismiss()
-          Outside.open(web)
-        }
-      }
-      form.present(on: window) { [weak self] in
-        guard let self, let name, mayOperate(project.id), let remote = server as? RemoteServer else { return nil }
-        let title = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty, title != project.name else { return nil }
-        runSidebarRequest { try await remote.updatePaletteProject(project.id, title: title) }
-        return nil
-      }
-    #else
-      owner?.root.openSettings(.projects, project: project.id)
-    #endif
-  }
-
-  static func sidebarProjectWebURL(_ project: Project, destination: Destination) -> URL {
-    let path = project.path.trimmingCharacters(in: .whitespacesAndNewlines)
-    let root = path.drop(while: { $0 == "/" }).isEmpty ? path : String(path.reversed().drop(while: { $0 == "/" }).reversed())
-    let key = project.repositoryKey ?? destination.environmentID + ":" + root
-    // A route key can contain a colon and forward slashes, so encode it as one segment.
-    let unreserved = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
-    var components = URLComponents(url: destination.base.appending(path: "projects"), resolvingAgainstBaseURL: false)!
-    components.percentEncodedPath += "/" + (key.addingPercentEncoding(withAllowedCharacters: unreserved) ?? "")
-    return components.url!
+    owner?.root.openSettings(.projects, project: project.id)
   }
 
   func openSidebarProjectTabs(_ project: Project) {

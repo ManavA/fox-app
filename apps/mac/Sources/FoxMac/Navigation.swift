@@ -2245,7 +2245,12 @@ final class Browser: Surface, NSSearchFieldDelegate {
     closeFind = s.button(NativeStrings.text("Close Find"), "xmark") {}
     go = s.button(NativeStrings.text("Open page"), "arrow.right") {}
     more = s.button(NativeStrings.text("More"), "ellipsis") {}
-    empty = s.label(NativeStrings.text("Enter a web address to begin"), -1, s.muted)
+    #if FOX_STORE
+      let addressLabel = NativeStrings.text("Search or enter URL")
+      empty = s.label(addressLabel, -1, s.muted)
+    #else
+      empty = s.label(NativeStrings.text("Enter a web address to begin"), -1, s.muted)
+    #endif
     tryAgain = SoftButton(NativeStrings.text("Try again"), style: s) {}
     tryAgain.isHidden = true
     super.init(frame: .zero)
@@ -2254,8 +2259,13 @@ final class Browser: Surface, NSSearchFieldDelegate {
     empty.maximumNumberOfLines = 0
     empty.lineBreakMode = .byWordWrapping
     tryAgain.run = { [weak self] in self?.loadPage() }
-    address.placeholderString = "https://…"
-    address.setAccessibilityLabel("Web address")
+    #if FOX_STORE
+      address.placeholderString = addressLabel
+      address.setAccessibilityLabel(addressLabel)
+    #else
+      address.placeholderString = "https://…"
+      address.setAccessibilityLabel("Web address")
+    #endif
     address.stringValue = initial
     address.target = self
     address.action = #selector(loadPage)
@@ -2351,7 +2361,7 @@ final class Browser: Surface, NSSearchFieldDelegate {
     if hostWorkspace?.here.destination?.local == false { foreign = true }
     #if FOX_STORE
       guard allowsChatPreview else { return }
-      guard let url = webAddress(address.stringValue) else {
+      guard let url = webAddress(address.stringValue) ?? previewStyle?.browserSearchURL(address.stringValue) else {
         empty.stringValue = "Use an HTTP or HTTPS address"
         empty.isHidden = false
         page?.isHidden = true

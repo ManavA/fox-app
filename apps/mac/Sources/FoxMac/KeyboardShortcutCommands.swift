@@ -244,7 +244,9 @@ extension Conversation {
       guard draft.newChat != nil, case .ready(let branches) = draftBranches,
         let previous = branches.first(where: { !$0.current && $0.worktreePath != nil }) else { return false }
       selectDraftBranch(previous)
-    case "composer.mode": showComposerTools()
+    case "composer.mode":
+      guard permission.isEnabled, let showPermissions = permission.run else { return false }
+      showPermissions()
     case "composer.stash":
       if canStashPrompt { stashPrompt() } else { showStash() }
     case "composer.sendAlternate":
@@ -270,7 +272,7 @@ extension Conversation {
         guard workspace?.focused === self else { return }
         workspace?.cycleTab(1)
       }
-    case "composer.effort": showModelMenu()
+    case "composer.effort": showModelMenu(focusThinking: true)
     case "composer.increaseEffort": changeKeyboardEffort(1)
     case "composer.decreaseEffort": changeKeyboardEffort(-1)
     case "composer.dictation":

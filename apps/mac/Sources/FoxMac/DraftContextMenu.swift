@@ -319,6 +319,7 @@ extension Conversation {
     let menu = DraftFloatingMenu(controller, anchor: anchor, placement: placement, style: s)
     menu.dismiss = { [weak self] in self?.closeDraftFloatingMenu() }
     draftFloatingMenu = menu
+    if controller is DraftProjectPicker { anchor.setAccessibilityExpanded(true) }
     if anchor === heroProject {
       needsLayout = true
     } else if anchor is ActionButton, !(anchor is SoftButton) {
@@ -340,6 +341,7 @@ extension Conversation {
   func closeDraftFloatingMenu(restoreFocus: Bool = true) {
     guard let draftFloatingMenu else { return }
     draftFloatingMenu.anchor?.paint(.clear)
+    if draftFloatingMenu.controller is DraftProjectPicker { draftFloatingMenu.anchor?.setAccessibilityExpanded(false) }
     Motion.leave(draftFloatingMenu)
     needsLayout = true
     self.draftFloatingMenu = nil

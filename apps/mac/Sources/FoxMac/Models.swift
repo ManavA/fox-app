@@ -53,6 +53,12 @@ extension Provider.Model {
     options.first { $0.role == "reasoning" || ["effort", "reasoningEffort", "reasoning", "variant", "reasoning_effort", "thinking_level", "thinking", "thought_level"].contains($0.id) }
   }
 
+  func canChooseThinking(online: Bool, prompt: String, multiple: Bool = false) -> Bool {
+    guard online, let option = thinkingOption, option.pickerValues.count > 1 else { return false }
+    if multiple { return option.type == "select" }
+    return ModelPickerPromptThinking(prompt: prompt, option: option)?.isInBody != true
+  }
+
   func raceEffort(_ selection: FoxModel) -> RaceModelEffort? {
     guard let option = thinkingOption,
       case .choice(let value) = selection.options?.first(where: { $0.id == option.id })?.value,
@@ -409,6 +415,11 @@ extension Conversation {
     let thinking = ModelPickerPromptThinking(prompt: draft.text, option: model?.thinkingOption)?.label
       ?? value.flatMap { model?.effort($0) }
     let speed = value.flatMap { model?.speed($0) }
+    if s.terminal {
+      terminalThinking.setAccessibilityValue(thinking.map { NativeStrings.text($0) })
+      terminalThinking.toolTip = thinking.map { said("Thinking: %1$@", NativeStrings.text($0)) }
+        ?? NativeStrings.text("Thinking")
+    }
     let remembered = catalog.isEmpty ? rememberedModel : nil
     let label = ModelPickerButtonLabel(common: several ?? remembered?.common
       ?? model.map { $0.triggerName(driver: provider?.driver ?? "") } ?? NativeStrings.text("Choose a model"),

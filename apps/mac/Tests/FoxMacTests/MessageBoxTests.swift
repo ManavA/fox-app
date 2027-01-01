@@ -432,6 +432,33 @@ import Testing
     #expect(accepted == ["plan"])
   }
 
+  @Test func terminalComposerOffersASeparateThinkingControl() throws {
+    var preferences = Preferences()
+    preferences.appLook = .terminal
+    let box = try MessageBox(preferences, width: 1080)
+    defer { box.window.close() }
+    box.chat.draft.selection = FoxModel(instanceId: "codex", model: "gpt-5.4")
+    box.settle()
+    let control = try #require(lookViews(box.chat.composer).compactMap { $0 as? ActionButton }.first {
+      $0.accessibilityLabel() == NativeStrings.text("Thinking") && !$0.isHiddenOrHasHiddenAncestor
+    })
+    #expect(control.isEnabled)
+    #expect(!control.frame.intersects(box.chat.modelControl.frame))
+    control.run?()
+    #expect(box.chat.modelPopover?.isShown == true)
+  }
+
+  @Test func theTerminalThinkingControlIsHiddenOffline() throws {
+    var preferences = Preferences()
+    preferences.appLook = .terminal
+    let box = try MessageBox(preferences, width: 1080)
+    defer { box.window.close() }
+    box.chat.draft.selection = FoxModel(instanceId: "codex", model: "gpt-5.4")
+    box.chat.online = false
+    box.settle()
+    #expect(box.chat.terminalThinking.isHidden)
+  }
+
   @Test func theModelButtonNamesThinkingAndShowsFast() throws {
     let box = try MessageBox()
     defer { box.window.close() }
@@ -577,7 +604,7 @@ import Testing
     defer { box.window.close() }
     await box.server.failUpload(true)
     box.chat.append([Attachment(name: "route.txt", text: "north")])
-    await box.until { box.chat.draft.failedUploads == [0] }
+    await box.until { box.chat.draft.failedUploads[0] != nil }
     await box.server.failUpload(false)
     box.chat.retryComposerFile(0)
     await box.until { box.chat.draft.uploadedFiles[0] != nil && box.chat.draft.loadingFiles == 0 }

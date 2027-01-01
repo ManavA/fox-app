@@ -46,12 +46,14 @@ extension Conversation {
     hosts.autoenablesItems = false
     hosts.addItem(withTitle: NativeStrings.text("Run on"), action: nil, keyEquivalent: "").isEnabled = false
     let available = placesWithProject
+    let balancing = draft.newChat?.balancesMachine == true
     if available.count > 1 {
-      hosts.chatAction("Auto balance") { [weak self] in
+      hosts.chatAction("Auto balance", enabled: canBalanceDraft) { [weak self] in
         guard let self, let target = workspace.calmest(available) else { return }
-        moveComposer(to: target.id, matching: draftProject)
+        moveComposer(to: target.id, matching: draftProject, balancing: true)
       }
       hosts.items.last?.image = NSImage(systemSymbolName: "scalemass", accessibilityDescription: nil)
+      hosts.items.last?.state = balancing ? .on : .off
     }
     let addTo = NSMenu(), pins = NSMenu()
     let pinned = workspace.pinnedDraftMachines
@@ -61,22 +63,34 @@ extension Conversation {
     }
     for (index, machine) in ordered.enumerated() {
       if index > 0, pinned.contains(ordered[index - 1].environmentId), !pinned.contains(machine.environmentId) { hosts.addItem(.separator()) }
-      pins.chatAction(machine.label) { [weak workspace] in
+      let isPinned = pinned.contains(machine.environmentId)
+      let togglePin: () -> Void = { [weak workspace] in
         workspace?.pinnedDraftMachines.formSymmetricDifference([machine.environmentId])
         workspace?.changed?()
       }
-      pins.items.last?.state = pinned.contains(machine.environmentId) ? .on : .off
+      pins.chatAction(machine.label, run: togglePin)
+      pins.items.last?.state = isPinned ? .on : .off
       let current = machine.environmentId == here
       let ready = machine.environmentId == workspace.environment(of: nil)
         || workspace.computers.contains { $0.id == machine.environmentId && $0.facts.connected }
       let canConnect = place.permissions.contains("access:write") && machine.access == "full"
       let locked = !current && !ready && !canConnect
       hosts.chatAction(machine.label, enabled: !locked) { [weak self] in
-        if !current { self?.runDraftOn(machine, addProject: false) }
+        guard let self else { return }
+        if current {
+          if balancing { moveComposer(to: ComputerID.computer(id), matching: draftProject) }
+        } else {
+          runDraftOn(machine, addProject: false)
+        }
       }
       hosts.items.last?.image = NSImage(systemSymbolName: current ? "desktopcomputer" : "network", accessibilityDescription: nil)
-      hosts.items.last?.state = current ? .on : .off
+      hosts.items.last?.state = current && !balancing ? .on : .off
       if locked { hosts.items.last?.toolTip = NativeStrings.text("Connect to this computer to run a chat there.") }
+      let pin = NativeStrings.text(isPinned ? "Unpin" : "Pin")
+      hosts.chatAction(pin + " · " + machine.label, run: togglePin)
+      hosts.items.last?.isAlternate = true
+      hosts.items.last?.keyEquivalentModifierMask = .option
+      hosts.items.last?.image = NSImage(systemSymbolName: isPinned ? "pin.slash" : "pin", accessibilityDescription: nil)
       if !current && !locked {
         addTo.chatAction(machine.label) { [weak self] in self?.runDraftOn(machine, addProject: true) }
         addTo.items.last?.image = NSImage(systemSymbolName: "desktopcomputer", accessibilityDescription: nil)
@@ -90,10 +104,30 @@ extension Conversation {
     return hosts
   }
 
+  private var canBalanceDraft: Bool {
+    draft.newChat != nil && draft.files.isEmpty && draft.loadingFiles == 0
+      && !draft.sending && !draft.pendingLaunch && !switchingDraftBranch
+  }
+
+  func moveBalancedDraftForSend() -> Conversation? {
+    guard canBalanceDraft, let choices = draft.newChat, choices.balancesMachine == true,
+      choices.branch == nil, choices.switchTo == nil, choices.worktreePath == nil,
+      choices.triage == nil, choices.repositories == nil, choices.selectedModels == nil, choices.includeChanges != true,
+      choices.raceAgents == nil, !draft.worktreeManuallyChosen,
+      let workspace, let target = workspace.calmest(placesWithProject),
+      target.id != ComputerID.computer(id) else { return nil }
+    moveComposer(to: target.id, matching: draftProject, balancing: true)
+    guard let moved = draft.visible, moved !== self else { return nil }
+    return moved
+  }
+
   /// The connected computers that hold the project of this draft.
   private var placesWithProject: [Workspace.Place] {
     guard let workspace else { return [] }
-    return workspace.places.filter { $0.facts.connected && workspace.project(on: $0.id, like: draftProject) != nil }
+    return workspace.places.filter { place in
+      guard place.facts.connected, let project = workspace.project(on: place.id, like: draftProject) else { return false }
+      return workspace.chatWriteBlock(project.id) == nil
+    }
   }
 
   func loadDraftMachines() {
@@ -149,7 +183,7 @@ extension Conversation {
     }
   }
 
-  func moveComposer(to computer: String?, matching project: Project?, exact: Bool = false) {
+  func moveComposer(to computer: String?, matching project: Project?, exact: Bool = false, balancing: Bool = false) {
     guard !draft.sending, !draft.pendingLaunch, !switchingDraftBranch else { return }
     guard !draft.text.contains("read it inside commands and never print it)") else {
       showDraftFailure(.notice(NativeStrings.text("Remove host-specific secret references before moving the draft.")))
@@ -159,8 +193,14 @@ extension Conversation {
     let destination = exact ? project : workspace.project(on: computer, like: project)
     if computer == ComputerID.computer(id) {
       if let destination { setDraftFolder(destination.path) }
+      if (choices.balancesMachine == true) != balancing {
+        draft.newChat?.balancesMachine = balancing ? true : nil
+        refresh()
+        workspace.changed?()
+      }
       return
     }
+    choices.balancesMachine = balancing ? true : nil
     choices.projectID = destination?.id
     choices.folder = nil
     choices.scratch = nil

@@ -51,6 +51,29 @@ import Testing
     #expect(chat.heroHeading.isHidden && !chat.draftStart.isHidden)
     #expect(!shown(chat.draftStart).filter { !$0.isEmpty }.isEmpty)
     #expect(!chat.send.isEnabled)
+    #expect(!chat.composer.isHidden && chat.editor.isEditable)
+    #expect(chat.hint.stringValue == NativeStrings.text("Ask anything. @ files, $ skills, / commands"))
+    #expect(chat.draftStart.frame.maxY <= chat.composer.frame.minY)
+  }
+
+  @Test func theProjectPickerButtonAnnouncesItsOpenState() throws {
+    let (_, chat) = try draft()
+    #expect(chat.heroProject.accessibilityRole() == .popUpButton)
+    #expect(!chat.heroProject.isAccessibilityExpanded())
+    chat.heroProject.run?()
+    #expect(chat.draftFloatingMenu != nil)
+    #expect(chat.heroProject.isAccessibilityExpanded())
+    chat.closeDraftFloatingMenu(restoreFocus: false)
+    #expect(!chat.heroProject.isAccessibilityExpanded())
+  }
+
+  @Test func scratchLinkShowsTheCurrentNewScratchShortcut() throws {
+    let (workspace, chat) = try draft()
+    workspace.scratchRoot = "/sample/scratch"
+    workspace.sharedKeybindings = try JSONDecoder().decode(SettingsKeybindings.self, from: Data(#"{"keybindings":[]}"#.utf8))
+    chat.refresh()
+    #expect(!chat.scratchLink.isHidden)
+    #expect(chat.scratchLink.toolTip == NativeStrings.text("New chat without a project") + " ⌥⌘N")
   }
 
   @Test func aNarrowWindowPutsTheProjectBelowTheHeadline() throws {
@@ -62,12 +85,35 @@ import Testing
     #expect(chat.bounds.contains(chat.heroProject.frame))
   }
 
-  @Test func aLowWindowKeepsTheHeadlineAboveTheMessage() throws {
+  @Test func aLowWindowKeepsProjectChoiceAboveTheMessage() throws {
     let (_, chat) = try draft()
     chat.frame.size = NSSize(width: 900, height: 320)
     chat.layout()
-    #expect(chat.heroHeading.frame.minY >= 0 && chat.heroHeading.frame.maxY <= chat.composer.frame.minY)
+    #expect(chat.heroHeading.isHidden)
+    #expect(!chat.heroProject.isHidden)
+    #expect(chat.heroProject.frame.minY >= 0 && chat.heroProject.frame.maxY <= chat.composer.frame.minY)
     #expect(chat.composer.frame.maxY <= chat.bounds.height)
+  }
+
+  @Test func shortDraftKeepsTheAwayRowsAndUnsentNoticeInReach() throws {
+    let (workspace, chat) = try draft(size: NSSize(width: 520, height: 360))
+    let now = Date.now
+    let at = now.addingTimeInterval(-120)
+    var result = Chat(id: "result", projectID: trail.id, title: "Review the map", status: .done, updatedAt: at)
+    result.unread = true
+    result.resultAt = at
+    workspace.update(.init(projects: [trail], chats: [result]))
+    workspace.awayLastActive = now.addingTimeInterval(-3600)
+    workspace.becameActiveForComposer(at: now)
+    chat.replaceComposerPrompt("Draw the legend.")
+    chat.draft.notSent = "The connection was lost."
+    chat.refresh()
+    chat.frame.size = NSSize(width: 520, height: 360)
+    chat.layoutSubtreeIfNeeded()
+    #expect(!chat.awayRows.isHidden && chat.bounds.contains(chat.awayRows.frame))
+    #expect(!chat.notice.isHidden && chat.bounds.contains(chat.notice.frame))
+    #expect(chat.notice.frame.minY >= chat.composer.frame.maxY)
+    #expect(chat.awayRows.frame.maxY <= chat.heroProject.frame.minY)
   }
 
   @Test func theBranchMenuSaysThatItLoadsAndMarksEachBranch() throws {
@@ -86,6 +132,40 @@ import Testing
     let words = shown(waiting.view)
     #expect(words.contains("now") && words.filter { $0 == "folder copy" }.count == 1)
     #expect(!words.contains("Loading branches…"))
+  }
+
+  @Test func checkoutMenuIdentifiesCurrentFolderAndLocksNewCopiesWhileSending() throws {
+    let (_, chat) = try draft()
+    chat.draftBranchName = "map-legend"
+    let menu = chat.draftCheckoutMenu()
+    let folder = try #require(menu.item(withTitle: "Project folder"))
+    let copy = try #require(menu.item(withTitle: "New folder copy"))
+    #expect(folder.image != nil && copy.image != nil)
+    if #available(macOS 14.4, *) { #expect(folder.subtitle == "map-legend") }
+    chat.draft.sending = true
+    chat.refresh()
+    #expect(chat.draftCheckoutMenu().item(withTitle: "New folder copy")?.isEnabled == false)
+  }
+
+  @Test func sendControlShowsFolderPreparationAndExistingChatSubmission() throws {
+    let (_, draft) = try draft()
+    draft.draft.newChat?.worktree = true
+    draft.draft.sending = true
+    draft.refresh()
+    draft.layout()
+    #expect(draft.send.accessibilityLabel() == NativeStrings.text("Preparing folder copy"))
+    #expect(draft.send.toolTip == NativeStrings.text("Preparing folder copy"))
+
+    let preferences = Preferences()
+    let chat = Conversation("chat", Draft(preferences), preferences, FixtureServer(), live: false)
+    chat.frame.size = NSSize(width: 900, height: 600)
+    chat.replaceComposerPrompt("Update the notes.")
+    chat.draft.sending = true
+    chat.refresh()
+    chat.layout()
+    #expect(chat.send.accessibilityLabel() == NativeStrings.text("Submitting message"))
+    #expect(!chat.send.isHidden && chat.send.image == nil)
+    #expect(!chat.draftSendSpinner.isHidden && chat.draftSendSpinner.superview === chat.composer)
   }
 
   @Test func theDraftSaysThatAFolderCopyComesWithTheMessage() throws {
@@ -142,9 +222,65 @@ extension NewChatParityTests {
     #expect(alone.draftMachineMenu()?.item(withTitle: "Auto balance") == nil)
   }
 
+  @Test func autoBalancedDraftKeepsTheRouteUntilAMachineIsChosen() throws {
+    let (app, chat) = try twoPlaces([trail])
+    let busy = Chat(id: "busy", projectID: trail.id, title: "Busy", status: .working, updatedAt: .now)
+    app.homeShell = ShellState(projects: [trail], chats: [busy])
+    app.mergeComputers()
+    let auto = NativeStrings.text("Auto balance")
+    try press(chat.draftMachineMenu()?.item(withTitle: auto))
+    let moved = try #require(app.workspace.focused)
+    #expect(moved.draftMachineButton.title == "Desk")
+    #expect(moved.draftMachineButton.accessibilityLabel()?.contains(auto) == true)
+    #expect(moved.draftMachineMenu()?.item(withTitle: auto)?.state == .on)
+    let saved = try #require(moved.draft.newChat)
+    moved.draft.newChat = try JSONDecoder().decode(NewChatChoices.self, from: JSONEncoder().encode(saved))
+    #expect(moved.draftMachineMenu()?.item(withTitle: auto)?.state == .on)
+    try press(moved.draftMachineMenu()?.item(withTitle: "Desk"))
+    #expect(moved.draftMachineMenu()?.item(withTitle: auto)?.state == .off)
+    #expect(moved.draftMachineMenu()?.item(withTitle: "Desk")?.state == .on)
+  }
+
+  @Test func autoBalanceSkipsAReadOnlyComputerBeforeSend() throws {
+    let destination = Destination(base: try #require(URL(string: "https://home.example")), environmentID: "home", local: false)
+    let app = Application(server: FixtureServer(), live: true, destination: destination,
+      defaults: try #require(UserDefaults(suiteName: "FoxDraftRoute." + UUID().uuidString)))
+    defer { app.main.close() }
+    let peer = Computer(Destination(base: try #require(URL(string: "https://desk.example")), environmentID: "desk", local: false), name: "Desk")
+    peer.facts.connected = true
+    peer.facts.permissions = ["orchestration:read"]
+    peer.receivedShell = true
+    peer.shell = ShellState(projects: [trail]).marked("desk")
+    app.computers = [peer]
+    app.workspace.permissions = ["orchestration:operate"]
+    let busy = Chat(id: "busy", projectID: trail.id, title: "Busy", status: .working, updatedAt: .now)
+    app.homeShell = ShellState(projects: [trail], chats: [busy])
+    app.mergeComputers()
+    app.workspace.newChat(trail.id)
+    let chat = try #require(app.workspace.focused)
+    chat.draft.newChat?.balancesMachine = true
+    #expect(app.workspace.chatWriteBlock(ComputerID.join("desk", trail.id)) != nil)
+    let moved = chat.moveBalancedDraftForSend() != nil
+    let retained = app.workspace.focused === chat
+    #expect(!moved)
+    #expect(retained)
+  }
+
+  @Test func theMachineRowOffersAKeyboardPinAction() throws {
+    let (app, chat) = try twoPlaces([trail])
+    let menu = try #require(chat.draftMachineMenu())
+    let index = try #require(menu.items.firstIndex { $0.title == "Desk" })
+    let alternate = try #require(menu.item(at: index + 1))
+    #expect(alternate.isAlternate && alternate.keyEquivalentModifierMask == [.option])
+    let pin = try #require(alternate as? ChatMenuItem)
+    pin.invokeChatAction()
+    #expect(app.workspace.pinnedDraftMachines.contains("desk"))
+    #expect(app.workspace.focused === chat)
+  }
+
   @Test func aPinnedComputerStandsFirstAndStaysPinned() throws {
     let (app, chat) = try twoPlaces([trail])
-    func names(_ menu: NSMenu?) -> [String] { (menu?.items ?? []).filter { $0.submenu == nil }.map { $0.isSeparatorItem ? "-" : $0.title } }
+    func names(_ menu: NSMenu?) -> [String] { (menu?.items ?? []).filter { $0.submenu == nil && !$0.isAlternate }.map { $0.isSeparatorItem ? "-" : $0.title } }
     let before = try #require(chat.draftMachineMenu())
     let pins = try #require(before.item(withTitle: "Pinned computers")?.submenu)
     #expect(pins.items.map(\.title).contains("Desk") && pins.items.allSatisfy { $0.state == .off })

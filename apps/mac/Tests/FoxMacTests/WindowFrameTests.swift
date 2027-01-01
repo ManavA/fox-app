@@ -552,14 +552,6 @@ import Testing
   #expect(String(written) < SidebarDrop.activeKey(second))
 }
 
-@Test @MainActor func windowFrameProjectSettingsRouteKeepsTheProjectKeyInOneSegment() throws {
-  let trail = Project(id: "trail", name: "trail-map", path: "/sample/trail-map")
-  let base = try #require(URL(string: "https://example.test/fox"))
-  let destination = Destination(base: base, environmentID: "sample", local: false)
-  #expect(Workspace.sidebarProjectWebURL(trail, destination: destination).absoluteString
-    == "https://example.test/fox/projects/sample%3A%2Fsample%2Ftrail-map")
-}
-
 @Test @MainActor func windowFrameCanDropIntoAnEmptyPinnedOrActiveSection() throws {
   let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
   let trail = Project(id: "trail", name: "trail-map", path: "/sample/trail-map")

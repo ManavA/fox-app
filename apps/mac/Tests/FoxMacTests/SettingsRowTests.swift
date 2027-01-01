@@ -211,6 +211,25 @@ struct RowCase: Sendable, CustomTestStringConvertible {
   }
 
   #if !FOX_STORE
+    @Test func serverVoiceDownloadBelongsToSettingsAndCanBeCancelledThere() async throws {
+      let fixture = try SettingsPagesFixture(changes: ["voice.models": Self.json("""
+        {"models":[{"id":"model","name":"Plain","state":"downloading","size":1000,"downloaded":420,"active":true}]}
+        """)])
+      await open(fixture, .voice)
+      #expect(fixture.texts.contains("Model for browsers and phones"))
+      #expect(fixture.texts.contains { $0.contains("42 percent downloaded") })
+      try fixture.press("Cancel Plain download")
+      await fixture.settings.hostState.write?.value
+      #expect(await fixture.host.requests("voice.models").contains { $0["action"] == .string("cancel") && $0["id"] == .string("model") })
+
+      let box = try MessageBox()
+      defer { box.window.close() }
+      box.settle()
+      #expect(lookViews(box.chat.composer).compactMap { $0 as? ActionButton }.allSatisfy {
+        $0.accessibilityLabel() != NativeStrings.text("Cancel download")
+      })
+    }
+
     @Test func snapshotRowsSave() async throws {
       let fixture = try SettingsPagesFixture()
       let workspace = fixture.workspace

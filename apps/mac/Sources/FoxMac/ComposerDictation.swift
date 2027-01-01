@@ -147,34 +147,6 @@
   }
 
   extension Conversation {
-    func refreshVoiceDownloads() {
-      guard let remote = server as? RemoteServer else { return }
-      Task {
-        let models = try? await remote.settingsVoiceModels()
-        let download = models?.models.first { ["downloading", "verifying"].contains($0.state) }
-        pendingVoiceDownload = download?.id
-        refresh()
-      }
-    }
-
-    func cancelComposerVoiceDownload() {
-      guard let remote = server as? RemoteServer else { return }
-      Task {
-        do {
-          try await cancelVoiceDownloadWith { id in
-            _ = try await remote.settingsVoiceModels(action: .cancel, id: id)
-          }
-        } catch { report?("Could not cancel the voice download.") }
-      }
-    }
-
-    func cancelVoiceDownloadWith(_ cancel: (String) async throws -> Void) async throws {
-      guard let id = pendingVoiceDownload else { return }
-      try await cancel(id)
-      if pendingVoiceDownload == id { pendingVoiceDownload = nil }
-      refresh()
-    }
-
     func toggleDictation() {
       if speech.active { speech.stop(); return }
       voicePlace = VoicePlace(range: editor.selectedRange())
@@ -199,7 +171,6 @@
         refresh()
       }
       speech.start()
-      refreshVoiceDownloads()
     }
 
     /// Escape takes back what this recording wrote. Words that the person typed stay.

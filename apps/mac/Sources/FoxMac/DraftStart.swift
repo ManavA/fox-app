@@ -1,7 +1,7 @@
 import AppKit
 import FoxKit
 
-/// A new chat before its folder is known. The message box takes its place after the choice.
+/// Project choices for a new chat whose folder is unknown.
 @MainActor final class DraftStart: Surface {
   let create, open, choose, scratch: SoftButton
   private let picture: SoftPicture
@@ -20,6 +20,7 @@ import FoxKit
     super.init(frame: .zero)
     for label in [heading, line] { label.alignment = .center }
     for button in [self.create, self.choose] { button.keyEquivalent = "" }
+    self.choose.setAccessibilityRole(.popUpButton)
     for view in [picture, heading, line, self.choose, self.create, self.open, self.scratch] { addSubview(view) }
   }
 
@@ -41,7 +42,7 @@ import FoxKit
   }
 
   /// Lays the group out for the room and returns its height.
-  func arrange(width: CGFloat, room: CGFloat) -> CGFloat {
+  func arrange(width: CGFloat, room: CGFloat, compact: Bool = false) -> CGFloat {
     let buttons = [choose, create, open].filter { !$0.isHidden }
     let sizes = buttons.map { min(width, $0.intrinsicContentSize.width) }
     let row = sizes.reduce(0, +) + CGFloat(buttons.count - 1) * 10
@@ -50,15 +51,19 @@ import FoxKit
     let capsules = (stacked ? CGFloat(buttons.count) * 38 - 8 : SoftButton.height) + quiet
     let lineHeight = ceil(line.sizeThatFits(NSSize(width: width, height: .greatestFiniteMagnitude)).height)
     let words = 28 + 6 + lineHeight + 20 + capsules
-    picture.isHidden = room < words + 72 + 14
+    heading.isHidden = compact
+    line.isHidden = compact
+    picture.isHidden = compact || room < words + 72 + 14
     var y: CGFloat = 0
     if !picture.isHidden {
       put(picture, floor((width - 72) / 2), 0, 72, 72)
       y = 86
     }
-    put(heading, 0, y, width, 28)
-    put(line, 0, y + 34, width, lineHeight)
-    y += 54 + lineHeight
+    if !compact {
+      put(heading, 0, y, width, 28)
+      put(line, 0, y + 34, width, lineHeight)
+      y += 54 + lineHeight
+    }
     var x = floor((width - row) / 2)
     for (button, size) in zip(buttons, sizes) {
       put(button, stacked ? floor((width - size) / 2) : x, y, size, SoftButton.height)
@@ -97,8 +102,8 @@ extension Conversation {
 
   func refreshDraftStart() {
     let choosing = choosesDraftProject
-    let chosen = composer.isHidden && !choosing && !isLeftCopy
-    composer.isHidden = choosing || isLeftCopy
+    let chosen = !draftStart.isHidden && !choosing && !isLeftCopy
+    composer.isHidden = isLeftCopy
     draftStart.isHidden = !choosing
     if choosing {
       for view in [heroHeading, heroProject, scratchLink, checkout, branch, permission, draftFolder,
@@ -110,7 +115,6 @@ extension Conversation {
     }
     if chosen {
       needsLayout = true
-      Motion.fadeIn(composer)
       let current = window?.firstResponder as? NSView
       if workspace?.focused === self, current.map({ $0.isDescendant(of: draftStart) }) ?? true {
         window?.makeFirstResponder(editor)

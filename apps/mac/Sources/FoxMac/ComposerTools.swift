@@ -81,7 +81,7 @@ extension Conversation {
     if !mayReply { return .readOnly }
     if stoppingRun { return .stopping }
     if draft.sendHeld || draft.heldAttachmentSend != nil { return .waiting }
-    if draft.sending && draft.newChat?.worktree == true && draft.newChat?.worktreePath == nil { return .preparingWorktree }
+    if draft.sending && draft.newChat?.preparesNewWorktree == true { return .preparingWorktree }
     if draft.sending { return .sending }
     return nil
   }
@@ -192,9 +192,10 @@ extension Conversation {
   /// A long Claude history is no longer cached after about an hour, so each token counts in full again.
   var compactOffer: Int? {
     guard !isHero, draft.newChat == nil, !working, !draft.freshContext, !draft.keepFullHistory, draft.queueEdit == nil,
-      !composerRequest.questionActive, !draft.text.hasPrefix("/"), provider?.driver == "claudeAgent",
-      let usage = contextUsage, usage.usedTokens >= 200_000, let last = usage.updatedAt,
-      Date.now.timeIntervalSince(last) > 70 * 60 else { return nil }
+      !composerRequest.questionActive, !draft.text.hasPrefix("/"), let provider, provider.driver == "claudeAgent",
+      let usage = contextUsage, usage.providerInstanceId == nil || usage.providerInstanceId == provider.instanceId,
+      usage.usedTokens >= 200_000, let last = usage.updatedAt,
+      Date.now.timeIntervalSince(last) >= usage.promptCacheLifetime else { return nil }
     return usage.usedTokens
   }
 
@@ -336,6 +337,10 @@ extension Conversation {
       let reason = stashRestoreBlock(item)
       menu.chatAction(item.title, enabled: canRestoreStash && reason == nil) { [weak self] in self?.restoreStash(item.id) }
       if let detail = reason ?? item.detail { menu.items.last?.subtitle(detail) }
+      menu.chatAction(NativeStrings.text("Delete") + " · " + item.title) { [weak self] in self?.deleteStash(item.id) }
+      menu.items.last?.isAlternate = true
+      menu.items.last?.keyEquivalentModifierMask = .option
+      menu.items.last?.image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)
     }
     guard !items.isEmpty else { return menu }
     menu.addItem(.separator())
@@ -482,7 +487,7 @@ extension Conversation {
     let menu = NSMenu()
     menu.appearance = appearance
     guard let run = item.runID else { return menu }
-    chatWriteAction(in: menu, "Send now", enabled: online) { [weak self] in self?.changeQueuedRun(run, action: .start) }
+    chatWriteAction(in: menu, item.queuedStartTitle, enabled: online) { [weak self] in self?.changeQueuedRun(run, action: .start) }
     chatWriteAction(in: menu, "Edit queued message", enabled: online) { [weak self] in self?.beginQueueEdit(item) }
     chatWriteAction(in: menu, "Remove queued message", enabled: online) { [weak self] in self?.changeQueuedRun(run, action: .remove) }
     guard queuedComposerItems.count > 1, let index = queuedComposerItems.firstIndex(where: { $0.runID == run }) else { return menu }

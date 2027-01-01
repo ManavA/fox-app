@@ -30,7 +30,7 @@ extension ProjectFilesView {
       if Self.isText(path) { menu.chatAction("Copy contents") { [weak self] in self?.copyContents(path) } }
       if let addToChat { menu.chatAction("Add to chat") { addToChat(path) } }
     }
-    if !local, !paths.isEmpty {
+    if !paths.isEmpty {
       menu.chatAction(paths.count == 1 ? NativeStrings.text("Save a copy…") : said("Save %1$@ copies…", String(paths.count))) {
         [weak self] in self?.saveCopies(paths)
       }
@@ -41,8 +41,8 @@ extension ProjectFilesView {
       menu.items.last?.state = wraps ? .on : .off
       if bounds.width >= 640 {
         menu.chatAction(folded ? "Show file list" : "Hide file list", enabled: folded || reading) { [weak self] in
-          self?.folded.toggle()
-          self?.needsLayout = true
+          guard let self else { return }
+          setFileTreeHidden(!folded)
         }
       }
     }

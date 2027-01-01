@@ -348,8 +348,10 @@ struct ComputerRouter: Sendable {
   func download(_ path: String, to file: URL, progress: @Sendable (FileFetchProgress) -> Void) async throws {
     try await link.download(path, to: file, progress: progress)
   }
-  func transfer(_ path: String, bytes: Data? = nil, mime: String? = nil) async throws -> Data {
-    try await link.transfer(path, bytes: bytes, mime: mime)
+  func transfer(_ path: String, bytes: Data? = nil, mime: String? = nil,
+    uploadProgress: (@Sendable (Double) -> Void)? = nil
+  ) async throws -> Data {
+    try await link.transfer(path, bytes: bytes, mime: mime, uploadProgress: uploadProgress)
   }
 
   func watch(_ sink: AsyncStream<ConnectionState>.Continuation) async { await link.watch(sink) }

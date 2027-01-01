@@ -440,10 +440,10 @@ extension Draft {
     }
     let uploads = uploadedFiles, failures = failedUploads
     uploadedFiles = [:]
-    failedUploads = []
+    failedUploads = [:]
     for (index, old) in kept.enumerated() {
       uploadedFiles[index] = uploads[old]
-      if failures.contains(old) { failedUploads.insert(index) }
+      failedUploads[index] = failures[old]
     }
     files = kept.map { files[$0] }
   }

@@ -129,6 +129,7 @@ final class PreviewButton: NSButton {
     super.viewDidChangeEffectiveAppearance()
     popover?.appearance = effectiveAppearance
   }
+  var saveMarkup: ((Data) -> Bool)?
   var external: URL?
   var fileDrag: FileDrag?
   override func mouseDown(with event: NSEvent) {
@@ -478,11 +479,11 @@ extension Conversation {
       if draft.files.indices.contains(index), draft.files[index] == file {
         draft.uploadedFiles[index] = result
         draft.uploadDates[result.id] = .now
-        draft.failedUploads.remove(index)
+        draft.failedUploads[index] = nil
       }
       return result
     } catch {
-      if draft.files.indices.contains(index), draft.files[index] == file { draft.failedUploads.insert(index) }
+      if draft.files.indices.contains(index), draft.files[index] == file { draft.failedUploads[index] = error.localizedDescription }
       throw error
     }
   }
@@ -538,8 +539,31 @@ extension Conversation {
     draft.uploadedFiles = draft.uploadedFiles.reduce(into: [:]) { result, entry in
       if entry.key != index { result[entry.key > index ? entry.key - 1 : entry.key] = entry.value }
     }
-    draft.failedUploads = Set(draft.failedUploads.filter { $0 != index }.map { $0 > index ? $0 - 1 : $0 })
+    draft.failedUploads = draft.failedUploads.reduce(into: [:]) { result, entry in
+      if entry.key != index { result[entry.key > index ? entry.key - 1 : entry.key] = entry.value }
+    }
     refresh()
+  }
+
+  private func saveMarkup(_ bytes: Data, at index: Int, replacing original: Attachment, in holder: Draft) -> Bool {
+    guard mayReply, !draft.sending, !draft.pendingLaunch, holder.loadingFiles == 0,
+      fileDraft === holder, holder.files.indices.contains(index), holder.files[index] == original else { return false }
+    var file = original
+    if (file.name as NSString).pathExtension.lowercased() != "png" {
+      file = Attachment(name: (file.name as NSString).deletingPathExtension + ".png", bytes: bytes)
+    } else {
+      file.bytes = bytes
+      file.legacyFile = nil
+    }
+    file = file.scaledImage(resize: resizeImageAttachments)
+    holder.files[index] = file
+    holder.uploadedFiles[index] = nil
+    holder.failedUploads[index] = nil
+    holder.runningUploads.filter { $0.file == original }.forEach { $0.task.cancel() }
+    holder.runningUploads.removeAll { $0.file == original }
+    refresh()
+    startUploads()
+    return true
   }
 
   func previews() {
@@ -547,14 +571,16 @@ extension Conversation {
     files.isHidden = draft.files.isEmpty
     let travelling = draft.files.map(draft.isUploading)
     let hideDevicePreviews = workspace?.p.broadcastMode == true
+    let warnsImages = draft === self.draft && isHero && workspace?.owner?.workspaceKey == nil
     guard displayedHolder !== draft || displayed != draft.files
       || displayedFailedUploads != draft.failedUploads || displayedUploads != travelling
-      || hidesDevicePreviews != hideDevicePreviews else { return }
+      || hidesDevicePreviews != hideDevicePreviews || displayedImageWarning != warnsImages else { return }
     displayedHolder = draft
     hidesDevicePreviews = hideDevicePreviews
     displayedUploads = travelling
     displayed = draft.files
     displayedFailedUploads = draft.failedUploads
+    displayedImageWarning = warnsImages
     let doc = Surface()
     let inline = displaysInlineFile
     let side = Measures.composerPicture
@@ -572,16 +598,33 @@ extension Conversation {
       } else {
         button.show(file.data)
       }
-      let failed = draft.failedUploads.contains(i)
       let remove = s.button("Remove " + file.title, "xmark") { [weak self] in self?.removeComposerFile(i, of: draft, file: file) }
       var width = side
       if picture {
+        if !hidden {
+          button.saveMarkup = { [weak self, weak draft] bytes in
+            guard let self, let draft else { return false }
+            return saveMarkup(bytes, at: i, replacing: file, in: draft)
+          }
+        }
         button.imagePosition = .imageOnly
         if !hidden { button.image = button.image.map { square($0, side: side) } }
         button.setAccessibilityLabel(hidden ? button.toolTip : file.name)
         button.paint(s.raised, s.corner(Measures.controlRadius))
         button.layer?.masksToBounds = true
         doc.put(button, x, 6, side, side)
+        if warnsImages, !hidden {
+          let warning = NativeStrings.text("This image may not be saved with the draft.")
+          button.toolTip = ScreenMask.plain(file.name) + "\n" + warning
+          button.setAccessibilityHelp(warning)
+          if let symbol = s.symbol("exclamationmark.triangle.fill", size: 10) {
+            let marker = NSImageView(image: symbol)
+            marker.contentTintColor = s.text
+            marker.paint(s.raised, s.corner(8), s.line)
+            marker.setAccessibilityElement(false)
+            doc.put(marker, x + 3, side - 13, 16, 16)
+          }
+        }
         remove.image = s.symbol("xmark", size: 9)
         remove.contentTintColor = s.text
         remove.paint(s.raised, s.corner(9), s.line)
@@ -604,10 +647,15 @@ extension Conversation {
         let line = UploadLine(s.accent)
         doc.put(line, x + 4, inline ? 20 : side + 2, width - 8, 2)
       }
-      if failed {
-        let retry = s.button(picture ? "Retry image upload" : "Retry upload", "arrow.clockwise") {
+      if let failure = draft.failedUploads[i] {
+        let title = NativeStrings.text(picture ? "Retry image upload" : "Retry upload")
+        let retry = s.button(title, "arrow.clockwise") {
           [weak self] in self?.retryComposerFile(i, of: draft, file: file)
         }
+        let detail = hidden ? NativeStrings.text("Device screen is hidden.") :
+          [file.name, failure].map { ScreenMask.plain($0) }.joined(separator: "\n")
+        retry.toolTip = title + "\n" + detail
+        retry.setAccessibilityHelp(detail)
         retry.contentTintColor = s.red
         doc.put(retry, x + width + 4, 17, 26, 26)
         width += 30

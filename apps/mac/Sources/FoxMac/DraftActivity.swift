@@ -33,15 +33,21 @@ struct AwayChat {
 final class AwayChatRows: Surface {
   private let style: Style
   private let caption: NSTextField
+  private let scroll = OverlayScroll()
+  private let list = Surface()
   private var rows = [(SidebarAction, NSTextField)]()
   private var snapshot = [String]()
   var height: CGFloat { rows.isEmpty ? 0 : CGFloat(rows.count * 25 + 25) }
 
   init(_ style: Style) {
     self.style = style
-    caption = style.label("While you were away", -2, style.muted, .medium)
+    caption = style.label(NativeStrings.text("While you were away"), -2, style.muted, .medium)
     super.init(frame: .zero)
-    addSubview(caption)
+    scroll.documentView = list
+    scroll.drawsBackground = false
+    scroll.hasVerticalScroller = true
+    scroll.autohidesScrollers = true
+    subviews = [caption, scroll]
   }
 
   required init?(coder: NSCoder) { fatalError() }
@@ -66,12 +72,14 @@ final class AwayChatRows: Surface {
   override func layout() {
     super.layout()
     put(caption, 8, 2, bounds.width - 16, 19)
+    put(scroll, 0, 22, bounds.width, max(0, bounds.height - 22))
+    list.frame.size = NSSize(width: bounds.width, height: CGFloat(rows.count * 25))
     for (index, row) in rows.enumerated() {
-      let y = CGFloat(index * 25 + 22)
+      let y = CGFloat(index * 25)
       let detailWidth = min(bounds.width * 0.5, ceil(row.1.intrinsicContentSize.width) + 8)
-      put(row.0, 0, y, bounds.width, 24)
+      list.put(row.0, 0, y, bounds.width, 24)
       row.0.trailingInset = detailWidth + 8
-      put(row.1, bounds.width - detailWidth - 8, y + 4, detailWidth, 19)
+      list.put(row.1, bounds.width - detailWidth - 8, y + 4, detailWidth, 19)
     }
   }
 }

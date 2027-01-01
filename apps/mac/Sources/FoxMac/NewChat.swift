@@ -26,6 +26,7 @@ struct NewChatChoices: Codable, Equatable {
   var group: NamedChatGroup?
   var triage: TriageDraft?
   var interactionMode: String?
+  var balancesMachine: Bool?
   var selectedModels: [FoxModel]?
   var raceAgents: [DraftRaceAgent]?
   var pendingModelLaunches: [FirstMessage]?
@@ -346,6 +347,7 @@ extension Conversation {
     draft.registeredFolder = false
     draft.newChat?.projectID = id
     draft.newChat?.scratch = nil
+    draft.newChat?.balancesMachine = nil
     draft.newChat?.folder = folder
     draft.newChat?.repositories = nil
     draft.newChat?.pick(nil)
@@ -380,6 +382,21 @@ extension Conversation {
     heroProject.setAccessibilityLabel(heroProject.title)
     let editable = !draft.sending && !draft.pendingLaunch
     heroProject.isEnabled = draft.newChat != nil && editable
+    heroProject.setAccessibilityRole(hasPickableDraftProject || hasDraftProject ? .popUpButton : .button)
+    let scratchShortcut = workspace.flatMap { workspace in
+      workspace.sharedKeybindings.flatMap { config in
+        KeyboardShortcutRows.resolved(config).last { rule in
+          rule.command == "chat.newWithoutProject" && rule.whenAst?.matches(workspace.keybindingContext) != false
+        }
+      }
+    }
+    let scratchTip = scratchShortcut.flatMap { rule in
+      rule.shortcut.binding.map { binding in
+        NativeStrings.text("New chat without a project") + " " + KeyboardShortcutRows.marks(binding.key, flags: binding.flags).joined()
+      }
+    }
+    scratchLink.toolTip = scratchTip
+    draftStart.scratch.toolTip = scratchTip
     heroHeading.isHidden = !empty
     heroProject.isHidden = triage != nil || !empty || (draft.newChat == nil && title == nil)
     let new = draft.newChat != nil
@@ -419,7 +436,7 @@ extension Conversation {
         || (!separateWorktrees && change == nil && (!choices.worktree || choices.worktreePath != nil))
       branch.title = change?.local ?? choices.branch ?? draftBranchName ?? NativeStrings.text("Current branch")
       branch.isEnabled = hasDraftProject && editable && online && !switchingDraftBranch
-      checkout.isEnabled = hasDraftProject && editable && !separateWorktrees && !switchingDraftBranch
+      checkout.isEnabled = canChooseDraftWorkspace
       permission.isEnabled = mayReply && editable && online
     } else {
       checkout.title = NativeStrings.text("Project folder")
@@ -441,8 +458,12 @@ extension Conversation {
     }
     draftMachineButton.isHidden = !new || isScratchChat || (workspace?.draftComputers(for: id).count ?? 0) < 2
     draftMachineButton.isEnabled = editable && online && !switchingDraftBranch
-    draftMachineButton.title = place.name ?? NativeStrings.text("Run on")
-    draftMachineButton.setAccessibilityLabel(NativeStrings.text("Run on") + (place.name.map { ": " + $0 } ?? ""))
+    let runOn = NativeStrings.text("Run on")
+    let machineStatus = runOn + (place.name.map { ": " + $0 } ?? "")
+    let balancing = draft.newChat?.balancesMachine == true ? NativeStrings.text("Auto balance") : nil
+    draftMachineButton.title = place.name ?? runOn
+    draftMachineButton.toolTip = [machineStatus, balancing].compactMap { $0 }.joined(separator: " · ")
+    draftMachineButton.setAccessibilityLabel(draftMachineButton.toolTip)
     updateDraftRepositoryControls()
     if new {
       checkout.image = checkout.title == NativeStrings.text("New folder copy") ? s.symbol("folder.badge.plus", size: 12)
@@ -464,11 +485,7 @@ extension Conversation {
     #endif
     permission.setAccessibilityValue(permission.title)
     hint.font = s.hintFont()
-    hint.stringValue = if new && !canLaunchDraft {
-      NativeStrings.text("Choose a project above to start a chat")
-    } else {
-      NativeStrings.text("Ask anything. @ files, $ skills, / commands")
-    }
+    hint.stringValue = NativeStrings.text("Ask anything. @ files, $ skills, / commands")
     #if !FOX_STORE
       chatActions.isHidden = new
     #endif
@@ -575,14 +592,25 @@ extension Conversation {
     draftCheckoutIsRepo != false || draftRepositories.contains { $0.state == "git" }
   }
 
+  private var canChooseDraftWorkspace: Bool {
+    hasDraftProject && offersDraftWorkspaceChoices && draft.newChat != nil
+      && !draft.sending && !draft.pendingLaunch && !switchingDraftBranch && draft.newChat?.selectedModels == nil
+  }
+
   func draftCheckoutMenu() -> NSMenu {
     let menu = NSMenu()
     menu.appearance = appearance
     menu.autoenablesItems = false
     guard offersDraftWorkspaceChoices else { return menu }
-    menu.chatAction("Project folder") { [weak self] in self?.selectCurrentDraftCheckout() }
+    menu.chatAction("Project folder", enabled: canChooseDraftWorkspace) { [weak self] in self?.selectCurrentDraftCheckout() }
+    menu.items.last?.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
+    if let branch = draftBranchName, let item = menu.items.last as? ChatMenuItem {
+      item.detail = branch
+      item.subtitle(branch)
+    }
     menu.items.last?.state = draft.newChat?.worktree == true ? .off : .on
-    menu.chatAction("New folder copy") { [weak self] in self?.selectNewDraftWorktree() }
+    menu.chatAction("New folder copy", enabled: canChooseDraftWorkspace) { [weak self] in self?.selectNewDraftWorktree() }
+    menu.items.last?.image = NSImage(systemSymbolName: "folder.badge.plus", accessibilityDescription: nil)
     menu.items.last?.state = draft.newChat?.worktree == true && draft.newChat?.worktreePath == nil ? .on : .off
     let previous = workspace?.shell.chats.filter {
       $0.projectID == draft.newChat?.projectID && $0.archivedAt == nil
@@ -590,7 +618,7 @@ extension Conversation {
     }.max { $0.updatedAt < $1.updatedAt }
     if let previous, let path = previous.worktreePath {
       let title = previous.branch.map { said("Previous folder copy (%1$@)", $0) } ?? "Previous folder copy"
-      menu.chatAction(title) { [weak self] in
+      menu.chatAction(title, enabled: canChooseDraftWorkspace) { [weak self] in
         guard let self else { return }
         draft.worktreeManuallyChosen = true
         draft.newChat?.switchTo = nil

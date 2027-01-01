@@ -129,7 +129,6 @@ import AppKit
   static let findInset: CGFloat = 12
   static let findStackedWidth: CGFloat = 240
   static let composerSessionHeight: CGFloat = 25
-  static let composerWarningHeight: CGFloat = 18
   static let composerAttachmentHeight: CGFloat = 60
   static let composerPicture: CGFloat = 48
   static let approvalCommandMaximum: CGFloat = 132

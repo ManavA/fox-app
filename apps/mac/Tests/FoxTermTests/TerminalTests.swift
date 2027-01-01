@@ -607,3 +607,56 @@ private actor QuietSession: TerminalSession {
   #expect(screen.word(from: 0, last: last, end: true) == 2)
   #expect(screen.word(from: 2, last: last, end: true) == 8)
 }
+
+@Test(.timeLimit(.minutes(1))) @MainActor func terminalFileDropReportsMeasuredProgress() async throws {
+  final class DropSession: TerminalSession {
+    let writes = AsyncStream<Data>.makeStream()
+    func events() -> AsyncThrowingStream<TerminalEvent, Error> { AsyncThrowingStream { $0.finish() } }
+    func write(_ data: Data) async throws { writes.continuation.yield(data) }
+    func resize(_ size: TerminalSize) async throws {}
+  }
+  let terminal = TerminalView(frame: NSRect(x: 0, y: 0, width: 420, height: 240))
+  let session = DropSession()
+  terminal.connect(session)
+  defer { terminal.disconnect() }
+  let events = AsyncStream<Double>.makeStream()
+  terminal.onDropProgress = { fraction in
+    if let fraction { events.continuation.yield(fraction) }
+  }
+  terminal.resolveDroppedURL = { _ in "/work/route.zip" }
+  terminal.resolveDroppedUpload = { _, progress in
+    progress(0.42)
+    try await Task.sleep(for: .milliseconds(60))
+    return "/work/route.zip"
+  }
+  var writes = session.writes.stream.makeAsyncIterator()
+  #expect(terminal.insertDroppedFiles([URL(filePath: "/sample/route.zip")]))
+  _ = try #require(await writes.next())
+  events.continuation.finish()
+  var observed = events.stream.makeAsyncIterator()
+  #expect(await observed.next() == 0.42)
+}
+
+@Test @MainActor func pastedPNGUsesTheProgressResolver() async throws {
+  final class PasteSession: TerminalSession {
+    func events() -> AsyncThrowingStream<TerminalEvent, Error> { AsyncThrowingStream { $0.finish() } }
+    func write(_ data: Data) async throws {}
+    func resize(_ size: TerminalSize) async throws {}
+  }
+  let terminal = TerminalView(frame: NSRect(x: 0, y: 0, width: 420, height: 240))
+  let session = PasteSession()
+  terminal.connect(session)
+  defer { terminal.disconnect() }
+  let png = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1, pixelsHigh: 1,
+    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+    bytesPerRow: 4, bitsPerPixel: 32)?.representation(using: .png, properties: [:]))
+  var upload: Data?
+  terminal.resolveDroppedUpload = { url, progress in
+    upload = try Data(contentsOf: url)
+    progress(1)
+    return "/work/clipboard.png"
+  }
+  terminal.paste(text: nil) { png }
+  for _ in 0..<30 where upload == nil { try await Task.sleep(for: .milliseconds(10)) }
+  #expect(upload == png)
+}

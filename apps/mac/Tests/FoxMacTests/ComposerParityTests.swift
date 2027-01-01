@@ -136,7 +136,7 @@ import Testing
   rows.show([try #require(AwayChat(result))]) { opened = $0 }
   rows.frame.size = NSSize(width: 700, height: 80)
   rows.layout()
-  let action = try #require(rows.subviews.compactMap { $0 as? SidebarAction }.first)
+  let action = try #require(lookViews(rows).compactMap { $0 as? SidebarAction }.first)
   action.performClick(nil)
   #expect(opened == "done")
   #expect(rows.subviews.compactMap { $0 as? NSTextField }.contains { $0.stringValue == "While you were away" })
@@ -190,7 +190,7 @@ import Testing
     _ = try await chat.uploadComposerFile(1) { _ in throw FoxClientError.rejected("Upload failed") }
     Issue.record("The artificial upload should fail")
   } catch {}
-  #expect(draft.failedUploads == [1])
+  #expect(draft.failedUploads[1]?.contains("Upload failed") == true)
   let reference = FoxKit.Attachment(type: .image, id: "saved", name: "two.png", mimeType: "image/png", sizeBytes: 2)
   let restored = try await chat.uploadComposerFile(1) { _ in reference }
   let cached = try await chat.uploadComposerFile(1) { _ in throw FoxClientError.invalidFrame }
@@ -441,7 +441,9 @@ import Testing
   chat.layout()
   #expect(chat.isHero)
   #expect(draft.files.first?.mime == "image/png")
-  #expect(!chat.attachmentPersistence.isHidden)
+  let document = try #require(chat.files.documentView)
+  let image = try #require(lookViews(document).compactMap { $0 as? PreviewButton }.first)
+  #expect(image.accessibilityHelp() == NativeStrings.text("This image may not be saved with the draft."))
   let wav = Data([
     82, 73, 70, 70, 44, 0, 0, 0, 87, 65, 86, 69, 102, 109, 116, 32, 16, 0, 0, 0,
     1, 0, 1, 0, 64, 31, 0, 0, 128, 62, 0, 0, 2, 0, 16, 0,
@@ -454,18 +456,10 @@ import Testing
 }
 
 #if !FOX_STORE
-  @Test @MainActor func composerVoiceSavingAndDownloadCancellation() async throws {
+  @Test @MainActor func composerVoiceSavingAndCompletionStatus() {
     #expect(ComposerDictation.status(saving: true, feedback: nil) == "Saving…")
     #expect(ComposerDictation.completionNotice(heardSpeech: false) == "No speech heard")
     #expect(ComposerDictation.completionNotice(heardSpeech: true) == nil)
-    let chat = Conversation("draft", Draft(Preferences()), Preferences(), FixtureServer(), live: false)
-    chat.pendingVoiceDownload = "sample-model"
-    chat.refresh()
-    #expect(!chat.cancelVoiceDownload.isHidden)
-    var cancelled: String?
-    try await chat.cancelVoiceDownloadWith { cancelled = $0 }
-    #expect(cancelled == "sample-model")
-    #expect(chat.cancelVoiceDownload.isHidden)
   }
 #endif
 
@@ -1496,4 +1490,126 @@ extension DraftServerProbe: DraftWorktreeSettingsReader {
   #expect(chat.draft.newChat?.selectedModels == nil)
   #expect(chat.draft.selection == second)
   #expect(chat.modelPicker(multiple: ModelPickerMultiple([first])).chooseSeveral == nil)
+}
+
+@Test @MainActor func composerModeShortcutRunsPermissionControl() throws {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  workspace.newChat("trail-map")
+  let chat = try #require(workspace.focused)
+  var opened = false
+  chat.permission.run = { opened = true }
+  chat.permission.isEnabled = true
+  #expect(chat.runComposerKeyboardCommand("composer.mode"))
+  #expect(opened)
+  chat.permission.isEnabled = false
+  opened = false
+  #expect(!chat.runComposerKeyboardCommand("composer.mode"))
+  #expect(!opened)
+}
+
+@Test @MainActor func queuedComposerNamesTheChoiceToRunBeforeUpdating() throws {
+  let preferences = Preferences()
+  let chat = Conversation("chat", Draft(preferences), preferences, FixtureServer(), live: false)
+  let longPrompt = String(repeating: "Review every folder. ", count: 25)
+  var waiting = ChatMessage.outgoing(id: "one", text: longPrompt, attachments: [])
+  waiting.runID = "run-one"
+  waiting.state = .queued
+  waiting.queue = QueuedTurn(waitsForUpdate: true)
+  var ready = ChatMessage.outgoing(id: "two", text: "Open the index", attachments: [])
+  ready.runID = "run-two"
+  ready.state = .queued
+  let runBeforeUpdating = NativeStrings.text("Run now, update later")
+  let sendNow = NativeStrings.text("Send now")
+  #expect(chat.queueControlMenu(for: waiting).items.first?.title == runBeforeUpdating)
+  #expect(chat.queueControlMenu(for: ready).items.first?.title == sendNow)
+  chat.queuedComposerItems = [waiting, ready]
+  chat.queueList.update()
+  chat.taskProgressLine.show(nil, queue: chat.queueList)
+  chat.taskProgressLine.reveal()
+  chat.queueList.update()
+  let labels = chat.queueList.subviews.compactMap { $0 as? QueueRow }.compactMap {
+    ($0.trailing.first?.0 as? ActionButton)?.accessibilityLabel()
+  }
+  #expect(labels == [runBeforeUpdating, sendNow])
+  let firstRow = try #require(chat.queueList.subviews.compactMap { $0 as? QueueRow }.first)
+  let waitingStatus = NativeStrings.text("Runs after the update")
+  #expect(firstRow.label?.stringValue.hasPrefix(waitingStatus) == true)
+  waiting.queue?.held = true
+  #expect(chat.queueControlMenu(for: waiting).items.first?.title == sendNow)
+}
+
+@Test @MainActor func compactOfferHonorsTheReportedCacheLifetime() throws {
+  let preferences = Preferences()
+  let chat = Conversation("chat", Draft(preferences), preferences, FixtureServer(), live: false)
+  let provider = try JSONDecoder().decode(Provider.self, from: Data("""
+    {"status":"ready","instanceId":"claude","driver":"claudeAgent","models":[{"slug":"sonnet","name":"Sonnet"}]}
+    """.utf8))
+  chat.configureModels([provider], FoxModel(instanceId: "claude", model: "sonnet"))
+  chat.contextUsage = try JSONDecoder().decode(ComposerContextUsage.self, from: Data("""
+    {"usedTokens":238000,"promptCacheTtlMs":300000}
+    """.utf8))
+  chat.contextUsage?.updatedAt = Date().addingTimeInterval(-600)
+  #expect(chat.compactOffer == 238000)
+  chat.contextUsage?.updatedAt = Date().addingTimeInterval(-60)
+  #expect(chat.compactOffer == nil)
+  chat.contextUsage = ComposerContextUsage(usedTokens: 238000, updatedAt: Date().addingTimeInterval(-600))
+  #expect(chat.compactOffer == nil)
+  chat.contextUsage?.updatedAt = Date().addingTimeInterval(-4800)
+  #expect(chat.compactOffer == 238000)
+  chat.contextUsage = try JSONDecoder().decode(ComposerContextUsage.self, from: Data("""
+    {"usedTokens":238000,"providerInstanceId":"retired"}
+    """.utf8))
+  chat.contextUsage?.updatedAt = Date().addingTimeInterval(-4800)
+  #expect(chat.compactOffer == nil)
+}
+
+@Test(arguments: [false, true]) @MainActor func retryUploadNamesTheAttachmentAndCause(image: Bool) async throws {
+  let preferences = Preferences()
+  let chat = Conversation("chat", Draft(preferences), preferences, FixtureServer(), live: false)
+  let file = image ? Attachment(name: "route.png", bytes: LookFixture.picture) : Attachment(name: "route.txt", text: "North")
+  chat.draft.files = [file]
+  let cause = FoxClientError.rejected("There is no room for this file.")
+  do {
+    _ = try await chat.uploadComposerFile(0) { _ in throw cause }
+    Issue.record("The artificial upload should fail.")
+  } catch {}
+  chat.refresh()
+  let document = try #require(chat.files.documentView)
+  let title = NativeStrings.text(image ? "Retry image upload" : "Retry upload")
+  let button = try #require(lookViews(document).compactMap { $0 as? ActionButton }.first { $0.accessibilityLabel() == title })
+  #expect(button.toolTip?.contains(file.name) == true)
+  #expect(button.toolTip?.contains(cause.localizedDescription) == true)
+}
+
+@Test @MainActor func theUnsavedImageWarningBelongsToTheImage() throws {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  let project = Project(id: "trail", name: "Trail", path: "/sample/trail")
+  workspace.update(.init(projects: [project]))
+  workspace.newChat(project.id)
+  let chat = try #require(workspace.focused)
+  chat.draft.files = [Attachment(name: "route.png", bytes: LookFixture.picture), Attachment(name: "route.txt", text: "North")]
+  chat.refresh()
+  let document = try #require(chat.files.documentView)
+  let previews = lookViews(document).compactMap { $0 as? PreviewButton }
+  let image = try #require(previews.first { $0.pictureName == "route.png" })
+  let file = try #require(previews.first { $0.pictureName == "route.txt" })
+  let warning = NativeStrings.text("This image may not be saved with the draft.")
+  #expect(image.accessibilityHelp() == warning)
+  #expect(file.accessibilityHelp() != warning)
+}
+
+@Test @MainActor func eachStashRowOffersItsOwnDeleteAction() throws {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  workspace.newChat("trail")
+  let chat = try #require(workspace.focused)
+  let first = StashedPrompt(text: "Read the map", files: [], fresh: false)
+  let second = StashedPrompt(text: "Review the notes", files: [], fresh: false)
+  workspace.composerStash = [first, second]
+  let menu = chat.stashMenu()
+  let index = try #require(menu.items.firstIndex { $0.title == first.title })
+  let delete = try #require(menu.item(at: index + 1) as? ChatMenuItem)
+  #expect(delete.isAlternate)
+  #expect(delete.keyEquivalentModifierMask == [.option])
+  if delete.isAlternate { delete.invokeChatAction() }
+  #expect(workspace.composerStash.map(\.id) == [second.id])
 }

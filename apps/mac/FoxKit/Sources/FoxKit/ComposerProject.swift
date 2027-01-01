@@ -138,15 +138,92 @@ package struct ComposerContextUsage: Decodable, Sendable, Equatable {
   package let maxTokens: Int?
   /// When the agent last worked with this history.
   package var updatedAt: Date?
-  private enum CodingKeys: String, CodingKey { case usedTokens, maxTokens }
+  package var promptCacheTtlMs: Int? = nil
+  package var providerInstanceId: String? = nil
+  private enum CodingKeys: String, CodingKey { case usedTokens, maxTokens, promptCacheTtlMs, providerInstanceId }
   package init(usedTokens: Int, maxTokens: Int? = nil, updatedAt: Date? = nil) {
     self.usedTokens = usedTokens
     self.maxTokens = maxTokens
     self.updatedAt = updatedAt
   }
+  package var promptCacheLifetime: TimeInterval {
+    guard let promptCacheTtlMs, promptCacheTtlMs > 0 else { return 70 * 60 }
+    return TimeInterval(promptCacheTtlMs) / 1000
+  }
+
   package var percent: Int? {
     guard let maxTokens, maxTokens > 0, usedTokens >= 0 else { return nil }
     return Int(min(100, (100 * Double(usedTokens) / Double(maxTokens)).rounded()))
+  }
+}
+
+struct ComposerContextProjection: Decodable {
+  struct Chat: Decodable { let activeProviderThreadId: String? }
+  struct ProviderThread: Decodable {
+    let id: String?
+    let providerInstanceId: String?
+    let updatedAt: String
+    let contextUsage: ComposerContextUsage?
+  }
+  struct ProviderTurn: Decodable {
+    struct Usage: Decodable {
+      let usedTokens: Int
+      let maxTokens: Int?
+      let updatedAt: String
+      let promptCacheTtlMs: Int?
+    }
+    let providerThreadId: String
+    let tokenUsage: Usage?
+  }
+  struct TurnItem: Decodable {
+    let type: String
+    let status, providerThreadId, completedAt, updatedAt: String?
+    let afterTokenCount: Int?
+    var completedCompactionDate: Date? {
+      guard type == "compaction", status == "completed", afterTokenCount != nil,
+        let at = completedAt ?? updatedAt else { return nil }
+      return date(at)
+    }
+  }
+
+  let thread: Chat?
+  let providerThreads: [ProviderThread]
+  let providerTurns: [ProviderTurn]?
+  let turnItems: [TurnItem]?
+
+  var contextUsage: ComposerContextUsage? {
+    let activeID = thread?.activeProviderThreadId
+    let providerThread: ProviderThread? = if let activeID {
+      providerThreads.first { $0.id == activeID }
+    } else {
+      providerThreads.max { date($0.updatedAt) < date($1.updatedAt) }
+    }
+    let providerThreadID = activeID ?? providerThread?.id
+    let latest = providerThreadID.flatMap { id in
+      providerTurns?.lazy.filter { $0.providerThreadId == id }.compactMap(\.tokenUsage)
+        .filter { date($0.updatedAt) != .distantPast }.max { date($0.updatedAt) < date($1.updatedAt) }
+    }
+    let aggregate = providerThread?.contextUsage
+    let reportedAt = latest.map { date($0.updatedAt) } ?? providerThread.map { date($0.updatedAt) }
+    let compaction = turnItems?.lazy
+      .filter { $0.providerThreadId == nil || $0.providerThreadId == providerThreadID }
+      .compactMap { item in item.completedCompactionDate.map { (item, $0) } }
+      .max { $0.1 < $1.1 }
+    let count: Int?
+    let updatedAt: Date?
+    if let (compaction, at) = compaction, at > (reportedAt ?? .distantPast) {
+      count = compaction.afterTokenCount
+      updatedAt = at
+    } else {
+      count = latest?.usedTokens ?? aggregate?.usedTokens
+      updatedAt = reportedAt
+    }
+    guard let count else { return nil }
+    var usage = ComposerContextUsage(usedTokens: count, maxTokens: latest?.maxTokens ?? aggregate?.maxTokens,
+      updatedAt: updatedAt == .distantPast ? nil : updatedAt)
+    usage.promptCacheTtlMs = latest?.promptCacheTtlMs
+    usage.providerInstanceId = providerThread?.providerInstanceId
+    return usage
   }
 }
 
@@ -154,20 +231,10 @@ extension RemoteServer {
   package func composerContextUsage(_ threadId: String) async throws -> ComposerContextUsage? {
     struct Input: Encodable {
       let threadId: String
-      let fields = ["providerThreads"]
+      let fields = ["providerThreads", "providerTurns", "turnItems"]
     }
-    struct Result: Decodable {
-      struct Thread: Decodable {
-        let updatedAt: String
-        let contextUsage: ComposerContextUsage?
-      }
-      let providerThreads: [Thread]
-    }
-    let result: Result = try await read("orchestration.getThreadProjection", Input(threadId: threadId))
-    guard let last = result.providerThreads.max(by: { $0.updatedAt < $1.updatedAt }) else { return nil }
-    var usage = last.contextUsage
-    usage?.updatedAt = try? Date(last.updatedAt, strategy: .iso8601.year().month().day().time(includingFractionalSeconds: last.updatedAt.contains(".")))
-    return usage
+    let result: ComposerContextProjection = try await read("orchestration.getThreadProjection", Input(threadId: threadId))
+    return result.contextUsage
   }
 }
 

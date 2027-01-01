@@ -109,6 +109,9 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   package var menuWords: (String) -> String = { $0 }
   private var pressedWebLink: (url: URL, point: NSPoint, external: Bool)?
   package var resolveDroppedURL: ((URL) async throws -> String)?
+  package var resolveDroppedUpload: ((URL, @escaping @Sendable (Double) -> Void) async throws -> String)?
+  package var onDropProgress: ((Double?) -> Void)?
+  private var dropProgressID: UUID?
   package var onDropStatus: ((String?, Bool, String?) -> Void)?
   package var loadMessageDraft: (() -> TerminalMessageDraft?)?
   package var saveMessageDraft: ((TerminalMessageDraft?) -> Void)?
@@ -910,7 +913,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
       pasteText(text)
       return
     }
-    guard resolveDroppedURL != nil, fileDropTask == nil, let png = png() else { return }
+    guard resolveDroppedUpload != nil || resolveDroppedURL != nil, fileDropTask == nil, let png = png() else { return }
     _ = insertClipboardImage(png)
   }
 
@@ -920,7 +923,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   }
 
   private func insertClipboardImage(_ png: Data, insert: ((String) -> Bool)? = nil) -> Bool {
-    guard canWrite(), !exited, resolveDroppedURL != nil, fileDropTask == nil else { return false }
+    guard canWrite(), !exited, resolveDroppedUpload != nil || resolveDroppedURL != nil, fileDropTask == nil else { return false }
     guard png.count <= 50 * 1024 * 1024 else {
       onDropStatus?("The file is too large to upload.", false, nil)
       return true
@@ -1142,20 +1145,43 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     insert: ((String) -> Bool)? = nil) -> Bool {
     guard canWrite(), !exited, fileDropTask == nil else { return false }
     let resolve = usesLocalDropPaths && !upload ? nil : resolveDroppedURL
+    let uploadFile = usesLocalDropPaths && !upload ? nil : resolveDroppedUpload
     let origin = engine
     let session = messageSession
     fileDropTask = Task { [weak self] in
       var paths = [String]()
-      defer { cleanup?(); self?.fileDropTask = nil; self?.refreshMessageEditor?() }
+      defer {
+        cleanup?()
+        self?.dropProgressID = nil
+        self?.onDropProgress?(nil)
+        self?.fileDropTask = nil
+        self?.refreshMessageEditor?()
+      }
       do {
         let target = await session?.messageTarget()
         for url in urls {
           try Task.checkCancellation()
           guard let self, engine === origin, canWrite() else { return }
-          if resolve != nil { onDropStatus?(url.lastPathComponent, true, nil) }
+          if resolve != nil || uploadFile != nil {
+            onDropProgress?(nil)
+            onDropStatus?(url.lastPathComponent, true, nil)
+          }
           let access = url.startAccessingSecurityScopedResource()
           defer { if access { url.stopAccessingSecurityScopedResource() } }
-          let path = try await resolve?(url) ?? url.path
+          let path: String
+          if let uploadFile {
+            let key = UUID()
+            dropProgressID = key
+            path = try await uploadFile(url) { [weak self] progress in
+              Task { @MainActor [weak self] in
+                guard let self, dropProgressID == key else { return }
+                onDropProgress?(progress)
+              }
+            }
+            dropProgressID = nil
+          } else {
+            path = try await resolve?(url) ?? url.path
+          }
           guard !path.unicodeScalars.contains(where: {
             $0.properties.generalCategory == .control || $0.properties.generalCategory == .format
           }) else { throw FoxClientError.rejected("The file path contains a control character.") }
@@ -1197,6 +1223,8 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
 
   package func cancelFileDrop() {
     fileDropTask?.cancel()
+    dropProgressID = nil
+    onDropProgress?(nil)
     onDropStatus?(nil, false, nil)
   }
 

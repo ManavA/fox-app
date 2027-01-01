@@ -98,3 +98,61 @@ import Testing
   #expect(command["sourcePlanRef"] as? [String: String] == ["threadId": "chat", "planId": "plan-two"])
   #expect((command["text"] as? String)?.contains("Revised second plan") == true)
 }
+
+@Test(arguments: [true, false]) func composerContextUsesTheActiveTurnReport(hasAggregate: Bool) throws {
+  let aggregate = hasAggregate ? #"{"usedTokens":195000,"maxTokens":400000}"# : "null"
+  let payload = """
+    {
+      "thread":{"activeProviderThreadId":"active"},
+      "providerThreads":[
+        {"id":"active","updatedAt":"2026-01-01T10:34:00Z","contextUsage":\(aggregate)},
+        {"id":"retired","updatedAt":"2026-01-01T11:34:00Z","contextUsage":{"usedTokens":500000}}
+      ],
+      "providerTurns":[
+        {"providerThreadId":"active","tokenUsage":{"usedTokens":207000,"promptCacheTtlMs":3600000,"updatedAt":"2026-01-01T10:30:00Z"}},
+        {"providerThreadId":"retired","tokenUsage":{"usedTokens":500000,"promptCacheTtlMs":3600000,"updatedAt":"2026-01-01T11:00:00Z"}},
+        {"providerThreadId":"active","tokenUsage":{"usedTokens":238000,"maxTokens":300000,"promptCacheTtlMs":300000,"updatedAt":"2026-01-01T10:31:00Z"}}
+      ]
+    }
+    """
+  let projection = try JSONDecoder().decode(ComposerContextProjection.self, from: Data(payload.utf8))
+  let usage = try #require(projection.contextUsage)
+  #expect(usage.usedTokens == 238000)
+  #expect(usage.maxTokens == 300000)
+  #expect(usage.updatedAt == date("2026-01-01T10:31:00Z"))
+  #expect(usage.promptCacheLifetime == 300)
+}
+
+@Test func composerContextUsesAggregateWithoutTurnReports() throws {
+  let payload = """
+    {"providerThreads":[{"updatedAt":"2026-01-01T10:34:00Z","contextUsage":{"usedTokens":222000,"maxTokens":400000}}]}
+    """
+  let projection = try JSONDecoder().decode(ComposerContextProjection.self, from: Data(payload.utf8))
+  let usage = try #require(projection.contextUsage)
+  #expect(usage.usedTokens == 222000)
+  #expect(usage.maxTokens == 400000)
+  #expect(usage.updatedAt == date("2026-01-01T10:34:00Z"))
+  #expect(usage.promptCacheLifetime == 4200)
+}
+
+@Test func composerContextUsesCompactionNewerThanTheActiveTurnReport() throws {
+  let payload = """
+    {
+      "thread":{"activeProviderThreadId":"active"},
+      "providerThreads":[{"id":"active","updatedAt":"2026-01-01T10:34:00Z","contextUsage":{"usedTokens":238000}}],
+      "providerTurns":[{"providerThreadId":"active","tokenUsage":{
+        "usedTokens":238000,"maxTokens":300000,"promptCacheTtlMs":300000,"updatedAt":"2026-01-01T10:31:00Z"
+      }}],
+      "turnItems":[
+        {"type":"compaction","status":"completed","providerThreadId":"active","completedAt":"2026-01-01T10:33:00Z","afterTokenCount":19000},
+        {"type":"compaction","status":"completed","providerThreadId":"retired","completedAt":"2026-01-01T10:34:00Z","afterTokenCount":5000},
+        {"type":"compaction","status":"failed","providerThreadId":"active","completedAt":"2026-01-01T10:35:00Z","afterTokenCount":5000}
+      ]
+    }
+    """
+  let projection = try JSONDecoder().decode(ComposerContextProjection.self, from: Data(payload.utf8))
+  let usage = try #require(projection.contextUsage)
+  #expect(usage.usedTokens == 19000)
+  #expect(usage.maxTokens == 300000)
+  #expect(usage.updatedAt == date("2026-01-01T10:33:00Z"))
+}
