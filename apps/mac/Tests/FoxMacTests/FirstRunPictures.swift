@@ -238,6 +238,20 @@ import Testing
           work.importWork()
           try await shot("5-work-failed", work)
           try await shot("6-phone", page(.phone))
+          let pairingHost = PhoneSheetHost()
+          let pairing = PhoneSheet(app.workspace.s, language: nil, host: pairingHost,
+            routes: PhoneRoutes(local: { URL(string: "http://192.168.1.20:4010")! }),
+            permissions: ["access:write"])
+          pairing.render()
+          await pairing.step(0, now: PhoneSheetTests.start)
+          await pairing.step(2, now: PhoneSheetTests.start + 300)
+          let pairingView = try #require(pairing.dialog.panel.contentView)
+          pairingView.appearance = app.workspace.s.appearance
+          pairingView.layoutSubtreeIfNeeded()
+          let pairingBitmap = try #require(pairingView.bitmapImageRepForCachingDisplay(in: pairingView.bounds))
+          pairingView.cacheDisplay(in: pairingView.bounds, to: pairingBitmap)
+          try #require(pairingBitmap.representation(using: .png, properties: [:]))
+            .write(to: root.appending(path: "\(style)-\(Int(size.width))-6-phone-renewed.png"))
         #endif
         #if FOX_STORE
           let welcome = StoreWelcome(app.workspace.s)

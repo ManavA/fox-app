@@ -554,10 +554,14 @@
     @Test func theSameNetworkIsNamed() async throws {
       let host = PhoneSheetHost(), sheet = sheet(host, PhoneRoutes(local: { network }))
       sheet.render()
+      #expect(views(sheet).contains { $0 is NSProgressIndicator })
       await sheet.step(0, now: Self.start)
+      #expect(!views(sheet).contains { $0 is NSProgressIndicator })
       let way = try #require(button(sheet, "Same Wi-Fi"))
       #expect(way.accessibilityValue() as? Int == 1 && way.accessibilityRole() == .radioButton)
-      #expect(texts(sheet).contains("Scan this with the Fox app or the camera."))
+      #expect(texts(sheet).contains("Same Wi-Fi is ready. Connect both devices to this network."))
+      #expect(texts(sheet).contains("Open Fox on your phone or scan with its camera."))
+      #expect(texts(sheet).contains("This code works once."))
       #expect(!texts(sheet).contains { $0.contains("Tailscale") })
     }
 
@@ -574,6 +578,17 @@
       await sheet.step(3, now: Self.start)
       try #require(button(sheet, title)).performClick(nil)
       #expect(opened == [page])
+      #expect(button(sheet, "Allow and restart Fox") == nil)
+    }
+
+    @Test func tailscaleWaitsForItsAddressWithoutOfferingARestart() async throws {
+      let host = PhoneSheetHost(#"{"state":"ready"}"#)
+      let sheet = sheet(host, PhoneRoutes(openLocal: {}, openTailscale: { _ in }))
+      sheet.render()
+      await sheet.step(0, now: Self.start)
+      try #require(button(sheet, "From anywhere")).performClick(nil)
+      await sheet.step(3, now: Self.start)
+      #expect(texts(sheet).contains("Tailscale is getting its address ready."))
       #expect(button(sheet, "Allow and restart Fox") == nil)
     }
 

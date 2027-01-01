@@ -76,6 +76,7 @@ struct PhoneSheetTests {
     #expect(texts(sheet).contains("Expires in 4:59"))
     await sheet.step(2, now: Self.start + 300)
     #expect(await host.asked.count == 2)
+    #expect(texts(sheet).contains("The old code expired. Scan the new code."))
     await host.join()
     await sheet.step(3, now: Self.start + 303)
     #expect(texts(sheet).contains("Your phone is connected"))

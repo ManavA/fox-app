@@ -107,6 +107,7 @@ final class PhoneSheet {
   private var stopped = false
   private var codeChoice = 0
   private var problem: String?
+  private var previousCodeExpired = false
   private var device: PhoneDevices.Device?
   private var connected: Bool { device?.connected == true }
   var shownDevice: String? { device?.id }
@@ -193,7 +194,9 @@ final class PhoneSheet {
     if let code, code.expires <= now {
       if await wasUsed(code) { return }
       guard self.code?.id == code.id else { return }
+      previousCodeExpired = true
       drop()
+      render()
     }
     if code == nil { await ask(now) }
     if second % 2 == 1, let code, await wasUsed(code) { return }
@@ -276,6 +279,7 @@ final class PhoneSheet {
     let choice = codeChoice
     code = nil
     problem = nil
+    previousCodeExpired = false
     render()
     tasks.append(Task { [weak self, host] in
       if let old {
@@ -321,7 +325,18 @@ final class PhoneSheet {
     }
     dialog.note(session == nil ? "Use Fox on your phone" : "Open on another device", heading: true)
     if session == nil { for device in earlier.prefix(3) { dialog.add(PhoneMark(device, style: style), height: 36) } }
-    if base != nil, !ScreenMask.on { dialog.note(session == nil ? "Scan this with the Fox app or the camera." : "Scan this with the camera of the other device.") }
+    if base != nil, !ScreenMask.on {
+      if session == nil {
+        if route == .local {
+          dialog.note("Same Wi-Fi is ready. Connect both devices to this network.")
+        } else {
+          dialog.note("The phone needs Tailscale too, signed in to the same account.")
+        }
+        dialog.note("Open Fox on your phone or scan with its camera.")
+      } else {
+        dialog.note("Scan this with the camera of the other device.")
+      }
+    }
     if permissions.contains("access:write") {
       if session != nil { access() }
       way()
@@ -376,6 +391,13 @@ final class PhoneSheet {
       let view = NSImageView(image: image)
       view.setAccessibilityLabel(dialog.text("Pairing code for the phone"))
       paper.put(view, 12, 12, side, side)
+    } else if problem == nil {
+      let spinner = NSProgressIndicator()
+      spinner.style = .spinning
+      spinner.controlSize = .small
+      spinner.setAccessibilityLabel(dialog.text("Creating a pairing code…"))
+      paper.put(spinner, (edge - 20) / 2, (edge - 20) / 2, 20, 20)
+      spinner.startAnimation(nil)
     }
     let note = style.label("", -1, style.muted)
     note.alignment = .center
@@ -385,8 +407,11 @@ final class PhoneSheet {
     if let problem {
       dialog.note(problem)
       dialog.button("New code") { [weak self] in self?.change() }
-    } else if route == .anywhere {
-      dialog.note("The phone needs Tailscale too, signed in to the same account.")
+    } else if code != nil {
+      if previousCodeExpired { dialog.note("The old code expired. Scan the new code.") }
+      dialog.note("This code works once.")
+    } else {
+      dialog.note(previousCodeExpired ? "The pairing code expired." : "Creating a pairing code…")
     }
   }
 
@@ -404,6 +429,8 @@ final class PhoneSheet {
         return
       }
       restart("Fox must restart once to open on this network. It restarts only when no agent is working, and only devices you pair get in.") { try await open() }
+    case (.anywhere, "ready") where address?.url == nil:
+      dialog.note("Tailscale is getting its address ready.")
     case (_, "no-tailscale"):
       dialog.note("Tailscale, a free app, connects your own devices wherever they are. Install it here and on the phone, and sign in to the same account on both.")
       dialog.button("Get Tailscale") { [weak self] in self?.openPage(URL(string: "https://tailscale.com/download")!) }
