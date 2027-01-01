@@ -1,10 +1,13 @@
 import { assert, it } from "@effect/vitest";
 import { CommandId, EventId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ProviderAdapterProtocolError } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import {
@@ -12,8 +15,10 @@ import {
   makeCapturingCodexAdapter,
 } from "../../testkit/CapturingCodexAdapter.ts";
 import { makeThread } from "../../testkit/PersistenceFixtures.ts";
+import { enabledInstanceSettings } from "../../testkit/ProviderReplayHarness.ts";
 import { makeScheduledTaskServiceLayer } from "../../testkit/ScheduledTaskHarness.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { builtInAgentMatrix, matrixInstanceId } from "./BuiltInAgentMatrix.testkit.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
@@ -95,6 +100,107 @@ it.effect.each([{ prepare: "works" }, { prepare: "fails" }])(
           (yield* Ref.get(turns)).map((turn) => turn.text),
           ["Look around"],
         );
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect.each(builtInAgentMatrix)(
+  "sends the selected model and options and stops the fake $driver $variant adapter",
+  (row) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const prepared: Array<ModelSelection> = [];
+      const instanceId = matrixInstanceId(row);
+      const driver = ProviderDriverKind.make(row.driver);
+      const selection = {
+        instanceId,
+        model: "selected-model",
+        options: [
+          { id: "reasoningEffort", value: "high" },
+          { id: "serviceTier", value: "fast" },
+        ],
+      } satisfies ModelSelection;
+      const layer = makeScheduledTaskServiceLayer({
+        sql,
+        settings: enabledInstanceSettings({ driver, modelSelection: selection }),
+        adapters: [
+          makeCapturingCodexAdapter(turns, {
+            response: "ok",
+            instanceId,
+            driver,
+            holdTurn: Effect.never,
+            modelSelection: selection,
+            prepareTurn: (input) => Effect.sync(() => void prepared.push(input.modelSelection)),
+          }),
+        ],
+      });
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const threads = yield* ThreadManagementService.ThreadManagementService;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const now = yield* DateTime.now;
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make("seed:prepare-selection"),
+              type: "thread.created",
+              threadId,
+              occurredAt: now,
+              payload: makeThread(threadId, now, {
+                projectId,
+                providerInstanceId: instanceId,
+                modelSelection: { instanceId, model: "previous-model" },
+              }),
+            },
+          ],
+        });
+        yield* threads.sendToThread({
+          commandId: CommandId.make("command:prepare-selection"),
+          projectId,
+          threadId,
+          messageId: MessageId.make("message:prepare-selection"),
+          text: "Use the selected settings",
+          attachments: [],
+          modelSelection: selection,
+          createdBy: "user",
+          creationSource: "web",
+          mode: "auto",
+        });
+        yield* worker.drain();
+
+        assert.deepEqual(prepared, [selection]);
+        assert.lengthOf(yield* Ref.get(turns), 1);
+        const providerTurns = threads.streamStoredEventsFrom({
+          threadId,
+          afterSequence: 0,
+          eventType: "provider-turn.updated",
+        });
+        const running = yield* providerTurns.pipe(
+          Stream.filter(
+            ({ event }) =>
+              event.type === "provider-turn.updated" && event.payload.status === "running",
+          ),
+          Stream.runHead,
+        );
+        const runningEvent = Option.getOrThrow(running).event;
+        assert(runningEvent.type === "provider-turn.updated");
+        yield* threads.interruptThread({
+          projectId,
+          commandId: CommandId.make("command:stop-selection"),
+          threadId,
+        });
+        yield* worker.drain();
+        const stopped = yield* providerTurns.pipe(
+          Stream.filter(
+            ({ event }) =>
+              event.type === "provider-turn.updated" && event.payload.status === "interrupted",
+          ),
+          Stream.runHead,
+        );
+        const stoppedEvent = Option.getOrThrow(stopped).event;
+        assert(stoppedEvent.type === "provider-turn.updated");
+        assert.equal(stoppedEvent.payload.id, runningEvent.payload.id);
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );

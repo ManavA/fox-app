@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { AGENT_TERMINAL_ID } from "@t3tools/contracts/terminal";
 import type { PtyExitEvent } from "@t3tools/shared/PtyAdapter";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
@@ -12,6 +12,11 @@ import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
+import {
+  builtInAgentMatrix,
+  full,
+  matrixInstanceId,
+} from "../orchestration-v2/BuiltInAgentMatrix.testkit.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -37,7 +42,12 @@ const client = McpSchema.McpServerClient.of({
 });
 
 /** A shell that answers each typed line with a colored `ran <line>`. */
-const setup = (runtimeMode: RuntimeMode = "full-access", saved: () => boolean = () => true) => {
+const codexInstanceId = ProviderInstanceId.make("codex");
+const setup = (
+  runtimeMode: RuntimeMode = "full-access",
+  saved: () => boolean = () => true,
+  providerInstanceId = codexInstanceId,
+) => {
   const typed: string[] = [];
   const layerThreads = Layer.effect(
     ThreadManagement.ThreadManagementService,
@@ -46,7 +56,9 @@ const setup = (runtimeMode: RuntimeMode = "full-access", saved: () => boolean = 
         ...real,
         getThreadShell: (id) =>
           Effect.succeed(
-            saved() ? McpToolAccessTestkit.liveThreadShell(id, { runtimeMode }) : null,
+            saved()
+              ? McpToolAccessTestkit.liveThreadShell(id, { runtimeMode, providerInstanceId })
+              : null,
           ),
       }),
     ),
@@ -133,6 +145,7 @@ const call = (
   name: string,
   args: Record<string, unknown> = {},
   caller: ThreadId | null = threadId,
+  providerInstanceId = codexInstanceId,
 ) =>
   Effect.flatMap(McpServer.McpServer, (server) =>
     server.callTool({ name, arguments: args }).pipe(
@@ -146,7 +159,7 @@ const call = (
             : {
                 threadId: caller,
                 providerSessionId: `session-${caller}`,
-                providerInstanceId: ProviderInstanceId.make("codex"),
+                providerInstanceId,
               },
         client:
           caller === null
@@ -204,6 +217,39 @@ it.effect("an agent reaches neither another thread's terminals nor its own conve
     expect(typed).toEqual([]);
   }).pipe(Effect.provide(layer), Effect.scoped);
 });
+
+it.effect.each(builtInAgentMatrix)(
+  "applies Fox Terminal access to fake $driver $variant",
+  (row) => {
+    const instanceId = matrixInstanceId(row);
+    return Effect.forEach(
+      RuntimeMode.literals,
+      (mode) => {
+        const effective = row.resolved[mode];
+        if (effective === undefined) return Effect.void;
+        const { typed, layer } = setup(effective, () => true, instanceId);
+        const invoke = (name: string, args?: Record<string, unknown>) =>
+          call(name, args, threadId, instanceId);
+        return Effect.gen(function* () {
+          const result = yield* invoke("t3_terminal_open");
+          if (effective === full) {
+            const { terminalId } = result;
+            expect(typeof terminalId).toBe("string");
+            yield* invoke("t3_terminal_type", { terminalId, text: "echo hello", key: "enter" });
+            expect(
+              yield* invoke("t3_terminal_wait", { terminalId, text: "ran echo hello" }),
+            ).toMatchObject({ output: "ran echo hello\n" });
+            expect(typed).toEqual(["echo hello\r"]);
+          } else {
+            expect(result).toMatchObject({ code: "capability_denied" });
+            expect(typed).toEqual([]);
+          }
+        }).pipe(Effect.provide(layer), Effect.scoped);
+      },
+      { discard: true },
+    );
+  },
+);
 
 it.effect("a thread below Full access gets no terminal", () => {
   const { layer } = setup("auto");

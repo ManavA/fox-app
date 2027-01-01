@@ -34,7 +34,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
 import { Switch } from "../ui/switch";
-import { SettingResetButton } from "./settingsLayout";
+import { SettingResetButton, SettingsRow } from "./settingsLayout";
 
 export interface ProjectOverrideControl {
   readonly overridden: boolean;
@@ -116,9 +116,10 @@ export function ProviderExecutableDetails({
   const gt = useGT();
   const source = executable.source === "bundled" ? gt`Comes with Fox` : gt`From this computer`;
   return (
-    <div className="space-y-2 px-3 py-2 text-sm sm:px-4">
-      <p className="font-medium">{gt`Program in use`}</p>
-      <p className="text-muted-foreground">{version ? `${source} · ${version}` : source}</p>
+    <SettingsRow
+      title={gt`Program in use`}
+      description={version ? `${source} · ${version}` : source}
+    >
       <code dir="ltr" className="block wrap-anywhere text-xs">
         {executable.path}
       </code>
@@ -154,7 +155,7 @@ export function ProviderExecutableDetails({
           })}
         </ul>
       ) : null}
-    </div>
+    </SettingsRow>
   );
 }
 

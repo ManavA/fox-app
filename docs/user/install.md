@@ -36,7 +36,9 @@ You can move `caches`, `tools` or `worktrees` from `~/.fox`, or all of `~/.foxdb
 
 ## Providers
 
-Open **Settings → Agents & accounts**, select the computer, and enable the providers you use. Installation and sign-in always happen on the **computer**. The upstream mobile app lists each account once for all your computers: tap one, then a computer, to turn it on, sign in, or change its settings and environment variables. **Add provider** adds another account or provider to the computers you choose. If Codex, Claude or Antigravity is missing on a computer, you can install it there as you sign in. The same page updates a provider that is behind, or shows the command to run when Fox can't update that installation.
+Start from **Welcome**, a chat's setup notice, or **Settings → Agents & accounts**. Choose the computer that will run the agent. **Program in use** shows its version and path when Fox knows them. If Fox finds another copy and settings allow it, choose **Use this program**.
+
+Use **Sign in**, **Switch account**, **Sign out**, or **Use API key** as supported. If Fox can't install a program or manage its account, it shows where to do that yourself. The mobile app lists accounts across computers. Tap the account and then the computer to manage it. **Add provider** adds another agent or account to the computers you choose.
 
 | Provider           | Install and authenticate                                                                                                                | Guide                                     |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |

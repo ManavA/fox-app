@@ -22,7 +22,7 @@ Chats from the retired Grok Build ACP integration remain readable in Fox. To con
 - **Subagents**: `task` subagents appear as read-only child chats; message the parent chat to interact.
 - **Forking**: Uses a [portable handoff](./portable-handoffs.md) into a fresh Grok Build session.
 - **Cloud agents**: Not yet supported—runs operate locally in your Fox workspace.
-- **Permissions**: **Full access** disables the SDK's sandbox; restricted modes enable it. On Windows, the Cursor SDK has no filesystem sandbox, so **Auto** and **Supervised** run without filesystem isolation when the SDK's Auto-review is enabled, while **Auto-accept edits** cannot start on Windows.
+- **Permissions**: Grok Build offers **Auto** and **Full access**. It can't ask you to approve actions in Fox. To review commands before they run, choose an agent that offers **Supervised**. **Full access** disables the SDK sandbox. On Windows, **Auto** runs without filesystem isolation.
 
 ## Sandbox blocked on Ubuntu
 

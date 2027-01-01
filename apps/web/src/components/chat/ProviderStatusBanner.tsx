@@ -293,7 +293,7 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
               {message}
             </SharedTooltipTrigger>
             <div className="flex flex-wrap items-center justify-end gap-3">
-              {isSignedOut ? (
+              {isSignedOut || !status.installed ? (
                 <InlineButton onClick={openAgentSettings}>
                   <T>Open agent settings</T>
                 </InlineButton>

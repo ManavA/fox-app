@@ -62,7 +62,9 @@ Credentials stay in the agent's own store; changing a shared login stops running
 
 ## Permissions and terminals
 
-Registry agents enforce their own sandbox and approval rules (switchable via their mode picker in model options). When an agent asks for approval, Fox answers according to the chat's [permission mode](./permission-modes.md):
+Generic ACP agents offer **Full access**. Fox can answer the approval requests they send, but it can't guarantee they ask before running a command or editing a file. To review these actions in Fox, choose an agent that offers **Supervised**. DeepSeek Harness has a dedicated permission integration described above.
+
+ACP agents enforce their own sandbox rules. Devin can run commands in Fox terminals. Other agents can report output from their own terminals.
 
 - **Supervised**: Shows approval requests in chat.
 - **Auto-accept edits**: Auto-approves edits inside the chat's folders; asks for everything else.

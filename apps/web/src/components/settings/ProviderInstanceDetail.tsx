@@ -93,7 +93,6 @@ import {
 import {
   type ProjectOverrideControl,
   ProviderEnableControl,
-  ProviderExecutableDetails,
   providerInstanceView,
   ProviderTitleIcon,
   ProviderUpdateButton,
@@ -245,6 +244,7 @@ export function ProviderInstanceDetail({
   /** Rows that install the provider or manage its account. */
   readonly account: (key: {
     readonly signInKey: SignInKeyChoice | undefined;
+    readonly onChooseProgram: ((path: string) => void) | undefined;
     /** Shown in place of the account while a key is used instead. */
     readonly keyRow: ReactNode;
   }) => ReactNode;
@@ -341,6 +341,19 @@ export function ProviderInstanceDetail({
   const nameSave = useSaveFeedback();
   const usageSave = useSaveFeedback();
   const accountRows = account({
+    onChooseProgram:
+      !readOnly && canWriteSettings && !instanceLocks?.configKeys.has("binaryPath")
+        ? (binaryPath) => {
+            const config = instance.config;
+            void onUpdate(
+              withProviderConfig(instance, {
+                ...(config !== null && typeof config === "object" ? config : {}),
+                ...(instance.driver === "codex" ? { setupMode: "existing" } : {}),
+                binaryPath,
+              }),
+            );
+          }
+        : undefined,
     signInKey: signInKey && { ...signInKey, onUse: () => setEnteringKey(true) },
     keyRow: vendor ? (
       <SettingsRow
@@ -680,27 +693,6 @@ export function ProviderInstanceDetail({
           </Alert>
         ) : null}
       </div>
-
-      {provider?.executable ? (
-        <ProviderExecutableDetails
-          executable={provider.executable}
-          version={versionLabel ?? null}
-          onChoose={
-            !readOnly && canWriteSettings && !instanceLocks?.configKeys.has("binaryPath")
-              ? (binaryPath) => {
-                  const config = instance.config;
-                  void onUpdate(
-                    withProviderConfig(instance, {
-                      ...(config !== null && typeof config === "object" ? config : {}),
-                      ...(instance.driver === "codex" ? { setupMode: "existing" } : {}),
-                      binaryPath,
-                    }),
-                  );
-                }
-              : undefined
-          }
-        />
-      ) : null}
 
       <SettingsSection
         title={gt`Account`}

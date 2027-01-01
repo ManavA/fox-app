@@ -11,8 +11,13 @@ import {
   providerRuntimeState,
   vendorInstallerNote,
 } from "@t3tools/client-runtime/provider-install";
-import { isProviderSignInActive } from "@t3tools/client-runtime/provider-sign-in";
+import {
+  isProviderSignInActive,
+  providerAccountStatus,
+  providerSignOutBlocked,
+} from "@t3tools/client-runtime/provider-sign-in";
 import { isProviderCheckPending } from "@t3tools/client-runtime/state/provider-instance-display";
+import { installedProviderVersion } from "@t3tools/client-runtime/provider-status";
 import { providerVersionState } from "@t3tools/client-runtime/provider-update";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -29,6 +34,8 @@ import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { SettingsRow } from "./settingsLayout";
+import { ProviderAccountActions } from "./ProviderAccountActions";
+import { ProviderExecutableDetails } from "./ProviderInstanceParts";
 import {
   type SignInKeyChoice,
   ProviderAuthenticationSection,
@@ -51,20 +58,30 @@ interface ProviderSetupSectionProps {
   readonly managedRuntime?: boolean;
 }
 
-/**
- * Install and sign-in for a provider that reports it can install itself, as Antigravity does. Rows
- * for a `SettingsSection`.
- */
+/** Program, installation and account controls for one agent on one computer. */
 export function ProviderSetupSection(
   props: ProviderSetupSectionProps & {
+    readonly completedDuringSetup?: boolean;
+    readonly signInInGuide?: boolean;
+    readonly installInGuide?: boolean;
+    /** A flow that already owns installation and sign-in. */
+    readonly children?: ReactNode;
+    readonly programVersion?: string | null | undefined;
+    readonly onChooseProgram?: ((path: string) => void) | undefined;
     readonly signInKey?: SignInKeyChoice | undefined;
     /** Shown in place of the account while a key is used instead. */
     readonly keyRow?: ReactNode;
   },
 ) {
   const gt = useGT();
-  const name = props.displayName;
-  const canSetUp = !props.readOnly && props.provider?.setup !== undefined;
+  const messages = useMessages();
+  const signOutBlocked =
+    props.keyRow && props.provider ? providerSignOutBlocked(props.provider) : null;
+  const canSetUp =
+    !props.readOnly &&
+    !props.children &&
+    !props.installInGuide &&
+    props.provider?.setup?.canInstall === true;
   const installPhase = useEnvironmentQuery(
     canSetUp
       ? serverEnvironment.providerInstallState({
@@ -72,44 +89,122 @@ export function ProviderSetupSection(
           input: { instanceId: props.instanceId },
         })
       : null,
-    useMessages(),
+    messages,
   ).data?.phase;
-  if (props.readOnly) {
-    return props.provider ? (
-      <ProviderAuthenticationSection
-        environmentId={props.environmentId}
-        environmentLabel={props.environmentLabel}
-        instanceId={props.instanceId}
-        provider={props.provider}
-        readOnly
-      />
-    ) : (
-      <SettingsRow title={gt`Setup unavailable`} description={gt`Provider setup is read-only.`} />
-    );
-  }
-  if (props.provider?.setup === undefined) {
+  const program = (
+    <ProviderProgramRow
+      provider={props.provider}
+      version={props.programVersion}
+      onChoose={props.onChooseProgram}
+    />
+  );
+  if (props.children)
     return (
+      <>
+        {program}
+        {props.children}
+      </>
+    );
+
+  const name = props.displayName;
+  const setupUnavailable =
+    props.readOnly && !props.provider ? (
+      <SettingsRow title={gt`Setup unavailable`} description={gt`Provider setup is read-only.`} />
+    ) : !props.readOnly && props.provider && !props.provider.setup ? (
       <SettingsRow
         title={gt`Update required`}
         description={gt`Update this computer to manage ${{ name }}.`}
       />
-    );
-  }
+    ) : null;
+
   return (
     <Fragment key={`${props.environmentId}:${props.instanceId}`}>
-      <ProviderInstallationRow {...props} provider={props.provider} />
-      {props.keyRow ?? (
+      {program}
+      {setupUnavailable}
+      {props.provider?.setup && !props.readOnly && !props.installInGuide ? (
+        <ProviderInstallationRow {...props} provider={props.provider} />
+      ) : null}
+      {props.keyRow ? (
+        <>
+          {props.keyRow}
+          {signOutBlocked ? (
+            <SettingsRow
+              title={gt`Account`}
+              description={messages(signOutBlocked)}
+              control={<ProviderAccountActions name={props.displayName} computer={null} disabled />}
+            />
+          ) : null}
+        </>
+      ) : props.provider && !props.signInInGuide && !setupUnavailable ? (
         <ProviderAuthenticationSection
           environmentId={props.environmentId}
           environmentLabel={props.environmentLabel}
           instanceId={props.instanceId}
           provider={props.provider}
-          readOnly={false}
+          readOnly={props.readOnly}
           justInstalled={installPhase === "succeeded"}
+          completedDuringSetup={props.completedDuringSetup ?? false}
           signInKey={props.signInKey}
         />
-      )}
+      ) : props.signInKey || (!props.provider && !setupUnavailable) ? (
+        <SettingsRow
+          title={gt`Account`}
+          description={
+            props.provider
+              ? providerAccountStatus(props.provider, null, { discovering: false }, messages)
+              : gt`Checking…`
+          }
+          control={
+            props.signInKey ? (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={props.readOnly}
+                onClick={props.signInKey.onUse}
+              >
+                {props.signInKey.action}
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : null}
     </Fragment>
+  );
+}
+
+export function ProviderProgramRow({
+  provider,
+  version = installedProviderVersion(provider),
+  onChoose,
+}: {
+  readonly provider: ServerProvider | undefined;
+  readonly version?: string | null | undefined;
+  readonly onChoose?: ((path: string) => void) | undefined;
+}) {
+  const gt = useGT();
+  if (provider?.executable) {
+    return (
+      <ProviderExecutableDetails
+        executable={provider.executable}
+        version={version ?? null}
+        onChoose={onChoose}
+      />
+    );
+  }
+  return (
+    <SettingsRow
+      title={gt`Program in use`}
+      description={
+        version ??
+        (provider === undefined || isProviderCheckPending(provider)
+          ? gt`Checking…`
+          : provider.installed
+            ? gt`Installed.`
+            : provider.enabled
+              ? gt`Not installed.`
+              : gt`Off`)
+      }
+    />
   );
 }
 
@@ -132,11 +227,13 @@ function useProviderRuntime({
   const target = { environmentId, input: { instanceId } };
   const canSetUp = !readOnly && provider?.setup !== undefined;
   const auth = useEnvironmentQuery(
-    canSetUp ? serverEnvironment.providerAuthState(target) : null,
+    canSetUp && provider.setup?.canAuthenticate
+      ? serverEnvironment.providerAuthState(target)
+      : null,
     m,
   ).data;
   const query = useEnvironmentQuery(
-    canSetUp ? serverEnvironment.providerInstallState(target) : null,
+    canSetUp && provider.setup?.canInstall ? serverEnvironment.providerInstallState(target) : null,
     m,
   );
   if (!canSetUp) return null;
@@ -311,8 +408,12 @@ function ProviderInstallationRow(
     failure === null && runtime.message !== runtime.status && runtime.message !== note
       ? runtime.message
       : null;
+  const installUnavailable = enabled && !runtime.installed && note !== null && offer === null;
   const hasControl =
-    installQuery.error !== null || Boolean(runtime.running?.operationId) || offer !== null;
+    installQuery.error !== null ||
+    Boolean(runtime.running?.operationId) ||
+    offer !== null ||
+    installUnavailable;
   const disabled = pending !== null || program.locked;
 
   async function runCommand<A, E>(
@@ -351,9 +452,11 @@ function ProviderInstallationRow(
     <SettingsRow
       title={gt`Installation`}
       description={
-        <SignInStatus busy={runtime.running !== null}>
-          <span className="tabular-nums">{runtime.status}</span>
-        </SignInStatus>
+        provider.setup?.canInstall ? (
+          <SignInStatus busy={runtime.running !== null}>
+            <span className="tabular-nums">{runtime.status}</span>
+          </SignInStatus>
+        ) : undefined
       }
       status={
         runtime.running?.percent != null || note || message || problem ? (
@@ -413,6 +516,10 @@ function ProviderInstallationRow(
               >
                 {pending === "install" ? <Spinner aria-hidden /> : null}
                 {offer.label}
+              </Button>
+            ) : installUnavailable ? (
+              <Button size="sm" variant="outline" disabled>
+                {gt`Install ${{ name }}`}
               </Button>
             ) : null}
           </>

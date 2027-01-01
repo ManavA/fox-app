@@ -2,10 +2,13 @@ import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ProviderAuthState, ProviderInstallState } from "@t3tools/contracts/providerSetup";
 import type { ServerProvider } from "@t3tools/contracts/server";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import "~/index.css";
+
 import { act, render } from "../../../test/render";
+import { previewThemePalette } from "../../themePalette";
 
 const setup = vi.hoisted(() => ({
   auth: null as ProviderAuthState | null,
@@ -127,17 +130,19 @@ interface SectionOptions {
 
 function section(options: SectionOptions = {}) {
   return (
-    <ProviderSetupSection
-      environmentId={environmentId}
-      environmentLabel="Remote Google device"
-      instanceId={instanceId}
-      provider={options.provider ?? provider}
-      binaryPath={options.binaryPath}
-      enabled={options.enabled ?? true}
-      readOnly={options.readOnly ?? false}
-      displayName="Antigravity"
-      managedRuntime
-    />
+    <div className="min-h-screen bg-background">
+      <ProviderSetupSection
+        environmentId={environmentId}
+        environmentLabel="Remote Google device"
+        instanceId={instanceId}
+        provider={options.provider ?? provider}
+        binaryPath={options.binaryPath}
+        enabled={options.enabled ?? true}
+        readOnly={options.readOnly ?? false}
+        displayName="Antigravity"
+        managedRuntime
+      />
+    </div>
   );
 }
 
@@ -192,6 +197,62 @@ function resetSetup() {
 }
 
 describe("Antigravity setup", () => {
+  it("shows the program and version even when installation is complete", async () => {
+    resetSetup();
+    await using screen = await renderSetup();
+    expect(screen.container.textContent).toContain("Program in use");
+    expect(screen.container.textContent).toContain("test-version");
+  });
+
+  it("explains setup on an older host", async () => {
+    resetSetup();
+    setup.auth = null;
+    const { setup: _setup, ...olderProvider } = provider;
+    await using screen = await renderSetup({ provider: olderProvider });
+    expect(screen.occurrences("Update this computer to manage Antigravity.")).toBe(1);
+  });
+
+  it("keeps external installation and sign-in visible", async () => {
+    resetSetup();
+    setup.auth = null;
+    await using screen = await renderSetup({
+      provider: {
+        ...provider,
+        installed: false,
+        version: null,
+        setup: { canAuthenticate: false, canInstall: false },
+      },
+    });
+    expect(screen.button("Install Antigravity")?.disabled).toBe(true);
+    expect(screen.button("Sign in")?.disabled).toBe(true);
+    expect(
+      screen.occurrences(
+        "Fox can't install it here. Install it yourself or set its command below.",
+      ),
+    ).toBe(1);
+
+    const pictures = import.meta.env.VITE_AGENT_SETUP_PICTURES;
+    if (pictures) {
+      try {
+        for (const [theme, width] of [
+          ["light", 900],
+          ["dark", 900],
+          ["light", 390],
+          ["dark", 390],
+        ] as const) {
+          previewThemePalette("fox-default", theme);
+          await page.viewport(width, 460);
+          await page.screenshot({
+            path: `${pictures}/${theme}-${width}.png`,
+            scale: "css",
+          } as never);
+        }
+      } finally {
+        previewThemePalette("fox-default", "light");
+      }
+    }
+  });
+
   it("waits for verified auth after submitting a callback to the selected environment", async () => {
     resetSetup();
     const callbackUrl = "http://127.0.0.1:5555/?state=test-only&code=test-only";

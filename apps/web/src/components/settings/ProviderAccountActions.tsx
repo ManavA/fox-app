@@ -25,7 +25,7 @@ export function ProviderAccountActions({
   readonly sharedCopilot?: boolean;
   readonly disabled: boolean;
   readonly canSwitch?: boolean;
-  readonly onSignOut: (switchAccount: boolean) => void;
+  readonly onSignOut?: (switchAccount: boolean) => void;
 }) {
   const gt = useGT();
   const [action, setAction] = useState<"switch" | "signOut" | null>(null);
@@ -34,12 +34,17 @@ export function ProviderAccountActions({
       <Button
         size="sm"
         variant="outline"
-        disabled={disabled || !canSwitch}
+        disabled={!onSignOut || disabled || !canSwitch}
         onClick={() => setAction("switch")}
       >
         <T>Switch account</T>
       </Button>
-      <Button size="sm" variant="outline" disabled={disabled} onClick={() => setAction("signOut")}>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={!onSignOut || disabled}
+        onClick={() => setAction("signOut")}
+      >
         <T>Sign out</T>
       </Button>
       <AlertDialog
@@ -74,7 +79,7 @@ export function ProviderAccountActions({
               onClick={() => {
                 const switchAccount = action === "switch";
                 setAction(null);
-                onSignOut(switchAccount);
+                onSignOut?.(switchAccount);
               }}
             >
               {action === "switch" ? <T>Switch account</T> : <T>Sign out</T>}

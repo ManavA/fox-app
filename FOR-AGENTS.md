@@ -152,7 +152,8 @@ Offer one of these that fits the person's project:
 - Chat progress shows checklists, waiting messages, and workers. Fox shows the next step while a workflow follows its planned order. Editing a queued message keeps its attachments with its chat.
 - In **Settings → Sharing & access**, use **Let another agent control Fox** to connect an outside agent. Check active work with `t3_control_overview`, `fox-app thread overview` on the host, or **Open dashboard** in Settings. Starting, messaging, or stopping chats requires the right access. [Outside agents](./docs/user/outside-agents.md)
 - A supported host can use the hosted relay without an invite word after the person turns on **Connect from anywhere**. [Remote access](./docs/user/remote-access.md)
-- **Settings → Agents & accounts** lists agent accounts and offers sign-out where supported. In an agent's settings, **Program in use** shows its path and version when known. **Use this program** selects another copy when Fox finds one and settings permit the change.
+- The person can start agent setup from Welcome, a chat's setup notice, or **Settings → Agents & accounts**. Check **Program in use** and the account or key choices. Fox shows a reason and a next step for actions it can't handle. [Agent setup](./docs/user/install.md#providers)
+- New chats start with **Full access** unless a different default or an administrator limit applies. Saved modes still apply. Bots and Commander start with **Supervised**. Check the chat's mode and what the agent supports before relying on a tool. [Permission modes](./docs/user/permission-modes.md)
 
 [Beta 8 release notes](./docs/releases/2.0.0-beta.8.md)
 

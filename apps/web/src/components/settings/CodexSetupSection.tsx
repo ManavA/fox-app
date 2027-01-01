@@ -61,7 +61,7 @@ import {
   SignInStatus,
   useSignInPlace,
 } from "./ProviderAuthenticationSection";
-import { DownloadProgress } from "./ProviderSetupSection";
+import { DownloadProgress, ProviderSetupSection } from "./ProviderSetupSection";
 import { SettingsRow } from "./settingsLayout";
 import { AddCodexAccountDialog } from "./AddCodexAccountDialog";
 import {
@@ -93,17 +93,20 @@ interface CodexSetupSectionProps {
   readonly provider: ServerProvider | undefined;
   readonly enabled: boolean;
   readonly readOnly?: boolean;
+  readonly onChooseProgram?: ((path: string) => void) | undefined;
   readonly autoStart?: boolean;
   readonly onAutoStartConsumed?: () => void;
   readonly onSignInCancelled?: (() => void) | undefined;
 }
 
 export function CodexSetupSection(props: CodexSetupSectionProps) {
-  const gt = useGT();
+  const environmentLabel = useEnvironmentLabel(props.environmentId);
   return !props.provider?.setup?.canAuthenticate ? (
-    <SettingsRow
-      title={gt`ChatGPT account`}
-      description={<SignInStatus busy>{gt`Preparing sign-in…`}</SignInStatus>}
+    <ProviderSetupSection
+      {...props}
+      readOnly={props.readOnly === true}
+      environmentLabel={environmentLabel ?? props.environmentId}
+      displayName="Codex"
     />
   ) : (
     <ManagedCodexSetup
@@ -155,6 +158,7 @@ function ManagedCodexSetup({
   provider,
   enabled,
   readOnly,
+  onChooseProgram,
   autoStart,
   onAutoStartConsumed,
   onSignInCancelled,
@@ -755,153 +759,165 @@ function ManagedCodexSetup({
 
   return (
     <>
-      <SettingsRow
-        title={<span ref={accountTitle}>{gt`ChatGPT account`}</span>}
-        description={accountDescription}
-        status={
-          downloadPercent !== null || installNote || logoutWarning || problem ? (
-            <div className="space-y-1">
-              {downloadPercent !== null ? (
-                <DownloadProgress
-                  label={gt`${{ name: "Codex" }} download`}
-                  percent={downloadPercent}
-                />
+      <ProviderSetupSection
+        environmentId={environmentId}
+        environmentLabel={environmentLabel ?? environmentId}
+        instanceId={instanceId}
+        provider={provider}
+        enabled={enabled}
+        readOnly={readOnly === true}
+        displayName={name}
+        programVersion={provider?.version ?? installation?.installedVersion}
+        onChooseProgram={onChooseProgram}
+      >
+        <SettingsRow
+          title={<span ref={accountTitle}>{gt`Account`}</span>}
+          description={accountDescription}
+          status={
+            downloadPercent !== null || installNote || logoutWarning || problem ? (
+              <div className="space-y-1">
+                {downloadPercent !== null ? (
+                  <DownloadProgress
+                    label={gt`${{ name: "Codex" }} download`}
+                    percent={downloadPercent}
+                  />
+                ) : null}
+                {installNote ? <p>{installNote}</p> : null}
+                {logoutWarning ? <p role="alert">{logoutWarning}</p> : null}
+                {problem ? (
+                  <p role="alert" className="text-destructive [overflow-wrap:anywhere]">
+                    {problem}
+                  </p>
+                ) : null}
+              </div>
+            ) : undefined
+          }
+          control={
+            <div className="flex flex-wrap items-center gap-2 @min-[32rem]/settings-row:justify-end">
+              {queryFailed ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={refreshing}
+                  onClick={() => {
+                    authQuery.refresh();
+                    installQuery.refresh();
+                  }}
+                >
+                  {refreshing ? <Spinner aria-hidden /> : null}
+                  <T>Retry</T>
+                </Button>
               ) : null}
-              {installNote ? <p>{installNote}</p> : null}
-              {logoutWarning ? <p role="alert">{logoutWarning}</p> : null}
-              {problem ? (
-                <p role="alert" className="text-destructive [overflow-wrap:anywhere]">
-                  {problem}
-                </p>
-              ) : null}
-            </div>
-          ) : undefined
-        }
-        control={
-          <div className="flex flex-wrap items-center gap-2 @min-[32rem]/settings-row:justify-end">
-            {queryFailed ? (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={refreshing}
-                onClick={() => {
-                  authQuery.refresh();
-                  installQuery.refresh();
-                }}
-              >
-                {refreshing ? <Spinner aria-hidden /> : null}
-                <T>Retry</T>
-              </Button>
-            ) : null}
-            {authActive ? (
-              <>
-                {signInPageUrl ? (
-                  <>
+              {authActive ? (
+                <>
+                  {signInPageUrl ? (
+                    <>
+                      <Button
+                        size="sm"
+                        onClick={() =>
+                          void openPage(signInPageUrl, auth?.flowId ?? null, clientCallback)
+                        }
+                      >
+                        <T>Open sign-in page</T>
+                        <ExternalLinkIcon />
+                      </Button>
+                      <CopySignInLinkButton
+                        url={signInPageUrl}
+                        onError={() => setError(gt`Could not copy the sign-in link.`)}
+                      />
+                    </>
+                  ) : handedOffProfile !== null && transferFailed ? (
                     <Button
                       size="sm"
-                      onClick={() =>
-                        void openPage(signInPageUrl, auth?.flowId ?? null, clientCallback)
-                      }
+                      disabled={pending !== null}
+                      onClick={() => void transferProfile(handedOffProfile)}
                     >
-                      <T>Open sign-in page</T>
-                      <ExternalLinkIcon />
+                      {pending === "import" ? <Spinner aria-hidden /> : null}
+                      <T>Retry connection</T>
                     </Button>
-                    <CopySignInLinkButton
-                      url={signInPageUrl}
-                      onError={() => setError(gt`Could not copy the sign-in link.`)}
-                    />
-                  </>
-                ) : handedOffProfile !== null && transferFailed ? (
-                  <Button
-                    size="sm"
-                    disabled={pending !== null}
-                    onClick={() => void transferProfile(handedOffProfile)}
-                  >
-                    {pending === "import" ? <Spinner aria-hidden /> : null}
-                    <T>Retry connection</T>
-                  </Button>
-                ) : null}
-                {!finishingSignIn && (handoff || auth?.flowId) ? (
+                  ) : null}
+                  {!finishingSignIn && (handoff || auth?.flowId) ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={gt`Cancel sign-in`}
+                      disabled={pending !== null || readOnly}
+                      onClick={() => {
+                        abortOperation();
+                        void cancelSignIn();
+                        onSignInCancelled?.();
+                      }}
+                    >
+                      {pending === "cancel" ? <Spinner aria-hidden /> : null}
+                      <T>Cancel</T>
+                    </Button>
+                  ) : null}
+                </>
+              ) : installActive ? (
+                installation?.operationId ? (
                   <Button
                     size="sm"
                     variant="ghost"
-                    aria-label={gt`Cancel sign-in`}
+                    aria-label={gt`Cancel installation`}
                     disabled={pending !== null || readOnly}
                     onClick={() => {
                       abortOperation();
-                      void cancelSignIn();
-                      onSignInCancelled?.();
+                      void run("cancel", () =>
+                        cancelInstall({
+                          environmentId,
+                          input: { instanceId, operationId: installation.operationId! },
+                        }),
+                      );
                     }}
                   >
                     {pending === "cancel" ? <Spinner aria-hidden /> : null}
                     <T>Cancel</T>
                   </Button>
-                ) : null}
-              </>
-            ) : installActive ? (
-              installation?.operationId ? (
-                <Button
+                ) : null
+              ) : queryFailed ? null : authenticated ? (
+                <>
+                  {offersUpdate ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={unavailable || busy}
+                      onClick={() =>
+                        void run("update", () =>
+                          startInstall({ environmentId, input: { instanceId } }),
+                        )
+                      }
+                    >
+                      {pending === "update" ? <Spinner aria-hidden /> : null}
+                      <T>Update Codex</T>
+                    </Button>
+                  ) : null}
+                  <ProviderAccountActions
+                    name={name}
+                    computer={local ? null : (environmentLabel ?? environmentId)}
+                    canSwitch={enabled}
+                    disabled={readOnly === true || busy}
+                    onSignOut={(switchAccount) => void signOut(switchAccount)}
+                  />
+                </>
+              ) : (
+                <ChatGptConnectionButton
                   size="sm"
-                  variant="ghost"
-                  aria-label={gt`Cancel installation`}
-                  disabled={pending !== null || readOnly}
-                  onClick={() => {
-                    abortOperation();
-                    void run("cancel", () =>
-                      cancelInstall({
-                        environmentId,
-                        input: { instanceId, operationId: installation.operationId! },
-                      }),
-                    );
-                  }}
+                  disabled={
+                    unavailable ||
+                    busy ||
+                    (!installed ? !provider?.setup?.canInstall : !provider?.setup?.canAuthenticate)
+                  }
+                  onClick={chooseAccount}
                 >
-                  {pending === "cancel" ? <Spinner aria-hidden /> : null}
-                  <T>Cancel</T>
-                </Button>
-              ) : null
-            ) : queryFailed ? null : authenticated ? (
-              <>
-                {offersUpdate ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={unavailable || busy}
-                    onClick={() =>
-                      void run("update", () =>
-                        startInstall({ environmentId, input: { instanceId } }),
-                      )
-                    }
-                  >
-                    {pending === "update" ? <Spinner aria-hidden /> : null}
-                    <T>Update Codex</T>
-                  </Button>
-                ) : null}
-                <ProviderAccountActions
-                  name={name}
-                  computer={local ? null : (environmentLabel ?? environmentId)}
-                  canSwitch={enabled}
-                  disabled={readOnly === true || busy}
-                  onSignOut={(switchAccount) => void signOut(switchAccount)}
-                />
-              </>
-            ) : (
-              <ChatGptConnectionButton
-                size="sm"
-                disabled={
-                  unavailable ||
-                  busy ||
-                  (!installed ? !provider?.setup?.canInstall : !provider?.setup?.canAuthenticate)
-                }
-                onClick={chooseAccount}
-              >
-                {hasSavedAccount ? gt`Reconnect account` : gt`Continue with ChatGPT`}
-              </ChatGptConnectionButton>
-            )}
-          </div>
-        }
-      >
-        {callbackFallback ? <div className="py-2">{callbackFallback}</div> : null}
-      </SettingsRow>
+                  {hasSavedAccount ? gt`Reconnect account` : gt`Continue with ChatGPT`}
+                </ChatGptConnectionButton>
+              )}
+            </div>
+          }
+        >
+          {callbackFallback ? <div className="py-2">{callbackFallback}</div> : null}
+        </SettingsRow>
+      </ProviderSetupSection>
       {accountPicker}
       {authenticated ? (
         <SettingsRow

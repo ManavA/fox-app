@@ -18,11 +18,12 @@ export const liveThreadShell = (
   id: ThreadId,
   modes: {
     readonly runtimeMode?: RuntimeMode;
+    readonly providerInstanceId?: ProviderInstanceId;
     readonly interactionMode?: ProviderInteractionMode;
     readonly activeRunId?: RunId | null;
   } = {},
 ): OrchestrationV2ThreadShell => {
-  const providerInstanceId = ProviderInstanceId.make("codex");
+  const providerInstanceId = modes.providerInstanceId ?? ProviderInstanceId.make("codex");
   return {
     id,
     projectId: ProjectId.make("project:mcp-test"),

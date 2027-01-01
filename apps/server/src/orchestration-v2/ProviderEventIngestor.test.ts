@@ -8,14 +8,17 @@ import {
   ProjectId,
   ProviderSessionId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
 import {
   OrchestrationV2DomainEventJson,
+  type OrchestrationV2AppThread,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2ExecutionNode,
   type OrchestrationV2PlanArtifact,
+  type OrchestrationV2RuntimeRequest,
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -31,6 +34,7 @@ import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import { builtInAgentMatrix, matrixInstanceId, supervised } from "./BuiltInAgentMatrix.testkit.ts";
 import * as EventSink from "./EventSink.ts";
 import * as EventStore from "./EventStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -91,7 +95,10 @@ const reportedBy = (runId: RunId) =>
     return event.payload.reportedByRunId;
   });
 
-const createThread = Effect.gen(function* () {
+const createThread = Effect.fn("test.createIngestThread")(function* (
+  providerInstanceId = instanceId,
+  runtimeMode: OrchestrationV2AppThread["runtimeMode"] = "full-access",
+) {
   const now = yield* DateTime.now;
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const eventSink = yield* EventSink.EventSinkV2;
@@ -108,9 +115,9 @@ const createThread = Effect.gen(function* () {
           id: threadId,
           projectId: ProjectId.make("project:ingest-plan"),
           title: "Plan",
-          providerInstanceId: instanceId,
-          modelSelection: { instanceId, model: "test" },
-          runtimeMode: "full-access",
+          providerInstanceId,
+          modelSelection: { instanceId: providerInstanceId, model: "test" },
+          runtimeMode,
           interactionMode: "default",
           branch: null,
           worktreePath: null,
@@ -135,7 +142,7 @@ const createThread = Effect.gen(function* () {
 describe("ProviderEventIngestor plan updates", () => {
   it.effect("records the run that reported each todo list update", () =>
     Effect.gen(function* () {
-      yield* createThread;
+      yield* createThread();
       assert.equal(yield* reportedBy(laterRunId), laterRunId);
       assert.equal(yield* reportedBy(originRunId), originRunId);
     }).pipe(Effect.provide(layer)),
@@ -143,15 +150,18 @@ describe("ProviderEventIngestor plan updates", () => {
 });
 
 describe("ProviderEventIngestor progress writes", () => {
-  it.effect(
-    "stores tool nodes, command items and messages exactly as the JSON event codec encodes them",
-    () =>
+  it.effect.each(builtInAgentMatrix)(
+    "stores fake $driver $variant progress exactly as the event codec encodes it",
+    (row) =>
       Effect.gen(function* () {
-        yield* createThread;
+        const providerInstanceId = matrixInstanceId(row);
+        const canAsk = row.resolved[supervised] === supervised;
+        yield* createThread(providerInstanceId, canAsk ? supervised : "full-access");
         const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
         const eventStore = yield* EventStore.EventStoreV2;
         const sql = yield* SqlClient.SqlClient;
-        const driver = ProviderDriverKind.make("acp");
+        const driver = ProviderDriverKind.make(row.driver);
+        const providerSessionId = ProviderSessionId.make("provider-session:ingest-tool");
         const startedAt = DateTime.makeUnsafe("2026-03-01T10:00:00.123Z");
         const nativeItemRef = { driver, nativeId: "  call-1  ", strength: "strong" as const };
         const node: OrchestrationV2ExecutionNode = {
@@ -192,6 +202,35 @@ describe("ProviderEventIngestor progress writes", () => {
           completedAt: DateTime.makeUnsafe("2026-03-01T10:00:01Z"),
           updatedAt: startedAt,
         };
+        const file: OrchestrationV2TurnItem = {
+          ...item,
+          type: "file_change",
+          id: TurnItemId.make("item:ingest-file"),
+          ordinal: 5,
+          fileName: "notes.txt",
+          newStr: "a",
+        };
+        const thinking: OrchestrationV2TurnItem = {
+          ...item,
+          type: "reasoning",
+          id: TurnItemId.make("item:ingest-thinking"),
+          ordinal: 6,
+          status: "running",
+          completedAt: null,
+          text: "Checking the workspace",
+          streaming: true,
+        };
+        const request: OrchestrationV2RuntimeRequest = {
+          id: RuntimeRequestId.make("request:ingest-command"),
+          nodeId: node.id,
+          providerTurnId: null,
+          nativeRequestRef: nativeItemRef,
+          kind: "command",
+          status: "pending",
+          responseCapability: { type: "live", providerSessionId },
+          createdAt: startedAt,
+          resolvedAt: null,
+        };
         const message: OrchestrationV2ConversationMessage = {
           createdBy: "agent",
           creationSource: "provider",
@@ -215,19 +254,30 @@ describe("ProviderEventIngestor progress writes", () => {
         const extraNode = { ...node, extra: "dropped" };
         const ingest = (event: ProviderEventIngestor.ProviderEventIngestInput["event"]) =>
           ingestor.ingestNormalized({
-            providerSessionId: ProviderSessionId.make("provider-session:ingest-tool"),
-            providerInstanceId: instanceId,
+            providerSessionId,
+            providerInstanceId,
             threadId,
             event,
           });
         const stored = [
           ...(yield* ingest({ type: "node.updated", driver, node: extraNode })),
+          ...(canAsk
+            ? yield* ingest({
+                type: "runtime_request.updated",
+                driver,
+                threadId,
+                runtimeRequest: request,
+              })
+            : []),
           ...(yield* ingest({ type: "turn_item.updated", driver, turnItem: item })),
+          ...(yield* ingest({ type: "turn_item.updated", driver, turnItem: file })),
+          ...(yield* ingest({ type: "turn_item.updated", driver, turnItem: thinking })),
+          ...(yield* ingest({ type: "plan.updated", driver, plan })),
           ...(yield* ingest({ type: "message.updated", driver, message })),
           ...(yield* ingest({ type: "message.updated", driver, message: notice })),
         ];
         assert.deepEqual(yield* ingest({ type: "node.updated", driver, node: extraNode }), []);
-        assert.equal(stored.length, 4);
+        assert.equal(stored.length, canAsk ? 8 : 7);
         const encode = Schema.encodeEffect(OrchestrationV2DomainEventJson);
         for (const { event, sequence } of stored) {
           const [row] = yield* sql<{

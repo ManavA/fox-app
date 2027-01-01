@@ -1,3 +1,5 @@
+import * as NodeAssert from "node:assert/strict";
+
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Effect from "effect/Effect";
 import { describe } from "@effect/vitest";
@@ -15,13 +17,12 @@ describe("fx replay fixtures", () => {
       ...input,
       buildInput: () => {
         const fixtureInput = input.buildInput();
-        return {
-          ...fixtureInput,
-          runtimeMode: providerRuntimeMode(
-            fixtureInput.runtimeMode ?? "full-access",
-            FX_SUPPORTED_RUNTIME_MODES,
-          ),
-        };
+        const runtimeMode = providerRuntimeMode(
+          fixtureInput.runtimeMode ?? "full-access",
+          FX_SUPPORTED_RUNTIME_MODES,
+        );
+        NodeAssert.ok(runtimeMode !== undefined, "Unsupported fx replay permission mode.");
+        return { ...fixtureInput, runtimeMode };
       },
       harness: FxOrchestratorReplayHarness,
     }).pipe(Effect.provide(NodeCrypto.layerSecureRandom)),

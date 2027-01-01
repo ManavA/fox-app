@@ -6,7 +6,7 @@ import type { ManagedPolicySummary } from "@t3tools/contracts/managedPolicy";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as DateTime from "effect/DateTime";
@@ -19,6 +19,13 @@ import * as Stream from "effect/Stream";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import { BUILT_IN_DRIVERS } from "../provider/builtInDrivers.ts";
+import {
+  builtInAgentMatrix,
+  full,
+  matrixInstanceId,
+  supervised,
+} from "./BuiltInAgentMatrix.testkit.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
@@ -81,6 +88,11 @@ const supportedRuntimeModesByInstance = new Map<ProviderInstanceId, ReadonlyArra
   [grokInstanceId, ["approval-required", "auto", "full-access"]],
   [antigravityInstanceId, ["approval-required", "auto-accept-edits", "full-access"]],
 ]);
+for (const row of builtInAgentMatrix) {
+  if (row.advertised !== undefined) {
+    supportedRuntimeModesByInstance.set(matrixInstanceId(row), row.advertised);
+  }
+}
 const providerInstanceFor = (instanceId: ProviderInstanceId) =>
   ({
     snapshot: {
@@ -181,6 +193,48 @@ const layerWithPolicy = (
   );
 
 const layerTest = layerWithPolicy();
+
+it("has exactly one access matrix row per built-in driver before variants", () => {
+  assert.deepEqual(
+    builtInAgentMatrix
+      .filter((row) => row.variant === undefined)
+      .map((row) => row.driver)
+      .sort(),
+    BUILT_IN_DRIVERS.map((driver) => driver.driverKind).sort(),
+  );
+});
+
+it.effect.each(builtInAgentMatrix)("built-in access matrix: $driver $variant", (row) =>
+  Effect.gen(function* () {
+    const policy = yield* RuntimePolicy.RuntimePolicyV2;
+    const instanceId = matrixInstanceId(row);
+    const selection = { instanceId, model: "fixture-model" };
+    const thread = {
+      ...makeThread({ now: yield* DateTime.now, worktreePath: "/work" }),
+      providerInstanceId: instanceId,
+      modelSelection: selection,
+    };
+    assert.equal(DEFAULT_RUNTIME_MODE, full);
+    for (const mode of RuntimeMode.literals) {
+      const resolve = policy.resolve({
+        thread: { ...thread, runtimeMode: mode },
+        modelSelection: selection,
+        includeWorkspace: false,
+      });
+      const expected = row.resolved[mode];
+      if (expected === undefined) {
+        const error = yield* resolve.pipe(Effect.flip);
+        assert.instanceOf(error, RuntimePolicy.RuntimePolicyUnsupportedModeError, mode);
+        if (mode === supervised) {
+          assert.include(error.message, "cannot ask for approval");
+        }
+      } else {
+        const resolved = yield* resolve;
+        assert.equal(resolved.runtimeMode, expected, mode);
+      }
+    }
+  }).pipe(Effect.provide(layerTest)),
+);
 
 // The real folder resolution over a recorded task folder, for a project that tracks `/tracked/api`.
 const layerTaskFolderDb = seededProjectStoreLayer([{ name: "api", path: "/tracked/api" }]);

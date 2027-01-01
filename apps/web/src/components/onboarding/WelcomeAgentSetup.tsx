@@ -55,10 +55,10 @@ import { CommandBlock } from "../CommandBlock";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import {
   AccountEmail,
-  ProviderAuthenticationSection,
   ProviderAuthCredentialsForm,
   ProviderAuthPlaintextChoice,
 } from "../settings/ProviderAuthenticationSection";
+import { ProviderSetupSection } from "../settings/ProviderSetupSection";
 import { readProviderAuthCallbackMode } from "../settings/providerSignInRouting";
 import { Button, InlineButton } from "../ui/button";
 import { Input } from "../ui/input";
@@ -695,12 +695,14 @@ export function SetupAgentRow({
           }
         />
         <div className="ml-8">
-          <ProviderAuthenticationSection
+          <ProviderSetupSection
             environmentId={environmentId}
             environmentLabel={environmentLabel}
             instanceId={instanceId}
             provider={provider}
             readOnly={!canSetUp}
+            enabled={provider.enabled}
+            displayName={name}
             completedDuringSetup={justSignedIn}
           />
         </div>
@@ -815,35 +817,47 @@ function OpenAgentSetup({
           </Button>
         }
       />
-      <ol className="mb-3 ml-8 grid grid-cols-1 gap-3 pt-1">
-        {steps.map((step, index) => (
-          <StepItem
-            key={step.kind}
-            number={index + 1}
-            status={index < current ? "done" : index === current ? "current" : "todo"}
-          >
-            <StepBody
-              step={step}
-              status={index < current ? "done" : index === current ? "current" : "todo"}
-              environmentId={environmentId}
-              environmentLabel={environmentLabel}
-              provider={provider}
-              install={install}
-              auth={auth}
-              authError={authError}
-              onRetryAuth={onRetryAuth}
-              marks={marks}
-              onMark={(mark) => setMarks((currentMarks) => ({ ...currentMarks, [mark]: true }))}
-              canSetUp={canSetUp}
-              terminalAvailable={terminalAvailable}
-              platform={platform}
-              setup={setup}
-              onOpenTerminal={onOpenTerminal}
-              settingsLink={settingsLink}
-            />
-          </StepItem>
-        ))}
-      </ol>
+      <div className="ml-8">
+        <ProviderSetupSection
+          environmentId={environmentId}
+          environmentLabel={environmentLabel}
+          instanceId={instanceId}
+          provider={provider}
+          enabled={provider.enabled}
+          readOnly={!canSetUp}
+          displayName={name}
+        >
+          <ol className="mb-3 grid grid-cols-1 gap-3 pt-1">
+            {steps.map((step, index) => (
+              <StepItem
+                key={step.kind}
+                number={index + 1}
+                status={index < current ? "done" : index === current ? "current" : "todo"}
+              >
+                <StepBody
+                  step={step}
+                  status={index < current ? "done" : index === current ? "current" : "todo"}
+                  environmentId={environmentId}
+                  environmentLabel={environmentLabel}
+                  provider={provider}
+                  install={install}
+                  auth={auth}
+                  authError={authError}
+                  onRetryAuth={onRetryAuth}
+                  marks={marks}
+                  onMark={(mark) => setMarks((currentMarks) => ({ ...currentMarks, [mark]: true }))}
+                  canSetUp={canSetUp}
+                  terminalAvailable={terminalAvailable}
+                  platform={platform}
+                  setup={setup}
+                  onOpenTerminal={onOpenTerminal}
+                  settingsLink={settingsLink}
+                />
+              </StepItem>
+            ))}
+          </ol>
+        </ProviderSetupSection>
+      </div>
     </div>
   );
 }

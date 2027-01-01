@@ -38,7 +38,6 @@ import {
   trackProviderInstance,
 } from "@t3tools/client-runtime/provider-instance-saves";
 import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
-import { providerAccountStatus } from "@t3tools/client-runtime/provider-sign-in";
 import { useEnvironmentScope, readEnvironmentScope } from "../../state/session";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -127,7 +126,6 @@ import { useSecretSources } from "./SecretSourceInput";
 import { TextGeneratorsSettings } from "./TextGeneratorsSettings";
 import { UsageProviderSettings } from "./UsageProviderSettings";
 import { ProviderSetupSection, useProviderProgramActions } from "./ProviderSetupSection";
-import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
 import { useCodexCliSwitch } from "./CodexCliSwitch";
 import { CodexSetupSection, CodexManagedRuntimeFields } from "./CodexSetupSection";
 import { providerClients } from "./providerDriverMeta";
@@ -1112,7 +1110,6 @@ function ProviderInstanceEntry({
   readonly actions: ProviderInstanceRowActions;
 }) {
   const gt = useGT();
-  const m = useMessages();
   const allProjects = useProjects();
   const secretSources = useSecretSources(environmentId);
   const acpProjects =
@@ -1197,9 +1194,8 @@ function ProviderInstanceEntry({
     enabled,
     readOnly,
     displayName: driverOption?.label ?? liveProvider?.displayName ?? String(driver),
-    ...(driver === "antigravity"
-      ? { binaryPath: configuredBinaryPath(instance.config), managedRuntime: true }
-      : {}),
+    binaryPath: configuredBinaryPath(instance.config),
+    managedRuntime: driver === "antigravity",
   };
   // Managed Codex installs with its sign-in, and the others only where the server offers it.
   const programActions = useProviderProgramActions({
@@ -1209,60 +1205,32 @@ function ProviderInstanceEntry({
       codexSetupMode === "managed" ||
       (driver !== "antigravity" && liveProvider?.setup?.canInstall !== true),
   });
+  const guideStep =
+    !readOnly && isDefault && liveProvider ? guidedSetupStep(liveProvider, settings) : null;
   const account: ComponentProps<typeof ProviderInstanceDetail>["account"] = ({
     signInKey,
     keyRow,
+    onChooseProgram,
   }) =>
-    driver === "antigravity" ? (
-      <ProviderSetupSection {...setupProps} />
-    ) : codexSetupMode === "managed" ? (
+    codexSetupMode === "managed" ? (
       <CodexSetupSection
         environmentId={environmentId}
         instanceId={instanceId}
         provider={liveProvider}
         enabled={enabled}
         readOnly={readOnly}
+        onChooseProgram={onChooseProgram}
       />
-    ) : !readOnly &&
-      liveProvider?.setup?.canInstall &&
-      // OpenCode has no account row, and its guided setup also installs it.
-      !(
-        driver === "opencode" &&
-        (liveProvider.installed || (isDefault && guidedSetupStep(liveProvider, settings) !== null))
-      ) ? (
-      // The server offers install only for the default command, so no binary path is custom here.
-      <ProviderSetupSection {...setupProps} signInKey={signInKey} keyRow={keyRow} />
-    ) : keyRow ? (
-      keyRow
-    ) : liveProvider &&
-      // While Grok Build is off, its guided row has the button that turns it on and signs in.
-      !(isDefault && isBundledAgent(driver) && !enabled) ? (
-      <ProviderAuthenticationSection
-        key={`${environmentId}:${instanceId}`}
-        environmentId={environmentId}
-        environmentLabel={environmentLabel}
-        instanceId={instanceId}
-        provider={liveProvider}
-        readOnly={readOnly}
+    ) : (
+      <ProviderSetupSection
+        {...setupProps}
         signInKey={signInKey}
+        keyRow={keyRow}
+        installInGuide={driver === "opencode" && guideStep !== null}
+        signInInGuide={isBundledAgent(driver) && guideStep === "turnOn"}
+        onChooseProgram={onChooseProgram}
       />
-    ) : signInKey ? (
-      <SettingsRow
-        title={gt`Account`}
-        description={
-          driver === "cursor" && liveProvider?.setup?.canAuthenticate === false
-            ? gt`Uses the CURSOR_API_KEY set on ${{ environment: environmentLabel }}.`
-            : liveProvider && !liveProvider.enabled
-              ? providerAccountStatus(liveProvider, null, { discovering: false }, m)
-              : undefined
-        }
-        control={
-          <Button size="sm" variant="outline" onClick={signInKey.onUse}>
-            {signInKey.action}
-          </Button>
-        }
-      />
-    ) : null;
+    );
 
   return (
     <ProviderInstanceDetail

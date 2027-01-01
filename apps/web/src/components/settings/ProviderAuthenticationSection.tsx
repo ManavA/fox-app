@@ -424,12 +424,7 @@ export function ProviderAuthenticationSection({
                 />
               ) : signOutBlocked ? (
                 <>
-                  <Button size="sm" variant="outline" disabled>
-                    <T>Switch account</T>
-                  </Button>
-                  <Button size="sm" variant="outline" disabled>
-                    <T>Sign out</T>
-                  </Button>
+                  <ProviderAccountActions name={name} computer={signOutComputer} disabled />
                   <span className="text-xs text-muted-foreground">{m(signOutBlocked)}</span>
                 </>
               ) : null

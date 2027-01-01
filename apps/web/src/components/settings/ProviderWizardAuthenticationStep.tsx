@@ -4,7 +4,6 @@ import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   isProviderSignedIn,
   isProviderSignInActive,
-  providerNames,
 } from "@t3tools/client-runtime/provider-sign-in";
 import {
   isProviderCheckPending,
@@ -16,10 +15,8 @@ import { useEnvironmentQuery } from "../../state/query";
 import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
 import { Button } from "../ui/button";
 import { WizardFooter, WizardPanel } from "../ui/wizard";
-import { ProviderAuthenticationSection, SignInStatus } from "./ProviderAuthenticationSection";
 import { ProviderSetupSection } from "./ProviderSetupSection";
 import { SettingsGroup } from "./SettingsGroup";
-import { SettingsRow } from "./settingsLayout";
 
 export function ProviderWizardAuthenticationStep({
   environmentId,
@@ -62,46 +59,22 @@ export function ProviderWizardAuthenticationStep({
     <>
       <WizardPanel className="min-h-72">
         <SettingsGroup variant="plain">
-          {provider?.setup?.canInstall ? (
-            // Installs the provider's CLI first when it is missing, then signs in.
-            <ProviderSetupSection
-              environmentId={environmentId}
-              environmentLabel={environmentLabel}
-              instanceId={instanceId}
-              provider={provider}
-              enabled={provider.enabled}
-              readOnly={false}
-              displayName={provider.displayName ?? provider.driver}
-            />
-          ) : provider && needsAccount ? (
-            <ProviderAuthenticationSection
-              environmentId={environmentId}
-              environmentLabel={environmentLabel}
-              instanceId={instanceId}
-              provider={{
-                ...provider,
-                setup: {
-                  ...provider.setup,
-                  canInstall: provider.setup?.canInstall ?? false,
-                  canAuthenticate:
-                    canAuthenticate ||
-                    (auth?.methods === undefined && provider.setup?.canAuthenticate === true),
-                },
-              }}
-              readOnly={false}
-            />
-          ) : (
-            <SettingsRow
-              title={gt`Account`}
-              description={
-                checking ? (
-                  <SignInStatus busy>{gt`Checking how to sign in…`}</SignInStatus>
-                ) : (
-                  gt`No sign-in needed. ${{ provider: providerNames(provider!).name }} is ready.`
-                )
-              }
-            />
-          )}
+          <ProviderSetupSection
+            environmentId={environmentId}
+            environmentLabel={environmentLabel}
+            instanceId={instanceId}
+            provider={
+              provider && canAuthenticate && !provider.setup?.canAuthenticate
+                ? {
+                    ...provider,
+                    setup: { canInstall: provider.setup?.canInstall ?? false, canAuthenticate },
+                  }
+                : provider
+            }
+            enabled={provider?.enabled ?? false}
+            readOnly={false}
+            displayName={provider?.displayName ?? provider?.driver ?? gt`Agent`}
+          />
         </SettingsGroup>
       </WizardPanel>
       <WizardFooter>

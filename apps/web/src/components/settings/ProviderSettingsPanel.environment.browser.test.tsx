@@ -261,6 +261,7 @@ describe("EnvironmentProviderSettings routing", () => {
       driver: ProviderDriverKind.make(id),
       enabled: false,
       status: "disabled",
+      auth: { status: "unauthenticated" },
       setup: { canInstall: false, canAuthenticate: true },
     });
     await setProviders([provider(), off("antigravity"), off("cursor")]);
@@ -272,6 +273,7 @@ describe("EnvironmentProviderSettings routing", () => {
       .toBeVisible();
     await expect.element(screen.getByText(/a paid Grok Build plan/i)).toBeVisible();
     await expect.element(screen.getByRole("link", { name: "Sign in to Grok Build" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Sign in", exact: true }).elements()).toEqual([]);
   });
 
   it("lists OpenCode before it is added, with one way to set it up", async () => {
@@ -390,6 +392,23 @@ describe("EnvironmentProviderSettings routing", () => {
     await expect.element(rows.first()).toBeVisible();
 
     expect(rows.elements()).toHaveLength(1);
+  });
+
+  it("shows the setup update for managed Codex on an older host", async () => {
+    await setup();
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [codexId]: {
+          driver: ProviderDriverKind.make("codex"),
+          enabled: true,
+          config: { enabled: true, setupMode: "managed" },
+        },
+      },
+    };
+    await setProviders([provider()]);
+    await using screen = await render(panel({ openInstanceId: codexId }));
+    expect(screen.container.textContent).toContain("Update this computer to manage Codex.");
   });
 
   it("switches a ChatGPT connection to the Codex CLI in the folder it already uses", async () => {
