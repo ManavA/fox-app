@@ -147,7 +147,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> i32 {
     };
     let mut input = String::new();
     if !NAMES.contains(&name.as_str())
-        || !crate::parent::is_fox()
+        || !crate::parent::is_fox_app()
         || std::io::stdin().read_to_string(&mut input).is_err()
     {
         return FAILED;

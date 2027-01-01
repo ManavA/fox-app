@@ -490,14 +490,17 @@ impl View {
     pub fn draw(&self, text: &Text, flow: &Flow, look: Look, side: Side) -> CGSize {
         self.line.setHidden(look.line.is_none());
         if let Some(line) = look.line {
-            self.words.setStringValue(&NSString::from_str(match line {
+            let said = match line {
                 Line::Drag => &text.drag,
                 Line::Plus => &text.plus,
                 Line::Add => &text.add,
                 Line::Confirm => &text.confirm,
                 Line::Answer => &text.answer,
                 Line::Switch => &text.switch,
-            }));
+            };
+            self.words.setStringValue(&NSString::from_str(said));
+            self.icon
+                .setAccessibilityLabel(Some(&NSString::from_str(said)));
             let arrow = match (line, look.follows || look.dark, side) {
                 (Line::Answer, ..) => "arrow.up",
                 (_, false, _) => "hand.draw",
