@@ -200,7 +200,9 @@ const startApp = Effect.fn("startApp")(function* (input: {
     // default, `localhost`, it binds ::1 alone on machines that resolve the name to IPv6 first.
     const [host = "", webPort = ""] = input.ports;
     const origin = `http://${host}:${webPort}`;
-    const serverPort = String(yield* net.reserveLoopbackPort());
+    const linkPageUrl = hostEnvironment.T3_SCENARIO_LINK_PAGE_URL;
+    const serverPort =
+      linkPageUrl === undefined ? String(yield* net.reserveLoopbackPort()) : webPort;
     const token = yield* (yield* SecureRandom.SecureRandom).uuidV4();
     const credential = `${token}${token}`.replaceAll("-", "");
     // The fixture can retry this credential even if a session response was lost.
@@ -214,7 +216,7 @@ const startApp = Effect.fn("startApp")(function* (input: {
       T3CODE_DEV_ALLOWED_ORIGINS: origin,
       T3CODE_DEV_AUTH_TOKEN: credential,
       // The page for a browser in another network: the same files, on an origin of their own.
-      FOX_LINK_PAGE_URL: `http://localhost:${webPort}`,
+      FOX_LINK_PAGE_URL: linkPageUrl ?? `http://localhost:${webPort}`,
     };
     const startServer = start({
       cwd: checkout,
@@ -261,6 +263,8 @@ const startApp = Effect.fn("startApp")(function* (input: {
       if (firstExit !== null) return firstExit;
       return yield* (yield* directServer).exitCode;
     });
+    // The phone fetches its built app separately, so this scenario only needs the host server.
+    if (linkPageUrl !== undefined) return yield* withRestart;
     const serverExit = ["1", "only", "all"].includes(
       hostEnvironment.T3_SCENARIO_RESTART_SERVER ?? "",
     )

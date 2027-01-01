@@ -1,5 +1,4 @@
 import "./browserPolyfills";
-import "./i18n/initializeI18n";
 import React from "react";
 import ReactDOM from "react-dom/client";
 
@@ -26,11 +25,12 @@ const { clerkPublishableKey } = cloudConfig;
 const app = <AppRoot router={router} />;
 
 // Split by runtime to keep Clerk out of local startup and clerk-js out of browser builds.
-const managedAuthShellModule = hasCloudPublicConfig(cloudConfig)
-  ? isElectron
-    ? import("./components/clerk/ElectronManagedAuthShell")
-    : import("./components/clerk/BrowserManagedAuthShell")
-  : null;
+const managedAuthShellModule =
+  !import.meta.env.FOX_LINK_WEB_BUILD && hasCloudPublicConfig(cloudConfig)
+    ? isElectron
+      ? import("./components/clerk/ElectronManagedAuthShell")
+      : import("./components/clerk/BrowserManagedAuthShell")
+    : null;
 
 const initialRouteLoad = router.load();
 if (isElectron) {
@@ -44,7 +44,7 @@ if (isElectron) {
 
 export const startup = Promise.all([
   managedAuthShellModule?.then((module) => module.default) ?? null,
-  hasCloudPublicConfig(cloudConfig)
+  !import.meta.env.FOX_LINK_WEB_BUILD && hasCloudPublicConfig(cloudConfig)
     ? preloadConnectOnboardingDialog().catch(() => undefined)
     : null,
   // Chained so settings have usually hydrated; English resolves without a chunk load.

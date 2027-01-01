@@ -68,7 +68,7 @@ A browser never gets a word. The computer that shows the code says in its own si
 vouches for the other device of that room. The browser is then let into
 that room under the computer's invite or registration, and only while the computer has access.
 Browser use counts toward the computer's limits. A computer keeps one room a day for its browser codes.
-Set `FOX_LINK_PAGE_URL` on the host to the trusted HTTPS origin serving the compatible Fox web app.
+Hosts with a built-in phone page use `https://link.foxapp.us`. Set `FOX_LINK_PAGE_URL` to override it, or to enable the page on beta 7. See the [phone page runbook](../fox-link-page/README.md).
 Without that page the host does not offer a relay link to a phone browser.
 
 To take back one invite, delete only its secret. An existing connection using it ends at

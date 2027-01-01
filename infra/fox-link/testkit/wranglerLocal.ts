@@ -7,7 +7,10 @@ import * as NodePath from "node:path";
 const root = NodePath.join(import.meta.dirname, "..");
 
 /** A local Wrangler process, using only synthetic bindings and a disposable home and database. */
-export async function startLocalWrangler(settings: Readonly<Record<string, string>> = {}) {
+export async function startLocalWrangler(
+  settings: Readonly<Record<string, string>> = {},
+  port = 0,
+) {
   const folder = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "fox-link-local-"));
   const worker = NodeChildProcess.spawn(
     process.execPath,
@@ -20,7 +23,7 @@ export async function startLocalWrangler(settings: Readonly<Record<string, strin
       "--ip",
       "127.0.0.1",
       "--port",
-      "0",
+      String(port),
       "--env-file",
       "/dev/null",
       "--persist-to",

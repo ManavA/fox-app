@@ -39,6 +39,8 @@ function originFromUrl(value: string): string | null {
 }
 
 export function isHostedStaticApp(url?: URL): boolean {
+  if (import.meta.env.FOX_LINK_WEB_BUILD) return true;
+
   if (configuredBackendUrl()) {
     return false;
   }
@@ -67,7 +69,7 @@ export function readHostedPairingRequest(
     return { host: URL.parse(invitation.relay)?.host ?? "", token, label, invitation };
   }
 
-  if (!host || !token) {
+  if (import.meta.env.FOX_LINK_WEB_BUILD || !host || !token) {
     return null;
   }
 

@@ -124,7 +124,7 @@ app and pairing two computers by code do not use the relay yet.
   Without Web Locks, a tab that was sent away rests for a minute instead of dialing again at once.
 - **The page forgets the code at the first look.** `takeHostedPairingRequest` moves the token, the secret and
   the chat out of the address. The person sees the computer's name before the token is sent.
-- **Offered only with a page.** `FOX_LINK_PAGE_URL` names the origin that serves the app to that browser.
+- **Phone page.** The host uses `https://link.foxapp.us` unless `FOX_LINK_PAGE_URL` names a different trusted origin.
   Without it no QR uses the relay. Whoever controls this page can read everything the browser sees, so it
   must not be the relay.
 

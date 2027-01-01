@@ -206,6 +206,7 @@ function RootRouteView() {
 function RootRouteBranch() {
   const pathname = useLocation({ select: (location) => location.pathname });
   const { authGateState } = Route.useRouteContext();
+  const desktopFeatures = !import.meta.env.FOX_LINK_WEB_BUILD;
   const primaryEnvironmentAuthenticated = authGateState.status === "authenticated";
   // A sync IPC read; the setting only changes across a relaunch.
   const [localEnvironmentDisabled] = useState(isLocalEnvironmentDisabled);
@@ -215,7 +216,7 @@ function RootRouteBranch() {
   const [returningFromWelcome, setReturningFromWelcome] = useState(isWelcome);
   if (isWelcome && !returningFromWelcome) setReturningFromWelcome(true);
   const hostedPromptLinkLanding = useHostedPromptLinkLanding(
-    authGateState.status === "hosted-static",
+    desktopFeatures && authGateState.status === "hosted-static",
   );
 
   if (isShellLessPage(pathname)) return <Outlet />;
@@ -234,14 +235,14 @@ function RootRouteBranch() {
   const appHosts = (
     <>
       {/* Pairing links confirm through ConfirmDialogHost, so this mounts alongside it. */}
-      {primaryEnvironmentAuthenticated || localEnvironmentDisabled ? (
+      {desktopFeatures && (primaryEnvironmentAuthenticated || localEnvironmentDisabled) ? (
         <DesktopWebLinkCoordinator />
       ) : null}
-      {isElectron ? <RunningThreadKeepAlive /> : null}
-      <RelayClientInstallDialog />
-      <ConnectOnboardingDialogHost />
-      <SshPasswordPromptDialog />
-      <SnapShotCoordinator />
+      {desktopFeatures && isElectron ? <RunningThreadKeepAlive /> : null}
+      {desktopFeatures ? <RelayClientInstallDialog /> : null}
+      {desktopFeatures ? <ConnectOnboardingDialogHost /> : null}
+      {desktopFeatures ? <SshPasswordPromptDialog /> : null}
+      {desktopFeatures ? <SnapShotCoordinator /> : null}
       <ReopenClosedViewShortcut />
       {/* Each of these draws in the window the user works in when it opens: see DialogWindow. */}
       <ConfirmDialogHost />
@@ -255,8 +256,8 @@ function RootRouteBranch() {
       <ThreadHandoffDialogHost />
       <ThreadWorkspaceDialogHost />
       <ProjectCloneToastCoordinator />
-      <ConnectDeviceApprovalCoordinator />
-      {isElectron ? <DesktopHostRequestNotice /> : null}
+      {desktopFeatures ? <ConnectDeviceApprovalCoordinator /> : null}
+      {desktopFeatures && isElectron ? <DesktopHostRequestNotice /> : null}
       <AddProjectToMachineDialogHost />
       <RememberDialogHost />
       <TourHost />
@@ -273,7 +274,7 @@ function RootRouteBranch() {
       </AppSidebarLayout>
       {/* Beside the layout, so a pop-out does not read the main window's sidebar state. */}
       <ThreadPopoutHost />
-      {isElectron ? <QuickTerminalHost /> : null}
+      {desktopFeatures && isElectron ? <QuickTerminalHost /> : null}
       <FoxActivityHost />
       <AttentionPanelHost />
     </CommandPalette>
@@ -284,7 +285,7 @@ function RootRouteBranch() {
       <ChatGptWelcomeCoordinator />
       {/* Outside the Welcome/app branch: leaving Welcome remounts that subtree, which would drop
           an activation in flight, such as the one that opens a project from Welcome. */}
-      {primaryEnvironmentAuthenticated || localEnvironmentDisabled ? (
+      {desktopFeatures && (primaryEnvironmentAuthenticated || localEnvironmentDisabled) ? (
         <DesktopAppActivationCoordinator />
       ) : null}
       {isWelcome ? (

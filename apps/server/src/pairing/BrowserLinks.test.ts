@@ -17,6 +17,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Stream from "effect/Stream";
@@ -30,6 +31,36 @@ import * as BrowserLinks from "./BrowserLinks.ts";
 import * as PairDoor from "./PairDoor.ts";
 import { eventually, makeComputer } from "./PairedComputers.testkit.ts";
 import * as PairRelay from "./PairRelay.ts";
+
+it.live.each([
+  { override: undefined, address: "https://relay.foxapp.us", origin: "https://link.foxapp.us" },
+  { override: undefined, address: "https://private-relay.example", origin: null },
+  {
+    override: "https://page.example/pair",
+    address: "https://private-relay.example",
+    origin: "https://page.example",
+  },
+  {
+    override: "http://localhost:8788/pair",
+    address: "https://private-relay.example",
+    origin: "http://localhost:8788",
+  },
+  { override: "http://page.example", address: "https://private-relay.example", origin: null },
+  { override: "", address: "https://private-relay.example", origin: null },
+])(
+  "chooses the browser page for $address with override $override",
+  ({ override, address, origin }) =>
+    Effect.gen(function* () {
+      const services = yield* Layer.build(BrowserLinks.layerPage).pipe(
+        Effect.provideService(
+          HostProcess.Environment,
+          override === undefined ? {} : { FOX_LINK_PAGE_URL: override },
+        ),
+      );
+      const page = Context.get(services, PairRelay.BrowserPage);
+      expect(page(address)).toBe(origin);
+    }).pipe(Effect.scoped),
+);
 
 const PAGE = "https://page.example";
 /** Everything that the relay gets to see of the browsers. */
@@ -101,7 +132,7 @@ const host = Effect.fnUntraced(function* (
 ) {
   const worker = yield* Effect.acquireDisposable(Effect.promise(() => startWorker(settings)));
   const computer = yield* makeComputer("a").pipe(
-    Effect.provideService(PairRelay.BrowserPage, PAGE),
+    Effect.provideService(PairRelay.BrowserPage, () => PAGE),
   );
   yield* computer.serve(Layer.empty, layerRoutes);
   const links = Context.get(
@@ -112,7 +143,7 @@ const host = Effect.fnUntraced(function* (
       ),
       Effect.provide(computer.context),
       Effect.provideService(PairDoor.MainServer, computer.main),
-      Effect.provideService(PairRelay.BrowserPage, PAGE),
+      Effect.provideService(PairRelay.BrowserPage, () => PAGE),
     ),
     BrowserLinks.BrowserLinks,
   );

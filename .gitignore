@@ -52,3 +52,5 @@ node_modules/
 
 /packages/ssh/.ssh-launcher-test-*/
 __pycache__/
+
+/apps/web/dist-link/
