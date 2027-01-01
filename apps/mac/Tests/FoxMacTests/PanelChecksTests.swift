@@ -54,6 +54,141 @@ import Testing
     stage.w.focus(.chat("map"))
     stage.w.closeOtherPanes()
     #expect(!stage.w.leaves.contains(.dock(.linked, "map")))
+    #expect(!stage.w.leaves.contains(.terminal("map", "term-1")))
+  }
+
+  @Test func twoPanesOfferClosingTheOtherEvenWhenItsTerminalFailedToLaunch() throws {
+    let stage = PanelStage(), pane = Pane.terminal("map", "term-1")
+    stage.w.tabs.terminalLaunchFailures[pane] = .init(message: "Could not start", directory: "/sample", worktree: nil, model: nil)
+    stage.w.showPanel(pane)
+    stage.w.focus(.chat("map"))
+    let command = try #require(stage.w.commandPaletteActions().first { $0.title == "Close other panes" })
+    command.run()
+    #expect(stage.w.leaves == [.chat("map")])
+    #expect(stage.w.tabs.terminalLaunchFailures[pane] == nil)
+  }
+
+  @Test func terminalStatusFiltersIgnoreWordsInTerminalTitles() throws {
+    let stage = PanelStage()
+    stage.w.terminals = try JSONDecoder().decode([TerminalInfo].self, from: Data(
+      """
+      [{"threadId":"map","terminalId":"first","cwd":"/sample","label":"Idle report","status":"running","hasRunningSubprocess":true},
+       {"threadId":"map","terminalId":"second","cwd":"/sample","label":"This computer","status":"running"}]
+      """.utf8))
+    let navigator = try #require(stage.w.commandPaletteActions().first { $0.title == "Terminals" }?.next?())
+    #expect(navigator.commands.first { $0.title == "This computer" }?.subtitle == "Idle · Draw the legend · This computer")
+    let statuses = try #require(navigator.commands.first { $0.title == "Status" }?.next?())
+    let idle = try #require(statuses.commands.first { $0.title == "Idle" }?.next?())
+    #expect(idle.commands.map(\.title) == ["This computer"])
+  }
+
+  @Test func aReaderSeesWhyTheTerminalResizeActionIsDisabled() throws {
+    let stage = PanelStage(live: true), pane = Pane.terminal("map", "term-1")
+    stage.w.permissions = ["terminal:read", "terminal:operate"]
+    stage.w.showPanel(pane)
+    stage.w.layoutSubtreeIfNeeded()
+    let host = try #require(stage.w.panes[pane]), view = try #require(host.content as? TerminalView)
+    let note = try #require(host.sizeNote)
+    view.onGridConflict?(true)
+    host.layoutSubtreeIfNeeded()
+    #expect(!note.isHidden && !note.button.isHidden && note.button.isEnabled)
+    view.onSizeRefused?()
+    stage.w.permissions = ["terminal:read"]
+    stage.w.layoutSubtreeIfNeeded()
+    #expect(!note.isHidden && !note.button.isHidden && !note.button.isEnabled)
+    #expect(note.words.stringValue == "Another device sets the size.")
+    #expect(note.button.toolTip == "This device may only read here.")
+  }
+
+  @Test func droppingTerminalOperateAccessBeforeTheCloseFinishesKeepsThePane() throws {
+    let stage = PanelStage(live: true), pane = Pane.terminal("map", "term-1")
+    stage.w.permissions = ["terminal:read", "terminal:operate"]
+    stage.w.showPanel(pane)
+    stage.w.focus(.chat("map"))
+    stage.w.closeOtherPanes()
+    #expect(!stage.w.leaves.contains(pane))
+    stage.w.permissions = ["terminal:read"]
+    stage.w.finishTerminalClose()
+    #expect(stage.w.leaves.contains(pane))
+  }
+
+  @Test func closingOtherPanesUsesTheTerminalComputersPermissions() throws {
+    let stage = PanelStage()
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    let app = Application(server: stage.server, defaults: defaults)
+    defer { app.main.close(); defaults.removePersistentDomain(forName: suite) }
+    let w = app.workspace
+    w.update(.init(projects: [stage.project], chats: stage.chats))
+    w.open("map")
+    let peer = Computer(Destination(base: try #require(URL(string: "http://localhost")), environmentID: "peer", local: false),
+      name: "Studio")
+    app.computers = [peer]
+    peer.facts.connected = true
+    peer.facts.permissions = ["terminal:read"]
+    w.permissions = ["terminal:read", "terminal:operate"]
+    let pane = Pane.terminal(ComputerID.join(peer.id, "map"), "term-1")
+    w.showPanel(pane)
+    w.focus(.chat("map"))
+    w.closeOtherPanes()
+    #expect(w.leaves.contains(pane))
+    #expect(w.terminalCloseOffer == nil)
+
+    peer.facts.permissions.insert("terminal:operate")
+    w.permissions = ["terminal:read"]
+    w.closeOtherPanes()
+    #expect(w.leaves == [.chat("map")])
+    #expect(w.terminalCloseOffer?.count == 1)
+    w.finishTerminalClose(undo: true)
+  }
+
+  @Test func aRejectedCloseRestoresTheTerminalPane() async throws {
+    let stage = PanelStage(live: true), pane = Pane.terminal("map", "term-1")
+    stage.w.permissions = ["terminal:read", "terminal:operate"]
+    stage.server.sendFailure = FoxClientError.rejected("Close refused")
+    stage.w.showPanel(pane)
+    stage.w.focus(.chat("map"))
+    stage.w.closeOtherPanes()
+    #expect(!stage.w.leaves.contains(pane))
+    stage.w.finishTerminalClose()
+    try await panelWait("Terminal pane restored") { stage.w.leaves.contains(pane) }
+    #expect(stage.w.closingTerminals.isEmpty)
+  }
+
+  @Test func aRejectedCloseRestoresAStoppedTerminalPane() async throws {
+    let stage = PanelStage(live: true), pane = Pane.terminal("map", "term-1")
+    stage.w.permissions = ["terminal:read", "terminal:operate"]
+    stage.server.sendFailure = FoxClientError.rejected("Close refused")
+    stage.w.terminals = [
+      .init(threadId: "map", terminalId: "term-1", cwd: "/sample", label: "Terminal 1", status: "exited"),
+    ]
+    stage.w.showPanel(pane)
+    stage.w.focus(.chat("map"))
+    stage.w.closeOtherPanes()
+    #expect(stage.w.terminalCloseOffer == nil)
+    try await panelWait("Stopped terminal pane restored") { stage.w.leaves.contains(pane) }
+    #expect(stage.w.closingTerminals.isEmpty)
+  }
+
+  @Test func aRejectedCloseAndUndoRestoreBothTerminalPanes() async throws {
+    let stage = PanelStage(live: true)
+    let stopped = Pane.terminal("map", "term-1"), running = Pane.terminal("map", "term-2")
+    stage.w.permissions = ["terminal:read", "terminal:operate"]
+    stage.server.sendFailure = FoxClientError.rejected("Close refused")
+    stage.w.terminals = [
+      .init(threadId: "map", terminalId: "term-1", cwd: "/sample", label: "Terminal 1", status: "exited"),
+      .init(threadId: "map", terminalId: "term-2", cwd: "/sample", label: "Terminal 2", status: "running"),
+    ]
+    stage.w.showPanel(stopped)
+    stage.w.showPanel(running, down: true, beside: stopped)
+    stage.w.focus(.chat("map"))
+    let original = stage.w.tabs.layout
+    stage.w.closeOtherPanes()
+    try await panelWait("Stopped terminal pane restored") { stage.w.leaves.contains(stopped) }
+    #expect(!stage.w.leaves.contains(running))
+    #expect(stage.w.terminalCloseOffer?.count == 1)
+    stage.w.finishTerminalClose(undo: true)
+    #expect(stage.w.tabs.layout == original)
   }
 
   @Test func anotherDeviceThatSetsTheSizeIsSaidWithAWayOut() throws {

@@ -14,6 +14,7 @@ extension Workspace {
       local: facts(for: target).destination?.local == true, writer: fileWriter(remote, chat: target))
     files.favorite = p.favoriteDraftEditor
     let chat = panel.chat
+    files.editorWriteBlock = { [weak self] in self?.fileEditorWriteBlock(chat) }
     files.addToChat = { [weak self] in self?.addFileToChat($0, chat: chat) }
     panel.files = files
     panel.addSubview(files)
@@ -35,13 +36,22 @@ extension Workspace {
     return inspector?.openPointedFile() ?? false
   }
 
+  func fileEditorWriteBlock(_ chat: String?) -> String? {
+    guard live, facts(for: chat).destination?.local != true else { return nil }
+    return chat.flatMap { chatWriteBlock($0) } ?? (mayOperate(chat) ? nil : waitingWords(for: chat))
+  }
+
   func openInEditor(_ path: String, line: Int?, cwd: String, chat: String?) {
     guard let server = server(for: chat) as? any ProjectFilesReader else { return }
+    if let block = fileEditorWriteBlock(chat) { report(block); return }
     let local = facts(for: chat).destination?.local == true, favorite = p.favoriteDraftEditor
+    let edit = chat.flatMap { FileEdit.pending(path, chat: $0) }
     Task { [weak self] in
       var editor = EditorChoice.remembered(server, favorite: favorite)
       if editor == nil, let remote = server as? RemoteServer { editor = await EditorChoice.ask(remote, favorite: favorite) }
       do {
+        try await edit?.saveBeforeOpening()
+        if let block = self?.fileEditorWriteBlock(chat) { self?.report(block); return }
         if editor == nil, local {
           let url = URL(filePath: cwd, directoryHint: .isDirectory).appending(path: path)
           if !Outside.open(url) { self?.report(NativeStrings.text("Could not open this file.")) }
@@ -107,11 +117,18 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
   var folded = false
   var clipboard = NSPasteboard.general
   var addToChat: ((String) -> Void)?
+  var editorWriteBlock: () -> String? = { nil }
   var choosePlace: (([String]) -> URL?)?
   private(set) lazy var more: ActionButton = style.button(NativeStrings.text("File actions"), "ellipsis") { [weak self] in
     guard let self else { return }
-    fileMenu(selectedPath.map { [$0] } ?? []).popUp(positioning: nil, at: NSPoint(x: 0, y: more.bounds.maxY), in: more)
+    toolbarFileMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: more.bounds.maxY), in: more)
   }
+  func toolbarFileMenu() -> NSMenu {
+    let selected = tree.selectedRowIndexes
+    if !selected.isEmpty, !(alone && reading) { return fileMenu(selected.compactMap(path(atRow:))) }
+    return fileMenu(selectedPath.map { [$0] } ?? [])
+  }
+
   lazy var editors: () -> [EditorChoice] = { [remote] in EditorChoice.offered(remote) }
   private(set) lazy var detail = OverlayScroll.forText(source, wrap: style.wordWrap)
   let image = NSImageView()
@@ -441,19 +458,22 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
 
   func openFile() { if let selectedPath { openFile(selectedPath, line: line) } }
 
-  private func openFile(_ path: String, line: Int?) {
+  func openFile(_ path: String, line: Int?, editor: EditorChoice? = nil) {
     guard !cwd.isEmpty else { return }
-    edit?.save()
-    if local, editor == nil || !Self.isText(path) {
-      let url = URL(filePath: cwd, directoryHint: .isDirectory).appending(path: path)
-      if !Outside.open(url) { status.stringValue = NativeStrings.text("Could not open this file.") }
-      return
-    }
-    let saved = edit?.work, id = editor?.id ?? "vscode"
-    Task { [weak self, remote, cwd] in
-      await saved?.value
-      do { try await remote.openProjectFile(cwd: cwd, path: path, line: line, editor: id) }
-      catch { self?.status.stringValue = error.localizedDescription }
+    if let block = editorWriteBlock() { say(block); return }
+    let choice = editor ?? self.editor
+    let edit = fileEdit(path)
+    Task { [weak self, remote, cwd, local] in
+      do {
+        try await edit?.saveBeforeOpening()
+        if let block = self?.editorWriteBlock() { self?.say(block); return }
+        if local, choice == nil || !Self.isText(path) {
+          let url = URL(filePath: cwd, directoryHint: .isDirectory).appending(path: path)
+          if !Outside.open(url) { self?.say(NativeStrings.text("Could not open this file.")) }
+        } else {
+          try await remote.openProjectFile(cwd: cwd, path: path, line: line, editor: choice?.id ?? "vscode")
+        }
+      } catch { self?.say(error.localizedDescription) }
     }
   }
 
@@ -678,6 +698,9 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
     put(listing, 6, top, (alone ? w - 6 : split) - 6, h - top - 36)
     put(viewer, split + 4, top + 3, max(0, w - split - 15), h - top - 42)
     let asks = !keep.isHidden
+    let block = editorWriteBlock()
+    open.isEnabled = selectedPath != nil && block == nil
+    open.toolTip = block
     open.isHidden = asks || alone && !reading
     let keepWidth = ceil(keep.intrinsicContentSize.width) + 12
     let takeWidth = take.isHidden ? 0 : ceil(take.intrinsicContentSize.width) + 12

@@ -276,6 +276,7 @@ final class Workspace: Surface {
   var lastProactiveChat: String?
   var sideChatStarts: [String: Task<Bool, Never>] = [:]
   var unconfirmedSideChats: [String: String] = [:]
+  var sideChatDeliveries: [SideChatQuestion: SideChatDelivery] = [:]
   var proactiveTurnRead: ((String, String) async throws -> CompletedTurnChanges)?
   var proactiveTurnTask: Task<Void, Never>?
   var proactiveTurnSeen: [String: String] = [:]
@@ -442,6 +443,7 @@ final class Workspace: Surface {
   var permissions = Set<String>() {
     didSet {
       if !permissions.isEmpty { offeredPermissions = permissions }
+      if oldValue != permissions { refreshLinkedItems() }
       if permissions.contains("terminal:operate") != oldValue.contains("terminal:operate") {
         refreshTerminalMessageAvailability()
       }
@@ -449,7 +451,10 @@ final class Workspace: Surface {
   }
 
   private func refreshTerminalMessageAvailability() {
-    for host in panes.values { (host.content as? TerminalView)?.refreshMessageAvailability() }
+    for host in panes.values {
+      (host.content as? TerminalView)?.refreshMessageAvailability()
+      host.needsLayout = true
+    }
   }
   var providers = [Provider]()
   var usageSourcesTask: Task<Void, Never>?
@@ -571,6 +576,7 @@ final class Workspace: Surface {
     needsLayout = true
   }
   var pages = [PageKind: WorkspacePage]()
+  var pullPanelDrafts: [Pane: [PullRequestKey: PullRequestView.PanelDraft]] = [:]
   var pageKind: PageKind?
   var pageTab: String?
   /// The last search ended with a choice, and not with Escape.
@@ -1416,6 +1422,11 @@ final class Workspace: Surface {
     }
   }
 
+  func workspaceForOpenChat(_ id: String) -> Workspace {
+    guard live, let root = owner?.root, tabs.containing(.chat(id)) == nil else { return self }
+    return ([root] + root.children).first { $0.workspace.tabs.containing(.chat(id)) != nil }?.workspace ?? self
+  }
+
   func open(_ id: String) {
     motion.begin()
     defer { motion.end() }
@@ -1423,14 +1434,10 @@ final class Workspace: Surface {
     rememberRecentPaletteChat(id)
     overlay = false
     zoomed = nil
-    if live, let root = owner?.root,
-      let other = ([root] + root.children).first(where: { app in
-        app.workspace !== self
-          && app.workspace.tabs.layouts.values.contains { $0.leaves.contains(.chat(id)) }
-      }), !tabs.layouts.values.contains(where: { $0.leaves.contains(.chat(id)) })
-    {
-      other.main.makeKeyAndOrderFront(nil)
-      other.workspace.open(id)
+    let target = workspaceForOpenChat(id)
+    if target !== self {
+      target.window?.makeKeyAndOrderFront(nil)
+      target.open(id)
       return
     }
     let previous = tabs.active
@@ -1508,6 +1515,7 @@ final class Workspace: Surface {
     let former = previous.flatMap(tabSubject)
     holdTabWidths()
     for id in ids.reversed() {
+      for pane in tabs.layouts[id]?.leaves ?? [] { discardUnusedSideChat(pane) }
       browserPreviews[id] = nil
       tabs.close(id, remembering: true)
     }

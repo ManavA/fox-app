@@ -4,11 +4,16 @@ import FoxKit
 extension SidebarPullRequest {
   var key: PullRequestKey? {
     if let host, let repository { return PullRequestKey(host: host, repository: repository, number: number) }
-    return PullRequestQuery.pullRequestURL(url).map { PullRequestKey(host: $0.host, repository: $0.repository, number: $0.number) }
+    return PullRequestKey(address: url)
   }
 }
 
 extension PullRequestKey {
+  init?(address: String) {
+    guard let link = PullRequestQuery.pullRequestURL(address) else { return nil }
+    self.init(host: link.host, repository: link.repository.lowercased(), number: link.number)
+  }
+
   /// The page of the request, without a tab or a comment behind it. Nil on a host whose addresses are not known.
   var page: String? {
     let middle: String
@@ -34,13 +39,19 @@ extension Workspace {
   }
 
   /// The full view of a pull request for a pane, or nil where this computer cannot read it.
-  func pullRequestView(_ url: String, chat: String) -> PullRequestView? {
+  func pullRequestView(_ url: String, chat: String, surface: WorkspaceSplitSurface = .pullRequest) -> PullRequestView? {
     guard server(for: chat) is any PagesHost, let project = shell.chats.first(where: { $0.id == chat })?.projectID,
-      let address = webAddress(url), case .pullRequest(let ref)? = forgeTarget(address, projectID: project, projects: shell.projects)
+      let address = webAddress(url), case .pullRequest(let ref)? = forgeTarget(address, projectID: project, projects: forgeProjects(for: chat))
     else { return nil }
     let page = pages[.pulls] ?? makePage(.pulls)
     pages[.pulls] = page
-    return (page as? PullRequestsPage)?.beside(url, project: ref.projectId)
+    guard let key = PullRequestKey(address: url),
+      let view = (page as? PullRequestsPage)?.beside(url, project: ref.projectId) else { return nil }
+    let home = root
+    let pane = Pane.dock(surface, chat)
+    if let saved = home.pullPanelDrafts[pane]?[key] { view.restorePanelDraft(saved) }
+    view.savePanelDraft = { [weak home] saved in home?.pullPanelDrafts[pane, default: [:]][key] = saved }
+    return view
   }
 
   @discardableResult
@@ -50,6 +61,9 @@ extension Workspace {
     guard let address = url ?? saved ?? mainPullRequest(chat)?.url else { return restoringInspector != nil && emptyPullRequest() }
     guard usesWorkspaceTabs, server(for: chat) is any PagesHost,
       let panel = inspector(WorkspaceSplitSurface.pullRequest.rawValue, chatID: chat) else { return false }
+    if panel.customContent is PullRequestView, let pane = panel.dockPane,
+      let prior = tabs.outputItems[pane], let key = PullRequestKey(address: address), key == PullRequestKey(address: prior)
+    { return true }
     if let pane = panel.dockPane { tabs.outputItems[pane] = address }
     panel.reloadAction = { [weak self, weak panel] in
       guard let self, let panel else { return }
@@ -61,6 +75,7 @@ extension Workspace {
       panel.customContent = view
       view.appeared()
     }
+    (panel.customContent as? PullRequestView)?.rememberPanelDraft()
     panel.customContent = nil
     panel.reload()
     changed?()
@@ -107,6 +122,7 @@ extension Workspace {
   }
 
   func askForPullRequest(_ chat: String) {
+    guard linkedItemsWriteBlock(chat) == nil else { return }
     prompt(NativeStrings.text("Link pull request"), NativeStrings.text("Paste its web address, or type its number."),
       submit: NativeStrings.text("Link")) { [weak self] in self?.linkPullRequest($0, chat: chat) }
   }
@@ -117,7 +133,7 @@ extension Workspace {
       report(NativeStrings.text("Use the full web address of the pull request."))
       return nil
     }
-    guard let address = webAddress(url), forgeTarget(address, projectID: shell.chats.first { $0.id == chat }?.projectID, projects: shell.projects) != nil
+    guard let address = webAddress(url), forgeTarget(address, projectID: shell.chats.first { $0.id == chat }?.projectID, projects: forgeProjects(for: chat)) != nil
     else {
       report(said("No project on this computer can read %1$@.", key.host + "/" + key.repository))
       return nil
@@ -128,7 +144,7 @@ extension Workspace {
   @discardableResult
   func changeLink(_ chat: String, _ change: @escaping @Sendable (any ChatExtras) async throws -> Void) -> Task<Void, Never>? {
     guard mayOperate(chat), let extras = server(for: chat) as? any ChatExtras else {
-      report(waitingWords(for: chat))
+      report(linkedItemsWriteBlock(chat) ?? waitingWords(for: chat))
       return nil
     }
     return Task { [weak self] in
@@ -144,20 +160,54 @@ extension Workspace {
       NSPasteboard.general.clearContents()
       NSPasteboard.general.setString(item.url, forType: .string)
     }
-    guard let key = item.key, mayOperate(chat) else { return menu }
+    guard let key = item.key else { return menu }
     menu.addItem(.separator())
-    let row = shell.chats.first { $0.id == chat }
+    let block = linkedItemsWriteBlock(chat)
     let watching = item.watch != nil
-    let mayWatch = watching || row?.archivedAt == nil && row?.settledOverride != "settled" && row?.parentID == nil
-    if facts(for: chat).workspaceCapabilities?.threadPullRequestWatch == true, mayWatch, item.snapshot?.state ?? "open" == "open" {
-      menu.chatAction(NativeStrings.text(watching ? "Stop watching" : "Watch for changes")) { [weak self] in
-        self?.changeLink(chat) { try await $0.watchPullRequest(key, chat: ComputerID.local(chat), watching: !watching) }
+    if canWatch(item, chat: chat) {
+      menu.chatAction(NativeStrings.text(watching ? "Stop watching" : "Watch for changes"), enabled: block == nil) { [weak self] in
+        guard let self, canWatch(item, chat: chat) else { return }
+        changeLink(chat) { try await $0.watchPullRequest(key, chat: ComputerID.local(chat), watching: !watching) }
       }
+      menu.items.last?.toolTip = block
     }
-    menu.chatAction(NativeStrings.text("Unlink from chat")) { [weak self] in
+    menu.chatAction(NativeStrings.text("Unlink from chat"), enabled: block == nil) { [weak self] in
       self?.changeLink(chat) { try await $0.unlinkPullRequest(key, chat: ComputerID.local(chat)) }
     }
+    menu.items.last?.toolTip = block
     return menu
+  }
+
+  func linkedItemsWriteBlock(_ chat: String) -> String? {
+    chatWriteBlock(chat) ?? (mayOperate(chat) ? nil : waitingWords(for: chat))
+  }
+
+  private func canWatch(_ item: SidebarPullRequest, chat: String) -> Bool {
+    guard facts(for: chat).workspaceCapabilities?.threadPullRequestWatch == true else { return false }
+    if item.watch != nil { return true }
+    guard let row = shell.chats.first(where: { $0.id == chat }) else { return false }
+    return row.archivedAt == nil && row.settledAt == nil && row.settledOverride != "settled" && row.parentID == nil
+      && item.snapshot?.state ?? "open" == "open"
+  }
+}
+
+private final class LinkedItemMenu: NSMenu, NSMenuDelegate {
+  let make: () -> NSMenu?
+
+  init(make: @escaping () -> NSMenu?) {
+    self.make = make
+    super.init(title: "")
+    delegate = self
+    autoenablesItems = false
+  }
+
+  required init(coder: NSCoder) { fatalError() }
+
+  func menuNeedsUpdate(_ menu: NSMenu) {
+    removeAllItems()
+    guard let fresh = make() else { return }
+    appearance = fresh.appearance
+    for item in fresh.items { fresh.removeItem(item); addItem(item) }
   }
 }
 
@@ -198,8 +248,15 @@ final class LinkedItemsPanel: Surface {
     let requests = workspace.linkedPullRequests(chat)
     let issues = workspace.shell.chats.first { $0.id == chat }?.sidebarIssues ?? []
     let keys = requests.map { "\($0)" } + issues.map { "\($0)" }
-    link.isEnabled = workspace.mayOperate(chat)
-    guard keys != shown || rows.isEmpty else { return }
+    let block = workspace.linkedItemsWriteBlock(chat)
+    link.isEnabled = block == nil
+    link.toolTip = block
+    guard keys != shown || rows.isEmpty else {
+      for row in rows {
+        if let menu = row.menu as? LinkedItemMenu { menu.menuNeedsUpdate(menu) }
+      }
+      return
+    }
     shown = keys
     build(requests, issues)
   }
@@ -222,7 +279,12 @@ final class LinkedItemsPanel: Surface {
         several ? item.key?.repository : item.snapshot?.headBranch].compactMap { $0 }.joined(separator: " · ")
       let row = LinkedItemRow(s, symbol: glyph.symbol, tint: glyph.color,
         title: item.snapshot?.title ?? item.key?.repository ?? item.url, facts: facts) { [weak self] in self?.open(item.url) }
-      row.menu = workspace?.linkMenu(item, chat: chat) { [weak self] in self?.open(item.url) }
+      let menu = LinkedItemMenu { [weak self] in
+        guard let self else { return nil }
+        return workspace?.linkMenu(item, chat: chat) { [weak self] in self?.open(item.url) }
+      }
+      menu.menuNeedsUpdate(menu)
+      row.menu = menu
       return row
     }
     rows.forEach(list.addSubview)
@@ -230,10 +292,12 @@ final class LinkedItemsPanel: Surface {
   }
 
   func open(_ url: String) {
-    guard let view = workspace?.pullRequestView(url, chat: chat) else {
+    if let opened, let key = PullRequestKey(address: url), key == PullRequestKey(address: opened.url) { return }
+    guard let view = workspace?.pullRequestView(url, chat: chat, surface: .linked) else {
       if let address = webAddress(url), workspace?.showForgeLink(address, chat: chat) != true { Outside.open(address) }
       return
     }
+    opened?.view.rememberPanelDraft()
     opened?.view.removeFromSuperview()
     opened = (url, view)
     addSubview(view)
@@ -243,6 +307,7 @@ final class LinkedItemsPanel: Surface {
   }
 
   func showList() {
+    opened?.view.rememberPanelDraft()
     opened?.view.removeFromSuperview()
     opened = nil
     needsLayout = true
@@ -260,7 +325,7 @@ final class LinkedItemsPanel: Surface {
     rows.forEach { $0.removeFromSuperview() }
     rows = []
     reload()
-    guard let opened, let next = workspace?.pullRequestView(opened.url, chat: chat) else { return }
+    guard let opened, let next = workspace?.pullRequestView(opened.url, chat: chat, surface: .linked) else { return }
     next.adopt(opened.view)
     opened.view.removeFromSuperview()
     self.opened = (opened.url, next)

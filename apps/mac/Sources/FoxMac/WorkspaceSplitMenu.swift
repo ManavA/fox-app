@@ -625,9 +625,11 @@ extension Workspace {
   func workspaceSplitMenu() -> NSMenu {
     let menu = NSMenu()
     menu.appearance = appearance
+    let tab = tabs.active, anchor = selected
     for surface in workspaceSplitSurfaces {
       menu.chatAction(surface.title, enabled: canPresentWorkspaceSurface(surface)) { [weak self] in
-        self?.toggleWorkspaceSplit(surface)
+        guard let self, returnToSplitTarget(tab, anchor: anchor) else { return }
+        toggleWorkspaceSplit(surface)
       }
       let item = menu.items.last
       item?.state = isWorkspaceSplitOpen(surface) ? .on : .off
@@ -635,15 +637,19 @@ extension Workspace {
         .withSymbolConfiguration(.init(pointSize: 14, weight: .regular))
     }
     if let source = savedContextChat, sideChatRefusal(source) == nil {
-      menu.chatAction("Side chat", enabled: leaves.count < Layout.limit) { [weak self] in self?.startSideChat(from: source) }
+      menu.chatAction("Side chat", enabled: leaves.count < Layout.limit) { [weak self] in
+        guard let self, returnToSplitTarget(tab, anchor: anchor) else { return }
+        startSideChat(from: source)
+      }
       menu.items.last?.image = NSImage(systemSymbolName: "bubble.left.and.bubble.right", accessibilityDescription: nil)?
         .withSymbolConfiguration(.init(pointSize: 14, weight: .regular))
     }
     for side in savedContextChat.map(closedSideChats) ?? [] {
       menu.chatAction(side.title, enabled: leaves.count < Layout.limit) { [weak self] in
-        self?.showPanel(.chat(side.id), beside: self?.leaves.first { $0.chatID == side.sideChatParentID })
+        guard let self, let source = side.sideChatParentID, returnToSplitTarget(tab, anchor: .chat(source)) else { return }
+        showPanel(.chat(side.id), beside: .chat(source))
       }
-      menu.items.last?.detailWords = SourceList.age(side.updatedAt)
+      menu.items.last?.detailWords = NativeStrings.menuAge(side.updatedAt)
       menu.items.last?.image = NSImage(systemSymbolName: "arrow.turn.down.right", accessibilityDescription: nil)?
         .withSymbolConfiguration(.init(pointSize: 14, weight: .regular))
     }
@@ -721,18 +727,26 @@ extension Workspace {
     return leaves.contains { (tabs.layout?.frame(of: $0, in: room)?.width ?? room.width) < room.width }
   }
 
-  func isWorkspaceSplitOpen(_ surface: WorkspaceSplitSurface) -> Bool {
+  private func returnToSplitTarget(_ tab: String?, anchor: Pane?) -> Bool {
+    guard let tab, let layout = tabs.layouts[tab], anchor.map(layout.leaves.contains) != false else { return false }
+    if tabs.active != tab { selectTab(tab) }
+    if let anchor, selected != anchor { focus(anchor) }
+    return true
+  }
+
+  private func openWorkspaceSplitPane(_ surface: WorkspaceSplitSurface) -> Pane? {
     switch surface {
     case .terminal:
-      return tabs.active.map { !tabs.hiddenStandaloneTerminals.contains($0) } == true
-        && leaves.contains { $0.terminalRef != nil }
-    case .preview: return leaves.contains(where: \.isBrowser)
-    default: return leaves.contains { pane in
-      if case .dock(let value, _) = pane { return value == surface }
-      return false
-    }
+      guard tabs.active.map({ !tabs.hiddenStandaloneTerminals.contains($0) }) == true else { return nil }
+      return leaves.first { $0.terminalRef != nil }
+    case .preview: return leaves.first(where: \.isBrowser)
+    default:
+      guard let id = contextChat?.id ?? draftWithProject?.id else { return nil }
+      return leaves.first { $0 == .dock(surface, id) }
     }
   }
+
+  func isWorkspaceSplitOpen(_ surface: WorkspaceSplitSurface) -> Bool { openWorkspaceSplitPane(surface) != nil }
 
   func toggleWorkspaceSplit(_ surface: WorkspaceSplitSurface) {
     motion.begin()
@@ -748,7 +762,7 @@ extension Workspace {
       changed?()
       return
     }
-    if isWorkspaceSplitOpen(surface) {
+    if let open = openWorkspaceSplitPane(surface) {
       switch surface {
       case .terminal:
         guard let id = tabs.active, let layout = tabs.layout else { return }
@@ -758,14 +772,8 @@ extension Workspace {
           tabs.hiddenTerminalFocus[id] = selected
           arrangePanes(remaining)
         }
-      case .preview:
-        if let pane = leaves.first(where: \.isBrowser) { closePane(pane) }
-      default:
-        if let pane = leaves.first(where: {
-          if case .dock(let value, _) = $0 { return value == surface }
-          return false
-        }) { (panes[pane]?.content as? Inspector)?.dismiss() }
-
+      case .preview: closePane(open)
+      default: (panes[open]?.content as? Inspector)?.dismiss()
       }
       return
     }
@@ -799,19 +807,13 @@ extension Workspace {
   /// The panes for the search panel. One that is open gets the keys.
   func paneCommands(_ group: String) -> [Command] {
     let offered = workspaceSplitSurfaces
+    let tab = tabs.active, anchor = selected
     let ofDraft = draftSurfaces.filter { !offered.contains($0) }
     return (offered + ofDraft).filter(canPresentWorkspaceSurface).map { surface in
       Command(group, surface.title, icon: surface.symbol, searchTerms: "open show pane panel split beside"
         + (surface == .ready ? " fox ready check callers tests code graph memory decisions index map" : surface == .helpers ? " subagents workers agents group" : surface == .linked || surface == .pullRequest ? " pr issue github link" : "")) { [weak self] in
-        guard let self else { return }
-        let open = leaves.first { pane in
-          switch surface {
-          case .terminal: pane.terminalRef != nil
-          case .preview: pane.isBrowser
-          default: pane.dockSurface == surface
-          }
-        }
-        if isWorkspaceSplitOpen(surface), let open { focus(open) }
+        guard let self, returnToSplitTarget(tab, anchor: anchor) else { return }
+        if let open = openWorkspaceSplitPane(surface) { focus(open) }
         else if ofDraft.contains(surface) { openWorkspaceSurface(surface) }
         else { toggleWorkspaceSplit(surface) }
       }

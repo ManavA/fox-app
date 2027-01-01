@@ -23,15 +23,31 @@ extension TerminalInfo {
 
 extension Workspace {
   /// Every terminal with its state, chat and computer. Those that need the person come first.
-  var terminalListCommands: [Command] {
+  var terminalListCommands: [Command] { terminalListCommands(in: nil) }
+
+  func terminalListLevel() -> Palette.Level {
+    let states = TerminalInfo.ListState.allCases.map { state in
+      Command("", state.words, next: { [weak self] in
+        Palette.Level(prompt: "Search terminals…", commands: self?.terminalListCommands(in: state) ?? [])
+      })
+    }
+    let status = Command("Terminals", "Status", icon: "line.3.horizontal.decrease", next: {
+      Palette.Level(prompt: "Status", commands: states)
+    })
+    return Palette.Level(prompt: "Search terminals…", commands: [status] + terminalListCommands)
+  }
+
+  private func terminalListCommands(in filter: TerminalInfo.ListState?) -> [Command] {
     let chats = Dictionary(shell.chats.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
-    let sorted = terminals.enumerated().sorted { ($0.element.listState.rawValue, $0.offset) < ($1.element.listState.rawValue, $1.offset) }
+    let visible = terminals.filter { filter == nil || $0.listState == filter }
+    let sorted = visible.enumerated().sorted { ($0.element.listState.rawValue, $0.offset) < ($1.element.listState.rawValue, $1.offset) }
     return sorted.map { _, info in
       let state = info.listState, words = NativeStrings.text(state.words)
-      let computer = markStyle(for: info.threadId)?.name
-      let place = [words, chats[info.threadId] ?? info.paneDetail, computer].compactMap { $0 }.filter { !$0.isEmpty && $0 != info.label }
+      let computer = facts(for: info.threadId).name ?? ComputerID.computer(info.threadId) ?? NativeStrings.text("This computer")
+      let chat = chats[info.threadId] ?? info.paneDetail
+      let place = [words, chat == info.label ? "" : chat, computer].filter { !$0.isEmpty }
       return Command("Terminals", info.label, icon: "terminal", subtitle: place.joined(separator: " · "),
-        searchTerms: [state.search, state.words, words, computer ?? "", info.cwd].joined(separator: " ")) { [weak self] in
+        searchTerms: [state.search, state.words, words, computer, info.cwd].joined(separator: " ")) { [weak self] in
         self?.resumeWorkspaceTerminal(chat: info.threadId, terminal: info.terminalId)
       }
     }
@@ -42,6 +58,16 @@ extension Workspace {
 final class TerminalSizeNote: Surface {
   let words: NSTextField, button: ActionButton
   var failed = false { didSet { write() } }
+
+  func allowTakeover(blockedBy reason: String?) {
+    let allowed = reason == nil
+    button.isEnabled = allowed
+    button.toolTip = reason ?? button.title
+    button.setAccessibilityHelp(reason)
+    toolTip = reason
+    setAccessibilityHelp(reason)
+    if !allowed && failed { failed = false }
+  }
 
   init(_ s: Style, take: @escaping () -> Void) {
     words = s.label("", -2, s.text)
@@ -62,13 +88,15 @@ final class TerminalSizeNote: Surface {
   }
 
   func width(_ most: CGFloat) -> CGFloat {
-    let full = ceil(words.intrinsicContentSize.width) + ceil(button.intrinsicContentSize.width) + 42
+    let full = ceil(words.intrinsicContentSize.width) + actionWidth + 30
     return min(most, full)
   }
 
+  private var actionWidth: CGFloat { ceil(button.intrinsicContentSize.width) + 12 }
+
   override func layout() {
     super.layout()
-    let action = ceil(button.intrinsicContentSize.width) + 12, tall = ceil(words.intrinsicContentSize.height)
+    let action = actionWidth, tall = ceil(words.intrinsicContentSize.height)
     put(words, 10, floor((bounds.height - tall) / 2), max(0, bounds.width - action - 18), tall)
     put(button, bounds.width - action - 3, 2, action, bounds.height - 4)
   }

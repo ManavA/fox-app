@@ -188,6 +188,11 @@ extension Workspace {
     panel.customContent = conversation
   }
 
+  func forgeProjects(for chat: String) -> [Project] {
+    let computer = ComputerID.computer(chat)
+    return shell.projects.filter { ComputerID.computer($0.id) == computer }
+  }
+
   func forgeTarget(_ url: URL, projectID: String?, projects: [Project]) -> ChatForgeItem? {
     guard let reference = ChatLink.web(url).forgeItem(project: projectID ?? "") else { return nil }
     let ordered = projects.filter { $0.id == projectID } + projects.filter { $0.id != projectID }
@@ -219,7 +224,7 @@ extension Workspace {
   @discardableResult
   func showForgeLink(_ url: URL, chat: String) -> Bool {
     let project = shell.chats.first { $0.id == chat }?.projectID
-    guard let reference = forgeTarget(url, projectID: project, projects: shell.projects) else { return false }
+    guard let reference = forgeTarget(url, projectID: project, projects: forgeProjects(for: chat)) else { return false }
     if case .pullRequest = reference, showPullRequest(url.absoluteString, chat: chat) { return true }
     guard let panel = inspector(reference.title, chatID: chat) else { return false }
     configureForgePanel(panel, ref: reference, url: url, reader: panel.remote as? any ChatLinkSourceControl)
@@ -251,6 +256,7 @@ extension Workspace {
       local: remoteReader == nil && facts(for: chat).destination?.local == true, contentsOnly: true,
       writer: remoteReader == nil ? fileWriter(reader, chat: chat) : nil)
     files.favorite = p.favoriteDraftEditor
+    files.editorWriteBlock = { [weak self] in self?.fileEditorWriteBlock(chat) }
     scene.put(files, 0, 0, 860, 526)
     files.autoresizingMask = [.width, .height]
     let close = s.button("Done") { [weak panel, weak window] in

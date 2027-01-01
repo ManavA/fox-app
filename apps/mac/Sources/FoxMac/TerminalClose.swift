@@ -24,17 +24,32 @@ extension Workspace {
     return pane
   }
 
+  func terminalOperationBlock(_ ref: TerminalRef) -> String? {
+    if let reason = chatWriteBlock(ref.chatID, permission: "terminal:operate") { return reason }
+    let target = facts(for: ref.chatID)
+    guard target.connected else { return NativeStrings.text("This computer is not connected") }
+    return !live || target.permissions.contains("terminal:operate") ? nil : NativeStrings.text("This device may only read here.")
+  }
+
+  private func allowsTerminalOperation(_ ref: TerminalRef) -> Bool { terminalOperationBlock(ref) == nil }
+
+  private func mayCloseTerminal(_ ref: TerminalRef) -> Bool {
+    !closingTerminals.contains(ref) && allowsTerminalOperation(ref)
+  }
+
   func closeTerminalGroup(_ group: [Pane]) {
-    let members = group.filter { $0.terminalRef.map { !closingTerminals.contains($0) } == true }
+    let members = group.filter { $0.terminalRef.map(mayCloseTerminal) == true }
     let refs = Set(members.compactMap(\.terminalRef))
-    guard !refs.isEmpty, allowsWorkspaceOperation("terminal:operate") else { return }
+    guard !refs.isEmpty else { return }
     confirmTerminalClose(busyTerminals(refs)) { [weak self] in
-      self?.hideClosingTerminals(members, refs: refs)
+      self?.hideClosingTerminals(members)
     }
   }
 
-  private func hideClosingTerminals(_ members: [Pane], refs: Set<TerminalRef>) {
-    guard allowsWorkspaceOperation("terminal:operate"), refs.isDisjoint(with: closingTerminals) else { return }
+  private func hideClosingTerminals(_ group: [Pane]) {
+    let members = group.filter { $0.terminalRef.map(mayCloseTerminal) == true }
+    let refs = Set(members.compactMap(\.terminalRef))
+    guard !refs.isEmpty else { return }
     let live = refs.filter { ref in
       let state = terminals.first { $0.ref == ref }?.status
       return state == "running" || state == "starting" || (self.live && state == nil)
@@ -67,21 +82,21 @@ extension Workspace {
         if tabs.hiddenTerminalFocus[id] == pane { tabs.hiddenTerminalFocus[id] = nil }
       }
     }
-    let after = layoutTab.flatMap { tabs.layouts[$0] }
-    let afterGroups = tabs.inactiveTerminalGroups
-    let afterHidden = tabs.hiddenTerminalLayouts
-    for ref in refs.subtracting(live) { endClosedTerminal(ref) }
-    changed?()
-    guard !live.isEmpty else { return }
-    offerTerminalClose(live) { [weak self] in
+    var after = layoutTab.flatMap { tabs.layouts[$0] }
+    var afterGroups = tabs.inactiveTerminalGroups
+    var afterHidden = tabs.hiddenTerminalLayouts
+    var restored = Set<TerminalRef>()
+    let restore: (Set<TerminalRef>) -> Bool = { [weak self] restoredRefs in
       guard let self, let tab = layoutTab else { return false }
-      let restores = members.filter { $0.terminalRef.map(live.contains) == true }
-      func living(_ tree: Layout) -> Layout? {
-        members.filter { !restores.contains($0) }.reduce(Optional(tree)) { $0?.removing($1) }
-      }
+      let restores = members.filter { $0.terminalRef.map(restoredRefs.contains) == true }
       if tabs.layouts[tab] == after, tabs.inactiveTerminalGroups == afterGroups,
         tabs.hiddenTerminalLayouts == afterHidden
       {
+        restored.formUnion(restoredRefs)
+        let removed = members.filter { $0.terminalRef.map(restored.contains) != true }
+        func living(_ tree: Layout) -> Layout? {
+          removed.reduce(Optional(tree)) { $0?.removing($1) }
+        }
         if let before, let original = living(before) {
           if after == nil { _ = tabs.insert(original, id: tab, focused: focus) }
           else { tabs.replace(tab, with: original) }
@@ -89,6 +104,9 @@ extension Workspace {
         }
         tabs.inactiveTerminalGroups = layouts.compactMap(living)
         tabs.hiddenTerminalLayouts = hidden.compactMapValues(living)
+        after = tabs.layouts[tab]
+        afterGroups = tabs.inactiveTerminalGroups
+        afterHidden = tabs.hiddenTerminalLayouts
       } else {
         let missing = restores.filter { !tabs.presentedTerminal($0) }
         if let first = missing.first, let layout = tabs.layouts[tab], layout.leaves.allSatisfy({ $0.terminalRef == nil }),
@@ -109,26 +127,29 @@ extension Workspace {
         tabs.emptyTerminalDirectories[tab] = nil
       }
       drawerPanes.merge(drawers.filter { restores.contains($0.value) }) { current, _ in current }
-      closingTerminals.subtract(live)
+      closingTerminals.subtract(restoredRefs)
       displayTab()
       return true
     }
+    changed?()
+    finishHiddenTerminals(refs.subtracting(live), restore: restore)
+    offerTerminalClose(live, restore: restore)
   }
 
   func offerTerminalClose(_ live: Set<TerminalRef>, restore: @escaping () -> Bool) {
+    offerTerminalClose(live) { _ in restore() }
+  }
+
+  func offerTerminalClose(_ live: Set<TerminalRef>, restore: @escaping (Set<TerminalRef>) -> Bool) {
     guard !live.isEmpty else { return }
     closingTerminals.formUnion(live)
     let name = live.count == 1 ? live.first.map(closedTerminalName) : nil
     let offer = TerminalCloseOffer(count: live.count, name: name, restore: { [weak self] in
-      guard restore() else { return false }
+      guard restore(live) else { return false }
       self?.closingTerminals.subtract(live)
       return true
     }, finish: { [weak self] in
-      guard let self else { return }
-      for ref in live {
-        if tabs.presentedTerminal(.terminal(ref.chatID, ref.terminalID)) { closingTerminals.remove(ref) }
-        else { endClosedTerminal(ref) }
-      }
+      self?.finishHiddenTerminals(live, restore: restore)
     })
     terminalCloseOffers.append(offer)
     Task { [weak self, id = offer.id] in
@@ -138,24 +159,46 @@ extension Workspace {
     needsLayout = true
   }
 
-  private func endClosedTerminal(_ ref: TerminalRef) {
-    let pane = Pane.terminal(ref.chatID, ref.terminalID)
-    if openingTerminals.contains(ref) { closingTerminals.remove(ref); return }
-    drawerPanes = drawerPanes.filter { $0.value.terminalRef != ref }
-    let backend = server
+  private func finishHiddenTerminals(_ refs: Set<TerminalRef>, restore: @escaping (Set<TerminalRef>) -> Bool) {
+    guard !refs.isEmpty else { return }
+    let hidden = refs.filter { !tabs.presentedTerminal(.terminal($0.chatID, $0.terminalID)) }
+    closingTerminals.subtract(refs.subtracting(hidden))
+    let allowed = hidden.filter(allowsTerminalOperation)
+    let denied = hidden.subtracting(allowed)
+    if allowed.isEmpty {
+      if !denied.isEmpty { _ = restore(denied) }
+      closingTerminals.subtract(denied)
+      return
+    }
     Task { [weak self] in
       guard let self else { return }
-      defer { closingTerminals.remove(ref); needsLayout = true }
-      do {
-        try await backend.send(.closeTerminal(ref))
-        (owner?.root.workspace ?? self).terminalMessageDrafts[ref] = nil
-        tabs.removeClosedTerminal(pane)
-        terminals.removeAll { $0.ref == ref }
-      } catch {
-        report(error.localizedDescription)
+      var failed = denied
+      for ref in allowed {
+        if tabs.presentedTerminal(.terminal(ref.chatID, ref.terminalID)) { closingTerminals.remove(ref) }
+        else if !(await endClosedTerminal(ref)) { failed.insert(ref) }
       }
+      if !failed.isEmpty { _ = restore(failed) }
+      closingTerminals.subtract(failed)
     }
-    discardTerminalView(pane)
+  }
+
+  private func endClosedTerminal(_ ref: TerminalRef) async -> Bool {
+    defer { closingTerminals.remove(ref); needsLayout = true }
+    guard !openingTerminals.contains(ref) else { return true }
+    guard allowsTerminalOperation(ref) else { return false }
+    let pane = Pane.terminal(ref.chatID, ref.terminalID)
+    do {
+      try await server(for: ref.chatID).send(.closeTerminal(ref))
+      drawerPanes = drawerPanes.filter { $0.value.terminalRef != ref }
+      (owner?.root.workspace ?? self).terminalMessageDrafts[ref] = nil
+      tabs.removeClosedTerminal(pane)
+      terminals.removeAll { $0.ref == ref }
+      discardTerminalView(pane)
+      return true
+    } catch {
+      report(error.localizedDescription, in: ref.chatID)
+      return false
+    }
   }
 
   func finishTerminalClose(id: UUID? = nil, undo: Bool = false) {

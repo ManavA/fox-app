@@ -122,9 +122,13 @@ extension Workspace {
     }
     items += paneCommands(group)
     if let side = sideChatCommand(group) { items.append(side) }
-    if leaves.count > 2 {
+    if leaves.count > 1, let tab = tabs.active, let keep = selected {
       items.append(Command(group, NativeStrings.text("Close other panes"), icon: "xmark.rectangle", searchTerms: "close all panels") {
-        [weak self] in self?.closeOtherPanes()
+        [weak self] in
+        guard let self, tabs.layouts[tab]?.leaves.contains(keep) == true else { return }
+        if tabs.active != tab { selectTab(tab) }
+        focus(keep)
+        closeOtherPanes()
       })
     }
     if selected != nil, leaves.count > 1 || here.permissions.contains("terminal:operate") {
@@ -206,7 +210,7 @@ extension Workspace {
     }
     if !terminals.isEmpty {
       items.append(Command(group, "Terminals", icon: "terminal", searchTerms: "blocked working idle done all computers", next: { [weak self] in
-        return Palette.Level(prompt: "Search terminals…", commands: self?.terminalListCommands ?? [])
+        self?.terminalListLevel() ?? Palette.Level(prompt: "Search terminals…", commands: [])
       }))
     }
     if here.connected, contextChat != nil, hereServer is RemoteServer {

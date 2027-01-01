@@ -156,9 +156,14 @@ final class PaneView: Surface, NSSearchFieldDelegate {
   private var dropAction: ActionButton?
   private var copyDroppedPath: ActionButton?
   private var gridConflict = false
+  private var terminalSizeBlock: String? {
+    guard let ref = pane?.terminalRef, let workspace else { return NativeStrings.text("This computer is not connected") }
+    return workspace.terminalOperationBlock(ref)
+  }
   private(set) lazy var sizeNote: TerminalSizeNote? = palette.map { TerminalSizeNote($0) { [weak self] in
-    self?.sizeNote?.failed = false
-    (self?.content as? TerminalView)?.useMySize(nil)
+    guard let self, terminalSizeBlock == nil else { return }
+    sizeNote?.failed = false
+    (content as? TerminalView)?.useMySize(nil)
   } }
   private weak var renameField: WorkspaceNameField?
   private let hints = NSTextField(wrappingLabelWithString: "")
@@ -275,7 +280,10 @@ final class PaneView: Surface, NSSearchFieldDelegate {
       if !conflict { self?.sizeNote?.failed = false }
       self?.needsLayout = true
     }
-    term.onSizeRefused = { [weak self] in self?.sizeNote?.failed = true }
+    term.onSizeRefused = { [weak self] in
+      guard let self, terminalSizeBlock == nil else { return }
+      sizeNote?.failed = true
+    }
     term.onDropStatus = { [weak self, weak term] status, running, path in
       guard let self, let palette else { return }
       dropBanner.isHidden = status == nil
@@ -567,6 +575,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     put(historyScroller, w - 12, terminalTop, 12, max(0, bounds.height - terminalTop - 2 - editorHeight))
     updateHistoryScroller()
     if let sizeNote {
+      sizeNote.allowTakeover(blockedBy: terminalSizeBlock)
       sizeNote.isHidden = !gridConflict || copying || finding
       let wide = sizeNote.width(max(0, w - 24))
       put(sizeNote, max(0, w - wide - 16), start + 4, wide, 28)
@@ -886,7 +895,7 @@ extension Workspace {
     return host
   }
 
-  func showPanel(_ value: Pane?, down: Bool = false, beside anchor: Pane? = nil) {
+  func showPanel(_ value: Pane?, down: Bool = false, beside anchor: Pane? = nil, in tab: String? = nil) {
     motion.begin()
     defer { motion.end() }
     if !usesWorkspaceTabs {
@@ -898,7 +907,10 @@ extension Workspace {
       }
       return
     }
-    guard let id = tabs.active, let tree = tabs.layout, let target = anchor ?? selected else { return }
+    guard let id = tab ?? tabs.active, let tree = tabs.layouts[id],
+      let target = anchor ?? tabs.focused(in: id) else { return }
+    if tab != nil, !tree.leaves.contains(target) { return }
+    let foreground = tabs.active == id
     guard let value else {
       requestPaneClose(target)
       return
@@ -912,8 +924,11 @@ extension Workspace {
       }
       return
     }
-    if value.dockSurface != nil || value.isBrowser,
-      let beside = workspaceBesideSurface
+    if foreground, value.dockSurface != nil || value.isBrowser,
+      let beside = tree.leaves.first(where: { pane in
+        if pane.isBrowser { return true }
+        return pane.dockSurface != nil && (value.isBrowser || pane.chatID == value.chatID)
+      })
     {
       tabs.replace(id, with: tree.replacing(beside, with: .pane(value)))
       tabs.remember(value, in: id)
@@ -922,8 +937,18 @@ extension Workspace {
       focus(value)
       return
     }
-    guard leaves.count < Layout.limit else {
-      tabs.insert(.pane(value), at: tabs.ids.firstIndex(of: id).map { $0 + 1 })
+    guard tree.leaves.count < Layout.limit else {
+      let index = tabs.ids.firstIndex(of: id).map { $0 + 1 }
+      if !foreground {
+        var updated = tabs
+        updated.insert(.pane(value), at: index)
+        updated.active = tabs.active
+        tabs = updated
+        rebuildStrip()
+        changed?()
+        return
+      }
+      tabs.insert(.pane(value), at: index)
       zoomed = nil
       displayTab()
       focus(value)
@@ -944,6 +969,11 @@ extension Workspace {
     #endif
     if tree.leaves.count > 1 { updated = updated.balanced(around: value, down: vertical, keeping: tabs.placedDividers) }
     tabs.replace(id, with: updated)
+    if !foreground {
+      rebuildStrip()
+      changed?()
+      return
+    }
     tabs.remember(value, in: id)
     zoomed = nil
     displayTab()

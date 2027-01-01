@@ -1,17 +1,16 @@
 import AppKit
+import Darwin
 import FoxKit
 
 /// What a person does with a file besides reading it, from one menu above the file and from its row in the list.
 extension ProjectFilesView {
   /// The file of the row that was clicked, or all chosen files when it is one of them.
-  private var pointedFiles: [String] {
+  func listMenu() -> NSMenu {
     let row = tree.clickedRow
-    guard row >= 0 else { return [] }
-    let rows = tree.selectedRowIndexes.contains(row) ? Array(tree.selectedRowIndexes) : [row]
-    return rows.compactMap(path(atRow:))
+    let selected = tree.selectedRowIndexes
+    let rows = row < 0 || selected.contains(row) ? Array(selected) : [row]
+    return fileMenu(rows.compactMap(path(atRow:)), inList: true)
   }
-
-  func listMenu() -> NSMenu { fileMenu(pointedFiles, inList: true) }
 
   func fileMenu(_ paths: [String], inList: Bool = false) -> NSMenu {
     let menu = NSMenu()
@@ -52,25 +51,35 @@ extension ProjectFilesView {
 
   private func addEditors(to menu: NSMenu, _ path: String) {
     let editors = editors()
-    guard editors.count > 1 else {
-      if let editor = editors.first { menu.chatAction(EditorChoice.title(editor, local: local)) { [weak self] in self?.open(path, in: editor) } }
+    let block = editorWriteBlock()
+    if editors.count <= 1 {
+      if let editor = editors.first {
+        menu.chatAction(EditorChoice.title(editor, local: local), enabled: block == nil) { [weak self] in self?.open(path, in: editor) }
+        menu.items.last?.toolTip = block
+      } else if let block {
+        menu.chatAction(EditorChoice.title(nil, local: local), enabled: false) {}
+        menu.items.last?.toolTip = block
+      }
       return
     }
-    let choices = NSMenu()
-    for editor in editors { choices.chatAction(editor.name) { [weak self] in self?.open(path, in: editor) } }
     let item = NSMenuItem(title: NativeStrings.text(local ? "Open in" : "Open on Server in"), action: nil, keyEquivalent: "")
-    item.submenu = choices
+    item.isEnabled = block == nil
+    item.toolTip = block
+    if block == nil {
+      let choices = NSMenu()
+      for editor in editors { choices.chatAction(editor.name) { [weak self] in self?.open(path, in: editor) } }
+      item.submenu = choices
+    }
     menu.addItem(item)
   }
 
   private func open(_ path: String, in editor: EditorChoice) {
-    edit?.save()
-    let saved = edit?.work, line = path == selectedPath ? line : nil
-    Task { [weak self, remote, cwd] in
-      await saved?.value
-      do { try await remote.openProjectFile(cwd: cwd, path: path, line: line, editor: editor.id) }
-      catch { self?.say(error.localizedDescription) }
-    }
+    openFile(path, line: path == selectedPath ? line : nil, editor: editor)
+  }
+
+  func fileEdit(_ path: String) -> FileEdit? {
+    if edit?.path == path { return edit }
+    return FileEdit.pending(path, chat: chat)
   }
 
   func fullPath(_ path: String) -> String {
@@ -102,24 +111,33 @@ extension ProjectFilesView {
   }
 
   @discardableResult func saveCopies(_ paths: [String]) -> Task<Void, Never> {
-    edit?.save()
-    let waiting = edit?.work
+    let edits = Dictionary(paths.compactMap { path in fileEdit(path).map { (path, $0) } },
+      uniquingKeysWith: { first, _ in first })
     return Task { [weak self, remote, cwd, chat] in
-      await waiting?.value
       guard let place = await self?.askPlace(paths) else { return }
       var saved = 0
+      var keepStaging = false
       do {
+        let single = paths.count == 1
+        let accepted = single ? try SaveDestination(at: place) : nil
+        let folder = single ? place.deletingLastPathComponent() : place
+        let staging = folder.appending(path: ".fox-copy-" + UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false,
+          attributes: [.posixPermissions: 0o700])
+        defer { if !keepStaging { try? FileManager.default.removeItem(at: staging) } }
         for path in paths {
+          try await (edits[path] ?? self?.fileEdit(path))?.saveBeforeOpening()
           let name = (path as NSString).lastPathComponent
           self?.say(said("Saving %1$@…", name))
-          // The file stands at its place only when all of it is here.
-          let part = FileManager.default.temporaryDirectory.appending(path: "fox-copy-" + UUID().uuidString)
-          defer { try? FileManager.default.removeItem(at: part) }
+          let part = staging.appending(path: "download")
           try await remote.fetchFile(path, cwd: cwd, chat: chat, to: part) { _ in }
-          if paths.count == 1 {
-            if FileManager.default.fileExists(atPath: place.path) { _ = try FileManager.default.replaceItemAt(place, withItemAt: part) }
-            else { try FileManager.default.moveItem(at: part, to: place) }
-          } else { try FileManager.default.moveItem(at: part, to: Self.free(name, in: place)) }
+          if let accepted {
+            guard try SaveDestination(at: place) == accepted else { throw CocoaError(.fileWriteFileExists) }
+            if accepted == .missing { try Self.moveNewCopy(part, to: place) }
+            else { try Self.replaceCopy(part, at: place, accepted: accepted, keepStaging: &keepStaging) }
+          } else {
+            try Self.moveNewCopy(part, named: name, into: place)
+          }
           saved += 1
         }
         self?.say(paths.count == 1 ? said("%1$@ saved", place.lastPathComponent) : said("%1$@ files saved", String(saved)))
@@ -130,15 +148,76 @@ extension ProjectFilesView {
     }
   }
 
-  /// A folder is never overwritten. A second file of that name gets a number.
-  static func free(_ name: String, in folder: URL) -> URL {
-    let base = (name as NSString).deletingPathExtension, ending = (name as NSString).pathExtension
-    var url = folder.appending(path: name), number = 2
-    while FileManager.default.fileExists(atPath: url.path) {
-      url = folder.appending(path: base + " \(number)" + (ending.isEmpty ? "" : "." + ending))
-      number += 1
+  private enum SaveDestination: Equatable {
+    case missing
+    case file(device: dev_t, inode: ino_t, size: off_t, modified: Int, modifiedNanos: Int, changed: Int, changedNanos: Int)
+
+    // The exchange can change ctime. The inode and content stamp still identify the file.
+    var contentStamp: SaveDestination {
+      if case let .file(device, inode, size, modified, nanos, _, _) = self {
+        return .file(device: device, inode: inode, size: size, modified: modified, modifiedNanos: nanos,
+          changed: 0, changedNanos: 0)
+      }
+      return self
     }
-    return url
+
+    init(at url: URL) throws {
+      var info = stat()
+      let result = url.withUnsafeFileSystemRepresentation { path in lstat(path, &info) }
+      if result != 0 {
+        if errno == ENOENT { self = .missing; return }
+        throw CocoaError(.fileReadUnknown)
+      }
+      guard info.st_mode & S_IFMT == S_IFREG else { throw CocoaError(.fileWriteFileExists) }
+      self = .file(device: info.st_dev, inode: info.st_ino, size: info.st_size,
+        modified: info.st_mtimespec.tv_sec, modifiedNanos: info.st_mtimespec.tv_nsec,
+        changed: info.st_ctimespec.tv_sec, changedNanos: info.st_ctimespec.tv_nsec)
+    }
+  }
+
+  private static func replaceCopy(_ source: URL, at target: URL, accepted: SaveDestination,
+    keepStaging: inout Bool) throws
+  {
+    let incoming = try SaveDestination(at: source).contentStamp
+    guard renameCopy(source, to: target, flags: UInt32(RENAME_SWAP)) == 0 else {
+      throw CocoaError(.fileWriteUnknown)
+    }
+    if (try? SaveDestination(at: source).contentStamp) == accepted.contentStamp { return }
+
+    // Keep any file that arrived during installation, even if it cannot be moved back.
+    if (try? SaveDestination(at: target).contentStamp) == incoming,
+      renameCopy(source, to: target, flags: UInt32(RENAME_SWAP)) == 0,
+      (try? SaveDestination(at: source).contentStamp) == incoming
+    { throw CocoaError(.fileWriteFileExists) }
+    keepStaging = true
+    throw CocoaError(.fileWriteFileExists, userInfo: [NSFilePathErrorKey: source.path])
+  }
+
+  private static func renameCopy(_ source: URL, to target: URL, flags: UInt32) -> Int32 {
+    source.withUnsafeFileSystemRepresentation { from in
+      target.withUnsafeFileSystemRepresentation { to in renamex_np(from, to, flags) }
+    }
+  }
+
+  private static func moveNewCopy(_ source: URL, to target: URL) throws {
+    guard renameCopy(source, to: target, flags: UInt32(RENAME_EXCL)) == 0 else {
+      if errno == EEXIST { throw CocoaError(.fileWriteFileExists) }
+      throw CocoaError(.fileWriteUnknown)
+    }
+  }
+
+  private static func moveNewCopy(_ source: URL, named name: String, into folder: URL) throws {
+    let base = (name as NSString).deletingPathExtension
+    let ending = (name as NSString).pathExtension
+    var target = folder.appending(path: name)
+    var number = 2
+    while true {
+      do { return try moveNewCopy(source, to: target) }
+      catch let error as CocoaError where error.code == .fileWriteFileExists {
+        target = folder.appending(path: base + " \(number)" + (ending.isEmpty ? "" : "." + ending))
+        number += 1
+      }
+    }
   }
 
   private func askPlace(_ paths: [String]) async -> URL? {
@@ -183,9 +262,11 @@ final class FileListMenu: NSMenu, NSMenuDelegate {
 extension Workspace {
   /// Puts the file into the message of its chat, at the caret.
   func addFileToChat(_ path: String, chat id: String) {
+    let target = workspaceForOpenChat(id)
+    guard target.chatWriteBlock(id) == nil else { return }
     open(id)
-    guard let chat = focused ?? primary, chat.id == id else { return }
+    guard let chat = target.focused ?? target.primary, chat.id == id else { return }
     _ = chat.editor.mention?(id, path)
-    window?.makeFirstResponder(chat.editor)
+    target.window?.makeFirstResponder(chat.editor)
   }
 }

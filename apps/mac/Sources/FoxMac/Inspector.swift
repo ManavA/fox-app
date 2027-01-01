@@ -56,7 +56,7 @@ extension Workspace {
         pendingInspector = nil
         return nil
       }
-      showPanel(pane, beside: leaves.first { if case .chat = $0 { true } else { false } })
+      showPanel(pane, beside: leaves.contains(.chat(chat)) ? .chat(chat) : selected)
       pendingInspector = nil
     }
     return panel
@@ -888,9 +888,11 @@ final class Inspector: Surface {
 
   func pickBaseRef() {
     guard let remote = remote as? RemoteServer, workspace?.facts(for: chat).connected == true else { return }
+    let directory = cwd, repository = reviewRepository
     let picker = ChangesRefPicker(s, selected: baseRef) { [weak self] ref in
       guard let self else { return }
       refPicker?.close()
+      guard cwd == directory, reviewRepository == repository else { return }
       baseRef = ref
       workspace?.tabs.comparisonRefs[chat] = ref
       workspace?.changed?()
@@ -907,7 +909,6 @@ final class Inspector: Surface {
     refPicker = popover
     popover.show(relativeTo: scopeButton.bounds, of: scopeButton, preferredEdge: .maxY)
     picker.window?.makeFirstResponder(picker.search)
-    let directory = cwd
     let current = branchLabel
     picker.onSearch = { [weak self, weak picker] query in
       guard let self else { return }
@@ -962,7 +963,7 @@ final class Inspector: Surface {
     }
     turns.chatAction("Loading checkpoint diff...", enabled: false) {}
     commits.chatAction("Loading commits...", enabled: false) {}
-    workspace.showWorkspaceMenu(menu, at: scopeButton, trailing: false, width: 188)
+    let tab = workspace.tabs.active
     scopeTask?.cancel()
     scopeTask = Task { [weak self, cwd, baseRef, chat] in
       async let history = remote.reviewCommits(cwd: cwd, base: baseRef)
@@ -1006,23 +1007,37 @@ final class Inspector: Surface {
         }
         if list.commits.isEmpty { commits.chatAction("No commits on this branch.", enabled: false) {} }
       } catch {
+        guard !Task.isCancelled else { return }
         commits.removeAllItems()
         commits.chatAction(error.localizedDescription, enabled: false) {}
       }
+      guard let self, let workspace = self.workspace, workspace.tabs.active == tab,
+        scopeButton.window === workspace.window, self.cwd == cwd, self.baseRef == baseRef, !Task.isCancelled else { return }
+      workspace.showWorkspaceMenu(menu, at: scopeButton, trailing: false, width: 188)
     }
   }
 
   private static func moment(_ text: String) -> String {
     guard let date = PageText.date(text) else { return "" }
-    return Calendar.current.isDateInToday(date) ? date.formatted(date: .omitted, time: .shortened)
-      : date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
+    let format: Date.FormatStyle = Calendar.current.isDateInToday(date) ? .dateTime.hour().minute()
+      : .dateTime.month(.abbreviated).day().hour().minute()
+    return date.formatted(format.locale(NativeStrings.locale))
   }
-  private static func age(_ text: String) -> String { PageText.date(text).map(SourceList.age) ?? "" }
+  private static func age(_ text: String) -> String { PageText.date(text).map(NativeStrings.menuAge) ?? "" }
 
   /// The page of a commit on the host of this project.
   func commitPage(_ sha: String) -> URL? {
-    guard let workspace, let project = workspace.shell.chats.first(where: { $0.id == chat })?.projectID,
-      let key = workspace.shell.projects.first(where: { $0.id == project })?.repositoryKey else { return nil }
+    guard let workspace else { return nil }
+    let projects = workspace.forgeProjects(for: chat)
+    let key: String?
+    if let reviewRepository {
+      key = projects.first { $0.repositoryRootPath == reviewRepository || $0.path == reviewRepository }?.repositoryKey
+        ?? checkoutStatus?.pr.flatMap { PullRequestKey(address: $0.url) }.map { $0.host + "/" + $0.repository }
+    } else {
+      let project = workspace.shell.chats.first { $0.id == chat }?.projectID
+      key = projects.first { $0.id == project }?.repositoryKey
+    }
+    guard let key else { return nil }
     let parts = key.split(separator: "/", maxSplits: 1).map(String.init)
     guard parts.count == 2, parts[1].contains("/") else { return nil }
     let middle: String

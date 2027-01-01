@@ -33343,6 +33343,7 @@
     "No agent updates": { "localizations": { "zh": {"stringUnit": {"state": "translated", "value": "没有智能体更新"}}, "ja": {"stringUnit": {"state": "translated", "value": "エージェントの更新はありません"}}, "de": {"stringUnit": {"state": "translated", "value": "Keine Neuigkeiten von Agenten"}}, "ru": {"stringUnit": {"state": "translated", "value": "Нет новостей от агентов"}}, "pl": {"stringUnit": {"state": "translated", "value": "Brak wiadomości od agentów"}}, "fr": {"stringUnit": {"state": "translated", "value": "Aucune nouvelle des agents"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Nenhuma novidade dos agentes"}}, "ko": {"stringUnit": {"state": "translated", "value": "에이전트 소식 없음"}}, "sv": {"stringUnit": {"state": "translated", "value": "Inga nyheter från agenter"}}, "es": {"stringUnit": {"state": "translated", "value": "Sin novedades de los agentes"}} } },
     "Mute this chat": { "localizations": { "zh": {"stringUnit": {"state": "translated", "value": "将此聊天静音"}}, "ja": {"stringUnit": {"state": "translated", "value": "このチャットをミュート"}}, "de": {"stringUnit": {"state": "translated", "value": "Diesen Chat stummschalten"}}, "ru": {"stringUnit": {"state": "translated", "value": "Отключить уведомления чата"}}, "pl": {"stringUnit": {"state": "translated", "value": "Wycisz ten czat"}}, "fr": {"stringUnit": {"state": "translated", "value": "Mettre ce chat en sourdine"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Silenciar este chat"}}, "ko": {"stringUnit": {"state": "translated", "value": "이 채팅 알림 끄기"}}, "sv": {"stringUnit": {"state": "translated", "value": "Tysta den här chatten"}}, "es": {"stringUnit": {"state": "translated", "value": "Silenciar este chat"}} } },
     "%@ is offline": { "localizations": { "zh": {"stringUnit": {"state": "translated", "value": "%@ 已离线"}}, "ja": {"stringUnit": {"state": "translated", "value": "%@はオフラインです"}}, "de": {"stringUnit": {"state": "translated", "value": "%@ ist nicht verbunden"}}, "ru": {"stringUnit": {"state": "translated", "value": "%@ не в сети"}}, "pl": {"stringUnit": {"state": "translated", "value": "%@ jest offline"}}, "fr": {"stringUnit": {"state": "translated", "value": "%@ est hors ligne"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "%@ está offline"}}, "ko": {"stringUnit": {"state": "translated", "value": "%@이(가) 오프라인입니다"}}, "sv": {"stringUnit": {"state": "translated", "value": "%@ är frånkopplad"}}, "es": {"stringUnit": {"state": "translated", "value": "%@ no está en línea"}} } },
+    "This device may only read here.": {"localizations": {"de": {"stringUnit": {"state": "translated", "value": "Dieses Gerät darf hier nur lesen."}}, "es": {"stringUnit": {"state": "translated", "value": "Este dispositivo aquí solo puede leer."}}, "fr": {"stringUnit": {"state": "translated", "value": "Cet appareil peut seulement lire ici."}}, "ja": {"stringUnit": {"state": "translated", "value": "このデバイスは、ここでは閲覧だけができます。"}}, "ko": {"stringUnit": {"state": "translated", "value": "이 기기는 여기서 읽기만 할 수 있습니다."}}, "pl": {"stringUnit": {"state": "translated", "value": "To urządzenie może tu tylko czytać."}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Este dispositivo só pode ler aqui."}}, "ru": {"stringUnit": {"state": "translated", "value": "Это устройство может здесь только читать."}}, "sv": {"stringUnit": {"state": "translated", "value": "Den här enheten får bara läsa här."}}, "zh": {"stringUnit": {"state": "translated", "value": "此设备在这里只能查看。"}}}},
     "This computer": { "localizations": { "zh": {"stringUnit": {"state": "translated", "value": "此电脑"}}, "ja": {"stringUnit": {"state": "translated", "value": "このコンピュータ"}}, "de": {"stringUnit": {"state": "translated", "value": "Dieser Computer"}}, "ru": {"stringUnit": {"state": "translated", "value": "Этот компьютер"}}, "pl": {"stringUnit": {"state": "translated", "value": "Ten komputer"}}, "fr": {"stringUnit": {"state": "translated", "value": "Cet ordinateur"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Este computador"}}, "ko": {"stringUnit": {"state": "translated", "value": "이 컴퓨터"}}, "sv": {"stringUnit": {"state": "translated", "value": "Den här datorn"}}, "es": {"stringUnit": {"state": "translated", "value": "Este ordenador"}} } },
     "New results": { "localizations": { "zh": {"stringUnit": {"state": "translated", "value": "新结果"}}, "ja": {"stringUnit": {"state": "translated", "value": "新しい結果"}}, "de": {"stringUnit": {"state": "translated", "value": "Neue Ergebnisse"}}, "ru": {"stringUnit": {"state": "translated", "value": "Новые результаты"}}, "pl": {"stringUnit": {"state": "translated", "value": "Nowe wyniki"}}, "fr": {"stringUnit": {"state": "translated", "value": "Nouveaux résultats"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Novos resultados"}}, "ko": {"stringUnit": {"state": "translated", "value": "새 결과"}}, "sv": {"stringUnit": {"state": "translated", "value": "Nya resultat"}}, "es": {"stringUnit": {"state": "translated", "value": "Resultados nuevos"}} } },
     "%1 and %2": { "localizations": { "zh": {"stringUnit": {"state": "translated", "value": "%1和%2"}}, "ja": {"stringUnit": {"state": "translated", "value": "%1と%2"}}, "de": {"stringUnit": {"state": "translated", "value": "%1 und %2"}}, "ru": {"stringUnit": {"state": "translated", "value": "%1 и %2"}}, "pl": {"stringUnit": {"state": "translated", "value": "%1 i %2"}}, "fr": {"stringUnit": {"state": "translated", "value": "%1 et %2"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "%1 e %2"}}, "ko": {"stringUnit": {"state": "translated", "value": "%1 및 %2"}}, "sv": {"stringUnit": {"state": "translated", "value": "%1 och %2"}}, "es": {"stringUnit": {"state": "translated", "value": "%1 y %2"}} } },
@@ -80010,6 +80011,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "显示最近 %1$@ 个提交"
+          }
+        }
+      }
+    },
+    "Forget this send attempt?": {"localizations": {"de": {"stringUnit": {"state": "translated", "value": "Diesen Sendeversuch vergessen?"}}, "es": {"stringUnit": {"state": "translated", "value": "¿Olvidar este intento de envío?"}}, "fr": {"stringUnit": {"state": "translated", "value": "Oublier cette tentative d’envoi ?"}}, "ja": {"stringUnit": {"state": "translated", "value": "この送信の試行を忘れますか？"}}, "ko": {"stringUnit": {"state": "translated", "value": "이 전송 시도를 잊을까요?"}}, "pl": {"stringUnit": {"state": "translated", "value": "Zapomnieć tę próbę wysłania?"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Esquecer esta tentativa de envio?"}}, "ru": {"stringUnit": {"state": "translated", "value": "Забыть эту попытку отправки?"}}, "sv": {"stringUnit": {"state": "translated", "value": "Glömma det här sändningsförsöket?"}}, "zh": {"stringUnit": {"state": "translated", "value": "忘记这次发送尝试吗？"}}}},
+    "Your question may already have arrived. Check the side chat before you send it again.": {"localizations": {"de": {"stringUnit": {"state": "translated", "value": "Deine Frage ist vielleicht schon angekommen. Prüfe den Nebenchat, bevor du sie erneut sendest."}}, "es": {"stringUnit": {"state": "translated", "value": "Es posible que tu pregunta ya haya llegado. Revisa el chat lateral antes de volver a enviarla."}}, "fr": {"stringUnit": {"state": "translated", "value": "Votre question est peut-être déjà arrivée. Vérifiez le chat à côté avant de la renvoyer."}}, "ja": {"stringUnit": {"state": "translated", "value": "質問はすでに届いているかもしれません。再送する前にサイドチャットを確認してください。"}}, "ko": {"stringUnit": {"state": "translated", "value": "질문이 이미 도착했을 수 있습니다. 다시 보내기 전에 사이드 채팅을 확인하세요."}}, "pl": {"stringUnit": {"state": "translated", "value": "Pytanie mogło już dotrzeć. Sprawdź rozmowę w panelu bocznym, zanim wyślesz je ponownie."}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Sua pergunta pode já ter chegado. Confira a conversa lateral antes de enviá-la de novo."}}, "ru": {"stringUnit": {"state": "translated", "value": "Возможно, вопрос уже отправлен. Проверьте боковой чат, прежде чем отправлять его снова."}}, "sv": {"stringUnit": {"state": "translated", "value": "Din fråga kan redan ha kommit fram. Kontrollera sidochatten innan du skickar den igen."}}, "zh": {"stringUnit": {"state": "translated", "value": "你的问题可能已经送达。重新发送前，请先查看侧边聊天。"}}}},
+    "Could not confirm the side chat message.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Nachricht im Nebenchat konnte nicht bestätigt werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo confirmar el mensaje del chat lateral."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de confirmer le message de la discussion latérale."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サイドチャットのメッセージを確認できませんでした。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사이드 채팅 메시지를 확인할 수 없습니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nie udało się potwierdzić wiadomości w czacie bocznym."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível confirmar a mensagem do chat lateral."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось подтвердить сообщение в боковом чате."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Det gick inte att bekräfta meddelandet i sidokonversationen."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法确认侧边聊天中的消息。"
           }
         }
       }

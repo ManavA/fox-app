@@ -170,6 +170,39 @@ final class PullRequestView: PageDetail {
     rebuild()
     if state.tab == "Code" { loadDiff() }
   }
+  struct PanelDraft {
+    var words: [String: String]
+    var editing: String?
+    var reviewing: Bool
+    var verdict, tab: String
+  }
+
+  var savePanelDraft: ((PanelDraft?) -> Void)?
+
+  func rememberPanelDraft() {
+    guard successor == nil, let savePanelDraft else { return }
+    let words = drafts.merging(state.editors.mapValues { $0.text.string }) { _, current in current }
+    guard words.values.contains(where: { !$0.isEmpty }) || state.editing != nil || state.reviewing else {
+      savePanelDraft(nil)
+      return
+    }
+    savePanelDraft(PanelDraft(words: words, editing: state.editing, reviewing: state.reviewing,
+      verdict: state.verdict, tab: state.tab))
+  }
+
+  func restorePanelDraft(_ saved: PanelDraft) {
+    drafts = saved.words
+    state.editing = saved.editing
+    state.reviewing = saved.reviewing
+    state.verdict = saved.verdict
+    state.tab = saved.tab
+  }
+
+  override func viewWillMove(toWindow next: NSWindow?) {
+    if next == nil, window != nil { rememberPanelDraft() }
+    super.viewWillMove(toWindow: next)
+  }
+
   private var drafts = [String: String]()
   /// The view that took this place after a change of the theme.
   private weak var successor: PullRequestView?

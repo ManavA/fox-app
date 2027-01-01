@@ -9,7 +9,10 @@ extension LandingServer: ChatExtras {
     extras.append(words)
     if let extraFailure { throw extraFailure }
   }
-  func startSideChat(from chat: String, target: String) async throws { try note("side \(chat) \(target)") }
+  func startSideChat(from chat: String, target: String) async throws {
+    try note("side \(chat) \(target)")
+    await waitAfterSideChatFork?()
+  }
   func discardUnusedSideChat(_ chat: String) async throws { try note("discard \(chat)") }
   func linkPullRequest(_ key: PullRequestKey, url: String, chat: String) async throws { try note("link \(key.host)/\(key.repository)#\(key.number) \(url) \(chat)") }
   func unlinkPullRequest(_ key: PullRequestKey, chat: String) async throws { try note("unlink #\(key.number) \(chat)") }
@@ -24,7 +27,7 @@ extension LandingServer: ChatExtras {
   let project: Project
 
   init(size: NSSize = NSSize(width: 1280, height: 800), _ preferences: Preferences = Preferences(),
-    patches: [String: String] = [:], change: (inout Chat) -> Void = { _ in }) {
+    patches: [String: String] = [:], live: Bool = false, change: (inout Chat) -> Void = { _ in }) {
     NSApplication.shared.setActivationPolicy(.prohibited)
     server = LandingServer(patches)
     var project = Project(id: "trail-map", name: "trail-map", path: "/sample/trail-map")
@@ -34,7 +37,7 @@ extension LandingServer: ChatExtras {
     chat.resultID = "answer"
     change(&chat)
     chats = [chat]
-    w = Workspace(server, preferences, Tabs(), live: false)
+    w = Workspace(server, preferences, Tabs(), live: live)
     w.connected = true
     window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: true)
     window.isReleasedWhenClosed = false
@@ -152,6 +155,48 @@ extension LandingServer: ChatExtras {
     #expect(again !== view && view.superview == nil)
   }
 
+  @Test func reopeningAPullRequestKeepsItsUnsentComment() throws {
+    let stage = PanelStage()
+    let request = try PanelStage.request(3)
+    stage.update { $0[0].sidebarPullRequests = [request] }
+    #expect(stage.w.showPullRequest(chat: "map"))
+    let view = try #require(stage.inspector(.pullRequest)?.customContent as? PullRequestView)
+    view.editor("comment", "Leave a comment", action: "Comment") { _ in }.text.string = "Half a comment"
+
+    let url = try #require(URL(string: request.url + "/files"))
+    #expect(stage.w.showForgeLink(url, chat: "map"))
+    let reopened = try #require(stage.inspector(.pullRequest)?.customContent as? PullRequestView)
+    #expect(reopened.editor("comment", "Leave a comment", action: "Comment") { _ in }.text.string == "Half a comment")
+  }
+
+  @Test func returningToALinkedPullRequestKeepsItsDraft() throws {
+    let stage = PanelStage()
+    let first = try PanelStage.request(3), second = try PanelStage.request(4)
+    stage.update { $0[0].sidebarPullRequests = [first, second] }
+    stage.w.showLinkedItems("map")
+    let list = try #require(stage.inspector(.linked)?.customContent as? LinkedItemsPanel)
+    list.open(first.url)
+    let view = try #require(list.opened?.view)
+    view.editor("comment", "Leave a comment", action: "Comment") { _ in }.text.string = "Unsent words"
+    list.open(second.url)
+    list.showList()
+    list.open(first.url.replacingOccurrences(of: "/fox/trail-map/", with: "/FOX/Trail-Map/"))
+    let reopened = try #require(list.opened?.view)
+    #expect(reopened.editor("comment", "Leave a comment", action: "Comment") { _ in }.text.string == "Unsent words")
+  }
+
+  @Test func aPullRequestUsesTheOpeningChatsComputer() async throws {
+    let stage = PanelStage()
+    var other = Project(id: ComputerID.join("other", "lookout"), name: "lookout", path: "/sample/lookout")
+    other.repositoryKey = "github.com/fox/lookout"
+    stage.w.update(.init(projects: [stage.project, other], chats: stage.chats))
+    let url = "https://github.com/fox/lookout/pull/3"
+    let view = try #require(stage.w.pullRequestView(url, chat: "map"))
+    #expect(view.ref["projectId"] == .string("trail-map"))
+    await stage.w.linkPullRequest(url, chat: "map")?.value
+    #expect(stage.server.extras.last == "link github.com/fox/lookout#3 https://github.com/fox/lookout/pull/3 map")
+  }
+
   @Test func aRequestThatCannotBeReadKeepsItsTitleInSight() async throws {
     let stage = PanelStage()
     try stage.update { $0[0].sidebarPullRequests = [try PanelStage.request(3)] }
@@ -176,18 +221,77 @@ extension LandingServer: ChatExtras {
     #expect(stage.w.linkPullRequest("https://gitlab.com/other/place/-/merge_requests/1", chat: "map") == nil)
     #expect(stage.w.linkPullRequest("legend", chat: "map") == nil)
     #expect(stage.server.extras.count == 2)
-    try stage.update { $0[0].sidebarPullRequests = [try PanelStage.request(12), try PanelStage.request(13, "Fix the scale", state: "merged")] }
-    #expect(list.rows.map { $0.accessibilityLabel() ?? "" } == ["Add a legend, #12 · map-legend", "Fix the scale, #13 · Merged · map-legend"])
-    let menu = try #require(list.rows[0].menu)
+    stage.w.workspaceCapabilities = try JSONDecoder().decode(WorkspaceCapabilities.self, from: Data(#"{"threadPullRequestWatch":true}"#.utf8))
+    try stage.update {
+      $0[0].sidebarPullRequests = [try PanelStage.request(12), try PanelStage.request(13, "Fix the scale", state: "merged")]
+      $0[0].sidebarIssues = [SidebarIssue(displayKey: "#7", title: "Measure the river", url: "https://github.com/fox/trail-map/issues/7")]
+    }
+    #expect(list.rows.map { $0.accessibilityLabel() ?? "" } == [
+      "Measure the river, #7", "Add a legend, #12 · map-legend", "Fix the scale, #13 · Merged · map-legend"])
+    let menu = try #require(list.rows[1].menu)
+    (menu.item(withTitle: "Watch for changes") as? ChatMenuItem)?.invokeChatAction()
+    try await panelWait("Watch was not sent") { stage.server.extras.last == "watch #12 true" }
     (menu.items.first { $0.title == "Unlink from chat" } as? ChatMenuItem)?.invokeChatAction()
     try await panelWait("Unlink was not sent") { stage.server.extras.last == "unlink #12 map" }
-    list.rows[0].performClick(nil)
+    list.rows[1].performClick(nil)
     stage.w.layoutSubtreeIfNeeded()
     #expect(list.opened?.url == "https://github.com/fox/trail-map/pull/12" && !list.back.isHidden && list.link.isHidden)
     #expect(stage.w.leaves.count == 2)
     list.back.performClick(nil)
     stage.w.layoutSubtreeIfNeeded()
     #expect(list.opened == nil && !list.link.isHidden)
+  }
+
+  @Test func linkedActionsFollowCurrentAccessAndSettledStatus() throws {
+    let stage = PanelStage(live: true)
+    stage.w.permissions = ["orchestration:read", "orchestration:operate"]
+    stage.w.workspaceCapabilities = try JSONDecoder().decode(WorkspaceCapabilities.self, from: Data(#"{"threadPullRequestWatch":true}"#.utf8))
+    try stage.update { $0[0].sidebarPullRequests = [try PanelStage.request(12)] }
+    stage.w.showLinkedItems("map")
+    let list = try #require(stage.inspector(.linked)?.customContent as? LinkedItemsPanel)
+    func menu() throws -> NSMenu {
+      let menu = try #require(list.rows.first?.menu)
+      menu.update()
+      return menu
+    }
+    #expect(try menu().item(withTitle: "Watch for changes")?.isEnabled == true)
+    stage.w.permissions = ["orchestration:read"]
+    let unlink = try #require(try menu().item(withTitle: "Unlink from chat"))
+    #expect(!unlink.isEnabled && unlink.toolTip == "This device may only read here.")
+    #expect(!list.link.isEnabled && list.link.toolTip == unlink.toolTip)
+    stage.w.permissions.insert("orchestration:operate")
+    stage.update { $0[0].settledAt = .now }
+    #expect(try menu().item(withTitle: "Unlink from chat")?.isEnabled == true)
+    #expect(try menu().item(withTitle: "Watch for changes")?.isEnabled != true)
+  }
+
+  @Test(arguments: [false, true]) func splitAndSearchOpenLinkedItemsForTheirOwnChat(search: Bool) throws {
+    let stage = PanelStage()
+    stage.update { $0.append(Chat(id: "other", projectID: "trail-map", title: "Other chat", status: .idle, updatedAt: .now)) }
+    stage.entry("Linked items")?.invokeChatAction()
+    stage.w.showPanel(.chat("other"), beside: .chat("map"))
+    stage.w.focus(.chat("other"))
+    if search {
+      let item = try #require(stage.w.paneCommands("Panes").first { $0.title == "Linked items" })
+      item.run()
+    } else {
+      let item = try #require(stage.entry("Linked items"))
+      #expect(item.state == .off)
+      item.invokeChatAction()
+    }
+    #expect(stage.w.leaves.contains(.dock(.linked, "map")))
+    #expect(stage.w.leaves.contains(.dock(.linked, "other")))
+    #expect(stage.w.selected == .dock(.linked, "other"))
+  }
+
+  @Test func aSplitMenuKeepsTheChatItOpenedFor() throws {
+    let stage = PanelStage()
+    stage.update { $0.append(Chat(id: "other", projectID: "trail-map", title: "Other chat", status: .idle, updatedAt: .now)) }
+    let item = try #require(stage.entry("Linked items"))
+    stage.w.showPanel(.chat("other"), beside: .chat("map"))
+    stage.w.focus(.chat("other"))
+    item.invokeChatAction()
+    #expect(stage.w.selected == .dock(.linked, "map"))
   }
 
   @Test func theSplitMenuOffersTheHelpers() throws {
@@ -204,11 +308,14 @@ extension LandingServer: ChatExtras {
   let view: ProjectFilesView
   let window: NSWindow
   let folder = FileManager.default.temporaryDirectory.appending(path: "fox-files-" + UUID().uuidString)
-  init(local: Bool, width: CGFloat = 800, _ files: [String: Data]) throws {
+  init(local: Bool, width: CGFloat = 800, _ files: [String: Data], writer: FileDisk? = nil, beforeDownload: @escaping @Sendable () async throws -> Void = {}) throws {
     NSApplication.shared.setActivationPolicy(.prohibited)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let server = CopyServer(files)
-    view = ProjectFilesView(server, chat: "map", style: Style(Preferences()), local: local)
+    let server = CopyServer(files, readOnOpen: { path in await writer?.files[path] }) { path in
+      try await beforeDownload()
+      return await writer?.files[path].map { Data($0.utf8) }
+    }
+    view = ProjectFilesView(server, chat: "map", style: Style(Preferences()), local: local, writer: writer)
     window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 500), styleMask: [.titled], backing: .buffered, defer: true)
     window.isReleasedWhenClosed = false
     window.contentView = view
@@ -229,7 +336,15 @@ extension LandingServer: ChatExtras {
 /// Files of a chat on another computer.
 final class CopyServer: FoxServer, ProjectFilesReader {
   let base = WorkspacePictureServer(), files: [String: Data]
-  init(_ files: [String: Data]) { self.files = files }
+  let download: @Sendable (String) async throws -> Data?
+  let readOnOpen: @Sendable (String) async -> String?
+  init(_ files: [String: Data], readOnOpen: @escaping @Sendable (String) async -> String? = { _ in nil },
+    download: @escaping @Sendable (String) async throws -> Data? = { _ in nil })
+  {
+    self.files = files
+    self.download = download
+    self.readOnOpen = readOnOpen
+  }
   func connection() -> AsyncStream<ConnectionState> { base.connection() }
   func shell() -> AsyncThrowingStream<ShellState, Error> { base.shell() }
   func chat(_ id: ChatID) -> AsyncThrowingStream<ChatUpdate, Error> { base.chat(id) }
@@ -247,7 +362,8 @@ final class CopyServer: FoxServer, ProjectFilesReader {
     try await base.decisions(project, query: query, cursor: cursor, reference: reference)
   }
   func asset(_ resource: [String: String]) async throws -> Data {
-    guard let data = files[resource["path"] ?? ""] else { throw FoxClientError.disconnected }
+    let path = resource["path"] ?? ""
+    guard let data = try await download(path) ?? files[path] else { throw FoxClientError.disconnected }
     return data
   }
   func projectEntries(cwd: String, directory: String?, query: String) async throws -> ProjectFileEntries {
@@ -259,7 +375,10 @@ final class CopyServer: FoxServer, ProjectFilesReader {
     (String(data: files[path] ?? Data(), encoding: .utf8) ?? "", false)
   }
   let opened = AsyncStream<String>.makeStream()
-  func openProjectFile(cwd: String, path: String, line: Int?, editor: String) async throws { opened.continuation.yield(editor + " " + path) }
+  func openProjectFile(cwd: String, path: String, line: Int?, editor: String) async throws {
+    let contents = await readOnOpen(path)
+    opened.continuation.yield([editor, path, contents].compactMap { $0 }.joined(separator: " "))
+  }
 }
 
 extension PanelsTests {
@@ -270,6 +389,8 @@ extension PanelsTests {
     stage.view.choosePlace = { _ in single }
     await stage.view.saveCopies(["a.txt"]).value
     #expect(try String(contentsOf: single, encoding: .utf8) == "one")
+    await stage.view.saveCopies(["b.txt"]).value
+    #expect(try String(contentsOf: single, encoding: .utf8) == "two", "A confirmed, unchanged file can be replaced")
 
     try Data("keep".utf8).write(to: stage.folder.appending(path: "b.txt"))
     stage.view.choosePlace = { _ in stage.folder }
@@ -279,10 +400,67 @@ extension PanelsTests {
 
     stage.view.choosePlace = { _ in single }
     await stage.view.saveCopies(["gone.txt"]).value
-    #expect(try String(contentsOf: single, encoding: .utf8) == "one", "A failed copy must leave the old file")
+    #expect(try String(contentsOf: single, encoding: .utf8) == "two", "A failed copy must leave the old file")
     #expect(stage.menu(["a.txt"]).contains("Save a copy…"))
     #expect(stage.menu(["a.txt", "b.txt"], inList: true) == ["Save 2 copies…"])
     #expect(try !FileStage(local: true, [:]).menu(["a.txt"]).contains("Save a copy…"))
+  }
+
+  @Test(arguments: [false, true]) func savingACopyKeepsAFileChangedDuringDownload(existing: Bool) async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let destination = folder.appending(path: "copy.txt")
+    if existing { try Data("confirmed".utf8).write(to: destination) }
+    let stage = try FileStage(local: false, ["a.txt": Data("download".utf8)]) {
+      try Data("new local work".utf8).write(to: destination)
+    }
+    await stage.view.load?.value
+    stage.view.choosePlace = { _ in destination }
+    await stage.view.saveCopies(["a.txt"]).value
+    #expect(try String(contentsOf: destination, encoding: .utf8) == "new local work")
+  }
+
+  @Test(arguments: [false, true]) func savingACopyStopsWhenAnEditCannotBeSaved(conflict: Bool) async throws {
+    let disk = FileDisk(["a.txt": "old"])
+    let stage = try FileStage(local: false, ["a.txt": Data("old".utf8)], writer: disk)
+    try await stage.open("a.txt")
+    let edit = try #require(stage.view.edit)
+    edit.type("unsaved words")
+    if conflict { disk.files["a.txt"] = "other edit" } else { disk.broken = true }
+    let destination = stage.folder.appending(path: "copy.txt")
+    stage.view.choosePlace = { _ in destination }
+    await stage.view.saveCopies(["a.txt"]).value
+    #expect(!FileManager.default.fileExists(atPath: destination.path))
+    #expect(edit.text == "unsaved words")
+    disk.broken = false
+    if conflict { edit.keepMine() } else { edit.save() }
+    await edit.work?.value
+  }
+
+  @Test func savingACopyWaitsForTheEditTypedDuringTheFirstWrite() async throws {
+    let disk = FileDisk(["a.txt": "old"])
+    let stage = try FileStage(local: false, ["a.txt": Data("old".utf8)], writer: disk)
+    try await stage.open("a.txt")
+    let edit = try #require(stage.view.edit)
+    edit.delay = .seconds(60)
+    disk.holds = true
+    edit.type("first")
+    edit.save()
+    try await panelWait("The first write did not start") { disk.hold != nil }
+    let first = try #require(disk.hold)
+    disk.hold = nil
+    edit.type("latest")
+    let destination = stage.folder.appending(path: "copy.txt")
+    stage.view.choosePlace = { _ in destination }
+    let export = stage.view.saveCopies(["a.txt"])
+    first.resume()
+    try await panelWait("The next write did not start") { disk.hold != nil }
+    #expect(!FileManager.default.fileExists(atPath: destination.path))
+    disk.holds = false
+    disk.hold?.resume()
+    await export.value
+    #expect(try String(contentsOf: destination, encoding: .utf8) == "latest")
   }
 
   @Test func aFileCopiesItsPathAndContentsAndWraps() async throws {
@@ -300,14 +478,76 @@ extension PanelsTests {
   }
 
   @Test(.timeLimit(.minutes(1))) func aFileOpensInAnotherEditor() async throws {
-    let stage = try FileStage(local: false, ["a.txt": Data()])
-    await stage.view.load?.value
+    let disk = FileDisk(["a.txt": "old"])
+    let stage = try FileStage(local: false, ["a.txt": Data()], writer: disk)
+    try await stage.open("a.txt")
+    let edit = try #require(stage.view.edit)
+    edit.delay = .seconds(60)
+    disk.holds = true
+    edit.type("first")
+    edit.save()
+    try await panelWait("The first write did not start") { disk.hold != nil }
+    let first = try #require(disk.hold)
+    disk.hold = nil
+    edit.type("latest")
     stage.view.editors = { [EditorChoice(id: "vscode"), EditorChoice(id: "goland")] }
     let choices = try #require(stage.view.fileMenu(["a.txt"]).items.first { $0.title == "Open on Server in" }?.submenu)
     #expect(choices.items.map(\.title) == ["VS Code", "GoLand"])
     (choices.items[1] as? ChatMenuItem)?.invokeChatAction()
+    first.resume()
+    try await panelWait("The next write did not start") { disk.hold != nil }
+    disk.holds = false
+    disk.hold?.resume()
     var opened = (stage.view.remote as? CopyServer)?.opened.stream.makeAsyncIterator()
-    #expect(await opened?.next() == "goland a.txt")
+    #expect(await opened?.next() == "goland a.txt latest")
+  }
+
+  @Test func aKeyboardFileMenuUsesTheSelectedRows() async throws {
+    let stage = try FileStage(local: false, width: 460, ["a.txt": Data(), "b.txt": Data(), "c.txt": Data()])
+    try await stage.open("c.txt")
+    stage.view.tree.selectRowIndexes(IndexSet([0, 1]), byExtendingSelection: false)
+    #expect(stage.view.listMenu().items.map(\.title) == ["Save 2 copies…"])
+    stage.view.cancelOperation(nil)
+    #expect(stage.view.toolbarFileMenu().item(withTitle: "Save 2 copies…") != nil)
+  }
+
+  @Test func addingAFileUsesTheDetachedChatsComposer() throws {
+    final class HiddenWindow: NSWindow {
+      override func makeKeyAndOrderFront(_ sender: Any?) {}
+    }
+    let stage = PanelStage()
+    let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
+    let root = Application(server: stage.server, live: true, window: HiddenWindow(), defaults: defaults)
+    let other = Application(server: stage.server, live: true, window: HiddenWindow(), defaults: defaults)
+    defer { other.main.close(); root.main.close() }
+    root.children = [other]
+    other.parent = root
+    for app in [root, other] {
+      app.workspace.changed = nil
+      app.workspace.connected = true
+      app.workspace.permissions = ["orchestration:operate", "orchestration:read"]
+      app.workspace.update(.init(projects: [stage.project], chats: stage.chats))
+    }
+    if let tab = root.workspace.tabs.containing(.chat("map")) { root.workspace.tabs.close(tab) }
+    root.workspace.displayTab()
+    #expect(!root.workspace.leaves.contains(.chat("map")))
+    other.workspace.open("map")
+    let editor = try #require(other.workspace.focused?.editor)
+    root.workspace.addFileToChat("src/a.txt", chat: "map")
+    #expect(editor.promptText.contains(Conversation.fileReference("src/a.txt")))
+    #expect(!root.workspace.leaves.contains(.chat("map")))
+  }
+
+  @Test func aReaderCanSaveACopyButCannotOpenInAnEditor() throws {
+    let stage = PanelStage(live: true)
+    stage.w.permissions = ["orchestration:read", "filesystem:read"]
+    stage.w.inspectFiles(chat: "map")
+    let files = try #require(stage.inspector(.files)?.files)
+    files.editors = { [EditorChoice(id: "vscode")] }
+    let menu = files.fileMenu(["a.txt"])
+    let open = try #require(menu.items.first { $0.title.contains("VS Code") })
+    #expect(!open.isEnabled && open.toolTip == "This device may only read here.")
+    #expect(menu.item(withTitle: "Save a copy…")?.isEnabled == true)
   }
 
   @Test func theFileListHidesInAWidePaneAndComesBack() async throws {
@@ -345,11 +585,47 @@ extension PanelsTests {
     try await panelWait("No checkout") { panel.checkoutStatus != nil }
     panel.scopeButton.run?()
     let lists = panel.scopeLists
+    #expect(stage.w.shownMenu?.item(withTitle: "Commits") == nil, "Do not enter menu tracking with a loading submenu")
     await panel.scopeTask?.value
+    #expect(stage.w.shownMenu?.item(withTitle: "Commits")?.submenu?.items.first?.title == "Name the legend")
     #expect(lists.turns?.items.first?.detailWords?.contains("5") == true)
-    #expect(lists.commits?.items.first?.detailWords == "2h · abcdef1")
+    #expect(lists.commits?.items.first?.detailWords == "2h ago · abcdef1")
     #expect(lists.commits?.items.last?.title == "Showing the latest 1 commits")
     #expect(panel.commitPage("abcdef1234567890")?.absoluteString == "https://github.com/fox/trail-map/commit/abcdef1234567890")
+  }
+
+  @Test func commitAndSideChatAgesUseTheChosenLanguage() async throws {
+    let previous = NativeStrings.choice
+    NativeStrings.choice = "ja"
+    defer { NativeStrings.choice = previous }
+    let stage = PanelStage(patches: ["a.swift": "+one"])
+    let date = Date.now.addingTimeInterval(-7300)
+    let side = Chat(id: "side", projectID: "trail-map", title: "Which scale?", status: .idle,
+      updatedAt: date, sideChatParentID: "map")
+    stage.update { $0.append(side) }
+    #expect(stage.entry(side.title)?.detailWords?.contains("時間") == true)
+    stage.server.commits = .init(commits: [.init(sha: "abcdef1234567890", subject: "Name the legend",
+      committedAt: ISO8601DateFormatter().string(from: date))], truncated: false)
+    stage.w.inspectChanges()
+    let panel = try #require(stage.inspector(.changes))
+    try await panelWait("No checkout") { panel.checkoutStatus != nil }
+    panel.scopeButton.run?()
+    await panel.scopeTask?.value
+    #expect(panel.scopeLists.commits?.items.first?.detailWords?.contains("時間") == true)
+  }
+
+  @Test func commitLinksUseTheSelectedRepository() async throws {
+    let stage = PanelStage()
+    var nested = Project(id: "nested", name: "Nested", path: "/sample/trail-map/nested")
+    nested.repositoryKey = "github.com/fox/nested"
+    stage.w.update(.init(projects: [stage.project, nested], chats: stage.chats))
+    stage.w.inspectChanges()
+    let panel = try #require(stage.inspector(.changes))
+    try await panelWait("No checkout") { panel.checkoutStatus != nil }
+    panel.reviewRepository = nested.path
+    #expect(panel.commitPage("abcdef1234567890")?.absoluteString == "https://github.com/fox/nested/commit/abcdef1234567890")
+    panel.reviewRepository = "/sample/trail-map/unknown"
+    #expect(panel.commitPage("abcdef1234567890") == nil)
   }
 
   @Test func terminalsListTheirStateAndThoseThatNeedYouFirst() throws {
@@ -362,7 +638,7 @@ extension PanelsTests {
       try info("asks", #","programStatus":{"state":"blocked"}"#)]
     let rows = stage.w.terminalListCommands
     #expect(rows.map(\.title) == ["Shell asks", "Shell busy", "Shell quiet"])
-    #expect(rows.map(\.subtitle) == ["Needs you · Draw the legend", "Working · Draw the legend", "Idle · Draw the legend"])
+    #expect(rows.map(\.subtitle) == ["Needs you · Draw the legend · This computer", "Working · Draw the legend · This computer", "Idle · Draw the legend · This computer"])
     #expect(rows[0].searchTerms.contains("blocked"))
   }
 }
