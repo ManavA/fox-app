@@ -121,6 +121,16 @@ export const discoverSshHosts = DesktopIpc.makeIpcMethod({
   }),
 });
 
+export const canSetUpSshServer = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.CAN_SET_UP_SSH_SERVER_CHANNEL,
+  payload: Schema.Void,
+  result: Schema.Boolean,
+  handler: Effect.fn("desktop.ipc.sshEnvironment.canSetUpServer")(function* () {
+    const sshEnvironment = yield* DesktopSshEnvironment.DesktopSshEnvironment;
+    return yield* sshEnvironment.canSetUpServer;
+  }),
+});
+
 export const resolveSshHost = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.RESOLVE_SSH_HOST_CHANNEL,
   payload: Schema.String,

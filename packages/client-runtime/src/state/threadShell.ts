@@ -11,7 +11,10 @@ import {
   isProviderNativeSubagentThread,
 } from "@t3tools/contracts/orchestrationV2";
 import { requestOutlivesRun } from "@t3tools/shared/agentAwareness";
-import { backgroundWorkNeedsUserAction } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import {
+  backgroundWorkNeedsUserAction,
+  firstWaitAt,
+} from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -206,6 +209,7 @@ const REQUEST_RANK = { user_input: 0, user_only_input: 1, approval: 2 } as const
 interface RolledUp {
   readonly request: RolledUpRequest;
   readonly ask: PendingSubagentAsk | null;
+  readonly askedAt?: string | undefined;
 }
 
 const stronger = <B extends RolledUp | null>(a: RolledUp | null | undefined, b: B) =>
@@ -219,8 +223,13 @@ function rolledUp(
   const own = thread.pendingRuntimeRequest;
   const summary = requestOf(thread) === null ? undefined : own?.summary?.trim();
   const title = thread.title.trim();
+  const askedAt =
+    own && requestOf(thread) !== null
+      ? DateTime.formatIso(own.createdAt)
+      : firstWaitAt(thread.pendingBackgroundTasks);
   return {
     request,
+    ...(askedAt === undefined ? {} : { askedAt }),
     ask:
       own && summary && title
         ? { title: formatSubagentDisplayTitle(title), kind: own.kind, summary }
@@ -422,6 +431,7 @@ function sameQuietThreadShell(
     previous.environmentId === next.environmentId &&
     previous.connectionPhase === next.connectionPhase &&
     previous.pendingSubagentRequest === next.pendingSubagentRequest &&
+    previous.pendingSubagentAskedAt === next.pendingSubagentAskedAt &&
     sameData(previous.pendingSubagentAsk, next.pendingSubagentAsk) &&
     previous.remoteWorking === next.remoteWorking &&
     sameQuietThread(previous.source, next.source, threadRuntimeIsActive(next.runtime))
@@ -900,8 +910,9 @@ export function createEnvironmentThreadShellAtoms(input: {
           return previous;
         }
         const next = new Map<ThreadId, SubagentRequest>();
-        for (const [threadId, { request, ask }] of all) {
+        for (const [threadId, { request, ask, askedAt }] of all) {
           next.set(threadId, {
+            ...(askedAt === undefined ? {} : { askedAt }),
             request: request === "user_only_input" ? "user_input" : request,
             ask,
           });

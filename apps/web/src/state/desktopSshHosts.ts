@@ -1,6 +1,7 @@
 import type { DesktopBridge, DesktopDiscoveredSshHost } from "@t3tools/contracts/ipc";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-react";
 
@@ -83,4 +84,17 @@ function createDesktopSshHostsStateAtom(getBridge: () => DesktopSshDiscoveryBrid
 
 export const desktopSshHostsStateAtom = createDesktopSshHostsStateAtom(
   getDesktopSshDiscoveryBridge,
+);
+
+/** Whether this app can put a server on another computer over SSH. No while it is not known. */
+export const desktopSshSetupAtom = Atom.make(
+  Effect.promise(async () => {
+    const bridge = typeof window === "undefined" ? undefined : window.desktopBridge;
+    return (await bridge?.canSetUpSshServer?.().catch(() => false)) ?? false;
+  }),
+).pipe(
+  Atom.swr({ staleTime: 300_000, revalidateOnMount: true }),
+  Atom.keepAlive,
+  Atom.map((result) => AsyncResult.getOrElse(result, () => false)),
+  Atom.withLabel("desktop:ssh-setup"),
 );

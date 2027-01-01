@@ -667,11 +667,42 @@ export function workEntryFileAction(entry: WorkLogPresentationEntry) {
   return action === "create" || action === "edit" ? action : undefined;
 }
 
+/** A change of several files names two of them. */
+function severalFilesLabel(entry: WorkLogPresentationEntry, resolve: M): string | undefined {
+  const paths =
+    entry.itemType === "file_change" || entry.requestKind === "file-change"
+      ? (entry.changedFiles ?? [])
+      : [];
+  const [first, second] = paths.map(
+    (path) => path.split(/[\\/]/u).findLast((part) => part !== "") ?? path,
+  );
+  if (first === undefined || second === undefined) return undefined;
+  const more = paths.length - 2;
+  const files =
+    more === 0
+      ? resolve(msg`${{ first }} and ${{ second }}`)
+      : resolve(msg`${{ first }}, ${{ second }} and ${{ more }} more`);
+  switch (entry.toolLifecycleStatus) {
+    case "inProgress":
+      return resolve(msg`Changing ${{ files }}`);
+    case "failed":
+      return resolve(msg`Failed to change ${{ files }}`);
+    case "declined":
+      return resolve(msg`Declined · ${{ path: files }}`);
+    case "stopped":
+      return resolve(msg`Stopped · ${{ path: files }}`);
+    default:
+      return resolve(msg`Changed ${{ files }}`);
+  }
+}
+
 export function workEntryFileLabel(
   entry: WorkLogPresentationEntry,
   resolve: M,
   label = entry.changedFiles?.[0],
 ): string | undefined {
+  const several = severalFilesLabel(entry, resolve);
+  if (several !== undefined) return several;
   const action = workEntryFileAction(entry);
   if (!action) return undefined;
   if (!label && entry.toolLifecycleStatus === "inProgress")

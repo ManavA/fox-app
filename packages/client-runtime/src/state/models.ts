@@ -243,6 +243,9 @@ export interface EnvironmentThreadShell {
   readonly hasPendingUserInput: boolean;
   readonly pendingUserInputAt?: string | null;
   readonly pendingSubagentRequest?: PendingSubagentRequest | null;
+  readonly pendingSubagentAskedAt?: string | undefined;
+  /** When the oldest waiting guest message came. Absent from older servers. */
+  readonly pendingGuestMessageAt?: string | undefined;
   readonly pendingSubagentAsk?: PendingSubagentAsk;
   /** Guest messages waiting for the owner to send or dismiss. */
   readonly pendingGuestMessageCount?: number;
@@ -376,6 +379,7 @@ export interface PendingSubagentAsk {
 export interface SubagentRequest {
   readonly request: PendingSubagentRequest;
   readonly ask: PendingSubagentAsk | null;
+  readonly askedAt?: string | undefined;
 }
 
 export function presentThreadShell(
@@ -463,7 +467,11 @@ export function presentThreadShell(
     pendingUserInputAt,
     pendingSubagentRequest: subagentRequest?.request ?? null,
     ...(subagentRequest?.ask ? { pendingSubagentAsk: subagentRequest.ask } : {}),
+    ...(subagentRequest?.askedAt ? { pendingSubagentAskedAt: subagentRequest.askedAt } : {}),
     pendingGuestMessageCount: thread.pendingGuestMessageCount ?? 0,
+    ...(thread.pendingGuestMessageAt
+      ? { pendingGuestMessageAt: thread.pendingGuestMessageAt }
+      : {}),
     hasActionableProposedPlan: thread.hasActionableProposedPlan,
     pendingBackgroundTasks: thread.pendingBackgroundTasks ?? [],
     runningSubagentCount:

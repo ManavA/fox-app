@@ -9,6 +9,8 @@ import { openAttentionItem } from "../../lib/openAttention";
 import { describeAttention } from "../../state/agentList";
 import { attentionItemsAtom, type AttentionItem } from "../../state/attention";
 import { useSidebarMobile } from "../ui/sidebar";
+import { attentionTitle } from "./AttentionList";
+import { WaitingTime } from "./WaitingTime";
 
 /** On a phone the chat list is closed, so a waiting request in another chat shows above the page. */
 export function PhoneAttentionBar() {
@@ -56,11 +58,14 @@ export function AttentionBar({
         {items.length === 1 ? (
           <>
             <span className="max-w-[40%] shrink-0 truncate font-medium" dir="auto">
-              {first.name}
+              {attentionTitle(first)}
             </span>
             <span className="min-w-0 truncate text-muted-foreground" dir="auto">
-              {describeAttention(first, m)}
+              {[first.computer === undefined ? first.place : null, describeAttention(first, m)]
+                .filter(Boolean)
+                .join(" · ")}
             </span>
+            <WaitingTime item={first} />
           </>
         ) : (
           <>
@@ -74,7 +79,7 @@ export function AttentionBar({
               )}`}
             </span>
             <span className="min-w-0 truncate text-muted-foreground" dir="auto">
-              {first.name}
+              {attentionTitle(first)}
             </span>
           </>
         )}

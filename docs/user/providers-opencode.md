@@ -1,13 +1,15 @@
 # OpenCode
 
-Run OpenCode **1.14.19+** or **OpenCode 2.0.18+** in Fox. Install and authenticate OpenCode on the server computer, then enable it in **Settings → Providers** (see [provider setup](./install.md#providers)).
+Run OpenCode **1.14.19+** or **OpenCode 2.0.18+** in Fox. Open **Settings → Providers → OpenCode** and choose **Set up**: Fox installs OpenCode on the server computer and turns it on (see [provider setup](./install.md#providers)). If it is your first agent, **Done** opens a new chat.
+
+OpenCode needs no account for its free models. Fox then shows **Ready, free models**, and the model picker marks each of them **Free**. To use other models, sign in with OpenCode itself.
 
 ## OpenCode 1.x vs. 2.x
 
 Fox detects your installed version automatically. OpenCode 1.x has **Limited support**.
 
 - OpenCode 2 ships as a separate package (`@opencode/cli`, e.g. `npm install -g @opencode/cli`). Fox's update button upgrades your installed package without switching 1.x to 2.x.
-- When you steer an active turn in OpenCode 2, T3 asks OpenCode to move blocking shell commands and eligible Code Mode scripts to the background. OpenCode can then read your message while the work continues. Queuing a message leaves the work in the foreground.
+- When you steer an active turn in OpenCode 2, Fox asks OpenCode to move blocking shell commands and eligible Code Mode scripts to the background. OpenCode can then read your message while the work continues. Queuing a message leaves the work in the foreground.
 - Do not run 1.x and 2.x side by side on the same computer—OpenCode 2 converts the shared database on first run. Existing 1.x chats continue on 2.x.
 
 ## Local or external server

@@ -1460,17 +1460,16 @@ it("renames the only terminal", async () => {
   expect(document.querySelector('input[aria-label="Terminal name"]')).toBeNull();
 });
 
-it("shows the drawer actions when the terminal receives keyboard focus", async () => {
+it("keeps the drawer actions off the first line of the terminal", async () => {
   await import("~/index.css");
   const { other: threadRef } = setup();
   await using screen = await render(<Drawer threadRef={threadRef} onCloseTerminal={() => {}} />);
-  const toolbar = screen.container.querySelector<HTMLElement>("[data-floating-terminal-toolbar]")!;
-  expect(getComputedStyle(toolbar).opacity).toBe("0");
-  const split = screen.getByRole("button", { name: /^Split Terminal/ }).element() as HTMLElement;
-  split.focus();
-  await expect.poll(() => getComputedStyle(toolbar).opacity).toBe("1");
-  split.blur();
-  await expect.poll(() => getComputedStyle(toolbar).opacity).toBe("0");
+  const split = screen.getByRole("button", { name: /^Split Terminal/ });
+  await expect.element(split).toBeVisible();
+  const viewport = screen.container.querySelector("[data-active-terminal] > :last-child")!;
+  expect(split.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+    viewport.getBoundingClientRect().top,
+  );
 });
 
 function dragTerminalWithMouse(element: Element) {

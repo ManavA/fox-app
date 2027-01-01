@@ -123,6 +123,8 @@ export interface TimelineRowSharedState {
   onToggleWorkEntry: (anchorKey: string) => void;
   onCancelWorktreeSetup: (() => void) | null;
   retryableWorkspacePreparationRunIds: ReadonlySet<RunId>;
+  /** The run whose Retry is in the setup card, so its error row does not repeat the button. */
+  setupCardRetryRunId: RunId | null;
   onRetryWorkspacePreparation: ((runId: RunId, useLocalBase?: boolean) => void) | null;
   onWorktreeSetupWorkLocally: (() => void) | null;
   onOpenWorktreeSetupTerminal: ((terminalId: string) => void) | null;

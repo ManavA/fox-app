@@ -498,7 +498,8 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       ? stepLabel(workEntry, workspaceRoot, m, showWorkspaceName)
       : props.displayLabel;
   const { threadRef, onImageExpand, timestampFormat } = ctx;
-  const { retryableWorkspacePreparationRunIds, onRetryWorkspacePreparation } = ctx;
+  const { retryableWorkspacePreparationRunIds, setupCardRetryRunId, onRetryWorkspacePreparation } =
+    ctx;
   const threadTarget = useThreadReadTarget(
     workEntry,
     ctx.activeThreadEnvironmentId,
@@ -677,7 +678,9 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
             </Button>
           </div>
         ) : null}
-        {retryRunId !== null && onRetryWorkspacePreparation ? (
+        {retryRunId !== null &&
+        onRetryWorkspacePreparation &&
+        (retryRunId !== setupCardRetryRunId || localBaseRef !== undefined) ? (
           <div className="ms-7.5 flex flex-wrap gap-2 pb-1">
             {localBaseRef === undefined ? null : (
               <p className="w-full text-sm text-muted-foreground">
@@ -687,15 +690,17 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
                 </T>
               </p>
             )}
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              onClick={() => onRetryWorkspacePreparation(retryRunId)}
-            >
-              <RotateCcwIcon aria-hidden />
-              <T>Retry</T>
-            </Button>
+            {retryRunId === setupCardRetryRunId ? null : (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                onClick={() => onRetryWorkspacePreparation(retryRunId)}
+              >
+                <RotateCcwIcon aria-hidden />
+                <T>Retry</T>
+              </Button>
+            )}
             {localBaseRef === undefined ? null : (
               <Button
                 type="button"

@@ -1,4 +1,5 @@
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { EXAMPLE_AGENT_INSTANCE_ID } from "@t3tools/contracts/sampleProject";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { mSource } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
@@ -316,6 +317,28 @@ describe("resolveDefaultProviderModelSelection", () => {
         model: "stale-model",
       }),
     ).toEqual({ instanceId: "claudeAgent", model: "claude-opus-4-8" });
+  });
+
+  it("never chooses the recorded example by itself", () => {
+    const example = provider({
+      provider: ProviderDriverKind.make("acpRegistry"),
+      instanceId: EXAMPLE_AGENT_INSTANCE_ID,
+      models: [model("fix")],
+    });
+    const real = provider({
+      provider: ProviderDriverKind.make("opencode"),
+      instanceId: "opencode",
+      status: "warning",
+      models: [model("opencode/free")],
+    });
+
+    expect(resolveDefaultProviderModelSelection([example, real], null)).toEqual({
+      instanceId: "opencode",
+      model: "opencode/free",
+    });
+    expect(resolveDefaultProviderModelSelection([example], null)).toBeNull();
+    const asked = { instanceId: EXAMPLE_AGENT_INSTANCE_ID, model: "fix" };
+    expect(resolveDefaultProviderModelSelection([example, real], asked)).toBe(asked);
   });
 
   it("returns no selection for empty, disabled, unavailable, or error-only profiles", () => {

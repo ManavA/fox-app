@@ -136,6 +136,23 @@ it.each([390, 1280])("asks for an agent first where none can work, at %i", async
   expect(document.body.textContent).not.toMatch(/provider/i);
 });
 
+it("starts a new chat with the agent of the person, also from the chat of the example", async () => {
+  await page.viewport(1280, 800);
+  const models = [{ ...CODEX_PROVIDER.models[0]!, slug: "fix", name: "Example (fix a test)" }];
+  const example = { ...CODEX_PROVIDER, instanceId: EXAMPLE_AGENT_INSTANCE_ID, models };
+  const played = threadWithHistory(chat.id, 1, {
+    instanceId: EXAMPLE_AGENT_INSTANCE_ID,
+    model: "fix",
+  });
+  await using _app = await open(undefined, [example, CODEX_PROVIDER], played);
+  const composer = () => document.querySelector('[data-chat-composer-stack="true"]')?.textContent;
+  await vi.waitFor(() => expect(composer()).toContain("Example (fix a test)"));
+  await page.getByRole("button", { name: "New chat" }).first().click();
+  await expect.element(page.getByRole("heading", { name: /What should we build/u })).toBeVisible();
+  await vi.waitFor(() => expect(composer()).toContain(CODEX_PROVIDER.models[0]!.name));
+  expect(composer()).not.toContain("Example");
+});
+
 it("leads to a new project with an agent of the person, not the example", async () => {
   await page.viewport(1280, 800);
   const models = [{ ...CODEX_PROVIDER.models[0]!, slug: "note", name: "Example (use a note)" }];

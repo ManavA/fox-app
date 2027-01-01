@@ -42,6 +42,7 @@ import {
 } from "./methods/serverExposure.ts";
 import {
   bootstrapSshBearerSession,
+  canSetUpSshServer,
   disconnectSshEnvironment,
   discoverSshHosts,
   ensureSshEnvironment,
@@ -184,6 +185,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(setConnectionCatalog);
 
   yield* ipc.handle(discoverSshHosts);
+  yield* ipc.handle(canSetUpSshServer);
   yield* ipc.handle(resolveSshHost);
   yield* ipc.handle(ensureSshEnvironment);
   yield* ipc.handle(disconnectSshEnvironment);

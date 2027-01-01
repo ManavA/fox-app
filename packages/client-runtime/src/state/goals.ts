@@ -80,10 +80,12 @@ export const goalClockStart = (goal: Goal) =>
 export function awayGoals<K>(
   goals: ReadonlyMap<K, Goal>,
   window: { readonly since: number; readonly until: number },
+  /** How far the clock of the goal's computer runs ahead of the one that timed the window. */
+  clockOffsetMs: (key: K) => number = () => 0,
 ): ReadonlyMap<K, Goal> {
   return new Map(
-    [...goals].filter(([, goal]) => {
-      const ended = Date.parse(goal.endedAt ?? "");
+    [...goals].filter(([key, goal]) => {
+      const ended = Date.parse(goal.endedAt ?? "") - clockOffsetMs(key);
       return !isGoalOver(goal.status) || (ended > window.since && ended <= window.until);
     }),
   );

@@ -732,6 +732,50 @@ it.layer(layerTest)("checkOpenCodeProviderStatus", (it) => {
     }),
   );
 
+  it.effect("gives a price of zero only to OpenCode's own models", () =>
+    Effect.gen(function* () {
+      const ids = ["opencode", "zai-coding-plan", "own-endpoint"];
+      const free = { input: 0, output: 0 };
+      runtimeMock.state.inventory = {
+        providerList: {
+          connected: ids,
+          all: ids.map((id) => ({
+            id,
+            name: id,
+            models: {
+              model: {
+                id: "model",
+                name: "Model",
+                release_date: "2026-01-01",
+                variants: {},
+                cost: free,
+              },
+            },
+          })),
+          default: {},
+        },
+        agents: [],
+      };
+      const checked = yield* checkProvider(makeOpenCodeSettings());
+      const listed = openCode2ProviderModels(
+        { customModels: [] },
+        ids.map((providerID) => ({
+          providerID,
+          id: "model",
+          name: "Model",
+          variants: [],
+          price: "0/0",
+        })),
+      );
+      for (const models of [checked.models, listed]) {
+        NodeAssert.deepEqual(
+          models.filter((model) => model.inputPrice === 0).map((model) => model.slug),
+          ["opencode/model"],
+        );
+      }
+    }),
+  );
+
   it.effect("keeps OpenCode's own default when the fresh catalog replaces the built-in list", () =>
     Effect.gen(function* () {
       const defaultWith = Effect.fnUntraced(function* (

@@ -12,6 +12,11 @@ import { describeAttention } from "../../state/agentList";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { useSidebarMobile } from "../ui/sidebar";
 import { SHOW_ATTENTION_LIST } from "./attentionListNavigation";
+import { WaitingTime } from "./WaitingTime";
+
+/** The chat a worker works for comes first, since that is the one the person knows. */
+export const attentionTitle = ({ parentName, name }: Pick<AttentionItem, "parentName" | "name">) =>
+  parentName === undefined ? name : `${parentName} · ${name}`;
 
 export function AttentionListRow({
   item,
@@ -36,11 +41,16 @@ export function AttentionListRow({
       onFocus={onFocus}
       className="block w-full rounded px-2 py-1 text-start text-sm hover:bg-muted aria-current:bg-muted"
     >
-      <span className="block truncate" dir="auto">
-        {item.name}
+      <span className="flex items-baseline">
+        <span className="min-w-0 truncate" dir="auto">
+          {attentionTitle(item)}
+        </span>
+        <WaitingTime item={item} />
       </span>
       <span className="block truncate text-xs text-muted-foreground" dir="auto">
-        {[item.project, describeAttention(item, m)].filter(Boolean).join(" · ")}
+        {[item.project, item.computer === undefined ? item.place : null, describeAttention(item, m)]
+          .filter(Boolean)
+          .join(" · ")}
       </span>
     </button>
   );
@@ -66,7 +76,7 @@ export function SidebarAttention() {
   if (items.length === 0 || sectionInView) return null;
   const label =
     items.length === 1
-      ? gt`${{ name: items[0]!.name }} needs you`
+      ? gt`${{ name: attentionTitle(items[0]!) }} needs you`
       : gt`${plural(
           { count: items.length },
           {

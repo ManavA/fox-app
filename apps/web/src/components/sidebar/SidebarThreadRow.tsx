@@ -1,9 +1,10 @@
+import { WaitingTime } from "../peek/WaitingTime";
 import { WorkingMark } from "../ui/working-mark";
 import { useMotionSortable } from "../../hooks/useMotionSortable";
-import { useAttentionItem } from "../../state/attention";
+import { useAttentionRow } from "../../state/attention";
 import { ClashMark } from "../fox/CollisionRows";
 import { AgentActivityLine, useActivityLinesSupported } from "../AgentActivityLine";
-import { agentWorkingSince, describeChatAttention, usageLimitText } from "../../state/agentList";
+import { agentWorkingSince, describeAttention, usageLimitText } from "../../state/agentList";
 import { firstTextLine } from "@t3tools/client-runtime/state/agent-list";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
@@ -1088,9 +1089,17 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     variantAction,
   } = props;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
-  const attention = useAttentionItem(threadRef);
+  const attention = useAttentionRow(threadRef);
+  const asksItself =
+    attention !== undefined && scopedThreadKey(attention.ref) === scopedThreadKey(threadRef);
   const attentionLabel =
-    attention === undefined ? null : describeChatAttention(attention, thread, messages);
+    attention === undefined
+      ? null
+      : asksItself
+        ? describeAttention(attention, messages)
+        : `${attention.name} · ${describeAttention(attention, messages)}`;
+  // The line below then ends with the time it has waited, so the row shows one time.
+  const waits = attention?.since !== undefined;
   const attentionMark =
     attentionLabel === null ? null : (
       <CircleAlertIcon aria-hidden className="size-3.5 shrink-0 text-warning-foreground" />
@@ -1098,12 +1107,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const attentionDetail = variant === "agent" ? props.agentDetail : null;
   const attentionLine =
     attentionLabel === null ? null : (
-      <span
-        className="block truncate text-xs text-sidebar-foreground"
-        data-testid={attentionDetail == null ? undefined : "sidebar-agent-detail"}
-        dir="auto"
-      >
-        {attentionDetail ?? attentionLabel}
+      <span className="flex items-baseline text-xs text-sidebar-foreground">
+        <span
+          className="min-w-0 truncate"
+          data-testid={attentionDetail == null ? undefined : "sidebar-agent-detail"}
+          dir="auto"
+        >
+          {attentionDetail ?? attentionLabel}
+        </span>
+        <WaitingTime item={attention!} />
       </span>
     );
   const threadKey = scopedThreadKey(threadRef);
@@ -2230,6 +2242,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       {outline && props.raceStatus === undefined ? null : topStatus.label}
                     </span>
                   ) : outline ||
+                    waits ||
                     ((agent || terminalLook) && topStatus && topStatus.icon !== "done") ? null : (
                     <span className="inline-flex items-center gap-1.5 text-xs">
                       <RelativeTimeLabel
@@ -2446,7 +2459,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 >
                   {statusInSlot && statusNode !== null ? (
                     statusNode
-                  ) : timeInStatusSlot ? (
+                  ) : timeInStatusSlot && !waits ? (
                     <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
                   ) : null}
                 </span>

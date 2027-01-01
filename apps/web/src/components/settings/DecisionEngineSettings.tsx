@@ -106,6 +106,31 @@ function formatGB(bytes: number) {
   return new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(bytes / 1e9);
 }
 
+/** Memory comes in powers of two, and macOS names it that way: 64 GB, never 68.7. */
+function formatMemoryGB(
+  bytes: number,
+  roundingMode: "halfExpand" | "ceil" | "floor" = "halfExpand",
+) {
+  return new Intl.NumberFormat(undefined, { maximumFractionDigits: 1, roundingMode }).format(
+    bytes / 1024 ** 3,
+  );
+}
+
+function TrialError({ status }: { readonly status: DecisionStatus }) {
+  const gt = useGT();
+  const problem = status.trialStartProblem;
+  if (!status.trialError) return null;
+  return (
+    <p className="text-destructive" role="alert">
+      {problem === undefined
+        ? status.trialError
+        : problem.reason === "low-memory"
+          ? gt`Not enough free memory. This model needs ${{ needed: formatMemoryGB(problem.neededBytes, "ceil") }} GB and ${{ free: formatMemoryGB(problem.freeBytes, "floor") }} GB is free.`
+          : gt`This local model did not start.`}
+    </p>
+  );
+}
+
 export function LocalModelsSettings({ status, onAction, pending, environmentId }: SettingsProps) {
   const gt = useGT();
   const disabled = pending || !status.canManage;
@@ -120,8 +145,10 @@ export function LocalModelsSettings({ status, onAction, pending, environmentId }
     gpuName,
     freeMemoryBytes == null || memoryBytes === null
       ? undefined
-      : gt`${{ free: formatGB(freeMemoryBytes) }} of ${{ total: formatGB(memoryBytes) }} GB graphics memory free`,
-    displayedMemory === null ? undefined : gt`${{ memory: formatGB(displayedMemory) }} GB memory`,
+      : gt`${{ free: formatMemoryGB(freeMemoryBytes) }} of ${{ total: formatMemoryGB(memoryBytes) }} GB graphics memory free`,
+    displayedMemory === null
+      ? undefined
+      : gt`${{ memory: formatMemoryGB(displayedMemory) }} GB memory`,
     diskBytes === null ? undefined : gt`${{ free: formatGB(diskBytes) }} GB free`,
   ]
     .filter(Boolean)
@@ -156,11 +183,7 @@ export function LocalModelsSettings({ status, onAction, pending, environmentId }
       {status.trialRunning || status.trialError ? (
         <div className="px-3 text-sm sm:px-4">
           {status.trialRunning ? <p role="status">{gt`Trial running…`}</p> : null}
-          {status.trialError ? (
-            <p className="text-destructive" role="alert">
-              {status.trialError}
-            </p>
-          ) : null}
+          <TrialError status={status} />
         </div>
       ) : null}
       <p className="px-3 text-sm sm:px-4">
@@ -456,7 +479,12 @@ function ModelRunnerSettings({
   );
 }
 
-export function DecisionEngineSettings({ status, onAction, pending }: SettingsProps) {
+export function DecisionEngineSettings({
+  status,
+  onAction,
+  pending,
+  environmentId,
+}: SettingsProps) {
   const gt = useGT();
   const titles = {
     "worker-question": gt`Worker questions`,
@@ -501,12 +529,29 @@ export function DecisionEngineSettings({ status, onAction, pending }: SettingsPr
         </div>
         {status.trialRunning || !last || status.trialError ? (
           <div className="px-3 py-3 text-xs text-muted-foreground sm:px-4">
-            {status.trialRunning ? gt`Trial running…` : !last ? gt`No trials yet.` : null}
-            {status.trialError ? (
-              <p className="mt-1 text-destructive" role="alert">
-                {status.trialError}
-              </p>
+            {status.trialRunning ? (
+              gt`Trial running…`
+            ) : !last ? (
+              <span className="flex items-center justify-between gap-2">
+                {gt`No trials yet.`}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  render={
+                    <Link
+                      to="/settings/local-models"
+                      search={(previous) => ({
+                        ...previous,
+                        ...(environmentId ? { environmentId } : {}),
+                      })}
+                    />
+                  }
+                >
+                  {gt`Local models`}
+                </Button>
+              </span>
             ) : null}
+            <TrialError status={status} />
           </div>
         ) : null}
       </SettingsSection>

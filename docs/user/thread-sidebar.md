@@ -89,12 +89,16 @@ Chats that need you are always in **Needs you** at the top. Pinned chats stay ab
 
 This list shows at a glance which agent needs you. A new Fox starts with it. If you had Fox before, your own list stays. Chats from all your projects and computers go into four sections:
 
-- **Needs you**: an agent waits for your approval or answer, or stopped with an error. The second line says what it wants, such as `Wants to run pnpm db:migrate`. The longest wait is first.
+- **Needs you**: an agent waits for your approval or answer, has a plan ready, or stopped with an error. The second line says what it wants and how long it has waited, such as `Wants to run pnpm db:migrate  12m`. The longest wait is first.
 - **New results**: finished, and you have not looked yet. The open chat stays here until you leave it.
 - **Working**: running now. The second line is the newest real line from the agent: command output, the command, a thought, or the file it edits. It updates about once a second. Open a chat to list its active subagents under it, unless **Helper agents** is off.
 - **Idle**: everything else. This section starts folded.
 
 Pinned chats stay on top, and **Snoozed** and **Done** stay below. Rows keep their place while you move the mouse over the list. A usage limit that Fox will continue from by itself stays in **Working**.
+
+When a worker asks, the chat that started it is in **Needs you** once, with the worker's name in front of the reason. That chat does not count as finished until the worker has its answer. The computer's name shows only while more than one computer is connected. The list, the alerts, the number on the app icon, `mod+;` and the bar at the top of a phone all follow the same rule. A snoozed chat stays out until its time, unless something new is asked there. If the computer of the first chat is away, the worker that asks is listed itself.
+
+If the setup script of a new worktree fails, your message stays in the chat. Choose **Retry** in the setup card to run the script again. Fox then sends the message once.
 
 Press `mod+;` to open the next agent that needs you, in any layout. It covers every project, also those the sidebar filter hides.
 

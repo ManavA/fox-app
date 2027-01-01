@@ -45,6 +45,20 @@ const compactionEntry = (providerThreadId: string | null) =>
   }) satisfies { item: ThreadStructureTurnItem };
 
 describe("V2 context window presentation", () => {
+  it("takes the limit from the provider thread when the turn ended before it was known", () => {
+    const usage = decodeTokenUsage({
+      usedTokens: 20_000,
+      maxTokens: null,
+      updatedAt: "2026-06-19T23:55:00.000Z",
+    });
+    const snapshot = deriveLatestContextWindowSnapshot([], usage, {
+      id: ProviderThreadId.make("provider-thread"),
+      contextUsage: { usedTokens: 20_000, maxTokens: 200_000 },
+      updatedAt: DateTime.makeUnsafe("2026-06-19T23:55:05.000Z"),
+    });
+    expect(snapshot).toMatchObject({ maxTokens: 200_000, usedPercentage: 10 });
+  });
+
   it("prefers a completed compaction over usage reported before it", () => {
     const usageBeforeCompaction = decodeTokenUsage({
       usedTokens: 985_000,

@@ -4,7 +4,7 @@ import {
   organizationPatch,
   sortPatch,
 } from "@t3tools/client-runtime/state/chat-view";
-import { ProjectId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProjectId, RunId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
@@ -306,6 +306,40 @@ it("keeps finished chats hidden while the only open chat waits for an answer", a
   await expect.poll(() => rows().toSorted()).toEqual(["Checkout form", "Finished one"]);
   updateClientSettings({ sidebarShowFinished: false });
   await expect.poll(rows).toEqual(["Checkout form"]);
+});
+
+it("keeps the chat of an asking worker under Needs you, with what the worker wants", async () => {
+  const lineage = {
+    rootThreadId: ThreadId.make("Checkout form"),
+    parentThreadId: ThreadId.make("Checkout form"),
+    relationshipToParent: "subagent",
+  } as const;
+  const working = { status: "running", activityRunStatus: "running" } as const;
+  const chats = [
+    chat("Checkout form", 1, working),
+    chat("Write the tests", 0, {
+      ...asks("pnpm db:migrate"),
+      activityRunStatus: "waiting",
+      activeRunId: RunId.make("run-worker"),
+      lineage,
+    }),
+    chat("Check the copy", 0, { lineage }),
+    chat("Old idea", 4),
+  ];
+  using _environment = installFakeEnvironment(chats);
+  await page.viewport(1280, 800);
+  await using _app = await openList(chats, "Old idea", { sidebarAgentsByState: true });
+  await expect
+    .element(page.getByTestId("sidebar-agents-needs-you"))
+    .toHaveTextContent("Needs you1Next");
+  const row = page.elementLocator(
+    document.querySelector(`[data-thread-item="${ENVIRONMENT_ID}:Checkout form"]`)!,
+  );
+  await expect.element(row.getByText("Write the tests wants to run pnpm db:migrate")).toBeVisible();
+  expect(row.element().textContent).toMatch(
+    /Checkout formWrite the tests wants to run pnpm db:migrate\d+[mhd]$/,
+  );
+  expect(rows().toSorted()).toEqual(["Checkout form", "Old idea"]);
 });
 
 it("keeps a pinned chat in the list when it is marked done under the pointer", async () => {

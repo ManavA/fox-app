@@ -10,6 +10,7 @@ import {
   type DecisionAnswer,
   type DecisionRequest,
   type DecisionStatus,
+  type LocalModelStartProblem,
 } from "@t3tools/contracts/decisionEngine";
 import type { FoxChooseInput, FoxChooseResult } from "@t3tools/contracts/fox";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -73,6 +74,16 @@ export class DecisionEngine extends Context.Service<
   }
 >()("t3/decisionEngine/DecisionEngine") {}
 
+// Rounded apart, so the two never read the same.
+const memoryGB = (bytes: number, round: (value: number) => number) =>
+  (round((bytes / 1024 ** 3) * 10) / 10).toFixed(1);
+
+function startProblemMessage(problem: LocalModelStartProblem) {
+  return problem.reason === "low-memory"
+    ? `Not enough free memory. This model needs ${memoryGB(problem.neededBytes, Math.ceil)} GB and ${memoryGB(problem.freeBytes, Math.floor)} GB is free.`
+    : "This local model did not start.";
+}
+
 const make = Effect.gen(function* () {
   const clock = yield* Clock.Clock;
   const platform = yield* HostProcess.Platform;
@@ -102,6 +113,7 @@ const make = Effect.gen(function* () {
   const runner = new LocalModelRunner();
   let activeTrial: { controller: AbortController; work: Promise<void> } | undefined;
   let trialError: string | null = null;
+  let trialStartProblem: LocalModelStartProblem | undefined;
   let nextStart = 0;
   let shutDown = false;
   let changingSettings = false;
@@ -157,8 +169,25 @@ const make = Effect.gen(function* () {
   const startModel = async (modelId: string, allowed: () => boolean) => {
     if (shutDown || !allowed() || !getLocalModel(modelId).ready) return false;
     if (runner.ready(modelId)) return true;
+    runner.startProblem = undefined;
     const { fit, download, execution } = await fitFor(modelId, true);
-    if (shutDown || !allowed() || !fit.compatible || download.state !== "installed") return false;
+    if (shutDown || !allowed() || download.state !== "installed") return false;
+    if (!fit.compatible) {
+      const { freeMemoryBytes, memoryBytes } = execution.hardware;
+      if (
+        freeMemoryBytes !== undefined &&
+        freeMemoryBytes < fit.requiredMemoryBytes &&
+        memoryBytes !== null &&
+        memoryBytes * 0.75 >= fit.requiredMemoryBytes
+      ) {
+        runner.startProblem = {
+          reason: "low-memory",
+          neededBytes: fit.requiredMemoryBytes,
+          freeBytes: freeMemoryBytes,
+        };
+      }
+      return false;
+    }
     return runner.start({
       id: modelId,
       dataDir: stateDir,
@@ -190,7 +219,11 @@ const make = Effect.gen(function* () {
         deadline.throwIfAborted();
         deadline.addEventListener("abort", cancel, { once: true });
         if (!(await startModel(textModelId, () => !deadline.aborted && !changingSettings))) {
-          throw new Error("Download the local text model in Settings before using it.");
+          throw new Error(
+            runner.startProblem
+              ? startProblemMessage(runner.startProblem)
+              : "Download the local text model in Settings before using it.",
+          );
         }
       }
       deadline.throwIfAborted();
@@ -213,16 +246,20 @@ const make = Effect.gen(function* () {
     if (activeTrial || textActive)
       throw new DecisionSettingsError({ message: "The local model runner is busy." });
     trialError = null;
+    trialStartProblem = undefined;
     const controller = new AbortController();
     const work = (async () => {
       if (!runner.ready(modelId)) await runner.stop();
       controller.signal.throwIfAborted();
       if (!(await startModel(modelId, () => !controller.signal.aborted && !textActive))) {
+        const problem = runner.startProblem;
+        if (!controller.signal.aborted) trialStartProblem = problem;
         throw new DecisionSettingsError({
-          message:
-            runner.state === "missing"
+          message: problem
+            ? startProblemMessage(problem)
+            : runner.state === "missing"
               ? "The program that runs local models is missing."
-              : "Fox could not start this local model. Check its download and available memory.",
+              : "Fox could not start this local model. Check its download.",
         });
       }
       const identity = runner.identity(modelId);
@@ -303,6 +340,7 @@ const make = Effect.gen(function* () {
     return {
       canManage,
       trialError,
+      ...(trialStartProblem ? { trialStartProblem } : {}),
       hardware: detected,
       models,
       runner: runnerState,

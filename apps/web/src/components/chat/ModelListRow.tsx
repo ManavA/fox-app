@@ -1,3 +1,4 @@
+import { withoutFreeInName } from "@t3tools/shared/model";
 import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
@@ -42,6 +43,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
   showInstanceBadge: boolean;
   providerBadgeText?: string | undefined;
   showNewBadge?: boolean;
+  isFree?: boolean;
   unavailable?: boolean;
   notice?: string | undefined;
   jumpLabel?: string | null;
@@ -51,7 +53,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
   const gt = useGT();
   const model = {
     slug: props.slug,
-    name: props.name,
+    name: props.isFree ? withoutFreeInName(props.name) : props.name,
     subProvider: props.subProvider,
   };
 
@@ -142,6 +144,11 @@ export const ModelListRow = memo(function ModelListRow(props: {
             >
               {gt({ context: "badge on a newly added model" })`New`}
             </span>
+          ) : null}
+          {props.isFree ? (
+            <Badge variant="outline" size="sm" className="shrink-0">
+              {gt({ context: "a model that costs nothing" })`Free`}
+            </Badge>
           ) : null}
           {props.unavailable ? (
             <Badge variant="outline" size="sm">

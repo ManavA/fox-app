@@ -80,7 +80,7 @@ Fox learns which computers stay online. A computer that is online less than 22 h
 
 ## Desktop-managed SSH
 
-> **Fox cannot set up a server over SSH yet.** The Mac beta does not ship the standalone server archive required for this. Run Fox on the other computer and add a pairing link instead.
+> **The SSH choice appears only when your Fox release includes a server to install on the other computer.** The beta does not yet. Run Fox on the other computer and add it with a code instead. SSH computers you already saved stay in the list.
 
 In the desktop app, open **Settings → Computers → Add computer → SSH** and enter a host or SSH alias (e.g. `user@example.com`). Fox downloads its runtime to `~/.fox/runtime` on the Linux or Apple Silicon macOS host, starts or reuses a server, and manages port forwarding automatically.
 

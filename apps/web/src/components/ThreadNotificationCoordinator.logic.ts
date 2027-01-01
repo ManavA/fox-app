@@ -96,13 +96,13 @@ export function createThreadNotificationGate<Key>(
       // The grace survives updates that keep the wake's completion; anything else cancels it.
       const pending = releases.get(key);
       const silenced = options.archived || options.quiet || options.snoozed;
-      if (pending?.at === next.completedAt && !silenced) {
+      if (pending?.at === next.completedAt && !silenced && next.settled) {
         if (pending.timer === undefined) release(key, pending.at);
         return;
       }
       cancel(key);
       // The first sighting, archived or snoozed threads, and stopped or silent runs never notify completion.
-      if (!prior || silenced) skip(key, next.completedAt);
+      if (!prior || silenced || next.attention !== null) skip(key, next.completedAt);
       const fresh = attend(key, prior, next, options.keepRequestHistory === true);
       if (options.archived || (!prior && !options.allowInitialAttention)) return;
       if (fresh) {

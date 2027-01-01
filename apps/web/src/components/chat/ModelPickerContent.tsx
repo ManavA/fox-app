@@ -10,7 +10,7 @@ import {
 } from "@t3tools/contracts/keybindings";
 import { ANTIGRAVITY_DEFAULT_MODEL } from "@t3tools/contracts/model";
 import type { ProviderInstanceId, ProviderDriverKind } from "@t3tools/contracts/providerInstance";
-import { resolveSelectableModel } from "@t3tools/shared/model";
+import { resolveSelectableModel, isFreeModel } from "@t3tools/shared/model";
 import { useAtomValue } from "@effect/atom-react";
 import {
   formatProviderUpdateRequiredNotice,
@@ -99,6 +99,7 @@ type ModelPickerItem = {
   notice?: string;
   aliases?: ReadonlyArray<string>;
   contextWindowTokens?: number;
+  isFree?: boolean;
   isUnavailable?: boolean | undefined;
 };
 
@@ -645,7 +646,12 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
           continue;
         }
         seenKeys.add(key);
-        const notice = model.notice ?? vendorModelDetail(model, locale, messages);
+        const isFree = isFreeModel(model);
+        const { contextWindowTokens } = model;
+        // A free model has a mark of its own, so its detail leaves out the price.
+        const notice =
+          model.notice ??
+          vendorModelDetail(isFree ? { contextWindowTokens } : model, locale, messages);
         out.push({
           slug: model.slug,
           name: model.name,
@@ -654,6 +660,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
           ...(model.badge ? { badge: model.badge } : {}),
           ...(model.isLegacy ? { isLegacy: true } : {}),
           ...(notice ? { notice } : {}),
+          ...(isFree ? { isFree: true } : {}),
           ...(model.aliases ? { aliases: model.aliases } : {}),
           ...(model.contextWindowTokens === undefined
             ? {}
@@ -1396,6 +1403,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     showInstanceBadge={badgedInstanceIds.has(model.instanceId)}
                     providerBadgeText={badgeTextByInstanceId.get(model.instanceId)}
                     showNewBadge={model.badge === "new"}
+                    isFree={model.isFree === true}
                     unavailable={model.isUnavailable === true}
                     notice={skillLearningNotice(
                       suggestion,

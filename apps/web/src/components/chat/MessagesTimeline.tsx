@@ -1798,6 +1798,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onToggleWorkEntry,
     onCancelWorktreeSetup: onCancelWorktreeSetup ?? null,
     retryableWorkspacePreparationRunIds,
+    setupCardRetryRunId:
+      onRetryWorkspacePreparation &&
+      (worktreeSetup?.phase === "failed" || worktreeSetup?.phase === "cancelled")
+        ? ([...retryableWorkspacePreparationRunIds].at(-1) ?? null)
+        : null,
     onRetryWorkspacePreparation: onRetryWorkspacePreparation ?? null,
     onWorktreeSetupWorkLocally: onWorktreeSetupWorkLocally ?? null,
     onOpenWorktreeSetupTerminal: onOpenWorktreeSetupTerminal ?? null,
@@ -2559,6 +2564,8 @@ function WorktreeSetupTimelineRow({
   const terminalId = row.snapshot.setupScript?.terminalId ?? null;
   const openTerminal = ctx.onOpenWorktreeSetupTerminal;
   const onOpenTerminal = openTerminal && terminalId ? () => openTerminal(terminalId) : null;
+  const retry = ctx.onRetryWorkspacePreparation;
+  const retryRunId = ctx.setupCardRetryRunId;
   return (
     <WorktreeSetupCard
       environmentId={ctx.activeThreadEnvironmentId}
@@ -2570,6 +2577,7 @@ function WorktreeSetupTimelineRow({
         !row.embedded && row.snapshot.phase === "running" ? ctx.onWorktreeSetupWorkLocally : null
       }
       onOpenTerminal={onOpenTerminal}
+      onRetry={retry && retryRunId !== null ? () => retry(retryRunId) : null}
     />
   );
 }

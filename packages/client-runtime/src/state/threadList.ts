@@ -220,6 +220,8 @@ export interface PartitionThreadListInput<T extends PartitionableThread> {
   readonly sortActiveBySend?: boolean | undefined;
   readonly isWorking?: ((thread: T) => boolean) | undefined;
   readonly raceStatus?: ((threadKey: string) => RaceStatus | undefined) | undefined;
+  /** Chats that somebody waits for leave Settled until that is answered. */
+  readonly needsYou?: ((threadKey: string) => boolean) | undefined;
   readonly inboxReturnAt?: ((thread: T) => number | undefined) | undefined;
   readonly sortSettled?: ((threads: readonly T[]) => readonly T[]) | undefined;
   readonly sortSections?: ThreadListSectionSorters<T> | undefined;
@@ -286,6 +288,7 @@ export function partitionThreadList<T extends PartitionableThread>(
     const isSettled =
       race === undefined &&
       thread.settledOverride === "settled" &&
+      input.needsYou?.(key) !== true &&
       queuedThreadKeys?.has(key) !== true;
     const isPinned = thread.pinnedAt != null;
     const ownSection = resolveThreadListSection({
