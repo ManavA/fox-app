@@ -27,6 +27,12 @@ import Testing
   #expect(workspace.reopenHint.frame.minY == workspace.start.frame.minY)
   workspace.reopenHint.performClick(nil)
   #expect(workspace.tabs.active != nil)
+  workspace.closeTabs(workspace.tabs.ids)
+  let project = try #require(workspace.shell.projects.first { $0.archivedAt == nil && !workspace.isScratch($0) })
+  workspace.layout()
+  #expect(!workspace.start.isHidden)
+  workspace.start.performClick(nil)
+  #expect(workspace.focused?.draft.newChat?.projectID == project.id)
 }
 
 @Test @MainActor func composerProjectSearchKeepsOpeningOrder() {

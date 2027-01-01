@@ -282,6 +282,13 @@ struct Preferences: Codable {
   var draftWorktreeRepositories: [String: [String]]?
   var draftWorktreeBases: [String: String]?
 
+  /// What the person chose. Its language is in use from now on.
+  @MainActor static func saved(_ data: Data?) -> Preferences {
+    let saved = data.flatMap { try? decodeSaved($0) } ?? Preferences()
+    if let language = saved.language { NativeStrings.choice = language }
+    return saved
+  }
+
   static func decodeSaved(_ data: Data) throws -> Preferences {
     let decoder = JSONDecoder()
     var preferences = try decoder.decode(Preferences.self, from: data)

@@ -864,8 +864,20 @@ extension Workspace {
     return tabs.ids.filter { $0 != id }
   }
 
+  private func tabWriteBlock(_ action: TabAction, on id: String) -> String? {
+    switch action {
+    case .rename:
+      guard case .chat(let chat) = renamedPane(id), drafts[chat]?.newChat == nil else { return nil }
+      return chatWriteBlock(chat)
+    case .unread:
+      return tabSubject(id)?.chatID.flatMap(chatWriteBlock)
+    default:
+      return nil
+    }
+  }
+
   func canPerform(_ action: TabAction, on id: String) -> Bool {
-    guard let index = tabs.ids.firstIndex(of: id) else { return false }
+    guard tabWriteBlock(action, on: id) == nil, let index = tabs.ids.firstIndex(of: id) else { return false }
     switch action {
     case .close: return true
     case .closeOthers: return !closeOtherTabIDs(keeping: id).isEmpty
@@ -878,7 +890,7 @@ extension Workspace {
     case .rename:
       switch renamedPane(id) {
       case .chat(let chat): return drafts[chat]?.newChat != nil
-        || (allowsWorkspaceOperation("orchestration:operate") && shell.chats.contains { $0.id == chat })
+        || (mayOperate(chat) && shell.chats.contains { $0.id == chat })
       case .terminal: return allowsWorkspaceOperation("terminal:operate")
       default: return false
       }
@@ -1222,7 +1234,7 @@ extension Workspace {
       rebuildStrip()
       changed?()
     case .chat(let chat):
-      if !title.isEmpty, allowsWorkspaceOperation("orchestration:operate") {
+      if !title.isEmpty, mayOperate(chat), chatWriteBlock(chat) == nil {
         dispatch(.rename(chat, title: title))
       }
     case .terminal(let chat, let terminal):
@@ -1259,10 +1271,10 @@ extension Workspace {
     menu.addItem(launch)
     if let active = tabs.active {
       for action: TabAction in [.rename, .unread, .mute, .close, .closeOthers, .closeUnused]
-        where canPerform(action, on: active)
+        where canPerform(action, on: active) || tabWriteBlock(action, on: active) != nil
       {
         let muted = tabSubject(active).map(isTabMuted) ?? false
-        menu.chatAction(action == .mute && muted ? "Unmute" : action.title) { [weak self] in
+        menu.chatAction(action == .mute && muted ? "Unmute" : action.title, reason: tabWriteBlock(action, on: active)) { [weak self] in
           self?.perform(action, on: active)
         }
       }
@@ -1290,7 +1302,7 @@ extension Workspace {
       if action == .close { menu.addItem(.separator()) }
       let isExplicitlyMuted = pane.map(isTabMuted) ?? false
       let title = action == .mute && isExplicitlyMuted ? "Unmute" : action.title
-      menu.chatAction(title, enabled: canPerform(action, on: id)) { [weak self] in
+      menu.chatAction(title, enabled: canPerform(action, on: id), reason: tabWriteBlock(action, on: id)) { [weak self] in
         self?.perform(action, on: id)
       }
     }

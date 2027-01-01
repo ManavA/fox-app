@@ -86,7 +86,7 @@ extension Conversation {
   }
 
   func openProgram() {
-    guard draft.newChat == nil, !changingProgram else { return }
+    guard mayReply, draft.newChat == nil, !changingProgram else { return }
     if let programObstacle {
       report?(said("Could not continue in the terminal: %1$@", programObstacle))
       return
@@ -125,7 +125,7 @@ extension Conversation {
   }
 
   func leaveProgram() {
-    guard !changingProgram else { return }
+    guard mayReply, !changingProgram else { return }
     guard asksBeforeReturn, let window else { returnFromProgram(); return }
     GeneralDialog.confirmation(s, title: NativeStrings.text("Stop the program and continue in Fox view?"), message: "",
       action: "Continue in Fox view", symbol: "terminal") { [weak self] in self?.returnFromProgram() }
@@ -133,7 +133,7 @@ extension Conversation {
   }
 
   private func returnFromProgram() {
-    guard !changingProgram, let server = server as? any ChatProgramServer else { return }
+    guard mayReply, !changingProgram, let server = server as? any ChatProgramServer else { return }
     changingProgram = true
     program?.wait(true)
     refreshNotice()
@@ -246,6 +246,7 @@ extension Conversation {
 extension Workspace {
   /// Opens the chat of a menu row first, so that its program appears in its place.
   func toggleProgram(of chat: String) {
+    if let reason = chatWriteBlock(chat) { report(reason); return }
     if focused?.id != chat { open(chat) }
     guard let view = focused, view.id == chat else { return }
     view.toggleProgram()

@@ -1115,6 +1115,9 @@
           } else if row.tooOld {
             Button(NativeStrings.text("Update")) { model.select(row) }.disabled(model.busy)
               .accessibilityLabel(NativeStrings.text("Update") + ": " + row.title)
+          } else if row.found, !row.enabled {
+            Button(NativeStrings.text("Turn on")) { model.enable(row) }.disabled(model.busy)
+              .accessibilityLabel(NativeStrings.text("Turn on") + ": " + row.title)
           } else {
             if row.unchecked { checkAgain(row) }
             Button(NativeStrings.text(row.found || row.driver == "cursor" ? "Sign in" : "Set up")) { model.select(row, signIn: true) }

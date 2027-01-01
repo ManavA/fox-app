@@ -4,16 +4,20 @@
 
   @MainActor final class Launcher: NSObject, NSApplicationDelegate {
     let main: NSWindow
-    let welcome = StoreWelcome()
+    private(set) var welcome: StoreWelcome
+    private var dress: Data?
     let store: PatientKeys
     private let defaults: UserDefaults
 
-    init(store: any WorkspaceKeyStore = NativeKeychain(), defaults: UserDefaults = .standard, window: NSWindow? = nil) {
-      main = window ?? NSWindow(
-        contentRect: NSRect(x: 0, y: 0, width: 680, height: 640),
+    init(store: any WorkspaceKeyStore = NativeKeychain(), defaults: UserDefaults = .standard,
+      window: NSWindow? = nil
+    ) {
+      main = window ?? NSWindow(contentRect: NSRect(x: 0, y: 0, width: 680, height: 640),
         styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
       self.store = PatientKeys(store)
       self.defaults = defaults
+      dress = defaults.data(forKey: "appearance")
+      welcome = StoreWelcome(Style(Preferences.saved(dress)))
       super.init()
       self.store.whenSlow { [weak self] waits in
         guard let self, app == nil else { return }
@@ -47,12 +51,32 @@
       main.isReleasedWhenClosed = false
       main.contentMinSize = NSSize(width: 500, height: 610)
       main.center()
+      #if FOX_STORE_ENGINE
+        engine.onExit = { [weak self] in self?.engineStopped() }
+      #endif
+      wireWelcome()
+      showWelcome()
+      main.makeKeyAndOrderFront(nil)
+      launched = true
+      if let pending { confirm(pending) } else { resumeLast() }
+      pending = nil
+    }
+
+    /// The first window wears the look and the language that the person chose in the workspace.
+    private func dressWelcome() {
+      let now = defaults.data(forKey: "appearance")
+      guard now != dress else { return }
+      dress = now
+      welcome = StoreWelcome(Style(Preferences.saved(now)))
+      wireWelcome()
+    }
+
+    func wireWelcome() {
       welcome.sample.run = { [weak self] in self?.sample() }
       welcome.pair = { [weak self] in self?.confirm($0) }
       welcome.cancel.run = { [weak self] in self?.showWelcome() }
       #if FOX_STORE_ENGINE
         welcome.useThisMac = { [weak self] in self?.useThisMac() }
-        engine.onExit = { [weak self] in self?.engineStopped() }
       #endif
       welcome.resume = { [weak self] destination in
         guard let parts = URLComponents(url: destination.base, resolvingAgainstBaseURL: false),
@@ -60,11 +84,6 @@
         else { return }
         self?.open(destination)
       }
-      showWelcome()
-      main.makeKeyAndOrderFront(nil)
-      launched = true
-      if let pending { confirm(pending) } else { resumeLast() }
-      pending = nil
     }
 
     func resumeLast() {
@@ -181,7 +200,8 @@
       main.title = clientName
       main.subtitle = ""
       NSApp.appearance = nil
-      main.appearance = nil
+      dressWelcome()
+      main.appearance = welcome.appearance
       main.contentMinSize = NSSize(width: 500, height: 610)
       main.contentView = welcome
       welcome.reset(recent.filter { !$0.local })
@@ -273,7 +293,7 @@
               let screen = LastScreen.load(destination, store: store)?.1
               let controller = Application(
                 server: server, window: main,
-                destination: destination, workspaceKey: key, lastScreen: screen)
+                destination: destination, workspaceKey: key, defaults: defaults, lastScreen: screen)
               controller.connectJoinNotices = connectJoinNotices
               controller.pairedEnvironments = recent.filter { !$0.local }
               controller.pairedSessionStore = store
@@ -327,14 +347,15 @@
             case .failed:
               welcome.note.stringValue = NativeStrings.text("Couldn’t connect. Check the address and pairing code.")
               return
-            case .waiting: welcome.note.stringValue = NativeStrings.text("Server unavailable. Retrying…")
+            case .waiting:
+              welcome.note.stringValue = NativeStrings.waitingForComputer(at: base)
             case .connecting, .ready: break
             }
           }
         } catch {
           #if FOX_STORE_ENGINE
             if local {
-              if !Task.isCancelled { welcome.showLocalProblem(error.localizedDescription) }
+              if !Task.isCancelled { welcome.showLocalProblem((error as? EngineError)?.words ?? error.localizedDescription) }
               return
             }
           #endif

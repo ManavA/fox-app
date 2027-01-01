@@ -1526,7 +1526,9 @@ func pressKey(_ text: String, code: UInt16, flags: NSEvent.ModifierFlags, in win
   try edit("Route check", cancel: false)
   workspace.terminals = try #require(try await stream.next())
   #expect(workspace.terminals.first?.ref == ref)
+  host.layout()
   #expect(host.label.stringValue == "Route check")
+  #expect(header.toolTip?.components(separatedBy: " · ").first == "trail-map")
   try edit("", cancel: false)
   workspace.terminals = try #require(try await stream.next())
   #expect(host.label.stringValue == "Shell")
@@ -1534,14 +1536,21 @@ func pressKey(_ text: String, code: UInt16, flags: NSEvent.ModifierFlags, in win
 
 @Test @MainActor func workspaceTerminalLaunchUsesSeparateSavedDraft() async throws {
   let server = FixtureServer(sample: true)
-  let w = Workspace(server, Preferences(), Tabs(), live: false)
+  let app = Application(server: server, live: false)
+  let w = app.workspace
+  w.setFrameSize(NSSize(width: 1440, height: 900))
   let project = Project(id: "trail-map", name: "trail-map", path: "/sample/trail-map")
   w.update(.init(projects: [project]))
   #expect(w.workspaceLaunchMenu().items.map(\.title) == ["Chat", "Terminal"])
   let old = w.tabs.active
   var stream = server.terminals().makeAsyncIterator()
   _ = try await stream.next()
-  await w.launchWorkspaceTerminal(project, kind: "terminal", agent: nil, model: nil)?.value
+  w.layout()
+  w.newTab.performClick(nil)
+  let launchMenu = try #require(w.workspaceMenu)
+  let launch = try #require(allViews(launchMenu).compactMap { $0 as? ActionButton }
+    .first { $0.accessibilityLabel() == "Terminal" && $0.isEnabled })
+  launch.performClick(nil)
   let terminal = try #require(try await stream.next()?.first)
   #expect(terminal.cwd == project.path && w.selected == .terminal(terminal.threadId, terminal.terminalId))
   #expect(w.drafts[terminal.threadId]?.newChat?.projectID == project.id)
@@ -1551,6 +1560,14 @@ func pressKey(_ text: String, code: UInt16, flags: NSEvent.ModifierFlags, in win
   let split = try #require(try await stream.next())
   #expect(split.count == 2 && split.allSatisfy { $0.threadId == terminal.threadId })
   #expect(w.leaves.count == 2)
+  let previousMenu = NSApp.mainMenu
+  app.installMenus()
+  defer { NSApp.mainMenu = previousMenu }
+  let previousTab = w.tabs.active
+  let shortcut = try pressKey("t", code: 17, flags: [.command, .option], in: app.main)
+  #expect(NSApp.mainMenu?.performKeyEquivalent(with: shortcut) == true)
+  let latest = try #require(try await stream.next())
+  #expect(latest.count == 3 && w.tabs.active != previousTab && w.selected?.terminalRef != nil)
   w.connected = false
   #expect(w.workspaceLaunchMenu().items.map(\.title) == ["Chat"])
   #expect(w.launchWorkspaceTerminal(project, kind: "terminal", agent: nil, model: nil) == nil)
@@ -1579,6 +1596,15 @@ func pressKey(_ text: String, code: UInt16, flags: NSEvent.ModifierFlags, in win
   #expect(w.tabs.layout == original)
   #expect(w.isWorkspaceSplitOpen(.terminal))
   #expect(w.selected == .terminal(chat, "sample-3"))
+  let previousMenu = NSApp.mainMenu
+  app.installMenus()
+  defer { NSApp.mainMenu = previousMenu }
+  let menu = try #require(NSApp.mainMenu)
+  let commandJ = try pressKey("j", code: 38, flags: .command, in: app.main)
+  #expect(menu.performKeyEquivalent(with: commandJ))
+  #expect(w.leaves == [.chat(chat)])
+  #expect(menu.performKeyEquivalent(with: commandJ))
+  #expect(w.tabs.layout == original)
 }
 
 @Test @MainActor func closingIdleTerminalPaneEndsItsFixtureSession() async throws {
@@ -1796,6 +1822,12 @@ func pressKey(_ text: String, code: UInt16, flags: NSEvent.ModifierFlags, in win
   w.layout()
   let dock = try #require(w.terminalDocks.values.first)
   let menu = dock.sessionMenu()
+  let active = try #require(w.selected)
+  let marked = menu.items.filter { $0.state == .on }
+  #expect(marked.compactMap { ($0.representedObject as? WorkspaceMenuRowActions)?.pane } == [active])
+  let row = try #require(menu.item(withTitle: "Route check")?.representedObject as? WorkspaceMenuRowActions)
+  #expect(row.pane == first && row.close.isEnabled)
+  #expect(row.menu.items.map(\.title) == ["Rename", "Close Terminal"])
   for name in ["Pin the terminal list", "Route check"] {
     let action = try #require(menu.item(withTitle: name))
     #expect(NSApp.sendAction(try #require(action.action), to: action.target, from: action))

@@ -20,7 +20,7 @@ import QuartzCore
       animation.fillMode = .forwards
       animation.isRemovedOnCompletion = false
     }
-    layer.add(animation, forKey: nil)
+    layer.add(animation, forKey: "firstRun." + path)
   }
 
   /// The old group leaves as a picture, so a new change can start before this one ends.

@@ -7,14 +7,14 @@ struct StoppedRun: Hashable { let chat, run: String }
 extension Workspace {
   /// A run that waits for an answer still holds its agent.
   var runningChats: [Chat] {
-    shell.chats.filter { ($0.status == .working || $0.activeRunID != nil) && facts(for: $0.id).connected }
+    shell.chats.filter { ($0.status == .working || $0.activeRunID != nil) && facts(for: $0.id).connected && chatWriteBlock($0.id) == nil }
   }
 
   /// The chats whose stopped run is still their last one, so nothing the person did since is undone.
   var continuableChats: [Chat] {
     guard let stopped = owner?.root.stoppedRuns, !stopped.isEmpty else { return [] }
     return shell.chats.filter { chat in
-      chat.interrupted == true && facts(for: chat.id).connected
+      chat.interrupted == true && facts(for: chat.id).connected && chatWriteBlock(chat.id) == nil
         && chat.resultID.map { stopped.contains(StoppedRun(chat: chat.id, run: $0)) } == true
     }
   }
@@ -53,7 +53,10 @@ extension Workspace {
   }
 
   private func each(_ chats: [Chat], _ work: @escaping @Sendable (any FoxServer, Chat) async throws -> Void) async -> [Chat] {
-    let places = chats.map { (server(for: $0.id), $0) }
+    let (allowed, blocked) = chats.reduce(into: ([Chat](), [Chat]())) { groups, chat in
+      if chatWriteBlock(chat.id) == nil { groups.0.append(chat) } else { groups.1.append(chat) }
+    }
+    let places = allowed.map { (server(for: $0.id), $0) }
     let failed = await withTaskGroup(of: String?.self) { group in
       for (server, chat) in places {
         group.addTask { do { try await work(server, chat); return nil } catch { return chat.id } }
@@ -62,7 +65,7 @@ extension Workspace {
       for await id in group { if let id { failed.insert(id) } }
       return failed
     }
-    return chats.filter { failed.contains($0.id) }
+    return blocked + allowed.filter { failed.contains($0.id) }
   }
 
   func askToStopEverything() {

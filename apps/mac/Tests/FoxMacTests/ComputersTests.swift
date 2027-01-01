@@ -1,7 +1,7 @@
 import AppKit
 import CryptoKit
 import Foundation
-import FoxKit
+@testable import FoxKit
 import Testing
 
 @testable import FoxMac
@@ -280,6 +280,76 @@ extension ComputersTests {
     chat.awayNotice.action.run?()
     try await eventually("laptop is back") { laptop.current && w.focused?.awayNotice.isHidden == true }
     #expect(w.focused?.composerRequest.enabled == true && w.focused?.composerRequest.reason == nil)
+  }
+
+  @MainActor @Test(.timeLimit(.minutes(1))) func aLinkedChatKeepsTheRightsOfItsComputer() async throws {
+    let a = try await ComputerServer("computer-a", "Studio"), b = try await ComputerServer("computer-b", "Laptop")
+    defer { a.stop(); b.stop() }
+    let window = try OneWindow(a, "computer-a")
+    defer { window.close() }
+    let w = window.app.workspace
+    let laptop = try window.add(b, "computer-b")
+    try await eventually("chats of both") { w.shell.chats.count == 6 && laptop.current && w.connected }
+    w.open("chat-1")
+    #expect(w.linkedChat("chat-1", environment: "computer-c", from: "chat-1") == nil)
+    #expect(w.chatNotices.values.contains("Add the linked computer to open this chat."))
+    let far = try #require(w.linkedChat("chat-2", environment: "computer-b", from: "chat-1"))
+    #expect(far == ComputerID.join("computer-b", "chat-2") && w.mayOperate(far))
+    w.open(far)
+    try await eventually("request shown") { w.focused?.composerRequest.message != nil }
+    #expect(w.focused?.composerRequest.enabled == true)
+    func guestLink() throws -> Command {
+      try #require(w.commandPaletteActions().first { $0.title == "Share with guest" })
+    }
+    #expect(try guestLink().writeBlock?() == nil)
+    laptop.facts.permissions = ["orchestration:read", "orchestration:operate"]
+    #expect(try guestLink().writeBlock?() == "This connection cannot create guest links.")
+    laptop.facts.permissions = []
+    #expect(try guestLink().writeBlock?() == "This connection cannot create guest links.")
+    laptop.facts.permissions = ["orchestration:read"]
+    let chat = try #require(w.focused)
+    chat.draft.text = "Carry on"
+    chat.refresh()
+    #expect(!w.mayOperate(far) && w.mayOperate("chat-1"))
+    for title in ["Share with guest", "Restart agent session", "Stop", "Steer Queued Message"] {
+      let command = try #require(w.commandPaletteActions().first { $0.title == title })
+      #expect(command.writeBlock?() == "This device may only read here.")
+    }
+    #expect(!chat.composerRequest.enabled && !chat.send.isEnabled && !chat.stop.isEnabled)
+    #expect(chat.composerStatus == "This device may only read here.")
+    chat.acceptChatUpdate(.snapshot([ChatMessage(id: "queued", role: .user, text: "Next", createdAt: .now,
+      runID: "waiting", state: .queued)]))
+    chat.working = true
+    chat.activeRunID = "active"
+    for command in ["Stop", "Steer Queued Message", "Edit Queued Message…", "Rename Chat…", "Archive Chat"] {
+      #expect(!window.app.menuState(command).enabled, "\(command)")
+    }
+    #expect(!w.runKeyboardCommand("thread.steerQueuedMessage"))
+    #expect(!w.runKeyboardCommand("thread.editQueuedMessage"))
+    #expect(w.runKeyboardCommand("thread.nextTurn"))
+    let initial = try await b.requests().count
+    #expect(chat.stopRun() == nil)
+    chat.steerQueue()
+    chat.submit()
+    try await Task.sleep(for: .milliseconds(200))
+    let after = try await b.requests().dropFirst(initial)
+    #expect(after.isEmpty, "\(after)")
+    if let index = w.sidebar.entries.firstIndex(where: { $0.chat?.id == far }) {
+      let rename = try #require(w.sidebar.contextMenu(index).items.first { $0.title == "Rename…" })
+      #expect(!rename.isEnabled && rename.toolTip == "This device may only read here.")
+    }
+    if w.usesWorkspaceTabs {
+      let tab = try #require(w.tabs.containing(.chat(far)))
+      #expect(!w.canPerform(.rename, on: tab) && !w.canPerform(.unread, on: tab))
+      #expect(!w.runKeyboardCommand("workspace.markTabUnread"))
+    }
+    var undone = false
+    w.presentSidebarUndo(.archived, targets: [far], operations: [{ undone = true }])
+    w.open("chat-1")
+    #expect(w.sidebarUndoBlock == "This device may only read here.")
+    #expect(!w.runKeyboardCommand("thread.undo"))
+    await w.undoSidebarAction()
+    #expect(!undone)
   }
 
   @MainActor @Test(.timeLimit(.minutes(1))) func noticeAnswersGoToTheComputerOfTheChat() async throws {

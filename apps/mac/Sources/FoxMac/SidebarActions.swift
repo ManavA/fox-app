@@ -5,6 +5,7 @@ struct SidebarUndo {
   enum Kind: Equatable { case done, archived, snoozed, unpinned, removed(String) }
   static let time = 10
   let kind: Kind
+  let targets: Set<String>
   let operations: [@MainActor () async throws -> Void]
 }
 
@@ -30,12 +31,19 @@ extension Workspace {
 
   private static func shortName(_ name: String) -> String { name.count > 28 ? name.prefix(27) + "…" : name }
 
-  func presentSidebarUndo(_ kind: SidebarUndo.Kind, operations: [@MainActor () async throws -> Void]) {
+  var sidebarUndoBlock: String? {
+    sidebarUndo?.targets.lazy.compactMap { self.chatWriteBlock($0) }.first
+  }
+
+  func presentSidebarUndo(_ kind: SidebarUndo.Kind, targets: Set<String> = [],
+    operations: [@MainActor () async throws -> Void]
+  ) {
     guard !operations.isEmpty else { return }
     hideMoveNotice(atOnce: true)
     sidebarUndoExpiry?.cancel()
-    let earlier = sidebarUndo.map { $0.kind == kind ? $0.operations : [] } ?? []
-    sidebarUndo = SidebarUndo(kind: kind, operations: earlier + operations)
+    let earlier = sidebarUndo.flatMap { $0.kind == kind ? $0 : nil }
+    sidebarUndo = SidebarUndo(kind: kind, targets: targets.union(earlier?.targets ?? []),
+      operations: (earlier?.operations ?? []) + operations)
     sidebarUndoExpiry = Task { [weak self] in
       try? await Task.sleep(for: .seconds(SidebarUndo.time))
       if !Task.isCancelled { self?.sidebarUndo = nil }
@@ -43,7 +51,7 @@ extension Workspace {
   }
 
   func presentUnpinUndo(_ chat: Chat, local: Bool = false) {
-    presentSidebarUndo(.unpinned, operations: [{ [weak self] in
+    presentSidebarUndo(.unpinned, targets: [chat.id], operations: [{ [weak self] in
       guard let self else { return }
       if local {
         sidebar.pins.insert(chat.id)
@@ -78,6 +86,7 @@ extension Workspace {
 
   func undoSidebarAction() async {
     guard let notice = sidebarUndo else { return }
+    if let reason = sidebarUndoBlock { report(reason); return }
     sidebarUndo = nil
     sidebarUndoExpiry?.cancel()
     for operation in notice.operations.reversed() {
@@ -184,6 +193,10 @@ extension Workspace {
       SourceList.copy(link)
       return
     }
+    if let reason = chats.lazy.compactMap({ self.chatWriteBlock($0.id) }).first {
+      report(reason)
+      return
+    }
     if let offline = chats.first(where: { !facts(for: $0.id).connected }) {
       if hasSeveralComputers { report((facts(for: offline.id).name ?? "This computer") + " is not connected.") }
       return
@@ -195,11 +208,13 @@ extension Workspace {
         guard let self else { return }
         runSidebarRequest {
           var operations: [@MainActor () async throws -> Void] = []
-          defer { self.presentSidebarUndo(.archived, operations: operations) }
+          var targets = Set<String>()
+          defer { self.presentSidebarUndo(.archived, targets: targets, operations: operations) }
           let moveOn = self.wayOn(from: chats)
           for chat in chats {
             try await self.server.send(.archive(chat.id))
             self.archived.append(chat.id)
+            targets.insert(chat.id)
             let left = moveOn(chat.id)
             operations.append { [weak self] in
               guard let self else { return }
@@ -335,12 +350,15 @@ extension Workspace {
     let movingToShelf = action == "thread.snooze" || action == "thread.settle"
     let moveOn = wayOn(from: movingToShelf ? chats : [])
     var undo: [@MainActor () async throws -> Void] = []
+    var targets = Set<String>()
     for chat in chats {
       do {
         try await request(action, chat.id, until)
         if action == "thread.settle" {
+          targets.insert(chat.id)
           undo.append { [weak self] in try await self?.undoSidebarSettle(chat) }
         } else if action == "thread.snooze" {
+          targets.insert(chat.id)
           undo.append {
             if let previous = chat.snoozedUntil, previous > .now {
               try await request("thread.snooze", chat.id, previous)
@@ -354,7 +372,7 @@ extension Workspace {
         report(error.localizedDescription)
       }
     }
-    presentSidebarUndo(action == "thread.settle" ? .done : .snoozed, operations: undo)
+    presentSidebarUndo(action == "thread.settle" ? .done : .snoozed, targets: targets, operations: undo)
   }
 
   static func deleteWords(_ count: Int) -> String {

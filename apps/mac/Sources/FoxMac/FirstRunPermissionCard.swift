@@ -46,7 +46,8 @@
         reason: NativeStrings.text("They see the screen and use your apps until you quit Fox."), trailing: control)
       superLine = FirstRunRow(style, symbol: "bolt.fill", hue: .orange, name: NativeStrings.text("Super agent mode"),
         reason: NativeStrings.text(SuperAgentState.summary), trailing: superAgent)
-      note = style.softLabel("", 11, muted: true)
+      note = style.softLabel("", 11, muted: true, wraps: true)
+      note.maximumNumberOfLines = 2
       all = SoftButton(NativeStrings.text("Allow all"), style: style, height: 24, action: allowAll)
       test = SoftButton(NativeStrings.text("See it work"), style: style, height: 24, action: run)
       super.init(frame: .zero)
@@ -119,7 +120,7 @@
     }
 
     func show(states: [String: String], control on: Bool, controlReady: Bool, controlHint: String?,
-      waiting: String?, plus: Bool, trouble: PermissionTrouble = PermissionTrouble(), trial: Trial = .none, superAgent mode: SuperAgentState, testing: Bool, result: String?, popping: Bool
+      waiting: String?, plus: Bool, trouble: PermissionTrouble = PermissionTrouble(), trial: Trial = .none, superAgent mode: SuperAgentState, testing: Bool, result: String?, failed: Bool = false, popping: Bool
     ) {
       control.state = on ? .on : .off
       control.isEnabled = controlReady
@@ -164,6 +165,8 @@
       all.isHidden = complete
       test.isHidden = !complete
       test.isEnabled = !testing
+      test.title = NativeStrings.text(failed ? "Try again" : "See it work")
+      test.setAccessibilityLabel(test.title)
       note.stringValue = complete ? result ?? NativeStrings.text("Agents can use this Mac now.")
         : NativeStrings.text(!on && first.allSatisfy { states[$0.id] != "Granted" }
           ? "Turns on all five. macOS asks you about each one."

@@ -1051,6 +1051,8 @@ final class Workspace: Surface {
     sidebar.hasCopyLink = serverInfo?.environmentID.isEmpty == false
     sidebar.confirmDelete = p.confirmThreadDelete != false
     sidebar.mayWrite = { [weak self] in self?.mayOperate($0) == true }
+    sidebar.chatWriteReason = { [weak self] in self?.chatWriteBlock($0) }
+    sidebar.guestWriteReason = { [weak self] in self?.guestLinkBlock($0) }
     sidebar.isScratch = { [weak self] in self?.isScratch($0) == true }
     sidebar.computerMark = { [weak self] in self?.markStyle(for: $0) }
     sidebar.isHere = { [weak self] id in
@@ -2155,6 +2157,9 @@ final class Workspace: Surface {
         if sidebarUndoLine.superview !== rail { rail.addSubview(sidebarUndoLine) }
         rail.put(sidebarUndoLine, Measures.sidebarInset, footerY - undoHeight, rw - 2 * Measures.sidebarInset, undoHeight - 6)
       }
+      let reason = sidebarUndoBlock
+      sidebarUndoLine.undo.isEnabled = reason == nil
+      sidebarUndoLine.undo.toolTip = reason
     }
     let connectedToPeer = owner?.destination.map { destination in
       !destination.local && !["localhost", "127.0.0.1", "::1", "[::1]"].contains(destination.base.host ?? "")

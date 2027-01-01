@@ -43,6 +43,7 @@ extension Conversation {
   }
 
   func resume() {
+    guard mayReply else { return }
     guard canResume, let run = resumableRun else { return }
     draft.sending = true
     refresh()
@@ -79,6 +80,7 @@ extension Workspace {
   }
 
   func markUnread(_ id: String) {
+    if let reason = chatWriteBlock(id) { report(reason); return }
     guard !id.isEmpty, shell.chats.contains(where: { $0.id == id }) else { return }
     unreadSubmitted.remove(id)
     readResults[id] = shell.chats.first { $0.id == id }?.resultAt
@@ -131,7 +133,7 @@ extension Workspace {
           chat.editor.string.isEmpty, chat.draft.files.isEmpty
         else { return false }
       }
-      if chat.working && chat.online {
+      if chat.working && chat.online && chat.mayReply {
         chat.escapeRun()
         return true
       }

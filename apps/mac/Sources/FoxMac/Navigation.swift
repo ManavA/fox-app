@@ -786,6 +786,9 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   var isPoppedOut: ((Chat) -> Bool)?
   var returnToMainWindow: ((Chat) -> Void)?
   var mayWrite: (String?) -> Bool = { _ in true }
+  var chatWriteReason: (String) -> String? = { _ in nil }
+  var guestWriteReason: (String) -> String? = { _ in nil }
+  var showsGuestShare: (Chat) -> Bool = { _ in true }
   var isScratch: ((Project) -> Bool)?
   var computerMark: ((String) -> SidebarComputerMark?)?
   private func scratch(_ project: Project) -> Bool { isScratch?(project) ?? (project.path == scratchRoot) }
@@ -2424,12 +2427,13 @@ extension SourceList: NSMenuDelegate {
     return menu
   }
   private func populate(_ menu: NSMenu, _ entry: Entry) {
-    func add(_ title: String, to menu: NSMenu, enabled: Bool = true) {
+    func add(_ title: String, to menu: NSMenu, enabled: Bool = true, reason: String? = nil) {
       let item = menu.addItem(withTitle: NativeStrings.text(title), action: #selector(contextAction), keyEquivalent: "")
       item.identifier = .init(title)
       item.target = self
       item.representedObject = entry
-      item.isEnabled = enabled
+      item.isEnabled = enabled && reason == nil
+      item.toolTip = reason
     }
 
     func addSubmenu(_ title: String, _ commands: [String], to menu: NSMenu) {
@@ -2442,51 +2446,53 @@ extension SourceList: NSMenuDelegate {
     }
 
     if let chat = entry.chat {
-      let canWrite = mayWrite(chat.id)
+      let targets = selectedChats.contains { $0.id == chat.id } ? selectedChats : [chat]
+      let canWrite = targets.allSatisfy { mayWrite($0.id) }
+      let reason = targets.lazy.compactMap { self.chatWriteReason($0.id) }.first
       let running = chat.status == .working || chat.activeRunID != nil
-      add(isPinned(chat) ? "Unpin" : "Pin", to: menu, enabled: canWrite)
+      add(isPinned(chat) ? "Unpin" : "Pin", to: menu, enabled: canWrite, reason: reason)
       if snooze != nil || sidebarAction != nil {
-        if Filter.snoozed.includes(chat) { add("Wake", to: menu, enabled: canWrite) }
+        if Filter.snoozed.includes(chat) { add("Wake", to: menu, enabled: canWrite, reason: reason) }
         else {
           let submenu = NSMenu(title: NativeStrings.text("Snooze"))
-          let targets = selectedChats.contains { $0.id == chat.id } ? selectedChats : [chat]
           for preset in snoozeChoices() {
-            submenu.chatAction(preset.label, enabled: canWrite) { [weak self] in
+            submenu.chatAction(preset.label, enabled: canWrite, reason: reason) { [weak self] in
               self?.snoozeSelection?(targets, preset.date)
             }
-            if preset.date != SidebarSnoozePreset.withoutEnd { submenu.items.last?.toolTip = preset.date.formatted(date: .abbreviated, time: .shortened) }
+            if reason == nil, preset.date != SidebarSnoozePreset.withoutEnd { submenu.items.last?.toolTip = preset.date.formatted(date: .abbreviated, time: .shortened) }
           }
           if !submenu.items.isEmpty { submenu.addItem(.separator()) }
-          add("Custom…", to: submenu, enabled: canWrite)
+          add("Custom…", to: submenu, enabled: canWrite, reason: reason)
           let item = NSMenuItem(title: NativeStrings.text("Snooze"), action: nil, keyEquivalent: "")
           item.submenu = submenu
-          item.isEnabled = canWrite
+          item.isEnabled = canWrite && reason == nil
+          item.toolTip = reason
           menu.addItem(item)
         }
       }
       if settle != nil || sidebarAction != nil {
-        add(chat.settledOverride == "settled" ? "Not done" : "Mark done", to: menu, enabled: canWrite)
+        add(chat.settledOverride == "settled" ? "Not done" : "Mark done", to: menu, enabled: canWrite, reason: reason)
       }
-      add("Rename…", to: menu, enabled: canWrite)
-      add("Archive", to: menu, enabled: canWrite && !running)
+      add("Rename…", to: menu, enabled: canWrite, reason: reason)
+      add("Archive", to: menu, enabled: canWrite && !running, reason: reason)
       menu.addItem(.separator())
       let more = NSMenu(title: NativeStrings.text("More"))
       more.autoenablesItems = false
       let hasResult = !running && (chat.resultID != nil || chat.status == .done)
-      if hasResult { add("Mark unread", to: more, enabled: canWrite) }
+      if hasResult { add("Mark unread", to: more, enabled: canWrite, reason: reason) }
       if hasRegenerateTitle {
         let regenerating = isRegeneratingTitle?(chat) == true
-        add(regenerating ? "Regenerating…" : "Regenerate title", to: more, enabled: canWrite && !regenerating)
+        add(regenerating ? "Regenerating…" : "Regenerate title", to: more, enabled: canWrite && !regenerating, reason: reason)
       }
-      if canSaveSkills && hasResult { add("Save as skill…", to: more, enabled: canWrite) }
+      if canSaveSkills && hasResult { add("Save as skill…", to: more, enabled: canWrite, reason: reason) }
       if canGroupChats {
-        add(chat.namedGroup == nil ? "Add to group…" : "Move to group…", to: more, enabled: canWrite)
-        if chat.namedGroup != nil { add("Remove from group", to: more, enabled: canWrite) }
+        add(chat.namedGroup == nil ? "Add to group…" : "Move to group…", to: more, enabled: canWrite, reason: reason)
+        if chat.namedGroup != nil { add("Remove from group", to: more, enabled: canWrite, reason: reason) }
       }
       if canMoveChats && chat.parentID == nil {
-        add("Move to project…", to: more, enabled: canWrite && !running)
+        add("Move to project…", to: more, enabled: canWrite && !running, reason: reason)
         if shell.projects.contains(where: { $0.id == chat.projectID && scratch($0) }) {
-          add("Turn into project", to: more, enabled: canWrite && !running)
+          add("Turn into project", to: more, enabled: canWrite && !running, reason: reason)
         }
       }
       if isPoppedOut?(chat) == true {
@@ -2494,23 +2500,30 @@ extension SourceList: NSMenuDelegate {
       } else if popOut != nil {
         add("Pop out into window", to: more)
       }
-      if canHandOffChats { add("Continue on another computer…", to: more, enabled: canWrite && !running) }
-      if let isInProgram { add(isInProgram(chat) ? "Continue in Fox view" : "Open in program", to: more, enabled: canWrite) }
-      if guestShare != nil { add("Share with guest…", to: more, enabled: canWrite) }
+      if canHandOffChats { add("Continue on another computer…", to: more, enabled: canWrite && !running, reason: reason) }
+      if let isInProgram {
+        add(isInProgram(chat) ? "Continue in Fox view" : "Open in program", to: more, enabled: canWrite, reason: reason)
+      }
+      if guestShare != nil, showsGuestShare(chat) {
+        add("Share with guest…", to: more, enabled: mayWrite(chat.id), reason: guestWriteReason(chat.id))
+      }
       if hasCopyLink, hasLink?(chat) != false { add("Copy link", to: more) }
       addSubmenu("Copy other", copyChatLocation == nil ? ["Chat ID"] : ["Chat ID", "Branch", "Path"], to: more)
       more.addItem(.separator())
-      add(confirmDelete ? "Delete…" : "Delete", to: more, enabled: canWrite)
+      add(confirmDelete ? "Delete…" : "Delete", to: more, enabled: canWrite, reason: reason)
       let item = NSMenuItem(title: NativeStrings.text("More"), action: nil, keyEquivalent: "")
       item.submenu = more
       menu.addItem(item)
     } else if entry.project != nil {
       add("New chat", to: menu)
       add("Copy path", to: menu)
-    } else if entry.group != nil {
-      add("New chat in group", to: menu)
-      add("Rename group…", to: menu)
-      add("Dissolve group", to: menu)
+    } else if let group = entry.group {
+      let chats = shell.chats.filter { $0.namedGroup?.id == group.id }
+      let canWrite = chats.allSatisfy { mayWrite($0.id) }
+      let reason = chats.lazy.compactMap { self.chatWriteReason($0.id) }.first
+      add("New chat in group", to: menu, enabled: canWrite, reason: reason)
+      add("Rename group…", to: menu, enabled: canWrite, reason: reason)
+      add("Dissolve group", to: menu, enabled: canWrite, reason: reason)
     }
   }
   @objc private func contextAction(_ sender: NSMenuItem) {

@@ -9,10 +9,11 @@ extension Workspace {
       buttons: [("Cancel", .cancel), ("Restart session", .primary)]) { [weak self] pressed in
       guard pressed == 1 else { return }
       Task { [weak self] in
+        guard let self, chatWriteBlock(chat.id) == nil else { return }
         do {
-          try await server.restartPaletteSession(for: chat.id, provider: chat.model?.instanceId, path: project?.path)
-          self?.report("Your next message will restart the agent.")
-        } catch { self?.report(error.localizedDescription) }
+          try await server.restartPaletteSession(for: ComputerID.local(chat.id), provider: chat.model?.instanceId, path: project?.path)
+          report("Your next message will restart the agent.")
+        } catch { report(error.localizedDescription) }
       }
     }.present(on: window)
   }

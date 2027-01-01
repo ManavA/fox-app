@@ -210,6 +210,7 @@ struct MenuState: Equatable {
   var enabled = true
   var checked: Bool?
   var title: String?
+  var reason: String?
 }
 
 extension Application: NSMenuItemValidation {
@@ -219,12 +220,14 @@ extension Application: NSMenuItemValidation {
     let state = menuState(title)
     if let checked = state.checked { item.state = checked ? .on : .off }
     if let name = state.title { item.title = name }
+    item.toolTip = state.reason
     return state.enabled
   }
 
   func menuState(_ title: String) -> MenuState {
     if let enabled = popupBrowser?.offers(title) { return .init(enabled: enabled) }
     var state = ownMenuState(title)
+    state.reason = workspace.chatCommandBlock(title)
     if let command = workspace.commands.first(where: { $0.title == title }), !mayRun(command.group, title) { state.enabled = false }
     return state
   }

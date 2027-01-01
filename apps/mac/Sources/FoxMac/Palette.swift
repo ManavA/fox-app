@@ -10,6 +10,7 @@ import FoxKit
   var image: NSImage?
   var checked = false
   var valueName = ""
+  var writeBlock: (() -> String?)?
   let run: () -> Void
   init(
     _ group: String, _ title: String, _ key: String = "", _ flags: NSEvent.ModifierFlags = .command,
@@ -351,7 +352,9 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
         let title = NativeStrings.text(parent.valueName) + ": " + NativeStrings.text(value.title)
         guard PaletteMatch.rank(title, query) != nil,
           terms.contains(where: { (PaletteMatch.rank(NativeStrings.text(value.title), $0) ?? PaletteMatch.last) < 3 }) else { return nil }
-        return Command(parent.group, title, icon: value.icon, subtitle: value.subtitle, checked: value.checked, image: value.image, value.run)
+        var match = Command(parent.group, title, icon: value.icon, subtitle: value.subtitle, checked: value.checked, image: value.image, value.run)
+        match.writeBlock = value.writeBlock ?? parent.writeBlock
+        return match
       }
     }
   }
@@ -431,6 +434,7 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
   @objc func performSelection() {
     guard choices.indices.contains(table.selectedRow) else { return }
     let item = choices[table.selectedRow]
+    guard item.writeBlock?() == nil else { return }
     if let next = item.next {
       searchTask?.cancel()
       levels.append((next(), field.stringValue, table.selectedRow))
@@ -465,10 +469,12 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
   func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView?
   {
     let command = choices[row]
-    let line = OverlayRow(NativeStrings.text(command.title), detail: NativeStrings.text(command.subtitle),
+    let reason = command.writeBlock?()
+    let line = OverlayRow(NativeStrings.text(command.title), detail: reason ?? NativeStrings.text(command.subtitle),
       symbol: command.icon.isEmpty ? "arrow.turn.down.right" : command.icon, image: command.image, keys: keyNotes[command.title] ?? command.shortcut,
       trailing: command.next == nil ? command.checked ? "checkmark" : nil : "chevron.right", style: s,
       aside: command.chatID != nil)
+    line.dimmed = reason != nil
     line.emphasize(field.stringValue)
     line.chosen = row == table.selectedRow
     let cell = PaletteCell(line, header: headerHeight(row))

@@ -413,28 +413,29 @@ extension JSONValue {
 }
 
 /// Holds a sheet without showing it.
-@MainActor final class SheetWindow: NSWindow {
+@MainActor class SheetWindow: NSWindow {
   private var held: NSWindow?
+  private var ended: ((NSApplication.ModalResponse) -> Void)?
   init(_ view: NSView) {
     super.init(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: true)
     isReleasedWhenClosed = false
     contentView = view
   }
   override var attachedSheet: NSWindow? { held }
-  private var ended: ((NSApplication.ModalResponse) -> Void)?
   override func beginSheet(_ sheet: NSWindow, completionHandler: ((NSApplication.ModalResponse) -> Void)? = nil) {
     held = sheet
     ended = completionHandler
   }
-  override func endSheet(_ sheet: NSWindow) { held = nil }
+  override func endSheet(_ sheet: NSWindow) { endSheet(sheet, returnCode: .stop) }
   override func endSheet(_ sheet: NSWindow, returnCode: NSApplication.ModalResponse) {
     held = nil
-    let run = ended
-    ended = nil
-    run?(returnCode)
+    let ended = ended
+    self.ended = nil
+    ended?(returnCode)
   }
 
   private func all(_ view: NSView?) -> [NSView] { view.map { [$0] + $0.subviews.flatMap(all) } ?? [] }
+  var written: [String] { all(held?.contentView).compactMap { ($0 as? NSTextView)?.string } }
   var texts: [String] { all(held?.contentView).compactMap { ($0 as? NSTextField)?.stringValue } }
   func press(_ title: String) throws {
     try #require(all(held?.contentView).compactMap { $0 as? NSButton }.first { $0.title == title || $0.accessibilityLabel() == title }).performClick(nil)
