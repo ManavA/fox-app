@@ -164,6 +164,9 @@ extension Tour {
 
   /// The words with the name that the button has now. A plan that is on has another button than one that is off.
   func words(of step: TourStep) -> String {
+    if step.place == .search, target(.search) == nil {
+      return said("Press ⌘K and type what you want, for example “%1$@”.", NativeStrings.text("Theme"))
+    }
     if [.split, .model, .permission].contains(step.place), let name = target(step.place).flatMap({ shownName($0) }) {
       return said(step.text, [name] + step.names.dropFirst().map { NativeStrings.text($0) })
     }
