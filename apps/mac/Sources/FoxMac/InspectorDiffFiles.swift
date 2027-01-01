@@ -65,8 +65,8 @@ final class InspectorDiffFile: Surface {
   var expanded = false
   weak var disclosure: ActionButton?
   var renderedPatch = ""
-  private let before = NSTextField(wrappingLabelWithString: "")
-  private let after = NSTextField(wrappingLabelWithString: "")
+  private let before = MaskingLabel(wrappingLabelWithString: "")
+  private let after = MaskingLabel(wrappingLabelWithString: "")
   private var split = false
   private var measured: (width: CGFloat, old: CGFloat, new: CGFloat)?
 

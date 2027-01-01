@@ -113,6 +113,8 @@
   struct UpdateTrust: Sendable {
     let running: URL
     var requireNotarization = true
+    /// Takes the signer from this process, because another app may stand at its path by now.
+    var live = false
 
     private func code(_ url: URL) throws -> SecStaticCode {
       var code: SecStaticCode?
@@ -120,6 +122,16 @@
         throw UpdateError.signature
       }
       return code
+    }
+
+    private func signer() throws -> SecStaticCode {
+      guard live else { return try code(running) }
+      var own: SecCode?, kept: SecStaticCode?, designated: SecRequirement?
+      guard SecCodeCopySelf([], &own) == errSecSuccess, let own, SecCodeCopyStaticCode(own, [], &kept) == errSecSuccess, let kept,
+        SecCodeCopyDesignatedRequirement(kept, [], &designated) == errSecSuccess, let designated,
+        SecCodeCheckValidity(own, [], designated) == errSecSuccess
+      else { throw UpdateError.signature }
+      return kept
     }
 
     private func requirement(_ expression: String) throws -> SecRequirement {
@@ -148,7 +160,7 @@
     }
 
     func verify(_ candidate: URL) throws {
-      let oldCode = try code(running)
+      let oldCode = try signer()
       let newCode = try code(candidate)
       var designated: SecRequirement?
       guard SecCodeCopyDesignatedRequirement(oldCode, [], &designated) == errSecSuccess,

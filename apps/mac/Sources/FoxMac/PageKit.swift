@@ -84,7 +84,7 @@ final class PageRule: Surface, Fitted {
   func height(for width: CGFloat) -> CGFloat { Measures.hairline(in: window) }
 }
 
-final class PageNote: NSTextField, Fitted {
+final class PageNote: MaskingLabel, Fitted {
   static func make(_ text: String, _ font: NSFont, _ color: NSColor, selectable: Bool = false,
     alignment: NSTextAlignment = .natural) -> PageNote
   {
@@ -101,7 +101,7 @@ final class PageNote: NSTextField, Fitted {
   }
 }
 
-final class PageMarkdown: NSTextView, NSTextViewDelegate, Fitted {
+final class PageMarkdown: MaskingText, NSTextViewDelegate, Fitted {
   private var measured: (width: CGFloat, height: CGFloat)?
 
   static func make(_ text: String, _ style: Style) -> PageMarkdown {

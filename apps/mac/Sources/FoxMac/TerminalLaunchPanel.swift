@@ -24,7 +24,7 @@ final class TerminalLaunchPanel: Surface {
 
   init(_ style: Style, message: String, stopped: Bool = false, continues: Bool = false, retry: @escaping () -> Task<Void, Never>?, openChat: (() -> Void)?) {
     heading = style.label(stopped ? "Terminal stopped" : "The program could not start.", 2, style.text, .medium)
-    detail = NSTextField(wrappingLabelWithString: message)
+    detail = MaskingLabel(wrappingLabelWithString: message)
     detail.textColor = style.muted
     detail.font = style.font(-1)
     self.style = style

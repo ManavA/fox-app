@@ -24,6 +24,8 @@ struct SettingsPagesTests {
     #expect(summary.headline == "Unavailable")
     #expect(summary.detail == "The provider failed its startup checks.")
     #expect(ProviderSummary(try value(#"{"instanceId":"x","installed":true,"status":"ready","auth":{"status":"unauthenticated"}}"#)).headline == "Not signed in")
+    let old = ProviderSummary(try value(#"{"instanceId":"x","installed":true,"status":"ready","installedVersion":"0.1.0","auth":{"status":"authenticated"},"compatibilityAdvisory":{"status":"broken"}}"#))
+    #expect(old.headline == "Too old" && old.detail == "Update it to use it in new chats." && !old.ready)
   }
 
   @Test func pagesTheServerDoesNotOfferStayHidden() async throws {
@@ -307,7 +309,7 @@ struct SettingsPagesTests {
       fixture.settings.permissionRows(fixture.settings.hostPage(rows),
         answers: ["notifications": "Refused", "microphone": "Granted"], setup: EngineSetup(app, server: remote, local: true))
       let labels = fixture.views(NSButton.self).compactMap { $0.accessibilityLabel() }
-      #expect(labels.contains("Allow Notifications"))
+      #expect(labels.contains("Open System Settings Notifications"))
       #expect(!labels.contains("Allow Microphone"))
       #expect(fixture.texts.contains { $0.contains("Refused") })
       let allowed = fixture.views(NSTextField.self).filter { $0.accessibilityLabel() == "Allowed" }

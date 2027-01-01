@@ -1,0 +1,143 @@
+import AppKit
+
+/// Covers detected private details while text is drawn. The text itself, what is copied and what is sent stay as they are.
+@MainActor enum ScreenMask {
+  static var on = false {
+    didSet {
+      _ = tips
+      guard on != oldValue else { return }
+      hints.allObjects.forEach { $0.coverHint() }
+      for window in NSApp?.windows ?? [] { window.contentView.map(redraw) }
+    }
+  }
+  static let ink = NSColor(rgb: 0x808080)
+
+  private nonisolated static let octet = #"(?:25[0-5]|2[0-4]\d|1?\d?\d)"#
+  /// A name such as SECRET_KEY, token or DB_PASSWORD.
+  private nonisolated static let secretName =
+    #"(?<![\w.-])[\w.-]{0,128}(?:(?:api|access|private|secret)[_-]?key|token|passw(?:or)?d|passphrase|secret)(?:[_-]?(?:access|key|base|value))*"#
+  /// A type, a variable or a call in code.
+  private nonisolated static let code =
+    #"(?-i:(?:string|number|boolean|unknown|undefined)\b|[A-Za-z_]*[A-Z][A-Za-z_]*(?=[\s,;)\]}?]|$)|[A-Za-z_]+(?:\.[A-Za-z_]+)+(?=[\s,;)\]}?\[]|$)|[\w.]+\()"#
+  private nonisolated static let variable = #"(?-i:\$(?:[{(]|[A-Z_]+\b))"#
+
+  private nonisolated static let sensitive = try! NSRegularExpression(pattern: [
+    #"://[^\s/:@]{0,64}:[^\s/]{1,256}@"#,
+    #"[\w.+%-]{1,64}@[\w.-]+\.[a-z]{2,}"#,
+    #"(?<![\w.])(?<!\bversion )(?<!/(?=\d{1,3}\.0\.0\.0\b))(?:"# + octet + #"\.){3}"# + octet + #"(?![\w]|\.\d)"#,
+    #"(?<!\w)(?:[\da-f]{2}:){5}[\da-f]{2}(?!\w)"#,
+    #"(?<!\w)(?=[\da-f:]*\d)(?:(?:[\da-f]{1,4}:){7}[\da-f]{1,4}|(?=[\da-f:]*::)[\da-f]{0,4}(?::[\da-f]{0,4}){2,7})(?!\w)"#,
+    #"\b(?:sk[-_]|gh[pousr]_|github_pat_|glpat-|xox[baprs]-|AIza|AKIA|npm_|hf_)[\w-]{8,}"#,
+    #"\bbearer\s+(?!tokens?\b|auth)[\w.+/%=~-]{6,}"#,
+    secretName + #"(?:["']?[ \t]*(?::=|=>|[:=])[ \t]*(?:"[^"\n]{6,}"|'[^'\n]{6,}'|(?!"# + code + "|" + variable
+      + #")[^\s"'`<>]{6,})|=(?!"# + variable + #"|[\w.]+\()[^\s"'`<>]{6,})"#,
+    #"(?:US\$|[€£])\s?\d[\d,.\u00a0\u202f]*|\$\s?\d(?:[\d,.\u00a0\u202f]*\d|(?=(?:k|m|bn)\b|\s(?:million|billion|thousand|usd|per|an?)\b))"#,
+    #"\b\d[\d,.\u00a0\u202f]{0,32}\s?(?:US\$|\$US\b|[€£]|\$(?![\w{(])|USD\b)"#,
+  ].joined(separator: "|"), options: .caseInsensitive)
+
+  nonisolated static func ranges(in text: String, _ part: NSRange? = nil) -> [NSRange] {
+    sensitive.matches(in: text, range: part ?? NSRange(location: 0, length: (text as NSString).length)).map(\.range)
+  }
+
+  /// For text that macOS draws itself: notifications, window titles and tooltips.
+  static func plain(_ text: String) -> String {
+    guard on else { return text }
+    let plain = NSMutableString(string: text)
+    for range in ranges(in: text).reversed() { plain.replaceCharacters(in: range, with: "•••") }
+    return plain as String
+  }
+
+  fileprivate static let hints = NSHashTable<NSView>.weakObjects()
+  /// Tooltips are set in many places, so the setter itself follows the switch.
+  private static let tips: Void = {
+    guard let set = class_getInstanceMethod(NSView.self, #selector(setter: NSView.toolTip)),
+      let cover = class_getInstanceMethod(NSView.self, #selector(NSView.setHint(_:))) else { return }
+    method_exchangeImplementations(set, cover)
+  }()
+
+  private static func redraw(_ view: NSView) {
+    view.needsDisplay = true
+    view.subviews.forEach(redraw)
+  }
+
+  fileprivate static func cell(for field: NSTextField) -> NSCell? {
+    guard on, field.currentEditor() == nil else { return nil }
+    let value = field.attributedStringValue, found = ranges(in: value.string)
+    guard !found.isEmpty, let cell = field.cell?.copy() as? NSTextFieldCell else { return nil }
+    let covered = NSMutableAttributedString(attributedString: value)
+    for range in found {
+      covered.removeAttribute(.link, range: range)
+      covered.removeAttribute(.underlineStyle, range: range)
+      covered.addAttributes([.foregroundColor: ink, .backgroundColor: ink], range: range)
+    }
+    cell.attributedStringValue = covered
+    return cell
+  }
+
+  fileprivate static func cover(_ view: NSTextView, in dirty: NSRect) {
+    guard on, let manager = view.layoutManager, let container = view.textContainer else { return }
+    let text = view.string, whole = text as NSString, origin = view.textContainerOrigin
+    guard whole.length > 0 else { return }
+    let glyphs = manager.glyphRange(forBoundingRect: dirty.offsetBy(dx: -origin.x, dy: -origin.y), in: container)
+    let seen = manager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+    var part = whole.paragraphRange(for: seen)
+    if part.length > 20_000 {
+      let start = max(part.location, seen.location - 500)
+      part = NSRange(location: start, length: min(NSMaxRange(part), NSMaxRange(seen) + 500) - start)
+    }
+    ink.setFill()
+    for range in ranges(in: text, part) {
+      manager.enumerateEnclosingRects(forGlyphRange: manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil),
+        withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0), in: container) { rect, _ in
+        rect.offsetBy(dx: origin.x, dy: origin.y).fill()
+      }
+    }
+  }
+}
+
+@MainActor class MaskingText: NSTextView {
+  override func draw(_ dirtyRect: NSRect) {
+    super.draw(dirtyRect)
+    ScreenMask.cover(self, in: dirtyRect)
+  }
+}
+
+@MainActor class MaskingLabel: NSTextField {
+  override class var cellClass: AnyClass? {
+    get { Cell.self }
+    set {}
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    if let cell = ScreenMask.cell(for: self) { cell.draw(withFrame: bounds, in: self) } else { super.draw(dirtyRect) }
+  }
+
+  /// Selected text shows in an editor above the label, so that editor covers it too.
+  fileprivate lazy var editor: MaskingText = {
+    let editor = MaskingText(usingTextLayoutManager: false)
+    editor.isFieldEditor = true
+    return editor
+  }()
+
+  private final class Cell: NSTextFieldCell {
+    override func fieldEditor(for controlView: NSView) -> NSTextView? {
+      ScreenMask.on ? (controlView as? MaskingLabel)?.editor : super.fieldEditor(for: controlView)
+    }
+  }
+}
+
+extension NSView {
+  private static var hintKey: UInt8 = 0
+
+  /// Trades places with the setter of toolTip, so here setHint is the one of AppKit.
+  @objc fileprivate dynamic func setHint(_ text: String?) {
+    objc_setAssociatedObject(self, &Self.hintKey, text, .OBJC_ASSOCIATION_COPY_NONATOMIC)
+    if text == nil { ScreenMask.hints.remove(self) } else { ScreenMask.hints.add(self) }
+    setHint(text.map(ScreenMask.plain))
+  }
+
+  fileprivate func coverHint() {
+    guard let text = objc_getAssociatedObject(self, &Self.hintKey) as? String else { return }
+    setHint(ScreenMask.plain(text))
+  }
+}

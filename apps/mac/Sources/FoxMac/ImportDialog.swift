@@ -3,7 +3,7 @@
   import FoxKit
 
   struct ImportActions {
-    var scan: () async throws -> [AgentImportCandidate]
+    var scan: () async throws -> AgentImportScan
     var importProject: (AgentImportCandidate) async throws -> Int
     var readExport: (URL) async throws -> [JSONValue]
     var known: ([JSONValue]) async throws -> Set<String>
@@ -80,8 +80,9 @@
         do {
           let found = try await actions.scan()
           guard let self, !Task.isCancelled else { return }
-          candidates = found
-          status = found.isEmpty ? NativeStrings.text("No chats of Claude Code or Codex on this computer.") : ""
+          candidates = found.candidates
+          status = candidates.isEmpty ? NativeStrings.text("No chats of Claude Code or Codex on this computer.")
+            : found.truncated == true ? NativeStrings.text("Search limit reached. Some projects or chats may be missing.") : ""
           showProjects()
         } catch {
           guard let self, !Task.isCancelled else { return }
@@ -296,7 +297,7 @@
           : NativeStrings.text("%d chats are in the sidebar now.").replacingOccurrences(of: "%d", with: String(brought))
         status = message ?? result
         guard dialog.isPresented || !website else { return }
-        if !website, let found = try? await actions.scan() { candidates = found }
+        if !website, let found = (try? await actions.scan())?.candidates { candidates = found }
         showProjects()
       }
     }
@@ -393,10 +394,17 @@
   }
 
   extension Workspace {
-    func showImport() {
-      guard importDialog == nil, let window, here.connected, let server = hereServer as? RemoteServer else { return }
+    func showImport(over other: NSWindow? = nil, refuse: ((GeneralDialog) -> Void)? = nil) {
+      guard importDialog == nil, let window = other ?? window else { return }
+      guard here.connected, here.permissions.contains("orchestration:operate"), let server = hereServer as? RemoteServer else {
+        let dialog = GeneralDialog.ask(s, title: NativeStrings.text("Import chats"),
+          message: NativeStrings.text("This computer is not connected, runs an older Fox, or does not let you add projects."),
+          symbol: "tray.and.arrow.down", buttons: [(NativeStrings.text("Close"), .cancel)]) { _ in }
+        if let refuse { refuse(dialog) } else { dialog.present(on: window) }
+        return
+      }
       let actions = ImportActions(
-        scan: { try await server.agentImportCandidates() },
+        scan: { try await server.agentImportScan() },
         importProject: { [weak self] candidate in
           let known = candidate.projectId ?? self?.ownShell.projects.first { $0.path == candidate.path }?.id
           let id = known ?? UUID().uuidString

@@ -628,7 +628,7 @@ private actor GroupServer: GroupStopper {
     }
 
     private func made(_ found: [AgentImportCandidate], importing: @escaping (AgentImportCandidate) async throws -> Int = { $0.threadCount }) -> ImportDialog {
-      ImportDialog(Style(Preferences(), offscreen: true), actions: .init(scan: { found }, importProject: importing,
+      ImportDialog(Style(Preferences(), offscreen: true), actions: .init(scan: { AgentImportScan(found) }, importProject: importing,
         readExport: { _ in [.object(["id": .string("a"), "title": .string("Trail names")]), .object(["id": .string("b"), "title": .string("Hut list")])] },
         known: { _ in ["b"] }, importWeb: { _, _ in }))
     }

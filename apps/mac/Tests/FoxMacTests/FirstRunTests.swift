@@ -110,7 +110,7 @@ import SwiftUI
 }
 
 #if !FOX_STORE
-  @MainActor private final class StandInPermissionCard: FirstRunPermissionHelping {
+  @MainActor final class StandInPermissionCard: FirstRunPermissionHelping {
     var requested = [String]()
     var onward = [Bool]()
     var left = 0
@@ -118,9 +118,11 @@ import SwiftUI
     func allow(_ id: String, onward: Bool) { requested.append(id); self.onward.append(onward) }
     func leave() { left += 1 }
     func states() async -> [String: String] { granted }
+    var found = PermissionTrouble()
+    func trouble() async -> PermissionTrouble { found }
   }
 
-  @MainActor private func setupPage(_ step: FirstRunProgress.Step, look: AppLook = .standard) throws -> (FirstRunPage, FirstRunProgress, UserDefaults) {
+  @MainActor func setupPage(_ step: FirstRunProgress.Step, look: AppLook = .standard) throws -> (FirstRunPage, FirstRunProgress, UserDefaults) {
     let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
     let progress = FirstRunProgress(defaults)
     progress.move(to: step)
@@ -190,7 +192,7 @@ import SwiftUI
     let (page, _, _) = try setupPage(.welcome)
     var searches = 0
     var answer: [AgentImportCandidate]?
-    page.searchWork = { searches += 1; return answer }
+    page.searchWork = { searches += 1; return answer.map { AgentImportScan($0) } }
     func shows(_ text: String) -> Bool { allViews(page).contains { ($0 as? NSTextField)?.stringValue == text } }
     page.move(to: .look)
     for _ in 0..<20 { await Task.yield() }
@@ -424,11 +426,11 @@ func closingTheSetupPausesItOnEveryPage(_ step: FirstRunProgress.Step) throws {
   #expect(!next.isPaused)
 }
 
-@MainActor private func allViews(_ view: NSView) -> [NSView] {
+@MainActor func allViews(_ view: NSView) -> [NSView] {
   [view] + view.subviews.flatMap(allViews)
 }
 
-@MainActor private func pressSetup(_ title: String, on page: FirstRunPage) throws {
+@MainActor func pressSetup(_ title: String, on page: FirstRunPage) throws {
   page.frame.size = NSSize(width: 1220, height: 800)
   page.layoutSubtreeIfNeeded()
   let button = try #require(allViews(page).compactMap { $0 as? ActionButton }
@@ -970,11 +972,11 @@ func messageCopyFitsTheReservedFooter(_ role: ChatMessage.Role) throws {
 #if !FOX_STORE
   @Test @MainActor func phoneNetworkUsesOnlyAPrivateIPv4Advertisement() {
     for local in ["10.0.0.1", "172.16.0.1", "172.31.255.1", "192.168.0.1"] {
-      #expect(Engine.isPrivateIPv4(local))
+      #expect(PhoneNetwork.isPrivate(local))
     }
     for other in ["127.0.0.1", "169.254.0.1", "172.15.0.1", "172.32.0.1", "100.64.0.1",
       "8.8.8.8", "192.168.0.999", "192..168.0.1", "192.168.0.1:80", "::1"] {
-      #expect(!Engine.isPrivateIPv4(other))
+      #expect(!PhoneNetwork.isPrivate(other))
     }
   }
 #endif

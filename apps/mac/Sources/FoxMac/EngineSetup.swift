@@ -348,7 +348,7 @@
       back.imagePosition = .imageLeading
       back.setContentHuggingPriority(.required, for: .horizontal)
       back.setContentCompressionResistancePriority(.required, for: .horizontal)
-      let commandLabel = NSTextField(wrappingLabelWithString: command)
+      let commandLabel = MaskingLabel(wrappingLabelWithString: command)
       commandLabel.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
       let header = NSStackView(views: [back, commandLabel])
       header.spacing = 12

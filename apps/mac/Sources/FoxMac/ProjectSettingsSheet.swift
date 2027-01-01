@@ -6,7 +6,7 @@ final class ProjectSettingsSheet: NSObject {
   private let panel: NSPanel
   private let style: Style
   private let stack = NSStackView()
-  private let feedback = NSTextField(wrappingLabelWithString: "")
+  private let feedback = MaskingLabel(wrappingLabelWithString: "")
   private var parent: NSWindow?
   var isSaving = false
   private var disabledDuringSave: [NSControl] = []
@@ -30,7 +30,7 @@ final class ProjectSettingsSheet: NSObject {
     let heading = style.label(title, 3, style.text, .semibold)
     stack.addArrangedSubview(heading)
     if !description.isEmpty {
-      let detail = NSTextField(wrappingLabelWithString: description)
+      let detail = MaskingLabel(wrappingLabelWithString: description)
       detail.font = style.font(-1)
       detail.textColor = style.muted
       detail.preferredMaxLayoutWidth = 462
@@ -143,7 +143,7 @@ final class ProjectSettingsSheet: NSObject {
   }
 
   @discardableResult func note(_ text: String) -> NSTextField {
-    let label = NSTextField(wrappingLabelWithString: text)
+    let label = MaskingLabel(wrappingLabelWithString: text)
     label.font = style.font(-1)
     label.textColor = style.muted
     label.preferredMaxLayoutWidth = 462

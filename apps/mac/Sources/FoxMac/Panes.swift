@@ -42,7 +42,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
   private var refresh: ActionButton? { (content as? Inspector).flatMap { $0.sharesHeader ? $0.refresh : nil } }
   func lookForPointer() { actions.look() }
   /// Which of the panes shows alone, such as "1 of 2".
-  let position = NSTextField(labelWithString: "")
+  let position = MaskingLabel(labelWithString: "")
   var outline: CGRect? { edge.isHidden ? nil : edge.frame }
   var outlineLayer: CALayer? { edge.layer }
   override func hitTest(_ point: NSPoint) -> NSView? {
@@ -147,11 +147,11 @@ final class PaneView: Surface, NSSearchFieldDelegate {
   private let findBar = Surface()
   private var findControls = [ActionButton]()
   private let find = LiteralSearchField()
-  private let findStatus = NSTextField(labelWithString: "")
+  private let findStatus = MaskingLabel(labelWithString: "")
   private let dropBanner = Surface()
   private var terminalEditor: NSView?
   private var interruptedOffer: InterruptedTerminalOffer?
-  private let dropLabel = NSTextField(labelWithString: "")
+  private let dropLabel = MaskingLabel(labelWithString: "")
   private let dropProgress = WorkingSign()
   private var dropAction: ActionButton?
   private var copyDroppedPath: ActionButton?
@@ -160,7 +160,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     (self?.content as? TerminalView)?.useMySize(nil)
   }
   private weak var renameField: WorkspaceNameField?
-  private let hints = NSTextField(wrappingLabelWithString: "")
+  private let hints = MaskingLabel(wrappingLabelWithString: "")
   private(set) var finding = false
   private var prefix = false
   private(set) var prefixMiss: String?

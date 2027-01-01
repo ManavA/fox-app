@@ -163,7 +163,7 @@ final class GeneralTelemetryFleet {
   }
 }
 
-private let telemetryGuide = URL(string: "https://github.com/ManavA/fox-app/blob/main/docs/user/telemetry.md")!
+let telemetryGuide = URL(string: "https://github.com/ManavA/fox-app/blob/main/docs/user/telemetry.md")!
 
 extension Settings {
   var generalTelemetryHosts: [GeneralTelemetryHost] {
@@ -199,7 +199,7 @@ extension Settings {
     extras.alignment = .leading
     extras.spacing = 4
     if let message = generalHost.telemetryMessage {
-      let label = NSTextField(wrappingLabelWithString: message)
+      let label = MaskingLabel(wrappingLabelWithString: message)
       label.font = workspace.s.font(-2.5)
       label.textColor = workspace.s.red
       extras.addArrangedSubview(label)

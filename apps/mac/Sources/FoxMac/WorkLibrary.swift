@@ -161,7 +161,7 @@
         styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
       window.isReleasedWhenClosed = false
       window.appearanceSource = self.window
-      window.title = title
+      window.title = ScreenMask.plain(title)
       let browser = Browser(s)
       browser.usesPreviewControls = false
       browser.address.stringValue = url.absoluteString

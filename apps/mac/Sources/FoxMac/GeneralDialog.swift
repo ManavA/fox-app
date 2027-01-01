@@ -79,7 +79,7 @@ final class GeneralDialog {
 
   @discardableResult
   func note(_ text: String, heading: Bool = false) -> NSTextField {
-    let label = NSTextField(wrappingLabelWithString: self.text(text))
+    let label = MaskingLabel(wrappingLabelWithString: self.text(text))
     label.font = heading ? style.soft(tile == nil ? 17 : 15, .semibold) : style.soft(13)
     label.textColor = heading ? style.text : style.overlayMuted
     label.isSelectable = false
@@ -257,7 +257,7 @@ private final class GeneralDialogSurface: Surface {
   }
 }
 
-private final class GeneralOptionDetail: NSTextField {
+private final class GeneralOptionDetail: MaskingLabel {
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 

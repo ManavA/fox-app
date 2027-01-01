@@ -30,8 +30,8 @@ final class AnswerRow: ActionButton {
 
   init(_ choice: Question.Choice, badge key: String, _ style: Style, action: @escaping () -> Void) {
     self.style = style
-    words = NSTextField(wrappingLabelWithString: choice.label)
-    detail = NSTextField(wrappingLabelWithString: choice.description ?? "")
+    words = MaskingLabel(wrappingLabelWithString: choice.label)
+    detail = MaskingLabel(wrappingLabelWithString: choice.description ?? "")
     badge = style.label(key, -3, style.muted)
     super.init(frame: .zero)
     title = ""

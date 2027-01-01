@@ -283,7 +283,7 @@ extension Settings {
     button.backspaceClears = false
     button.setAccessibilityLabel("Quick terminal shortcut")
     let initialMessage = workspace.owner?.root.quickTerminal.registrationMessage
-    let status = NSTextField(wrappingLabelWithString: initialMessage ?? "")
+    let status = MaskingLabel(wrappingLabelWithString: initialMessage ?? "")
     status.font = workspace.s.font(-3)
     status.textColor = initialMessage == nil ? workspace.s.muted : workspace.s.red
     var shortcutError: String?

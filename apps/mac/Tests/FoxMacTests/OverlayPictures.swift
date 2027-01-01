@@ -257,7 +257,7 @@ struct OverlayPictures {
          {"path":"/Users/sam/code/field-notes","title":"field-notes","sources":["claudeAgent"],"threadCount":7,"alreadyImported":false},
          {"path":"/Users/sam/code/trail-map","title":"trail-map","sources":["codex","claudeAgent"],"threadCount":1,"alreadyImported":true}]
         """#.utf8))
-      let imports = ImportDialog(w.s, actions: .init(scan: { found }, importProject: { $0.threadCount }, readExport: { _ in [] },
+      let imports = ImportDialog(w.s, actions: .init(scan: { AgentImportScan(found) }, importProject: { $0.threadCount }, readExport: { _ in [] },
         known: { _ in [] }, importWeb: { _, _ in }))
       imports.scan()
       await imports.work?.value

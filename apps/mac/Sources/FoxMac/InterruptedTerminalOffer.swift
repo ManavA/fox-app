@@ -2,7 +2,7 @@ import AppKit
 import FoxKit
 
 final class InterruptedTerminalOffer: Surface {
-  private let label = NSTextField(labelWithString: "")
+  private let label = MaskingLabel(labelWithString: "")
   private let rule = Surface()
   private var command: String?
   private var busy = false
