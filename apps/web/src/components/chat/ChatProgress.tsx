@@ -251,9 +251,9 @@ export function ChatProgress({
           side="top"
           padding="compact"
           aria-label={gt`Progress`}
-          className="max-h-[min(55dvh,var(--available-height))] w-[min(var(--anchor-width),42rem)]"
+          className="w-[min(var(--anchor-width),42rem)] overflow-hidden"
         >
-          <div className="space-y-2 divide-y divide-border/60 overflow-y-auto">
+          <div className="max-h-[min(55dvh,calc(var(--available-height)-1rem))] space-y-2 divide-y divide-border/60 overflow-y-auto">
             {groups.map(({ label, rows, keepMounted }) => (
               <section key={label} aria-label={label} className="pb-2 last:pb-0">
                 <h3 className="px-2 py-1 text-xs font-medium text-muted-foreground">{label}</h3>

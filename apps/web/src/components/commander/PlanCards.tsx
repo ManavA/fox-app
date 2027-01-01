@@ -27,7 +27,7 @@ export function PlanCards({
   const newest = list.plans[0]?.planId;
   return (
     // One limit for all of them, so that many open plans leave room for what is above or below.
-    <div className="max-h-[min(56dvh,36rem)] overflow-y-auto">
+    <div className={embedded ? undefined : "max-h-[min(56dvh,36rem)] overflow-y-auto"}>
       {list.askers?.map((asker) => (
         <AppAsker key={asker.sessionId} environmentId={environmentId} asker={asker} />
       ))}

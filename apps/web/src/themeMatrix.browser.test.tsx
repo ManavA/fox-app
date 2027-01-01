@@ -561,12 +561,14 @@ const SCENES: Record<string, Scene> = {
     },
   },
   plan: {
+    front: '[data-slot="popover-popup"]',
     path: `/${ENVIRONMENT_ID}/${planChat.id}`,
     ready: PLAN.body.title,
     open: async () => {
       await button(new RegExp(PLAN.body.title)).click();
       await page.getByText("Checks failed").click();
       await expect.element(page.getByText("On the agent's commit")).toBeVisible();
+      button("Turn on").element().scrollIntoView({ block: "nearest" });
     },
   },
   tour: {
