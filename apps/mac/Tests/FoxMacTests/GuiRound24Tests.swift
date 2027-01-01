@@ -234,3 +234,12 @@ private final class PageServer: Sendable {
 
   func stop() { listener.cancel() }
 }
+
+@MainActor @Test func theEmptyBrowserSpeaksTheLanguageOfFox() {
+  let before = NativeStrings.choice
+  NativeStrings.choice = "de"
+  defer { NativeStrings.choice = before }
+  let browser = Browser(Style(Preferences()))
+  #expect(browser.empty.stringValue != "Enter a web address to begin")
+  #expect(browser.reload.accessibilityLabel() == "Neu laden" && browser.go.accessibilityLabel() == "Seite öffnen")
+}

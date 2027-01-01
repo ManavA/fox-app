@@ -1,6 +1,54 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Reload": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Neu laden"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Recargar"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Recharger"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "再読み込み"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "새로 고침"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Odśwież"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Recarregar"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Обновить"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Läs in igen"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "重新加载"}}
+    } },
+    "Open page": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Seite öffnen"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Abrir página"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Ouvrir la page"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "ページを開く"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "페이지 열기"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Otwórz stronę"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Abrir página"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Открыть страницу"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Öppna sidan"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "打开页面"}}
+    } },
+    "Add a Bitbucket token in Settings → Source control & issues.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Füge unter Einstellungen → Versionskontrolle & Issues ein Bitbucket-Token hinzu."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Añade un token de Bitbucket en Ajustes → Control de versiones e issues."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Ajoutez un jeton Bitbucket dans Paramètres → Gestion de versions et tickets."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "設定 → ソース管理と Issue で Bitbucket のトークンを追加してください。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "설정 → 소스 제어 및 이슈에서 Bitbucket 토큰을 추가하세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Dodaj token Bitbucketa w Ustawienia → Kontrola wersji i zgłoszenia."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Adicione um token do Bitbucket em Configurações → Controle de versão e issues."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Добавьте токен Bitbucket в Настройки → Контроль версий и issue."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Lägg till en Bitbucket-token i Inställningar → Versionshantering och ärenden."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "请在“设置 → 版本控制与 issue”中添加 Bitbucket token。"}}
+    } },
+    "Add your Bitbucket server URL and an HTTP access token in Settings → Source control & issues.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Füge unter Einstellungen → Versionskontrolle & Issues die URL deines Bitbucket-Servers und ein HTTP-Zugriffstoken hinzu."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Añade la URL de tu servidor de Bitbucket y un token de acceso HTTP en Ajustes → Control de versiones e issues."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Ajoutez l’URL de votre serveur Bitbucket et un jeton d’accès HTTP dans Paramètres → Gestion de versions et tickets."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "設定 → ソース管理と Issue で Bitbucket サーバーの URL と HTTP アクセストークンを追加してください。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "설정 → 소스 제어 및 이슈에서 Bitbucket 서버 URL과 HTTP 액세스 토큰을 추가하세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Dodaj adres URL swojego serwera Bitbucket i token dostępu HTTP w Ustawienia → Kontrola wersji i zgłoszenia."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Adicione a URL do seu servidor Bitbucket e um token de acesso HTTP em Configurações → Controle de versão e issues."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Добавьте URL вашего сервера Bitbucket и токен доступа HTTP в Настройки → Контроль версий и issue."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Lägg till din Bitbucket-servers URL och en HTTP-åtkomsttoken i Inställningar → Versionshantering och ärenden."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "请在“设置 → 版本控制与 issue”中添加 Bitbucket 服务器 URL 和 HTTP 访问令牌。"}}
+    } },
     "%@ does not answer. Is its server running?": {
       "localizations": {
         "de": {

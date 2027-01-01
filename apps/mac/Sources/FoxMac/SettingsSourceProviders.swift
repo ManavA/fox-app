@@ -101,7 +101,7 @@ extension Settings {
     let revealed = sourceControl.expanded.contains(revealKey)
     let supportsDetails = ["github", "gitcafe", "tanstack-source", "bitbucket", "bitbucket-data-center"].contains(kind)
     let hint = item["installHint"]?.string ?? ""
-    func plain(_ text: String) -> String { text.contains("`") ? "" : text }
+    func plain(_ text: String) -> String { text.contains("`") ? "" : NativeStrings.text(text) }
     let detail: String
     if !available {
       detail = NativeStrings.text(hint.contains("another CPU architecture") ? "It does not run on this computer" : "Not installed")

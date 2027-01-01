@@ -2001,14 +2001,14 @@ final class Browser: Surface, NSSearchFieldDelegate {
     var usesPreviewControls = true
   #endif
   init(_ s: Style, _ initial: String = "") {
-    reload = s.button("Reload", "arrow.clockwise") {}
+    reload = s.button(NativeStrings.text("Reload"), "arrow.clockwise") {}
     back = s.button(NativeStrings.text("Back"), "chevron.left") {}
     forward = s.button(NativeStrings.text("Forward"), "chevron.right") {}
     findPrevious = s.button(NativeStrings.text("Previous Match"), "chevron.up") {}
     findNext = s.button(NativeStrings.text("Next Match"), "chevron.down") {}
-    closeFind = s.button("Close Find", "xmark") {}
-    go = s.button("Open page", "arrow.right") {}
-    empty = s.label("Enter a web address to begin", -1, s.muted)
+    closeFind = s.button(NativeStrings.text("Close Find"), "xmark") {}
+    go = s.button(NativeStrings.text("Open page"), "arrow.right") {}
+    empty = s.label(NativeStrings.text("Enter a web address to begin"), -1, s.muted)
     tryAgain = SoftButton(NativeStrings.text("Try again"), style: s) {}
     tryAgain.isHidden = true
     super.init(frame: .zero)
