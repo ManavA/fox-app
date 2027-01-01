@@ -1378,7 +1378,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       let empty = realProjects.isEmpty ? "No projects yet" : "No chats yet"
       entries.append(Entry(name: query.isEmpty && filter == .all ? empty : "No matching chats"))
     }
-    if let addComputer, everything {
+    if let addComputer, everything, computers.count >= 2 {
       entries.append(Entry(name: "Add a computer", quickAction: addComputer, quickActionSymbol: "plus"))
     }
     if !groupsComputers, dockShelves, let shelf = entries.firstIndex(where: \.shelf) {

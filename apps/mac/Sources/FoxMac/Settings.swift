@@ -801,10 +801,12 @@ final class Settings: Surface, NSSearchFieldDelegate {
     let restoreWidth: CGFloat = compact ? 28 : 171
     let restoreX = w - sidebar - 44 - restoreWidth
     let titleEnd = page != .general ? w - sidebar - 44 : restoreX - 8
-    let titleX: CGFloat = 20 + SettingsHistory.size.width + 14
+    let historyX: CGFloat = compact ? 8 : 20
+    let titleGap: CGFloat = compact ? 8 : 14
+    let titleX = historyX + SettingsHistory.size.width + titleGap
     let titleSize = title.intrinsicContentSize
     let titleWidth = min(ceil(titleSize.width) + 6, max(0, titleEnd - titleX))
-    header.put(historyButtons, 20, 11, SettingsHistory.size.width, SettingsHistory.size.height)
+    header.put(historyButtons, historyX, 11, SettingsHistory.size.width, SettingsHistory.size.height)
     header.put(title, titleX, floor(26 - titleSize.height / 2), titleWidth, ceil(titleSize.height))
     notice.isHidden = notice.stringValue.isEmpty
     header.put(notice, titleX + titleWidth + 12, 16, max(0, titleEnd - titleX - titleWidth - 12), 20)

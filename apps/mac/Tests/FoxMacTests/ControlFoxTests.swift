@@ -4,12 +4,12 @@ import Testing
 @testable import FoxKit
 @testable import FoxMac
 
-func controlFoxSampleAccess() throws -> AccessList {
+func controlFoxSampleAccess(lastConnected: String = "2026-12-30T10:00:00Z") throws -> AccessList {
   var access = AccessList()
   let event = try JSONDecoder().decode(JSONValue.self, from: Data("""
     {"type":"snapshot","payload":{"clientSessions":[
       {"sessionId":"outside","subject":"mcp-client","client":{"label":"Map reader","deviceType":"cli"},
-        "scopes":["orchestration:read"]},
+        "lastConnectedAt":"\(lastConnected)","scopes":["orchestration:read"]},
       {"sessionId":"computer","subject":"mcp-client","pairedComputer":true,"client":{"label":"Paired Mac","deviceType":"desktop"}},
       {"sessionId":"browser","subject":"owner","client":{"label":"Browser","deviceType":"browser"}}
     ]}}
@@ -33,6 +33,10 @@ func controlFoxSampleAccess() throws -> AccessList {
       $0.title == title || $0.accessibilityLabel() == title
     })
   }
+  #expect(try button("Outside agents") is SettingsSwitch)
+  #expect(labels().contains("Set up"))
+  #expect(labels().contains("Connected"))
+  #expect(labels().contains { $0.contains("Last used") })
   #expect(labels().contains("Map reader"))
   #expect(labels().contains("Read chats"))
   #expect(!labels().contains("Paired Mac"))
@@ -52,6 +56,9 @@ func controlFoxSampleAccess() throws -> AccessList {
   try await briefly("Setup is hidden while outside agents are off") {
     pageViews(view).compactMap { $0 as? NSButton }.allSatisfy { $0.title != "Copy command" }
   }
+  #expect(!labels().contains("Set up"))
+  #expect(!labels().contains("Connected"))
+  #expect(!labels().contains("Map reader"))
 }
 
 @Test @MainActor func controlFoxSetupTargetsTheSelectedComputer() throws {
@@ -64,4 +71,18 @@ func controlFoxSampleAccess() throws -> AccessList {
   let other = ControlFoxSheet.setup(url, skill: "Read the task.", otherClient: true)
   #expect(other.contains("set -C"))
   #expect(other.hasSuffix("> .mcp.json)"))
+}
+
+@Test @MainActor func lastUseUpdatesKeepTheControlFoxSwitchInPlace() throws {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  let fixture = try SettingsPagesFixture()
+  let sheet = ControlFoxSheet(fixture.workspace.s, width: 460, server: fixture.host,
+    address: "https://fox.example", mayChange: true, enabled: true, privateDetails: false)
+  let view = try #require(sheet.dialog.panel.contentView)
+  sheet.show(try controlFoxSampleAccess())
+  let toggle = try #require(pageViews(view).compactMap { $0 as? SettingsSwitch }.first)
+  sheet.show(try controlFoxSampleAccess(lastConnected: "2026-10-01T10:00:00Z"))
+  #expect(pageViews(view).contains { $0 === toggle })
+  #expect(pageViews(view).compactMap { ($0 as? NSTextField)?.stringValue }
+    .contains(NativeStrings.format("Last used %@", NativeStrings.menuAge(try Date("2026-10-01T10:00:00Z", strategy: .iso8601)))))
 }

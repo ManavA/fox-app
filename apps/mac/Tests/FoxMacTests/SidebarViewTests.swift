@@ -320,6 +320,27 @@ extension Workspace {
   #expect(Set(shown(w)) == [home.id, peer.id])
 }
 
+@Test @MainActor func addingAComputerFromTheListRequiresTwoKnownComputers() {
+  let (workspace, window) = sideStage([])
+  defer { window.close() }
+  let home = SidebarComputerRow(id: "", name: "Home", connected: true)
+  let away = SidebarComputerRow(id: "away", name: "Away", connected: false)
+  var computers = [home]
+  workspace.sidebar.computerRows = { computers }
+  var additions = 0
+  workspace.sidebar.addComputer = { additions += 1 }
+  workspace.updateSidebar()
+  #expect(!workspace.sidebar.entries.contains { $0.name == "Add a computer" })
+
+  computers.append(away)
+  workspace.updateSidebar()
+  workspace.sidebar.entries.first { $0.name == "Add a computer" }?.quickAction?()
+  #expect(additions == 1)
+
+  workspace.changeList { $0.groupsByComputer = false }
+  #expect(workspace.sidebar.entries.contains { $0.name == "Add a computer" })
+}
+
 @Test @MainActor func computerGroupingMetrics() {
   for count in [1, 2, 6] {
     let computers = (0..<count).map { index in

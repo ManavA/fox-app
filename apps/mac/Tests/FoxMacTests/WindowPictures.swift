@@ -373,6 +373,13 @@ private struct WorkTerminal: TerminalSession {
           sheet.show(try controlFoxSampleAccess())
           try await shot("control-fox", try #require(sheet.dialog.panel.contentView))
         }
+        if wants("control-fox-off") {
+          let fixture = try SettingsPagesFixture(preferences)
+          let sheet = ControlFoxSheet(fixture.workspace.s, width: min(500, CGFloat(width) - 20),
+            server: fixture.host, address: "https://fox.example", mayChange: true, enabled: false, privateDetails: false)
+          sheet.show(try controlFoxSampleAccess())
+          try await shot("control-fox-off", try #require(sheet.dialog.panel.contentView))
+        }
         if wants("start") {
           let (app, window) = try stage(empty: true)
           #if FOX_STORE

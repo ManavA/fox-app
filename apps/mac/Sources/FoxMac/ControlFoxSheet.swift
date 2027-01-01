@@ -3,12 +3,14 @@ import FoxKit
 
 @MainActor final class ControlFoxSheet {
   let dialog: GeneralDialog
+  private let style: Style
   private let server: any ProjectSettingsHost
   private let address: String?
   private let mayChange: Bool
   private let privateDetails: Bool
   private var enabled: Bool?
   private var access = AccessList()
+  private var lastUseLabels: [String: NSTextField] = [:]
   private var otherClient = false
   private var copied = false
   private var problem: String?
@@ -18,6 +20,7 @@ import FoxKit
   init(_ style: Style, width: CGFloat, server: any ProjectSettingsHost, address: String?, mayChange: Bool,
     enabled: Bool?, privateDetails: Bool)
   {
+    self.style = style
     self.server = server
     self.address = address
     self.mayChange = mayChange
@@ -42,58 +45,145 @@ import FoxKit
 
   func show(_ access: AccessList) {
     guard self.access != access else { return }
+    let agents = access.outsideAgents
+    let sameRows = self.access.received == access.received
+      && self.access.outsideAgents.elementsEqual(agents) {
+        $0.session == $1.session && $0.label == $1.label && $0.scopes == $1.scopes
+      }
     self.access = access
-    draw()
+    if sameRows {
+      for agent in agents {
+        lastUseLabels[agent.session]?.stringValue = lastUse(agent)
+      }
+    } else {
+      draw()
+    }
   }
 
   private func draw() {
+    lastUseLabels.removeAll()
     dialog.clear()
     dialog.note("Let another agent control Fox", heading: true)
-    dialog.note("You choose what each agent may do when it signs in.")
-    dialog.note("Read only lets it see chats and work. More access lets it start work and reply.")
-    if let enabled {
-      let toggle = dialog.option("Outside agents", detail: nil, on: enabled) { [weak self] on in
-        self?.setEnabled(on)
-      }
-      toggle.isEnabled = mayChange && !working
+    let toggle = SettingsSwitch(dialog.text("Outside agents"), on: enabled == true,
+      enabled: enabled != nil && mayChange && !working) { [weak self] on in
+      self?.setEnabled(on)
     }
-    if enabled == true, let url = Self.endpoint(address), !privateDetails {
-      let label = NativeStrings.text("Other")
-      let picker = SourceSettingsChoice("Agent", ["Codex", label], otherClient ? label : "Codex", width: 180) { [weak self] choice in
-        guard let self else { return }
-        otherClient = choice == label
-        copied = false
-        draw()
+    toggle.useTheme(style)
+    addRow("Outside agents", controls: [toggle])
+    if enabled == true {
+      if let url = Self.endpoint(address), !privateDetails {
+        dialog.note("You choose what each agent may do when it signs in.")
+        addSetup(url)
       }
-      dialog.add(picker, height: 28, width: 180)
-      dialog.note(otherClient ? "Run in a project that uses .mcp.json. Sign in from your agent."
-        : "Run the command where your agent runs. Sign in when asked.")
-      dialog.button(copied ? "Copied" : "Copy command") { [weak self] in
-        guard let self, let skillFile = AppResources.url("ControlFox", "md"),
-          let skill = try? String(contentsOf: skillFile, encoding: .utf8) else { return }
-        SourceList.copy(Self.setup(url, skill: skill, otherClient: otherClient))
-        copied = true
-        draw()
-      }
-    }
-    if !access.received { dialog.note("Checking who has access…") }
-    else if access.outsideAgents.isEmpty { dialog.note("No linked agents") }
-    else {
-      for agent in access.outsideAgents {
-        dialog.note(privateDetails ? "Outside agent" : agent.label ?? "Outside agent", heading: true)
-        let words = [agent.scopes.contains("orchestration:read") ? "Read chats" : nil,
-          agent.scopes.contains("orchestration:operate") ? "Start and answer chats" : nil]
-          .compactMap { $0 }.map { NativeStrings.text($0) }
-        if !words.isEmpty { dialog.note(words.joined(separator: " · ")) }
-        if mayChange {
-          dialog.button("Remove", destructive: true) { [weak self] in self?.remove(agent.session) }
-            .isEnabled = !working
-        }
-      }
+      dialog.note("Connected", heading: true)
+      addAgents()
     }
     if let problem { dialog.note(problem) }
     dialog.button("Done", footer: true) { [weak self] in self?.dialog.close() }
     dialog.layout()
+  }
+
+  private func addSetup(_ url: URL) {
+    let other = dialog.text("Other")
+    let picker = SourceSettingsChoice(dialog.text("Agent"), ["Codex", other], otherClient ? other : "Codex", width: 92) {
+      [weak self] choice in
+      guard let self else { return }
+      otherClient = choice == other
+      copied = false
+      draw()
+    }
+    picker.useSettingsStyle(style)
+    let copy = SoftButton(dialog.text(copied ? "Copied" : "Copy command"), style: style) { [weak self] in
+      guard let self, let skillFile = AppResources.url("ControlFox", "md"),
+        let skill = try? String(contentsOf: skillFile, encoding: .utf8) else { return }
+      SourceList.copy(Self.setup(url, skill: skill, otherClient: otherClient))
+      copied = true
+      draw()
+    }
+    addRow("Set up", controls: [copy, picker])
+  }
+
+  private func addAgents() {
+    guard access.received else {
+      addRow("Checking who has access…")
+      return
+    }
+    let agents = access.outsideAgents
+    guard !agents.isEmpty else {
+      addRow("No linked agents")
+      return
+    }
+    let group = Surface()
+    style.settingsCard(group)
+    var y: CGFloat = 0
+    for agent in agents {
+      let name = privateDetails ? dialog.text("Outside agent") : agent.label ?? dialog.text("Outside agent")
+      let rights = [
+        agent.scopes.contains("orchestration:read") ? "Read chats" : nil,
+        agent.scopes.contains("orchestration:operate") ? "Start and answer chats" : nil,
+        agent.scopes.contains("settings:write") ? "Full access" : nil,
+      ].compactMap { $0 }.map { dialog.text($0) }
+      let used = style.label(lastUse(agent), -2, style.overlayMuted)
+      lastUseLabels[agent.session] = used
+      let remove = DangerButton(dialog.text("Remove"), filled: false, style: style) { [weak self] in
+        self?.remove(agent.session)
+      }
+      remove.isEnabled = !working
+      if y > 0 {
+        let line = Surface()
+        line.paint(style.settingsEdge, 0)
+        group.put(line, 12, y, dialog.contentWidth - 24, 1)
+      }
+      let details = rights.map { style.label($0, -2, style.overlayMuted) } + [used]
+      y += placeRow(in: group, y: y, title: name, details: details, controls: mayChange ? [remove] : [])
+    }
+    dialog.add(group, height: y)
+  }
+
+  private func lastUse(_ agent: ConnectedDevice) -> String {
+    agent.lastConnected.map { NativeStrings.format("Last used %@", NativeStrings.menuAge($0)) }
+      ?? dialog.text("Never used")
+  }
+
+  private func addRow(_ title: String, controls: [NSView] = []) {
+    let row = Surface()
+    style.settingsCard(row)
+    let height = placeRow(in: row, y: 0, title: dialog.text(title), controls: controls)
+    dialog.add(row, height: height)
+  }
+
+  private func placeRow(
+    in row: Surface, y: CGFloat, title: String, details: [NSTextField] = [], controls: [NSView]
+  ) -> CGFloat {
+    let inset: CGFloat = 12
+    let gap: CGFloat = 8
+    let controlsWithWidths = controls.map { control in
+      (control, (control as? SourceSettingsChoice)?.preferredWidth ?? control.intrinsicContentSize.width)
+    }
+    let controlWidth = controlsWithWidths.reduce(0) { $0 + $1.1 + gap }
+    let width = dialog.contentWidth - 2 * inset
+    let stackControls = controls.count > 1 && width - controlWidth < 72
+    let labelWidth = max(1, stackControls ? width : width - controlWidth)
+    let labels = [style.label(title, 0, style.text, .semibold)] + details
+    var labelY: CGFloat = inset
+    for label in labels {
+      label.maximumNumberOfLines = 0
+      label.lineBreakMode = .byWordWrapping
+      label.cell?.wraps = true
+      let naturalHeight = label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: labelWidth, height: 3000)).height
+      let height = ceil(naturalHeight ?? label.intrinsicContentSize.height)
+      row.put(label, inset, y + labelY, labelWidth, height)
+      labelY += height + 2
+    }
+    let height = stackControls ? labelY + SoftButton.height + inset : max(46, labelY + inset - 2)
+    var right = dialog.contentWidth - inset
+    for (control, controlWidth) in controlsWithWidths {
+      let controlHeight = control is Choice ? 28 : max(SettingsSwitch.size.height, control.intrinsicContentSize.height)
+      let controlY = stackControls ? labelY : (height - controlHeight) / 2
+      row.put(control, right - controlWidth, y + controlY, controlWidth, controlHeight)
+      right -= controlWidth + gap
+    }
+    return height
   }
 
   private func setEnabled(_ on: Bool) {

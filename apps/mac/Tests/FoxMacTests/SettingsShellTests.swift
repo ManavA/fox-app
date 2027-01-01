@@ -212,3 +212,14 @@ struct SettingsShellTests {
 private extension NSPoint {
   var rect: NSRect { NSRect(origin: self, size: .zero) }
 }
+
+@Test @MainActor func theKeyboardSettingsTitleFitsAtFiveHundredPoints() throws {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  let fixture = try SettingsPagesFixture()
+  let settings = fixture.settings
+  settings.frame.size = NSSize(width: 500, height: 760)
+  settings.select(.keyboard)
+  settings.layoutSubtreeIfNeeded()
+  #expect(settings.title.stringValue == "Keyboard shortcuts")
+  #expect(settings.title.frame.width >= ceil(settings.title.intrinsicContentSize.width))
+}
