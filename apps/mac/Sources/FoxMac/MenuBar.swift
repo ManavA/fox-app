@@ -43,11 +43,11 @@ enum MenuEntry: ExpressibleByStringLiteral, Sendable {
     ]),
     ("Chat", [
       "Stop", "Stop everything", "Continue everything that I stopped", "Next Chat Needing Attention", "-",
-      "Choose Model", "Plan mode", "Attach Files…", "Open in program", "-",
+      "Choose Model", "Plan mode", "Attach Files…", "-",
       "Rename Chat…", "Mark done", "Snooze…", "Archive Chat", "Delete…", "-",
       .sub("Group", ["New Group…", "Add to Group…", "Remove from Group", "-", "Rename Group…", "Dissolve Group", "-",
         "Stop Agent Group…"]),
-      .sub("More", ["Choose Thinking", "Dictate or Stop Dictation", "Not done", "Wake", "-", "Chat Outline", "Change Chat Detail", "Keep full history", "Copy Message", "First Message",
+      .sub("More", ["Choose Thinking", "Dictate or Stop Dictation", "Not done", "Wake", "-", "Open in program", "Chat Outline", "Change Chat Detail", "Keep full history", "Copy Message", "First Message",
         "Latest Message", "Previous message", "Next message", "-", "Mark as Read", "Mark as Unread", "Restore Last Archived Chat", "-",
         "Allow Computer Control…", "Turn Off Computer Control", "Stop Computer Control"]),
     ]),
