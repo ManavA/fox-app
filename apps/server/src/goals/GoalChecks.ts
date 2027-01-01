@@ -98,7 +98,12 @@ export const checkName = (check: GoalCheck) =>
 const oneSpace = (text: string) => text.replace(/\s+/gu, " ").trim();
 
 /** Runs one check as the person would in a terminal in `cwd`. */
-export const runCheck = Effect.fn("GoalChecks.run")(function* (cwd: string, check: GoalCheck) {
+export const runCheck = Effect.fn("GoalChecks.run")(function* (
+  cwd: string,
+  check: GoalCheck,
+  /** The only variables the command gets. Without them it gets the server's. */
+  environment?: Readonly<Record<string, string>>,
+) {
   const started = yield* Clock.currentTimeMillis;
   const result = (
     status: GoalCheckResult["status"],
@@ -147,7 +152,8 @@ export const runCheck = Effect.fn("GoalChecks.run")(function* (cwd: string, chec
       outputMode: "truncate",
       onStdoutChunk: keep,
       onStderrChunk: keep,
-      env: { ...process.env, CI: "1", FORCE_COLOR: "0", NO_COLOR: "1" },
+      env: { ...(environment ?? process.env), CI: "1", FORCE_COLOR: "0", NO_COLOR: "1" },
+      onlyEnv: environment !== undefined,
     })
     .pipe(Effect.result);
   const output = kept.replace(/\u001b\[[0-9;?]*[A-Za-z]/gu, "");
