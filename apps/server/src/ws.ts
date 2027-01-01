@@ -163,6 +163,8 @@ import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequ
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import type { McpInvocationScope } from "./mcp/McpInvocationContext.ts";
 import * as CollisionGuard from "./fox/CollisionGuardService.ts";
+import * as BotChats from "./bots/BotChats.ts";
+import * as Bots from "./bots/Bots.ts";
 import * as Commander from "./commander/Commander.ts";
 import * as Goals from "./goals/Goals.ts";
 import * as RunStepsRpc from "./runSteps/wsRpc.ts";
@@ -1597,6 +1599,30 @@ export const layerPlanWsRpc = (session: EnvironmentAuth.AuthenticatedSession) =>
       });
     }),
   );
+const BOT_WS_RPC_TAGS = [WS_METHODS.botAction, WS_METHODS.botSubscribe] as const;
+const BotWsRpcGroup = pickServerWsRpcGroup(BOT_WS_RPC_TAGS);
+export const layerBotWsRpc = (session: EnvironmentAuth.AuthenticatedSession) =>
+  BotWsRpcGroup.toLayer(
+    Effect.gen(function* () {
+      const bots = yield* Bots.Bots;
+      const auth = yield* EnvironmentAuth.EnvironmentAuth;
+      const label = auth.listClientSessions(session.sessionId).pipe(
+        Effect.map((sessions) =>
+          EnvironmentAuth.clientSessionLabel(
+            sessions.find(({ sessionId }) => sessionId === session.sessionId)?.client,
+          ),
+        ),
+        Effect.orElseSucceed(() => "Fox"),
+      );
+      return BotWsRpcGroup.of({
+        [WS_METHODS.botAction]: (action) => bots.act(action, session, label),
+        [WS_METHODS.botSubscribe]: () =>
+          bots
+            .watch(session)
+            .pipe(Stream.changesWith((previous, next) => sameJsonValue(previous, next))),
+      });
+    }),
+  );
 export const RunStepsWsRpcGroup = pickServerWsRpcGroup(RunStepsRpc.RUN_STEPS_WS_RPC_TAGS);
 
 export const HomeWsRpcGroup = pickServerWsRpcGroup(HomeRpc.HOME_WS_RPC_TAGS);
@@ -1615,6 +1641,7 @@ const EXTRACTED_WS_RPC_TAGS = new Set<string>([
   ...DECISION_WS_RPC_TAGS,
   ...GOAL_WS_RPC_TAGS,
   ...PLAN_WS_RPC_TAGS,
+  ...BOT_WS_RPC_TAGS,
   ...TAUGHT_TASKS_WS_RPC_TAGS,
   ...SKILL_TEXT_WS_RPC_TAGS,
 ]);
@@ -1632,6 +1659,7 @@ type ExtractedWsRpcTag =
   | (typeof DECISION_WS_RPC_TAGS)[number]
   | (typeof GOAL_WS_RPC_TAGS)[number]
   | (typeof PLAN_WS_RPC_TAGS)[number]
+  | (typeof BOT_WS_RPC_TAGS)[number]
   | (typeof TAUGHT_TASKS_WS_RPC_TAGS)[number]
   | (typeof SKILL_TEXT_WS_RPC_TAGS)[number];
 type RemainingWsRpc = Exclude<ServerWsRpc, { readonly _tag: ExtractedWsRpcTag }>;
@@ -4008,6 +4036,7 @@ const layerWsRpc = (
     layerDecisionWsRpc(currentSession),
     layerGoalWsRpc,
     layerPlanWsRpc(currentSession),
+    layerBotWsRpc(currentSession),
     layerTaughtTasksWsRpc(currentSession),
     layerSkillTextWsRpc(currentSession.scopes),
     RunStepsWsRpcGroup.toLayer(
@@ -6198,6 +6227,7 @@ export const layer = Layer.unwrap(
     const swarms = yield* Swarms.Swarms;
     const goals = yield* Goals.Goals;
     const commander = yield* Commander.Commander;
+    const bots = yield* Bots.Bots;
     const resultHome = yield* ResultHome.ResultHome;
     const reviewOrder = yield* ReviewOrder.ReviewOrder;
     const linkedWork = yield* LinkedWork;
@@ -6259,6 +6289,11 @@ export const layer = Layer.unwrap(
                   Layer.succeed(Swarms.Swarms, swarms),
                   Layer.succeed(Goals.Goals, goals),
                   Layer.succeed(Commander.Commander, commander),
+                  Layer.succeed(Bots.Bots, bots),
+                  Layer.succeed(
+                    BotChats.ActsWithoutPerson,
+                    Effect.map(commander.mayApprove(connection.session), (may) => !may),
+                  ),
                   Layer.succeed(ResultHome.ResultHome, resultHome),
                   Layer.succeed(ReviewOrder.ReviewOrder, reviewOrder),
                   Layer.succeed(LinkedWork, linkedWork),

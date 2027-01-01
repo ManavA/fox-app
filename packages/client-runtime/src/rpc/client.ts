@@ -66,6 +66,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.swarmSubscribe
   | typeof WS_METHODS.goalSubscribe
   | typeof WS_METHODS.planSubscribe
+  | typeof WS_METHODS.botSubscribe
   | typeof WS_METHODS.runStepsSubscribe
   | typeof WS_METHODS.runStepsSearchSubscribe
   | typeof WS_METHODS.providerAuthSubscribe

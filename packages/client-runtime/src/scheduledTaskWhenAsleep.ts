@@ -35,6 +35,12 @@ export function scheduledTaskHistoryLabel(
       return resolve(msg("Nothing to do"));
     case "check_failed":
       return resolve(msg("Check failed"));
+    case "bot_paused":
+      return resolve(msg("Did not start: the Bot was paused"));
+    case "bot_busy":
+      return resolve(msg("Did not start: the run before was not finished"));
+    case "bot_limit":
+      return resolve(msg("Did not start: the runs of this day are used up"));
     case "ran_late":
       return resolve(
         msg`${plural(

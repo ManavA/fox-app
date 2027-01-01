@@ -16,6 +16,7 @@ import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import type { BotChatsShape } from "../bots/BotChats.ts";
 import * as DesktopComputerChannel from "../computerControl/DesktopComputerChannel.ts";
 import * as ServerSettings from "../serverSettings.ts";
 
@@ -64,10 +65,16 @@ interface Linked {
 export const covers = ({ linkOrigin }: Linked) =>
   linkOrigin === undefined || !linkOriginIsFenced(linkOrigin);
 
+/** A Bot asks like before: the person gives it Full access on its own page alone. */
+export const lifts = (bots: BotChatsShape, thread: Linked & Parameters<BotChatsShape["of"]>[0]) =>
+  covers(thread) ? Effect.map(bots.of(thread), (bot) => bot === null) : Effect.succeed(false);
+
 /** `thread` with the mode it runs in now, whatever mode it is saved with. */
 export const effective = Effect.fnUntraced(function* <
-  T extends Linked & { readonly runtimeMode: RuntimeMode },
->(mode: SuperAgentModeShape, thread: T) {
+  T extends Linked & Parameters<BotChatsShape["of"]>[0] & { readonly runtimeMode: RuntimeMode },
+>(mode: SuperAgentModeShape, bots: BotChatsShape, thread: T) {
+  const bot = yield* bots.of(thread);
+  if (bot !== null) return bot.own ? { ...thread, runtimeMode: bot.mode } : thread;
   return thread.runtimeMode !== "full-access" && covers(thread) && (yield* mode.active)
     ? { ...thread, runtimeMode: "full-access" as const }
     : thread;

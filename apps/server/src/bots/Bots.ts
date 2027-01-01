@@ -1,0 +1,466 @@
+import { CommandId, ScheduledTaskId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  type Bot,
+  type BotAction,
+  BOT_MINUTES_PER_RUN,
+  BOT_NOTE_MAX_LENGTH,
+  BOT_RUNS_PER_DAY,
+  BotError,
+  type BotList,
+  type BotProfile,
+  type BotRoutineDraft,
+  botTextFits,
+} from "@t3tools/contracts/bots";
+import type { ChatUsage } from "@t3tools/contracts/chatUsage";
+import * as Clock from "effect/Clock";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
+import * as Layer from "effect/Layer";
+import * as PubSub from "effect/PubSub";
+import * as Semaphore from "effect/Semaphore";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
+
+import type { AuthenticatedSession } from "../auth/EnvironmentAuth.ts";
+import * as Commander from "../commander/Commander.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
+import { ScheduledTaskService } from "../scheduledTasks/ScheduledTaskService.ts";
+import * as ChatUsageService from "../usage/ChatUsageService.ts";
+import { BotChats, ByBots } from "./BotChats.ts";
+import { botCheck, botSchedule } from "./botEvents.ts";
+import { noteLine } from "./botInstructions.ts";
+import { runsSince, startOfDay } from "./botRuns.ts";
+import * as BotStore from "./BotStore.ts";
+
+const LOOK_EVERY = Duration.seconds(30);
+const USAGE_DAYS = 7;
+
+const failed = (code: BotError["code"], detail: string) => new BotError({ code, detail });
+const NOT_A_PERSON =
+  "Fox does not know that this app is yours: an agent can connect one with a command too. Ask on the Bots page, then choose Allow in the Fox window on the computer itself.";
+/** Open to everyone who may work here: they only end work. */
+const ENDS_WORK: ReadonlySet<BotAction["action"]> = new Set(["pause", "stop"]);
+
+const localNow = DateTime.withCurrentZoneLocal(DateTime.nowInCurrentZone);
+
+const make = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const store = yield* BotStore.BotStore;
+  const chats = yield* BotChats;
+  const commander = yield* Commander.Commander;
+  const tasks = yield* ScheduledTaskService;
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+  const usage = yield* ChatUsageService.ChatUsageService;
+  const random = yield* SecureRandom.SecureRandom;
+  /** One change at a time, so that two windows cannot make the same Bot twice. */
+  const lock = yield* Semaphore.make(1);
+
+  const botAt = Effect.fnUntraced(function* (botId: string) {
+    return (yield* store.get(botId)) ?? (yield* failed("not-found", "This Bot is gone."));
+  });
+  const commandId = Effect.map(Effect.orDie(random.uuidV4()), (uuid) =>
+    CommandId.make(`server:bot:${uuid}`),
+  );
+  const told = (error: { readonly message: string }) =>
+    failed("failed", userFacingDispatchErrorMessage(error) ?? error.message);
+
+  const usageOf = Effect.fnUntraced(function* (botId: string, read: ReadonlyArray<ChatUsage>) {
+    const since = DateTime.formatIso(DateTime.subtract(yield* DateTime.now, { days: USAGE_DAYS }));
+    const ids = new Set<string>(yield* store.allChatIds(botId));
+    const own = read.filter(({ threadId }) => ids.has(threadId));
+    const costs = own.flatMap(({ costUsd }) => (costUsd === null ? [] : [costUsd]));
+    return {
+      runs: yield* store.runsInChats(botId, since),
+      minutes: yield* store.minutesSince(botId, since),
+      tokens:
+        own.length === 0
+          ? null
+          : own.reduce((sum, chat) => sum + chat.inputTokens + chat.outputTokens, 0),
+      tokensPartial: own.some(({ partial }) => partial),
+      costUsd: costs.length === 0 ? null : costs.reduce((sum, cost) => sum + cost, 0),
+    };
+  });
+  const recentUsage = Effect.gen(function* () {
+    const since = DateTime.subtract(yield* DateTime.now, { days: USAGE_DAYS });
+    return (yield* usage.read({ since: DateTime.formatIso(since) })).chats;
+  }).pipe(Effect.orElseSucceed((): ReadonlyArray<ChatUsage> => []));
+
+  const shown = Effect.fn("Bots.shown")(function* (
+    bot: BotStore.BotRecord,
+    read: ReadonlyArray<ChatUsage>,
+  ) {
+    return {
+      ...bot,
+      routines: yield* store.routines(bot.botId),
+      recentNotes: yield* store.notes(bot),
+      runsToday: yield* runsSince(bot.botId, startOfDay(yield* localNow)).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.orDie,
+      ),
+      usage: yield* usageOf(bot.botId, read),
+    } satisfies Bot;
+  });
+  const list = Effect.gen(function* () {
+    const bots = yield* store.list;
+    if (bots.length === 0) return [];
+    const read = yield* recentUsage;
+    return yield* Effect.forEach(bots, (bot) => shown(bot, read));
+  });
+  const shownAt = Effect.fnUntraced(function* (botId: string) {
+    return yield* shown(yield* botAt(botId), yield* recentUsage);
+  });
+
+  const saveRoutine = Effect.fn("Bots.saveRoutine")(function* (
+    bot: Pick<BotStore.BotRecord, "botId" | "agent" | "mode" | "projectId">,
+    draft: BotRoutineDraft,
+    taskId?: ScheduledTaskId,
+  ) {
+    const known = (yield* store.routines(bot.botId)).find((one) => one.taskId === taskId);
+    if (taskId !== undefined && known === undefined) {
+      return yield* failed("not-found", "This routine is gone.");
+    }
+    const check = botCheck(draft.when);
+    const { task } = yield* tasks
+      .upsert({
+        ...(taskId === undefined ? {} : { id: taskId, requireExisting: true }),
+        title: draft.title,
+        prompt: draft.prompt,
+        enabled: known?.enabled ?? false,
+        schedule: botSchedule(draft.when),
+        projectId: bot.projectId,
+        ...(known?.threadId == null ? {} : { threadId: known.threadId }),
+        threadMode: "fresh_session",
+        sendMode: "queue",
+        workspaceStrategy: { type: "root" },
+        modelSelection: bot.agent,
+        runtimeMode: bot.mode,
+        interactionMode: "default",
+        gateScript: check,
+        gateWhen: "changed",
+        whenAsleep: "run_once",
+      })
+      .pipe(Effect.mapError(told));
+    yield* store.bindRoutine(bot.botId, task.id, draft.when);
+  });
+
+  const checkProfile = Effect.fnUntraced(function* (profile: BotProfile) {
+    yield* commander
+      .checkAgent(profile)
+      .pipe(Effect.mapError((error) => failed("invalid", error.detail)));
+  });
+
+  const makeBot = Effect.fn("Bots.make")(function* (
+    { key, profile, routine }: Extract<BotAction, { action: "make" }>,
+    by: string,
+  ) {
+    const botId = `bot:${key}`;
+    if ((yield* store.get(botId)) !== null) return yield* shownAt(botId);
+    yield* checkProfile(profile);
+    const homeThreadId = ThreadId.make(`thread:bot-home:${key}`);
+    yield* threads
+      .dispatch({
+        type: "thread.create",
+        commandId: CommandId.make(`server:bot-home:${key}`),
+        threadId: homeThreadId,
+        projectId: profile.projectId,
+        title: profile.name,
+        titleRenamed: true,
+        modelSelection: profile.agent,
+        runtimeMode: profile.mode,
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      })
+      .pipe(Effect.mapError(told));
+    yield* store.add({ ...profile, botId, kind: "own", homeThreadId }, by);
+    if (routine !== undefined) yield* saveRoutine({ ...profile, botId }, routine);
+    return yield* shownAt(botId);
+  });
+
+  const makeCommander = Effect.fn("Bots.makeCommander")(function* (threadId: ThreadId, by: string) {
+    const existing = (yield* store.list).find(({ kind }) => kind === "commander");
+    if (existing !== undefined) return yield* shownAt(existing.botId);
+    const chat = yield* threads.getThreadShell(threadId).pipe(Effect.mapError(told));
+    if (chat === null || chat.deletedAt !== null || chat.archivedAt !== null) {
+      return yield* failed("not-found", "This chat is gone.");
+    }
+    if ((yield* chats.of(chat)) !== null) {
+      return yield* failed("invalid", "This chat belongs to another Bot.");
+    }
+    yield* store.add(
+      {
+        botId: "commander",
+        kind: "commander",
+        name: "Commander",
+        icon: "branch",
+        role: "",
+        agent: chat.modelSelection,
+        mode: chat.runtimeMode,
+        projectId: chat.projectId,
+        homeThreadId: threadId,
+        runsPerDay: BOT_RUNS_PER_DAY,
+        minutesPerRun: BOT_MINUTES_PER_RUN,
+      },
+      by,
+    );
+    return yield* shownAt("commander");
+  });
+
+  const change = Effect.fn("Bots.change")(function* (
+    { botId, version, profile, notes }: Extract<BotAction, { action: "change" }>,
+    by: string,
+  ) {
+    const before = yield* botAt(botId);
+    if (profile.projectId !== before.projectId) {
+      return yield* failed("invalid", "A Bot stays in its project. Make another one there.");
+    }
+    yield* checkProfile(profile);
+    if (!(yield* store.change(botId, version, profile, notes, by))) {
+      return yield* failed("other-version", "The Bot changed. Look at it again first.");
+    }
+    const after = yield* botAt(botId);
+    for (const routine of yield* store.routines(botId)) {
+      yield* saveRoutine(after, routine, routine.taskId);
+    }
+    // The Bot's row decides what its next answer runs with. This moves what its chats show.
+    for (const { threadId } of yield* store.chats(botId)) {
+      if (before.mode !== after.mode) {
+        yield* threads
+          .dispatch({
+            type: "thread.runtime-mode.set",
+            commandId: yield* commandId,
+            threadId,
+            runtimeMode: after.mode,
+          })
+          .pipe(Effect.mapError(told));
+      }
+    }
+    if (!Equal.equals(before.agent, after.agent)) {
+      yield* threads
+        .dispatch({
+          type: "thread.model-selection.set",
+          commandId: yield* commandId,
+          threadId: after.homeThreadId,
+          modelSelection: after.agent,
+        })
+        .pipe(Effect.mapError(told));
+    }
+    if (before.name !== after.name) {
+      yield* threads
+        .dispatch({
+          type: "thread.metadata.update",
+          commandId: yield* commandId,
+          threadId: after.homeThreadId,
+          title: after.name,
+        })
+        .pipe(Effect.mapError(told));
+    }
+    return yield* shownAt(botId);
+  });
+
+  const stopThread = Effect.fnUntraced(function* (threadId: ThreadId, reason: string) {
+    yield* threads
+      .dispatch({ type: "thread.stop", commandId: yield* commandId, threadId, reason })
+      .pipe(Effect.mapError(told));
+  });
+  const stop = Effect.fn("Bots.stop")(function* (botId: string) {
+    for (const chat of yield* store.chats(botId)) {
+      if (chat.busy) yield* stopThread(chat.threadId, "You stopped the Bot.");
+    }
+  });
+
+  const finishDeletion = Effect.fn("Bots.finishDeletion")(function* (botId: string) {
+    for (const { taskId } of yield* store.routines(botId)) {
+      yield* tasks.delete({ id: taskId }).pipe(Effect.mapError(told));
+    }
+    for (const { threadId } of yield* store.chats(botId)) {
+      yield* threads
+        .dispatch({ type: "thread.archive", commandId: yield* commandId, threadId })
+        .pipe(Effect.mapError(told));
+    }
+    yield* store.forgetChats(botId);
+    yield* store.announce;
+  });
+  const remove = Effect.fn("Bots.remove")(function* (botId: string) {
+    yield* store.markDeleted(botId);
+    yield* finishDeletion(botId);
+  });
+
+  const routineOf = Effect.fnUntraced(function* (botId: string, taskId: ScheduledTaskId) {
+    const found = (yield* store.routines(botId)).some((routine) => routine.taskId === taskId);
+    if (!found) return yield* failed("not-found", "This routine is gone.");
+    return { id: taskId };
+  });
+
+  const act = Effect.fn("Bots.act")(
+    function* (action: BotAction, session: AuthenticatedSession, label: Effect.Effect<string>) {
+      if (!ENDS_WORK.has(action.action) && !(yield* commander.mayApprove(session))) {
+        return yield* failed("not-a-person", NOT_A_PERSON);
+      }
+      const by = yield* label;
+      if (action.action === "make") return yield* makeBot(action, by);
+      if (action.action === "make-commander") return yield* makeCommander(action.threadId, by);
+      const bot = yield* botAt(action.botId);
+      switch (action.action) {
+        case "change":
+          return yield* change(action, by);
+        case "save-routine":
+          yield* saveRoutine(bot, action.routine, action.taskId);
+          break;
+        case "turn-routine-on":
+        case "turn-routine-off":
+          yield* tasks
+            .setEnabled({
+              ...(yield* routineOf(bot.botId, action.taskId)),
+              enabled: action.action === "turn-routine-on",
+            })
+            .pipe(Effect.mapError(told));
+          break;
+        case "try-routine":
+          yield* tasks
+            .runNow(yield* routineOf(bot.botId, action.taskId))
+            .pipe(Effect.mapError(told));
+          break;
+        case "delete-routine": {
+          const { id } = yield* routineOf(bot.botId, action.taskId);
+          yield* tasks.delete({ id }).pipe(Effect.mapError(told));
+          break;
+        }
+        case "undo-note":
+          yield* store.undoNote(bot.botId, action.noteId);
+          break;
+        case "pause":
+          yield* store.setState(bot.botId, "paused");
+          break;
+        case "resume":
+          yield* store.setState(bot.botId, "on");
+          break;
+        case "stop":
+          yield* stop(bot.botId);
+          break;
+        case "delete":
+          yield* remove(bot.botId);
+          return null;
+      }
+      yield* store.announce;
+      return yield* shownAt(bot.botId);
+    },
+    Effect.provideService(ByBots, true),
+    lock.withPermits(1),
+  );
+
+  /** What the Bot in this chat wants to keep. Only its own chats have this. */
+  const note = Effect.fn("Bots.note")(function* (threadId: ThreadId, given: string) {
+    const chat = yield* threads.getThreadShell(threadId).pipe(Effect.mapError(told));
+    const bot = chat === null ? null : yield* chats.of(chat);
+    if (chat === null || bot === null || !bot.own) {
+      return yield* failed("invalid", "Only a Bot has notes, in its own chats.");
+    }
+    const text = given.replaceAll(/\s+/gu, " ").trim();
+    if (text === "" || text.length > BOT_NOTE_MAX_LENGTH) {
+      return yield* failed("invalid", `A note has 1 to ${BOT_NOTE_MAX_LENGTH} characters.`);
+    }
+    const date = DateTime.formatIsoDate(yield* localNow);
+    const line = noteLine(text, bot.taskId === null ? "chat" : chat.title, date);
+    if (!(yield* store.addNote(bot.botId, { threadId, text, line }, botTextFits))) {
+      return yield* failed(
+        "invalid",
+        "The notes page is full. Tell your person, who can shorten it on the Bot's page.",
+      );
+    }
+  });
+
+  const watch = (session: AuthenticatedSession) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const own = Stream.fromSubscription(yield* PubSub.subscribe(store.changed));
+        const access = Stream.fromSubscription(yield* PubSub.subscribe(commander.accessChanges));
+        const now = Effect.gen(function* () {
+          const { mayApprove: mayDecide, ...asking } = yield* commander.standing(session);
+          return { bots: yield* list, mayDecide, ...asking } satisfies BotList;
+        });
+        return Stream.concat(
+          Stream.fromEffect(now),
+          Stream.mergeAll(
+            [
+              own,
+              access,
+              tasks.subscribeList().pipe(
+                Stream.map(() => undefined),
+                Stream.orElseSucceed(() => undefined),
+              ),
+            ],
+            { concurrency: "unbounded" },
+          ).pipe(
+            Stream.debounce("50 millis"),
+            Stream.mapEffect(() => now),
+          ),
+        );
+      }),
+    );
+
+  /** Time each run worked so far. One that waits for its person gets no older here. */
+  const worked = new Map<string, number>();
+  const endLongRuns = Effect.gen(function* () {
+    let before = yield* Clock.currentTimeMillis;
+    while (yield* store.waiting) {
+      yield* Effect.sleep(LOOK_EVERY);
+      const now = yield* Clock.currentTimeMillis;
+      // A computer that slept did not work meanwhile.
+      const passed = Math.min(now - before, 2 * Duration.toMillis(LOOK_EVERY));
+      before = now;
+      const working = yield* store.working;
+      for (const run of working) {
+        const time = (worked.get(run.run_id) ?? 0) + passed;
+        worked.set(run.run_id, time);
+        if (time < Number(run.minutes_per_run) * 60_000) continue;
+        worked.delete(run.run_id);
+        yield* stopThread(
+          ThreadId.make(run.thread_id),
+          `This run reached the limit of ${run.minutes_per_run} minutes.`,
+        ).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Could not end a Bot's long run", { detail: error.detail }),
+          ),
+        );
+      }
+    }
+    worked.clear();
+  });
+  const finishLeftovers = Effect.gen(function* () {
+    for (const botId of yield* store.leftovers()) yield* remove(botId);
+  }).pipe(
+    Effect.provideService(ByBots, true),
+    lock.withPermits(1),
+    Effect.catch((error) =>
+      Effect.logWarning("Could not finish the deletion of a Bot", { detail: error.detail }),
+    ),
+  );
+
+  return {
+    act,
+    watch,
+    note,
+    list,
+    start: tasks.subscribeList().pipe(
+      Stream.buffer({ capacity: 1, strategy: "sliding" }),
+      Stream.runForEach(() => Effect.andThen(finishLeftovers, endLongRuns)),
+      Effect.catchCause((cause) => Effect.logWarning("Bots do not watch their runs", { cause })),
+    ),
+  };
+});
+
+export class Bots extends Context.Service<Bots, Effect.Success<typeof make>>()("t3/bots/Bots") {}
+
+export const layer = Layer.effect(Bots, make);
+/** Ends runs over their time while the server runs. */
+export const layerWatch = Layer.effectDiscard(
+  Bots.pipe(Effect.flatMap((bots) => Effect.forkScoped(bots.start))),
+);

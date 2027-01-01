@@ -5,7 +5,13 @@ import type * as SqlClient from "effect/sql/SqlClient";
 
 const HISTORY_RETENTION = 100;
 /** Lines that say the same thing again only count up. */
-const JOINED_KINDS: ReadonlySet<string> = new Set(["nothing_to_do", "check_failed"]);
+const JOINED_KINDS: ReadonlySet<string> = new Set([
+  "nothing_to_do",
+  "check_failed",
+  "bot_paused",
+  "bot_busy",
+  "bot_limit",
+]);
 
 export const addHistoryEntry = Effect.fnUntraced(function* (
   sql: SqlClient.SqlClient,
@@ -17,7 +23,10 @@ export const addHistoryEntry = Effect.fnUntraced(function* (
       | "nothing_to_do"
       | "check_failed"
       | "ran_late"
-      | "missed";
+      | "missed"
+      | "bot_paused"
+      | "bot_busy"
+      | "bot_limit";
     readonly at: string;
     readonly lastAt?: string;
     readonly count?: number;

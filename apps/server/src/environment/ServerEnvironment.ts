@@ -319,6 +319,7 @@ export const make = Effect.gen(function* () {
       databaseStorage: true,
       goals: true,
       plans: true,
+      bots: true,
       otlpEndpointCheck: true,
       textGeneratorUpdates: true,
       localTextGenerator: true,

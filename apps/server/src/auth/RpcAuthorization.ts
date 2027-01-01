@@ -89,6 +89,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.goalPropose]: AuthOrchestrationReadScope,
   [WS_METHODS.goalSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.planSubscribe]: AuthOrchestrationReadScope,
+  [WS_METHODS.botSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.homeStatus]: AuthFilesystemReadScope,
   [WS_METHODS.homeFolder]: AuthFilesystemReadScope,
   [WS_METHODS.homeChatChanges]: AuthFilesystemReadScope,
@@ -449,7 +450,8 @@ const requiredScopesForRpcCall = (
     method === WS_METHODS.goalStart ||
     method === WS_METHODS.goalAction ||
     method === WS_METHODS.planAction ||
-    method === WS_METHODS.planAccess
+    method === WS_METHODS.planAccess ||
+    method === WS_METHODS.botAction
   ) {
     return [AuthOrchestrationOperateScope, AuthTerminalOperateScope];
   }

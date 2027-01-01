@@ -14,6 +14,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import * as BotChats from "../bots/BotChats.ts";
 import { readGitText } from "../vcs/agentFiles.ts";
 import * as ServerConfig from "../config.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -110,6 +111,7 @@ const make = Effect.gen(function* () {
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const projects = yield* ProjectService.ProjectService;
   const superAgent = yield* SuperAgentMode.SuperAgentMode;
+  const bots = yield* BotChats.BotChats;
   const settings = yield* ServerSettings.ServerSettingsService;
   const statuses = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
   const platform = yield* HostProcess.Platform;
@@ -273,7 +275,7 @@ const make = Effect.gen(function* () {
       if (lineage.relationshipToParent === "subagent" && parent?.worktreePath === worktreePath) {
         return yield* refuse("You share this folder with the chat that leads you. It commits.");
       }
-      const modes = yield* SuperAgentMode.effective(superAgent, thread);
+      const modes = yield* SuperAgentMode.effective(superAgent, bots, thread);
       if (modes.interactionMode === "plan" || modes.runtimeMode === "approval-required") {
         return yield* refuse(
           "The person wants to approve what this chat changes, so Fox does not commit for it. Commit with git.",

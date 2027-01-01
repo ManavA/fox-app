@@ -15,6 +15,7 @@ import {
   PI_T3_INLINE_CONTEXT_COMMAND,
   PI_T3_PREPARED_COMPACTION_COMMAND,
   PI_T3_SERVICE_TIER_COMMAND,
+  T3_PI_STANDING_FILE_ENV,
 } from "./mcpExtensionSource.ts";
 import { loadMcpBridge, mcpExtensionScript } from "./mcpBridge.testkit.ts";
 
@@ -117,6 +118,44 @@ describe("Pi orchestration prompt section", () => {
         { ui: { notify: assert.fail } },
       );
       assert.include(JSON.stringify(sections), "## T3 Code browser");
+    }
+  });
+
+  it("reads the chat's standing texts again before each answer", async () => {
+    const folder = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "fox-pi-standing-"));
+    const file = NodePath.join(folder, "standing");
+    try {
+      const hooks: Array<(event: unknown, context: unknown) => unknown> = [];
+      await mcpExtensionScript.runInNewContext({
+        process: { env: { [T3_PI_STANDING_FILE_ENV]: file }, argv: [] },
+        NodeFSP,
+        pi: {
+          on: (name: string, hook: (event: unknown, context: unknown) => unknown) => {
+            if (name === "before_agent_start") hooks.push(hook);
+          },
+          registerCommand: () => {},
+          registerTool: () => {},
+          getActiveTools: () => [],
+          setActiveTools: () => {},
+        },
+      });
+      const ask = async () => {
+        const sections: Record<string, string> = {};
+        for (const hook of hooks)
+          await hook(
+            { systemPrompt: "base", systemPromptOptions: { sections } },
+            { cwd: folder, isProjectTrusted: () => true, ui: { notify: () => {} } },
+          );
+        return sections.fox_standing;
+      };
+      await NodeFSP.writeFile(file, "Report problems.");
+      assert.equal(await ask(), "Report problems.");
+      await NodeFSP.writeFile(file, "Report versions.");
+      assert.equal(await ask(), "Report versions.");
+      await NodeFSP.writeFile(file, "");
+      assert.isUndefined(await ask());
+    } finally {
+      await NodeFSP.rm(folder, { recursive: true });
     }
   });
 

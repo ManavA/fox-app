@@ -24,6 +24,7 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
+import { type BotChat, BotChats } from "../bots/BotChats.ts";
 import { AgentFolderAccess } from "./AgentFolderAccess.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
@@ -302,6 +303,43 @@ it.effect("Super agent mode lays full access over the saved mode and takes it of
     yield* superAgent.set(false);
     assert.deepEqual(yield* modes, ["approval-required", "approval-required"]);
   }).pipe(Effect.provide(layerTest.pipe(Layer.provide(superAgent.layer))));
+});
+
+it.effect("a Bot runs with its own permission and role, also under Super agent mode", () => {
+  const superAgent = controllable(false);
+  const bot: BotChat = {
+    botId: "bot:one",
+    kind: "own",
+    name: "Reviewer",
+    role: "Report problems.",
+    notes: "",
+    mode: "approval-required",
+    taskId: null,
+    own: true,
+  };
+  let current: BotChat = bot;
+  const layerBot = Layer.succeed(BotChats, { of: () => Effect.sync(() => current) });
+  return Effect.gen(function* () {
+    const policy = yield* RuntimePolicy.RuntimePolicyV2;
+    const thread = makeThread({
+      now: yield* DateTime.now,
+      worktreePath: null,
+      runtimeMode: "approval-required",
+    });
+    const resolve = policy.resolve({ thread, modelSelection });
+    yield* superAgent.set(true);
+    const supervised = yield* resolve;
+    assert.equal(supervised.runtimeMode, "approval-required");
+    assert.include(supervised.standing?.[0]?.text, "Report problems.");
+    current = { ...bot, role: "Report new versions." };
+    assert.include((yield* resolve).standing?.[0]?.text, "Report new versions.");
+    current = { ...bot, mode: "auto-accept-edits" };
+    assert.equal((yield* resolve).runtimeMode, "auto-accept-edits");
+    current = { ...bot, own: false };
+    const worker = yield* resolve;
+    assert.equal(worker.runtimeMode, "approval-required");
+    assert.isUndefined(worker.standing);
+  }).pipe(Effect.provide(layerTest.pipe(Layer.provide(Layer.merge(superAgent.layer, layerBot)))));
 });
 
 it.layer(layerTest)("RuntimePolicyV2", (it) => {

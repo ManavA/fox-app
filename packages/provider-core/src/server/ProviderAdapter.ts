@@ -84,6 +84,10 @@ export const ProviderAdapterRuntimePolicy = Schema.Struct({
    */
   maxRuntimeMode: Schema.optional(RuntimeMode),
   workspace: Schema.optional(ProviderAdapterRuntimeWorkspace),
+  /** Texts that hold for the whole chat, such as a Bot's role. Each fits one Codex entry. */
+  standing: Schema.optional(
+    Schema.Array(Schema.Struct({ key: Schema.String, text: Schema.String })),
+  ),
   /**
    * Variables the workspace adds to the agent's processes, such as `GH_TOKEN` for the GitHub
    * login Settings chose for its repository. Secret until the adapter hands them to a process.

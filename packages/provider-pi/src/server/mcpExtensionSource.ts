@@ -19,6 +19,8 @@ export const T3_MCP_URL_ENV = "T3_MCP_URL";
 export const T3_MCP_BEARER_ENV = "T3_MCP_BEARER_TOKEN";
 export const T3_PI_RUNTIME_MODE_ENV = "T3_PI_RUNTIME_MODE";
 export const T3_PI_MCP_EXTENSION_PATH_ENV = "T3_PI_MCP_EXTENSION_PATH";
+/** A file with the chat's standing texts. Read before each answer, because they can change. */
+export const T3_PI_STANDING_FILE_ENV = "T3_PI_STANDING_FILE";
 export const PI_T3_SERVICE_TIER_COMMAND = "t3-service-tier";
 // Tells the extension how much of the next prompt is handed-off history: "<history length> <prompt length>".
 export const PI_T3_INLINE_CONTEXT_COMMAND = "t3-inline-context";
@@ -108,6 +110,7 @@ export const piMcpConfig = {
   TOKEN_ENV: T3_MCP_BEARER_ENV,
   RUNTIME_MODE_ENV: T3_PI_RUNTIME_MODE_ENV,
   EXTENSION_PATH_ENV: T3_PI_MCP_EXTENSION_PATH_ENV,
+  STANDING_FILE_ENV: T3_PI_STANDING_FILE_ENV,
   BROWSER_TOOLS_ENV: T3_MCP_BROWSER_TOOLS_ENV,
   COMPUTER_ENV: T3_MCP_COMPUTER_ENV,
   COMPUTER_INSTRUCTIONS: T3_CODE_COMPUTER_INSTRUCTIONS,

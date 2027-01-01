@@ -39,6 +39,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import * as BotChats from "../../../bots/BotChats.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as GitManager from "../../../git/GitManager.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
@@ -519,6 +520,7 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   // The administrator's limit, fixed for the server's life as it is where turns start.
   const superAgent = yield* SuperAgentMode.SuperAgentMode;
+  const bots = yield* BotChats.BotChats;
   const maxRuntimeMode = (yield* ServerSettings.ServerSettingsService).managedPolicy?.limits
     ?.maxRuntimeMode;
 
@@ -1560,7 +1562,7 @@ const make = Effect.gen(function* () {
         const fullAccess =
           TaskFolders.projectCommandsForAgent(
             thread.linkOrigin,
-            yield* SuperAgentMode.effective(superAgent, thread),
+            yield* SuperAgentMode.effective(superAgent, bots, thread),
             maxRuntimeMode,
           ) === "permitted";
         let hooksSkipped = false;

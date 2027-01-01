@@ -1,6 +1,7 @@
 import { copyThreadAttachments } from "./AttachmentClaims.ts";
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import { resolveAtUsageLimit } from "@t3tools/contracts/settings";
+import * as BotChats from "../bots/BotChats.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { LIMIT_CONTINUATION_PROMPT, limitContinuationChoices } from "@t3tools/shared/usageLimits";
 import { DesktopHandoff } from "../desktopHandoff.ts";
@@ -2222,6 +2223,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const taskFolderStore = yield* TaskFolderStore.TaskFolderStore;
   const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
   const projectionStore = yield* ProjectionStoreV2;
+  const bots = yield* BotChats.BotChats;
   const effectOutbox = yield* EffectOutbox.EffectOutboxV2;
   const nextTurnItemOrdinal = (
     projection: Pick<OrchestrationV2ThreadProjection, "thread"> &
@@ -21906,9 +21908,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.type === "thread.create" ||
       command.type === "thread.workspace.move" ||
       (command.type === "thread.metadata.update" && command.worktreePath != null);
-    const dispatch = bindsCheckout
+    const accepted = bindsCheckout
       ? threadDispatch.withDeletionLock(dispatchCommand(command))
       : dispatchCommand(command);
+    const dispatch = BotChats.refusal(bots, command, commandThreadId(command), (threadId) =>
+      projectionStore.getThread(threadId).pipe(Effect.orElseSucceed(() => ({ id: threadId }))),
+    ).pipe(
+      Effect.flatMap((refusal) =>
+        refusal === null
+          ? accepted
+          : Effect.fail(
+              new OrchestratorCommandRejectedError({
+                commandId: command.commandId,
+                commandType: command.type,
+                cause: refusal,
+              }),
+            ),
+      ),
+    );
     if (handoff === undefined) return dispatch;
     switch (command.type) {
       case "message.dispatch":

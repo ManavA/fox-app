@@ -32,6 +32,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.goalAction]: AuthTerminalOperateScope,
   [WS_METHODS.planAction]: AuthTerminalOperateScope,
   [WS_METHODS.planAccess]: AuthTerminalOperateScope,
+  [WS_METHODS.botAction]: AuthTerminalOperateScope,
   [WS_METHODS.homeAdd]: AuthSourceControlWriteScope,
   [WS_METHODS.homeUndo]: AuthSourceControlWriteScope,
   [WS_METHODS.homeFit]: AuthOrchestrationOperateScope,

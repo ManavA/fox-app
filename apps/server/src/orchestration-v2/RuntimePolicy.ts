@@ -10,6 +10,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import * as BotChats from "../bots/BotChats.ts";
+import { botStanding } from "../bots/botInstructions.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
@@ -148,6 +150,7 @@ export const layerFromProjectStore: Layer.Layer<
     const { managedPolicy } = serverSettings;
     const maxRuntimeMode = managedPolicy?.limits?.maxRuntimeMode;
     const superAgent = yield* SuperAgentMode.SuperAgentMode;
+    const bots = yield* BotChats.BotChats;
     const access = yield* AgentFolderAccess;
     return RuntimePolicyV2.of({
       resolve: Effect.fn("RuntimePolicyV2.resolve")(function* (input) {
@@ -182,12 +185,16 @@ export const layerFromProjectStore: Layer.Layer<
               }),
             ),
           ));
-        const { runtimeMode } = yield* SuperAgentMode.effective(superAgent, input.thread);
+        const bot = yield* bots.of(input.thread);
+        const { runtimeMode } = yield* SuperAgentMode.effective(superAgent, bots, input.thread);
         const policy = {
           runtimeMode: providerRuntimeMode(runtimeMode, supportedRuntimeModes),
           interactionMode: input.thread.interactionMode,
           cwd,
           ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
+          ...(bot === null || !bot.own
+            ? {}
+            : { standing: botStanding({ ...bot, isRoutine: bot.taskId !== null }) }),
         };
         const noteAccess = (folders: ReadonlyArray<string>) =>
           access.note(folders, policy.runtimeMode, input.thread.id).pipe(

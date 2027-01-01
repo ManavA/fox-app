@@ -1186,6 +1186,12 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
       workspaceInstructions === ""
         ? undefined
         : { t3_code_workspace: { kind: "application" as const, value: workspaceInstructions } };
+    const standingContext = Object.fromEntries(
+      (input.runtimePolicy.standing ?? []).map(({ key, text }) => [
+        key,
+        { kind: "application" as const, value: text },
+      ]),
+    );
     const turnSandbox = codexTurnSandbox(input.runtimePolicy, sandboxPolicy, input.stateAccess);
     const supervisedContext =
       writesAfterApproval(input.runtimePolicy) &&
@@ -1202,9 +1208,16 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
       t3Context === undefined &&
       workspaceContext === undefined &&
       supervisedContext === undefined &&
+      Object.keys(standingContext).length === 0 &&
       Object.keys(appContext).length === 0
         ? undefined
-        : { ...t3Context, ...workspaceContext, ...supervisedContext, ...appContext };
+        : {
+            ...t3Context,
+            ...workspaceContext,
+            ...supervisedContext,
+            ...standingContext,
+            ...appContext,
+          };
     return yield* decodeCodexTurnStartParams({
       threadId: input.nativeThreadId,
       input: input.codexInput,

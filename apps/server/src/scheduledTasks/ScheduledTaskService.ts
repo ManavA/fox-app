@@ -74,6 +74,8 @@ import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { botPrompt, eventLines } from "../bots/botEvents.ts";
+import { makeBotRuns, ROUTINE_ON_BOT_PAGE } from "../bots/botRuns.ts";
 import { LinkedWork, WorkOrigin } from "../auth/WorkOrigin.ts";
 import { stopRunOf } from "../pairing/clientWork.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -322,6 +324,7 @@ interface ScheduledTaskRow {
   readonly when_asleep: string | null;
   readonly gate_when: string | null;
   readonly gate_printed: string | null;
+  readonly bot_id: string | null;
   readonly webhook_token: string | null;
   readonly webhook_secret: string | null;
 }
@@ -572,6 +575,7 @@ const decodeRow = Effect.fnUntraced(
       ...(row.gate_script === null ? {} : { gateScript: row.gate_script }),
       ...(row.when_asleep === null ? {} : { whenAsleep: row.when_asleep }),
       ...(row.gate_when === null ? {} : { gateWhen: row.gate_when }),
+      ...(row.bot_id === null ? {} : { botId: row.bot_id }),
       ...(webhook === undefined ? {} : { webhook }),
     });
   },
@@ -646,6 +650,16 @@ export const layer = Layer.effect(
     const readWebhookOrigin = yield* ScheduledTaskWebhookOrigin;
     const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
     const processRunner = yield* Effect.serviceOption(ProcessRunner.ProcessRunner);
+    const botRuns = yield* makeBotRuns;
+    const botFailure = (taskId: ScheduledTaskId) => (cause: unknown) =>
+      taskError("Could not read the Bot of a routine.", { taskId, cause });
+    const requireOpen = (taskId: ScheduledTaskId) =>
+      botRuns.isClosed(taskId).pipe(
+        Effect.mapError(botFailure(taskId)),
+        Effect.flatMap((closed) =>
+          closed ? taskError(ROUTINE_ON_BOT_PAGE, { taskId }) : Effect.void,
+        ),
+      );
     // Scratch, and a plain folder holding no repository, cannot hold a worktree; a plain
     // folder that holds repositories gets a task folder, as a hand-started thread does.
     // Checked at fire time too: rows saved before this fallback, or whose folder has
@@ -732,6 +746,7 @@ export const layer = Layer.effect(
         when_asleep,
         gate_when,
         gate_printed,
+        bot_id,
         webhook_token,
         webhook_secret
       FROM scheduled_tasks
@@ -1809,10 +1824,23 @@ export const layer = Layer.effect(
           yield* notifyChanged;
           return { task: active, threadId: null, dispatchFailed: false };
         }
+        const bot = yield* botRuns.of(active.id).pipe(Effect.mapError(botFailure(active.id)));
+        const skipForBot = (kind: "bot_paused" | "bot_busy" | "bot_limit") =>
+          rescheduleMissedRun(active, startedAt, kind, undefined, { kind }).pipe(
+            Effect.as({ task: active, threadId: null, dispatchFailed: false }),
+          );
+        if (bot?.paused === true) {
+          return trigger === "scheduled"
+            ? yield* skipForBot("bot_paused")
+            : yield* taskError("The Bot is paused.", { taskId: active.id });
+        }
         // A thread that stays busy would otherwise collect one copy of the
         // prompt per interval. A failed read falls through to the normal send.
         const checksQueuedRun =
-          trigger === "scheduled" && active.schedule.type !== "once" && active.threadId !== null;
+          trigger === "scheduled" &&
+          bot === null &&
+          active.schedule.type !== "once" &&
+          active.threadId !== null;
         if (checksQueuedRun && active.threadId !== null) {
           const threadId = ThreadId.make(active.threadId);
           // A promoted message has left the queue. Check delivery first so a declined steer
@@ -1881,15 +1909,31 @@ export const layer = Layer.effect(
           }
         }
         let check: CheckOutcome | undefined;
+        let news: ReadonlyArray<string> | null = null;
         let printedBefore: string | null = null;
         // Run now and webhook deliveries are explicit requests, so only timed runs check first.
         if (trigger === "scheduled" && active.gateScript !== undefined) {
-          const ran = yield* checkTask(active, active.gateScript);
+          const checked = yield* checkTask(active, active.gateScript);
           printedBefore = yield* lastPrinted(active.id);
+          const lines =
+            bot === null || checked.outcome !== "passed"
+              ? null
+              : eventLines(bot.when, checked.output);
+          const ran = lines === null ? checked : { ...checked, printed: lines.join("\n") };
+          if (lines !== null) {
+            const before = new Set(printedBefore?.split("\n"));
+            news = printedBefore === null ? [] : lines.filter((line) => !before.has(line));
+            // The first look only remembers what is there, and what went away starts nothing.
+            if (news.length === 0 && ran.printed !== printedBefore) {
+              yield* sql`
+                UPDATE scheduled_tasks SET gate_printed = ${ran.printed} WHERE task_id = ${active.id}
+              `.pipe(Effect.mapError(botFailure(active.id)));
+            }
+          }
           const unchanged =
             active.gateWhen === "changed" &&
             ran.outcome === "passed" &&
-            ran.printed === printedBefore;
+            (news === null ? ran.printed === printedBefore : news.length === 0);
           check = ran;
           if (ran.outcome !== "passed" || unchanged) {
             const failure = ran.outcome === "failed" ? (ran.detail ?? "") : undefined;
@@ -1905,6 +1949,23 @@ export const layer = Layer.effect(
             );
             return { task: active, threadId: null, dispatchFailed: false };
           }
+        }
+        if (bot !== null) {
+          const busy =
+            active.threadId !== null &&
+            (yield* botRuns.isBusy(active.threadId).pipe(Effect.mapError(botFailure(active.id))));
+          if (busy) {
+            return trigger === "scheduled"
+              ? yield* skipForBot("bot_busy")
+              : yield* taskError("The last run of this routine has not ended.", {
+                  taskId: active.id,
+                });
+          }
+          if (
+            trigger === "scheduled" &&
+            (yield* botRuns.isSpent(bot, startedAt).pipe(Effect.mapError(botFailure(active.id))))
+          )
+            return yield* skipForBot("bot_limit");
         }
         // A pause or edit while the checks above awaited wins; the next poll reads the saved task.
         if (
@@ -1957,9 +2018,11 @@ export const layer = Layer.effect(
         const commandId = CommandId.make(`scheduled-task:${fireKey}`);
         const messageId = MessageId.make(`scheduled-task-message:${fireKey}`);
         const prompt =
-          check === undefined || active.gateScript === undefined
-            ? (webhook?.prompt ?? active.prompt)
-            : promptWithCheckOutput(active.prompt, active.gateScript, check);
+          bot !== null
+            ? botPrompt(active.prompt, bot.when, news)
+            : check === undefined || active.gateScript === undefined
+              ? (webhook?.prompt ?? active.prompt)
+              : promptWithCheckOutput(active.prompt, active.gateScript, check);
         const threadMode = scheduledTaskThreadMode(active);
 
         const boundThreadId = active.threadId === null ? null : ThreadId.make(active.threadId);
@@ -1984,6 +2047,8 @@ export const layer = Layer.effect(
               attachments: [],
               mode: boundMode,
               ...(threadMode === "fresh_session" ? { freshContext: true } : {}),
+              // A Bot's agent is chosen on its page, not in the routine's chat.
+              ...(bot === null ? {} : { modelSelection: active.modelSelection }),
               createdBy: active.createdBy,
               creationSource: active.creationSource,
             })
@@ -2007,10 +2072,18 @@ export const layer = Layer.effect(
         const dispatch =
           boundThreadId === null
             ? yield* Effect.exit(
-                resolveWorkspaceStrategy(active.projectId, active.workspaceStrategy).pipe(
-                  Effect.flatMap((workspaceStrategy) =>
+                Effect.all([
+                  resolveWorkspaceStrategy(active.projectId, active.workspaceStrategy),
+                  bot === null
+                    ? Effect.undefined
+                    : Effect.flatMap(random.uuidV4(), (uuid) =>
+                        botRuns.nameChat(bot, active.id, uuid),
+                      ),
+                ]).pipe(
+                  Effect.flatMap(([workspaceStrategy, threadId]) =>
                     threadLaunch.launch({
                       commandId,
+                      ...(threadId === undefined ? {} : { threadId }),
                       projectId: active.projectId,
                       title: active.title,
                       titleRenamed: true,
@@ -2717,6 +2790,7 @@ export const layer = Layer.effect(
         (input.commandId
           ? scheduledTaskIdForCommand(input.commandId)
           : ScheduledTaskId.make(`scheduled-task:${uuid}`));
+      yield* requireOpen(id);
       // Look up by the *resolved* id so idempotent creates (commandId replays)
       // keep their run history, and so real load failures propagate instead
       // of silently resetting an existing row.
@@ -3030,6 +3104,7 @@ export const layer = Layer.effect(
     const setEnabled: ScheduledTaskService["Service"]["setEnabled"] = Effect.fn(
       "ScheduledTaskService.setEnabled",
     )(function* (input) {
+      yield* requireOpen(input.id);
       const origin = yield* readWebhookOrigin;
       const existing = yield* findTask(input.id, origin);
       if (existing !== null && existing.enabled === input.enabled) return { task: existing };
@@ -3079,7 +3154,8 @@ export const layer = Layer.effect(
       );
 
     const deleteTask: ScheduledTaskService["Service"]["delete"] = (input) =>
-      deleteRow(input.id).pipe(
+      requireOpen(input.id).pipe(
+        Effect.andThen(deleteRow(input.id)),
         Effect.andThen(forgetWebhookTask(input.id)),
         Effect.andThen(notifyChanged),
         Effect.as({ id: input.id }),
@@ -3145,6 +3221,7 @@ export const layer = Layer.effect(
     const runNow: ScheduledTaskService["Service"]["runNow"] = Effect.fn(
       "ScheduledTaskService.runNow",
     )(function* (input: ScheduledTaskRunNowInput) {
+      yield* requireOpen(input.id);
       const task = yield* loadTask(input.id);
       if (task.schedule.type === "webhook") {
         return yield* taskError("Webhook tasks run when their URL receives a request.", {

@@ -140,6 +140,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   goals: Schema.optionalKey(Schema.Boolean),
   /** Keeps plans that run across projects; hide them where absent. */
   plans: Schema.optionalKey(Schema.Boolean),
+  /** Keeps saved helpers with a role, a lasting chat and routines; hide them where absent. */
+  bots: Schema.optionalKey(Schema.Boolean),
   otlpEndpointCheck: Schema.optionalKey(Schema.Boolean),
   /** Settings patches take `{ update }` text generator entries; older servers reject them. */
   textGeneratorUpdates: Schema.optionalKey(Schema.Boolean),

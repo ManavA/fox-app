@@ -324,6 +324,8 @@ export const ScheduledTask = Schema.Struct({
   gateScript: Schema.optional(TrimmedNonEmptyString),
   /** Absent: `succeeds`. */
   gateWhen: Schema.optional(ScheduledTaskGateWhen),
+  /** The Bot whose routine it is. Only the Bot's page changes it. */
+  botId: Schema.optional(Schema.String),
   /** Absent on tasks saved before the choice existed; they skip. */
   whenAsleep: Schema.optional(ScheduledTaskWhenAsleep),
   webhook: Schema.optional(ScheduledTaskWebhookEndpoint),

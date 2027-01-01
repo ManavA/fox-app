@@ -210,6 +210,8 @@ export interface McpInvocationScope {
   readonly deepestWorker?: boolean;
   /** The person turned on Super agent mode, and it covers the calling thread. */
   readonly superAgent?: boolean;
+  /** The calling thread is a chat of a Bot, which keeps notes. */
+  readonly bot?: boolean;
   /** True while Labs → Thread groups is on here; `/mcp` reads it per request. Unset is off. */
   readonly threadGroups?: boolean;
   /**
@@ -287,6 +289,13 @@ export const hiddenWithoutFullAccess = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope === undefined || (scope.thread !== undefined && scope.fullAccess !== false);
+};
+
+/** `McpSchema.EnabledWhen` for what only a Bot has. The handler refuses others too. */
+export const botsOnly = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope === undefined || (scope.thread !== undefined && scope.bot === true);
 };
 
 /** Agent groups: hidden from a worker that may start no workers of its own. */

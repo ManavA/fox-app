@@ -109,6 +109,7 @@ import {
   PI_T3_COMPACTION_POINT_COMMAND,
   PI_T3_COMPACTION_POINT_STATUS,
   PI_T3_INLINE_CONTEXT_COMMAND,
+  T3_PI_STANDING_FILE_ENV,
   PI_T3_PREPARED_COMPACTION_COMMAND,
   PI_T3_SERVICE_TIER_COMMAND,
 } from "./mcpExtensionSource.ts";
@@ -519,6 +520,12 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
         (yield* sessionHeaderNamesCwd(input.initialNativeThreadId))
           ? input.initialNativeThreadId
           : undefined;
+      const standingFile = yield* provideCacheFs(
+        fileSystem
+          .makeTempFileScoped({ prefix: "fox-pi-standing-" })
+          .pipe(Effect.provideService(Scope.Scope, scope)),
+      );
+      let writtenStanding = "";
       const startConnection = Effect.fnUntraced(function* (sessionPath?: string) {
         const connectionScope = yield* Scope.fork(scope, "sequential");
         return yield* Effect.gen(function* () {
@@ -529,6 +536,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
               ...options.environment,
               ...ProviderAdapter.runtimePolicyEnvironment(input.runtimePolicy),
               T3CODE_THREAD_ID: input.threadId,
+              [T3_PI_STANDING_FILE_ENV]: standingFile,
             },
             mcpSession,
             extensionPath,
@@ -4389,6 +4397,19 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
               turnInput.message.creationSource === "provider";
             if (!continuation) yield* applySelection(turnInput.modelSelection);
             yield* syncBackgroundCompaction(continuation);
+            const standing = (turnInput.runtimePolicy.standing ?? [])
+              .map(({ text }) => text)
+              .join("\n\n");
+            if (standing !== writtenStanding) {
+              yield* fileSystem
+                .writeFileString(standingFile, standing)
+                .pipe(
+                  Effect.mapError((cause) =>
+                    protocolError("Could not write the chat's standing texts", cause),
+                  ),
+                );
+              writtenStanding = standing;
+            }
             if (turnInput.appThread.title !== appliedSessionName) {
               yield* request({
                 type: "set_session_name",

@@ -1,3 +1,4 @@
+import * as BotChats from "../bots/BotChats.ts";
 import type { ResolvedTarget } from "../pullRequest/pullRequestTarget.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
@@ -430,6 +431,7 @@ const make = Effect.gen(function* () {
   // The administrator's limit, fixed for the server's life as it is where turns start.
   const maxRuntimeMode = serverSettings.managedPolicy?.limits?.maxRuntimeMode;
   const superAgent = yield* SuperAgentMode.SuperAgentMode;
+  const bots = yield* BotChats.BotChats;
   /**
    * Whether the project's own code may run for this preparation. An agent has it run only from a
    * thread in Full access: the thread it asked from, or the one being prepared when it named
@@ -453,7 +455,7 @@ const make = Effect.gen(function* () {
       input.linkOrigin,
       asker === null
         ? { runtimeMode: "approval-required", interactionMode: "default" }
-        : yield* SuperAgentMode.effective(superAgent, asker),
+        : yield* SuperAgentMode.effective(superAgent, bots, asker),
       maxRuntimeMode,
     );
   });

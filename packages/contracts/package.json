@@ -111,6 +111,7 @@
     "./vcs": "./src/vcs.ts",
     "./goal": "./src/goal.ts",
     "./commander": "./src/commander.ts",
+    "./bots": "./src/bots.ts",
     "./swarm": "./src/swarm.ts",
     "./workflow": "./src/workflow.ts",
     "./workspaceFolders": "./src/workspaceFolders.ts",

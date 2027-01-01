@@ -130,6 +130,9 @@ import * as TerminalManager from "./terminal/Manager.ts";
 import * as McpHttpServer from "./mcp/McpHttpServer.ts";
 import * as PeerForwarding from "./peer/PeerForwarding.ts";
 import * as RemoteDelegation from "./peer/RemoteDelegation.ts";
+import * as BotChats from "./bots/BotChats.ts";
+import * as Bots from "./bots/Bots.ts";
+import * as BotStore from "./bots/BotStore.ts";
 import * as Commander from "./commander/Commander.ts";
 import * as PlanStore from "./commander/PlanStore.ts";
 import * as Goals from "./goals/Goals.ts";
@@ -694,6 +697,7 @@ const layerComputerControl = TaskRecorder.layer.pipe(
   Layer.provideMerge(ComputerControl.layer),
   Layer.provide(ComputerHelper.layer),
   Layer.provideMerge(SuperAgentMode.layer),
+  Layer.provideMerge(BotChats.layer.pipe(Layer.provide(layerPersistence))),
   Layer.provide(DesktopComputerChannel.layer),
   Layer.provide(layerServerSettings),
 );
@@ -1281,7 +1285,8 @@ const layerMakeRoutes = Layer.mergeAll(
       PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
       Layer.mergeAll(
         Goals.layer.pipe(Layer.provide(ProcessRunner.layer)),
-        Commander.layerLooks.pipe(
+        Layer.merge(Commander.layerLooks, Bots.layerWatch).pipe(
+          Layer.provideMerge(Bots.layer.pipe(Layer.provide(BotStore.layer))),
           Layer.provideMerge(Commander.layer.pipe(Layer.provide(PlanStore.layer))),
         ),
         RunStepsRpc.layerServices.pipe(Layer.provideMerge(RunStepRecorder.layer)),
