@@ -1,10 +1,35 @@
 import Foundation
 
-#if os(macOS)
-  package let clientLabel = "Fox on this Mac"
-#else
-  package let clientLabel = "Fox on this device"
+#if canImport(UIKit)
+  import UIKit
 #endif
+
+/// What this app says about itself when it pairs.
+package struct ClientIdentity: Equatable, Sendable {
+  package let label, deviceType, os, userAgent: String
+
+  package static func phone(name: String, model: String, tablet: Bool, system: String, app: String) -> Self {
+    // Without a special right, the system gives the model instead of the name that the person chose.
+    Self(label: name.isEmpty || name == model ? "Fox on " + model : name, deviceType: tablet ? "tablet" : "mobile",
+      os: "iOS", userAgent: "Fox/\(app) (\(model); iOS \(system))")
+  }
+
+  package static func mac(system: String, app: String) -> Self {
+    Self(label: "Fox on this Mac", deviceType: "desktop", os: "macOS", userAgent: "Fox/\(app) (Macintosh; macOS \(system))")
+  }
+
+  @MainActor package static var current: Self {
+    let app = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+    #if canImport(UIKit)
+      let device = UIDevice.current
+      return phone(name: device.name, model: device.model, tablet: device.userInterfaceIdiom == .pad,
+        system: device.systemVersion, app: app)
+    #else
+      let system = ProcessInfo.processInfo.operatingSystemVersion
+      return mac(system: "\(system.majorVersion).\(system.minorVersion)", app: app)
+    #endif
+  }
+}
 
 public enum FoxClientError: Error, Equatable {
   case invalidEndpoint, needsPairing
@@ -111,11 +136,12 @@ actor SignIn {
 
   private func fetch<T: Decodable>(
     _ path: String, token: String? = nil, form: Data? = nil, json: Data? = nil,
-    method: String? = nil
+    method: String? = nil, agent: String? = nil
   )
     async throws -> T
   {
     var req = URLRequest(url: endpoint.base.appending(path: path), timeoutInterval: 12)
+    if let agent { req.setValue(agent, forHTTPHeaderField: "User-Agent") }
     if let token {
       req.httpMethod = method ?? (path == "api/auth/session" ? "GET" : "POST")
       req.setValue(
@@ -147,15 +173,17 @@ actor SignIn {
   }
 
   private func exchange(_ value: String, renew: Bool = false) async throws -> SessionGrant {
+    let client = await ClientIdentity.current
     var form = URLComponents()
     form.queryItems = [
       .init(name: "grant_type", value: Wire.grant), .init(name: "subject_token", value: value),
       .init(name: "subject_token_type", value: renew ? Wire.access : Wire.bootstrap),
       .init(name: "requested_token_type", value: Wire.access),
-      .init(name: "client_label", value: clientLabel),
+      .init(name: "client_label", value: client.label), .init(name: "client_device_type", value: client.deviceType),
+      .init(name: "client_os", value: client.os),
     ]
     let body = form.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
-    let result: WireToken = try await fetch("oauth/token", form: body?.data(using: .utf8))
+    let result: WireToken = try await fetch("oauth/token", form: body?.data(using: .utf8), agent: client.userAgent)
     guard result.token_type == (proof == nil ? "Bearer" : "DPoP"), result.expires_in > 0 else {
       throw FoxClientError.needsPairing
     }
