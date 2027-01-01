@@ -129,6 +129,7 @@
         again: .milliseconds(30))
       var ended = false
       permissions.onEnd = { ended = true }
+      defer { permissions.leave() }
       permissions.allow("notifications", onward: true)
       await until { permissions.isOpen }
       try await Task.sleep(for: .milliseconds(150))
@@ -136,6 +137,24 @@
       allowed = true
       await until { ended }
       #expect(ended)
+    }
+
+    @Test func aGrantWhileTheCardOpensCountsToo() async throws {
+      let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      try "#!/bin/sh\n[ \"$1\" = --permissions ] && { echo '{\"accessibility\":true,\"screen\":true,\"disk\":true}'; exit; }\nwhile IFS= read -r line; do case \"$line\" in *finish*) exit 0;; esac; done\n"
+        .write(to: folder, atomically: false, encoding: .utf8)
+      try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+      defer { try? FileManager.default.removeItem(at: folder) }
+      for id in ["notifications", "accessibility"] {
+        let permissions = EnginePermissions(helper: folder, defaults: try #require(UserDefaults(suiteName: UUID().uuidString)),
+          system: .init(notifications: { (true, false) }, microphone: { (false, true) }), again: .milliseconds(30))
+        defer { permissions.leave() }
+        var ended = false
+        permissions.onEnd = { ended = true }
+        permissions.allow(id, onward: true)
+        await until { ended }
+        #expect(ended)
+      }
     }
 
     @Test func aQuestionWithoutAnAnswerDoesNotBlockTheCard() async throws {

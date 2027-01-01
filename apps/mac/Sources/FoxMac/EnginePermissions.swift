@@ -281,6 +281,8 @@
       ask(walk.focus, in: card)
       send(setup, to: card)
       focus(walk.focus)
+      // The grant can arrive while the card opens.
+      if states[walk.focus] == "Granted" { advance(after: walk.focus, in: card) }
       Task { [weak self] in
         do {
           for try await line in stdout.fileHandleForReading.bytes.lines {
