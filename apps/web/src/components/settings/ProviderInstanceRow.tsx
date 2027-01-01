@@ -1,6 +1,6 @@
 import type { ProviderInstanceConfig } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { ArrowUpCircleIcon, InfoIcon } from "lucide-react";
 
 import { cn } from "../../lib/utils";
@@ -44,6 +44,7 @@ export function ProviderInstanceRow({
   readonly onSelect: () => void;
 }) {
   const m = useMessages();
+  const gt = useGT();
   const { name, enabled, tone, summary, version, versionLabel, hasCompatibilityWarning } =
     providerInstanceView({ instance, provider, projectOverride, isUpdateDispatching }, m);
   // Next to a green dot, the plan alone says it is signed in.
@@ -99,6 +100,11 @@ export function ProviderInstanceRow({
             </>
           ) : null}
         </span>
+        {provider?.executable ? (
+          <span className="block truncate text-xs text-muted-foreground">
+            {provider.executable.source === "bundled" ? gt`Comes with Fox` : gt`From this computer`}
+          </span>
+        ) : null}
         <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <span
             aria-hidden

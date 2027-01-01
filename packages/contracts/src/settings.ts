@@ -1760,6 +1760,8 @@ export const FoxSkillOrder = Schema.Literals(["fox-first", "only-pack", "both"])
 export type FoxSkillOrder = typeof FoxSkillOrder.Type;
 const FoxSkillChoice = Schema.Union([Schema.Boolean, FoxSkillOrder]);
 
+export const DEFAULT_FOXDB_FOR_AGENTS = true;
+
 export const ServerSettings = Schema.Struct({
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
@@ -1879,7 +1881,9 @@ export const ServerSettings = Schema.Struct({
   ),
   idleCompaction: Schema.optionalKey(IdleCompactionMode),
   /** Fox gives every agent fox-db, unless that agent or `mcpServers` already has it. */
-  foxdbForAgents: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  foxdbForAgents: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_FOXDB_FOR_AGENTS)),
+  ),
   nativeTerminalFoxTools: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Fox skills for every agent. The key dates from when only Claude had them. */
   claudeFoxDevEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),

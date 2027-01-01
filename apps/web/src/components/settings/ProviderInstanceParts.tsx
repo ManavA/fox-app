@@ -20,6 +20,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderInstanceConfig } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { resolveProviderInstanceEnabled } from "@t3tools/contracts/settings";
+import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 import { T, useGT } from "gt-react";
 import { CheckIcon, DownloadIcon, LayersIcon } from "lucide-react";
 
@@ -100,6 +101,60 @@ export function ProviderTitleIcon({ instance }: { readonly instance: ProviderIns
       size="compact"
       iconClassName="size-4 text-foreground/80"
     />
+  );
+}
+
+export function ProviderExecutableDetails({
+  executable,
+  version,
+  onChoose,
+}: {
+  readonly executable: NonNullable<ServerProvider["executable"]>;
+  readonly version: string | null;
+  readonly onChoose?: ((path: string) => void) | undefined;
+}) {
+  const gt = useGT();
+  const source = executable.source === "bundled" ? gt`Comes with Fox` : gt`From this computer`;
+  return (
+    <div className="space-y-2 px-3 py-2 text-sm sm:px-4">
+      <p className="font-medium">{gt`Program in use`}</p>
+      <p className="text-muted-foreground">{version ? `${source} · ${version}` : source}</p>
+      <code dir="ltr" className="block wrap-anywhere text-xs">
+        {executable.path}
+      </code>
+      {executable.alternatives?.length ? (
+        <ul className="divide-y">
+          {executable.alternatives.map((candidate) => {
+            const candidateVersion = candidate.version;
+            const newer =
+              version !== null &&
+              candidateVersion !== null &&
+              parseSemver(version) !== null &&
+              parseSemver(candidateVersion) !== null &&
+              compareSemverVersions(candidateVersion, version) > 0;
+            return (
+              <li key={candidate.path} className="flex flex-wrap items-center gap-2 py-2">
+                <div className="min-w-0 flex-1">
+                  <p className="text-muted-foreground">
+                    {newer
+                      ? gt`Newer version on this computer · ${{ version: candidateVersion }}`
+                      : (candidateVersion ?? gt`From this computer`)}
+                  </p>
+                  <code dir="ltr" className="block wrap-anywhere text-xs">
+                    {candidate.path}
+                  </code>
+                </div>
+                {onChoose ? (
+                  <Button size="xs" variant="outline" onClick={() => onChoose(candidate.path)}>
+                    {gt`Use this program`}
+                  </Button>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+    </div>
   );
 }
 

@@ -259,7 +259,7 @@ it("says that notes need FoxDB instead of offering to write one", async () => {
   );
   await using _app = await open("/memory");
   show("memory", 0);
-  await expect.element(card.getByText(/^Install FoxDB first/u)).toBeVisible();
+  await expect.element(card.getByText(/^Check FoxDB in Settings/u)).toBeVisible();
   await expect.element(card.getByRole("button", { name: "Next" })).toBeVisible();
   expect(card.getByRole("button", { name: "Write a note" }).query()).toBeNull();
   expect(card.getByRole("button", { name: "Show the place again" }).query()).toBeNull();

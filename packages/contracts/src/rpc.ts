@@ -2406,6 +2406,8 @@ export const FoxdbSelection = Schema.Struct({
   version: Schema.NullOr(Schema.String),
   /** Version of the older installed foxdb that the bundled copy can replace. */
   outdated: Schema.NullOr(Schema.String),
+  /** This server can repair its bundled copy without replacing other installations. */
+  repairable: Schema.optionalKey(Schema.Boolean),
   /** The installed foxdb has this version number too, but is another build that the person may replace. */
   otherBuild: Schema.optionalKey(Schema.Boolean),
   /** foxdb's folder is out of reach, so foxdb is off until it is back. */
@@ -2468,7 +2470,7 @@ export class FoxdbUpdateError extends Schema.TaggedError<FoxdbUpdateError>()("Fo
 
 const WsFoxdbUpdateRpc = Rpc.make(WS_METHODS.foxdbUpdate, {
   payload: Schema.Struct({}),
-  success: Schema.Struct({ backup: Schema.String }),
+  success: Schema.Struct({ backup: Schema.optionalKey(Schema.String) }),
   error: Schema.Union([FoxdbUpdateError, EnvironmentAuthorizationError]),
 });
 

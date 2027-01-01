@@ -23,6 +23,8 @@ import { useSearchableSetting } from "./settingsSearch";
 
 export interface FoxAgentLine extends FoxAgent {
   readonly name: string;
+  readonly version?: ServerProvider["version"] | undefined;
+  readonly executable?: ServerProvider["executable"];
 }
 
 /** What each agent gets from Fox, with the reason when it gets nothing. */
@@ -42,7 +44,7 @@ export function FoxAgentLines({
     settings: gt`FoxDB from Fox settings`,
     own: gt`Own FoxDB`,
     off: gt`FoxDB off`,
-    missing: gt`FoxDB missing`,
+    missing: gt`FoxDB could not start`,
     broken: gt`FoxDB did not answer. The agent works without it.`,
     away: gt`FoxDB folder missing`,
     external: gt`Own OpenCode server`,
@@ -64,6 +66,16 @@ export function FoxAgentLines({
         >
           <div className="min-w-0 space-y-0.5">
             <p className="font-medium">{agent.name}</p>
+            {agent.executable ? (
+              <p className="flex flex-wrap items-baseline gap-x-2 text-muted-foreground">
+                <span>
+                  {agent.executable.source === "bundled"
+                    ? gt`Comes with Fox`
+                    : gt`From this computer`}
+                </span>
+                {agent.version ? <span className="tabular-nums">{agent.version}</span> : null}
+              </p>
+            ) : null}
             <p className="text-muted-foreground">{foxdb[agent.foxdb]}</p>
             {agent.skills === "external" || (agent.skillPack && agent.skills !== "own") ? null : (
               <p className="text-muted-foreground">{skills[agent.skills]}</p>
@@ -110,6 +122,8 @@ const nameOf = (agent: FoxAgent, providers: ReadonlyArray<ServerProvider>): FoxA
   return {
     ...agent,
     name: provider?.displayName ?? agent.instanceId,
+    version: provider?.installedVersion ?? provider?.version,
+    executable: provider?.executable,
   };
 };
 
@@ -175,6 +189,7 @@ export function FoxAgentSettings({
     <>
       <SettingsRow
         {...searchableSetting("fox-db-agents")}
+        description={gt`FoxDB helps agents find project code and use saved notes. Ask in chat as usual.`}
         control={
           <Switch
             checked={settings.foxdbForAgents}
@@ -182,7 +197,7 @@ export function FoxAgentSettings({
             onCheckedChange={(checked) =>
               updateSettings({ foxdbForAgents: checked }, { onSaved: check })
             }
-            aria-label={gt`fox-db for every agent`}
+            aria-label={gt`FoxDB for agents`}
           />
         }
       />

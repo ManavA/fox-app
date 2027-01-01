@@ -75,21 +75,48 @@ export function FoxdbInstallHelp({
   readonly environmentId: EnvironmentId;
   readonly onCheck?: (() => void) | undefined;
 }) {
-  const { selection, refresh } = useFoxdbSelection(environmentId);
+  const gt = useGT();
+  const m = useMessages();
+  const { status, selection, refresh } = useFoxdbSelection(environmentId);
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const canRun = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
+  const canRepair = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  const repair = useAtomCommand(projectEnvironment.foxdbUpdate, { reportFailure: false });
   const [installing, setInstalling] = useState(false);
+  const [repairing, setRepairing] = useState(false);
+  const [repairError, setRepairError] = useState<string | null>(null);
   const check = () => {
     refresh();
     onCheck?.();
   };
+  const repairBundle = async () => {
+    setRepairing(true);
+    setRepairError(null);
+    try {
+      const result = await repair({ environmentId, input: {} });
+      if (result._tag === "Success") check();
+      else if (!isAtomCommandInterrupted(result)) {
+        setRepairError(thrownErrorMessage(squashAtomCommandFailure(result), m));
+      }
+    } finally {
+      setRepairing(false);
+    }
+  };
+  if (status === null) return null;
   return (
     <>
       <FoxdbInstallText
         bundled={selection !== null}
         onInstall={canRun && config !== null && !installing ? () => setInstalling(true) : null}
         onCheck={check}
+        onRepair={selection?.repairable && canRepair ? () => void repairBundle() : undefined}
+        repairing={repairing}
       />
+      {repairError !== null ? (
+        <p role="alert">
+          {gt`Could not repair FoxDB.`} {repairError}
+        </p>
+      ) : null}
       {installing && config !== null ? (
         <div className="w-full">
           <AgentInstallTerminal
@@ -149,18 +176,22 @@ export function FoxdbInstallText({
   bundled,
   onInstall,
   onCheck,
+  onRepair,
+  repairing = false,
 }: {
   readonly bundled: boolean;
   /** Null where this device may not run commands on that computer. */
   readonly onInstall: (() => void) | null;
   readonly onCheck: () => void;
+  readonly onRepair?: (() => void) | undefined;
+  readonly repairing?: boolean;
 }) {
   const gt = useGT();
   return (
     <>
       <p>
         {bundled
-          ? gt`FoxDB could not start. Restart Fox on that computer.`
+          ? gt`Fox could not start the FoxDB that comes with it.`
           : gt`FoxDB lets agents find code at once and remember what you tell them.`}
       </p>
       {bundled || onInstall !== null ? null : (
@@ -174,8 +205,8 @@ export function FoxdbInstallText({
             {gt`Install FoxDB`}
           </Button>
         )}
-        <Button size="sm" variant="outline" onClick={onCheck}>
-          {gt`Check again`}
+        <Button size="sm" variant="outline" onClick={onRepair ?? onCheck} disabled={repairing}>
+          {repairing ? gt`Repairing…` : onRepair ? gt`Repair` : gt`Check again`}
         </Button>
       </div>
     </>
@@ -215,7 +246,7 @@ export function FoxdbUpdateNotice({
   );
 }
 
-type FoxdbUpdateOutcome = { readonly backup: string } | { readonly error: string | null };
+type FoxdbUpdateOutcome = { readonly backup?: string } | { readonly error: string | null };
 
 export function FoxdbUpdateCard({
   selection,
@@ -245,8 +276,9 @@ export function FoxdbUpdateCard({
   };
 
   const outdated = selection?.outdated ?? null;
-  const forTerminal = offerTerminal && selection?.source === "bundled" && outdated === null;
-  if (outcome !== null && "backup" in outcome) {
+  const forTerminal =
+    offerTerminal && selection?.source === "bundled" && !selection.repairable && outdated === null;
+  if (outcome !== null && !("error" in outcome) && outcome.backup !== undefined) {
     return installed ? (
       <p role="status" className={className}>
         {gt`Installed. Run ${{ command: "~/.foxdb/bin/fox" }} in a terminal, or add that folder to your PATH.`}
