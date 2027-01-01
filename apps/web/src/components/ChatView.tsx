@@ -4413,6 +4413,15 @@ export default function ChatView(props: ChatViewProps) {
           stopShortcut: stopShortcutLabel,
         }
       : null;
+
+  const liveActivityIndicator =
+    liveActivity === null ? null : (
+      <LiveChatActivity
+        {...liveActivity}
+        terminal={terminalLook}
+        onStop={terminalLook && canInterruptRunningThread ? onInterruptStable : undefined}
+      />
+    );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronizes panel content with the workspace pane the user selected
   useLayoutEffect(() => {
     if (!activeThreadRef || !workspacePanelVisible || workspacePanelKind === null) return;
@@ -5330,21 +5339,7 @@ export default function ChatView(props: ChatViewProps) {
                         workers={workerGroups}
                         renderWorkers={(groups) => renderWorkerGroups(true, groups)}
                         workflow={activeThread.workflowRun ?? null}
-                        fallback={
-                          liveActivity === null ? null : (
-                            <LiveChatActivity
-                              {...liveActivity}
-                              {...(terminalLook
-                                ? {
-                                    terminal: true,
-                                    onStop: canInterruptRunningThread
-                                      ? onInterruptStable
-                                      : undefined,
-                                  }
-                                : {})}
-                            />
-                          )
-                        }
+                        fallback={liveActivityIndicator}
                         onStop={
                           terminalLook && liveActivity !== null && canInterruptRunningThread
                             ? onInterruptStable
@@ -5357,7 +5352,9 @@ export default function ChatView(props: ChatViewProps) {
                         onOpenChange={setProgressOpen}
                         onClose={onProgressClose}
                       />
-                    ) : null}
+                    ) : (
+                      liveActivityIndicator
+                    )}
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                         <ComposerSurface.Host
