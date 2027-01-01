@@ -24,6 +24,8 @@ struct QueuedPromptEdit: Codable, Equatable {
   let run: String
   let previousText: String
   let text: String
+  /// Only in a saved edit, where `text` has the new words: the words of the message when the edit began.
+  var original: String? = nil
 }
 
 enum ComposerAvailability: Equatable {

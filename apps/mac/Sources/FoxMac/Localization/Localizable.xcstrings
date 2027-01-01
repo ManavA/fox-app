@@ -1,6 +1,66 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Now go to the computer itself. Open Commander in its Fox window, or Workflows if it has no Commander page, and choose Allow.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Geh jetzt an den Computer selbst. Öffne im Fox-Fenster dort „Commander“, oder „Workflows“, wenn es keine Commander-Seite gibt, und wähle „Erlauben“."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Ahora ve al propio ordenador. En su ventana de Fox, abre Commander, o «Flujos de trabajo» si no tiene página de Commander, y elige «Permitir»."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Allez maintenant sur l’ordinateur lui-même. Dans sa fenêtre Fox, ouvrez Commander, ou « Workflows » s’il n’a pas de page Commander, et choisissez « Autoriser »."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "次にコンピューター本体へ移動してください。Fox ウィンドウで Commander を開き、Commander ページがない場合は「ワークフロー」を開いて、「許可」を選んでください。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "이제 해당 컴퓨터로 가세요. Fox 창에서 Commander를 열고, Commander 페이지가 없으면 ‘워크플로’를 연 다음 ‘허용’을 선택하세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Teraz podejdź do samego komputera. W jego oknie Fox otwórz Commander albo „Workflowy”, jeśli nie ma strony Commander, i wybierz „Zezwól”."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Agora vá até o próprio computador. Na janela do Fox, abra o Commander, ou “Workflows” se não houver página do Commander, e escolha “Permitir”."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Теперь перейдите к самому компьютеру. В его окне Fox откройте Commander или «Воркфлоу», если страницы Commander нет, и выберите «Разрешить»."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Gå nu till själva datorn. Öppna Commander i dess Fox-fönster, eller ”Arbetsflöden” om den inte har någon Commander-sida, och välj ”Tillåt”."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "现在请到那台电脑本机上操作。在其 Fox 窗口中打开 Commander；如果没有 Commander 页面，请打开“工作流”，然后选择“允许”。"}}
+    } },
+    "All plans of this chat": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Alle Pläne dieses Chats"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Todos los planes de este chat"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Tous les plans de ce chat"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "このチャットのすべてのプラン"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "이 채팅의 모든 계획"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Wszystkie plany tego czatu"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Todos os planos deste chat"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Все планы этого чата"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Alla planer i den här chatten"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "此聊天的所有计划"}}
+    } },
+    "The prices changed. The plan starts within a minute.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Die Preise sind geändert. Der Plan startet innerhalb einer Minute."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Los precios han cambiado. El plan empieza en menos de un minuto."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Les prix ont changé. Le plan démarre dans la minute."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "価格が変わりました。プランは1分以内に始まります。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "가격이 바뀌었습니다. 계획은 1분 안에 시작됩니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Ceny się zmieniły. Plan ruszy w ciągu minuty."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Os preços mudaram. O plano começa em até um minuto."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Цены изменены. План запустится в течение минуты."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Priserna har ändrats. Planen startar inom en minut."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "价格已更改。计划将在一分钟内开始。"}}
+    } },
+    "The prices changed. The plan is not on, so it does not start.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Die Preise sind geändert. Der Plan ist nicht eingeschaltet, darum startet er nicht."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Los precios han cambiado. El plan no está activado, así que no empieza."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Les prix ont changé. Le plan n’est pas activé, il ne démarre donc pas."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "価格が変わりました。プランがオンではないため、始まりません。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "가격이 바뀌었습니다. 계획이 켜져 있지 않아 시작되지 않습니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Ceny się zmieniły. Plan nie jest włączony, więc nie ruszy."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Os preços mudaram. O plano não está ativado, então não começa."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Цены изменены. План не включён, поэтому он не запустится."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Priserna har ändrats. Planen är inte på, så den startar inte."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "价格已更改。计划未开启，因此不会开始。"}}
+    } },
+    "Press send. A recorded run answers, marked \"%1$@\". It costs nothing.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Drücke auf Senden. Eine Aufzeichnung antwortet, markiert mit „%1$@“. Das kostet nichts."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Pulsa enviar. Responde una ejecución grabada, marcada con «%1$@». No cuesta nada."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Appuyez sur envoyer. Une exécution enregistrée répond, marquée « %1$@ ». Cela ne coûte rien."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "送信を押してください。「%1$@」と書かれた録画が答えます。費用はかかりません。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "보내기를 누르세요. \"%1$@\"로 표시된 녹화 실행이 답합니다. 비용은 들지 않습니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Naciśnij wyślij. Odpowie nagrany przebieg, oznaczony „%1$@”. To nic nie kosztuje."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Pressione enviar. Uma execução gravada responde, marcada com \"%1$@\". Não custa nada."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Нажмите «Отправить». Ответит записанный запуск с пометкой «%1$@». Это ничего не стоит."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Tryck på skicka. En inspelad körning svarar, märkt ”%1$@”. Det kostar ingenting."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "按发送。标有“%1$@”的录制运行会作答。不产生费用。"}}
+    } },
     "Ready, free models": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Bereit, kostenlose Modelle"}},
       "es": {"stringUnit": {"state": "translated", "value": "Listo, modelos gratuitos"}},
@@ -1957,18 +2017,6 @@
       "sv": {"stringUnit": {"state": "translated", "value": "Inget att ändra, kontrollerna godkända"}},
       "zh": {"stringUnit": {"state": "translated", "value": "无需更改，检查已通过"}}
     }},
-    "Now open Workflows in the Fox window on the computer itself and choose Allow.": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Öffne jetzt „Workflows“ im Fox-Fenster am Computer selbst und wähle „Erlauben“."}},
-      "es": {"stringUnit": {"state": "translated", "value": "Ahora abre «Flujos de trabajo» en la ventana de Fox del propio ordenador y elige «Permitir»."}},
-      "fr": {"stringUnit": {"state": "translated", "value": "Ouvrez maintenant « Workflows » dans la fenêtre Fox sur l’ordinateur lui-même et choisissez « Autoriser »."}},
-      "ja": {"stringUnit": {"state": "translated", "value": "コンピューター本体の Fox ウィンドウで「ワークフロー」を開き、「許可」を選んでください。"}},
-      "ko": {"stringUnit": {"state": "translated", "value": "이제 컴퓨터에 있는 Fox 창에서 ‘워크플로’를 열고 ‘허용’을 선택하세요."}},
-      "pl": {"stringUnit": {"state": "translated", "value": "Teraz otwórz „Workflowy” w oknie Fox na samym komputerze i wybierz „Zezwól”."}},
-      "pt-BR": {"stringUnit": {"state": "translated", "value": "Agora abra “Workflows” na janela do Fox no próprio computador e escolha “Permitir”."}},
-      "ru": {"stringUnit": {"state": "translated", "value": "Теперь откройте «Воркфлоу» в окне Fox на самом компьютере и выберите «Разрешить»."}},
-      "sv": {"stringUnit": {"state": "translated", "value": "Öppna nu ”Arbetsflöden” i Fox-fönstret på själva datorn och välj ”Tillåt”."}},
-      "zh": {"stringUnit": {"state": "translated", "value": "现在请在电脑本机的 Fox 窗口中打开“工作流”，然后选择“允许”。"}}
-    }},
     "On the agent's commit": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Auf dem Commit des Agenten"}},
       "es": {"stringUnit": {"state": "translated", "value": "En el commit del agente"}},
@@ -2220,18 +2268,6 @@
       "ru": {"stringUnit": {"state": "translated", "value": "Наведите указатель на тему, чтобы увидеть в ней весь Fox, и щёлкните, чтобы оставить её."}},
       "sv": {"stringUnit": {"state": "translated", "value": "Peka på ett tema för att se hela Fox i det, och klicka för att behålla det."}},
       "zh": {"stringUnit": {"state": "translated", "value": "指向某个主题可预览整个 Fox 的效果，单击即可保留。"}}
-    }},
-    "Press send. A recorded run answers, marked \"Example\". It costs nothing.": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Drücke auf Senden. Eine Aufzeichnung antwortet, markiert mit „Example“. Das kostet nichts."}},
-      "es": {"stringUnit": {"state": "translated", "value": "Pulsa enviar. Responde una ejecución grabada, marcada con «Example». No cuesta nada."}},
-      "fr": {"stringUnit": {"state": "translated", "value": "Appuyez sur envoyer. Une exécution enregistrée répond, marquée « Example ». Cela ne coûte rien."}},
-      "ja": {"stringUnit": {"state": "translated", "value": "送信を押してください。「Example」と書かれた録画が答えます。費用はかかりません。"}},
-      "ko": {"stringUnit": {"state": "translated", "value": "보내기를 누르세요. \"Example\"로 표시된 녹화 실행이 답합니다. 비용은 들지 않습니다."}},
-      "pl": {"stringUnit": {"state": "translated", "value": "Naciśnij wyślij. Odpowie nagrany przebieg, oznaczony „Example”. To nic nie kosztuje."}},
-      "pt-BR": {"stringUnit": {"state": "translated", "value": "Pressione enviar. Uma execução gravada responde, marcada com \"Example\". Não custa nada."}},
-      "ru": {"stringUnit": {"state": "translated", "value": "Нажмите «Отправить». Ответит записанный запуск с пометкой «Example». Это ничего не стоит."}},
-      "sv": {"stringUnit": {"state": "translated", "value": "Tryck på skicka. En inspelad körning svarar, märkt ”Example”. Det kostar ingenting."}},
-      "zh": {"stringUnit": {"state": "translated", "value": "按发送。标有“Example”的录制运行会作答。不产生费用。"}}
     }},
     "Press the marked button and choose what opens beside the chat, for example “%1$@”. Drag the line between the two to change their size. A chat that has begun also offers its files and its changes.": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Drücke auf die markierte Schaltfläche und wähle, was neben dem Chat aufgeht, zum Beispiel „%1$@“. Ziehe die Linie dazwischen, um die Größe zu ändern. Ein begonnener Chat bietet auch seine Dateien und Änderungen an."}},

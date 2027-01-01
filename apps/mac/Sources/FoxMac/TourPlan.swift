@@ -9,19 +9,36 @@ extension Tour {
 
   /// The computer whose plans the card shows. One that can make the sample comes first.
   static func planPlace(_ workspace: Workspace) -> PlanPlace? {
+    let found = planPlaces(workspace)
+    return found.first(where: \.sample) ?? found.first
+  }
+  private static func planPlaces(_ workspace: Workspace) -> [PlanPlace] {
     let own = workspace.owner?.runsInTheAppSandbox == true
-    let found = workspace.planSources.filter { !(own && $0.id == nil) }.map { source in
+    return workspace.planSources.filter { !(own && $0.id == nil) }.map { source in
       let here = ComputerID.any(source.id)
       return PlanPlace(computer: source.id, sample: workspace.facts(for: here).workspaceCapabilities?.samplePlan == true
         && workspace.mayOperate(here) && workspace.facts(for: here).permissions.contains("orchestration:operate") && workspace.server(for: here) is any ProjectSettingsHost)
     }
-    return found.first(where: \.sample) ?? found.first
   }
 
+  /// Every connected computer that can make the sample.
+  private static func samplePlaces(_ workspace: Workspace) -> [PlanPlace] { planPlaces(workspace).filter(\.sample) }
+
+  /// The computer of the plan that the card shows, or else the first one that can make it.
   private var sampleHost: (computer: String?, host: any ProjectSettingsHost)? {
-    guard let workspace = app?.workspace, let place = Self.planPlace(workspace), place.sample,
-      let host = workspace.server(for: ComputerID.any(place.computer)) as? any ProjectSettingsHost else { return nil }
-    return (place.computer, host)
+    guard let workspace = app?.workspace else { return nil }
+    let places = Self.samplePlaces(workspace)
+    guard let place = plan.map({ plan in places.first { $0.computer == ComputerID.computer(plan) } }) ?? places.first else { return nil }
+    return host(of: place.computer).map { (place.computer, $0) }
+  }
+  private func host(of computer: String?) -> (any ProjectSettingsHost)? {
+    app?.workspace.server(for: ComputerID.any(computer)) as? any ProjectSettingsHost
+  }
+
+  /// The list of its computer is here, and the plan is not in it.
+  var planIsGone: Bool {
+    guard let plan, let page = app?.workspace.pages[.commander] as? CommanderPage, page.entry(plan) == nil else { return false }
+    return page.lists[ComputerID.computer(plan) ?? ""] != nil
   }
 
   private static func words(_ title: String, _ error: Error) -> String {
@@ -35,24 +52,27 @@ extension Tour {
       "task": .string(NativeStrings.text("Copy the new prices file into the shop and change the calls so that the shop works with it."))]
     if change { input["change"] = .bool(true) }
     guard let id = try await host.projectSettingsRequest("sample.plan", input)["planId"]?.string else { throw FoxClientError.invalidFrame }
-    hasSample = true
+    samples.insert(computer ?? "")
     return ComputerID.join(computer, id)
   }
 
   /// The sample is made when the person asks for the card, and the card opens when it is there.
   func makePlan(for card: TourCard, at index: Int) {
     asking?.cancel()
-    say(NativeStrings.text("Preparing the sample…"))
+    preparing = card.id
+    say(NativeStrings.text("Preparing the sample…"), onTheList: false)
     asking = Task { [weak self] in
       guard let self else { return }
       do {
         let id = try await sample(change: false)
         guard !Task.isCancelled else { return }
         plan = id
+        preparing = nil
         note = nil
-        open(card, at: index)
+        place(card, at: index)
       } catch {
         guard !Task.isCancelled else { return }
+        plan = nil
         openList()
         say(Self.words("The sample plan could not be made", error))
       }
@@ -64,28 +84,44 @@ extension Tour {
     extra.isEnabled = false
     guide.notice = nil
     Task { [weak self, weak guide] in
-      do { _ = try await self?.sample(change: true) } catch { guide?.notice = Self.words("The prices were not changed", error) }
+      do {
+        guard let self else { return }
+        let id = try await sample(change: true)
+        if id != plan {
+          plan = id
+          app?.workspace.openPlan(id)
+        }
+        let entry = (app?.workspace.pages[.commander] as? CommanderPage)?.entry(id)
+        let runs = entry?.plan.state == .on && entry?.list.workflows == true
+        guide?.say(NativeStrings.text(runs ? "The prices changed. The plan starts within a minute."
+          : "The prices changed. The plan is not on, so it does not start."))
+      } catch { guide?.say(Self.words("The prices were not changed", error)) }
       guide?.extra?.isEnabled = true
-      guide?.needsLayout = true
     }
   }
 
   func askForSample() async {
-    guard let (_, host) = sampleHost, let status = try? await host.projectSettingsRequest("sample.status", [:]) else { return }
-    let has = status["hasPlan"]?.bool == true || status["sample"].map { $0 != .null } == true
-    guard has != hasSample else { return }
-    hasSample = has
-    page?.refresh()
+    guard let workspace = app?.workspace else { return }
+    let before = samples
+    for place in Self.samplePlaces(workspace) {
+      guard let status = try? await host(of: place.computer)?.projectSettingsRequest("sample.status", [:]) else { continue }
+      let has = status["hasPlan"]?.bool == true || status["sample"].map { $0 != .null } == true
+      if has { samples.insert(place.computer ?? "") } else { samples.remove(place.computer ?? "") }
+    }
+    if samples != before { page?.refresh() }
   }
 
   func removeSample() async {
-    guard let (_, host) = sampleHost else { return }
+    guard let workspace = app?.workspace else { return }
     do {
-      let result = try await host.projectSettingsRequest("sample.remove", [:])
-      hasSample = false
-      plan = nil
-      var kept = (result["keptFolders"]?.elements ?? []).compactMap(\.string)
-      if kept.isEmpty, let folder = result["keptFolder"]?.string { kept = [folder] }
+      var kept = [String]()
+      for place in Self.samplePlaces(workspace) where samples.contains(place.computer ?? "") {
+        guard let result = try await host(of: place.computer)?.projectSettingsRequest("sample.remove", [:]) else { continue }
+        samples.remove(place.computer ?? "")
+        if let plan, ComputerID.computer(plan) == place.computer { self.plan = nil }
+        let folders = (result["keptFolders"]?.elements ?? []).compactMap(\.string)
+        kept += folders.isEmpty ? [result["keptFolder"]?.string].compactMap { $0 } : folders
+      }
       say(([NativeStrings.text("Sample project removed") + "."] + kept.map { said("Work that Fox did not make is still in %1$@.", $0) }).joined(separator: " "))
     } catch {
       say(Self.words("The sample was not removed", error))
@@ -104,9 +140,10 @@ extension Tour {
     }.present(on: app.main)
   }
 
-  private func say(_ words: String) {
-    note = words
+  private func say(_ words: String, onTheList: Bool = true) {
+    note = onTheList ? words : nil
     page?.refresh()
+    if guide != nil, !onTheList { guide?.say(words) } else { page?.announce(words) }
   }
 
   func planTarget(_ place: TourPlace) -> NSView? {

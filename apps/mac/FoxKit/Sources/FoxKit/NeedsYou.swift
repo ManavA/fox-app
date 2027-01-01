@@ -40,7 +40,8 @@ extension WireThread {
       return Need(.question, since: since, detail: newest.kind == "command" ? nil : newest.description?.firstLine)
     }
     if (pendingGuestMessageCount ?? 0) > 0 { return Need(.guest, since: pendingGuestMessageAt.map(date)) }
-    guard latestRunStopRequested != true, settledOverride != "settled" else { return nil }
+    // The chat that a worker works for looks after everything that the worker does not ask.
+    guard lineage.relationshipToParent != "subagent", latestRunStopRequested != true, settledOverride != "settled" else { return nil }
     let ended = date(latestRunCompletedAt ?? updatedAt)
     let seen = lastVisitedAt.map { date($0) >= ended } ?? false
     switch status {

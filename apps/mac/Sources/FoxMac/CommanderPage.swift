@@ -119,6 +119,9 @@ final class CommanderPage: WorkspacePage {
   private var askerProblem: String?
   private var answering = false
   private var awaited: String?
+  /// The plans whose action still runs, and what the server said to the last one. A view of a plan can be made again meanwhile.
+  private var acting = Set<String>()
+  private var refusals = [String: String]()
 
   init(_ style: Style, workspace: Workspace?, places: @escaping () -> [PlanSource]) {
     self.places = places
@@ -155,6 +158,32 @@ final class CommanderPage: WorkspacePage {
     watchers = [:]
   }
 
+  override func shownAgain() {
+    super.shownAgain()
+    places().forEach(watch)
+  }
+
+  func isActing(_ id: String) -> Bool { acting.contains(id) }
+  func refusal(_ id: String) -> String? { refusals[id] }
+  func clearRefusal(_ id: String) { refusals[id] = nil }
+
+  func perform(_ id: String, on host: any PlansHost, _ work: @escaping (any PlansHost) async throws -> Void) {
+    guard acting.insert(id).inserted else { return }
+    refusals[id] = nil
+    rebuild(id)
+    Task { [weak self] in
+      do { try await work(host) } catch { self?.refusals[id] = pageMessage(error) }
+      self?.acting.remove(id)
+      self?.rebuild(id)
+    }
+  }
+  private func rebuild(_ id: String) { (details.first { $0.id == id }?.view as? PlanView)?.build() }
+
+  override func closeDetail(_ id: String) {
+    super.closeDetail(id)
+    if !acting.contains(id) { refusals[id] = nil }
+  }
+
   private func watch(_ source: PlanSource) {
     let id = source.id ?? ""
     guard watchers[id] == nil else { return }
@@ -179,7 +208,12 @@ final class CommanderPage: WorkspacePage {
   private func received() {
     news?.yield()
     refreshRows()
-    for (id, view) in details { (view as? PlanView)?.show(entry(id)) }
+    let here = Set(places().map { $0.id ?? "" }).intersection(lists.keys)
+    for (id, view) in details {
+      let found = entry(id)
+      // A computer that is away for a moment has not removed its plans.
+      if found != nil || here.contains(ComputerID.computer(id) ?? "") { (view as? PlanView)?.show(found) }
+    }
     if let awaited { reveal(awaited) }
   }
 
@@ -424,8 +458,9 @@ final class PlanView: PageDetail {
   let foot = PageColumn()
   private let rule = Surface()
   private var unfolded = Set<String>()
-  private var busy = false
-  private(set) var problem: String?
+  private var id: String { ComputerID.join(entry.source.id, entry.plan.planId) }
+  private var busy: Bool { page?.isActing(id) == true }
+  var problem: String? { page?.refusal(id) }
   private var controls = [String: PageControl]()
   func control(_ title: String) -> PageControl? { controls[title] }
 
@@ -447,14 +482,15 @@ final class PlanView: PageDetail {
   override func adopt(_ old: PageDetail) {
     guard let old = old as? PlanView else { return }
     unfolded = old.unfolded
-    problem = old.problem
     build()
   }
 
   func show(_ next: CommanderPage.Entry?) {
-    guard let next else { page?.closeDetail(ComputerID.join(entry.source.id, entry.plan.planId)); return }
+    guard let next else { page?.closeDetail(id); return }
     let same = next.plan == entry.plan && next.list.workflows == entry.list.workflows
       && next.list.mayApprove == entry.list.mayApprove && next.list.ask == entry.list.ask
+    let moved = next.plan.state != entry.plan.state || next.plan.runs != entry.plan.runs
+    if moved { page?.clearRefusal(id) }
     entry = next
     if !same { build() }
   }
@@ -464,7 +500,7 @@ final class PlanView: PageDetail {
     .make(text, s.font(mono ? -2 : -1, mono: mono), color ?? s.text, selectable: true)
   }
 
-  private func build() {
+  func build() {
     let place = body.contentView.bounds.origin
     buildBody()
     buildFoot()
@@ -607,7 +643,7 @@ final class PlanView: PageDetail {
       switch list.ask {
       case "possible":
         add(text(t("Fox does not know that this app is yours, because an agent can connect one too. To try and turn on plans here, press Ask for permission. Then choose Allow in the Fox window on the computer itself."), s.muted))
-      case "sent": add(text(t("Now open Workflows in the Fox window on the computer itself and choose Allow.")))
+      case "sent": add(text(t("Now go to the computer itself. Open Commander in its Fox window, or Workflows if it has no Commander page, and choose Allow.")))
       default: add(text(t("This app cannot try plans or turn them on. Use the Fox window on the computer itself."), s.muted))
       }
     }
@@ -644,16 +680,7 @@ final class PlanView: PageDetail {
   }
 
   private func perform(_ work: @escaping (any PlansHost) async throws -> Void) {
-    guard !busy else { return }
-    busy = true
-    problem = nil
-    build()
-    let host = entry.source.host
-    Task { [weak self] in
-      do { try await work(host) } catch { self?.problem = pageMessage(error) }
-      self?.busy = false
-      self?.build()
-    }
+    page?.perform(id, on: entry.source.host, work)
   }
 
   private func change() {

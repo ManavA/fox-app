@@ -639,6 +639,18 @@ extension Workspace {
     return (model, start != .folder, start)
   }
 
+  /// The setting decides until the person does, so the folder is looked at again when another agent starts or ends there.
+  func refreshStartPlace(of draft: Draft) {
+    guard let choices = draft.newChat, !draft.worktreeManuallyChosen, !draft.sending, !draft.pendingLaunch, draft.pendingFirstMessage == nil,
+      choices.branch == nil, choices.switchTo == nil, choices.worktreePath == nil, choices.selectedModels == nil, choices.raceAgents == nil,
+      let project = shell.projects.first(where: { $0.id == choices.projectID }) else { return }
+    let place = newProjectChatDefaults(project).place
+    guard choices.worktree != (place != .folder) || (choices.includeChanges == true) != (place == .copyWhenTaken) else { return }
+    draft.newChat?.start(place)
+    draft.visible?.refresh()
+    owner?.scheduleSave()
+  }
+
   func loadWorkspaceDefault(for draft: Draft, project: Project?) {
     guard let project, facts(for: project.id).connected, facts(for: project.id).permissions.contains("filesystem:read"), !isScratch(project),
       let host = server(for: project.id) as? any ProjectSettingsHost else { return }

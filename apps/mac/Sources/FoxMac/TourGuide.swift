@@ -9,7 +9,7 @@ import AppKit
   let onward, leave: SoftButton
   let again: SoftButton
   let extra: SoftButton?
-  /// Why the last press of the step's own button did nothing.
+  /// What the last press of the step's own button did.
   var notice: String?
   private unowned let tour: Tour
   private let count: String
@@ -73,6 +73,19 @@ import AppKit
     title.textColor = style.text
     text.textColor = style.text
     for label in [number, missing] { label.textColor = style.muted }
+    title.font = style.soft(14, .semibold)
+    text.font = style.soft(13)
+    for label in [number, missing] { label.font = style.soft(12) }
+    for button in [onward, leave, again, extra].compactMap({ $0 }) { button.restyle(style) }
+    needsLayout = true
+  }
+
+  func say(_ words: String) {
+    notice = words
+    needsLayout = true
+    NSAccessibility.post(element: panel, notification: .announcementRequested, userInfo: [
+      .announcement: words, .priority: NSAccessibilityPriorityLevel.high.rawValue,
+    ])
   }
 
   func attach(to view: NSView) {

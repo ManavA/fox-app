@@ -66,8 +66,18 @@ import AppKit
 
   func refresh() { if content.isList { draw() } }
 
+  private var tiles = [TourTile]()
+
+  func announce(_ words: String) {
+    NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [
+      .announcement: words, .priority: NSAccessibilityPriorityLevel.high.rawValue,
+    ])
+  }
+
   private func draw() {
     let place = scroll.contentView.bounds.minY
+    let focused = tiles.first { window?.firstResponder === $0.show }?.card.id
+    tiles = []
     paint(style.canvas)
     appearance = style.appearance
     body.removeFromSuperview()
@@ -85,6 +95,7 @@ import AppKit
     needsLayout = true
     layoutSubtreeIfNeeded()
     if content.isList { scroll.contentView.scroll(to: NSPoint(x: 0, y: place)) }
+    if let focused, let tile = tiles.first(where: { $0.card.id == focused }) { window?.makeFirstResponder(tile.show) }
   }
 
   func pressedClose() {
@@ -173,13 +184,13 @@ import AppKit
     chat.changed = { [weak self, weak chat, weak line, weak onward] in
       guard let self, let chat, let line, let onward else { return }
       let text = switch chat.state {
-      case .ready: "Press send. A recorded run answers, marked \"Example\". It costs nothing."
+      case .ready: "Press send. A recorded run answers, marked \"%1$@\". It costs nothing."
       case .working: "The agent is still working. A button for its changes comes when a file changed."
       case .answered where asks: "The agent has answered. Next you see what it changed."
       case .answered: "Press the marked button. It shows what this chat changed."
       case .open, .undone: "Green lines are new, red lines are gone. The arrow beside the file takes the change back."
       }
-      line.stringValue = NativeStrings.text(text)
+      line.stringValue = said(text, NativeStrings.text("Example"))
       onward.isEnabled = asks ? chat.state == .answered : [.open, .undone].contains(chat.state)
       onward.keyEquivalent = onward.isEnabled ? "\r" : ""
       NSAccessibility.post(element: line, notification: .announcementRequested, userInfo: [
@@ -259,11 +270,13 @@ import AppKit
       let name = title(group.rawValue, 16)
       body.addSubview(name)
       let tiles = cards.map { card in
-        TourTile(card, style: style, seen: tour.progress.seen.contains(card.id), isNew: tour.progress.isNew(card)) { [weak self] in
-          self?.tour.open(card)
+        TourTile(card, style: style, seen: tour.progress.seen.contains(card.id), isNew: tour.progress.isNew(card),
+          waits: tour.preparing == card.id) { [weak self] in
+          if let tour = self?.tour, tour.preparing != card.id { tour.open(card) }
         }
       }
       tiles.forEach(body.addSubview)
+      self.tiles += tiles
       return (name, tiles)
     }
     fits = { [weak self] width in
@@ -331,18 +344,18 @@ import AppKit
   private let needs: NSTextField?
   private let edge: CGFloat = 14
 
-  init(_ card: TourCard, style: Style, seen: Bool, isNew: Bool, action: @escaping () -> Void) {
+  init(_ card: TourCard, style: Style, seen: Bool, isNew: Bool, waits: Bool = false, action: @escaping () -> Void) {
     self.card = card
     tile = SoftTile(card.symbol, card.hue, side: 34, style: style)
     title = style.softLabel(NativeStrings.text(card.title), 14, .semibold, wraps: true)
     text = style.softLabel(NativeStrings.text(card.text), 13, wraps: true)
     needs = card.needs.map { style.softLabel(NativeStrings.text($0), 12, muted: true, wraps: true) }
-    show = SoftButton(NativeStrings.text("Show me"), style: style, height: 24, action: action)
+    show = SoftButton(NativeStrings.text(waits ? "Preparing the sample…" : "Show me"), style: style, height: 24, action: action)
     mark = seen ? SoftStatus("✓ " + NativeStrings.text("Seen"), style: style)
       : isNew ? SoftStatus(NativeStrings.text("New"), style: style, ink: style.softAccentInk) : nil
     super.init(frame: .zero)
     paint(style.softFill, style.corner(SoftCard.corner))
-    show.setAccessibilityLabel(NativeStrings.text("Show me") + ": " + NativeStrings.text(card.title))
+    show.setAccessibilityLabel(show.title + ": " + NativeStrings.text(card.title))
     mark?.setAccessibilityElement(true)
     mark?.setAccessibilityRole(.staticText)
     mark?.setAccessibilityLabel(NativeStrings.text(seen ? "Seen" : "New"))

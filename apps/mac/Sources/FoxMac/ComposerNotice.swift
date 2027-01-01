@@ -414,13 +414,20 @@ extension Conversation {
   }
 
   private func planNotice() -> ChatNotice? {
-    guard let list = planList, let plan = list.plans.first else { return nil }
-    let computer = ComputerID.computer(id)
-    return ChatNotice(kind: .plan, text: plan.body.title + ": " + PlanWords.view(plan.view(workflows: list.workflows)),
-      symbol: "point.3.connected.trianglepath.dotted",
-      actions: [.init(title: NativeStrings.text("Show"), primary: plan.needsApproval) { [weak self] in
-        self?.workspace?.openPlan(ComputerID.join(computer, plan.planId))
-      }])
+    guard let list = planList else { return nil }
+    // A plan that waits for a yes comes first, and the others are in the menu.
+    let plans = list.plans.filter(\.needsApproval) + list.plans.filter { !$0.needsApproval }
+    guard let first = plans.first else { return nil }
+    func words(_ plan: Plan) -> String { plan.body.title + ": " + PlanWords.view(plan.view(workflows: list.workflows)) }
+    let open = { [weak self] (plan: Plan) in
+      guard let self else { return }
+      workspace?.openPlan(ComputerID.join(ComputerID.computer(id), plan.planId))
+    }
+    var actions = [ChatNotice.Action(title: NativeStrings.text("Show"), primary: first.needsApproval) { open(first) }]
+    if plans.count > 1 {
+      actions.append(.init(title: "…", menu: plans.map { plan in (words(plan), { open(plan) }) }, spoken: NativeStrings.text("All plans of this chat")))
+    }
+    return ChatNotice(kind: .plan, text: words(first), symbol: "point.3.connected.trianglepath.dotted", actions: actions)
   }
 
   func watchPlans() {

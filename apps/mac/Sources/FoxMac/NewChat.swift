@@ -598,6 +598,14 @@ extension Conversation {
     return menu
   }
 
+  func refreshStartPlace() { workspace?.refreshStartPlace(of: draft) }
+
+  /// True where the setting makes a copy of the files as they are now.
+  var copiesPresentFiles: Bool {
+    guard draft.newChat?.selectedModels == nil, let workspace, let project = draftProject else { return false }
+    return workspace.newProjectChatDefaults(project).place == .copyWhenTaken
+  }
+
   func selectNewDraftWorktree() {
     draft.worktreeManuallyChosen = true
     if let change = draft.newChat?.switchTo {

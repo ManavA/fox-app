@@ -121,7 +121,13 @@ struct TourCard: Identifiable {
   /// The plan of the sample, once the computer has made it.
   var plan: String?
   var asking: Task<Void, Never>?
-  var hasSample = false
+  /// The computers that have the sample. The empty name is this one.
+  var samples = Set<String>()
+  var hasSample: Bool { !samples.isEmpty }
+  /// The card that opens when its sample is there.
+  var preparing: String?
+  private var ownPage: (kind: PageKind, before: PageKind?)?
+  private var ownUsage = false
   /// What happened to the sample, for the page with all cards.
   var note: String?
   lazy var settings: (Settings.Page, String) -> Settings? = { [weak self] page, row in
@@ -172,6 +178,7 @@ struct TourCard: Identifiable {
   func startWalk() {
     guard app?.firstRun == nil else { return }
     front()
+    stopWaiting()
     progress.walk = .ask
     show(.ask)
   }
@@ -207,13 +214,21 @@ struct TourCard: Identifiable {
     }
   }
 
+  /// A sample that is still being made opens nothing when the person goes on without it.
+  private func stopWaiting() {
+    asking?.cancel()
+    asking = nil
+    preparing = nil
+    note = nil
+  }
+
   func openList() {
     awaited = nil
-    asking?.cancel()
-    note = nil
+    stopWaiting()
     progress.open = (Self.list, 0)
     show(.list)
     tidy()
+    tidyPages()
     findOffers()
   }
 
@@ -236,12 +251,28 @@ struct TourCard: Identifiable {
 
   func close() {
     awaited = nil
-    asking?.cancel()
-    note = nil
+    stopWaiting()
     removeGuide()
     progress.open = nil
     showWorkspace()
     tidy()
+    tidyPages()
+  }
+
+  /// Takes back the page or the sheet that a card opened over the work of the person.
+  private func tidyPages() {
+    guard let workspace else { return }
+    if ownUsage { workspace.usageSheet?.close() }
+    ownUsage = false
+    guard let (kind, before) = ownPage else { return }
+    ownPage = nil
+    guard workspace.pageKind == kind else { return }
+    if let before { workspace.openPage(before) } else { workspace.closePage() }
+  }
+  private func openPage(_ kind: PageKind, _ open: () -> Void) {
+    guard let workspace else { return }
+    if workspace.pageKind != kind { ownPage = (kind, ownPage == nil ? workspace.pageKind : ownPage?.before) }
+    open()
   }
 
   /// Takes back what a step opened, unless the person uses it.
@@ -327,6 +358,7 @@ struct TourCard: Identifiable {
   }
 
   func open(_ card: TourCard, at index: Int = 0) {
+    stopWaiting()
     let index = min(max(0, index), card.steps.count - 1)
     progress.open = (card.id, index)
     let step = card.steps[index]
@@ -334,7 +366,12 @@ struct TourCard: Identifiable {
       show(.card(card, index))
       return
     }
-    if step.place.isInSamplePlan, plan == nil { return makePlan(for: card, at: index) }
+    if step.place.isInSamplePlan, plan == nil || planIsGone { return makePlan(for: card, at: index) }
+    place(card, at: index)
+  }
+
+  func place(_ card: TourCard, at index: Int) {
+    let step = card.steps[index]
     let count = card.steps.count > 1
       ? NativeStrings.format("%1$@ of %2$@", String(index + 1), String(card.steps.count)) : ""
     guide(card: card, step: step, count: count)
@@ -391,10 +428,13 @@ struct TourCard: Identifiable {
 
   private func prepare(_ place: TourPlace) {
     guard let workspace else { return }
-    if place == .pulls { return workspace.openPage(.pulls) }
-    if place == .usage { return workspace.openUsage() }
-    if place == .plans { return workspace.openPage(.commander) }
-    if let plan, place.isInSamplePlan { return workspace.openPlan(plan) }
+    if place == .pulls { return openPage(.pulls) { workspace.openPage(.pulls) } }
+    if place == .usage {
+      ownUsage = ownUsage || workspace.usageSheet == nil
+      return workspace.openUsage()
+    }
+    if place == .plans { return openPage(.commander) { workspace.openPage(.commander) } }
+    if let plan, place.isInSamplePlan { return openPage(.commander) { workspace.openPlan(plan) } }
     if workspace.page != nil { workspace.closePage() }
     workspace.usageSheet?.close()
     guard place != .search else { return }

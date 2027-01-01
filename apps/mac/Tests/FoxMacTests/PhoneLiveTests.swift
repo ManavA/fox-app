@@ -1,3 +1,4 @@
+#if !FOX_STORE
 import AppKit
 import Testing
 
@@ -165,3 +166,4 @@ import Testing
     try save(later, "8-page-two")
   }
 }
+#endif

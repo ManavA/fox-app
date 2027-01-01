@@ -133,11 +133,13 @@ package struct PlanList: Decodable, Equatable, Sendable {
 package protocol PlansHost: PagesHost {
   /// The plans of one chat, or all of the computer.
   func plans(of chat: String?) -> AsyncThrowingStream<PlanList, Error>
+  func planAction(_ input: [String: JSONValue]) async throws
 }
 
 extension PlansHost {
+  package func planAction(_ input: [String: JSONValue]) async throws { try await write("plan.action", input) }
   package func plan(_ action: String, _ plan: Plan) async throws {
-    try await write("plan.action", ["planId": .string(plan.planId), "version": .number(Double(plan.version)), "action": .string(action)])
+    try await planAction(["planId": .string(plan.planId), "version": .number(Double(plan.version)), "action": .string(action)])
   }
   package func askToApprovePlans() async throws { try await write("plan.access", ["action": .string("ask")]) }
   package func answerPlanAsker(_ session: String, allow: Bool) async throws {
@@ -149,6 +151,10 @@ extension PlansHost {
 }
 
 extension RemoteServer: PlansHost {
+  /// The server may look at the remote branch for 30 seconds and then fetch it for 5 minutes before it answers.
+  package func planAction(_ input: [String: JSONValue]) async throws {
+    _ = try await link.response("plan.action", input, timeout: .seconds(360))
+  }
   package func plans(of chat: String?) -> AsyncThrowingStream<PlanList, Error> {
     decodedStream("plan.subscribe", chat.map { ["threadId": $0] } ?? [:]) { frame in
       try JSONDecoder().decode(Chunk<PlanList>.self, from: frame).values

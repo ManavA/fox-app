@@ -729,7 +729,7 @@ func drawPageText(_ text: String, _ font: NSFont, _ color: NSColor, _ x: CGFloat
 
 func pageMessage(_ error: Error) -> String {
   switch error {
-  case FoxClientError.rejected(let text): text
+  case FoxClientError.rejected(let text) where text != "RPC": text
   case FoxClientError.disconnected: "The connection to this computer was lost."
   case FoxClientError.needsPairing: "Sign in to this computer again."
   case FoxClientError.invalidFrame, is DecodingError: "The server sent an answer that this version of Fox cannot read."

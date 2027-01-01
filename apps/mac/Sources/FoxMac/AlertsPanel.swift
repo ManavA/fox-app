@@ -1,6 +1,11 @@
 import AppKit
 import FoxKit
 
+protocol ChatModeHost: Sendable { func setInteraction(_ chat: String, _ mode: String) async throws }
+extension RemoteServer: ChatModeHost {
+  func setInteraction(_ chat: String, _ mode: String) async throws { try await configureChat(chat, interaction: mode) }
+}
+
 /// The list under the menu bar item. It becomes key without bringing Fox to the front.
 @MainActor
 final class AlertsPanel: NSPanel, NSWindowDelegate {
@@ -142,6 +147,7 @@ final class AlertsList: Surface {
   override var acceptsFirstResponder: Bool { true }
 
   func close() {
+    closed = true
     stream?.cancel()
     stream = nil
   }
@@ -166,9 +172,10 @@ final class AlertsList: Surface {
     answered = answered.filter { id, request in chats.contains { $0.id == id && $0.needsYou && $0.waitKey == request } }
     order = []
     var shown = [(title: String, ids: [String])]()
+    let needs = Set(workspace.sidebar.attentionChats.map(\.id))
     for group in Self.groups where !onlyNeeds || group.title == "Needs you" {
       let waits = group.title == "Needs you"
-      let list = chats.filter { group.has($0) && answered[$0.id] == nil }
+      let list = chats.filter { (waits ? needs.contains($0.id) : group.has($0)) && answered[$0.id] == nil }
         .sorted { waits ? $0.waitingSince < $1.waitingSince : $0.updatedAt > $1.updatedAt }
       guard !list.isEmpty else { continue }
       shown.append((group.title, list.map(\.id)))
@@ -176,6 +183,7 @@ final class AlertsList: Surface {
       for chat in list {
         let row = rows[chat.id] ?? make(chat.id)
         rows[chat.id] = row
+        if let failure = failures[chat.id], failure.since == chat.need?.since { row.problem = failure.words }
         let lead = chat.parentID.flatMap { id in self.chat(id)?.title }
         row.show(chat, lead: lead, place: workspace.markStyle(for: chat.id)?.name, since: since(chat))
       }
@@ -282,19 +290,30 @@ final class AlertsList: Surface {
     arrange()
   }
 
+  /// A plan that did not start leaves the list until its mode is back. Then its row says why.
+  private var failures = [String: (since: Date?, words: String)]()
+  private var closed = false
+
   private func start(_ row: ChatMessage) {
     guard let id = expanded, let plan = row.planID else { return }
     let server = workspace.server(for: id)
+    failures[id] = nil
+    let since = chat(id)?.need?.since
     answer(row)
-    Task { [weak self] in
+    Task { [weak self, weak workspace] in
       do {
-        try await (server as? RemoteServer)?.configureChat(id, interaction: "default")
+        try await (server as? any ChatModeHost)?.setInteraction(id, "default")
         try await server.send(.implementPlan(id, planID: plan, markdown: row.planMarkdown))
       } catch {
-        guard let self else { return }
+        try? await (server as? any ChatModeHost)?.setInteraction(id, "plan")
+        let words = error.localizedDescription
+        guard let self, !closed else {
+          workspace?.report(words)
+          return
+        }
+        failures[id] = (since, words)
         answered[id] = nil
         refresh()
-        rows[id]?.problem = error.localizedDescription
         arrange()
       }
     }

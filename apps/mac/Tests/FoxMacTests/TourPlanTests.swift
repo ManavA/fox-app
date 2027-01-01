@@ -11,8 +11,12 @@ actor TourPlanServer: FoxServer, ProjectSettingsHost, PlansHost {
   private(set) var calls = [(String, [String: JSONValue])]()
   private var refusal: String?
   private var hasPlan = false
+  private var waits = false
+  private var planID = "plan-1"
   init(_ plans: SamplePlans) { self.plans = plans }
   func refuse(_ words: String?) { refusal = words }
+  func wait(_ on: Bool) { waits = on }
+  func make(_ id: String) { planID = id }
 
   nonisolated func plans(of chat: String?) -> AsyncThrowingStream<PlanList, Error> { plans.plans(of: chat) }
   func page<T: Decodable & Sendable>(_ method: String, _ input: [String: JSONValue]) async throws -> T { try await plans.page(method, input) }
@@ -30,9 +34,10 @@ actor TourPlanServer: FoxServer, ProjectSettingsHost, PlansHost {
     calls.append((method, input))
     switch method {
     case "sample.plan":
+      while waits { try await Task.sleep(for: .milliseconds(5)) }
       if let refusal { throw FoxClientError.rejected(refusal) }
       hasPlan = true
-      return .object(["planId": .string("plan-1")])
+      return .object(["planId": .string(planID)])
     case "sample.status": return .object(["sample": .null, "parentPath": .string("/sample"), "hasPlan": .bool(hasPlan)])
     case "sample.remove":
       hasPlan = false

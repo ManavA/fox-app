@@ -729,13 +729,13 @@ final class Conversation: Surface, NSTextViewDelegate {
       }
       queuedComposerItems = rows.filter { $0.state == .queued && $0.role == .user && $0.runID != nil }.inQueueOrder
       if let edit = draft.pendingQueueEdit {
-        if let queued = queuedComposerItems.first(where: { $0.runID == edit.run }) {
+        if let queued = queuedComposerItems.first(where: { $0.runID == edit.run }), queued.text == edit.original {
           draft.pendingQueueEdit = nil
           draft.queueEdit = QueuedPromptEdit(run: edit.run, previousText: draft.text, text: queued.text)
           replaceComposerPrompt(edit.text)
         } else if let workspace {
           draft.pendingQueueEdit = nil
-          if !edit.text.isEmpty {
+          if !edit.text.isEmpty, edit.text != edit.original {
             workspace.composerStash.insert(.init(text: edit.text, files: [], fresh: false), at: 0)
             report?("The queued run has changed. Its unsent edit is in your stash.")
           }
@@ -1072,6 +1072,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     let retriesCurrentFiles = pending?.attachments == uploads.compactMap { draft.uploadedFiles[$0] }
       && uploads.allSatisfy { draft.uploadedFiles[$0] != nil }
       && (context == nil || pending?.text == message)
+    if pending == nil { refreshStartPlace() }
     let choices = draft.newChat
     dismissSuggestions()
     let mode = delivery ?? (queue ? .queue : working

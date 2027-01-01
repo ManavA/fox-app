@@ -625,6 +625,7 @@ extension Workspace {
       draft.newChat?.branch = folder == nil ? nil : branch
       draft.newChat?.worktree = folder != nil
       draft.newChat?.worktreePath = folder
+      draft.worktreeManuallyChosen = true
     }
   }
 }

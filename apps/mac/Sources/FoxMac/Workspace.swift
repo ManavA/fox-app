@@ -914,6 +914,7 @@ final class Workspace: Surface {
     sidebar.dockShelves = true
     sidebar.scrolled = { [weak self] in self?.placeAttention(); self?.placeFade() }
     configureFileDrops()
+    sidebar.isMuted = { [weak self] id in self?.isTabMuted(.chat(id)) == true }
     sidebar.isReachable = { [weak self] id in self?.facts(for: id).connected == true }
     sidebar.nextAttention = { [weak self] in self?.openNextAttention() }
     sidebar.workspaceTerminalTabs = { [weak self] in
@@ -1327,6 +1328,7 @@ final class Workspace: Surface {
       (sidebarFilterPopover?.contentViewController?.view as? WindowFrameMenu)?.refreshActions()
     }
     focused?.refreshAwayChats()
+    drafts.values.forEach { refreshStartPlace(of: $0) }
     if projectsChanged, let settings = (owner?.preferences as? SettingsWindow)?.settings {
       if settings.page == .projects { settings.redrawProjectSettings() }
       if settings.page == .sourceControl { settings.refreshSourceControlEnvironments() }

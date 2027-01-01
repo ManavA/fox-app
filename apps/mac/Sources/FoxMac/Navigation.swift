@@ -662,11 +662,13 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     super.reflectScrolledClipView(clipView)
     scrolled?()
   }
+  /// Everything that counts, lists or jumps to the chats that need the person reads this.
   var attentionChats: [Chat] {
     shell.chats.filter {
-      $0.needsYou && !Filter.snoozed.includes($0) && !Filter.settled.includes($0) && isReachable?($0.id) != false
+      $0.needsYou && $0.archivedAt == nil && isMuted?($0.id) != true && !Filter.snoozed.includes($0) && !Filter.settled.includes($0) && isReachable?($0.id) != false
     }.longestWaitFirst
   }
+  var isMuted: ((String) -> Bool)?
   var usesFolderList: Bool { s.sidebarGroupChatsByProject }
   /// True for a chat of the computer that this app runs on.
   var isHere: ((String) -> Bool)?

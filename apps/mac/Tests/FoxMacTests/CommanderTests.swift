@@ -7,7 +7,8 @@ import Testing
 actor SamplePlans: PlansHost {
   private(set) var list: [String: Any]
   private(set) var log = [(method: String, input: [String: JSONValue])]()
-  private var refusal: String?
+  private var refusal: FoxClientError?
+  private var waits = false
   private var listeners = [AsyncThrowingStream<PlanList, Error>.Continuation]()
 
   init(_ plans: [[String: Any]], workflows: Bool = true, mayApprove: Bool = true, ask: String? = nil, askers: [[String: Any]]? = nil) {
@@ -16,7 +17,9 @@ actor SamplePlans: PlansHost {
     if let askers { list["askers"] = askers }
   }
 
-  func refuse(_ words: String?) { refusal = words }
+  func refuse(_ words: String?) { refusal = words.map { .rejected($0) } }
+  func fail(_ error: FoxClientError?) { refusal = error }
+  func wait(_ on: Bool) { waits = on }
   func set(_ key: String, _ value: Any?) { list[key] = value; tell() }
   func replace(_ plans: [[String: Any]]) { list["plans"] = plans; tell() }
   private func current() throws -> PlanList { try JSONDecoder().decode(PlanList.self, from: JSONSerialization.data(withJSONObject: list)) }
@@ -31,7 +34,8 @@ actor SamplePlans: PlansHost {
 
   func page<T: Decodable & Sendable>(_ method: String, _ input: [String: JSONValue]) async throws -> T {
     log.append((method, input))
-    if let refusal { throw FoxClientError.rejected(refusal) }
+    while waits { try await Task.sleep(for: .milliseconds(5)) }
+    if let refusal { throw refusal }
     if method == "server.updateSettings" { set("workflows", true) }
     return try JSONDecoder().decode(T.self, from: Data("{}".utf8))
   }

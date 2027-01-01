@@ -373,13 +373,17 @@ extension Conversation {
     guard draft.newChat?.preparesNewWorktree == true else { return }
     draft.worktreeManuallyChosen = true
     draft.newChat?.startFromOrigin = enabled
+    // The files as they are now belong to the present branch of this computer.
+    if enabled { draft.newChat?.includeChanges = nil } else if draft.newChat?.branch == nil, copiesPresentFiles { draft.newChat?.includeChanges = true }
     refresh()
   }
 
   func chooseDraftRef(_ ref: Branch?) {
     guard !switchingDraftBranch, let choices = draft.newChat else { return }
     if choices.selectedModels != nil || (choices.worktree && choices.worktreePath == nil) {
-      draft.newChat?.branch = ref?.name
+      let present = (ref == nil || ref?.current == true) && copiesPresentFiles
+      draft.newChat?.branch = present ? nil : ref?.name
+      draft.newChat?.includeChanges = present && choices.startFromOrigin != true ? true : nil
       refresh()
       return
     }

@@ -26,6 +26,7 @@ extension Workspace {
     if hasShell { displayTab() }
     let views = (Array(panes.values) + Array(parked.values)).map(\.content) + [overlayInspector].compactMap { $0 }
     for case let panel as Inspector in views where ComputerID.computer(panel.chat) == computer { panel.connectionArrived() }
+    for case let chat as Conversation in panes.values.map(\.content) where ComputerID.computer(chat.id) == computer { chat.watchPlans() }
     for case let browser as Browser in views { browser.needsLayout = true }
     for page in pages.values where page.problem == "offline" || page.busy { page.reload() }
     if usageSheet?.offline == true { usageSheet?.load() }

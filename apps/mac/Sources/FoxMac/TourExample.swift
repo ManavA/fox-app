@@ -8,9 +8,9 @@ import AppKit
   static let answer = "Fixed. An empty basket now gives 0."
   static let file = "basket.js"
   static let lines: [(Character, String)] = [
-    (" ", "function total(items) {"),
-    ("-", "  return items.reduce((sum, item) => sum + item.price);"),
-    ("+", "  return items.reduce((sum, item) => sum + item.price, 0);"),
+    (" ", "function total(prices) {"),
+    ("-", "  return prices.reduce((a, b) => a + b);"),
+    ("+", "  return prices.reduce((a, b) => a + b, 0);"),
     (" ", "}"),
   ]
 
@@ -64,6 +64,8 @@ import AppKit
     setAccessibilityRole(.group)
     setAccessibilityLabel(NativeStrings.text("Example"))
     arrange()
+    // A new look makes this view again in the middle of the run.
+    if state == .working { finish() }
   }
 
   required init?(coder: NSCoder) { fatalError() }
@@ -76,6 +78,10 @@ import AppKit
   private func play() {
     guard state == .ready else { return }
     state = .working
+    finish()
+  }
+
+  private func finish() {
     run = Task { [weak self] in
       try? await Task.sleep(for: .milliseconds(1400))
       self?.state = .answered

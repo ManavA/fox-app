@@ -29,7 +29,8 @@ package func issueTrackerFailureDetail(_ data: Data) -> String? {
       ? "The project has a file with this name that cannot be shown here. Choose another name."
       : "The prompt was not saved. Check the connection and try again."
   }
-  if detail?["_tag"] == .string("ProviderSetupError") { return detail?["detail"]?.string }
+  // These two send their words as `detail`. `message` is only a getter in the contracts.
+  if detail?["_tag"] == .string("ProviderSetupError") || detail?["_tag"] == .string("PlanError") { return detail?["detail"]?.string }
   // Its words name a permission by its code. The general text says where to look.
   if detail?["_tag"] == .string("EnvironmentAuthorizationError") { return nil }
   return detail?["message"]?.string.flatMap { $0.isEmpty ? nil : $0 }

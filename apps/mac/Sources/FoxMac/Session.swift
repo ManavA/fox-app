@@ -148,6 +148,7 @@ struct SavedWorkspace: Codable {
     var pendingFirstMessage: FirstMessage? = nil
     var pendingFirstUploads: [Int: FoxKit.Attachment]? = nil
     var queueEdit: QueuedPromptEdit? = nil
+    var placeChosen: Bool? = nil
   }
   var windows: [SavedWorkspace]?
   var frame: String?
@@ -194,14 +195,15 @@ struct SavedWorkspace: Codable {
     #endif
     drafts = w.drafts.compactMapValues { draft in
       let text = draft.queueEdit?.previousText ?? draft.text
-      let edit = draft.queueEdit.map { QueuedPromptEdit(run: $0.run, previousText: $0.previousText, text: draft.text) }
+      let edit = draft.queueEdit.map { QueuedPromptEdit(run: $0.run, previousText: $0.previousText, text: draft.text, original: $0.text) }
         ?? draft.pendingQueueEdit
       guard !text.isEmpty || !draft.files.isEmpty || draft.freshContext || draft.newChat != nil || edit != nil
       else { return nil }
       return Message(text: text, files: draft.files, freshContext: draft.freshContext ? true : nil,
         newChat: draft.newChat, selection: draft.newChat == nil ? nil : draft.selection,
         pendingFirstMessage: draft.pendingFirstMessage,
-        pendingFirstUploads: draft.pendingLaunch ? draft.uploadedFiles : nil, queueEdit: edit)
+        pendingFirstUploads: draft.pendingLaunch ? draft.uploadedFiles : nil, queueEdit: edit,
+        placeChosen: draft.newChat == nil ? nil : draft.worktreeManuallyChosen)
     }
   }
   @MainActor func restore(_ w: Workspace) {
@@ -229,6 +231,8 @@ struct SavedWorkspace: Codable {
       draft.files = item.files
       draft.freshContext = item.freshContext == true
       draft.newChat = item.newChat
+      // An older version did not save the choice. Its folder copies without the present files were chosen.
+      draft.worktreeManuallyChosen = item.placeChosen ?? item.newChat.map { $0.worktree && $0.includeChanges != true } ?? false
       draft.selection = item.selection
       draft.pendingFirstMessage = item.pendingFirstMessage
       draft.uploadedFiles = item.pendingFirstUploads ?? [:]
