@@ -215,6 +215,7 @@
       try await list.press("Set up all")
       let order = ["claudeAgent", "codex"]
       #expect(model.focused?.id == order[0] && model.onboardingQueue.map(\.id) == [order[1]])
+      #expect(list.has("Up next: Codex (installed)"))
       try await list.press("Next agent")
       #expect(model.focused?.id == order[1] && model.onboardingQueue.isEmpty)
       #expect(!list.has("Next agent"))

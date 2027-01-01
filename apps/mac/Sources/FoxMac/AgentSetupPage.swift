@@ -1230,6 +1230,11 @@
               }
             }
           }
+          if let next = model.onboardingQueue.first {
+            Text(NativeStrings.format(next.found ? "Up next: %@ (installed)" : "Up next: %@", next.title))
+              .foregroundStyle(.secondary)
+              .fixedSize(horizontal: false, vertical: true)
+          }
           HStack(spacing: 12) {
             icon(current)
             VStack(alignment: .leading, spacing: 4) {

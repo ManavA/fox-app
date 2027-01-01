@@ -332,9 +332,9 @@
         ("antigravity", ["Open the page again", "Copy link", "Code from the Antigravity page", "Sign in", "Cancel"]),
         ("antigravity-browser", ["Open the page again", "Copy link", "Address of the last page", "Sign in", "Cancel"]),
         ("cursor", ["Open the page again", "Copy link", "Cancel"]),
-        ("claude", ["Open the page again", "Copy link", "Code from the sign-in page", "Sign in", "Cancel"]),
+        ("claude", ["Open the page again", "Copy link", "Code from claude.ai", "Sign in", "Cancel"]),
         ("codex", ["Open the page again", "Copy link", "Cancel"]),
-        ("device", ["ABCD", "Copy code and open page", "Copy link", "Cancel"]),
+        ("device", ["ABCD", "Copy code and open page", "Copy code", "Copy link", "Cancel"]),
         ("consent", ["Open Sign-in Page", "Copy link", "Cancel"]),
         ("key", ["API key", "Save and Sign In", "Cancel"]),
         ("storage", ["Allow", "Decline", "Cancel"]),
@@ -345,7 +345,7 @@
         model.wantsPage = true
         model.take(try Self.waiting(kind))
         let shown = try await page(model, embedded: embedded)
-        for text in needed { #expect(shown.contains { $0.contains(text) }, "\(kind): \(text) in \(shown)") }
+        for text in needed { #expect(shown.contains { text == "Copy code" ? $0 == text || $0.hasPrefix("Copy code Copy link") : $0.contains(text) }, "\(kind): \(text) in \(shown)") }
       }
     }
 
