@@ -125,7 +125,11 @@ actor SampleWorkflows: WorkflowHost {
     #expect(titles(stage.page) == ["Release 2.4", "Check the map data", "Sort new issues", "Watch the ticket price", "Weekly report"])
     #expect((0..<5).map { stage.page.model($0).status?.text } == ["Needs you", "Paused", "Working", "Sleeping", "Finished"])
     stage.page.showWaiting(true)
-    #expect(titles(stage.page) == ["Publish version 2.4?"])
+    #expect(titles(stage.page) == ["Check the map data", "Publish version 2.4?"], "A paused run waits for the person too.")
+    await stage.host.change([SampleWorkflows.run("map", "check-map", "Check the map data", "completed", started: 90, updated: 0, ended: 0)],
+      closed: [["runId": "release", "name": "publish"]])
+    try await settle { titles(stage.page).isEmpty }
+    #expect(pageWords(stage.page).contains("Nothing waits on you."))
   }
 
   private func editor(_ view: NSView) -> PageEditor? { pageViews(view).lazy.compactMap { $0 as? PageEditor }.first }

@@ -15,7 +15,7 @@ final class WorkflowsPage: WorkspacePage {
   private var showsSkipped = false
 
   override var name: String { "Workflows" }
-  override var prompt: String { waitingOnly ? "Filter questions" : "Filter runs" }
+  override var prompt: String { waitingOnly ? "Filter what needs you" : "Filter runs" }
   override var loadingText: String { "Loading workflow runs…" }
   override var query: String { get { words } set { words = newValue } }
 
@@ -132,7 +132,9 @@ final class WorkflowsPage: WorkspacePage {
     let every = nodes.flatMap(\.all)
     if waitingOnly {
       let asked = list.questions.compactMap { question in every.first { $0.run.runId == question.runId }.map { (node: $0, question: Optional(question)) } }
-      flat = (newestFirst ? asked.reversed() : asked).filter { fits($0.node, $0.question?.title ?? "") }
+      let held = every.filter(\.waitsForResume).map { (node: $0, question: WorkflowQuestion?.none) }
+      let waiting = (asked + held).sorted { PageText.date($0.question?.askedAt ?? $0.node.run.updatedAt) ?? .now < PageText.date($1.question?.askedAt ?? $1.node.run.updatedAt) ?? .now }
+      flat = (newestFirst ? waiting.reversed() : waiting).filter { fits($0.node, $0.question?.title ?? "") }
     } else {
       flat = nodes.filter { node in
         (showsSkipped || node.run.status != "skipped") && (workflow == nil || node.all.contains { $0.run.workflow == workflow }) && fits(node, "")
@@ -158,7 +160,7 @@ final class WorkflowsPage: WorkspacePage {
     }
     guard let list else { return nil }
     if waitingOnly {
-      return PageEmpty(s, symbol: "checkmark.circle", list.questions.isEmpty ? "Nothing waits on you." : "No question matches the filter.", "",
+      return PageEmpty(s, symbol: "checkmark.circle", list.questions.isEmpty && !nodes.flatMap(\.all).contains(where: \.waitsForResume) ? "Nothing waits on you." : "Nothing matches the filter.", "",
         [PageControl(s, "Show all") { [weak self] in self?.showWaiting(false) }])
     }
     if !list.runs.isEmpty || workflow != nil || !words.isEmpty {
