@@ -6,11 +6,15 @@ import Testing
 
 actor PhoneSheetHost: PhonePairingHost {
   var setup: String
+  private let expiryStart: Date
   var asked: [(URL, PhoneSession?)] = []
   var closed: [String] = []
   var list = PhoneDevices(devices: [("old", "Old tablet")], openCodes: [])
 
-  init(_ setup: String = #"{"state":"no-tailscale"}"#) { self.setup = setup }
+  init(_ setup: String = #"{"state":"no-tailscale"}"#, expiryStart: Date = PhoneSheetTests.start) {
+    self.setup = setup
+    self.expiryStart = expiryStart
+  }
 
   func phoneAlertsSetup() async throws -> PhoneAlertsSetup {
     try JSONDecoder().decode(PhoneAlertsSetup.self, from: Data(setup.utf8))
@@ -23,7 +27,7 @@ actor PhoneSheetHost: PhonePairingHost {
     asked.append((base, session))
     let id = "code\(asked.count)"
     list.openCodes = [id]
-    return PhoneCode(id: id, url: base.appending(path: "pair"), expires: PhoneSheetTests.start + 300 * Double(asked.count))
+    return PhoneCode(id: id, url: base.appending(path: "pair"), expires: expiryStart + 300 * Double(asked.count))
   }
   func closePhonePairingLink(_ id: String) async throws { closed.append(id) }
   private var shouldHoldDevices = false
@@ -80,6 +84,26 @@ struct PhoneSheetTests {
     await sheet.step(3, now: Self.start + 303)
     #expect(texts(sheet).contains("Your phone is connected"))
     #expect(button(sheet, "Set up alerts") != nil)
+  }
+
+  @Test func theChatHandoffOffersACopyableLinkAsSoonAsTheCodeIsReady() async throws {
+    let now = Date.now
+    let host = PhoneSheetHost(expiryStart: now)
+    let pairing = sheet(host, PhoneRoutes(local: { network }))
+    await pairing.step(0, now: now)
+    #expect(button(pairing, "Copy link") == nil)
+
+    let handoff = sheet(host, PhoneRoutes(local: { network }),
+      session: PhoneSession(environmentID: "map-host", threadID: "trail"))
+    handoff.render()
+    #expect(button(handoff, "Copy link") == nil)
+    await handoff.step(0, now: now)
+    let previousBoard = SourceList.board
+    SourceList.board = .withUniqueName()
+    defer { SourceList.board = previousBoard }
+    try #require(button(handoff, "Copy link")).run?()
+    #expect(SourceList.board.string(forType: .string) == network.appending(path: "pair").absoluteString)
+    #expect(button(handoff, "Copied") != nil)
   }
 
   @Test func aPhoneThatOnlyGivesTheNameOfTheAppIsYourPhone() async throws {

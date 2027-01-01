@@ -114,6 +114,7 @@ final class PhoneSheet {
   private var earlier: [PhoneDevices.Device] = []
   private var network = PhoneNetwork.open
   private weak var countdown: NSTextField?
+  private weak var copyButton: ActionButton?
   private var tasks: [Task<Void, Never>] = []
   private static let renderer = CIContext(options: [.useSoftwareRenderer: true])
 
@@ -288,6 +289,7 @@ final class PhoneSheet {
 
   func render() {
     dialog.clear()
+    copyButton = nil
     if let device {
       dialog.icon(device.connected ? "checkmark" : "iphone", device.connected ? .green : .teal)
       let title = state(device)
@@ -382,6 +384,16 @@ final class PhoneSheet {
     row.put(note, 0, edge + 12, dialog.contentWidth, 20)
     countdown = note
     dialog.add(row, height: edge + 34)
+    if session != nil, let code, codeBase == base, code.expires > .now {
+      copyButton = dialog.button("Copy link", footer: true) { [weak self] in
+        guard let self, !stopped, !ScreenMask.on, self.code?.id == code.id,
+          codeBase == base, code.expires > .now else { return }
+        SourceList.copy(code.url.absoluteString)
+        let copied = dialog.text("Copied")
+        copyButton?.title = copied
+        copyButton?.setAccessibilityLabel(copied)
+      }
+    }
     if let problem {
       dialog.note(problem)
       dialog.button("New code") { [weak self] in self?.change() }
