@@ -712,6 +712,11 @@ extension Application: NSWindowDelegate {
     workspace.workspaceMenu?.dismiss(restoreFocus: false)
     root.attention.refresh()
   }
+  /// Only a person's close asks this, not the end of the app or a change of computer.
+  func windowShouldClose(_ sender: NSWindow) -> Bool {
+    bringTabsHome()
+    return true
+  }
   func windowWillClose(_ notification: Notification) {
     guard let parent else { return }
     parent.workspace.drafts.merge(workspace.drafts) { original, _ in original }

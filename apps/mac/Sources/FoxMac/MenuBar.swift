@@ -52,7 +52,7 @@ enum MenuEntry: ExpressibleByStringLiteral, Sendable {
         "Allow Computer Control…", "Turn Off Computer Control", "Stop Computer Control"]),
     ]),
     ("Tab", [
-      "Next Tab", "Previous Tab", "-", "Rename", "Mute", "Move tab left", "Move tab right", "Move Tab to New Window", "-",
+      "Next Tab", "Previous Tab", "-", "Rename", "Mute", "Move tab left", "Move tab right", "Move Tab to New Window", "Move to main window", "-",
       "Close others", "Close to the right", "Close unused tabs",
     ]),
     ("Pane", [

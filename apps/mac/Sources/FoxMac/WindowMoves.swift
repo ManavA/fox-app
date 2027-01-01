@@ -78,6 +78,22 @@ extension Application {
     closeWhenEmpty()
   }
 
+  /// The tabs of a window go back to the main window, which goes on showing its own tab.
+  func bringTabsHome() {
+    guard let parent else { return }
+    let home = parent.workspace, shown = home.tabs.active
+    for tab in workspace.tabs.ids where !isUntouchedNewChat(tab) {
+      parent.transfer(tab, nil, from: workspace, to: home)
+    }
+    if let shown, home.tabs.active != shown { home.selectTab(shown) }
+  }
+
+  private func isUntouchedNewChat(_ tab: String) -> Bool {
+    guard let leaves = workspace.tabs.layouts[tab]?.leaves, leaves.count == 1, let id = leaves[0].chatID,
+      let draft = workspace.drafts[id], draft.newChat != nil else { return false }
+    return draft.text.isEmpty && draft.files.isEmpty && !draft.sending && !draft.pendingLaunch
+  }
+
   func closeWhenEmpty() {
     if parent != nil, workspace.tabs.ids.isEmpty { main.close() }
   }

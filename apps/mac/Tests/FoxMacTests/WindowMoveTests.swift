@@ -65,6 +65,32 @@ import Testing
     #expect(app.children.isEmpty && app.workspace.leaves == [.chat("d")])
   }
 
+  @Test func closingAWindowPutsItsTabsBackAndKeepsTheTabInFront() throws {
+    let (app, child) = try windows()
+    defer { app.main.close() }
+    let w = app.workspace, shown = try #require(w.tabs.active)
+    let view = try #require(child.workspace.panes[.chat("d")])
+    try #require(child.workspace.drafts["d"]).text = "Not sent yet"
+    child.workspace.newChat("trail")
+    #expect(child.workspace.tabs.ids.count == 2)
+    #expect(child.windowShouldClose(child.main))
+    child.main.close()
+    let back = try #require(w.tabs.containing(.chat("d")))
+    #expect(app.children.isEmpty && w.tabs.active == shown && w.tabs.ids.count == 2)
+    #expect(w.drafts["d"]?.text == "Not sent yet")
+    w.selectTab(back)
+    #expect(w.panes[.chat("d")] === view)
+  }
+
+  @Test func theMenuOfASecondWindowMovesItsTabBack() throws {
+    let (app, child) = try windows()
+    defer { app.main.close() }
+    #expect(!app.workspace.commands.contains { $0.title == "Move to main window" })
+    let command = try #require(child.workspace.commands.first { $0.title == "Move to main window" })
+    command.run()
+    #expect(app.children.isEmpty && app.workspace.leaves == [.chat("d")])
+  }
+
   @Test func aRowLetGoOutsideOpensAWindow() throws {
     let (app, child) = try windows()
     let number = WorkspaceDrag.windowNumber
