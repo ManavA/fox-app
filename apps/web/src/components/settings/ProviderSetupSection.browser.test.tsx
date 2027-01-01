@@ -21,7 +21,20 @@ const setup = vi.hoisted(() => ({
   cancelInstall: vi.fn(),
   removeInstall: vi.fn(),
   confirm: vi.fn(),
+  broadcasting: false,
 }));
+
+vi.mock(import("../../hooks/useBroadcastMode"), async (original) => {
+  const { useSyncExternalStore } = await import("react");
+  const subscribe = (listener: () => void) => {
+    queryListeners.add(listener);
+    return () => queryListeners.delete(listener);
+  };
+  return {
+    ...(await original()),
+    useBroadcastModeEnabled: () => useSyncExternalStore(subscribe, () => setup.broadcasting),
+  };
+});
 
 vi.mock(import("../../state/server"), async (original) => {
   const actual = await original();
@@ -151,6 +164,7 @@ async function renderSetup(options: SectionOptions = {}) {
 
 function resetSetup() {
   vi.clearAllMocks();
+  setup.broadcasting = false;
   setup.auth = authState();
   setup.installation = {
     driver: ProviderDriverKind.make("antigravity"),
@@ -189,18 +203,112 @@ describe("Antigravity setup", () => {
       environmentId,
       input: { instanceId, flowId: "flow-1", callbackUrl },
     });
-    expect(screen.occurrences("Signed in.")).toBe(0);
+    expect(screen.occurrences("Signed in")).toBe(0);
     expect(screen.callbackInput().value).toBe("");
 
     setup.auth = authState({ phase: "verifying", authorizationUrl: null });
     await publish();
-    expect(screen.occurrences("Signed in.")).toBe(0);
+    expect(screen.occurrences("Signed in")).toBe(0);
     setup.auth = authState({ phase: "succeeded", authorizationUrl: null });
     await screen.rerender(
       section({
         provider: { ...provider, status: "ready", auth: { status: "authenticated" } },
       }),
     );
-    expect(screen.occurrences("Signed in.")).toBe(1);
+    expect(screen.occurrences("Signed in")).toBe(1);
+  });
+
+  it("starts a new sign-in only after signing out of the selected account", async () => {
+    resetSetup();
+    setup.auth = authState({ phase: "succeeded", authorizationUrl: null });
+    const logout = Promise.withResolvers<{ readonly _tag: "Success"; readonly value: undefined }>();
+    setup.logoutAuth.mockReturnValueOnce(logout.promise);
+    await using screen = await renderSetup({
+      provider: { ...provider, status: "ready", auth: { status: "authenticated" } },
+    });
+    await screen.click("Switch account");
+    const dialog = document.querySelector('[role="alertdialog"]');
+    expect(dialog?.textContent).toContain("Sign out of Antigravity?");
+    const confirm = [...(dialog?.querySelectorAll("button") ?? [])].find(
+      (button) => button.textContent === "Switch account",
+    );
+    expect(confirm).toBeDefined();
+    await act(async () => confirm?.click());
+    expect(setup.logoutAuth).toHaveBeenCalledExactlyOnceWith({
+      environmentId,
+      input: { instanceId },
+    });
+    expect(setup.startAuth).not.toHaveBeenCalled();
+
+    await act(async () => logout.resolve({ _tag: "Success", value: undefined }));
+    expect(setup.startAuth).toHaveBeenCalledExactlyOnceWith({
+      environmentId,
+      input: expect.objectContaining({ instanceId }),
+    });
+  });
+
+  it("lets the person choose a sign-in method after switching accounts", async () => {
+    resetSetup();
+    setup.auth = authState({
+      phase: "succeeded",
+      authorizationUrl: null,
+      methods: [
+        { id: "browser", type: "agent", name: "Browser account", description: null },
+        { id: "other", type: "agent", name: "Other account", description: null },
+      ],
+    });
+    await using screen = await renderSetup({
+      provider: { ...provider, status: "ready", auth: { status: "authenticated" } },
+    });
+    await screen.click("Switch account");
+    const dialog = document.querySelector('[role="alertdialog"]');
+    const confirm = [...(dialog?.querySelectorAll("button") ?? [])].find(
+      (button) => button.textContent === "Switch account",
+    );
+    await act(async () => confirm?.click());
+    expect(setup.startAuth).not.toHaveBeenCalled();
+    const method = [...document.querySelectorAll('[role="menuitem"]')].find(
+      (item) => item.textContent === "Other account",
+    );
+    expect(method).toBeInstanceOf(HTMLElement);
+    await act(async () => (method as HTMLElement).click());
+    expect(setup.startAuth).toHaveBeenCalledExactlyOnceWith({
+      environmentId,
+      input: expect.objectContaining({ instanceId, methodId: "other" }),
+    });
+  });
+
+  it("hides a revealed account when Hide private details is enabled", async () => {
+    resetSetup();
+    setup.auth = authState({ phase: "succeeded", authorizationUrl: null });
+    const connected = {
+      ...provider,
+      status: "ready",
+      auth: { status: "authenticated", email: "fake-account@example.invalid" },
+    } as const;
+    await using screen = await renderSetup({ provider: connected });
+    await screen.click("Toggle account email visibility");
+    expect(screen.occurrences("fake-account@example.invalid")).toBe(1);
+
+    setup.broadcasting = true;
+    await publish();
+    expect(screen.occurrences("fake-account@example.invalid")).toBe(0);
+    expect(screen.button("Toggle account email visibility")).toBeNull();
+    expect(screen.occurrences("Signed in")).toBe(1);
+  });
+
+  it("shows how to switch an API-key account without exposing sign-out", async () => {
+    resetSetup();
+    setup.auth = authState({ phase: "idle", authorizationUrl: null });
+    await using screen = await renderSetup({
+      provider: {
+        ...provider,
+        status: "ready",
+        auth: { status: "authenticated", type: "gemini-api-key" },
+      },
+    });
+    expect(screen.occurrences("Remove or replace the API key to switch accounts.")).toBe(1);
+    expect(screen.button("Sign out")).toBeNull();
+    expect(screen.button("Switch account")).toBeNull();
   });
 });

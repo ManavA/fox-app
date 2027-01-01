@@ -6,7 +6,7 @@ Choose **Download** to get the model. On Apple silicon the signed Fox app includ
 
 For small choices, choose **Try on this Mac** or **Try on this computer**. Fox shows how many examples the rules and the model got right, including a separate set of examples held back for the trial. Fox can use a model automatically for a choice that passes. Choose **Turn on** after a trial if you want to use a model that Fox left off. See [Decision engine](decision-engine.md).
 
-For titles, commit messages, and pull request text, download Qwen3.5-4B. In **Settings → Providers**, add **On this computer** as a text generator and choose it for each job you want it to do. The download alone leaves your current choices in place. Ollama and LM Studio are also available from Providers. If a small-choice trial is running, a writing job can wait for the shared runner.
+For titles, commit messages, and pull request text, download Qwen3.5-4B. In **Settings → Agents & accounts**, add **On this computer** as a text generator and choose it for each job you want it to do. The download alone leaves your current choices in place. Ollama and LM Studio are also available from Agents & accounts. If a small-choice trial is running, a writing job can wait for the shared runner.
 
 **Advanced** lets you select an existing compatible runner, including in a development build on macOS. Fox can download a runner for NVIDIA CUDA on Linux x64 with driver version 580 or newer. Fox picks the supported NVIDIA card with the most free graphics memory and checks it again when starting a model. AMD Vulkan on Linux x64 is built in, not tested yet.
 

@@ -44,6 +44,17 @@ const ITEMS: ReadonlyArray<SettingsSearchItem> = [
 ];
 
 describe("searchSettings", () => {
+  it("puts Agents & accounts near the top and finds it by common sign-in terms", () => {
+    expect(settingsNavGroups(false)[0]?.paths[0]).toBe("/settings/providers");
+    expect(mSource(SETTINGS_NAV_LABELS["/settings/providers"])).toBe("Agents & accounts");
+    for (const query of ["providers", "login", "sign in", "account"]) {
+      expect(searchSettings(query)[0], query).toMatchObject({
+        id: "providers",
+        to: "/settings/providers",
+      });
+    }
+  });
+
   it("matches titles, sections, and remembered setting details", () => {
     expect(searchSettings("word", ITEMS).map((item) => item.id)).toEqual(["word-wrap"]);
     expect(searchSettings("network", ITEMS).map((item) => item.id)).toEqual(["network-access"]);
@@ -277,11 +288,11 @@ describe("settingsNavGroups", () => {
       pages: group.paths.map((path) => mSource(SETTINGS_NAV_LABELS[path])),
     }));
     expect(groups).toEqual([
+      { title: "Agents", pages: ["Agents & accounts", "Agent defaults", "Tools"] },
       {
         title: "You",
         pages: ["General", "Appearance", "Chat", "Keyboard shortcuts", "Voice"],
       },
-      { title: "Agents", pages: ["Providers", "Agent defaults", "Tools"] },
       { title: "Fox", pages: ["Projects", "Source control & issues", "Archived chats", "About"] },
       {
         title: "This computer",

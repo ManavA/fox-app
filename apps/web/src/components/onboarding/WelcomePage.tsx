@@ -420,7 +420,7 @@ export function WelcomePage({
         onlyStep === null
           ? { ...next, disabled: !agentReady }
           : {
-              label: gt({ context: "button, ends agent setup" })`Done`,
+              label: continueLabel,
               onClick:
                 startsChat && hadAgent === false
                   ? () => leave("new-chat")

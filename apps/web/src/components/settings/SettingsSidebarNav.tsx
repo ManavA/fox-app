@@ -43,6 +43,8 @@ import {
   CircleHelpIcon,
 } from "lucide-react";
 import { resolveEventKeys } from "@t3tools/shared/keybindings";
+import { isProviderSnapshotPickerReady } from "@t3tools/client-runtime/state/provider-instance-display";
+import { EXAMPLE_AGENT_INSTANCE_ID } from "@t3tools/contracts/sampleProject";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 
 import { useOpenHelp } from "../help/useHelpItems";
@@ -50,8 +52,13 @@ import { useAtomValue } from "@effect/atom-react";
 import { mSource, T, useGT, useMessages, part, plural } from "gt-react";
 
 import { mcpFailuresByEnvironmentAtom } from "../../state/presentation";
+import {
+  useEnvironmentProvidersIgnoringCheckedAt,
+  useEnvironments,
+} from "../../state/environments";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { cn } from "../../lib/utils";
+import { getDefaultProviderInstanceModel } from "../../providerInstances";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { PickerRowContent } from "../ui/picker-row-content";
@@ -180,6 +187,28 @@ export function SettingsSidebarNav({
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [scrollActiveResult, setScrollActiveResult] = useState(true);
   const mcpIssues = useAtomValue(mcpFailuresByEnvironmentAtom);
+  const { environments } = useEnvironments();
+  const providersByEnvironment = useEnvironmentProvidersIgnoringCheckedAt();
+  const connectedEnvironments = environments.filter(
+    ({ connection }) => connection.phase === "connected",
+  );
+  const showAgentStatus =
+    connectedEnvironments.length > 0 &&
+    connectedEnvironments.every(({ environmentId }) => {
+      const providers = providersByEnvironment.get(environmentId);
+      return (
+        providers !== undefined &&
+        !providers.some(
+          (provider) =>
+            provider.instanceId !== EXAMPLE_AGENT_INSTANCE_ID &&
+            provider.enabled &&
+            provider.availability !== "unavailable" &&
+            provider.auth.status !== "unauthenticated" &&
+            isProviderSnapshotPickerReady(provider) &&
+            getDefaultProviderInstanceModel(providers, provider.instanceId) !== undefined,
+        )
+      );
+    });
   const searchableItems = useAvailableSettingsSearchItems();
   const navGroups = settingsNavGroups(useHasSecretProvidersEnvironment());
   const [openedPath, setOpenedPath] = useState<string | null>(null);
@@ -545,6 +574,13 @@ export function SettingsSidebarNav({
                                   >
                                     <Icon />
                                     <span className="truncate">{m(SETTINGS_NAV_LABELS[to])}</span>
+                                    {to === "/settings/providers" && showAgentStatus ? (
+                                      <span
+                                        role="img"
+                                        aria-label={gt`No agent is ready`}
+                                        className="ms-auto size-1.5 shrink-0 rounded-full bg-warning"
+                                      />
+                                    ) : null}
                                   </SidebarMenuButton>
                                 </SidebarMenuItem>
                               );

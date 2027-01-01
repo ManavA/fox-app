@@ -5,7 +5,7 @@ Run [Muse Code](https://dev.meta.ai/docs/muse-code) on your Fox server. Muse Cod
 ## Set up Muse Code
 
 1. Install Muse Code on the server computer and run `muse login` as the user running Fox.
-2. Open **Settings → Providers**, select the computer, enable **Muse Code** (set **Command** if not on `PATH`), and refresh provider status.
+2. Open **Settings → Agents & accounts**, select the computer, enable **Muse Code** (set **Command** if not on `PATH`), and refresh provider status.
 
 > Note: Provider status does not verify login—if you are signed out, turns fail until you run `muse login` on the host.
 

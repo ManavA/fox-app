@@ -314,7 +314,7 @@ function ModelRow({
                   <Link to="/settings/providers" search={environmentId ? { environmentId } : {}} />
                 }
               >
-                {gt`Providers`}
+                {gt`Agents & accounts`}
               </Button>
             ) : trials.length === 0 && !active ? (
               <Button
@@ -404,7 +404,7 @@ function ModelRow({
       ) : null}
       {installed && textModel ? (
         <p className="text-xs text-muted-foreground">
-          {gt`Choose On this computer under Settings → Providers for each text job you want it to handle.`}
+          {gt`Choose On this computer under Settings → Agents & accounts for each text job you want it to handle.`}
         </p>
       ) : null}
       {installed && trials.length > 0 ? (

@@ -55,7 +55,7 @@ Fox intentionally does not include an automatic multi-account switcher to avoid 
 
 ## Can I use an API key or OpenRouter instead of a subscription?
 
-Yes. In **Settings → Providers → Add provider**, choose **OpenRouter** or **DeepSeek** and paste your key (your subscription setup stays untouched). For another endpoint, add a provider with its own environment variables. See [OpenRouter and DeepSeek](./providers-claude.md#openrouter-and-deepseek) and [Providers](./install.md#providers).
+Yes. In **Settings → Agents & accounts → Add provider**, choose **OpenRouter** or **DeepSeek** and paste your key (your subscription setup stays untouched). For another endpoint, add a provider with its own environment variables. See [OpenRouter and DeepSeek](./providers-claude.md#openrouter-and-deepseek) and [Providers](./install.md#providers).
 
 ## Does Fox support local models?
 
@@ -81,4 +81,4 @@ Yes, all three (desktop app and CLI). Note: there is no standalone `fox-app` bin
 
 ## Why is my provider not showing up?
 
-Usually the provider CLI is not installed, not signed in, or not on the `PATH` of the **server computer** (especially with version managers). Authenticate on the server computer first (e.g. `codex login` or `claude auth login`) and set **Command** in **Settings → Providers** if needed.
+Usually the provider CLI is not installed, not signed in, or not on the `PATH` of the **server computer** (especially with version managers). Authenticate on the server computer first (e.g. `codex login` or `claude auth login`) and set **Command** in **Settings → Agents & accounts** if needed.

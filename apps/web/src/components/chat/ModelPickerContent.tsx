@@ -146,11 +146,11 @@ function shouldOfferModelPickerSetup(
   return (
     entry.enabled &&
     entry.status !== "disabled" &&
-    hasProviderSetup(entry.snapshot) &&
-    (!isProviderInstancePickerReady(entry) ||
-      !entry.installed ||
-      entry.snapshot.auth.status === "unauthenticated" ||
-      !options.some((option) => !option.isUnavailable))
+    (entry.snapshot.auth.status === "unauthenticated" ||
+      (hasProviderSetup(entry.snapshot) &&
+        (!isProviderInstancePickerReady(entry) ||
+          !entry.installed ||
+          !options.some((option) => !option.isUnavailable))))
   );
 }
 
@@ -241,6 +241,11 @@ function ModelPickerProviderNotices({
           {setupEntries.map((entry) => (
             <div key={entry.instanceId} className="px-1 py-1.5 text-xs leading-snug">
               <p className="line-clamp-3 text-muted-foreground">
+                {entry.snapshot.auth.status === "unauthenticated" ? (
+                  <strong className="block font-medium text-foreground">
+                    {gt`Sign in to ${{ agent: entry.displayName }}`}
+                  </strong>
+                ) : null}
                 {getProviderStatusMessage(entry.snapshot, messages)}
               </p>
               <InlineButton
@@ -250,9 +255,11 @@ function ModelPickerProviderNotices({
                   onOpenProviderSetup?.(entry.instanceId);
                 }}
               >
-                {setupEntries.length > 1 || !entry.enabled
-                  ? gt`Set up ${{ provider: entry.displayName }}`
-                  : gt`Open provider setup`}
+                {entry.snapshot.auth.status === "unauthenticated"
+                  ? gt`Open agent settings`
+                  : setupEntries.length > 1 || !entry.enabled
+                    ? gt`Set up ${{ provider: entry.displayName }}`
+                    : gt`Open provider setup`}
               </InlineButton>
             </div>
           ))}

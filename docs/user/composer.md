@@ -59,7 +59,7 @@ Mobile keeps local copies of draft attachments so you can preview them and queue
 
 - **New chat model**: New chats use the project's default model, or the computer's if the project has none or its provider is turned off. Set either in **Settings → Agent defaults** on web or desktop. With no default set, web and desktop reuse the current chat's model or your last pick, and mobile reuses the last model you picked for a new chat. If there is nothing to reuse, Fox chooses a model automatically.
 - **Remembered options**: Fox remembers the options you last used with a model. Leaving reasoning level or service tier unset uses the provider's default.
-- **Custom models**: Add unlisted models under **Models** on a provider's page in **Settings → Providers** (not supported for Antigravity, which uses its account catalog).
+- **Custom models**: Add unlisted models under **Models** on a provider's page in **Settings → Agents & accounts** (not supported for Antigravity, which uses its account catalog).
 - **Rename a built-in model across all clients**: Add an entry in the server's `userdata/settings.json`:
 
 ```json
@@ -90,7 +90,7 @@ After a turn completes, the empty composer shows a predicted next message (tab c
 
 - Press `Tab` or `Right Arrow` to accept or `Escape` to dismiss. On mobile, type a space in the empty composer to accept.
 - Each suggestion uses one cached request against your plan's usage. Predictions never run tools.
-- Open chats may need a restart to pick up a change to the setting. Codex needs CLI version 0.165+ (update in **Settings → Providers**).
+- Open chats may need a restart to pick up a change to the setting. Codex needs CLI version 0.165+ (update in **Settings → Agents & accounts**).
 
 ## Edit an earlier prompt
 

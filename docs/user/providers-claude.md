@@ -4,7 +4,7 @@ Fox drives your Claude Code installation, login, skills, and plugins.
 
 ## Set up Claude Code
 
-Click **Set up** next to Claude Code on the Welcome page, or open Claude Code in **Settings → Providers**. Fox installs Claude Code with Anthropic's installer if it is missing, then starts Claude Code's own sign-in.
+Click **Set up** next to Claude Code on the Welcome page, or open Claude Code in **Settings → Agents & accounts**. Fox installs Claude Code with Anthropic's installer if it is missing, then starts Claude Code's own sign-in.
 
 - Sign-in happens at claude.ai in your browser. Fox never asks for your Claude password.
 - **Another device**: claude.ai shows a code after you sign in. Paste it into Fox.
@@ -20,7 +20,7 @@ mkdir -p ~/.claude_personal
 CLAUDE_CONFIG_DIR=~/.claude_personal claude auth login
 ```
 
-Add a second Claude instance with **Add provider** in **Settings → Providers**, pointing **Config folder** to `~/.claude_personal` (leave empty for the default directory). Always use `CLAUDE_CONFIG_DIR` rather than `HOME` so system keychain paths stay intact.
+Add a second Claude instance with **Add provider** in **Settings → Agents & accounts**, pointing **Config folder** to `~/.claude_personal` (leave empty for the default directory). Always use `CLAUDE_CONFIG_DIR` rather than `HOME` so system keychain paths stay intact.
 
 - Existing chats can only switch between Claude instances sharing the same config directory.
 - Put API keys and endpoint overrides in **Environment variables** (not **Launch arguments**).
@@ -31,7 +31,7 @@ Add a second Claude instance with **Add provider** in **Settings → Providers**
 - **Auto-compact threshold**: Set **Auto-compact after** (`100000`–`1000000` tokens) in the Claude instance settings to trigger summarization earlier without changing the model's context window.
 - **Background compaction** in **Settings → Labs** lets T3 prepare a summary on a copy of the conversation. Each summary [counts toward Claude usage](https://code.claude.com/docs/en/settings-reference#precomputecompactionenabled), even if you never use it. Set `"precomputeCompactionEnabled": false` in Claude's settings to skip background summaries while keeping automatic and manual compaction. While a server the agent started is running, such as a dev server or a database, Claude compacts the conversation in place, because switching to the copy would stop that server.
 - **Manual compaction**: Send `/compact` in chat.
-- **Idle compaction (>200k tokens)**: Configure **Settings → Providers → Advanced → Compact idle chats** (overridable per instance):
+- **Idle compaction (>200k tokens)**: Configure **Settings → Agents & accounts → Advanced → Compact idle chats** (overridable per instance):
   - **When you return** (default): Shows a **Compact** chip next to Send once Claude's prompt cache expires (~1 hour on subscriptions, 5 min on API/Bedrock/Vertex). Click it to switch to **Keep** if you want full history.
   - **Before the cache expires (beta)**: Automatically sends `/compact` shortly before the cache expires while history is still cached (falls back to **When you return** if missed).
   - **Never**: Disables idle compaction prompts.
@@ -64,12 +64,12 @@ When the [Claude in Chrome extension](https://code.claude.com/docs/en/chrome) is
 
 Use other companies' models with your own key, billed by them as you go. They run in Claude Code, so tools, permission modes and Stop work as they do with Claude. Your Claude account is not used, and you don't need one. For DeepSeek's own agent, see [DeepSeek Harness (dsh)](./providers-acp.md#deepseek-harness-dsh).
 
-1. Open **Settings → Providers → Add provider** and choose **OpenRouter** or **DeepSeek**. On the Welcome page, both are under **Add more agents**.
+1. Open **Settings → Agents & accounts → Add provider** and choose **OpenRouter** or **DeepSeek**. On the Welcome page, both are under **Add more agents**.
 2. Paste your key. For OpenRouter you can choose **Sign in with OpenRouter** instead. Fox checks the key and tells you if it is wrong or the account has no credit.
 3. Pick the models you want. For OpenRouter, search the list; it shows only models that can use tools. Each row shows how much the model can read, and its price where the vendor lists one.
 4. Start a chat and choose one of those models. The first one you picked starts new chats.
 
-To change the key or the models later, open the provider in **Settings → Providers** and choose **Change** next to **Key and models**.
+To change the key or the models later, open the provider in **Settings → Agents & accounts** and choose **Change** next to **Key and models**.
 
 - Claude Code must be installed on the computer that runs the chat. If it is missing, the provider's page offers to install it.
 - The key is stored with your other provider keys and sent only to OpenRouter or DeepSeek. Keys and endpoints in your environment, your Claude settings or a project's Claude settings are ignored for these providers, and your own Claude provider never sees this key.

@@ -289,20 +289,16 @@ describe("agentSetupSteps", () => {
 });
 
 describe("Set up queue", () => {
-  it("opens queued agents one at a time in list order, then the next once one is done", () => {
-    const needsWork = new Set(["claude", "codex", "antigravity"]);
-    const stillNeeds = (id: string) => needsWork.has(id);
+  it("keeps the selected agent after sign-in until the person moves on", () => {
     // Set up all queues every agent; a row's Set up while one is open waits its turn.
     let queue = enqueueSetup<string>(["codex"], ["claude", "codex", "antigravity"]);
     expect(queue).toEqual(["codex", "claude", "antigravity"]);
-    expect(openSetupAgent(queue, stillNeeds)).toBe("codex");
-
-    needsWork.delete("codex");
-    expect(openSetupAgent(queue, stillNeeds)).toBe("claude");
+    expect(openSetupAgent(queue)).toBe("codex");
+    queue = queue.filter((id) => id !== "codex");
+    expect(openSetupAgent(queue)).toBe("claude");
     // Cancel drops an agent from the queue, which opens the next.
     queue = queue.filter((id) => id !== "claude");
-    expect(openSetupAgent(queue, stillNeeds)).toBe("antigravity");
-    needsWork.delete("antigravity");
-    expect(openSetupAgent(queue, stillNeeds)).toBe(null);
+    expect(openSetupAgent(queue)).toBe("antigravity");
+    expect(openSetupAgent([])).toBe(null);
   });
 });

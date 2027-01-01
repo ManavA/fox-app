@@ -100,12 +100,14 @@ export function AgentsStep({
 }) {
   const { serverConfig, checking, readyCount, firstClass, found, ...agents } =
     useWelcomeAgents(environmentId);
+  const showsAccount = (provider: ServerProvider) =>
+    provider.auth.status === "authenticated" || welcomeGuidesSignIn(provider);
   const guided = [
     ...firstClass,
-    ...found.filter(welcomeGuidesSignIn),
+    ...found.filter(showsAccount),
     ...agents.available.filter(welcomeGuidesInstall),
   ];
-  const unguided = found.filter((provider) => !welcomeGuidesSignIn(provider));
+  const unguided = found.filter((provider) => !showsAccount(provider));
   const gt = useGT();
   const managedPolicy = useManagedPolicy(environmentId);
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
@@ -239,10 +241,13 @@ export function AgentsStep({
     environmentId,
     setupModeLocked,
     turnOn: (provider) => turnOn(provider, true),
-    finished: (instanceId) =>
-      guided.some(
-        (provider) => provider.instanceId === instanceId && stepOf(provider) === "done",
-      ) || unguided.some((provider) => provider.instanceId === instanceId),
+    shouldDropFromQueue: (instanceId) =>
+      [...guided, ...unguided].some(
+        (provider) =>
+          provider.instanceId === instanceId &&
+          provider.driver === OPENCODE_DRIVER_KIND &&
+          stepOf(provider) === "done",
+      ) || ![...guided, ...unguided].some((provider) => provider.instanceId === instanceId),
     onCancel: closeTerminalFor,
   });
   // The one with free models stands in view while the person has no agent, and while it is set up.
@@ -256,7 +261,9 @@ export function AgentsStep({
   const toSetUp = guided.filter((provider) => stepOf(provider) !== "done");
   const needsWork = (instanceId: ProviderInstanceId) =>
     toSetUp.some((provider) => provider.instanceId === instanceId);
-  const openId = openSetupAgent(setup.queue, needsWork);
+  const openId = openSetupAgent(setup.queue);
+  const selectedUnguided = unguided.find(({ instanceId }) => instanceId === openId);
+  const expandedAgents = selectedUnguided ? [...guided, selectedUnguided] : guided;
 
   // A chat banner's Set up opens this page to set up its agent; that waits for the agent's status.
   const bannerSetupStartedRef = useRef(false);
@@ -400,7 +407,18 @@ export function AgentsStep({
   return (
     <>
       <SetupCard>
-        {guided
+        {toSetUp.length > 1 && canSetUp && openId === null ? (
+          <div className="flex justify-end">
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => setup.start(toSetUp.map(({ instanceId }) => instanceId))}
+            >
+              <T>Set up all</T>
+            </Button>
+          </div>
+        ) : null}
+        {expandedAgents
           .filter((provider) => !available.includes(provider))
           .map((provider) => (
             <SetupAgentRow
@@ -427,7 +445,10 @@ export function AgentsStep({
               settingsLink={(actionLabel) => settingsAction(provider, actionLabel)}
             />
           ))}
-        {[...unguided, ...free.filter((provider) => !guided.includes(provider))].map((provider) => (
+        {[
+          ...unguided.filter((provider) => provider !== selectedUnguided),
+          ...free.filter((provider) => !expandedAgents.includes(provider)),
+        ].map((provider) => (
           <AgentRow
             key={provider.instanceId}
             provider={provider}
