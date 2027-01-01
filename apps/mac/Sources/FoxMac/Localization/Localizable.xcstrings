@@ -249,7 +249,7 @@
       "ko": {"stringUnit": {"state": "translated", "value": "각 채팅은 위쪽의 탭입니다. 탭을 드래그해 옮기고 +를 눌러 새 탭을 여세요."}},
       "pl": {"stringUnit": {"state": "translated", "value": "Każdy czat to karta u góry. Przeciągnij kartę, aby ją przenieść, i naciśnij +, aby otworzyć nową."}},
       "pt-BR": {"stringUnit": {"state": "translated", "value": "Cada chat é uma aba no topo. Arraste uma aba para movê-la e pressione + para abrir outra."}},
-      "ru": {"stringUnit": {"state": "translated", "value": "Каждый чат — вкладка вверху. Перетащите вкладку, чтобы переместить её, и нажмите +, чтобы открыть новую."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Каждый чат открыт в своей вкладке вверху. Перетащите вкладку, чтобы переместить её, и нажмите +, чтобы открыть новую."}},
       "sv": {"stringUnit": {"state": "translated", "value": "Varje chatt är en flik högst upp. Dra en flik för att flytta den och tryck på + för en ny."}},
       "zh": {"stringUnit": {"state": "translated", "value": "每个聊天都是顶部的一个标签页。拖动标签页可移动，按 + 可新建。"}}
     }},
@@ -777,7 +777,7 @@
       "ko": {"stringUnit": {"state": "translated", "value": "“새 작업”을 누르고 작업을 쓴 다음 요일과 시간을 선택하세요. 각 실행은 나중에 읽을 수 있는 채팅으로 남습니다."}},
       "pl": {"stringUnit": {"state": "translated", "value": "Naciśnij „Nowe zadanie”, opisz zadanie i wybierz dni oraz godzinę. Każde uruchomienie to czat, który możesz przeczytać później."}},
       "pt-BR": {"stringUnit": {"state": "translated", "value": "Pressione “Nova tarefa”, escreva a tarefa e escolha os dias e a hora. Cada execução é um chat que você pode ler depois."}},
-      "ru": {"stringUnit": {"state": "translated", "value": "Нажмите «Новая задача», опишите задачу, выберите дни и время. Каждый запуск — это чат, который можно прочитать позже."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Нажмите «Новая задача», опишите задачу, выберите дни и время. Каждый запуск сохраняется как чат, который можно прочитать позже."}},
       "sv": {"stringUnit": {"state": "translated", "value": "Tryck på ”Ny uppgift”, skriv uppgiften och välj dagar och tid. Varje körning är en chatt som du kan läsa senare."}},
       "zh": {"stringUnit": {"state": "translated", "value": "按“新任务”，写下任务，然后选择日期和时间。每次运行都是一个聊天，你可以稍后阅读。"}}
     }},
