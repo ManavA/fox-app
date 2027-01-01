@@ -3,7 +3,8 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import { useRouter } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 
-import { waitForProject } from "../../state/entities";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { readThreadShells, waitForProject } from "../../state/entities";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { samplePlan, sampleProblem } from "../../state/sample";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -17,21 +18,21 @@ import { useExampleWords } from "./useExampleWords";
 import { useSampleTour } from "./useSampleTour";
 import { changeShown, finishFeature, type Shown, showFeature } from "./walkthroughStore";
 
-/** The chats of the sample in which somebody asked something, newest first. */
-const answeredChats = (shown: Pick<Shown, "environmentId" | "projectId">) =>
-  shown.environmentId === null || shown.projectId === null
-    ? []
-    : chatsOf({ environmentId: shown.environmentId, projectId: shown.projectId })
-        .filter(({ latestUserMessageAt }) => latestUserMessageAt !== null)
-        .toSorted((a, b) => b.latestUserMessageAt!.localeCompare(a.latestUserMessageAt!));
-
 /** The chat of the sample that can show this place. Undefined when the person has to ask first. */
 export function chatFor(
+  threads: ReadonlyArray<EnvironmentThreadShell>,
   shown: Pick<Shown, "environmentId" | "projectId">,
   place: FeaturePlace,
   tourChat: string | null | undefined,
 ) {
-  const chats = answeredChats(shown);
+  const chats = threads
+    .filter(
+      (thread) =>
+        thread.environmentId === shown.environmentId &&
+        thread.projectId === shown.projectId &&
+        thread.latestUserMessageAt !== null,
+    )
+    .toSorted((a, b) => b.latestUserMessageAt!.localeCompare(a.latestUserMessageAt!));
   const walked = chats.find(({ id }) => id === tourChat);
   if (place.kind !== "answer" || !place.hasChanges) return walked ?? chats[0];
   const isFix = ({ modelSelection }: (typeof chats)[number]) =>
@@ -108,7 +109,7 @@ export function useWalkthroughActions() {
       case "chat":
       case "answer": {
         if (shown.environmentId === null) return;
-        const chat = chatFor(shown, place, tourChat);
+        const chat = chatFor(readThreadShells(), shown, place, tourChat);
         if (chat === undefined) return openDraft(shown, "fix");
         await router.navigate({
           to: "/$environmentId/$threadId",
@@ -156,7 +157,8 @@ export function useWalkthroughActions() {
       const asksToFix = places.some(
         (place) =>
           (place.kind === "message" && place.run === "fix") ||
-          (place.kind === "answer" && chatFor(shown, place, tourChat) === undefined),
+          (place.kind === "answer" &&
+            chatFor(readThreadShells(), shown, place, tourChat) === undefined),
       );
       if (asksToFix && (await withError(environmentId, made, true)) === null) return;
     }

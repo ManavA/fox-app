@@ -36,11 +36,11 @@ function FeatureCard({ shown, feature }: { readonly shown: Shown; readonly featu
   const route = useThreadRouteTarget();
   const pathname = useLocation({ select: (location) => location.pathname });
   const tourChat = useTour()?.chat;
-  useVisibleThreadShells();
+  const threads = useVisibleThreadShells();
   const projects = useProjects();
   const step = feature.steps[shown.step] ?? feature.steps[0];
   const { place } = step;
-  const mustAsk = place.kind === "answer" && chatFor(shown, place, tourChat) === undefined;
+  const mustAsk = place.kind === "answer" && chatFor(threads, shown, place, tourChat) === undefined;
   const seen = useSeen(
     mustAsk ? COMPOSER : selectorOf(step, shown),
     route?.kind === "server",

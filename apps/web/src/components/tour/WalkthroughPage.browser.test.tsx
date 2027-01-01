@@ -330,3 +330,16 @@ it("offers to remove the sample plan when the first project is gone", async () =
   await using _app = await open("/help");
   await expect.element(page.getByRole("button", { name: "Remove the sample" })).toBeVisible();
 });
+
+it("goes on as soon as the answer is there", async () => {
+  await page.viewport(1280, 800);
+  const other = { ...threadWithHistory("other-chat", 1), projectId: "other" as never };
+  await using _app = await open(`/${ENVIRONMENT_ID}/${other.id}`, { shown: other });
+  show("terminals", 0);
+  await expect.element(card.getByText(ASKS)).toBeVisible();
+  using _answered = installFakeEnvironment([other, chat], {
+    providers: [CODEX_PROVIDER, EXAMPLE],
+    sampleProject: true,
+  });
+  await expect.element(card.getByText(/^Press the marked button/u)).toBeVisible();
+});
