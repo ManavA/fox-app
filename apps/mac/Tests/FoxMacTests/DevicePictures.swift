@@ -79,6 +79,11 @@ import WebKit
       workspace.layoutSubtreeIfNeeded()
       return descendants(panel).compactMap { $0 as? ActionButton }.contains { $0.title == "Open" && $0.isEnabled }
     }
+    let reason = try #require(descendants(panel).compactMap { $0 as? NSTextField }.first {
+      $0.stringValue.hasPrefix("Android tools are unavailable.")
+    })
+    #expect(reason.lineBreakMode == .byWordWrapping)
+    #expect(reason.frame.height > 22)
     try await save("list")
     let open = try #require(descendants(panel).compactMap { $0 as? ActionButton }.first { $0.title == "Open" })
     open.performClick(nil)
@@ -109,6 +114,7 @@ import WebKit
       _ = try await web.evaluateJavaScript("""
         (() => {
           const screen = document.querySelector('[role="application"]');
+          screen.focus();
           screen.dispatchEvent(new KeyboardEvent('keydown', {code:'KeyA',key:'a'}));
           screen.dispatchEvent(new KeyboardEvent('keyup', {code:'KeyA',key:'a'}));
           screen.setPointerCapture = () => {};
@@ -123,6 +129,29 @@ import WebKit
         let requests = (try? await fixture.requests("device-input")) ?? []
         return Set(requests.compactMap { $0["type"] as? Int }).isSuperset(of: [3, 4, 6, 7])
       }
+      let canLeaveScreen = try await web.evaluateJavaScript("""
+        (() => {
+          const screen = document.querySelector('[role="application"]');
+          screen.focus();
+          return [false, true].every(shiftKey => screen.dispatchEvent(
+            new KeyboardEvent('keydown', {code:'Tab', key:'Tab', shiftKey, cancelable:true})
+          ));
+        })()
+        """)
+      #expect(canLeaveScreen as? Bool == true)
+      let beforeBlur = try await fixture.requests("device-input").filter { $0["type"] as? Int == 6 }.count
+      _ = try await web.evaluateJavaScript("""
+        (() => {
+          const screen = document.querySelector('[role="application"]');
+          screen.focus();
+          screen.dispatchEvent(new KeyboardEvent('keydown', {code:'KeyB',key:'b'}));
+          screen.blur();
+          return true;
+        })()
+        """)
+      try await Task.sleep(for: .milliseconds(200))
+      let afterBlur = try await fixture.requests("device-input").filter { $0["type"] as? Int == 6 }.count
+      #expect(afterBlur == beforeBlur + 2)
       let menu = try #require(panel.deviceMenu())
       let screenshot = try #require(menu.items.first as? ChatMenuItem)
       screenshot.invokeChatAction()
@@ -137,6 +166,64 @@ import WebKit
         return requests.contains { $0["value"] as? String == "dark" }
       }
     }
+    if suffix == "light" {
+      func activeStreams() async -> String? {
+        (try? await fixture.ask("device-streams")).map { String(decoding: $0, as: UTF8.self) }
+      }
+      #expect(await activeStreams() == "1")
+      let screenshot = try #require(panel.deviceMenu()?.items.first as? ChatMenuItem)
+      _ = try await fixture.ask("device-gone")
+      try await waitFor("The inventory drops the missing phone") {
+        panel.state?.devices.contains { $0.key == phone } == false
+      }
+      workspace.layoutSubtreeIfNeeded()
+      #expect(panel.selectedSession == nil)
+      #expect(descendants(panel).compactMap { $0 as? WKWebView }.isEmpty)
+      _ = try await fixture.ask("device-return")
+      try await waitFor("The session can show the returning phone") {
+        workspace.layoutSubtreeIfNeeded()
+        return panel.selectedSession?.key == phone && panel.deviceMenu() != nil
+      }
+
+      workspace.toggleZoom(.chat(chat))
+      workspace.layoutSubtreeIfNeeded()
+      #expect(descendants(panel).compactMap { $0 as? WKWebView }.isEmpty)
+      screenshot.invokeChatAction()
+      try await Task.sleep(for: .milliseconds(350))
+      #expect(workspace.drafts[chat]?.files.count == 1)
+      #expect(await activeStreams() == "0")
+
+      workspace.toggleZoom(.chat(chat))
+      try await waitFor("The stream returns when the pane is visible") {
+        workspace.layoutSubtreeIfNeeded()
+        return !descendants(panel).compactMap { $0 as? WKWebView }.isEmpty
+      }
+      _ = try await remote.openDevice(in: "chat-2", key: phone, platform: .ios, intent: .open)
+      try await waitFor("The catalog sees the shared phone") {
+        panel.state?.session(for: phone, in: "chat-2") != nil
+      }
+      let picker = try #require(descendants(panel).compactMap { $0 as? ActionButton }.first { $0.toolTip == "Devices" })
+      picker.performClick(nil)
+      workspace.layoutSubtreeIfNeeded()
+      let stop = try #require(descendants(panel).compactMap { $0 as? ActionButton }.first { $0.toolTip == "Stop device" })
+      #expect(!stop.isEnabled)
+      try await remote.closeDevice(in: "chat-2", key: phone)
+      let open = try #require(descendants(panel).compactMap { $0 as? ActionButton }.first { $0.title == "Open" })
+      open.performClick(nil)
+      workspace.layoutSubtreeIfNeeded()
+    }
+    var privatePreferences = preferences
+    privatePreferences.broadcastMode = true
+    workspace.apply(privatePreferences)
+    workspace.layoutSubtreeIfNeeded()
+    #expect(descendants(panel).compactMap { $0 as? WKWebView }.isEmpty)
+    #expect(panel.deviceMenu() == nil)
+    if suffix == "light" {
+      let preview = descendants(workspace).compactMap { $0 as? PreviewButton }.first { $0.title == "Device screenshot.png" }
+      #expect(preview != nil)
+      #expect(preview?.data == nil)
+    }
+    try await save("private")
     try await remote.closeDevice(in: chat, key: phone)
   }
 }

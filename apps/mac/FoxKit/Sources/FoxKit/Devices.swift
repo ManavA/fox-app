@@ -36,6 +36,7 @@ package struct DeviceSummary: Decodable, Sendable {
 package struct DeviceSession: Decodable, Equatable, Sendable {
   package let threadId, hostId, deviceId: String
   package let openedAs: String?
+  package let openedAt: String?
   package let platform: DevicePlatform
 
   package var key: DeviceKey { .init(hostId: hostId, deviceId: deviceId) }
@@ -66,7 +67,10 @@ package struct DeviceState: Decodable, Sendable {
   }
 
   package func session(for key: DeviceKey, in chat: String) -> DeviceSession? {
-    sessions.first { $0.threadId == chat && $0.matches(key) }
+    let candidates = sessions.filter { $0.threadId == chat && $0.hostId == key.hostId }
+    if let exact = candidates.first(where: { $0.key == key }) { return exact }
+    let aliases = candidates.filter { $0.openedAs == key.deviceId }
+    return aliases.count == 1 ? aliases.first : nil
   }
 }
 

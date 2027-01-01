@@ -1245,6 +1245,7 @@ extension Workspace {
     }
     for (key, host) in panes where !wanted.contains(key) {
       if case .chat(let id) = key { sidebar.running[id] = nil }
+      (host.content as? DevicePanel)?.setPresented(false)
       motion.retire(host, key)
       shelve(host)
       if retained.contains(key) { parked[key] = host }
@@ -1540,7 +1541,11 @@ extension Workspace {
       host.headerReserve = key == front ? reserve : 0
       host.attention = tabs.active.flatMap { paneState(key, in: $0) }
     }
-    for (key, host) in panes { host.isHidden = motion.hides(host, !visible.contains(key)) }
+    for (key, host) in panes {
+      let shown = visible.contains(key)
+      host.isHidden = motion.hides(host, !shown)
+      (host.content as? DevicePanel)?.setPresented(shown)
+    }
     for (key, dock) in Array(terminalDocks) where !usedDocks.contains(key) {
       dock.remove()
       terminalDocks[key] = nil

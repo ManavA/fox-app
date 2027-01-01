@@ -81,7 +81,7 @@ final class DeviceViewer: Surface, WKNavigationDelegate {
     target = next
     self.remote = remote
     retried = false
-    if window != nil { connect() }
+    if canShow { connect() }
   }
 
   func clear() {
@@ -92,9 +92,24 @@ final class DeviceViewer: Surface, WKNavigationDelegate {
 
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
-    if window == nil { unload() }
-    else if page == nil, target != nil { connect() }
+    if canShow {
+      if page == nil, target != nil { connect() }
+    } else {
+      unload()
+    }
   }
+
+  override func viewDidHide() {
+    super.viewDidHide()
+    unload()
+  }
+
+  override func viewDidUnhide() {
+    super.viewDidUnhide()
+    if canShow, target != nil, page == nil, connecting == nil { connect() }
+  }
+
+  private var canShow: Bool { window != nil && !isHiddenOrHasHiddenAncestor }
 
   override func layout() {
     super.layout()
@@ -116,10 +131,17 @@ final class DeviceViewer: Surface, WKNavigationDelegate {
   private func unload() {
     connecting?.cancel()
     connecting = nil
-    page?.configuration.userContentController.removeScriptMessageHandler(forName: "deviceStream")
-    page?.stopLoading()
-    page?.removeFromSuperview()
-    page = nil
+    if let page {
+      if let responder = window?.firstResponder as? NSView,
+        responder === page || responder.isDescendant(of: page) {
+        window?.makeFirstResponder(nil)
+      }
+      page.configuration.userContentController.removeScriptMessageHandler(forName: "deviceStream")
+      page.evaluateJavaScript("window.T3DeviceStream?.stop()", completionHandler: nil)
+      page.stopLoading()
+      page.removeFromSuperview()
+      self.page = nil
+    }
     inputConnected = false
     refreshControls()
   }
@@ -130,12 +152,13 @@ final class DeviceViewer: Surface, WKNavigationDelegate {
     refreshControls()
     status.isHidden = false
     status.stringValue = NativeStrings.text("Connecting…")
-    guard let target, let remote else { return }
+    guard canShow, let target, let remote else { return }
     connecting = Task { [weak self] in
       do {
         let media = try await remote.deviceMedia(hubPath: target.hubPath)
-        guard !Task.isCancelled else { return }
-        try self?.load(target, media)
+        guard !Task.isCancelled, let self, canShow else { return }
+        connecting = nil
+        try load(target, media)
       } catch {
         if !Task.isCancelled { self?.showFailure() }
       }
@@ -148,6 +171,7 @@ final class DeviceViewer: Surface, WKNavigationDelegate {
     let screen = target.session
     let settings: [String: Any] = [
       "platform": screen.platform.rawValue, "deviceId": screen.deviceId, "videoOnly": !canControl,
+      "allowFocusTraversal": true,
       "access": [
         "httpBase": media.httpBase.absoluteString, "wsBase": media.wsBase.absoluteString,
         "query": ["hostId": screen.hostId, "wsTicket": media.ticket], "credentials": false,
@@ -189,7 +213,7 @@ final class DeviceViewer: Surface, WKNavigationDelegate {
   }
 
   private func command(_ button: String) {
-    guard inputConnected, canControl else { return }
+    guard canShow, inputConnected, canControl else { return }
     page?.evaluateJavaScript("T3DeviceStream.command('\(button)')", completionHandler: nil)
   }
 

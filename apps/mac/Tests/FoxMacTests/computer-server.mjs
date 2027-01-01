@@ -132,13 +132,21 @@ const pictureFolder = deviceFixture ? process.env.FOX_DEVICE_PICTURES : undefine
 const deviceFrame = pictureFolder ? NodeFS.readFileSync(pictureFolder + "/device.jpg") : null;
 const deviceScreenshot = pictureFolder ? NodeFS.readFileSync(pictureFolder + "/device.png") : null;
 const deviceDetail = { settings: { appearance: "light", textSize: "default" }, foregroundApp: null };
+let activeDeviceStreams = 0;
+let missingPhone = false;
+let endNextDeviceFeed = false;
 let deviceSessions = [];
 let deviceRevision = 1;
 const deviceState = () => ({
   hosts: [{ id: "local", kind: "local", label: "This computer", platforms: [
-    { platform: "ios", available: true }, { platform: "android", available: true },
+    { platform: "ios", available: true },
+    pictureFolder ? {
+      platform: "android", available: false,
+      reason: "Android tools are unavailable. Install the Android command-line tools on the computer that runs the server, then refresh this list to check for emulators again.",
+    } : { platform: "android", available: true },
   ] }],
-  devices: fixtureDevices,
+  devices: fixtureDevices.filter((device) =>
+    !(missingPhone && device.id === "phone") && !(pictureFolder && device.id === "pixel")),
   sessions: deviceSessions,
   hostStatuses: { local: { status: "ready" } },
   hubBasePath: "/api/device-hub",
@@ -173,10 +181,20 @@ const http = NodeHttp.createServer((incoming, response) => {
     response.end(JSON.stringify(body));
   };
   if (path === "/test/log") return reply(200, log);
+  if (deviceFixture && path === "/test/end-next-device-feed") {
+    endNextDeviceFeed = true;
+    return reply(200, {});
+  }
   if (deviceFixture && path === "/test/end-device-feed") {
     deviceRevision++;
     for (const { exit, id } of deviceFeeds) exit(id, {});
     deviceFeeds.clear();
+    return reply(200, {});
+  }
+  if (deviceFixture && path === "/test/device-streams") return reply(200, activeDeviceStreams);
+  if (deviceFixture && (path === "/test/device-gone" || path === "/test/device-return")) {
+    missingPhone = path.endsWith("gone");
+    publishDevices();
     return reply(200, {});
   }
   if (deviceFrame && path.startsWith("/api/device-hub/")) {
@@ -191,7 +209,11 @@ const http = NodeHttp.createServer((incoming, response) => {
       const frame = Buffer.concat([header, deviceFrame]);
       response.write(frame);
       const timer = setInterval(() => response.write(frame), 250);
-      response.on("close", () => clearInterval(timer));
+      activeDeviceStreams++;
+      response.on("close", () => {
+        clearInterval(timer);
+        activeDeviceStreams--;
+      });
       return;
     }
     if (path.endsWith("/stream.mjpeg")) {
@@ -203,7 +225,11 @@ const http = NodeHttp.createServer((incoming, response) => {
       ]);
       response.write(frame);
       const timer = setInterval(() => response.write(frame), 250);
-      response.on("close", () => clearInterval(timer));
+      activeDeviceStreams++;
+      response.on("close", () => {
+        clearInterval(timer);
+        activeDeviceStreams--;
+      });
       return;
     }
     if (path.endsWith("/screenshot") && incoming.method === "POST") {
@@ -329,6 +355,10 @@ sockets.on("connection", (connection, request) => {
     if (deviceFixture) {
       switch (tag) {
         case "subscribeDeviceState":
+          if (endNextDeviceFeed) {
+            endNextDeviceFeed = false;
+            return exit(id, {});
+          }
           watch(deviceFeeds, { chunk, exit, id });
           return chunk(id, deviceState());
         case "device.list":

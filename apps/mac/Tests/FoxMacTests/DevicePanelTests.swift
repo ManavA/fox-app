@@ -82,6 +82,17 @@ func devicePanelReadsTheLiveCatalogAndSendsExplicitLifecycleCalls() async throws
   #expect(catalog.state?.revision == 2)
 }
 
+@Test(.enabled(if: ComputerServer.node != nil), .timeLimit(.minutes(1)))
+@MainActor func deviceCatalogRecoversBeforeItsFirstSnapshot() async throws {
+  let fixture = try await ComputerServer("device-fixture", "Device fixture")
+  defer { fixture.stop() }
+  try await fixture.ask("end-next-device-feed")
+  let remote = try fixture.client()
+  let catalog = DeviceCatalog(remote) {}
+  for _ in 0..<90 where catalog.state == nil { try await Task.sleep(for: .milliseconds(25)) }
+  #expect(catalog.state?.revision == 1)
+}
+
 @Test @MainActor func devicePaneShowsActivityForItsSelectedDevice() throws {
   let sessions = try JSONDecoder().decode([DeviceSession].self, from: Data("""
     [
