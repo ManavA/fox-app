@@ -69,7 +69,7 @@ final class TerminalDock: Surface {
     guard let workspace, let chat = source?.chatID ?? workspace.emptyStandaloneTerminal?.chatID
       ?? workspace.contextChat?.id ?? workspace.primary?.id else { return [] }
     let known = Set(workspace.terminals.filter {
-      $0.threadId == chat && $0.status != "closed" && ($0.agent != nil || $0.status != "exited" || workspace.terminalDraftNeedsRecovery($0.ref))
+      $0.threadId == chat && !$0.isChatProgram && $0.status != "closed" && ($0.agent != nil || $0.status != "exited" || workspace.terminalDraftNeedsRecovery($0.ref))
         && !workspace.closingTerminals.contains($0.ref)
         && (workspace.tabs.containing(.terminal(chat, $0.terminalId)) == nil
           || leaves.contains(.terminal(chat, $0.terminalId)))

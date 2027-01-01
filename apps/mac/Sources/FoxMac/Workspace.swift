@@ -438,6 +438,7 @@ final class Workspace: Surface {
   var terminals = [TerminalInfo]() {
     didSet {
       guard terminals != oldValue else { return }
+      for host in panes.values { (host.content as? Conversation)?.refreshNotice() }
       for (pane, host) in panes.merging(parked, uniquingKeysWith: { first, _ in first }) {
         guard !host.terminalStopped, case .terminal(let chat, let id) = pane,
           let info = terminals.first(where: { $0.threadId == chat && $0.terminalId == id })
@@ -995,6 +996,7 @@ final class Workspace: Surface {
       open(chat.id)
       if let tab = tabs.containing(.chat(chat.id)) { owner.detach(tab, .chat(chat.id)) }
     }
+    sidebar.isInProgram = { [weak self] in self?.isShownInProgram($0.id) == true }
     sidebar.isPoppedOut = { [weak self] chat in
       self?.owner?.root.children.contains(where: { $0.workspace.tabs.containing(.chat(chat.id)) != nil }) == true
     }

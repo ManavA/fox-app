@@ -249,6 +249,19 @@ sockets.on("connection", (connection) => {
       case "terminal.resize":
       case "terminal.close":
         return exit(id, {});
+      case "terminal.continueThread":
+        if (payload.threadId === "chat-3")
+          return send({
+            _tag: "Exit",
+            requestId: id,
+            exit: {
+              _tag: "Failure",
+              cause: [{ _tag: "Fail", error: { _tag: "ThreadTerminalUnavailableError", threadId: "chat-3", reason: "no-session" } }],
+            },
+          });
+        return exit(id, { threadId: payload.threadId, terminalId: "agent-session", status: "running" });
+      case "terminal.returnThread":
+        return exit(id, null);
       case "orchestration.searchThreads":
         return exit(id, {
           matches: [...threads.values()]

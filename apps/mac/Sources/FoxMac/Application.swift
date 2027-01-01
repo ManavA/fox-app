@@ -1075,6 +1075,9 @@ import FoxKit
     add("Chat", "Stash prompt") { _, w in w.focused?.stashPrompt() }
     add("Chat", "Show stash") { _, w in w.focused?.showStash() }
     add("Chat", "Attach Files…", "o") { _, w in w.focused?.pick() }
+    add("Chat", "Open in program", "o", [.control, .command]) { _, w in
+      if let chat = w.contextChat { w.toggleProgram(of: chat.id) }
+    }
     add("Chat", "Remove Attachments") { _, w in w.focused?.clearFiles() }
     #if !FOX_STORE
       add("Chat", "Dictate or Stop Dictation") { _, w in

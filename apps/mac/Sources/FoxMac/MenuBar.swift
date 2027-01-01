@@ -40,7 +40,7 @@ enum MenuEntry: ExpressibleByStringLiteral, Sendable {
     ]),
     ("Chat", [
       "Stop", "Next Chat Needing Attention", "-",
-      "Choose Model", "Plan mode", "Attach Files…", "-",
+      "Choose Model", "Plan mode", "Attach Files…", "Open in program", "-",
       "Rename Chat…", "Mark done", "Snooze…", "Archive Chat", "Delete…", "-",
       .sub("Group", ["New Group…", "Add to Group…", "Remove from Group", "-", "Rename Group…", "Dissolve Group", "-",
         "Stop Agent Group…"]),
@@ -243,6 +243,8 @@ extension Application: NSMenuItemValidation {
       return .init(enabled: w.shell.chats.contains { $0.status == .needsYou && $0.id != w.current?.id })
     case "Attach Files…", "Choose Model", "Choose Thinking", "Chat Outline", "Copy Message", "First Message", "Latest Message":
       return .init(enabled: chat != nil)
+    case "Open in program":
+      return .init(enabled: chat != nil, title: NativeStrings.text(chat.map { w.isShownInProgram($0.id) } == true ? "Continue in Fox view" : title))
     case "Rename Chat…", "Archive Chat", "Delete…", "Snooze…", "Mark as Read", "New Group…", "Add to Group…":
       return .init(enabled: !chats.isEmpty)
     case "Mark done": return .init(enabled: chats.contains { $0.settledOverride != "settled" })
