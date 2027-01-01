@@ -178,7 +178,9 @@ package struct WorkflowNode: Sendable {
   }
 
   package var all: [WorkflowNode] { [self] + children.flatMap(\.all) }
-  package var needsPerson: Bool { !questions.isEmpty || run.status == "paused" || children.contains(where: \.needsPerson) }
+  /// A pause without a time goes on only when the person resumes it.
+  package var waitsForResume: Bool { run.status == "paused" && run.resumesAt == nil }
+  package var needsPerson: Bool { !questions.isEmpty || waitsForResume || children.contains(where: \.needsPerson) }
 
   package static func ordered(_ nodes: [WorkflowNode]) -> [WorkflowNode] {
     func rank(_ node: WorkflowNode) -> Int { node.needsPerson ? 0 : node.run.endedAt == nil ? 1 : 2 }

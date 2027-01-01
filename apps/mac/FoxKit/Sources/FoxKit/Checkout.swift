@@ -19,6 +19,8 @@ package struct Checkout: Codable, Sendable {
   package let sourceControlProvider: Provider?
   package let isRepo, hasPrimaryRemote, isDefaultRef: Bool
   package let refName: String?
+  /// The commit that is checked out.
+  package var headSha: String? = nil
   package var hasUpstream: Bool? = nil
   package var hasWorkingTreeChanges: Bool? = nil
   package var aheadCount: Int? = nil

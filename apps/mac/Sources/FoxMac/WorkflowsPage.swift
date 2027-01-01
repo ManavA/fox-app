@@ -15,7 +15,7 @@ final class WorkflowsPage: WorkspacePage {
   private var showsSkipped = false
 
   override var name: String { "Workflows" }
-  override var prompt: String { waitingOnly ? "Filter questions" : "Filter runs" }
+  override var prompt: String { waitingOnly ? "Filter what needs you" : "Filter runs" }
   override var loadingText: String { "Loading workflow runs…" }
   override var query: String { get { words } set { words = newValue } }
 
@@ -30,7 +30,7 @@ final class WorkflowsPage: WorkspacePage {
     let all = PageControl(s, "All runs", look: .quiet) { [weak self] in self?.showWaiting(false) }
     all.on = !waitingOnly
     let filter = PageControl(s, "Filter", symbol: "line.3.horizontal.decrease") {}
-    filter.badge = (workflow == nil ? 0 : 1) + (showsSkipped ? 1 : 0)
+    filter.badge = waitingOnly ? 0 : (workflow == nil ? 0 : 1) + (showsSkipped ? 1 : 0)
     filter.run = { [weak self, weak filter] in if let self, let filter { filter.drop(filterMenu()) } }
     return [waiting, all, filter, PageControl(s, "Definitions", symbol: "doc.text") { [weak self] in self?.open("definitions") }]
   }
@@ -132,7 +132,9 @@ final class WorkflowsPage: WorkspacePage {
     let every = nodes.flatMap(\.all)
     if waitingOnly {
       let asked = list.questions.compactMap { question in every.first { $0.run.runId == question.runId }.map { (node: $0, question: Optional(question)) } }
-      flat = (newestFirst ? asked.reversed() : asked).filter { fits($0.node, $0.question?.title ?? "") }
+      let held = every.filter(\.waitsForResume).map { (node: $0, question: WorkflowQuestion?.none) }
+      let waiting = (asked + held).sorted { PageText.date($0.question?.askedAt ?? $0.node.run.updatedAt) ?? .now < PageText.date($1.question?.askedAt ?? $1.node.run.updatedAt) ?? .now }
+      flat = (newestFirst ? waiting.reversed() : waiting).filter { fits($0.node, $0.question?.title ?? "") }
     } else {
       flat = nodes.filter { node in
         (showsSkipped || node.run.status != "skipped") && (workflow == nil || node.all.contains { $0.run.workflow == workflow }) && fits(node, "")
@@ -158,7 +160,7 @@ final class WorkflowsPage: WorkspacePage {
     }
     guard let list else { return nil }
     if waitingOnly {
-      return PageEmpty(s, symbol: "checkmark.circle", list.questions.isEmpty ? "Nothing waits on you." : "No question matches the filter.", "",
+      return PageEmpty(s, symbol: "checkmark.circle", list.questions.isEmpty && !nodes.flatMap(\.all).contains(where: \.waitsForResume) ? "Nothing waits on you." : "Nothing matches the filter.", "",
         [PageControl(s, "Show all") { [weak self] in self?.showWaiting(false) }])
     }
     if !list.runs.isEmpty || workflow != nil || !words.isEmpty {
@@ -241,10 +243,17 @@ final class WorkflowRunView: PageDetail {
   private(set) var detail: WorkflowDetail?
   private var problem: String?, note: String?
   private var busy = false, loading = false, again = false
-  private var reasoned: (question: String, choice: String)?
-  private var reason: PageEditor?
-  private var draft = ""
+  private struct Reason {
+    let choice: String
+    var draft = ""
+    var editor: PageEditor?
+    var words: String { editor?.text.string ?? draft }
+  }
+  /// The open reason field of each question, by the key of the question.
+  private var reasons = [String: Reason]()
   private var opened = Set<Int>()
+  /// Steps whose long words are shown to their end.
+  private var unfolded = Set<String>()
   private var clock: Task<Void, Never>?
   private var s: Style { page.s }
 
@@ -264,9 +273,9 @@ final class WorkflowRunView: PageDetail {
   override func adopt(_ old: PageDetail) {
     guard let old = old as? WorkflowRunView else { return }
     detail = old.detail
-    reasoned = old.reasoned
-    draft = old.reason?.text.string ?? ""
+    reasons = old.reasons.mapValues { Reason(choice: $0.choice, draft: $0.words) }
     opened = old.opened
+    unfolded = old.unfolded
     old.clock?.cancel()
     rebuild()
   }
@@ -304,7 +313,7 @@ final class WorkflowRunView: PageDetail {
     }
   }
 
-  func send(_ method: String, _ input: [String: JSONValue], _ failure: String) {
+  func send(_ method: String, _ input: [String: JSONValue], _ failure: String, then done: (() -> Void)? = nil) {
     guard !busy else { return }
     busy = true
     note = nil
@@ -314,9 +323,7 @@ final class WorkflowRunView: PageDetail {
       do {
         try await source.host.write(method, input)
         busy = false
-        reasoned = nil
-        reason = nil
-        draft = ""
+        done?()
         load()
       } catch { busy = false; note = failure + " " + pageMessage(error) }
       rebuild()
@@ -325,10 +332,10 @@ final class WorkflowRunView: PageDetail {
 
   func cancelRun() {
     guard let window, let run = detail?.run else { return }
-    GeneralDialog.confirmation(s, title: "Cancel \(run.title)?", message: "Its agents stop and the run cannot be resumed.", action: "Cancel run",
+    GeneralDialog.confirmation(s, title: "Stop \(run.title)?", message: "Its agents stop and the run cannot be resumed.", action: "Stop run",
       destructive: true) { [weak self] in
       guard let self else { return }
-      send("workflows.cancel", ["runId": .string(id)], "Could not cancel the run.")
+      send("workflows.cancel", ["runId": .string(id)], "Could not stop the run.")
     }.present(on: window)
   }
 
@@ -336,7 +343,7 @@ final class WorkflowRunView: PageDetail {
     ["runId": .string(question.runId), "name": .string(question.name), "choice": .string(choice)]
   }
   func answer(_ question: WorkflowQuestion, _ choice: String) {
-    send("workflows.answer", input(question, choice), "Could not answer the question.")
+    send("workflows.answer", input(question, choice), "Could not answer the question.") { [weak self] in self?.reasons[question.key] = nil }
   }
   /// A refusal stays in the field, with the words of the person.
   func answer(_ question: WorkflowQuestion, _ choice: String, reason: String) async throws {
@@ -344,10 +351,15 @@ final class WorkflowRunView: PageDetail {
     input["reason"] = .string(reason.trimmingCharacters(in: .whitespacesAndNewlines))
     do { try await source.host.write("workflows.answer", input) }
     catch { throw FoxClientError.rejected("Could not answer the question. " + pageMessage(error)) }
-    reasoned = nil
-    self.reason = nil
-    draft = ""
+    reasons[question.key] = nil
     load()
+  }
+  /// The words in an open field belong to its choice, whichever of the two buttons sends them.
+  private func press(_ question: WorkflowQuestion, _ choice: WorkflowQuestion.Choice) {
+    if let reason = reasons[question.key], reason.choice == choice.value, let editor = reason.editor,
+      !reason.words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { editor.submit() }
+    else if choice.needsReason { explain(question, choice.value) }
+    else { answer(question, choice.value) }
   }
 
   private func line(_ words: String, _ color: NSColor? = nil, _ step: CGFloat = -2) -> PageNote {
@@ -355,7 +367,7 @@ final class WorkflowRunView: PageDetail {
   }
 
   func rebuild() {
-    let focused = (window?.firstResponder as? NSTextView) === reason?.text && reason != nil
+    let typing = reasons.values.lazy.compactMap(\.editor).first { $0.text === self.window?.firstResponder }
     let place = body.contentView.bounds.origin, column = body.column
     column.clear()
     defer {
@@ -363,7 +375,7 @@ final class WorkflowRunView: PageDetail {
       needsLayout = true
       layoutSubtreeIfNeeded()
       body.contentView.scroll(to: place)
-      if focused, let reason, reason.window != nil { window?.makeFirstResponder(reason.text) }
+      if let typing, typing.window != nil { window?.makeFirstResponder(typing.text) }
     }
     guard let detail else {
       if let problem {
@@ -408,7 +420,7 @@ final class WorkflowRunView: PageDetail {
     column.add(PageNote.make(run.title, s.font(3, .semibold), s.text, selectable: true), gap: 4)
     let state = PageChip(s, node.state.word, dot: look.color)
     let stop = PageControl(s, "Stop", symbol: "stop.fill", look: .danger) { [weak self] in self?.cancelRun() }
-    stop.toolTip = "Cancel run"
+    stop.toolTip = "Stop run"
     stop.isEnabled = !busy
     column.add(PageFlow(run.endedAt == nil ? [state, stop] : [state]), gap: 8)
     let took = WorkflowText.length(from: run.startedAt, to: run.endedAt)
@@ -435,7 +447,8 @@ final class WorkflowRunView: PageDetail {
     guard let url = reference.url else { return }
     if reference.kind == "pullRequest", PullRequestQuery.pullRequestURL(url) != nil, let workspace = page.workspace {
       workspace.openPage(.pulls)
-      if (workspace.page as? PullRequestsPage)?.submitted(url) == true { return }
+      let project = reference.address[field: "projectId"]?.phrase.map { id in source.id.map { ComputerID.join($0, id) } ?? id }
+      if (workspace.page as? PullRequestsPage)?.open(url, project: project) == true { return }
     }
     openWeb(url)
   }
@@ -464,8 +477,7 @@ final class WorkflowRunView: PageDetail {
     }
     for choice in question.choices {
       let button = PageControl(s, choice.value, look: choice == question.choices.first ? .primary : .outline) { [weak self] in
-        guard let self else { return }
-        if choice.needsReason { explain(question, choice.value) } else { answer(question, choice.value) }
+        self?.press(question, choice)
       }
       button.isEnabled = !busy
       let why = PageControl(s, "Add a reason", look: .quiet) { [weak self] in self?.explain(question, choice.value) }
@@ -473,15 +485,13 @@ final class WorkflowRunView: PageDetail {
       why.isEnabled = !busy
       card.add(PageFlow(choice.needsReason ? [button] : [button, why]), gap: 10)
       if let text = choice.description { card.add(line(text), gap: 3) }
-      if let reasoned, reasoned.question == question.key, reasoned.choice == choice.value {
-        let editor = reason ?? PageEditor(s, "Why, in a sentence.", value: draft, action: choice.value, cancel: { [weak self] in
-          self?.reasoned = nil
-          self?.reason = nil
-          self?.draft = ""
+      if let reason = reasons[question.key], reason.choice == choice.value {
+        let editor = reason.editor ?? PageEditor(s, "Why, in a sentence.", value: reason.draft, action: choice.value, cancel: { [weak self] in
+          self?.reasons[question.key] = nil
           self?.rebuild()
         }) { [weak self] in try await self?.answer(question, choice.value, reason: $0) }
         editor.lines = 2
-        reason = editor
+        reasons[question.key]?.editor = editor
         card.add(editor, gap: 8)
         if choice.needsReason { card.add(line("\(choice.value) needs a reason."), gap: 4) }
       }
@@ -490,11 +500,9 @@ final class WorkflowRunView: PageDetail {
     body.column.add(card, gap: 12)
   }
   func explain(_ question: WorkflowQuestion, _ choice: String) {
-    reasoned = (question.key, choice)
-    draft = reason?.text.string ?? draft
-    reason = nil
+    reasons[question.key] = Reason(choice: choice, draft: reasons[question.key]?.words ?? "")
     rebuild()
-    if let reason { window?.makeFirstResponder((reason as PageEditor).text) }
+    if let editor = reasons[question.key]?.editor { window?.makeFirstResponder(editor.text) }
   }
 
   private func paused(_ run: WorkflowRun) {
@@ -507,6 +515,16 @@ final class WorkflowRunView: PageDetail {
     }
     resume.isEnabled = !busy && !run.retired
     card("Paused", [run.detail ?? "A step failed", next, "Only the failed step runs again; what finished before it is kept."].joined(separator: "\n"), s.red, [resume])
+  }
+
+  private func stepRow(_ step: WorkflowStep, _ questions: [WorkflowQuestion], _ tools: [PageControl] = []) -> WorkflowStepRow {
+    let words = WorkflowText.told(step, questions), id = step.name + " " + step.startedAt, whole = unfolded.contains(id)
+    guard words.count > WorkflowStepRow.fold else { return WorkflowStepRow(s, step, words, tools) }
+    let more = PageControl(s, whole ? "Show less" : "Show more", look: .quiet) { [weak self] in
+      self?.unfolded.formSymmetricDifference([id])
+      self?.rebuild()
+    }
+    return WorkflowStepRow(s, step, whole ? words : words.prefix(WorkflowStepRow.fold) + "…", tools + [more])
   }
 
   private func add(_ row: WorkflowRow, _ index: Int, _ questions: [WorkflowQuestion]) {
@@ -523,7 +541,7 @@ final class WorkflowRunView: PageDetail {
       button.setAccessibilityLabel("Quick steps: " + button.caption)
       button.setAccessibilityExpanded(open)
       column.add(PageFlow([button]), gap: 8)
-      if open { for step in steps { column.add(WorkflowStepRow(s, step, WorkflowText.told(step, questions)), gap: 2) } }
+      if open { for step in steps { column.add(stepRow(step, questions), gap: 2) } }
     case .step(let step):
       var tools = [PageControl]()
       if let thread = step.threadId {
@@ -532,7 +550,7 @@ final class WorkflowRunView: PageDetail {
           page.openChat(thread, environment: step.environmentId, from: source)
         }]
       }
-      column.add(WorkflowStepRow(s, step, WorkflowText.told(step, questions), tools), gap: 8)
+      column.add(stepRow(step, questions, tools), gap: 8)
     case .run(let step, let child):
       let node = page.node(child.runId) ?? WorkflowNode(run: child, children: [], questions: [])
       column.add(WorkflowStepRow(s, step, "\(node.state.word) · \(node.now)", title: child.title,
@@ -594,6 +612,7 @@ enum WorkflowText {
 }
 
 final class WorkflowStepRow: Surface, Fitted {
+  static let fold = 400
   private let icon = NSImageView()
   private let name: NSTextField
   let told: PageNote
@@ -601,8 +620,7 @@ final class WorkflowStepRow: Surface, Fitted {
 
   init(_ s: Style, _ step: WorkflowStep, _ words: String, title: String? = nil, _ buttons: [PageControl] = []) {
     name = s.label(title ?? step.name, -1, s.text, .medium)
-    let short = words.count > 400 ? String(words.prefix(400)) + "…" : words
-    told = .make(short, s.font(-2), step.status == "failed" ? s.red : s.muted, selectable: true)
+    told = .make(words, s.font(-2), step.status == "failed" ? s.red : s.muted, selectable: true)
     tools = PageFlow(buttons)
     super.init(frame: .zero)
     let look: (String, NSColor) = step.status == "failed" ? ("xmark.circle", s.red)

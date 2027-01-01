@@ -156,7 +156,18 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("CursorAuth", (it
     }),
   );
 
-  it.effect("keeps the login link private to its owner and rejects other clients' mutations", () =>
+  it.effect("lets another client cancel a login but not see its link", () =>
+    Effect.gen(function* () {
+      const { auth } = yield* makeHarness();
+      const started = yield* auth.controller.start(owner);
+      const foreign = yield* phase(auth, "waiting", otherOwner);
+      expect(foreign).toMatchObject({ otherFlowId: started.flowId, authorizationUrl: null });
+      yield* auth.controller.cancel(otherOwner, foreign.otherFlowId!);
+      expect((yield* phase(auth, "cancelled", otherOwner)).otherFlowId).toBeUndefined();
+    }),
+  );
+
+  it.effect("keeps the login link private to its owner and rejects other clients' answers", () =>
     Effect.gen(function* () {
       const { auth } = yield* makeHarness();
       yield* auth.controller.start(owner);
@@ -164,9 +175,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("CursorAuth", (it
       const foreign = yield* phase(auth, "waiting", otherOwner);
       expect(foreign).toMatchObject({ flowId: null, authorizationUrl: null, expiresAt: null });
       expect(Exit.isFailure(yield* Effect.exit(auth.controller.start(otherOwner)))).toBe(true);
-      expect(
-        Exit.isFailure(yield* Effect.exit(auth.controller.cancel(otherOwner, waiting.flowId!))),
-      ).toBe(true);
       expect(
         Exit.isFailure(
           yield* Effect.exit(

@@ -46,7 +46,7 @@ extension Inspector {
     guard let page = workspace.page as? PullRequestsPage, page.open(request.url, project: workspace.shell.chats.first { $0.id == chat }?.projectID),
       let view = page.details.first(where: { $0.id == page.current })?.view as? PullRequestView,
       view.isFor(request.url) else { return }
-    view.take(.init(base: reviewSource?.baseRef ?? baseRef) { [weak self, weak workspace] in
+    view.take(.init(base: reviewSource?.baseRef ?? baseRef, head: checkoutStatus?.headSha) { [weak self, weak workspace] in
       let moved = pairs.filter { draft.files.contains($0.0) }
       draft.remove(moved.map(\.0))
       draft.visible?.refresh()
@@ -88,6 +88,10 @@ extension PullRequestView {
       base.split(separator: "/", maxSplits: 1).last.map(String.init) != detail.baseBranch
     {
       page.workspace?.report(said("Compare with %1$@ in Changes first, so that the lines match.", detail.baseBranch))
+      return
+    }
+    if let head = arriving.head, let newest = detail.headSha, head != newest {
+      page.workspace?.report(NativeStrings.text("The pull request has other commits than this folder. Pull or push first, so that the lines match."))
       return
     }
     state.pending += arriving.take()

@@ -115,11 +115,9 @@ final class Settings: Surface, NSSearchFieldDelegate {
     @objc private func refreshGitHub() {
       if page == .sourceControl { render() }
     }
-    @objc private func showAgentChecks() {
-      if page == .agents { redrawHostPage() }
+    @objc private func showAgentChecks(_ note: Notification) {
+      if page == .agents { redrawHostPage() } else if note.userInfo?["github"] as? Bool == true { refreshGitHub() }
     }
-    var remoteSetup: EngineSetup?
-    weak var remoteSetupServer: RemoteServer?
   #endif
   static let permissionModes = [
     ("Supervised", "approval-required"), ("Accept edits", "auto-accept-edits"),
@@ -316,7 +314,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
       NotificationCenter.default.addObserver(
         self, selector: #selector(refreshGitHub), name: .nativeGitHubStatusNeedsRefresh, object: nil
       )
-      NotificationCenter.default.addObserver(self, selector: #selector(showAgentChecks), name: .nativeAgentCheckChanged, object: nil)
+      NotificationCenter.default.addObserver(self, selector: #selector(showAgentChecks(_:)), name: .nativeAgentCheckChanged, object: nil)
     #endif
     NotificationCenter.default.addObserver(self, selector: #selector(refreshSourceOnActivation),
       name: NSApplication.didBecomeActiveNotification, object: nil)

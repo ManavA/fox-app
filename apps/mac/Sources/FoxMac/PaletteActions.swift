@@ -41,7 +41,7 @@ extension Workspace {
 
   func paletteHome(_ actions: [Command]) -> [Command] {
     let current = contextChat?.id
-    let waiting = Array(shell.chats.filter { $0.status == .needsYou && $0.archivedAt == nil && $0.id != current }.prefix(3))
+    let waiting = Array(sidebar.attentionChats.filter { $0.id != current }.prefix(3))
     let shown = Set(waiting.map(\.id))
     let chats = waiting.map { chat in
       Command("Needs you", chat.title, icon: "exclamationmark.bubble", subtitle: projectName(of: chat), chatID: chat.id,

@@ -11,7 +11,7 @@
 
   @MainActor final class EngineSetup: NSObject, NSWindowDelegate {
     private weak var controller: Application?
-    private let server: RemoteServer
+    let server: RemoteServer
     let model: AgentSetupModel
     private lazy var window: NSWindow = {
       let window = NSWindow(
@@ -202,6 +202,8 @@
       model.clear()
       window.contentView = nil
     }
+
+    var isShown: Bool { model.focused != nil }
 
     func close() {
       resuming?.cancel()

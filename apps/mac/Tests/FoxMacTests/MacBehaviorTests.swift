@@ -153,6 +153,11 @@ import Testing
     #expect(!app.menuState("Wake").enabled && !app.menuState("Dissolve Group").enabled)
     #expect(app.menuState("Sidebar: " + w.sidebar.filter.rawValue).checked == true)
     #expect(app.menuState("New Chat…").enabled)
+    let jumps = ["First Message", "Latest Message", "Previous message", "Next message"], chat = try #require(w.focused)
+    #expect(jumps.allSatisfy { app.menuState($0).enabled })
+    chat.program = ChatProgramView(chat.s, back: {}, again: {})
+    #expect(jumps.allSatisfy { !app.menuState($0).enabled }, "The program covers the messages.")
+    chat.program = nil
   }
 
   @Test func commandTooltipIsShort() {

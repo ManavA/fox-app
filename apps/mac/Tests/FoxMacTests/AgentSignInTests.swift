@@ -634,7 +634,9 @@
     @Test func onlyALoginThatEndsInTheBrowserGoesOnWithoutThePage() throws {
       for (kind, goesOn) in [("antigravity", false), ("antigravity-browser", true), ("cursor", true), ("claude", false), ("codex", true),
         ("device", true), ("consent", false), ("key", false), ("storage", false), ("terminal", false)] {
-        #expect(try Self.waiting(kind).finishesInBrowser == goesOn, "\(kind)")
+        #expect(try Self.waiting(kind).finishesInBrowser(here: true) == goesOn, "\(kind)")
+        // On another computer the last page does not load, so its address has to come back to Fox.
+        #expect(try Self.waiting(kind).finishesInBrowser(here: false) == (goesOn && kind != "antigravity-browser"), "\(kind), another computer")
       }
     }
 
@@ -678,7 +680,83 @@
         model.clear()
         #expect(model.checks["codex"] == .browser)
         model.cancelWaiting(row)
-        #expect(model.checks["codex"] == nil)
+        try await wait("Cancel did not stop it.") { model.checks["codex"] == nil }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(try await sent(server, "provider.auth.cancel").count == 1)
+      }
+    }
+
+    private func tell(_ server: RemoteServer, _ what: String, _ input: [String: String] = [:]) async throws {
+      let _: [String: String] = try await server.read("fixture." + what, input)
+    }
+
+    @Test(.enabled(if: fixture)) func aFailedCancelKeepsTheSignInAndItsCancel() async throws {
+      try await withServer { server in
+        let model = AgentSetupModel(server: server)
+        let row = try Self.row("codex")
+        try await browserLogin(model, row)
+        try await tell(server, "failCancel")
+        model.cancelWaiting(row)
+        try await wait("The failure is not shown.") { model.problems["codex"] != nil }
+        #expect(model.checks["codex"] == .browser && model.canCancel(row))
+        let words = try await list(model)
+        #expect(words.contains("cancel the sign-in") && words.contains("for the brows"), "\(words)")
+        model.cancelWaiting(row)
+        try await wait("Cancel did not stop it.") { model.checks["codex"] == nil && model.problems["codex"] == nil }
+      }
+    }
+
+    @Test(.enabled(if: fixture)) func aSignInOfAnEarlierStartIsShownAndCanBeCancelled() async throws {
+      try await withServer { server in
+        try await tell(server, "elsewhere", ["instanceId": "codex"])
+        let model = AgentSetupModel(server: server)
+        let row = try Self.row("codex")
+        model.agents = [row]
+        model.loaded = true
+        model.attend(row)
+        try await wait("The list does not know it.") { model.checks["codex"] == .elsewhere }
+        let words = try await list(model)
+        #expect(words.contains("sign-in is running") && words.contains("Cancel"), "\(words)")
+        model.select(row)
+        try await wait("The page does not know it.") { model.auth?.running == true }
+        #expect(try await page(model).contains("Cancel"))
+        model.clear()
+        #expect(model.checks["codex"] == .elsewhere, "To look at it changes nothing.")
+        model.cancelWaiting(row)
+        try await wait("Cancel did not stop it.") { model.checks["codex"] == nil }
+        #expect(try await sent(server, "provider.auth.cancel").count == 1)
+      }
+    }
+
+    @Test(.enabled(if: fixture)) func anAnswerThatGotLostLeavesTheQuestionAndCancel() async throws {
+      try await withServer { server in
+        let model = AgentSetupModel(server: server)
+        let row = try Self.row("antigravity")
+        try await answerAndLeave(model, row, code: "lost", wait: "")
+        #expect(model.checks["antigravity"] == .running)
+        try await wait("The list does not ask.") { model.checks["antigravity"] == .asks }
+        #expect(model.canCancel(row))
+        let words = try await list(model)
+        #expect(words.contains("Your answer is needed") && words.contains("Cancel"), "\(words)")
+      }
+    }
+
+    @Test(.enabled(if: fixture)) func leavingAfterAnAnswerThatWasNotSentCancels() async throws {
+      try await withServer { server in
+        let model = AgentSetupModel(server: server)
+        let row = try Self.row("antigravity")
+        model.select(row, signIn: true)
+        try await wait("It did not start.") { model.auth?.phase == "waiting" && !model.busy }
+        model.reply(.credentials(["code": "lost"]))
+        try await wait("The failure is not shown.") { model.signInProblem != nil && !model.busy }
+        var ready = false
+        for _ in 0..<100 where !ready {
+          ready = (try? await sent(server, "provider.auth.start")) != nil
+          try await Task.sleep(for: .milliseconds(50))
+        }
+        model.clear()
+        #expect(model.checks["antigravity"] != .running)
+        try await wait("It still runs.") { model.checks["antigravity"] == nil }
         try await Task.sleep(for: .milliseconds(300))
         #expect(try await sent(server, "provider.auth.cancel").count == 1)
       }
@@ -699,8 +777,36 @@
         model.select(row)
         #expect(model.device?.userCode == "ABCD-EFGH" && model.checks[row.id] == nil)
         model.clear()
+        try await tell(server, "failCancel")
         model.cancelWaiting(row)
-        #expect(model.checks[row.id] == nil)
+        try await wait("The failure is not shown.") { model.problems[row.id] != nil }
+        #expect(model.checks[row.id] == .browser && model.canCancel(row))
+        model.cancelWaiting(row)
+        try await wait("Cancel did not stop it.") { model.checks[row.id] == nil && model.problems[row.id] == nil }
+        #expect(!model.canCancel(row))
+      }
+    }
+
+    @Test(.enabled(if: fixture)) func aGitHubCodeLeftOnTheFirstStartCanBeCancelledInSettings() async throws {
+      try await withServer { server in
+        let fixture = try SettingsPagesFixture(), app = Application(server: FixtureServer(), live: false)
+        fixture.workspace.owner = app
+        let model = app.setup(for: server).model
+        model.github = try JSONDecoder().decode(GitHubSetup.self, from: Data(
+          #"{"kind":"github","status":"available","appSignIn":true,"auth":{"status":"unauthenticated"}}"#.utf8))
+        fixture.settings.select(.sourceControl)
+        let rows = SettingsRows(fixture.workspace.s)
+        #expect(!fixture.settings.sourceSignInLeft(rows, server, writable: true))
+        model.select(SetupRow(github: model.github))
+        model.startGitHub()
+        try await wait("No code.") { model.device != nil }
+        model.clear()
+        #expect(fixture.settings.sourceSignInLeft(rows, server, writable: true))
+        let buttons = pageViews(rows).compactMap { $0 as? ActionButton }
+        try #require(buttons.first { $0.title == "Cancel" }).run?()
+        try await wait("Cancel did not stop it.") { model.checks[AgentSetupModel.github] == nil }
+        #expect(try await sent(server, "sourceControl.signInCancel").count == 1)
+        #expect(!fixture.settings.sourceSignInLeft(rows, server, writable: true))
       }
     }
 

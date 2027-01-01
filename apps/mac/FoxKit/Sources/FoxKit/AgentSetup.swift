@@ -41,17 +41,21 @@ package struct AgentSignIn: Decodable, Sendable {
   }
   package let phase: String
   package let flowId: String?
+  /// The running sign-in of another window or device, which this one can only cancel.
+  package var otherFlowId: String? = nil
   package let authorizationUrl, message: String?
   package let methods: [Method]?
   package let interaction: Interaction?
+  package var cancels: String? { running ? flowId ?? otherFlowId : nil }
   package var running: Bool { ["starting", "waiting", "verifying"].contains(phase) }
   /// The person approves it in the browser, and the agent then goes on without an answer in Fox.
-  package var finishesInBrowser: Bool {
+  /// The last page of another computer's sign-in does not load here, and its address is the answer.
+  package func finishesInBrowser(here: Bool) -> Bool {
     guard phase == "waiting", page != nil else { return false }
     guard let interaction else { return true }
     return interaction.type == "deviceCode"
       || interaction.type == "browser" && interaction.requiresConsent != true
-        && !(interaction.callbackKind == "code" && interaction.acceptsCallback == true)
+        && !(interaction.acceptsCallback == true && (interaction.callbackKind == "code" || !here))
   }
   /// Some agents name their page only in the state, not in the question.
   package var page: String? { interaction?.url ?? authorizationUrl }

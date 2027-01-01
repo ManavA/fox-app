@@ -316,7 +316,7 @@ actor SamplePlans: PlansHost {
     stage.w.openPage(.commander)
     try await settle { !stage.page.busy }
     func offers() -> Int { pageViews(stage.page).filter { $0.accessibilityLabel() == "Open Commander" && !$0.isHiddenOrHasHiddenAncestor }.count }
-    #expect(offers() == 1)
+    try await settle { offers() == 1 }
     await host.replace([SamplePlans.plan()])
     try await settle { stage.page.rows.count == 1 }
     #expect(offers() == 1 && stage.page.tools.count == 1)

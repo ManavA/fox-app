@@ -28,7 +28,9 @@
     static let githubLogin = "Copilot uses the login of your GitHub CLI, so you cannot sign out here. Switch the account to give Copilot its own login."
     static let removeKey = "Remove the saved API key of %1$@? This stops its running chats."
     static let changeVendor = "Change your %1$@ key, or pick other models."
-    static let asksAgain = "This sign-in asks another question. Open it to answer."
+    static let asks = "Your answer is needed. Open the details."
+    static let elsewhereNow = "Another sign-in is running…"
+    static let otherWindow = "Another window or device is signing in right now."
     static let browser = "Waiting for the browser…"
     static let account = [
       browser,
@@ -51,8 +53,8 @@
     ]
     static let fields = ["Code from the Antigravity page", "Code from the sign-in page", "Address of the last page", "OpenAI API key", "ghe.com address"]
     static let steps = [
-      asksAgain, "Couldn’t refresh the connection.", "Couldn’t send the sign-in response.",
-      "Starting the sign-in…", "Checking your sign-in…", "Another window or device is signing in right now.",
+      asks, elsewhereNow, otherWindow, "Couldn’t refresh the connection.", "Couldn’t send the sign-in response.",
+      "Starting the sign-in…", "Checking your sign-in…",
       "Complete the sign-in in the terminal below.", "How do you want to sign in?", "Sign-in stopped.", "Copy code and open page", "Copied",
       "Couldn’t cancel the sign-in. Try again.", "Switch account",
     ]
@@ -129,7 +131,7 @@
             }
             entries
           }
-        } else if auth.flowId != nil { cancel }
+        } else if auth.cancels != nil { cancel }
         if auth.flowId != nil, let row = model.focused { ways(row) }
       }
     }
@@ -202,7 +204,7 @@
     @ViewBuilder private var progress: some View {
       HStack(spacing: 8) {
         ProgressView().controlSize(.small)
-        Text(NativeStrings.text(auth.flowId == nil ? "Another window or device is signing in right now."
+        Text(NativeStrings.text(auth.flowId == nil ? AgentSignInWords.otherWindow
           : auth.phase == "starting" ? "Starting the sign-in…" : "Checking your sign-in…"))
       }
       // Only a start that hangs says more than that it starts.

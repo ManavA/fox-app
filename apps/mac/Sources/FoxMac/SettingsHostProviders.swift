@@ -234,14 +234,15 @@ extension Settings {
       if let agent = value.decode(SetupAgent.self), let server = host.target?.server as? RemoteServer {
         let row = SetupRow(agent)
         checking = checkNote(server, id)
-        let check = agentSetup(server)?.model.checks[id]
-        if check == .browser {
+        let model = agentSetup(server)?.model
+        model?.attend(row)
+        if model?.canCancel(row) == true {
           next = [host.button("Cancel", for: provider.name, enabled: editable) { [weak self] in
             self?.agentSetup(server)?.model.cancelWaiting(row)
           }]
-        } else if row.unchecked, check != .running {
+        } else if row.unchecked, model?.checks[id]?.words == nil {
           next = [host.button("Check Again", for: provider.name, enabled: editable) { [weak self] in
-            self?.agentSetup(server, create: true)?.model.checkAccount(row)
+            self?.agentSetup(server)?.model.checkAccount(row)
           }]
         }
         next.append(host.button(provider.installed ? row.actionTitle : "Set up", for: provider.name, enabled: editable) { [weak self] in
@@ -635,30 +636,18 @@ extension Settings {
   }
 
   #if !FOX_STORE
-    /// The same one that signs in, so its checks are known here.
-    func agentSetup(_ server: RemoteServer, create: Bool = false) -> EngineSetup? {
-      let owner = workspace.owner?.root
-      if let setup = owner?.localSetup, server === owner?.workspace.server as? RemoteServer { return setup }
-      if remoteSetupServer !== server {
-        guard create, let owner else { return nil }
-        remoteSetup = EngineSetup(owner, server: server, local: false)
-        remoteSetupServer = server
-      }
-      return remoteSetup
-    }
+    func agentSetup(_ server: RemoteServer) -> EngineSetup? { workspace.owner?.root.setup(for: server) }
 
     func checkNote(_ server: RemoteServer, _ id: String) -> String? {
-      switch agentSetup(server)?.model.checks[id] {
-      case .running: NativeStrings.text("Checking your sign-in…")
-      case .browser: NativeStrings.text(AgentSignInWords.browser)
-      case .failed(let reason): AgentSignInReasons.text(reason)
-      case nil: nil
-      }
+      guard let model = agentSetup(server)?.model, let check = model.checks[id] else { return nil }
+      if let problem = model.problems[id] { return AgentSignInReasons.text(problem) }
+      if case .failed(let reason) = check { return AgentSignInReasons.text(reason) }
+      return check.words.map { NativeStrings.text($0) }
     }
 
     func manageSetup(_ row: SetupRow, github: GitHubSetup? = nil, server chosen: RemoteServer? = nil, computer: String? = nil) {
       guard workspace.live, let server = chosen ?? workspace.server as? RemoteServer else { return }
-      agentSetup(server, create: true)?.manage(row, github: github, computer: computer)
+      agentSetup(server)?.manage(row, github: github, computer: computer)
     }
   #endif
 }

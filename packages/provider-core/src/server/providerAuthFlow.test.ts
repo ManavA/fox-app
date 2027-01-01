@@ -76,6 +76,8 @@ it.effect("requires owner consent and provider verification before success", () 
     const other = yield* phase("waiting", "other");
     assert.isNull(other.interaction);
     assert.isNull(other.flowId);
+    assert.strictEqual(other.otherFlowId, state.flowId);
+    assert.isUndefined((yield* phase("waiting")).otherFlowId);
     assert.isTrue(
       (yield* controller.respond!("other", response).pipe(Effect.result))._tag === "Failure",
     );
@@ -90,6 +92,19 @@ it.effect("requires owner consent and provider verification before success", () 
     yield* phase("verifying");
     yield* Deferred.succeed(verified, undefined);
     assert.strictEqual((yield* phase("succeeded")).phase, "succeeded");
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect("another client of the server can cancel a running login and then start its own", () =>
+  Effect.gen(function* () {
+    const { controller, started, phase } = yield* makeHarness;
+    yield* controller.start("owner");
+    yield* Deferred.await(started);
+    const seen = yield* phase("waiting", "other");
+    yield* controller.cancel("other", seen.otherFlowId!);
+    const ended = yield* phase("cancelled", "other");
+    assert.isUndefined(ended.otherFlowId);
+    assert.strictEqual((yield* controller.start("other")).phase, "starting");
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 

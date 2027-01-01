@@ -114,11 +114,11 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
         : Effect.void,
     );
 
-  const requireFlow = Effect.fnUntraced(function* (owner: string, id: string) {
+  const requireFlow = Effect.fnUntraced(function* (owner: string | null, id: string) {
     if (
       operation !== "auth" ||
       !active ||
-      active.owner !== owner ||
+      (owner !== null && active.owner !== owner) ||
       active.id !== id ||
       (yield* Clock.currentTimeMillis) >= active.expiresAt
     ) {
@@ -474,10 +474,11 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
           return snapshot.value.state;
         }),
       ),
-    cancel: Effect.fn("providerAuthFlow.cancel")(function* (owner, id) {
+    // Any client may end a sign-in, as with logout: its own client can be gone.
+    cancel: Effect.fn("providerAuthFlow.cancel")(function* (_owner, id) {
       const flow = yield* lock.withPermit(
         Effect.gen(function* () {
-          const flow = yield* requireFlow(owner, id);
+          const flow = yield* requireFlow(null, id);
           yield* publish(flow, {
             phase: "cancelled",
             interaction: null,
@@ -544,6 +545,7 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
             : {
                 ...current.state,
                 flowId: null,
+                ...(active ? { otherFlowId: active.id } : {}),
                 authorizationUrl: null,
                 interaction: null,
                 expiresAt: null,

@@ -9,6 +9,8 @@ actor SampleWorkflows: WorkflowHost {
   private var refusals = [String: String]()
   private var enabled = true
   private var paused = false
+  private var error = "The map server did not answer."
+  func fail(_ words: String) { error = words }
   private var listeners = [AsyncThrowingStream<WorkflowUpdate, Error>.Continuation]()
   func refuse(_ method: String, _ words: String?) { refusals[method] = words }
   func turnOff() { enabled = false }
@@ -58,10 +60,10 @@ actor SampleWorkflows: WorkflowHost {
     case "server.getSettings": answer = ["workflowsEnabled": enabled]
     case "server.updateSettings": enabled = true; answer = [String: Any]()
     case "workflows.get":
-      let failed = [Self.step("read the map", "step", "failed", detail: "The map server did not answer.", started: 21, ended: 20)]
+      let failed = [Self.step("read the map", "step", "failed", detail: error, started: 21, ended: 20)]
       answer = ["run": Self.runs.first { $0["runId"] as? String == id }!, "steps": id == "release" ? Self.steps : id == "map" ? failed : [],
         "references": id == "release" ? [["kind": "pullRequest", "key": "3000", "title": "Draw the legend", "url": "https://github.com/sample/trail-map/pull/3000",
-          "state": "merged", "address": [String: Any]()] as [String: Any]] : [], "questions": id == "release" ? [Self.question] : []] as [String: Any]
+          "state": "merged", "address": ["projectId": "trail-map"]] as [String: Any]] : [], "questions": id == "release" ? [Self.question] : []] as [String: Any]
     case "workflows.getDefinition":
       answer = ["directory": "/sample/workflows", "problems": [Any](), "files": [
         ["name": "release.ts", "source": "export default workflow(\"release\", async (run) => {\n  const notes = await run.agent(\"write the notes\");\n  await run.ask(\"publish\", { choices: [\"Publish\", \"Hold\"] });\n});", "workflows": ["release"], "problems": [Any]()],
@@ -118,12 +120,112 @@ actor SampleWorkflows: WorkflowHost {
     page.arrange().compactMap { if case .entry(let index) = $0 { page.model(index).title } else { nil } }
   }
 
+  @Test func aPauseThatEndsByItselfWaitsForNobody() throws {
+    func node(_ resumesAt: String?) throws -> WorkflowNode {
+      var child = SampleWorkflows.run("child", "check-map", "Check the map data", "paused", started: 9, updated: 2, parent: "lead")
+      child["resumesAt"] = resumesAt as Any? ?? NSNull()
+      let list: [String: Any] = ["workflows": [Any](), "questions": [Any](),
+        "runs": [SampleWorkflows.run("lead", "release", "Release 2.4", "waiting", detail: "agent Codex", started: 10, updated: 1), child]]
+      let decoded = try JSONDecoder().decode(WorkflowList.self, from: JSONSerialization.data(withJSONObject: list))
+      return try #require(WorkflowNode.tree(decoded).first)
+    }
+    #expect(try node(nil).needsPerson && node(nil).state.word == "Needs you")
+    #expect(try !node(SampleWorkflows.at(-60)).needsPerson && node(SampleWorkflows.at(-60)).state.word == "Working")
+  }
+
   @Test func whatNeedsThePersonComesFirst() async throws {
     let stage = try await Self.stage(); defer { stage.base.end() }
     #expect(titles(stage.page) == ["Release 2.4", "Check the map data", "Sort new issues", "Watch the ticket price", "Weekly report"])
     #expect((0..<5).map { stage.page.model($0).status?.text } == ["Needs you", "Paused", "Working", "Sleeping", "Finished"])
     stage.page.showWaiting(true)
-    #expect(titles(stage.page) == ["Publish version 2.4?"])
+    #expect(titles(stage.page) == ["Check the map data", "Publish version 2.4?"], "A paused run waits for the person too.")
+    await stage.host.change([SampleWorkflows.run("map", "check-map", "Check the map data", "completed", started: 90, updated: 0, ended: 0)],
+      closed: [["runId": "release", "name": "publish"]])
+    try await settle { titles(stage.page).isEmpty }
+    #expect(pageWords(stage.page).contains("Nothing waits on you."))
+  }
+
+  @Test func theFilterCountsOnlyWhatItDoes() async throws {
+    let stage = try await Self.stage(); defer { stage.base.end() }
+    func badge() -> Int? { pageViews(stage.page).lazy.compactMap { $0 as? PageControl }.first { $0.caption == "Filter" }?.badge }
+    let menu = stage.page.filterMenu()
+    func press(_ menu: NSMenu, _ title: String) -> Bool {
+      for item in menu.items {
+        if item.title == title, let item = item as? ChatMenuItem { item.run?(); return true }
+        if let inner = item.submenu, press(inner, title) { return true }
+      }
+      return false
+    }
+    #expect(press(menu, "Show 1 skipped"))
+    #expect(badge() == 1)
+    stage.page.showWaiting(true)
+    #expect(badge() == 0)
+  }
+
+  private func editor(_ view: NSView) -> PageEditor? { pageViews(view).lazy.compactMap { $0 as? PageEditor }.first }
+  private func type(_ words: String, in view: NSView) throws {
+    let editor = try #require(editor(view))
+    editor.text.string = words
+    editor.text.didChangeText()
+  }
+
+  @Test func theChoiceAboveTheFieldTakesTheTypedReason() async throws {
+    let stage = try await Self.stage(); defer { stage.base.end() }
+    let view = try await Self.open(stage, "release")
+    try #require(pageButton(view, "Add a reason for Publish")).invoke()
+    try type("Ship after five.", in: view)
+    try #require(pageButton(view, "Publish")).invoke()
+    try await settle { await stage.host.calls("workflows.answer").count == 1 }
+    #expect(await stage.host.calls("workflows.answer").last?["reason"] == .string("Ship after five."))
+    try await settle { editor(view) == nil }
+  }
+
+  @Test func aTypedReasonOutlivesOtherAnswersAndResume() async throws {
+    let stage = try await Self.stage(); defer { stage.base.end() }
+    let view = try await Self.open(stage, "release")
+    try #require(pageButton(view, "Hold")).invoke()
+    try type("Wait for the notes.", in: view)
+    view.send("workflows.resume", ["runId": .string("release")], "No.")
+    try await settle { await stage.host.calls("workflows.resume").count == 1 && pageButton(view, "Stop")?.isEnabled == true }
+    #expect(editor(view)?.text.string == "Wait for the notes.")
+    let other = try JSONDecoder().decode(WorkflowQuestion.self, from: JSONSerialization.data(withJSONObject:
+      SampleWorkflows.question.merging(["name": "tell"]) { $1 }))
+    view.answer(other, "Publish")
+    try await settle { await stage.host.calls("workflows.answer").count == 1 && pageButton(view, "Stop")?.isEnabled == true }
+    #expect(editor(view)?.text.string == "Wait for the notes.")
+  }
+
+  @Test func aTouchedPullRequestOpensOnTheComputerOfItsRun() async throws {
+    let stage = try await PageStage(); defer { stage.end() }
+    let w = stage.w, pages = SamplePages(), host = SampleWorkflows()
+    w.pages[.pulls] = PullRequestsPage(w.s, workspace: w, sources: { [PageSource(id: nil, name: "Studio", host: stage.host), PageSource(id: "lab", name: "Lab", host: pages)] }, cache: nil)
+    let page = WorkflowsPage(w.s, workspace: w, sources: { [PageSource(id: "lab", name: "Lab", host: host)] }, cache: nil)
+    w.openPage(.pulls)
+    let pulls = try #require(w.page as? PullRequestsPage)
+    try await settle { pulls.listing != nil && !pulls.busy }
+    w.pages[.workflows] = page
+    w.openPage(.workflows)
+    try await settle { page.list != nil }
+    page.open("run:release")
+    let view = try #require(page.details.last?.view as? WorkflowRunView)
+    try await settle { view.detail != nil }
+    try #require(pageButton(view, "Draw the legend · merged")).invoke()
+    let opened = try #require((w.page as? PullRequestsPage)?.details.last?.view as? PullRequestView)
+    #expect(opened.ref["projectId"] == .string(ComputerID.join("lab", "trail-map")))
+  }
+
+  @Test func aLongResultCanBeReadToItsEnd() async throws {
+    let words = String(repeating: "The server did not answer. ", count: 40) + "Last line."
+    let host = SampleWorkflows()
+    await host.fail(words)
+    let stage = try await Self.stage(host); defer { stage.base.end() }
+    let view = try await Self.open(stage, "map")
+    func told() -> String { pageViews(view).compactMap { ($0 as? WorkflowStepRow)?.told.stringValue }.joined() }
+    #expect(!told().contains("Last line."))
+    try #require(pageButton(view, "Show more")).invoke()
+    #expect(told().contains("Last line."))
+    try #require(pageButton(view, "Show less")).invoke()
+    #expect(!told().contains("Last line."))
   }
 
   @Test func theListFollowsTheRunsAndComesBackAfterALoss() async throws {
@@ -175,7 +277,8 @@ actor SampleWorkflows: WorkflowHost {
     try #require(pageButton(view, "Stop")).invoke()
     #expect(await stage.host.calls("workflows.cancel").isEmpty)
     let sheet = try #require(stage.base.app.main.attachedSheet)
-    #expect(pageWords(try #require(sheet.contentView)).contains("Cancel Check the map data?"))
+    #expect(pageButton(try #require(sheet.contentView), "Stop run") != nil)
+    #expect(pageWords(try #require(sheet.contentView)).contains("Stop Check the map data?"))
     stage.base.app.main.endSheet(sheet)
   }
 
