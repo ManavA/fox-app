@@ -301,7 +301,7 @@ struct TourCard: Identifiable {
     progress.walk = .skipped
     close()
     let words = NativeStrings.text("Walkthrough skipped") + ". " + NativeStrings.text("You find it again in Help.")
-    workspace?.reportConnection(words, actions: [])
+    workspace?.reportWalkthrough(words)
   }
 
   func escape() {

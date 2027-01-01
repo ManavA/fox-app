@@ -8295,16 +8295,28 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             }
 
             const nativeRequestId = payload.approvalId ?? payload.callId;
+            // This protocol sends argv. Keep argument boundaries when displaying it as shell text.
+            const command = payload.command
+              .map((arg) =>
+                /^[A-Za-z0-9_./:@%+=,-]+$/.test(arg)
+                  ? arg
+                  : "'" + arg.replaceAll("'", "'\\''") + "'",
+              )
+              .join(" ");
             const artifacts = yield* buildApprovalRequestArtifacts({
               context,
               nativeItemId: payload.callId,
               nativeRequestId,
               requestKind: "command",
-              prompt:
-                codexCommandApprovalPrompt({
-                  command: payload.command.join(" "),
-                  cwd: payload.cwd,
-                }) ?? null,
+              prompt: codexCommandApprovalPrompt({ command, cwd: payload.cwd }) ?? null,
+              ...(command === ""
+                ? {}
+                : {
+                    command: {
+                      text: command,
+                      ...(payload.cwd == null ? {} : { cwd: payload.cwd }),
+                    },
+                  }),
               reason: payload.reason,
             });
             const decision = yield* Deferred.make<ProviderApprovalDecision, never>();

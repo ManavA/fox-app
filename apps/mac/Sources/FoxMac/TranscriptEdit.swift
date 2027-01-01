@@ -91,14 +91,18 @@ struct TranscriptProof {
   private var results = [String: Int]()
   var failed: Bool { results.values.contains { $0 != 0 } }
 
-  mutating func record(_ item: ChatMessage) {
+  mutating func record(_ item: ChatMessage, root: String? = nil) {
     if case .diff(let path, _) = item.detail, item.state == .completed {
       let several = item.changedFiles ?? []
-      files.formUnion(several.isEmpty ? [path] : several)
-      total = if let total, let added = item.additions, let removed = item.deletions {
-        (total.0 + added, total.1 + removed)
-      } else { nil }
-      if several.isEmpty, let added = item.additions, let removed = item.deletions {
+      let edited = several.isEmpty ? [path] : several
+      let inProject = edited.compactMap { Self.projectPath($0, directory: item.directory, root: root) }
+      files.formUnion(inProject)
+      if !inProject.isEmpty {
+        total = if edited.count == inProject.count, let total, let added = item.additions, let removed = item.deletions {
+          (total.0 + added, total.1 + removed)
+        } else { nil }
+      }
+      if several.isEmpty, let path = inProject.first, let added = item.additions, let removed = item.deletions {
         let before = fileCounts[path] ?? (0, 0)
         fileCounts[path] = (before.0 + added, before.1 + removed)
       }
@@ -114,6 +118,15 @@ struct TranscriptProof {
       : command.contains(/git\s+diff\s+--check/) ? "diff" : "test"
     results[kind] = exit
     checkSteps[command] = item.id
+  }
+
+  private static func projectPath(_ path: String, directory: String?, root: String?) -> String? {
+    guard let root, !root.isEmpty else { return path }
+    let base = (root as NSString).standardizingPath
+    let prefix = base.hasSuffix("/") ? base : base + "/"
+    let absolute = path.hasPrefix("/") ? path : ((directory ?? base) as NSString).appendingPathComponent(path)
+    let normalized = (absolute as NSString).standardizingPath
+    return normalized.hasPrefix(prefix) && normalized != prefix ? normalized : nil
   }
 
   /// The end of a turn in one line. It opens to its checks and files, and each of those leads to its place.

@@ -67,6 +67,21 @@ extension Inspector {
     }
   }
 
+  func changesDirectory() async -> String? {
+    if let known = await remote.directory(chat) { return known }
+    return await (remote as? RemoteServer)?.loadedDirectory(chat)
+  }
+
+  func showChangesFailure(_ error: Error) {
+    if error as? FoxClientError == .disconnected, waitsForConnection() { return }
+    status.stringValue = ""
+    let retry = PageControl(s, NativeStrings.text("Try again"), symbol: "arrow.clockwise", look: .primary) { [weak self] in
+      self?.reload()
+    }
+    problem = PageEmpty(s, symbol: "exclamationmark.triangle", NativeStrings.text("Could not load changes"),
+      NativeStrings.text(error.localizedDescription), [retry])
+  }
+
   func loadReviewScope() {
     if changesScope == .turn, let proactiveTurnPatch {
       previewTask?.cancel()
@@ -103,7 +118,7 @@ extension Inspector {
       guard let self else { return }
       defer { needsLayout = true }
       do {
-        guard let directory = await remote.directory(chat) else { throw FoxClientError.disconnected }
+        guard let directory = await changesDirectory() else { throw FoxClientError.disconnected }
         let original = try await remote.checkout(directory)
         let gitScope = scope != .turn && scope != .chat
         let repositories = gitScope ? await changesRepositories(directory) : []
@@ -182,9 +197,7 @@ extension Inspector {
         updateChangesStats()
       } catch {
         guard revision == token, !Task.isCancelled else { return }
-        waiting = error as? FoxClientError == .disconnected
-        status.stringValue = error.localizedDescription
-        status.toolTip = status.stringValue
+        showChangesFailure(error)
       }
     }
   }
@@ -205,7 +218,8 @@ extension Inspector {
     guard showingChanges, landingState.task == nil, !busy, let remote = remote as? any ChangesReader,
       proactiveTurnPatch == nil else { return }
     guard changesScope != .staged, changesScope != .unstaged else { return reload() }
-    guard !cwd.isEmpty, workspace?.facts(for: chat).connected != false else { return }
+    guard workspace?.facts(for: chat).connected != false else { return }
+    if problem != nil || cwd.isEmpty || waiting { reload(); return }
     let scope = changesScope, token = revision, whitespace = hidesWhitespace, root = cwd
     let commit = selectedCommit, base = baseRef, turnWanted = selectedTurn
     func current() -> Bool { revision == token && changesScope == scope && !Task.isCancelled }

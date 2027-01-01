@@ -186,7 +186,7 @@ extension Workspace {
     view.transcript.setAgent(provider?.title ?? view.rememberedModel?.title ?? (instance.isEmpty ? "Agent" : instance),
       driver: provider?.driver ?? view.rememberedModel?.driver ?? instance,
       vendor: provider?.vendor ?? view.rememberedModel?.vendor)
-    view.transcript.root = shell.projects.first { $0.id == info?.projectID }?.path
+    view.transcript.root = info?.worktreePath ?? shell.projects.first { $0.id == info?.projectID }?.path
     view.openAgentSettings = { [weak self] in self?.owner?.openSettings(.agents) }
     view.configureModels(place.providers, info?.model)
     view.refresh()

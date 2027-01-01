@@ -210,6 +210,8 @@ class WorkspacePage: Surface, NSTableViewDataSource, NSTableViewDelegate, NSSear
 
   var name: String { "" }
   var prompt: String { "" }
+  var showsSearch: Bool { true }
+  func showsTool(_ tool: PageControl) -> Bool { true }
   var query: String { get { "" } set {} }
 
   init(_ style: Style, workspace: Workspace?, sources: @escaping () -> [PageSource], cache: PageCache?) {
@@ -439,7 +441,7 @@ class WorkspacePage: Surface, NSTableViewDataSource, NSTableViewDelegate, NSSear
     if !field.stringValue.isEmpty { field.stringValue = ""; search(now: true); return true }
     return false
   }
-  func focusSearch() { window?.makeFirstResponder(field) }
+  func focusSearch() { if showsSearch, !field.isHidden { window?.makeFirstResponder(field) } }
 
   func search(now: Bool = false) {
     let text = field.stringValue
@@ -512,20 +514,24 @@ class WorkspacePage: Surface, NSTableViewDataSource, NSTableViewDelegate, NSSear
     let side: CGFloat = shown == nil ? 0 : covers ? width : floor(width * share)
     let list = width - side
     ([fieldSurface, glass, field, scroll, loadingNote] + tools + [empty].compactMap { $0 }).forEach { $0.isHidden = covers }
-    let total = tools.reduce(CGFloat(0)) { $0 + $1.intrinsicContentSize.width + 6 }
-    let narrow = list - 32 - total < 180
+    let search = showsSearch && !covers
+    [fieldSurface, glass, field].forEach { $0.isHidden = !search }
+    let available = tools.filter { showsTool($0) }
+    for tool in tools { tool.isHidden = covers || !available.contains(tool) }
+    let total = available.reduce(CGFloat(0)) { $0 + $1.intrinsicContentSize.width + 6 }
+    let narrow = search && list - 32 - total < 180
     var x = narrow ? 16 : list - 16 - total + 6
     let toolsY = bar + (narrow ? 46 : 10)
     let fieldWidth = narrow ? list - 32 : list - 32 - total
     put(fieldSurface, 16, bar + 10, fieldWidth, 28)
     put(glass, 24, bar + 16, 16, 16)
     put(field, 44, bar + 14, fieldWidth - 34, 20)
-    for tool in tools {
+    for tool in available {
       let wide = tool.intrinsicContentSize.width
       put(tool, x, toolsY, wide, 28)
       x += wide + 6
     }
-    let top = toolsY + 38
+    let top = search || !available.isEmpty ? toolsY + 38 : bar
     put(scroll, 0, top, list, bounds.height - top)
     table.sizeLastColumnToFit()
     if !loadingNote.stringValue.isEmpty { put(loadingNote, 20, top + 12, list - 40, 20) }

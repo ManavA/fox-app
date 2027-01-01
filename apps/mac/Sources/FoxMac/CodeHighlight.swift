@@ -31,7 +31,9 @@ extension Style {
     let language =
       language.lowercased().split(whereSeparator: \.isWhitespace).first.map(String.init)
       ?? Self.inferredLanguage(source)
-    if language == "shell-transcript" {
+    if language == "git-status" {
+      return capturedOutput(source, on: canvas)
+    } else if language == "shell-transcript" {
       return highlightShellTranscript(source, background: value)
     } else if Self.shellLanguages.contains(language) {
       highlightShell(source, value, range, language: language, inline: inlineShell)
@@ -70,6 +72,12 @@ extension Style {
     let prefix = String(start.prefix(512))
     let range = NSRange(location: 0, length: prefix.utf16.count)
     if shellPrompt.firstMatch(in: prefix, range: range) != nil { return "shell-transcript" }
+    if prefix.hasPrefix("On branch ") || prefix.hasPrefix("HEAD detached ") {
+      let sections = ["Changes to be committed:", "Changes not staged for commit:", "Untracked files:", "Unmerged paths:"]
+      if prefix.split(whereSeparator: \.isNewline).contains(where: { sections.contains(String($0)) }) {
+        return "git-status"
+      }
+    }
     if prefix.hasPrefix("diff --git ") ||
       prefix.hasPrefix("--- ") && prefix.contains("\n+++ ") && prefix.contains("\n@@ ")
     {

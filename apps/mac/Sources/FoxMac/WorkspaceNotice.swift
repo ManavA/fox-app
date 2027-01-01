@@ -62,7 +62,20 @@ final class WorkspaceNotice: Surface {
 
 extension Workspace {
   var noticeChat: String { focused?.id ?? contextChat?.id ?? "" }
-  var warning: String { NativeStrings.text([connectionNotice, showsAlert ? WindowAlert.words(alerts) : "", deviceNote, chatNotices[noticeChat] ?? ""].first { !$0.isEmpty } ?? "") }
+  var warning: String {
+    NativeStrings.text([connectionNotice, showsAlert ? WindowAlert.words(alerts) : "", deviceNote,
+      chatNotices[noticeChat] ?? "", walkthroughNotice].first { !$0.isEmpty } ?? "")
+  }
+
+  func reportWalkthrough(_ words: String) {
+    walkthroughNoticeTimer?.cancel()
+    walkthroughNotice = words
+    walkthroughNoticeTimer = words.isEmpty ? nil : Task { [weak self, noticeLifetime] in
+      do { try await Task.sleep(for: min(noticeLifetime, .seconds(6))) } catch { return }
+      self?.reportWalkthrough("")
+    }
+    needsLayout = true
+  }
 
   /// What this chat has to say comes before news of other chats.
   var showsAlert: Bool { connectionNotice.isEmpty && !alerts.isEmpty && chatNotices[noticeChat] == nil }
@@ -101,6 +114,7 @@ extension Workspace {
     if !connectionNotice.isEmpty { reportConnection("") }
     else if showsAlert { dropAlerts() }
     else if !deviceNote.isEmpty { showDeviceNote("") }
-    else { report("", in: noticeChat) }
+    else if chatNotices[noticeChat] != nil { report("", in: noticeChat) }
+    else { reportWalkthrough("") }
   }
 }

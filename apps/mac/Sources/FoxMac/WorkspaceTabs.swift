@@ -870,15 +870,16 @@ extension Workspace {
     return projects.count == 1 ? projects.first : nil
   }
 
-  private func otherTabsInProject(_ id: String) -> [String] {
-    guard let project = tabProjectScope(id) else { return [] }
-    return tabs.ids.filter { $0 != id && tabProjectScope($0) == project }
+  private func isUnassignedDraftTab(_ id: String) -> Bool {
+    guard case .pane(.chat(let chat)) = tabs.layouts[id], let draft = drafts[chat]?.newChat else { return false }
+    return draft.projectID == nil && draft.folder == nil
   }
 
   private func closeOtherTabIDs(keeping id: String) -> [String] {
     if let project = tabProjectScope(id) {
       return tabs.ids.filter {
-        $0 != id && (tabProjectScope($0) == project || tabs.terminalOwner(in: $0) != nil && tabProjectScope($0) == nil)
+        $0 != id && (tabProjectScope($0) == project || isUnassignedDraftTab($0)
+          || tabs.terminalOwner(in: $0) != nil && tabProjectScope($0) == nil)
       }
     }
     guard (tabs.layouts[id]?.leaves.compactMap(\.chatID).count ?? 0) <= 1 else { return [] }
@@ -1029,7 +1030,7 @@ extension Workspace {
     closingOtherTabs = true
     defer { closingOtherTabs = false }
     let project = tabProjectScope(target)
-    let others = otherTabsInProject(target).compactMap { id in tabs.layouts[id].map { (id, $0) } }
+    let others = closeOtherTabIDs(keeping: target).compactMap { id in tabs.layouts[id].map { (id, $0) } }
     func canOperate() -> Bool { allowsWorkspaceOperation("terminal:operate", for: project) }
     let operate = canOperate()
     let busy = operate ? others.compactMap { standaloneTerminal(in: $0.0) }.filter {
@@ -1049,7 +1050,7 @@ extension Workspace {
     var closing = [(String, Layout)]()
     for (id, layout) in others {
       guard tabs.layouts[target] != nil, tabProjectScope(target) == project else { break }
-      guard tabs.layouts[id] == layout, tabProjectScope(id) == project else { continue }
+      guard tabs.layouts[id] == layout, closeOtherTabIDs(keeping: target).contains(id) else { continue }
       if operate, let ref = standaloneTerminal(in: id) {
         let state = terminalStatus(ref)
         if state == .busy || state == .idle {

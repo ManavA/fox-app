@@ -114,14 +114,13 @@ import AppKit
 }
 
 /// A picture with its name below. The chosen one has a ring.
-@MainActor final class FirstRunChoice: ActionButton {
+@MainActor final class FirstRunChoice: AppearancePreviewButton {
   static let ring: CGFloat = 3
   private let picture: NSSize
   private let style: Style
   private let chosen: Bool
   private let art: (NSRect) -> Void
   private var hovered = false
-  var preview: ((Bool) -> Void)?
 
   init(
     _ name: String, selected: Bool, style: Style, size: NSSize, art: @escaping (NSRect) -> Void,
@@ -145,7 +144,6 @@ import AppKit
       guard let self, hovered != hover else { return }
       hovered = hover
       needsDisplay = true
-      preview?(hover)
     }
     widthAnchor.constraint(equalToConstant: size.width + Self.ring * 2).isActive = true
     heightAnchor.constraint(equalToConstant: size.height + Self.ring * 2 + 20).isActive = true
@@ -255,7 +253,7 @@ import AppKit
     start = offset
     let choices = looks.map { look in
       let card = FirstRunLookArt.choice(look, preferences, selected, style, choose)
-      if let preview { card.preview = { hover in preview(hover ? look : nil) } }
+      if let preview { card.previewFocus = { hover in preview(hover ? look : nil) } }
       return card
     }
     row = FirstRunChoiceRow(choices, label: NativeStrings.text("Theme"))

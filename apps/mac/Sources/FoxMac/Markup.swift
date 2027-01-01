@@ -781,6 +781,7 @@ final class MessageRow: Surface {
   var questionCard: (([Question], CGFloat) -> TranscriptQuestionCard)?
   var activityActions: [(String, String, () -> Void)] = []
   var proof: TranscriptProof?
+  var showsAnswerActions = true
   var proofOpened = false
   var toggleProof: (() -> Void)?
   var detailsOpened = false
@@ -799,6 +800,7 @@ final class MessageRow: Surface {
   private let disclosureButton = ActivityRow()
   private let groupButton = ActivityRow()
   private var tinted = false
+  private var turnEnd: Surface?
   private var messageActions = [MessageCopyButton]()
   private var timestamp: NSTextField?
   private var hovering = false
@@ -893,6 +895,8 @@ final class MessageRow: Surface {
     copyMessageAction = nil
     body.menu = nil
     box.menu = nil
+    turnEnd?.removeFromSuperview()
+    turnEnd = nil
     messageActions.forEach { $0.removeFromSuperview() }
     messageActions.removeAll(keepingCapacity: true)
     timestamp?.removeFromSuperview()
@@ -1464,18 +1468,18 @@ final class MessageRow: Surface {
       }
       y += 30
     }
-    if item.isAnswer, !thinking {
-      if let proof, let toggleProof, !item.streaming {
+    if item.isAnswer, !thinking, !item.streaming {
+      if showsAnswerActions, let proof, let toggleProof {
         y += Measures.proofTopGap
         let card = proof.view(style: s, width: w, expanded: proofOpened, root: root,
           openStep: { [openStep] in openStep?($0) }, openFile: { [openDiff] in openDiff?($0) }, drag: { [weak self] in self?.fileDrag(path: $0) }, toggle: toggleProof)
         box.put(card, 0, y, w, card.frame.height)
         y += card.frame.height
       }
-      answerActionY = y
-      if let toggleDetails, !item.streaming {
+      if showsAnswerActions { answerActionY = y }
+      if let toggleDetails {
         y += Measures.detailsTopGap
-        answerActionY = y + (Measures.chatDetailsHeight - 24) / 2
+        if showsAnswerActions { answerActionY = y + (Measures.chatDetailsHeight - 24) / 2 }
         let details = s.button("Chat details", nil, toggleDetails)
         details.image = ChromeGlyph.shared(detailsOpened ? .chevronDown : .chevronRight,
           size: Measures.disclosureSymbol, leading: Measures.detailsSymbolInset, trailing: Measures.symbolTextGap / 2)
@@ -1550,25 +1554,8 @@ final class MessageRow: Surface {
       body.menu = menu
       box.menu = menu
       let actionY = topGap + (answerActionY ?? y)
-      for (index, (title, icon, action)) in (user || answerActionY != nil ? actions : []).enumerated() {
-        let button = MessageCopyButton(title: title, target: nil, action: nil)
-        button.setAccessibilityLabel(title)
-        button.toolTip = title
-        button.target = button
-        button.action = #selector(ActionButton.invoke)
-        button.isBordered = false
-        button.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
-        button.imagePosition = .imageOnly
-        button.contentTintColor = s.muted
-        button.showOnHover = hovering
-        button.focusChanged = { [weak self] focused in
-          self?.messageActions.forEach { $0.showOnRowFocus = focused }
-        }
-        button.run = action
-        button.menu = menu
-        messageActions.append(button)
-        let actionX = max(left, left + column - 24 - CGFloat(index) * 32)
-        put(button, actionX, actionY, 24, 24)
+      if user || answerActionY != nil {
+        placeActions(actions, left: left, column: column, y: actionY, style: s)
       }
       if user {
         let date = s.label(s.timestampFormat.clock(item.createdAt), -3, s.muted)
@@ -1583,6 +1570,52 @@ final class MessageRow: Surface {
     }
     return topGap + y + bottom
   }
+
+  private func placeActions(_ actions: [(String, String, () -> Void)], left: CGFloat, column: CGFloat,
+    y actionY: CGFloat, style s: Style) {
+    for (index, (title, icon, action)) in actions.enumerated() {
+      let button = MessageCopyButton(title: title, target: nil, action: nil)
+      button.setAccessibilityLabel(title)
+      button.toolTip = title
+      button.target = button
+      button.action = #selector(ActionButton.invoke)
+      button.isBordered = false
+      button.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
+      button.imagePosition = .imageOnly
+      button.contentTintColor = s.muted
+      button.showOnHover = hovering
+      button.focusChanged = { [weak self] focused in
+        self?.messageActions.forEach { $0.showOnRowFocus = focused }
+      }
+      button.run = action
+      button.menu = menu
+      messageActions.append(button)
+      let actionX = max(left, left + column - 24 - CGFloat(index) * 32)
+      put(button, actionX, actionY, 24, 24)
+    }
+  }
+
+  func appendTurnEnd(_ answer: ChatMessage?, below: CGFloat, width: CGFloat, style s: Style, root: String?) -> CGFloat {
+    let lane = Measures.chatColumn(in: width, maximum: s.column)
+    var y = below
+    if let proof, let toggleProof {
+      y += Measures.proofTopGap
+      let card = proof.view(style: s, width: lane.width, expanded: proofOpened, root: root,
+        openStep: { [openStep] in openStep?($0) }, openFile: { [openDiff] in openDiff?($0) },
+        drag: { [weak self] in self?.fileDrag(path: $0) }, toggle: toggleProof)
+      turnEnd = card
+      put(card, lane.minX, y, lane.width, card.frame.height)
+      y += card.frame.height
+    }
+    if let answer {
+      let write = clipboardWriter
+      let actions = [("Copy answer", "doc.on.doc", { _ = write(s.messageClipboard(answer)) })] + extraActions
+      placeActions(actions, left: lane.minX, column: lane.width, y: y, style: s)
+      y += 24
+    }
+    return y
+  }
+
 }
 
 @MainActor private func stepCount(_ count: Int) -> String {

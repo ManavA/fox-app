@@ -92,6 +92,9 @@ final class PullRequestsPage: WorkspacePage {
     reload()
   }
 
+  override var showsSearch: Bool { !(query.isEmpty && view.activeFilterCount == 0 && listing?.entries.isEmpty != false) }
+  override func showsTool(_ tool: PageControl) -> Bool { showsSearch || tool.caption.isEmpty }
+
   override func toolbar() -> [PageControl] {
     let filters = PageControl(s, "Filters", symbol: "line.3.horizontal.decrease") {}
     filters.badge = view.activeFilterCount

@@ -396,8 +396,9 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
     if busy { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
     back.isEnabled = !busy || cancelClone != nil
     field.isEditable = !busy
-    if !choices.indices.contains(selected) || !choices[selected].isEnabled {
-      selected = choices.firstIndex(where: \.isEnabled) ?? 0
+    if step == .newProject, input.isEmpty { selected = -1 }
+    else if !choices.indices.contains(selected) || !choices[selected].isEnabled {
+      selected = choices.firstIndex(where: \.isEnabled) ?? -1
     }
     if choices.indices.contains(selected), choices[selected].isEnabled { choices[selected].row.chosen = true }
     needsLayout = true
@@ -738,8 +739,9 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
     case #selector(NSResponder.moveDown(_:)), #selector(NSResponder.moveUp(_:)):
       let enabled = choices.indices.filter { choices[$0].isEnabled }
       guard !enabled.isEmpty else { return false }
-      let place = enabled.firstIndex(of: selected) ?? 0
-      let next = command == #selector(NSResponder.moveDown(_:)) ? place + 1 : place - 1
+      let down = command == #selector(NSResponder.moveDown(_:))
+      let place = enabled.firstIndex(of: selected) ?? (down ? -1 : 0)
+      let next = down ? place + 1 : place - 1
       select(enabled[(next + enabled.count) % enabled.count])
     default: return false
     }

@@ -62,6 +62,7 @@ import * as PullRequestReadCache from "../pullRequest/PullRequestReadCache.ts";
 import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as SuperAgentMode from "../superAgent/SuperAgentMode.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
 import * as McpClientInput from "./McpClientInput.ts";
@@ -158,6 +159,7 @@ const seedThread = (
   eventSink: EventSink.EventSinkV2["Service"],
   threadId: ThreadId,
   projectId: ProjectId,
+  runtimeMode?: RuntimeMode,
 ) =>
   eventSink.write({
     events: [
@@ -167,7 +169,10 @@ const seedThread = (
         threadId,
         occurredAt: DateTime.makeUnsafe(0),
         payload: McpToolAccessTestkit.idleThreadProjection({
-          ...McpToolAccessTestkit.liveThreadShell(threadId),
+          ...McpToolAccessTestkit.liveThreadShell(
+            threadId,
+            runtimeMode === undefined ? undefined : { runtimeMode },
+          ),
           projectId,
         }).thread,
       },
@@ -885,6 +890,74 @@ it.effect(
         expect(runs).toBe(6);
       }),
     ).pipe(Effect.provide([NodeHttpServer.layerTest, McpProviderSessions.layer])),
+);
+
+it.effect("a fresh MCP connection lists terminals when Super Agent restores Full access", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const registryContext = yield* Layer.build(layerSessionRegistry);
+      const registry = Context.get(registryContext, McpSessionRegistry.McpSessionRegistry);
+      const support = yield* Layer.build(makeLayerMcpSupport("t3-mcp-terminal-list-"));
+      const eventSink = Context.get(support, EventSink.EventSinkV2);
+      yield* seedThread(eventSink, threadId, ProjectId.make("project-terminal-list"), "auto");
+      let superAgentOn = false;
+      const serverLayer = McpHttpServer.layerMcpTransport(McpHttpServer.layerTerminalToolkit).pipe(
+        Layer.provide(Layer.succeedContext(registryContext)),
+        Layer.provide(Layer.succeedContext(support)),
+        Layer.provide(
+          Layer.succeed(SuperAgentMode.SuperAgentMode, {
+            ...(yield* SuperAgentMode.SuperAgentMode),
+            active: Effect.sync(() => superAgentOn),
+          }),
+        ),
+      );
+      yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
+        Layer.build,
+      );
+      const http = yield* HttpClient.HttpClient;
+      const listAsNewProvider = Effect.gen(function* () {
+        const issued = yield* registry.issue({
+          threadId,
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        });
+        const headers = {
+          accept: "application/json, text/event-stream",
+          authorization: issued.config.authorizationHeader,
+        };
+        const initialized = yield* http.post("/mcp", {
+          headers,
+          body: HttpBody.jsonUnsafe({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "initialize",
+            params: {
+              protocolVersion: "2025-06-18",
+              capabilities: {},
+              clientInfo: { name: "probe", version: "1.0.0" },
+            },
+          }),
+        });
+        expect(initialized.status).toBe(200);
+        const listed = yield* http.post("/mcp", {
+          headers: {
+            ...headers,
+            "mcp-session-id": initialized.headers["mcp-session-id"]!,
+            "mcp-protocol-version": "2025-06-18",
+          },
+          body: HttpBody.jsonUnsafe({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }),
+        });
+        expect(listed.status).toBe(200);
+        const body = (yield* listed.json) as {
+          result: { tools: ReadonlyArray<{ name: string }> };
+        };
+        return body.result.tools.map((tool) => tool.name);
+      });
+
+      expect(yield* listAsNewProvider).not.toContain("t3_terminal_list");
+      superAgentOn = true;
+      expect(yield* listAsNewProvider).toContain("t3_terminal_list");
+    }),
+  ).pipe(Effect.provide([NodeHttpServer.layerTest, McpProviderSessions.layer])),
 );
 
 it.effect("answers 2026-07-28 discovery and keeps 2025-06-18 as the initialize fallback", () =>

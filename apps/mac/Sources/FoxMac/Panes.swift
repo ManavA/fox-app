@@ -1337,7 +1337,8 @@ extension Workspace {
           provider?.title ?? chat.rememberedModel?.title ?? (instance.isEmpty ? "Agent" : instance),
           driver: provider?.driver ?? chat.rememberedModel?.driver ?? instance,
           vendor: provider?.vendor ?? chat.rememberedModel?.vendor)
-        chat.transcript.root = shell.projects.first { $0.id == info?.projectID }?.path
+        chat.transcript.root = info?.worktreePath ?? chat.existingCheckout?.worktreePath
+        ?? shell.projects.first { $0.id == info?.projectID }?.path
         chat.openAgentSettings = { [weak self] in
           guard let self, let owner else { return }
           owner.showAgentOnboarding()

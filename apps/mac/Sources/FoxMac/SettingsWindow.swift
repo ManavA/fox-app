@@ -85,6 +85,11 @@ class SettingsWindow: NSWindow {
     super.sendEvent(event)
   }
 
+  override func beginSheet(_ sheetWindow: NSWindow, completionHandler handler: ((NSApplication.ModalResponse) -> Void)? = nil) {
+    settings.endAppearancePreview()
+    super.beginSheet(sheetWindow, completionHandler: handler)
+  }
+
   override func resignKey() {
     settings.endAppearancePreview()
     super.resignKey()

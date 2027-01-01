@@ -782,7 +782,17 @@ extension Application: NSWindowDelegate {
     w.displayTab()
     // Several panes stay beside each other only in a window as wide as the one they come from.
     let size = moved.leaves.count > 1 ? main.contentRect(forFrameRect: main.frame).size : nil
-    root.spawn(saved, point, size: size, transferring: transferred)
+    var corner = point ?? NSPoint(x: main.frame.minX + 28, y: main.frame.maxY - 28)
+    if point == nil {
+      let corners = ([root] + root.children).map { NSPoint(x: $0.main.frame.minX, y: $0.main.frame.maxY) }
+      let limit = (main.screen ?? NSScreen.main)?.visibleFrame
+      while corners.contains(corner) {
+        let next = NSPoint(x: corner.x + 28, y: corner.y - 28)
+        if let limit, next.x > limit.maxX - 96 || next.y < limit.minY + 96 { break }
+        corner = next
+      }
+    }
+    root.spawn(saved, corner, size: size, transferring: transferred)
     w.showDraftWithoutTabs()
   }
 

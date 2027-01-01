@@ -132,6 +132,7 @@ final class CommanderPage: WorkspacePage {
 
   override var name: String { "Commander" }
   override var prompt: String { NativeStrings.text("Search plans") }
+  override var showsSearch: Bool { !words.isEmpty || lists.values.contains { !$0.plans.isEmpty } }
   override var loadingText: String { NativeStrings.text("Loading…") }
   override var query: String { get { words } set { words = newValue } }
 
@@ -724,11 +725,12 @@ extension Workspace {
 
   func openCommander(on computer: String?) {
     if let chat = commanderChat(on: computer) { open(chat.id); return }
-    newChat(on: computer)
-    guard let chat = focused, chat.draft.newChat != nil else { return }
-    chat.draft.text = Self.commanderPrompt
-    chat.replaceComposerPrompt(chat.draft.text)
-    chat.startWithoutProject()
+    newChat(on: computer) { draft in
+      draft.newChat?.projectID = nil
+      draft.newChat?.commander = true
+      draft.newChat?.permission = "approval-required"
+    }
+    focused?.startWithoutProject()
   }
 
   func nameCommander(_ chat: String, sent text: String) {

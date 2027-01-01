@@ -270,15 +270,22 @@ actor SamplePlans: PlansHost {
     w.sidebarShelfRequest = { action, chat, _ in pins.append(action + " " + chat) }
     w.openCommander(on: nil)
     let chat = try #require(w.focused)
-    #expect(chat.draft.newChat != nil && chat.draft.text == Workspace.commanderPrompt)
+    #expect(chat.draft.newChat != nil && chat.draft.text.isEmpty)
     var choices = try #require(chat.draft.newChat)
     choices.projectID = w.shell.projects.first?.id
     chat.draft.selection = .init(instanceId: "codex", model: "gpt-sample")
-    try await chat.sendFirstMessage(choices, text: Workspace.commanderPrompt + "keep prices equal", attachments: [])
+    try await chat.sendFirstMessage(choices, text: "keep prices equal", attachments: [])
+    #expect(await probe.commands.contains {
+      if case .firstMessage(let message) = $0 {
+        return message.initialMessage.text == Workspace.commanderPrompt + "keep prices equal"
+      }
+      return false
+    })
     try await settle { !pins.isEmpty }
     #expect(pins == ["thread.pin " + chat.id])
     #expect(await probe.commands.contains { if case .rename(chat.id, "Commander") = $0 { true } else { false } })
-    w.openCommander(on: nil)
+    w.newChat(choices.projectID)
+    choices.commander = nil
     w.focused?.draft.text = "Something else"
     let other = try #require(w.focused)
     other.draft.selection = .init(instanceId: "codex", model: "gpt-sample")

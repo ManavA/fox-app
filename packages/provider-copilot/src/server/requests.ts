@@ -26,6 +26,7 @@ type SessionGrant = Extract<
 export interface CopilotApproval {
   readonly requestKind: ProviderRequestKind;
   readonly prompt: string;
+  readonly command?: Extract<OrchestrationV2TurnItem, { type: "approval_request" }>["command"];
   readonly reason?: string | undefined;
   readonly appName?: string | undefined;
   /** What "for this session" would allow; absent when Copilot cannot remember the answer. */
@@ -74,6 +75,7 @@ function describeRequest(request: PromptRequest | undefined): CopilotApproval {
       return {
         requestKind: "command",
         prompt: request.fullCommandText,
+        ...(request.fullCommandText.trim() ? { command: { text: request.fullCommandText } } : {}),
         reason: request.warning ?? request.intention,
         ...(request.canOfferSessionApproval && request.commandIdentifiers.length > 0
           ? {

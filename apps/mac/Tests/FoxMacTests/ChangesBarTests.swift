@@ -25,6 +25,7 @@ import Testing
   var commits = ReviewCommitList(commits: [])
   var extras = [String]()
   var extraFailure: Error?
+  var reviewFailure: FoxClientError?
   var sendFailure: Error?
   var waitAfterSideChatFork: (() async -> Void)?
   var waitAfterSideChatSend: (() async -> Void)?
@@ -76,6 +77,7 @@ import Testing
   func patch(_ cwd: String, path: String) async throws -> String { patches[path] ?? "" }
   func reviewCommits(cwd: String, base: String?) async throws -> ReviewCommitList { commits }
   func reviewPatch(cwd: String, base: String?, commit: String?, workingTree: Bool, ignoreWhitespace: Bool) async throws -> ReviewPatchSource? {
+    if let reviewFailure { throw reviewFailure }
     let list = files.map { ["path": $0["path"]!, "additions": $0["insertions"]!, "deletions": $0["deletions"]!] }
     return try JSONDecoder().decode(ReviewPatchSource.self, from: JSONSerialization.data(withJSONObject: [
       "kind": workingTree ? "working-tree" : "branch-range", "baseRef": "main", "diff": "", "truncated": false, "files": list,

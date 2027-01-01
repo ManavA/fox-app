@@ -16,6 +16,8 @@ final class WorkflowsPage: WorkspacePage {
 
   override var name: String { "Workflows" }
   override var prompt: String { waitingOnly ? "Filter what needs you" : "Filter runs" }
+  override var showsSearch: Bool { !turnedOff && (!words.isEmpty || !nodes.isEmpty || list?.questions.isEmpty == false) }
+  override func showsTool(_ tool: PageControl) -> Bool { showsSearch || !turnedOff && tool.caption == "Definitions" }
   override var loadingText: String { "Loading workflow runs…" }
   override var query: String { get { words } set { words = newValue } }
 

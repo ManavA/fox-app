@@ -1,10 +1,62 @@
 import AppKit
 
-@MainActor final class AppearanceCard: ActionButton {
-  static let edge: CGFloat = 5
+@MainActor class AppearancePreviewButton: ActionButton {
   var previewFocus: ((Bool) -> Void)?
   private var mouseInside = false
+  private var previewing = false
   private var hoverPreview: Task<Void, Never>?
+
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    guard previewFocus != nil else { return }
+    for area in trackingAreas where area.owner === self { removeTrackingArea(area) }
+    addTrackingArea(NSTrackingArea(rect: .zero,
+      options: [.activeInKeyWindow, .inVisibleRect, .mouseEnteredAndExited, .mouseMoved], owner: self))
+  }
+
+  override func mouseEntered(with event: NSEvent) {
+    super.mouseEntered(with: event)
+    mouseInside = true
+  }
+
+  override func mouseMoved(with event: NSEvent) {
+    guard mouseInside, !previewing, hoverPreview == nil, previewFocus != nil else { return }
+    hoverPreview = Task { [weak self] in
+      try? await Task.sleep(for: .milliseconds(120))
+      guard !Task.isCancelled, let self else { return }
+      hoverPreview = nil
+      guard mouseInside, !isHiddenOrHasHiddenAncestor, window?.isKeyWindow == true,
+        window?.attachedSheet == nil else { return }
+      previewing = true
+      previewFocus?(true)
+    }
+  }
+
+  override func viewWillMove(toWindow newWindow: NSWindow?) {
+    if newWindow == nil { endPreview() }
+    super.viewWillMove(toWindow: newWindow)
+  }
+
+  func endPreview() {
+    mouseInside = false
+    hoverPreview?.cancel()
+    hoverPreview = nil
+    if previewing {
+      previewing = false
+      previewFocus?(false)
+    }
+  }
+
+  override func mouseExited(with event: NSEvent) {
+    super.mouseExited(with: event)
+    endPreview()
+  }
+
+}
+
+@MainActor final class AppearanceCard: AppearancePreviewButton {
+  static let edge: CGFloat = 5
+
 
   init(
     label: String, selected: Bool, style: Style, previewHeight: CGFloat,
@@ -38,33 +90,9 @@ import AppKit
   required init?(coder: NSCoder) { fatalError() }
   override var canBecomeKeyView: Bool { isEnabled && !isHiddenOrHasHiddenAncestor }
 
-  override func mouseEntered(with event: NSEvent) {
-    super.mouseEntered(with: event)
-    mouseInside = true
-    if previewFocus != nil {
-      hoverPreview = Task { [weak self] in
-        try? await Task.sleep(for: .milliseconds(120))
-        guard !Task.isCancelled, let self, mouseInside, window?.isKeyWindow == true else { return }
-        previewFocus?(true)
-      }
-    }
-  }
-
-  override func mouseExited(with event: NSEvent) {
-    super.mouseExited(with: event)
-    mouseInside = false
-    hoverPreview?.cancel()
-    previewFocus?(false)
-  }
-
-  override func resignFirstResponder() -> Bool {
-    let resigned = super.resignFirstResponder()
-    if resigned && !mouseInside { previewFocus?(false) }
-    return resigned
-  }
 
   override func keyDown(with event: NSEvent) {
-    hoverPreview?.cancel()
+    endPreview()
     guard let grid = superview as? AppearanceCardGrid, grid.move(from: self, key: event.keyCode)
     else { super.keyDown(with: event); return }
   }
@@ -180,7 +208,6 @@ import AppKit
     guard let target, target.isEnabled else { return false }
     window?.makeFirstResponder(target)
     target.scrollToVisible(target.bounds)
-    target.previewFocus?(true)
     if superview is AppearanceModeCards || superview is SettingsLookCards { target.performClick(nil) }
     return true
   }
