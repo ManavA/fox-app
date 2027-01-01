@@ -1242,6 +1242,21 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
     const threadId = ThreadId.make(key);
     const runId = RunId.make(key);
     const now = yield* DateTime.now;
+    const thread = makeThread(threadId, now, {
+      modelSelection,
+      providerInstanceId: modelSelection.instanceId,
+    });
+    const workspaceRoot = yield* FileSystem.FileSystem.pipe(
+      Effect.flatMap((fs) => fs.makeTempDirectoryScoped({ prefix: "t3-queued-edit-" })),
+      Effect.provide(NodeServices.layer),
+    );
+    yield* seedProject({
+      projectId: thread.projectId,
+      title: thread.title,
+      workspaceRoot,
+      defaultModelSelection: modelSelection,
+      createdAt: DateTime.formatIso(now),
+    });
     const file = (name: string) =>
       ({
         type: "image",
@@ -1264,14 +1279,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
     });
     yield* sink.write({
       events: [
-        threadCreatedEvent(
-          `${key}:thread`,
-          makeThread(threadId, now, {
-            modelSelection,
-            providerInstanceId: modelSelection.instanceId,
-          }),
-          now,
-        ),
+        threadCreatedEvent(`${key}:thread`, thread, now),
         runEvent(`${key}:run`, "run.created", run, now),
         messageUpdatedEvent(`${key}:message`, message, now),
       ],
