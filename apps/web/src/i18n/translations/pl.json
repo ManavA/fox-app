@@ -16989,5 +16989,7 @@
   "73b82d29e48fd2d1": "Otwórz panel",
   "066217798e6896ad": "Agent",
   "2a0d922f648c73b8": "Otwórz pulpit",
-  "7b1e9f9b85613b07": "Nie udało się otworzyć pulpitu"
+  "7b1e9f9b85613b07": "Nie udało się otworzyć pulpitu",
+  "c3d2de2d49f50d3c": "Ten agent nie może prosić o zgodę. Aby użyć trybu nadzorowanego, wybierz innego agenta.",
+  "ace936a1d4f598a6": "Ten agent nie obsługuje tego trybu. Wybierz inny tryb."
 }

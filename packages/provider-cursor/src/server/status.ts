@@ -25,6 +25,7 @@ const CURSOR_PRESENTATION = {
   displayName: "Grok Build",
   supportsConversationRollback: true,
   showInteractionModeToggle: true,
+  supportedRuntimeModes: ["auto", "full-access"],
 } as const;
 const EMPTY_CAPABILITIES: ModelCapabilities = createModelCapabilities({
   optionDescriptors: [],

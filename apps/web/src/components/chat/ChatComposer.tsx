@@ -1421,6 +1421,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       ? undefined
       : clampManagedRuntimeMode(managedPolicy, compatibleRuntimeMode, compatibleRuntimeModes);
 
+  const unsupportedRuntimeModeReason = compatibleRuntimeModes.includes(compatibleRuntimeMode)
+    ? undefined
+    : compatibleRuntimeModeOptions.find((option) => option.mode === compatibleRuntimeMode)
+        ?.disabledReason;
   const providerSendBlockReason = getAntigravitySendBlockReason(
     selectedProviderEntry?.snapshot,
     selectedModel,
@@ -1433,6 +1437,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       ? attachmentBlockReason
       : (attachmentBlockReason ??
         runtimeModeCeilingDenial ??
+        unsupportedRuntimeModeReason ??
         (multipleModelSelections === null ? providerSendBlockReason : null)));
   const isSendDisabled = sendDisabledReason !== null;
   const selectedProviderStatus = selectedProviderEntry?.snapshot ?? null;

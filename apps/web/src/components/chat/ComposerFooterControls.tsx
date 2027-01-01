@@ -151,11 +151,13 @@ function RuntimeModeRows(props: {
             aria-label={option.label}
             aria-describedby={`${descriptionId}-${option.mode}`}
             closeOnClick
-            className="group/mode flex cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 outline-none data-disabled:cursor-not-allowed data-disabled:opacity-50 data-highlighted:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            className="group/mode flex cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 outline-none data-disabled:cursor-not-allowed data-highlighted:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           >
             <option.icon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
             <span className="min-w-0 flex-1">
-              <span className="block text-sm">{option.label}</span>
+              <span className="block text-sm group-data-disabled/mode:text-muted-foreground">
+                {option.label}
+              </span>
               <span
                 id={`${descriptionId}-${option.mode}`}
                 className="block text-muted-foreground text-xs"

@@ -1,4 +1,5 @@
 import { CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { clampManagedRuntimeMode } from "@t3tools/contracts/managedPolicy";
 import {
   NATIVE_TERMINAL_AGENTS,
   nativeAgentMatchesProvider,
@@ -7,6 +8,7 @@ import {
   type TerminalAdoptNativeInput,
   type ThreadTerminalUnavailableReason,
 } from "@t3tools/contracts/terminal";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
@@ -15,6 +17,7 @@ import { nativeImportedUserText } from "../project/AgentSessionScanner.ts";
 import * as AcpRegistrySessions from "../provider/AcpRegistrySessions.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as TerminalManager from "./Manager.ts";
 import { findDefaultChatModel } from "@t3tools/shared/model";
 
@@ -25,6 +28,7 @@ export const makeAdoptNativeSession = Effect.gen(function* () {
   const threadLaunch = yield* ThreadLaunch.ThreadLaunchService;
   const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
   const history = yield* AgentSessionImporter.NativeHistoryImporter;
+  const settings = yield* ServerSettings.ServerSettingsService;
   const path = yield* Path.Path;
 
   return Effect.fn("terminal.adoptNativeSession")(function* (input: TerminalAdoptNativeInput) {
@@ -76,6 +80,10 @@ export const makeAdoptNativeSession = Effect.gen(function* () {
                 : provider.models.find(({ slug }) => slug === selection.model);
             if (model === undefined) return yield* unavailable("unsupported");
             const nativeTitle = nativeImportedUserText(driver, session.title).trim();
+            const mode =
+              recorded?.runtimeMode ??
+              resolveProjectSettings(yield* settings.getSettings.pipe(failed), project.id, project)
+                .settings.defaultRuntimeMode;
             yield* startup
               .enqueueCommand(
                 threadLaunch.launch({
@@ -85,7 +93,7 @@ export const makeAdoptNativeSession = Effect.gen(function* () {
                   title:
                     nativeTitle || recorded?.title || NATIVE_TERMINAL_AGENTS[native.agent].label,
                   modelSelection: selection ?? { instanceId, model: model.slug },
-                  runtimeMode: recorded?.runtimeMode ?? "approval-required",
+                  runtimeMode: clampManagedRuntimeMode(settings.managedPolicy, mode) ?? mode,
                   interactionMode: "default",
                   workspaceStrategy:
                     session.worktreePath === null

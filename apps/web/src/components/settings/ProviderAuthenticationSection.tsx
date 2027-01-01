@@ -12,7 +12,6 @@ import {
   isProviderSignedIn,
   isProviderSignInActive,
   plaintextStorageQuestion,
-  providerAccountHasContent,
   providerAccountStatus,
   providerNames,
   providerSignOutBlocked,
@@ -82,7 +81,6 @@ function useSignOutComputer(environmentId: EnvironmentId, label: string): string
   return local ? null : label;
 }
 
-/** The account row of a provider's page. Null where `providerAccountHasContent` says so. */
 export function ProviderAuthenticationSection({
   environmentId,
   environmentLabel,
@@ -321,9 +319,6 @@ export function ProviderAuthenticationSection({
       toastManager.add({ type: "success", title: gt`Signed out of ${{ provider: name }}` });
     }
   }
-  // What went wrong with an action taken here stays, even once the row has nothing else to say.
-  if (!providerAccountHasContent(provider, auth) && error === null) return null;
-
   const documentationUrl = needsExternalSetup ? provider.setup?.documentationUrl : undefined;
   const email = signedIn && !active && !broadcasting ? provider.auth.email?.trim() : undefined;
   const canSignOut =
@@ -395,16 +390,26 @@ export function ProviderAuthenticationSection({
             </>
           )
         ) : needsExternalSetup ? (
-          documentationUrl ? (
-            <Button
-              size="sm"
-              variant="outline"
-              render={<a href={documentationUrl} target="_blank" rel="noreferrer" />}
-            >
-              <T>Open docs</T>
-              <ExternalLinkIcon />
+          <>
+            <Button size="sm" variant="outline" disabled>
+              <T>Sign in</T>
             </Button>
-          ) : undefined
+            {signInKey ? (
+              <Button size="sm" variant="outline" disabled={readOnly} onClick={signInKey.onUse}>
+                {signInKey.action}
+              </Button>
+            ) : null}
+            {documentationUrl ? (
+              <Button
+                size="sm"
+                variant="outline"
+                render={<a href={documentationUrl} target="_blank" rel="noreferrer" />}
+              >
+                <T>Open docs</T>
+                <ExternalLinkIcon />
+              </Button>
+            ) : null}
+          </>
         ) : (
           <>
             {signedIn ? (
@@ -418,7 +423,15 @@ export function ProviderAuthenticationSection({
                   onSignOut={(switchAccount) => void signOut(switchAccount)}
                 />
               ) : signOutBlocked ? (
-                <span className="text-xs text-muted-foreground">{m(signOutBlocked)}</span>
+                <>
+                  <Button size="sm" variant="outline" disabled>
+                    <T>Switch account</T>
+                  </Button>
+                  <Button size="sm" variant="outline" disabled>
+                    <T>Sign out</T>
+                  </Button>
+                  <span className="text-xs text-muted-foreground">{m(signOutBlocked)}</span>
+                </>
               ) : null
             ) : provider.setup?.canAuthenticate !== false ? (
               <>

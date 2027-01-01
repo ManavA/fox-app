@@ -1,3 +1,4 @@
+import { resolveRuntimeModeOptions } from "../chat/runtimeModeConfig";
 import { NewProjectButton } from "../newProject/NewProjectButton";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
@@ -36,6 +37,8 @@ import {
   trimAsciiWhitespace,
 } from "@t3tools/contracts/baseSchemas";
 import { clampManagedRuntimeMode } from "@t3tools/contracts/managedPolicy";
+import { DEFAULT_RUNTIME_MODE } from "@t3tools/contracts/providerPolicy";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import type {
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
   OrchestrationV2ThreadReference,
@@ -264,7 +267,7 @@ const EMPTY_DRAFT: DraftState = {
   startFromOrigin: true,
   existingWorktreePath: "",
   modelSelection: null,
-  runtimeMode: "full-access",
+  runtimeMode: DEFAULT_RUNTIME_MODE,
   interactionMode: "default",
   gateScript: "",
   gateWhen: "succeeds",
@@ -1872,6 +1875,25 @@ function ScheduledTaskEditorForm({
   const shownInstanceId = shownSelection?.instanceId ?? activeInstanceId;
   const shownModel = shownSelection?.model ?? "";
   const activeEntry = instanceEntries.find((entry) => entry.instanceId === activeInstanceId);
+  const defaultMode = resolveProjectSettings(settings, selectedProject?.id ?? null, selectedProject)
+    .settings.defaultRuntimeMode;
+  const draftMode = draft.editingId === null ? defaultMode : draft.runtimeMode;
+  const runtimeMode = clampManagedRuntimeMode(managedPolicy, draftMode) ?? draftMode;
+  const advertisedModes = activeEntry?.snapshot.supportedRuntimeModes;
+  const runtimeModeDenial =
+    draft.threadId === "" &&
+    (draft.editingId === null ||
+      base.threadId !== "" ||
+      activeInstanceId !== liveTask?.modelSelection.instanceId) &&
+    advertisedModes &&
+    advertisedModes.length > 0 &&
+    !advertisedModes.includes(runtimeMode) &&
+    !advertisedModes.includes("approval-required")
+      ? resolveRuntimeModeOptions(advertisedModes, managedPolicy, messages).find(
+          (option) => option.mode === runtimeMode,
+        )?.disabledReason
+      : undefined;
+
   const modelOptionsByInstance = getCustomModelOptionsByInstance(
     settings,
     providers,
@@ -1918,7 +1940,8 @@ function ScheduledTaskEditorForm({
       editingTaskMissing ||
       !connected ||
       tasksQuery.data === null ||
-      automaticBaseRefLoading
+      automaticBaseRefLoading ||
+      runtimeModeDenial !== undefined
     )
       return;
     const selection = activeSelection;
@@ -2005,9 +2028,7 @@ function ScheduledTaskEditorForm({
       workspaceStrategy,
       modelSelection: selection,
       // Tasks have no mode picker; a mode above the administrator's ceiling would fail every run.
-      runtimeMode:
-        clampManagedRuntimeMode(environment?.serverConfig?.managedPolicy, draft.runtimeMode) ??
-        draft.runtimeMode,
+      runtimeMode,
       interactionMode: draft.interactionMode,
       ...(offersGateScripts ? { gateScript: draft.gateScript.trim() || null } : {}),
       ...(offersCheckChoice ? { gateWhen: draft.gateWhen } : {}),
@@ -2832,6 +2853,11 @@ function ScheduledTaskEditorForm({
       </DialogPanel>
 
       <DialogFooter>
+        {runtimeModeDenial === undefined ? null : (
+          <p role="status" className="text-sm text-muted-foreground">
+            {runtimeModeDenial}
+          </p>
+        )}
         <DialogClose render={<Button variant="outline" size="sm" disabled={saving} />}>
           <T>Cancel</T>
         </DialogClose>
@@ -2844,6 +2870,7 @@ function ScheduledTaskEditorForm({
             !connected ||
             !tasksQuery.data ||
             automaticBaseRefLoading ||
+            runtimeModeDenial !== undefined ||
             (draft.enabled && draft.scheduleMode === "webhook" && webhookDenial !== undefined)
           }
           onClick={() => void submit()}

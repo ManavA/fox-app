@@ -15769,5 +15769,7 @@
   "73b82d29e48fd2d1": "Öppna översikten",
   "066217798e6896ad": "Agent",
   "2a0d922f648c73b8": "Öppna översikten",
-  "7b1e9f9b85613b07": "Det gick inte att öppna översikten"
+  "7b1e9f9b85613b07": "Det gick inte att öppna översikten",
+  "c3d2de2d49f50d3c": "Den här agenten kan inte be om godkännande. Välj en annan agent för att använda övervakat läge.",
+  "ace936a1d4f598a6": "Den här agenten stöder inte det här läget. Välj ett annat läge."
 }

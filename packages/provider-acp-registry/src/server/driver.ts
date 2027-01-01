@@ -379,6 +379,9 @@ function baseSnapshot(
       status: input.settings.enabled ? input.status : "disabled",
       auth: { ...input.auth, canLogout: input.auth.canLogout ?? false },
       checkedAt: input.checkedAt,
+      supportedRuntimeModes: isDshConfig(input.settings)
+        ? ["approval-required", "auto-accept-edits", "full-access"]
+        : ["full-access"],
       setup: {
         canInstall: false,
         ...(input.documentationUrl ? { documentationUrl: input.documentationUrl } : {}),

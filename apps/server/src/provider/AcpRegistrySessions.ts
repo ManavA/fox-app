@@ -9,10 +9,12 @@ import {
 } from "@t3tools/contracts/acpRegistry";
 import { CommandId, ThreadId, type ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { Project } from "@t3tools/contracts/project";
+import { clampManagedRuntimeMode } from "@t3tools/contracts/managedPolicy";
 import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as AcpRegistryRuntimeCoordinator from "@t3tools/provider-acp-registry/server/AcpRegistryRuntimeCoordinator";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -27,6 +29,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as AgentSessionImporter from "../project/AgentSessionImporter.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "./ProviderRegistry.ts";
 
@@ -83,6 +86,7 @@ const make = Effect.gen(function* () {
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
   const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
+  const settings = yield* ServerSettings.ServerSettingsService;
   const nativeHistoryImporter = yield* AgentSessionImporter.NativeHistoryImporter;
   const random = yield* SecureRandom.SecureRandom;
   const sql = yield* SqlClient.SqlClient;
@@ -178,7 +182,8 @@ const make = Effect.gen(function* () {
   const importSession = Effect.fn("AcpRegistrySessions.importSession")(function* (
     input: AcpRegistryImportSessionInput,
   ) {
-    const { workspaceRoot } = yield* project(input.projectId);
+    const targetProject = yield* project(input.projectId);
+    const { workspaceRoot } = targetProject;
     const { instance } = yield* sessionManager(input.instanceId);
     const providerSnapshot = yield* instance.snapshot.getSnapshot;
     if (
@@ -242,6 +247,18 @@ const make = Effect.gen(function* () {
       provider?.models.find((candidate) => candidate.isDefault)?.slug ??
       provider?.models[0]?.slug ??
       "default";
+    const currentSettings = yield* settings.getSettings.pipe(
+      Effect.mapError(
+        (cause) =>
+          new AcpRegistryOperationError({
+            reason: "session_import_failed",
+            message: "Could not read the project's default access.",
+            cause,
+          }),
+      ),
+    );
+    const mode = resolveProjectSettings(currentSettings, input.projectId, targetProject).settings
+      .defaultRuntimeMode;
     const commandId = CommandId.make(yield* random.uuidV4());
     const launched = yield* Effect.result(
       startup.enqueueCommand(
@@ -250,7 +267,7 @@ const make = Effect.gen(function* () {
           projectId: input.projectId,
           title: input.title ?? "Imported ACP session",
           modelSelection: { instanceId: input.instanceId, model },
-          runtimeMode: "approval-required",
+          runtimeMode: clampManagedRuntimeMode(settings.managedPolicy, mode) ?? mode,
           interactionMode: "default",
           workspaceStrategy: { type: "root" },
           importedNativeThread: {

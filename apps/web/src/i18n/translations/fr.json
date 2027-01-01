@@ -16106,5 +16106,7 @@
   "73b82d29e48fd2d1": "Ouvrir le tableau de bord",
   "066217798e6896ad": "Agent",
   "2a0d922f648c73b8": "Ouvrir le tableau de bord",
-  "7b1e9f9b85613b07": "Impossible d’ouvrir le tableau de bord"
+  "7b1e9f9b85613b07": "Impossible d’ouvrir le tableau de bord",
+  "c3d2de2d49f50d3c": "Cet agent ne peut pas demander d’autorisation. Choisissez un autre agent pour utiliser le mode supervisé.",
+  "ace936a1d4f598a6": "Cet agent ne prend pas en charge ce mode. Choisissez un autre mode."
 }

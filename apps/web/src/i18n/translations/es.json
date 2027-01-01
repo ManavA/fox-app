@@ -16037,5 +16037,7 @@
   "73b82d29e48fd2d1": "Abrir panel",
   "066217798e6896ad": "Agente",
   "2a0d922f648c73b8": "Abrir panel",
-  "7b1e9f9b85613b07": "No se pudo abrir el panel"
+  "7b1e9f9b85613b07": "No se pudo abrir el panel",
+  "c3d2de2d49f50d3c": "Este agente no puede pedir permiso. Elige otro agente para usar el modo supervisado.",
+  "ace936a1d4f598a6": "Este agente no admite este modo. Elige otro modo."
 }

@@ -44,7 +44,6 @@ import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   buildProviderInstanceOverridePatch,
-  canManageProviderAccount,
   canWriteProviderOverride,
   classifyProviderEnvironmentAccess,
   deriveProviderInstanceRows,
@@ -1234,7 +1233,6 @@ function ProviderInstanceEntry({
     ) : keyRow ? (
       keyRow
     ) : liveProvider &&
-      (canManageProviderAccount(liveProvider) || liveProvider.auth.status !== "unknown") &&
       // While Grok Build is off, its guided row has the button that turns it on and signs in.
       !(isDefault && isBundledAgent(driver) && !enabled) ? (
       <ProviderAuthenticationSection

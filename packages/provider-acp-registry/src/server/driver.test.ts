@@ -1317,3 +1317,10 @@ it.layer(driverLayer, { excludeTestServices: true })("AcpRegistryDriver", (it) =
       }),
   );
 });
+
+describe("ACP registry permission modes", () => {
+  it("does not promise interactive approvals for agents whose tools Fox cannot intercept", () => {
+    const snapshot = providerWithModels([], null);
+    expect(snapshot.supportedRuntimeModes).toEqual(["full-access"]);
+  });
+});
