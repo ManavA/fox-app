@@ -319,8 +319,7 @@ final class ProjectSettingsMark: Surface {
     super.init(frame: .zero)
     let value = project.projectIcon?.fields ?? [:]
     let fallback = project.name.split(whereSeparator: { $0 == "-" || $0 == " " }).prefix(2).compactMap(\.first)
-    let color = Self.palette(style)[value["color"]?.string ?? ""] ??
-      (fallback.first?.lowercased() == "f" ? NSColor.systemPink : NSColor.systemPurple)
+    let color = ProjectMark.color(project, style: style)
     if let image, value.isEmpty {
       let view = NSImageView(image: image)
       view.imageScaling = .scaleProportionallyUpOrDown
@@ -348,13 +347,7 @@ final class ProjectSettingsMark: Surface {
   }
 
   static func palette(_ style: Style) -> [String: NSColor] {
-    [
-      "gray": style.muted, "red": style.red, "orange": .systemOrange, "amber": style.amber,
-      "yellow": .systemYellow, "lime": .systemGreen, "green": style.green, "emerald": .systemGreen,
-      "teal": .systemTeal, "cyan": .systemCyan, "sky": .systemCyan, "blue": style.blue,
-      "indigo": .systemIndigo, "violet": .systemPurple, "purple": .systemPurple,
-      "fuchsia": .systemPink, "pink": .systemPink, "rose": .systemPink,
-    ]
+    Dictionary(uniqueKeysWithValues: ProjectMark.colorNames.map { ($0, ProjectMark.color("", chosen: $0, style: style)) })
   }
 
   required init?(coder: NSCoder) { fatalError() }

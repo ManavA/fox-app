@@ -3,10 +3,11 @@ import AppKit
 /// An archived chat. A click opens it; the menu holds the rest.
 final class ArchivedChatRow: ActionButton {
   private let name, detail: NSTextField
+  private let mark = NSImageView()
   private let back: ActionButton
   private let more: ActionButton
 
-  init(_ style: Style, title: String, detail: String, back: ActionButton, menu: NSMenu, open: @escaping () -> Void) {
+  init(_ style: Style, title: String, detail: String, mark: NSImage? = nil, back: ActionButton, menu: NSMenu, open: @escaping () -> Void) {
     name = style.label(title, -2, style.text)
     self.detail = style.label(detail, -3, style.muted)
     self.back = back
@@ -27,7 +28,10 @@ final class ArchivedChatRow: ActionButton {
       label.lineBreakMode = .byTruncatingTail
       label.setAccessibilityElement(false)
     }
-    subviews = [name, self.detail, back, more]
+    self.mark.image = mark ?? style.symbol("square.dashed")
+    self.mark.contentTintColor = style.muted
+    self.mark.setAccessibilityElement(false)
+    subviews = [self.mark, name, self.detail, back, more]
     interaction = { [weak self] over, pressed in self?.paint(over || pressed ? style.hover : .clear) }
     setChromeFocus(style.accent)
   }
@@ -40,12 +44,14 @@ final class ArchivedChatRow: ActionButton {
     let inset = SettingsMeasures.inset, width = ceil(back.intrinsicContentSize.width)
     put(more, bounds.width - inset - 24, floor((bounds.height - 24) / 2), 24, 24)
     put(back, more.frame.minX - width - 8, floor((bounds.height - 24) / 2), width, 24)
-    let space = back.frame.minX - inset - 12
+    let left = inset + 24
+    let space = back.frame.minX - left - 12
+    put(mark, inset, floor((bounds.height - 16) / 2), 16, 16)
     let tall = ceil(name.intrinsicContentSize.height)
     let low = detail.stringValue.isEmpty ? 0 : ceil(detail.intrinsicContentSize.height)
     let y = floor((bounds.height - tall - low) / 2)
-    put(name, inset, y, space, tall)
-    put(detail, inset, y + tall, space, low)
+    put(name, left, y, space, tall)
+    put(detail, left, y + tall, space, low)
   }
 
   override func hitTest(_ point: NSPoint) -> NSView? {

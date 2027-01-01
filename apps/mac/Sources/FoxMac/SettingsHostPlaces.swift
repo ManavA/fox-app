@@ -350,7 +350,8 @@ extension Settings {
         },
       ])
     }
-    let projects = Dictionary((host.target?.shell.projects ?? []).map { ($0.id, $0.name) }) { first, _ in first }
+    let known = host.target?.shell.projects ?? []
+    let projects = Dictionary(known.map { ($0.id, $0.name) }) { first, _ in first }
     let found = chats.filter { chat in
       let text = (chat["title"]?.string ?? "") + " " + (projects[chat["projectId"]?.string ?? ""] ?? "")
       return query.allSatisfy { text.localizedStandardContains(String($0)) }
@@ -383,7 +384,8 @@ extension Settings {
         else { host.confirm("Delete chat?", title, "Delete") { send(.delete(id)) } }
       }
       let back = host.button("Restore", for: title, enabled: editable) { send(.unarchive(id)) }
-      rows.block(ArchivedChatRow(workspace.s, title: title, detail: detail, back: back, menu: menu, open: open),
+      rows.block(ArchivedChatRow(workspace.s, title: title, detail: detail,
+        mark: known.first { $0.id == chat["projectId"]?.string && !workspace.isScratch($0) }.map { ProjectMark.image($0, style: workspace.s) }, back: back, menu: menu, open: open),
         height: SettingsMeasures.tallRow, target: title)
     }
     if hostState.archivedLimit < found.count {
