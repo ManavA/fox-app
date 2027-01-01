@@ -149,7 +149,7 @@ const watchers = new Set();
 const portWatchers = new Set();
 let ports = [];
 let holdPreview = false;
-let previewAnswer;
+const previewAnswers = [];
 const previewConfig = () => ({
   ...config(),
   settings: { ...config().settings, enablePreviewTunnel: true },
@@ -210,8 +210,7 @@ const http = NodeHttp.createServer((incoming, response) => {
   }
   if (path === "/test/allow-preview") {
     holdPreview = false;
-    previewAnswer?.();
-    previewAnswer = undefined;
+    for (const answer of previewAnswers.splice(0)) answer();
     return reply(200, {});
   }
   if (path === "/test/linked-count") return reply(200, linked.size);
@@ -441,7 +440,7 @@ sockets.on("connection", (connection) => {
       case "server.getConfig":
         if (!holdPreview) return exit(id, config());
         log.push({ tag: "preview-check", payload: {} });
-        previewAnswer = () => exit(id, previewConfig());
+        previewAnswers.push(() => exit(id, previewConfig()));
         return;
       case "subscribeDiscoveredLocalServers":
         watch(portWatchers, { chunk, id });

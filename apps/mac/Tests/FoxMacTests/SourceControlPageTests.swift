@@ -627,3 +627,10 @@ extension SourceControlPageTests {
       == .object(["instanceId": .string("field-notes"), "model": .string("trail-map")]))
   }
 }
+
+@Test func projectFolderFailureUsesTheServerPathWhenItHasOne() {
+  let failure = Data(#"{"exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"ProjectCreateNewError","reason":"failed","folderFailure":"disk-full","message":"The disk is full.","folder":"/sample/real/Plans"}}]}}"#.utf8)
+  let reason = requestFailure(failure)
+  let shown = ProjectFolder.message(for: reason, path: "/sample/link/Plans", computer: "This Mac", translate: { $0 })
+  #expect(shown == "There’s no room for /sample/real/Plans on This Mac.")
+}

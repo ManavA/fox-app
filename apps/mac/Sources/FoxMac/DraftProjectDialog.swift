@@ -11,7 +11,7 @@ struct DraftProjectDialogActions {
   let create: (String) async throws -> (Project, String?)
   var clone: (String, String, DraftProjectDialog) async throws -> Project
   var pick: (Project, String?) -> Void
-  var chooseFolder: ((@escaping (String) -> Void) -> Void)?
+  var chooseFolder: ((@escaping () -> Bool, @escaping (String) -> Void) -> Void)?
   var add: ((String) async throws -> Project)?
   var folders: ((String) async throws -> ServerFolders)?
   var found: (() async throws -> [FoundFolder])?
@@ -82,6 +82,7 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
   private var root: String?
   private var folderSupported: Bool?
   private var folderParent: String?
+  private var folderPick: UUID?
   private var folderName = ""
   private var startsGit = true
   private var repository = ""
@@ -285,6 +286,7 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
   }
 
   func open(_ step: Step, input: String? = nil) {
+    folderPick = nil
     self.step = step
     error = nil
     selected = 0
@@ -547,9 +549,12 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
 
   private func chooseFolder() {
     guard let choose = actions.chooseFolder else { open(.start, input: "~/"); return }
-    let machine = selectedMachine
-    choose { [weak self] path in
-      guard let self, selectedMachine == machine, step == .start else { return }
+    let pick = UUID()
+    folderPick = pick
+    let current = { [weak self] in self?.folderPick == pick }
+    choose(current) { [weak self] path in
+      guard let self, current() else { return }
+      folderPick = nil
       addFolder(path)
     }
   }
@@ -612,9 +617,10 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
     if actions.chooseFolder != nil, let browse = actions.browse {
       addRow(text("Open a folder…"), icon: "folder") { [weak self] in
         guard let self else { return }
-        let machine = selectedMachine
+        let pick = UUID()
+        folderPick = pick
         browse(query ?? value) { [weak self] path in
-          guard let self, selectedMachine == machine, step == .folderPlace else { return }
+          guard let self, folderPick == pick else { return }
           folderParent = path
           open(.newProject, input: folderName)
         }
@@ -1011,12 +1017,12 @@ extension Workspace {
     failed: ((String) -> Void)? = nil, picked: ((Project) -> Void)? = nil
   ) {
     let host = container ?? self
-    let own = requested?.id ?? chat.map { ComputerID.computer($0.id) } ?? ComputerID.computer(hereID)
+    let own = requested.map(\.id) ?? chat.map { ComputerID.computer($0.id) } ?? ComputerID.computer(hereID)
     let ordered = places.filter { $0.id == own } + places.filter { $0.id != own }.sorted { $0.name < $1.name }
     let fixed = requested ?? (chat?.place.connected == false ? ordered.first(where: { $0.id == own }) : nil)
-    let machines = (fixed.map { [$0] } ?? ordered).compactMap { place -> DraftProjectDialog.Machine? in
-      guard place.facts.connected, place.facts.permissions.contains("orchestration:operate"),
-        let remote = server(for: ComputerID.any(place.id)) as? RemoteServer else { return nil }
+    let available = (fixed.map { [$0] } ?? ordered).compactMap { place -> (Place, DraftProjectDialog.Machine)? in
+      guard place.facts.canOperate,
+        let remote = commandServer(for: ComputerID.any(place.id)) as? RemoteServer else { return nil }
       var actions = projectActions(place, remote: remote, chat: chat, host: host)
       if let picked {
         actions.folderOnly = true
@@ -1026,12 +1032,14 @@ extension Workspace {
           if let notice { self?.report(notice) }
         }
       }
-      return .init(label: place.name, actions: actions, local: isThisMac(place))
+      return (place, .init(label: place.name, actions: actions, local: isThisMac(place)))
     }
-    guard let first = machines.first else {
-      let connected = requested?.facts.connected ?? chat?.place.connected ?? here.connected
-      let name = requested?.name ?? ordered.first?.name ?? NativeStrings.text("This Mac")
-      let message = connected ? NativeStrings.text("This connection cannot add projects.")
+    guard let (targetPlace, first) = available.first, targetPlace.id == own else {
+      let place = ordered.first { $0.id == own }
+      let connected = place?.facts.connected ?? false
+      let name = place?.name ?? NativeStrings.text("This computer")
+      let reason = place.flatMap { writeBlock($0.facts.permissions, requiring: "orchestration:operate") }
+      let message = connected ? reason ?? NativeStrings.text("This connection cannot add projects.")
         : NativeStrings.format("%@ is disconnected.", name)
       if let failed { failed(message) }
       else if let chat { chat.showDraftFailure(.notice(message)) }
@@ -1041,7 +1049,7 @@ extension Workspace {
     hidePalette()
     host.subviews.compactMap { $0 as? DraftProjectDialog }.forEach { $0.removeFromSuperview() }
     let away = fixed == nil ? ordered.filter { !$0.facts.connected }.map(\.name) : []
-    let dialog = DraftProjectDialog(style: s, actions: first.actions, machines: machines, away: away)
+    let dialog = DraftProjectDialog(style: s, actions: first.actions, machines: available.map { $0.1 }, away: away)
     dialog.dismiss = { [weak self, weak dialog, weak chat, weak host] in
       dialog?.removeFromSuperview()
       guard let self, host === self else { return }
@@ -1154,9 +1162,11 @@ extension Workspace {
       if local { self?.chooseMacFolder(startingAt: initial, in: host, done: picked) }
       else { self?.browseServerFolders(remote, initial: initial, register: picked, choiceTitle: "Select") }
     }
-    let chooseFolder: ((@escaping (String) -> Void) -> Void)? = local ? { [weak self, weak host] done in
+    let chooseFolder: ((@escaping () -> Bool, @escaping (String) -> Void) -> Void)? = local ? {
+      [weak self, weak host] current, done in
       Task { [weak self, weak host] in
         let base = try? await remote.hostPreferences().addProjectBaseDirectory
+        guard current() else { return }
         self?.chooseMacFolder(startingAt: last ?? base.flatMap { $0.isEmpty ? nil : $0 }, in: host, done: done)
       }
     } : nil

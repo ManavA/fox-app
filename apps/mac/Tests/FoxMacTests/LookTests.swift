@@ -244,9 +244,12 @@ import Testing
     let (window, _, chat) = try make()
     defer { window.close() }
     load(chat, LookFixture.queued(), working: true)
-    let shown = fields(chat.composer).map(\.stringValue)
+    let progress = chat.taskProgressLine
+    try #require(progress.subviews.compactMap { $0 as? ActionButton }.first).performClick(nil)
+    chat.layoutSubtreeIfNeeded()
+    let shown = fields(progress).map(\.stringValue)
     #expect(shown.contains("Then update the route labels in the legend."))
-    let labels = lookViews(chat.composer).compactMap { ($0 as? NSButton)?.accessibilityLabel() }
+    let labels = lookViews(progress).compactMap { ($0 as? NSButton)?.accessibilityLabel() }
     for name in ["Send now", "Edit queued message", "Remove queued message"] {
       #expect(labels.filter { $0 == name }.count == 2)
     }

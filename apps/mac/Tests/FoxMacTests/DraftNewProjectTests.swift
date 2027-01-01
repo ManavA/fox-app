@@ -361,7 +361,7 @@ private let bakery = Project(id: "bakery", name: "Bakery", path: "/sample/projec
   var completion: ((String) -> Void)?
   var remotePaths = [String]()
   let local = DraftProjectDialogActions(root: { nil }, create: { _ in (trail, nil) },
-    clone: { _, _, _ in trail }, pick: { _, _ in }, chooseFolder: { completion = $0 })
+    clone: { _, _, _ in trail }, pick: { _, _ in }, chooseFolder: { _, done in completion = done }, add: { _ in trail })
   let remote = DraftProjectDialogActions(root: { nil }, create: { _ in (trail, nil) },
     clone: { _, _, _ in trail }, pick: { _, _ in }, add: { path in remotePaths.append(path); return trail })
   let dialog = DraftProjectDialog(style: Style(Preferences()), actions: local,
@@ -369,7 +369,27 @@ private let bakery = Project(id: "bakery", name: "Bakery", path: "/sample/projec
   _ = dialog.control(dialog.field, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:)))
   let pick = try #require(completion)
   await dialog.selectMachine(1)?.value
+  await dialog.selectMachine(0)?.value
   pick("/sample/local-folder")
-  try await Task.sleep(for: .milliseconds(70))
+  #expect(dialog.field.isEditable)
   #expect(remotePaths.isEmpty)
+}
+
+@Test @MainActor func addingAProjectKeepsTheSelectedComputer() throws {
+  let app = Application(server: FixtureServer(), live: true)
+  defer { app.main.close() }
+  let workspace = app.workspace
+  workspace.permissions = ["orchestration:read"]
+  let base = URL(string: "http://127.0.0.1:9")!
+  let destination = Destination(base: base, environmentID: "peer", local: false)
+  let peer = FoxMac.Computer(destination, name: "Peer")
+  peer.facts.connected = true
+  peer.facts.permissions = ["orchestration:operate"]
+  peer.attach(try RemoteServer(base: base, credential: .bearer("fixture"),
+    model: .init(instanceId: "codex", model: "fixture")))
+  app.computers = [peer]
+  var failure: String?
+  workspace.showProjectPanel(failed: { failure = $0 })
+  #expect(workspace.projectPanel == nil)
+  #expect(failure == "This device may only read here.")
 }

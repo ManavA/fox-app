@@ -186,7 +186,8 @@ actor AnswerServer: FoxServer {
     card.layoutSubtreeIfNeeded()
     let rows = lookViews(card).compactMap { $0 as? AnswerRow }
     #expect(rows.count == 8 && rows.allSatisfy { $0.frame.height > 60 && $0.frame.height <= 77 })
-    #expect(rows[0].enclosingScrollView?.frame.height == ComposerRequestCard.optionMaximum)
+    let viewport = rows[0].enclosingScrollView?.frame.height ?? 0
+    #expect(viewport - rows[0].frame.minY == ComposerRequestCard.optionMaximum)
   }
 
   @Test func plainNumberPicksOutsideATextField() async throws {

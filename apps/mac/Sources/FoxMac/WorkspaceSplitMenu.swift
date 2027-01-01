@@ -446,7 +446,7 @@ extension Workspace {
   @discardableResult
   func splitWorkspaceTerminal(source: Pane? = nil, split: Bool = true, down: Bool? = nil) -> Task<Void, Never>? {
     let empty = emptyStandaloneTerminal
-    let selectedChat = selected?.chatID
+    let selectedChat = selected?.chatID ?? contextChat?.id ?? primary?.id
     let target = empty == nil ? (source ?? selected.flatMap { $0.terminalRef == nil ? nil : $0 }
       ?? leaves.first { $0.terminalRef?.chatID == selectedChat && $0.terminalRef != nil }) : nil
     guard let chat = target?.chatID ?? empty?.chatID ?? selectedChat,

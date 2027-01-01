@@ -36,7 +36,7 @@ import Testing
     try action("Add project", in: workspace.canvas).performClick(nil)
     let panel = try #require(workspace.projectPanel)
     #expect(panel.rowTitles.contains("Open a folder…"))
-    #expect(panel.rowTitles.contains("New empty project…"))
+    #expect(panel.rowTitles.contains("New folder"))
   }
 
   @Test func emptyWorkspaceStartsPreparingAProjectlessDraft() throws {

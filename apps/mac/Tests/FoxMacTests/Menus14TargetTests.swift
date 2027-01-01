@@ -239,7 +239,13 @@ import FoxTerm
       let checks = try await right.requests("preview-check")
       try #require(!checks.isEmpty)
       w.focus(.chat("chat-1"))
+      let remote = try #require(computer.server)
+      let refresh = Task { try await remote.previewTunnelAllowed() }
+      defer { refresh.cancel() }
+      try await waitFor { try await right.requests("preview-check").count > checks.count }
+      try #require(try await right.requests("preview-check").count > checks.count)
       try await right.ask("allow-preview")
+      #expect(try await refresh.value)
       try await waitFor { computer.forwards.localPort(for: 3002) != nil || app.paletteForwards.localPort(for: 3002) != nil }
       #expect(computer.forwards.localPort(for: 3002) != nil)
       #expect(app.paletteForwards.localPort(for: 3002) == nil)

@@ -333,3 +333,17 @@ import UserNotifications
   item.invokeChatAction()
   #expect(ran)
 }
+
+@Test @MainActor func aPictureLabelFollowsThePrivacySwitchWhileItIsOpen() throws {
+  let previous = ScreenMask.on
+  defer { ScreenMask.on = previous }
+  ScreenMask.on = false
+  let viewer = PictureViewer([.init(name: "Draft for help@example.org", data: Data())],
+    at: 0, style: Style(Preferences()))
+  let picture = try #require(foxViews(viewer).compactMap { $0 as? NSImageView }
+    .first { $0.accessibilityLabel() == "Draft for help@example.org" })
+  ScreenMask.on = true
+  #expect(picture.accessibilityLabel() == "Draft for •••")
+  ScreenMask.on = false
+  #expect(picture.accessibilityLabel() == "Draft for help@example.org")
+}

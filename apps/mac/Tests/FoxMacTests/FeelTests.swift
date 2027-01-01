@@ -434,9 +434,10 @@ import Testing
       #expect(!w.rail.isHidden)
       let (rail, canvas) = (moves(w.rail.layer), moves(w.canvas.layer))
       #expect(!rail.isEmpty && !canvas.isEmpty)
-      try await Task.sleep(for: .milliseconds(260))
-      w.layoutSubtreeIfNeeded()
-      #expect(w.rail.isHidden)
+      try await settle {
+        w.layoutSubtreeIfNeeded()
+        return w.rail.isHidden
+      }
       w.toggleSidebar()
       w.toggleSidebar()
       w.toggleSidebar()

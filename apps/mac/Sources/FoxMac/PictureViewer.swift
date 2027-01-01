@@ -12,7 +12,13 @@ final class PictureViewer: Surface {
   let count: NSTextField, name: NSTextField
   let previous, next, smaller, larger, close: ActionButton
   private let bar = Surface()
-  private let picture = NSImageView()
+  private final class NamedPicture: NSImageView {
+    override func accessibilityLabel() -> String? {
+      super.accessibilityLabel().map { ScreenMask.plain($0) }
+    }
+  }
+
+  private let picture = NamedPicture()
   private let style: Style
   private weak var opener: NSResponder?
 
@@ -89,7 +95,7 @@ final class PictureViewer: Surface {
     showPicture()
     needsLayout = true
     NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [
-      .announcement: [name.stringValue, count.stringValue].joined(separator: ", "),
+      .announcement: [ScreenMask.plain(name.stringValue), count.stringValue].joined(separator: ", "),
       .priority: NSAccessibilityPriorityLevel.medium.rawValue])
   }
 
@@ -112,7 +118,7 @@ final class PictureViewer: Surface {
       scroll.magnification = 1
       picture.frame = NSRect(x: 0, y: 0, width: image.width, height: image.height)
     }
-    picture.setAccessibilityLabel(ScreenMask.plain(shown.name))
+    picture.setAccessibilityLabel(shown.name)
     name.stringValue = shown.name
     count.stringValue = said("%1$@ of %2$@", String(index + 1), String(pictures.count))
     for view in [count, previous, next] as [NSView] { view.isHidden = pictures.count < 2 }

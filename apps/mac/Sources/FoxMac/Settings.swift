@@ -774,7 +774,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
   }
 
   private var navigationWidth: CGFloat {
-    min(Self.sidebarWidth, max(150, floor(bounds.width * 0.30)))
+    min(Self.sidebarWidth, max(182, floor(bounds.width * 0.30)))
   }
 
   override func layout() {

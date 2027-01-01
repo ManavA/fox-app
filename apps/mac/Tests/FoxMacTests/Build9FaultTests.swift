@@ -323,12 +323,16 @@ private actor SizeServer: FoxServer {
 
 @Test @MainActor func fault20TheGapInLongOutputHasAMark() throws {
   let output = (1...71).map { "line \($0)" }.joined(separator: "\n")
+  let state = TranscriptOutputState()
   let card = MessageRow().outputCard(command: "make", output: output, style: Style(Preferences()),
-    width: 500, state: TranscriptOutputState(), resize: {})
-  let text = try #require(every(NSTextView.self, in: card).first?.string)
-  let lines = text.components(separatedBy: "\n")
-  #expect(lines[7] == "line 8" && lines[8].hasPrefix("\u{2026}") && lines[9] == "line 65")
-  #expect(every(NSButton.self, in: card).contains { $0.title == "Show all 71 lines" })
+    width: 500, state: state, resize: {})
+  let text = try #require(every(NSTextView.self, in: card).first)
+  let lines = text.string.components(separatedBy: "\n")
+  #expect(lines[7] == "line 8" && lines[8] == "Show 56 more lines" && lines[9] == "line 65")
+  let start = (text.string as NSString).range(of: lines[8]).location
+  let link = try #require(text.textStorage?.attribute(.link, at: start, effectiveRange: nil))
+  #expect(state.textView(text, clickedOnLink: link, at: start))
+  #expect(state.allLines)
 }
 
 @Test @MainActor func fault22And23LostConnectionMovesNothing() throws {

@@ -59,7 +59,7 @@ private actor GroupServer: GroupStopper {
     var picked: Project?
     var closed = false
     let dialog = panel {
-      $0.chooseFolder = { done in asked += 1; done("/Users/sam/code/trail-map") }
+      $0.chooseFolder = { _, done in asked += 1; done("/Users/sam/code/trail-map") }
       $0.add = { path in Project(id: "new", name: "trail-map", path: path) }
       $0.pick = { project, _ in picked = project }
     }

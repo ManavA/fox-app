@@ -347,8 +347,9 @@ final class PageFlow: Surface, Fitted {
   }
   init(_ items: [NSView] = [], gap: CGFloat = 6) {
     self.gap = gap
+    self.items = items
     super.init(frame: .zero)
-    defer { self.items = items }
+    subviews = items
   }
   required init?(coder: NSCoder) { fatalError() }
 

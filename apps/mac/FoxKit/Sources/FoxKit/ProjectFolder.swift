@@ -27,18 +27,20 @@ package enum ProjectFolder {
   package static func message(for error: any Error, path: String, computer: String,
     translate: (String) -> String) -> String {
     let words: String
-    switch error as? FoxClientError {
-    case .projectFolder("bad-name", _): return translate("Choose a different folder name.")
-    case .projectFolder("name-taken", _): words = "A folder already exists at %1$@ on %2$@."
-    case .projectFolder("no-permission", _): words = "Fox can’t create %1$@ on %2$@. It doesn’t have permission."
-    case .projectFolder("disk-full", _): words = "There’s no room for %1$@ on %2$@."
-    case .projectFolder("no-parent", _): words = "The place for %1$@ on %2$@ no longer exists."
-    case .projectFolder("no-git", _): return translate("Git could not start. Turn off Start Git and try again.")
+    let failure = error as? FoxClientError
+    let displayPath = if case .projectFolder(_, _, let folder) = failure { folder ?? path } else { path }
+    switch failure {
+    case .projectFolder("bad-name", _, _): return translate("Choose a different folder name.")
+    case .projectFolder("name-taken", _, _): words = "A folder already exists at %1$@ on %2$@."
+    case .projectFolder("no-permission", _, _): words = "Fox can’t create %1$@ on %2$@. It doesn’t have permission."
+    case .projectFolder("disk-full", _, _): words = "There’s no room for %1$@ on %2$@."
+    case .projectFolder("no-parent", _, _): words = "The place for %1$@ on %2$@ no longer exists."
+    case .projectFolder("no-git", _, _): return translate("Git could not start. Turn off Start Git and try again.")
     case .disconnected: return String(format: translate("%@ is disconnected."), computer)
     case .unknownRequest: return String(format: translate("Update Fox on %@ to create a folder."), computer)
     default: words = "Fox couldn’t create %1$@ on %2$@."
     }
-    return String(format: translate(words), path, computer)
+    return String(format: translate(words), displayPath, computer)
   }
 
   package static func lastPlace(on computer: String, defaults: UserDefaults = .standard) -> String? {

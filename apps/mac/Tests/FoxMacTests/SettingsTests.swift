@@ -39,6 +39,9 @@ struct NativeSettingsTests {
     for choice in choices { #expect(settings.convert(choice.bounds, from: choice).maxX <= settings.bounds.width) }
     settings.select(.sourceControl)
     settings.layoutSubtreeIfNeeded()
+    let archive = try #require(lookViews(settings.navigation).compactMap { $0 as? NSTextField }
+      .first { $0.stringValue == NativeStrings.text("Archived chats") })
+    #expect(archive.frame.width >= ceil(archive.intrinsicContentSize.width))
     let rows = try #require(settings.subviews.compactMap { $0 as? SettingsRows }.first)
     #expect(rows.contentView.bounds.minY == 0)
     #expect(settings.navigation.frame.minY >= settings.search.frame.maxY)

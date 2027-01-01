@@ -64,7 +64,7 @@ import Testing
   @Test func everyStepOpensStepsAndFullOutputOpensThoughts() {
     let every = transcript(turn(0, steps: 1), .normal)
     #expect(words(every).contains { $0.contains("line 0") && $0.contains("line 39") && !$0.contains("line 20\n") })
-    #expect(lookViews(every).contains { ($0 as? NSButton)?.title == "Show all 40 lines" })
+    #expect(words(every).contains { $0.contains("Show 25 more lines") })
     every.scrollToStart()
     #expect(words(every).contains { $0.contains("rounded once") })
     #expect(!words(every).contains { $0.contains("stays exact") })
