@@ -156,6 +156,7 @@ extension Application {
     computer.state = state
     if case .ready(let info) = state {
       computer.facts.connected = true
+      activityReport.report()
       computer.facts.permissions = info.permissions
       computer.facts.serverInfo = info
       followLines(of: marked, info, computer.id)

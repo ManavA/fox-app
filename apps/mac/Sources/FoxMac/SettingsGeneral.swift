@@ -147,11 +147,12 @@ extension Settings {
   func phoneAlertsRow(_ rows: SettingsRows) {
     guard workspace.connected, let status = generalHost.phones else { return }
     let phones = status.phones
+    phoneMarks(rows, generalHost.devices)
     let setup = rows.action(phones.isEmpty ? "Set up" : "Add a phone", for: "Phone") { [weak self] in self?.showPhoneAlertsSetup() }
     setup.isEnabled = workspace.connected
     rows.item(
       "Phone",
-      "A message on your phone when an agent finishes, fails or needs you, also with Fox closed on the phone. There is no app to install. The computer must be on.",
+      "A message on your phone when an agent finishes, fails or needs you, also with Fox closed on the phone. It works in the browser of the phone, and there is also an app for iPhone. The computer must be on.",
       icon: "iphone", controls: [setup])
     if !phones.isEmpty {
       let phonesList = SettingsRows(workspace.s, general: true, embedded: true)

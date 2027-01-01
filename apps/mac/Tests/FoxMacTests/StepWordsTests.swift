@@ -31,10 +31,16 @@ import Testing
     }
   }
 
+  /// The other clients write keys in words. A Mac shows their signs.
+  private static func withSigns(_ words: String) -> String {
+    words.replacing(/(?:(?:Control|Command|Shift)-)+\w+/) { StepWords.keys(String($0.output)) }
+  }
+
   @Test func stepsSayTheSameWordsAsTheOtherClients() {
     for (index, chat) in Self.examples.chats.enumerated() {
       for (name, words) in chat.words {
         let shown = rows(chat.rows, state: RowState(rawValue: name)).map(\.stepWords)
+        let words = words.map { $0.map(Self.withSigns) }
         #expect(shown == words, "example \(index), \(name): \(shown) is not \(words)")
       }
     }

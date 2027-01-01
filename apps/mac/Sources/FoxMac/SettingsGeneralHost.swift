@@ -22,6 +22,7 @@ struct GeneralHostState {
   var server: ObjectIdentifier?
   var config: GeneralHostConfiguration?
   var phones: GeneralPhoneStatus?
+  var devices = PhoneDevices([])
   var missingComputerPermissions = false
   var loaded = false
   var writing = false
@@ -66,6 +67,8 @@ extension Settings {
       generalPhoneRefresh = Task { [weak self] in
         while !Task.isCancelled {
           let status = try? await server.generalPhoneStatus()
+          let devices = try? await (server as? any PhonePairingHost)?.phoneDevices()
+          if !Task.isCancelled, let devices { self?.acceptGeneralDevices(devices, from: server) }
           guard !Task.isCancelled, self?.acceptGeneralPhoneStatus(status, from: server) == true else { return }
           do { try await Task.sleep(for: .seconds(4)) } catch { return }
         }
@@ -84,6 +87,12 @@ extension Settings {
     generalHost.config = merged
     generalHost.missingComputerPermissions = missing
     refreshGeneralHost()
+  }
+
+  private func acceptGeneralDevices(_ list: PhoneDevices, from server: any GeneralHostAPI) {
+    guard isGeneralServer(server), generalHost.devices.devices != list.devices else { return }
+    generalHost.devices = list
+    if generalHost.loaded { refreshGeneralHost() }
   }
 
   func acceptGeneralPhoneStatus(_ status: GeneralPhoneStatus?, from server: any GeneralHostAPI) -> Bool {

@@ -54,11 +54,14 @@ fn information(code: &CFType) -> Option<CFRetained<CFDictionary>> {
     }
 }
 
-pub fn own_team() -> Option<String> {
+/// None when this helper's own signature is not whole, and no team inside when it has none.
+pub fn own_team() -> Option<Option<String>> {
     // SAFETY: the result pointer is valid for the call.
     let code = owned(|found| unsafe { SecCodeCopySelf(0, found) })?;
     // SAFETY: the constant lives as long as the framework.
-    text(&*information(&code)?, unsafe { kSecCodeInfoTeamIdentifier })
+    Some(text(&*information(&code)?, unsafe {
+        kSecCodeInfoTeamIdentifier
+    }))
 }
 
 /// The team and the identifier of a running program whose signature is whole.
@@ -83,6 +86,44 @@ pub fn is_app(pid: u32) -> bool {
         .ok()
         .and_then(NSRunningApplication::runningApplicationWithProcessIdentifier)
         .is_some_and(|app| app.activationPolicy() != NSApplicationActivationPolicy::Prohibited)
+}
+
+/// Whether the parent `pid` started this helper as another program and then changed into the present
+/// one, which keeps its id. An unknown answer counts as no, because an older macOS may not tell.
+pub fn became_another_program(pid: u32) -> bool {
+    unsafe extern "C" {
+        fn proc_pidinfo(pid: i32, kind: i32, arg: u64, buffer: *mut c_void, size: i32) -> i32;
+    }
+    #[repr(C)]
+    #[derive(Default)]
+    struct Identity {
+        uuid: [u8; 16],
+        id: u64,
+        parent_id: u64,
+        version: i32,
+        parent_version_at_start: i32,
+        reserved: [u64; 2],
+    }
+    const UNIQUE_IDENTIFIER: i32 = 17;
+    let read = |pid: u32| {
+        let mut found = Identity::default();
+        let size = size_of::<Identity>() as i32;
+        // SAFETY: the buffer is as long as the size that is passed.
+        let length = unsafe {
+            proc_pidinfo(
+                i32::try_from(pid).ok()?,
+                UNIQUE_IDENTIFIER,
+                0,
+                (&raw mut found).cast(),
+                size,
+            )
+        };
+        (length == size).then_some(found)
+    };
+    let (Some(own), Some(parent)) = (read(std::process::id()), read(pid)) else {
+        return false;
+    };
+    own.parent_version_at_start != 0 && own.parent_version_at_start != parent.version
 }
 
 /// The arguments and the environment that the program got at its start.

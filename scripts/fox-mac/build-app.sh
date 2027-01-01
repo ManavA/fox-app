@@ -4,6 +4,10 @@ scripts=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$scripts/../.." && pwd)
 cd "$repo/apps/mac"
 out="$PWD/.build/release"
+if [[ -n ${FOX_MAC_RELEASE_VERSION:-} && -n ${FOX_MAC_TEST_HOME:-} ]]; then
+  echo "FOX_MAC_TEST_HOME is for test apps, never for a release." >&2
+  exit 2
+fi
 if [[ ! -f Vendor/Ghostty/libghostty-vt.a ]]; then
   echo "Run scripts/fox-mac/build-ghostty-vt.sh first." >&2
   exit 1
@@ -20,6 +24,12 @@ if [[ -n $release_version ]]; then
   bundle_id=com.foxapp.desktop
   version=${release_version%%-*}
   out="$PWD/.build/distribution"
+fi
+# The server, the web pages and the About page of a build that is no release say this version.
+build_version=${release_version:-${FOX_MAC_BUILD_VERSION:-}}
+if [[ ! $build_version =~ ^([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)?$ ]]; then
+  echo "FOX_MAC_BUILD_VERSION must be a version such as 2.0.0-beta.6.1." >&2
+  exit 2
 fi
 flags=(--disable-sandbox --build-system native --scratch-path "${FOX_MAC_SWIFT_SCRATCH:-${TMPDIR:-/tmp}/fox-mac-bundle}" -c release)
 swift build "${flags[@]}" --product FoxMac
@@ -92,9 +102,17 @@ PLIST
   ln -s Versions/Current/Resources "$framework/Resources"
   ln -s Versions/Current/Squirrel "$framework/Squirrel"
 fi
+if [[ -n $build_version && -z $release_version ]]; then
+  plutil -insert FoxBuildVersion -string "$build_version" "$contents/Info.plist"
+fi
+# A test app keeps its data in this folder, however it is opened.
+if [[ -n ${FOX_MAC_TEST_HOME:-} ]]; then
+  python3 "$scripts/test-home.py" "$staging/Fox.app" "$FOX_MAC_TEST_HOME"
+fi
 plutil -lint "$contents/Info.plist"
 (
   cd "$repo"
+  if [[ -n $build_version ]]; then export APP_VERSION=$build_version; fi
   FOX_MAC_WEB=1 node_modules/.bin/vp run --filter t3 build
 )
 bash "$scripts/stage-engine.sh" "$contents/Resources" "${FOX_ENGINE_BUILD_DIR:-$PWD/.build/engine-helpers}"

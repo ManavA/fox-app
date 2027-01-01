@@ -1024,9 +1024,9 @@ final class MessageRow: Surface {
     groupButton.isHidden = groupCount == nil
     if let groupCount {
       let height = groupButton.bind(
-        width: stepWidth, style: s, title: workSummary ?? "\(groupCount) steps",
+        width: stepWidth, style: s, title: workSummary ?? stepCount(groupCount),
         open: showGroup, summary: insideGroup, symbol: workSymbol, toggle: toggleGroup)
-      groupButton.setAccessibilityLabel(workSummary ?? "\(groupCount) steps")
+      groupButton.setAccessibilityLabel(workSummary ?? stepCount(groupCount))
       box.put(groupButton, insideGroup ? Measures.stepInset : 0, y, stepWidth, height)
       y += height
       if !insideGroup && !showGroup && workSummary == nil {
@@ -1049,7 +1049,7 @@ final class MessageRow: Surface {
       if interrupted {
         verb = item.text
         if case .tool(_, let reason, _) = item.detail { subject = reason ?? subject }
-        subject = subject ?? "Stopped by user"
+        if subject == nil || subject == "Stopped by user" { (verb, subject) = (NativeStrings.text("You stopped it"), nil) }
       }
       let relative = subject.map { name in
         guard let root, name.hasPrefix(root + "/") else { return name }
@@ -1558,4 +1558,8 @@ final class MessageRow: Surface {
     }
     return topGap + y + bottom
   }
+}
+
+@MainActor private func stepCount(_ count: Int) -> String {
+  count == 1 ? NativeStrings.text("1 step") : NativeStrings.text("%@ steps").replacingOccurrences(of: "%@", with: String(count))
 }

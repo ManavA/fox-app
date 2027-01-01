@@ -30,9 +30,17 @@ package struct ProjectRemovalSnapshot: Decodable, Sendable {
   package let threads: [Thread]
 }
 
+/// The server answers with a drawing of its own where a project has no picture.
+package func isMissingProjectPicture(_ url: String) -> Bool {
+  url.prefix { $0 != "?" && $0 != "#" }.split(separator: "/").last == "project-favicon-missing"
+}
+
 extension RemoteServer: ProjectSettingsHost {
   package func projectSettingsAsset(_ resource: [String: String]) async throws -> Data {
-    try await asset(resource)
+    struct Asset: Decodable { let relativeUrl: String }
+    let asset: Asset = try await read("assets.createUrl", ["resource": resource])
+    guard !isMissingProjectPicture(asset.relativeUrl) else { throw FoxClientError.rejected("No project picture") }
+    return try await link.transfer(asset.relativeUrl)
   }
 
   package func projectSettingsRequest(_ method: String, _ input: [String: JSONValue]) async throws -> JSONValue {

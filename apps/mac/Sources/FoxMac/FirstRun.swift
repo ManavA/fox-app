@@ -118,6 +118,8 @@ enum FirstRunMeasures {
   private var importNote = ""
   private let preview: Bool
   #if !FOX_STORE
+    private(set) var phones: [PhoneDevices.Device] = []
+    private var phoneWatch: Task<Void, Never>?
     private lazy var nativeAgentSetup: EngineSetup? = {
       guard let app else { return nil }
       if let setup = app.localSetup { return setup }
@@ -153,11 +155,12 @@ enum FirstRunMeasures {
     }
 
     func showPermissionPreview(system: OperatingSystemVersion? = nil, granted: Set<String> = [],
-      control: Bool? = nil, result: String? = nil, waiting: String? = nil, superAgent: SuperAgentState? = nil
+      control: Bool? = nil, result: String? = nil, waiting: String? = nil, superAgent: SuperAgentState? = nil,
+      notes: [String: String] = [:]
     ) {
       guard preview else { return }
       if let system { permissionSystem = system }
-      permissionState = Dictionary(uniqueKeysWithValues: granted.map { ($0, "Granted") })
+      permissionState = Dictionary(uniqueKeysWithValues: granted.map { ($0, "Granted") }).merging(notes) { $1 }
       permissionsRead = true
       permissionWaiting = waiting
       controlOn = control ?? granted.contains("accessibility")
@@ -246,6 +249,8 @@ enum FirstRunMeasures {
     guard target != step else { return }
     #if !FOX_STORE
       if step == .agents { nativeAgentSetup?.leaveFirstRunAgents() }
+      phoneWatch?.cancel()
+      phoneWatch = nil
       if step == .permissions {
         permissionTest?.cancel()
         permissionTest = nil
@@ -295,7 +300,7 @@ enum FirstRunMeasures {
       let use = text("Agents can then use your apps. A Stop button stays on the screen.")
       #if !FOX_STORE
         if EnginePermissions.listNeedsPlus(permissionSystem) {
-          return use + "\n" + text("In System Settings: press +, then drag the fox.")
+          return use + "\n" + text("In System Settings: press +, then choose Fox.")
         }
       #endif
       return use
@@ -419,6 +424,7 @@ enum FirstRunMeasures {
     window?.recalculateKeyViewLoop()
     #if !FOX_STORE
       if step == .permissions { checkPermissions() }
+      watchPhones()
       if steps.contains(.work) { findWork() }
     #endif
   }
@@ -467,12 +473,20 @@ enum FirstRunMeasures {
     } else if step == .done {
       next = button("Start using Fox", .primary) { [weak self] in self?.finish() }
     } else {
-      next = button("Continue", .primary, arrow: true,
+      next = button("Continue", waitsForPhone ? .second : .primary, arrow: true,
         height: step == .welcome ? SoftButton.large : SoftButton.height) { [weak self] in self?.goOn() }
     }
     next.isEnabled = !importBusy
     views.append(next)
     return views
+  }
+
+  private var waitsForPhone: Bool {
+    #if FOX_STORE
+      false
+    #else
+      step == .phone && phones.isEmpty
+    #endif
   }
 
   private func goOn() {
@@ -816,14 +830,50 @@ enum FirstRunMeasures {
   #if !FOX_STORE
     private func phone() -> NSView {
       let card = SoftCard(style)
-      let connect = button("Connect a phone") { [weak self] in self?.pairPhone() }
-      let stack = NSStackView(views: [FirstRunDevices(style), connect])
+      let connect = button(phones.isEmpty ? "Connect a phone" : "Connect another", phones.isEmpty ? .primary : .second) {
+        [weak self] in self?.pairPhone()
+      }
+      let marks = NSStackView(views: phones.prefix(3).map { phone in
+        let mark = PhoneMark(phone, style: style)
+        mark.heightAnchor.constraint(equalToConstant: 36).isActive = true
+        mark.widthAnchor.constraint(equalToConstant: 230).isActive = true
+        return mark
+      })
+      marks.orientation = .vertical
+      marks.spacing = 6
+      let stack = NSStackView(views: [FirstRunDevices(style)] + (phones.isEmpty ? [] : [marks]) + [connect])
       stack.orientation = .vertical
       stack.spacing = 16
       stack.edgeInsets = NSEdgeInsets(top: 20, left: 0, bottom: 18, right: 0)
       stack.arrangedSubviews[0].widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
       card.add(stack)
       return card
+    }
+
+    private func watchPhones() {
+      guard step == .phone, phoneWatch == nil else { return }
+      phoneWatch = Task { [weak self] in
+        while !Task.isCancelled {
+          guard let read = self?.readPhones else { return }
+          let list = await read()
+          guard let self, !Task.isCancelled else { return }
+          if let list { showPhones(list) }
+          try? await Task.sleep(for: .seconds(1.5))
+        }
+      }
+    }
+
+    private func showPhones(_ list: PhoneDevices) {
+      let next = list.devices.filter { app?.workspace.isPhone($0) ?? ($0.kind != .other) }.sorted { $0.added > $1.added }
+      guard next != phones else { return }
+      let fresh = next.first { phone in phone.connected && !phones.contains { $0.id == phone.id && $0.connected } }
+      phones = next
+      guard step == .phone else { return }
+      render()
+      if let fresh, let window {
+        NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [
+          .announcement: text(fresh.phoneState), .priority: NSAccessibilityPriorityLevel.high.rawValue])
+      }
     }
 
     private var workState: String {
@@ -946,6 +996,11 @@ enum FirstRunMeasures {
 
   #if !FOX_STORE
     func pairPhone() { openPhone(window) }
+
+    /// A test replaces it.
+    lazy var readPhones: () async -> PhoneDevices? = { [weak self] in
+      try? await (self?.app?.workspace.server as? any PhonePairingHost)?.phoneDevices()
+    }
 
     /// The workspace has no window yet, so the sheet belongs to the window of this page. A test replaces it.
     lazy var openPhone: (NSWindow?) -> Void = { [weak self] in self?.app?.workspace.openOnDevice(over: $0) }

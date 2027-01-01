@@ -85,6 +85,10 @@ struct TranscriptProof {
   private(set) var checkOrder = [String]()
   private(set) var checkSteps = [String: String]()
 
+  /// The newest run of each kind of check decides. Tests that pass after a fix are not failed tests.
+  private var results = [String: Int]()
+  var failed: Bool { results.values.contains { $0 != 0 } }
+
   mutating func record(_ item: ChatMessage) {
     if case .diff(let path, _) = item.detail, item.state == .completed {
       let several = item.changedFiles ?? []
@@ -104,6 +108,9 @@ struct TranscriptProof {
       != nil else { return }
     if checks[command] == nil { checkOrder.append(command) }
     checks[command] = exit
+    let kind = command.contains("lint") ? "lint" : command.contains("typecheck") ? "typecheck"
+      : command.contains(/git\s+diff\s+--check/) ? "diff" : "test"
+    results[kind] = exit
     checkSteps[command] = item.id
   }
 
@@ -114,7 +121,6 @@ struct TranscriptProof {
     toggle: @escaping () -> Void) -> Surface {
     let card = Surface()
     card.paint(s.softFill, s.corner(Measures.controlRadius))
-    let failed = checks.values.contains { $0 != 0 }
     let state = checks.isEmpty ? "Files changed" : failed ? "Tests failed" : "Tests passed"
     let count = files.count == 1 ? NativeStrings.text("1 file") : NativeStrings.text("%@ files", String(files.count))
     let header = ProofRow(s, icon: checks.isEmpty ? .squarePen : failed ? .close : .check,
@@ -127,7 +133,9 @@ struct TranscriptProof {
     if expanded {
       for command in checkOrder {
         guard let exit = checks[command] else { continue }
-        let row = ProofRow(s, icon: exit == 0 ? .check : .close, ink: exit == 0 ? s.muted : s.red, title: command, mono: true,
+        let lines = command.split(whereSeparator: \.isNewline)
+        let row = ProofRow(s, icon: exit == 0 ? .check : .close, ink: exit == 0 || !failed ? s.muted : s.red,
+          title: String(lines.first ?? "") + (lines.count > 1 ? " …" : ""), mono: true,
           detail: exit == 0 ? "" : "exit \(exit)") { [checkSteps] in checkSteps[command].map(openStep) }
         row.toolTip = command
         card.put(row, 0, y, width, 24)

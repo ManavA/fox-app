@@ -266,11 +266,11 @@ extension Settings {
         input["path"] = project.faviconPath
         let data = try? await host.projectSettingsAsset(input)
         guard !Task.isCancelled else { return }
-        let image = data.flatMap { $0.count <= 4 * 1024 * 1024 ? NSImage(data: $0) : nil }
+        let image = ProjectPictures.picture(data)
         projectSettings.images[member.key] = image
         projectSettings.imageChecks[member.key] = (signature, Date())
         if member.environment.id == (workspace.owner?.destination?.environmentID ?? "current") {
-          workspace.projectImages[project.id] = image
+          ProjectPictures.shared.keep(data, for: project)
         }
       }
       guard let self, !Task.isCancelled, !(window?.firstResponder is NSTextView) else { return }
@@ -363,9 +363,8 @@ extension Settings {
       let image = if member.scratch && (member.project.projectIcon ?? .null) == .null && state.images[member.key] == nil {
         ProjectLucideArtwork.image("message-square-dashed", size: 13) ?? NSImage()
       } else {
-        ProjectMark.image(member.project, style: s, fileImage: group.lazy.compactMap { state.images[$0.key] }.first)
+        ProjectMark.image(member.project, style: s, fileImage: group.lazy.compactMap { state.images[$0.key] }.first, size: 13)
       }
-      image.size = NSSize(width: 13, height: 13)
       item.image = image
     }
     rows.block(ProjectScopeBar(scope, style: s), target: "Applying settings for")

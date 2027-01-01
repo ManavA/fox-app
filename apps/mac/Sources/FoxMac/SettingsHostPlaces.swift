@@ -227,7 +227,9 @@ extension Settings {
     rows.section(name)
     let version = host.config["environment"]?["serverVersion"]?.string
     rows.item("Version", [version, host.target?.address].compactMap { $0 }.joined(separator: " · "))
+    hostState.polls = true
     if let phone = phoneServer(host) {
+      phoneMarks(rows, PhoneDevices(access: snapshot))
       rows.item("Phone or tablet", "Scan a code to use Fox in the browser of your phone.", controls: [
         host.button("Pair a phone or tablet", for: name, enabled: editable) { [weak self] in self?.pairPhone(phone) },
       ])
@@ -267,6 +269,15 @@ extension Settings {
     }
   }
 
+  func phoneMarks(_ rows: SettingsRows, _ list: PhoneDevices) {
+    for phone in list.devices.filter(workspace.isPhone).sorted(by: { $0.added > $1.added }).prefix(3) {
+      let check = PhoneMark.check(workspace.s)
+      check.setAccessibilityElement(true)
+      check.setAccessibilityLabel(NativeStrings.text(phone.phoneState))
+      rows.item(phone.phoneState, phone.name ?? "", controls: [check])
+    }
+  }
+
   private func phoneServer(_ host: HostPage) -> (any GeneralHostAPI)? {
     host.target?.id == projectTargets.first?.id ? generalAPI : host.target?.server as? any GeneralHostAPI
   }
@@ -293,8 +304,7 @@ extension Settings {
             }
             Task { self?.redrawHostPage() }
           },
-        ], status: closing ? "Turns off as soon as no agent is working." : app.movedPort
-          ? "Another program took Fox’s usual port. Phones paired before connect again once it is free and Fox restarts." : nil)
+        ], status: closing ? "Turns off as soon as no agent is working." : app.portNote)
       }
     }
   #endif
@@ -351,7 +361,8 @@ extension Settings {
         },
       ])
     }
-    let projects = Dictionary((host.target?.shell.projects ?? []).map { ($0.id, $0.name) }) { first, _ in first }
+    let known = host.target?.shell.projects ?? []
+    let projects = Dictionary(known.map { ($0.id, $0.name) }) { first, _ in first }
     let found = chats.filter { chat in
       let text = (chat["title"]?.string ?? "") + " " + (projects[chat["projectId"]?.string ?? ""] ?? "")
       return query.allSatisfy { text.localizedStandardContains(String($0)) }
@@ -384,7 +395,8 @@ extension Settings {
         else { host.confirm("Delete chat?", title, "Delete") { send(.delete(id)) } }
       }
       let back = host.button("Restore", for: title, enabled: editable) { send(.unarchive(id)) }
-      rows.block(ArchivedChatRow(workspace.s, title: title, detail: detail, back: back, menu: menu, open: open),
+      rows.block(ArchivedChatRow(workspace.s, title: title, detail: detail,
+        mark: known.first { $0.id == chat["projectId"]?.string && !workspace.isScratch($0) }.map { ProjectMark.image($0, style: workspace.s) }, back: back, menu: menu, open: open),
         height: SettingsMeasures.tallRow, target: title)
     }
     if hostState.archivedLimit < found.count {
@@ -402,7 +414,7 @@ extension Settings {
   func aboutPage(_ host: HostPage) {
     let rows = host.rows
     let info = Bundle.main.infoDictionary ?? [:]
-    let version = info["FoxReleaseVersion"] as? String ?? info["CFBundleShortVersionString"] as? String
+    let version = info["FoxReleaseVersion"] as? String ?? info["FoxBuildVersion"] as? String ?? info["CFBundleShortVersionString"] as? String
     let build = (info["CFBundleVersion"] as? String).map { NativeStrings.format("Build %@", $0) }
     let label = [version, build].compactMap { $0 }.joined(separator: ", ")
     rows.section("App")
@@ -449,6 +461,8 @@ extension Settings {
       ])
     }
     if let phone = phoneServer(host) {
+      hostState.polls = true
+      phoneMarks(rows, PhoneDevices(access: host.answer("subscribeAuthAccess")?["payload"]))
       rows.item("Mobile app", "Connect to your server from your phone or tablet.", controls: [
         host.button("Pair a phone or tablet", for: "Fox", enabled: host.can("access:write")) { [weak self] in self?.pairPhone(phone) },
       ])
@@ -1086,9 +1100,17 @@ extension Settings {
         let state = answers[row.id]
         let granted = state == "Granted"
         host.rows.item(row.name, row.purpose, controls: state == nil || granted || setup == nil ? [] : [
-          host.button("Allow", for: row.name) { setup?.permissions.walk([row.id]) },
-        ], status: state == "Unknown" ? "Could not check" : granted ? "Allowed" : state == "Refused" ? state : nil)
+          host.button(state == "Not in the list" ? "Show again" : "Allow", for: row.name) { setup?.permissions.walk([row.id]) },
+        ], status: granted ? nil : state == "Unknown" ? "Could not check" : state == "Refused" ? state
+          : EnginePermissions.hint(row, state: state, waits: false, plus: false), liveStatus: granted ? allowedMark() : nil)
       }
+    }
+
+    private func allowedMark() -> NSTextField {
+      let words = NativeStrings.text("Allowed")
+      let label = workspace.s.label("✓ " + words, -3, workspace.s.green, .medium)
+      label.setAccessibilityLabel(words)
+      return label
     }
 
     private func refreshPermissions(again: Bool = false) {
@@ -1201,7 +1223,8 @@ struct SettingsClientRow {
         NativeStrings.format("Added %@", settingsMoment($0))
       }
       let address = client?["ipAddress"]?.string
-      let label = client?["label"]?.string ?? (os.map { $0 + (kind == "mobile" ? " phone" : "") } ?? "Client")
+      let device = PhoneDevices.Device(session)
+      let label = device.flatMap { $0.name == nil && $0.kind == .phone ? NativeStrings.text("Phone") : nil } ?? client?["label"]?.string ?? (os.map { $0 + (kind == "mobile" ? " phone" : "") } ?? "Client")
       return (session["sessionId"]?.string ?? "", label, [current ? NativeStrings.text("This device") : nil, system.isEmpty ? nil : system,
         address, used, signed].compactMap { $0 }.joined(separator: " · "), current)
     }.map { Self(id: $0.0, name: $0.1, detail: $0.2, current: $0.3) }

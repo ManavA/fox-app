@@ -221,8 +221,11 @@ extension WireItem {
       row.activitySubject = verb == "Read" ? toolPath ?? title ?? name : title ?? name
       let shown = ComputerStepReader.withoutTyped(self)
       let code = ComputerStepReader.isScript(toolName) ? shown.input?.record?["code"]?.words : nil
-      row.detail = .tool(input: code ?? shown.input?.display, output: shown.output?.withoutPictures.display, exitCode: nil)
+      row.detail = .tool(input: code ?? shown.input?.display, output: shown.output?.withoutProtocol.withoutPictures.display, exitCode: nil)
       if FoxTool.id(toolName) != nil, output?.saysFailed() == true { row.resultFailed = true }
+      if row.state == .failed || row.resultFailed == true, let words = shown.output?.failureWords() {
+        row.detail = .tool(input: code ?? shown.input?.display, output: words, exitCode: nil)
+      }
       row.stepPictures = output.map(\.pictures).flatMap { $0 == 0 ? nil : $0 }
     case "file_search", "web_search":
       row.activityVerb = type == "file_search" ? "Searched files" : "Searched the web"

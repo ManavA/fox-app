@@ -692,7 +692,7 @@ struct ProjectSettingsTests {
     settings.loadProjectSettings()
     await settings.projectSettings.load?.value
     let mark = ProjectSettingsMark(scratch, scratch: true, style: settings.workspace.s, size: 24)
-    #expect(mark.subviews.compactMap { $0 as? NSTextField }.first?.stringValue == "🦊")
+    #expect(mark.subviews.compactMap { ($0 as? NSImageView)?.image?.size } == [NSSize(width: 24, height: 24)])
     for symbol in ["folder-plus", "message-square-dashed", "compass"] {
       #expect(ProjectLucideArtwork.image(symbol) != nil)
     }
@@ -805,7 +805,7 @@ actor ProjectSettingsTestHost: ProjectSettingsHost, FoxServer {
   func projectSettingsAsset(_ resource: [String: String]) async throws -> Data {
     calls.append(("assets.createUrl", resource.mapValues(JSONValue.string)))
     guard let data = Data(base64Encoded:
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=")
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==")
     else { throw FoxClientError.rejected("Missing sample image") }
     return data
   }

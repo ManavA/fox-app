@@ -80,8 +80,25 @@ pub fn failure(error: AXError, what: &str) -> Fail {
             "unsupported",
             format!("The element does not support: {what}."),
         ),
+        AXError::APIDisabled => {
+            let all = super::trusted_for_all();
+            crate::model::missing(
+                crate::model::Permission::Accessibility,
+                if !all && super::trusted() {
+                    super::trust::ONLY_SOME
+                } else {
+                    "macOS does not let Fox control this app. The user can allow it in Fox's Settings, Computer control."
+                },
+            )
+        }
         error => fail("failed", format!("{what} failed ({}).", error.0)),
     }
+}
+
+#[test]
+fn a_refused_app_names_the_permission() {
+    let refused = failure(AXError::APIDisabled, "press");
+    assert_ne!(refused.code, failure(AXError::Failure, "press").code);
 }
 
 fn check(error: AXError, what: &str) -> Result<()> {

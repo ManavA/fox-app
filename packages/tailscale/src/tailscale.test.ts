@@ -507,6 +507,7 @@ describe("tailscale", () => {
   }) => {
     const state = {
       machineName: "desktop.tail.ts.net",
+      backendState: "Running",
       // Tailscale keeps the route under the old name when the machine is renamed.
       routeNames: ["desktop.tail.ts.net"],
       currentRoot: null as string | null,
@@ -520,7 +521,10 @@ describe("tailscale", () => {
           if (args[0] === "status") {
             return Effect.succeed(
               mockHandle({
-                stdout: JSON.stringify({ Self: { DNSName: `${state.machineName}.` } }),
+                stdout: JSON.stringify({
+                  BackendState: state.backendState,
+                  Self: { DNSName: state.machineName && `${state.machineName}.` },
+                }),
               }),
             );
           }
@@ -606,19 +610,48 @@ describe("tailscale", () => {
   );
 
   it.effect.each([
-    ["http://127.0.0.1:3773", null],
-    ["http://127.0.0.1:9000", "http://127.0.0.1:9000"],
-  ] as const)("takes back only its own leftover route: %s", ([root, left]) =>
+    { title: "its own", root: "http://127.0.0.1:3773", left: null, gone: true },
+    { title: "nothing when no route is left", root: null, left: null, gone: true },
+    {
+      title: "no route to another program",
+      root: "http://127.0.0.1:9000",
+      left: "http://127.0.0.1:9000",
+      gone: true,
+    },
+    {
+      title: "nothing while Tailscale has no name yet",
+      root: "http://127.0.0.1:3773",
+      left: "http://127.0.0.1:3773",
+      gone: false,
+      machineName: "",
+    },
+    {
+      title: "nothing while Tailscale starts",
+      root: null,
+      left: null,
+      gone: false,
+      backendState: "Starting",
+    },
+    {
+      title: "no route of a program that took the old port",
+      root: "http://127.0.0.1:3773",
+      left: "http://127.0.0.1:3773",
+      gone: false,
+      ownPort: 3774,
+    },
+  ])("a turned off Serve takes back $title", ({ root, left, gone, ownPort, ...tailscale }) =>
     Effect.gen(function* () {
       const { state, layer } = layerEmptyServePort({});
+      Object.assign(state, tailscale);
       state.currentRoot = root;
-      const close = closeTailscaleServe({ localPort: 3773, servePort: 8443 });
-      assert.isTrue(yield* close.pipe(Effect.provide(layer)));
-      assert.equal(state.currentRoot, left);
-      const broken = layerEmptyServePort({ failServeStatus: () => true }).layer;
-      const trying = yield* close.pipe(Effect.provide(broken), Effect.forkChild);
+      const closing = yield* closeTailscaleServe({
+        localPort: 3773,
+        servePort: 8443,
+        ...(ownPort === undefined ? {} : { ownPort }),
+      }).pipe(Effect.provide(layer), Effect.forkChild);
       yield* TestClock.adjust("2 minutes");
-      assert.isFalse(yield* Fiber.join(trying));
+      assert.equal(yield* Fiber.join(closing), gone);
+      assert.equal(state.currentRoot, left);
     }),
   );
 

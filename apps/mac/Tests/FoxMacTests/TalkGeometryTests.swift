@@ -164,7 +164,7 @@ struct TalkGeometryTests {
             if chat == 2 {
               #expect(header.verb.stringValue == "You stopped after 20s", "\(context)")
               #expect(fields.contains("Approved") && fields.contains("17s"), "\(context)")
-              #expect(fields.contains("Run interrupted") && fields.contains("Stopped by user"), "\(context)")
+              #expect(fields.contains("You stopped it") && !fields.contains("Stopped by user"), "\(context)")
             }
           }
         }

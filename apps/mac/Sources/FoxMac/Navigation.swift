@@ -91,6 +91,8 @@ private final class ChatCell: NSTableCellView {
   weak var computer: NSImageView?
   weak var mark: NSImageView?
   weak var inlineDetail: NSTextField?
+  /// Turns the color of the project on or off.
+  var colorProject: ((Bool) -> Void)?
   weak var name: NSTextField?
   var restingTrailing: CGFloat = 29
   var hoverTrailing: CGFloat = 82
@@ -105,6 +107,11 @@ private final class ChatCell: NSTableCellView {
   }
   override func mouseEntered(with event: NSEvent) { hover(true) }
   override func mouseExited(with event: NSEvent) { hover(false) }
+  func show(_ mark: NSImage, in icon: NSImageView) {
+    icon.image = mark
+    let dimmed = ProjectMark.dimmed(mark)
+    colorProject = { [weak icon] on in icon?.image = on ? mark : dimmed }
+  }
   /// The title takes the room first, and the computer stands right behind it.
   private func placeName() {
     guard let name else { return }
@@ -137,40 +144,63 @@ private final class ChatCell: NSTableCellView {
 final class SidebarSurface: FileDropSurface {}
 
 @MainActor enum ProjectMark {
-  static func image(_ project: Project, style: Style, muted: Bool = false, fileImage: NSImage? = nil) -> NSImage {
+  /// Every kind of mark stands in the middle of this square.
+  static let box: CGFloat = 16
+
+  static func image(_ project: Project, style: Style, fileImage: NSImage? = nil, size: CGFloat = box) -> NSImage {
     let icon = project.projectIcon?.fields ?? [:]
-    if let fileImage, project.faviconPath != nil, icon.isEmpty { return fileImage }
-    if let name = icon["name"]?.string, let image = ProjectLucideArtwork.image(name) { return image }
+    if icon.isEmpty {
+      if let fileImage, let picture = ProjectPictures.fitted(fileImage, size: size) { return picture }
+      if size == box, let picture = ProjectPictures.shared.image(project) { return picture }
+    }
+    if let name = icon["name"]?.string, let shape = ProjectLucideArtwork.image(name, size: size) {
+      let ink = color(project, style: style)
+      let image = NSImage(size: shape.size, flipped: false) { rect in
+        shape.draw(in: rect)
+        ink.setFill()
+        rect.fill(using: .sourceIn)
+        return true
+      }
+      image.cacheMode = .never
+      return image
+    }
     if let emoji = icon["emoji"]?.string {
-      return NSImage(size: NSSize(width: 16, height: 16), flipped: true) { rect in
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.alignment = .center
-        (emoji as NSString).draw(in: rect.offsetBy(dx: 0, dy: 1), withAttributes: [
-          .font: NSFont.systemFont(ofSize: 12), .paragraphStyle: paragraph,
-        ])
+      return NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
+        draw(emoji, in: rect, font: .systemFont(ofSize: size * 0.75), color: .black)
         return true
       }
     }
-    return image(project.name, style: style, text: icon["text"]?.string, color: icon["color"]?.string, muted: muted)
+    return image(project.name, style: style, text: icon["text"]?.string, color: icon["color"]?.string, size: size)
   }
 
-  static func image(_ name: String, style: Style, text: String? = nil, color override: String? = nil,
-    muted: Bool = false
-  ) -> NSImage {
+  /// A chat without a project.
+  static func none(_ style: Style) -> NSImage {
+    guard let symbol = style.symbol("square.dashed", size: 15) else { return NSImage() }
+    let image = NSImage(size: NSSize(width: box, height: box), flipped: false) { rect in
+      let size = symbol.size
+      symbol.draw(in: NSRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2, width: size.width, height: size.height))
+      return true
+    }
+    image.isTemplate = true
+    return image
+  }
+
+  static func image(_ name: String, style: Style, text: String? = nil, color override: String? = nil, size: CGFloat = box) -> NSImage {
+    let ink = color(name, chosen: override, style: style)
+    let letters = text ?? initials(name)
+    return NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
+      ink.withAlphaComponent(tile).setFill()
+      NSBezierPath(roundedRect: rect, xRadius: size / 4, yRadius: size / 4).fill()
+      draw(letters, in: rect, font: .systemFont(ofSize: size / 2, weight: .semibold), color: ink)
+      return true
+    }
+  }
+
+  private static func initials(_ name: String) -> String {
     let normalized = name.precomposedStringWithCompatibilityMapping
       .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    let colors = [
-      0x6b7280, 0xef4444, 0xf97316, 0xf59e0b, 0xeab308, 0x84cc16,
-      0x22c55e, 0x10b981, 0x14b8a6, 0x06b6d4, 0x0ea5e9, 0x3b82f6,
-      0x6366f1, 0x8b5cf6, 0xa855f7, 0xd946ef, 0xec4899, 0xf43f5e,
-    ]
-    let seed = normalized.isEmpty ? "project" : normalized
-    let index = seed.unicodeScalars.reduce(0) { ($0 * 31 + Int($1.value)) % colors.count }
-    let names = ["gray", "red", "orange", "amber", "yellow", "lime", "green", "emerald", "teal",
-      "cyan", "sky", "blue", "indigo", "violet", "purple", "fuchsia", "pink", "rose"]
-    let color = muted ? style.sidebarMuted : NSColor(rgb: colors[override.flatMap { names.firstIndex(of: $0) } ?? index])
     let words = normalized.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
-    let initials = text ?? words.first.map { word in
+    return words.first.map { word in
       let first = word.first ?? "P"
       guard let scalar = first.unicodeScalars.first else { return "PR" }
       let singleGlyph = (0x3040...0x30FF).contains(scalar.value)
@@ -180,16 +210,67 @@ final class SidebarSurface: FileDropSurface {}
         ?? (words.count > 1 ? words.last?.first : word.last) ?? first
       return String(first.uppercased().first ?? first) + String(last.uppercased().first ?? last)
     } ?? "PR"
-    let ink = color.readable(on: [style.sidebar])
-    return NSImage(size: NSSize(width: 16, height: 14), flipped: true) { rect in
-      color.withAlphaComponent(muted ? 0.12 : 0.2).setFill()
-      NSBezierPath(roundedRect: rect, xRadius: 3, yRadius: 3).fill()
-      let paragraph = NSMutableParagraphStyle()
-      paragraph.alignment = .center
-      (initials as NSString).draw(in: rect.offsetBy(dx: 0, dy: 2), withAttributes: [
-        .font: NSFont.systemFont(ofSize: 8, weight: .semibold),
-        .paragraphStyle: paragraph, .foregroundColor: ink,
-      ])
+  }
+
+  /// Centers what is seen of the glyphs, not their line, and makes wide letters fit.
+  nonisolated private static func draw(_ text: String, in rect: NSRect, font: NSFont, color: NSColor) {
+    guard let context = NSGraphicsContext.current?.cgContext else { return }
+    let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color]))
+    context.textMatrix = .identity
+    context.textPosition = .zero
+    let seen = CTLineGetImageBounds(line, context)
+    guard !seen.isNull, seen.width > 0, seen.height > 0 else { return }
+    let scale = min(1, rect.width * 0.8 / seen.width)
+    context.saveGState()
+    context.translateBy(x: rect.midX, y: rect.midY)
+    context.scaleBy(x: scale, y: scale)
+    context.textPosition = CGPoint(x: -seen.midX, y: -seen.midY)
+    CTLineDraw(line, context)
+    context.restoreGState()
+  }
+
+  private static let tile: CGFloat = 0.14
+  /// Name, color on light, color on dark.
+  private static let colors: [(String, Int, Int)] = [
+    ("gray", 0x4b5563, 0x9ca3af), ("red", 0xdc2626, 0xf87171), ("orange", 0xea580c, 0xfb923c),
+    ("amber", 0xd97706, 0xfbbf24), ("yellow", 0xca8a04, 0xfacc15), ("lime", 0x65a30d, 0xa3e635),
+    ("green", 0x16a34a, 0x4ade80), ("emerald", 0x059669, 0x34d399), ("teal", 0x0d9488, 0x2dd4bf),
+    ("cyan", 0x0891b2, 0x22d3ee), ("sky", 0x0284c7, 0x38bdf8), ("blue", 0x2563eb, 0x60a5fa),
+    ("indigo", 0x4f46e5, 0x818cf8), ("violet", 0x7c3aed, 0xa78bfa), ("purple", 0x9333ea, 0xc084fc),
+    ("fuchsia", 0xc026d3, 0xe879f9), ("pink", 0xdb2777, 0xf472b6), ("rose", 0xe11d48, 0xfb7185),
+  ]
+  static let colorNames = colors.map(\.0)
+
+  static func color(_ project: Project, style: Style) -> NSColor {
+    color(project.name, chosen: project.projectIcon?["color"]?.string, style: style)
+  }
+
+  /// The chosen color, or the one that belongs to the name, readable on its own tile in this theme.
+  static func color(_ name: String, chosen: String?, style: Style) -> NSColor {
+    let normalized = name.precomposedStringWithCompatibilityMapping
+      .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    let seed = normalized.isEmpty ? "project" : normalized
+    let index = chosen.flatMap { name in colors.firstIndex { $0.0 == name } }
+      ?? seed.unicodeScalars.reduce(0) { ($0 * 31 + Int($1.value)) % colors.count }
+    let grounds = [style.sidebar, style.canvas]
+    let base = NSColor(rgb: style.dark ? colors[index].2 : colors[index].1)
+    return base.readable(on: grounds + grounds.map { $0.mixed(toward: base, amount: tile) })
+  }
+
+  /// A finished chat: no color and little weight, until the pointer is on its row.
+  static func dimmed(_ image: NSImage) -> NSImage {
+    NSImage(size: image.size, flipped: false) { rect in
+      guard let context = NSGraphicsContext.current?.cgContext else { return false }
+      context.setAlpha(0.4)
+      context.beginTransparencyLayer(auxiliaryInfo: nil)
+      context.setAlpha(1)
+      image.draw(in: rect)
+      context.setBlendMode(.saturation)
+      context.setFillColor(gray: 0.5, alpha: 1)
+      context.fill(rect)
+      context.setBlendMode(.normal)
+      image.draw(in: rect, from: .zero, operation: .destinationIn, fraction: 1)
+      context.endTransparencyLayer()
       return true
     }
   }
@@ -388,8 +469,11 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       if agentSection, name == "Done" { return "New results" }
       return shelf && name == "Settled" ? "Done" : name
     }
-    var accessibilityName: String {
+    @MainActor var accessibilityName: String {
       guard let count = hiddenProjectChats ?? count, count > 0 else { return title }
+      if name == "Projects" && agentSection {
+        return NativeStrings.text(title) + ", " + NativeStrings.counted(count, one: "1 project", many: "{count} projects")
+      }
       return "\(title), \(count) \(count == 1 ? "chat" : "chats")"
     }
   }
@@ -1440,7 +1524,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       cell.put(b, 0, 0, w, h)
       let badge = NSImageView(image: ProjectMark.image(project, style: s))
       badge.setAccessibilityElement(false)
-      b.put(badge, SidebarAction.iconX, floor((h - 14) / 2), 16, 14)
+      b.put(badge, SidebarAction.iconX, floor((h - ProjectMark.box) / 2), ProjectMark.box, ProjectMark.box)
       let chevron = NSImageView()
       chevron.image = s.symbol(open ? "chevron.down" : "chevron.right", size: Measures.disclosureSymbol)
       chevron.contentTintColor = s.sidebarMuted
@@ -1489,6 +1573,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         : style.chromeFill(selected: false, hovering: hovering)
       cell.paint(fill, style.corner(Measures.rowRadius), edge)
       cell.layer?.borderWidth = focused ? Measures.focusWidth : edge == nil ? 0 : 1
+      cell.colorProject?(hovering || activeChat || selected || !Filter.settled.includes(chat))
     }
     let titleHeight = s.size + 3, detailHeight = s.size
     let y = h - floor((h - titleHeight - (e.summary == nil ? 0 : detailHeight)) / 2) - titleHeight
@@ -1522,7 +1607,8 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       if !e.underProject {
         let project = projectRows[chat.projectID].flatMap { $0.path == scratchRoot ? nil : $0 }
         let icon = NSImageView()
-        icon.image = project.map { ProjectMark.image($0, style: s, muted: !selected) } ?? s.symbol("square.dashed")
+        if let project { cell.show(ProjectMark.image(project, style: s), in: icon) }
+        else { icon.image = ProjectMark.none(s) }
         icon.contentTintColor = s.sidebarMuted
         icon.setAccessibilityLabel(project?.name ?? "No project")
         cell.put(icon, SidebarAction.iconX + indent, y + 2, 16, 16)
@@ -1699,8 +1785,10 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
           continue
         case "projectIcon":
           guard let project else { continue }
-          view = NSImageView(image: ProjectMark.image(project, style: s))
-          preferred = 15
+          let icon = NSImageView()
+          cell.show(ProjectMark.image(project, style: s), in: icon)
+          view = icon
+          preferred = ProjectMark.box
         case "agents":
           guard let provider else { continue }
           view = ProviderLogo.view(provider.icon(s), standaloneName: provider.title)
@@ -1882,6 +1970,7 @@ final class Browser: Surface, NSSearchFieldDelegate {
   private(set) var finding = false
   private var findRevision = 0
   let empty: NSTextField
+  let tryAgain: SoftButton
   var page: WKWebView?
   var titleChanged: (() -> Void)?
   let servers = BrowserServers()
@@ -1911,9 +2000,14 @@ final class Browser: Surface, NSSearchFieldDelegate {
     closeFind = s.button("Close Find", "xmark") {}
     go = s.button("Open page", "arrow.right") {}
     empty = s.label("Enter a web address to begin", -1, s.muted)
+    tryAgain = SoftButton(NativeStrings.text("Try again"), style: s) {}
+    tryAgain.isHidden = true
     super.init(frame: .zero)
     paint(s.canvas)
     empty.alignment = .center
+    empty.maximumNumberOfLines = 0
+    empty.lineBreakMode = .byWordWrapping
+    tryAgain.run = { [weak self] in self?.loadPage() }
     address.placeholderString = "https://…"
     address.setAccessibilityLabel("Web address")
     address.stringValue = initial
@@ -2006,6 +2100,7 @@ final class Browser: Surface, NSSearchFieldDelegate {
       }
       if page == nil { page = WKWebView() }
       empty.isHidden = true
+      tryAgain.isHidden = true
       page?.isHidden = false
       reload.isEnabled = true
       page?.load(URLRequest(url: url))
@@ -2034,11 +2129,20 @@ final class Browser: Surface, NSSearchFieldDelegate {
         needsLayout = true
       }
       empty.isHidden = true
+      tryAgain.isHidden = true
       page?.isHidden = false
       reload.isEnabled = true
       page?.load(URLRequest(url: url))
     #endif
   }
+  private func placeEmpty(_ middle: CGFloat) {
+    let width = bounds.width - 20
+    let words = ceil(empty.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 400)).height ?? 24)
+    put(empty, 10, floor(middle - max(24, words) / 2), width, max(24, words))
+    let button = ceil(tryAgain.intrinsicContentSize.width)
+    put(tryAgain, floor((bounds.width - button) / 2), empty.frame.maxY + 8, button, 28)
+  }
+
   func showFind(_ visible: Bool = true) {
     guard let page else { return }
     finding = visible
@@ -2117,8 +2221,8 @@ final class Browser: Surface, NSSearchFieldDelegate {
           put(sendButton, width - 34, 7, 26, 26)
         }
         go.isHidden = true
-        put(address, 92, 8, width - 137 - consoleWidth, 24)
-        put(empty, 10, (header + height - logHeight) / 2 - 12, width - 20, 24)
+        put(address, 92, 8, width - 137 - (consoleButton?.isHidden == false ? consoleWidth : 0), 24)
+        placeEmpty((header + height - logHeight) / 2)
         placeServers(from: header, to: height - logHeight)
         if let page { put(page, 0, header, width, height - header - logHeight) }
         put(toolbarRule, 0, header - 1, width, 1)
@@ -2135,7 +2239,7 @@ final class Browser: Surface, NSSearchFieldDelegate {
     #endif
     put(address, 92, 8, width - 128, 24)
     put(go, width - 32, 7, 26, 26)
-    put(empty, 10, bounds.midY, width - 20, 24)
+    placeEmpty(bounds.midY + 12)
     placeServers(from: header, to: height)
     if let page { put(page, 0, header, width, height - header) }
 

@@ -134,6 +134,10 @@ import Testing
           try await shot("4-permissions", permissions)
           permissions.showPermissionPreview(system: system, waiting: "accessibility")
           try await shot("4-permissions-waiting", permissions)
+          permissions.showPermissionPreview(system: system, waiting: "accessibility", notes: ["accessibility": "Not in the list"])
+          try await shot("4-permissions-missing", permissions)
+          permissions.showPermissionPreview(system: system, granted: ["screen-recording"], notes: ["accessibility": "Some apps"])
+          try await shot("4-permissions-part", permissions)
           permissions.showPermissionPreview(system: system, granted: ["accessibility", "notifications"])
           try await shot("4-permissions-some", permissions)
           permissions.showPermissionPreview(system: system,

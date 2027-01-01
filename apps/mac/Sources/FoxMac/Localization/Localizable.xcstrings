@@ -29079,70 +29079,6 @@
         }
       }
     },
-    "A message on your phone when an agent finishes, fails or needs you, also with Fox closed on the phone. There is no app to install. The computer must be on.": {
-      "localizations": {
-        "zh": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "智能体完成、失败或需要你时，手机会收到消息，即使手机上的 Fox 已关闭。无需安装应用。电脑必须开着。"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "エージェントが完了、失敗、またはあなたの対応を必要とするとき、スマートフォンにメッセージが届きます。スマートフォンで Fox を閉じていても届きます。アプリのインストールは不要です。コンピューターの電源が入っている必要があります。"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Eine Nachricht auf dein Smartphone, wenn ein Agent fertig ist, scheitert oder dich braucht, auch wenn Fox dort geschlossen ist. Du musst keine App installieren. Der Computer muss an sein."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Сообщение на телефон, когда агент закончил, не справился или ждёт вас, даже если Fox на телефоне закрыт. Приложение устанавливать не нужно. Компьютер должен быть включён."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wiadomość na telefonie, gdy agent skończy, nie da rady albo Cię potrzebuje, także gdy Fox jest zamknięty na telefonie. Nie trzeba instalować aplikacji. Komputer musi być włączony."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Un message sur votre téléphone quand un agent termine, échoue ou a besoin de vous, même si Fox est fermé sur le téléphone. Aucune application à installer. L’ordinateur doit être allumé."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Uma mensagem no seu celular quando um agente termina, falha ou precisa de você, mesmo com o Fox fechado no celular. Não há app para instalar. O computador precisa estar ligado."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "에이전트가 완료하거나 실패하거나 사용자가 필요할 때 휴대폰으로 메시지를 보냅니다. 휴대폰에서 Fox를 닫아도 도착합니다. 설치할 앱은 없습니다. 컴퓨터가 켜져 있어야 합니다."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ett meddelande på telefonen när en agent blir klar, misslyckas eller behöver dig, även när Fox är stängt på telefonen. Du behöver inte installera någon app. Datorn måste vara på."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Un mensaje en tu teléfono cuando un agente termina, falla o te necesita, también con Fox cerrado en el teléfono. No hay que instalar ninguna aplicación. El ordenador debe estar encendido."
-          }
-        }
-      }
-    },
     "Manual": {
       "localizations": {
         "zh": {
@@ -70201,205 +70137,13 @@
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Full skivåtkomst"
+            "value": "Full skivtillgång"
           }
         },
         "zh": {
           "stringUnit": {
             "state": "translated",
             "value": "完全磁盘访问权限"
-          }
-        }
-      }
-    },
-    "Press +, then drag the fox": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Drücke +, dann zieh den Fuchs hinein"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pulsa + y arrastra el zorro"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Appuyez sur +, puis faites glisser le renard"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "+ を押して、キツネをドラッグ"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "+를 누른 다음 여우를 드래그하세요"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Naciśnij +, potem przeciągnij lisa"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pressione + e arraste a raposa"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Нажмите +, затем перетащите лису"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tryck på + och dra sedan räven"
-          }
-        },
-        "zh": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "按 +，然后拖动狐狸"
-          }
-        }
-      }
-    },
-    "The + is below the list and opens a window for it.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Das + ist unter der Liste und öffnet dafür ein Fenster."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El + está debajo de la lista y abre una ventana para ello."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le + est sous la liste et ouvre une fenêtre pour cela."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "+ はリストの下にあり、そのためのウインドウを開きます。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "+는 목록 아래에 있으며, 드래그할 창을 엽니다."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Znak + jest pod listą i otwiera okno, do którego go upuścisz."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O + fica abaixo da lista e abre uma janela para isso."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Кнопка + под списком открывает окно для этого."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "+ finns under listan och öppnar ett fönster för det."
-          }
-        },
-        "zh": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "+ 在列表下方，会打开一个用于拖放的窗口。"
-          }
-        }
-      }
-    },
-    "In System Settings: press +, then drag the fox.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "In den Systemeinstellungen: Drücke +, dann zieh den Fuchs hinein."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "En Ajustes del Sistema: pulsa + y arrastra el zorro."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dans Réglages Système : appuyez sur +, puis faites glisser le renard."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "システム設定で + を押して、キツネをドラッグします。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "시스템 설정에서 +를 누른 다음 여우를 드래그하세요."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "W Ustawieniach systemowych naciśnij +, potem przeciągnij lisa."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nos Ajustes do Sistema: pressione + e arraste a raposa."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "В Системных настройках нажмите +, затем перетащите лису."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "I Systeminställningar: tryck på + och dra sedan räven."
-          }
-        },
-        "zh": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在“系统设置”中：按 +，然后拖动狐狸。"
           }
         }
       }
@@ -72064,6 +71808,2182 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在等待它连接。请在该设备上保持 Fox 打开。"
+          }
+        }
+      }
+    },
+    "%@ does not answer. Is its server running?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ antwortet nicht. Läuft der Server?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ no responde. ¿Está en marcha su servidor?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ne répond pas. Son serveur est-il lancé ?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ が応答しません。サーバーは動いていますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@이(가) 응답하지 않습니다. 서버가 실행 중인가요?"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ nie odpowiada. Czy serwer działa?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ não responde. O servidor está em execução?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ не отвечает. Запущен ли сервер?"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ svarar inte. Körs servern?"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 没有响应。服务器在运行吗？"
+          }
+        }
+      }
+    },
+    "You stopped it": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du hast es gestoppt"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lo detuviste"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous l’avez arrêté"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "あなたが停止しました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사용자가 중지했습니다"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zatrzymano przez Ciebie"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você interrompeu"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вы остановили"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du stoppade det"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你已停止"
+          }
+        }
+      }
+    },
+    "1 project": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 Projekt"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 proyecto"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 projet"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 件のプロジェクト"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "프로젝트 1개"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 projekt"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 projeto"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 проект"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 projekt"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 个项目"
+          }
+        }
+      }
+    },
+    "{count} projects": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{count} Projekte"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{count} proyectos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{count} projets"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{count} 件のプロジェクト"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "프로젝트 {count}개"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Projekty: {count}"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{count} projetos"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проекты: {count}"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{count} projekt"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{count} 个项目"
+          }
+        }
+      }
+    },
+    "Turn this on, and Fox suggests a rule here when a check fails. Nothing changes without you.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schalte das ein, und Fox schlägt hier eine Regel vor, wenn eine Prüfung scheitert. Ohne dich ändert sich nichts."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actívalo y Fox propondrá aquí una regla cuando falle una comprobación. Nada cambia sin ti."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activez ceci, et Fox propose une règle ici quand un contrôle échoue. Rien ne change sans vous."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オンにすると、チェックに失敗したときに Fox がここでルールを提案します。あなたの承認なしには何も変わりません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "켜면 검사가 실패할 때 Fox가 여기에 규칙을 제안합니다. 사용자 없이는 아무것도 바뀌지 않습니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Włącz to, a Fox zaproponuje tu regułę, gdy test się nie powiedzie. Nic się nie zmieni bez Ciebie."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ative isto e o Fox sugere uma regra aqui quando uma verificação falhar. Nada muda sem você."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включите, и Fox предложит здесь правило, когда проверка не пройдёт. Без вас ничего не изменится."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slå på det här så föreslår Fox en regel här när en kontroll misslyckas. Inget ändras utan dig."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启后，检查失败时 Fox 会在此建议一条规则。没有你的同意，什么都不会改变。"
+          }
+        }
+      }
+    },
+    "macOS then asks once more about the screen. Choose Allow.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS fragt danach noch einmal nach dem Bildschirm. Wähle „Erlauben“."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Después macOS pregunta otra vez por la pantalla. Elige Permitir."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS pose ensuite encore une question sur l’écran. Choisissez Autoriser."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "その後、macOS が画面についてもう一度確認します。「許可」を選んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "그런 다음 macOS가 화면에 대해 한 번 더 묻습니다. 허용을 선택하세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Potem macOS jeszcze raz zapyta o ekran. Wybierz Pozwól."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Depois o macOS pergunta mais uma vez sobre a tela. Escolha Permitir."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Затем macOS ещё раз спросит об экране. Выберите «Разрешить»."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sedan frågar macOS en gång till om skärmen. Välj Tillåt."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "随后 macOS 会再次询问屏幕权限。请选择“允许”。"
+          }
+        }
+      }
+    },
+    "Agents can see the app they work in. If macOS asks to quit Fox, choose Later.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agenten sehen die App, in der sie arbeiten. Wenn macOS Fox beenden will, wähle „Später“."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los agentes ven la app en la que trabajan. Si macOS pide salir de Fox, elige Más tarde."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les agents voient l’app dans laquelle ils travaillent. Si macOS demande de quitter Fox, choisissez Plus tard."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "エージェントが作業中のアプリを見られます。macOS が Fox の終了を求めたら「後で」を選んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "에이전트가 작업 중인 앱을 볼 수 있습니다. macOS가 Fox 종료를 요청하면 나중에를 선택하세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agenci widzą aplikację, w której pracują. Jeśli macOS poprosi o zamknięcie Foksa, wybierz Później."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os agentes veem o app em que trabalham. Se o macOS pedir para encerrar o Fox, escolha Depois."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Агенты видят приложение, в котором работают. Если macOS попросит закрыть Fox, выберите «Позже»."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agenter ser appen de arbetar i. Om macOS vill avsluta Fox väljer du Senare."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智能体可以看到它正在使用的 App。如果 macOS 要求退出 Fox，请选择“稍后”。"
+          }
+        }
+      }
+    },
+    "Agents can see the app they work in. If macOS asks to quit Fox, choose Later. It asks once more about the screen: choose Allow.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agenten sehen die App, in der sie arbeiten. Wenn macOS Fox beenden will, wähle „Später“. Danach fragt es noch einmal nach dem Bildschirm: Wähle „Erlauben“."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los agentes ven la app en la que trabajan. Si macOS pide salir de Fox, elige Más tarde. Después pregunta otra vez por la pantalla: elige Permitir."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les agents voient l’app dans laquelle ils travaillent. Si macOS demande de quitter Fox, choisissez Plus tard. Il pose encore une question sur l’écran : choisissez Autoriser."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "エージェントが作業中のアプリを見られます。macOS が Fox の終了を求めたら「後で」を選んでください。画面についてもう一度確認されたら「許可」を選んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "에이전트가 작업 중인 앱을 볼 수 있습니다. macOS가 Fox 종료를 요청하면 나중에를 선택하세요. 화면에 대해 한 번 더 물으면 허용을 선택하세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agenci widzą aplikację, w której pracują. Jeśli macOS poprosi o zamknięcie Foksa, wybierz Później. Jeszcze raz zapyta o ekran: wybierz Pozwól."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os agentes veem o app em que trabalham. Se o macOS pedir para encerrar o Fox, escolha Depois. Ele pergunta mais uma vez sobre a tela: escolha Permitir."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Агенты видят приложение, в котором работают. Если macOS попросит закрыть Fox, выберите «Позже». Он ещё раз спросит об экране: выберите «Разрешить»."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agenter ser appen de arbetar i. Om macOS vill avsluta Fox väljer du Senare. Det frågar en gång till om skärmen: välj Tillåt."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智能体可以看到它正在使用的 App。如果 macOS 要求退出 Fox，请选择“稍后”。它会再次询问屏幕权限：请选择“允许”。"
+          }
+        }
+      }
+    },
+    "A message on your phone when an agent finishes, fails or needs you, also with Fox closed on the phone. It works in the browser of the phone, and there is also an app for iPhone. The computer must be on.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine Nachricht auf dein Smartphone, wenn ein Agent fertig ist, scheitert oder dich braucht, auch wenn Fox dort geschlossen ist. Das geht im Browser des Smartphones, und es gibt auch eine App fürs iPhone. Der Computer muss an sein."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un mensaje en tu teléfono cuando un agente termina, falla o te necesita, también con Fox cerrado en el teléfono. Funciona en el navegador del teléfono, y también hay una app para iPhone. El ordenador debe estar encendido."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un message sur votre téléphone quand un agent termine, échoue ou a besoin de vous, même si Fox est fermé sur le téléphone. Cela marche dans le navigateur du téléphone, et il existe aussi une app pour iPhone. L’ordinateur doit être allumé."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "エージェントが完了、失敗、またはあなたの対応を必要とするとき、スマートフォンにメッセージが届きます。スマートフォンで Fox を閉じていても届きます。スマートフォンのブラウザーで使え、iPhone 用アプリもあります。コンピューターの電源が入っている必要があります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "에이전트가 완료하거나 실패하거나 사용자가 필요할 때 휴대폰으로 메시지를 보냅니다. 휴대폰에서 Fox를 닫아도 도착합니다. 휴대폰 브라우저에서 작동하며 iPhone용 앱도 있습니다. 컴퓨터가 켜져 있어야 합니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wiadomość na telefonie, gdy agent skończy, nie da rady albo Cię potrzebuje, także gdy Fox jest zamknięty na telefonie. Działa w przeglądarce telefonu, a na iPhone’a jest też aplikacja. Komputer musi być włączony."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uma mensagem no seu celular quando um agente termina, falha ou precisa de você, mesmo com o Fox fechado no celular. Funciona no navegador do celular, e também há um app para iPhone. O computador precisa estar ligado."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сообщение на телефон, когда агент закончил, не справился или ждёт вас, даже если Fox на телефоне закрыт. Это работает в браузере телефона, есть и приложение для iPhone. Компьютер должен быть включён."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ett meddelande på telefonen när en agent blir klar, misslyckas eller behöver dig, även när Fox är stängt på telefonen. Det fungerar i telefonens webbläsare, och det finns även en app för iPhone. Datorn måste vara på."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智能体完成、失败或需要你时，手机会收到消息，即使手机上的 Fox 已关闭。它在手机浏览器中即可使用，也有 iPhone 应用。电脑必须开着。"
+          }
+        }
+      }
+    },
+    "Go back to Fox. It can open System Settings anew.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geh zurück zu Fox. Fox kann die Systemeinstellungen neu öffnen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vuelve a Fox. Puede abrir de nuevo Ajustes del Sistema."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revenez dans Fox. Il peut rouvrir Réglages Système."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox に戻ってください。システム設定を開き直せます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox로 돌아가세요. Fox가 시스템 설정을 새로 열 수 있습니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wróć do Foxa. Może on otworzyć Ustawienia systemowe od nowa."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volte ao Fox. Ele pode reabrir os Ajustes do Sistema."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вернитесь в Fox. Он может заново открыть Системные настройки."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gå tillbaka till Fox. Där kan du öppna Systeminställningar på nytt."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回到 Fox，它可以重新打开“系统设置”。"
+          }
+        }
+      }
+    },
+    "Open System Settings again?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Systemeinstellungen neu öffnen?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Abrir de nuevo Ajustes del Sistema?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rouvrir Réglages Système ?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "システム設定を開き直しますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시스템 설정을 다시 열까요?"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otworzyć ponownie Ustawienia systemowe?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reabrir os Ajustes do Sistema?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть Системные настройки заново?"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öppna Systeminställningar igen?"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新打开“系统设置”？"
+          }
+        }
+      }
+    },
+    "Fox is not in the list yet. System Settings has to quit and open again to show it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox ist noch nicht in der Liste. Die Systemeinstellungen müssen beendet und neu geöffnet werden, um Fox zu zeigen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox aún no está en la lista. Ajustes del Sistema debe cerrarse y abrirse de nuevo para mostrarlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox n’est pas encore dans la liste. Réglages Système doit quitter et se rouvrir pour l’afficher."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox はまだリストにありません。表示するには、システム設定を終了して開き直す必要があります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox가 아직 목록에 없습니다. 표시하려면 시스템 설정을 종료하고 다시 열어야 합니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Foxa nie ma jeszcze na liście. Aby go pokazać, Ustawienia systemowe muszą się zamknąć i otworzyć ponownie."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Fox ainda não está na lista. Os Ajustes do Sistema precisam ser encerrados e reabertos para mostrá-lo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox пока нет в списке. Чтобы он появился, Системные настройки нужно закрыть и открыть снова."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox finns inte i listan än. Systeminställningar måste avslutas och öppnas igen för att visa Fox."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox 还不在列表中。“系统设置”需要退出并重新打开才能显示它。"
+          }
+        }
+      }
+    },
+    "Quit and open again": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beenden und neu öffnen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerrar y abrir de nuevo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitter et rouvrir"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "終了して開き直す"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "종료하고 다시 열기"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zamknij i otwórz ponownie"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Encerrar e reabrir"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закрыть и открыть снова"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avsluta och öppna igen"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退出并重新打开"
+          }
+        }
+      }
+    },
+    "System & App Protection Override": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Umgehen von Schutzfunktionen für System und Apps"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anulación de las protecciones del sistema y las apps"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignorer les protections du système et des apps"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "システムとアプリの保護の上書き"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시스템 및 앱 보호 기능 오버라이드"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obejście ochrony systemowej i aplikacji"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignorar Proteção do Sistema e dos Apps"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обход защиты системы и приложений"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Förbigå skydd för system och appar"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统与App保护覆盖"
+          }
+        }
+      }
+    },
+    "Press +, then choose Fox": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drücke +, dann wähle Fox"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pulsa + y elige Fox"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appuyez sur +, puis choisissez Fox"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+ を押して、Fox を選ぶ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+를 누른 다음 Fox를 선택하세요"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Naciśnij +, potem wybierz Foxa"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pressione + e escolha o Fox"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нажмите +, затем выберите Fox"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tryck på + och välj sedan Fox"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按 +，然后选择 Fox"
+          }
+        }
+      }
+    },
+    "Then choose “Override System Protections”. Read each point, press OK, then Allow.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle dann „Schutzfunktionen des Systems umgehen“. Lies jeden Punkt, drücke OK und erlaube es."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Luego elige «Anular protecciones del sistema». Lee cada punto, pulsa Aceptar y permítelo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez ensuite « Ignorer les protections système ». Lisez chaque point, appuyez sur OK, puis autorisez."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "次に「システム保護を上書き」を選びます。各項目を読んで OK を押し、最後に許可します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "그런 다음 ‘시스템 보호 기능 오버라이드’를 선택하세요. 각 항목을 읽고 확인을 누른 뒤 허용하세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Potem wybierz „Obejście ochrony systemowej”. Przeczytaj każdy punkt, naciśnij OK i zezwól."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Depois escolha “Ignorar Proteções do Sistema”. Leia cada ponto, pressione OK e permita."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Затем выберите «Обойти защиту системы». Прочитайте каждый пункт, нажмите OK и разрешите."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Välj sedan ”Förbigå systemskydd”. Läs varje punkt, tryck på OK och tillåt."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "然后选择“覆盖系统保护”。阅读每一项，按“好”，最后允许。"
+          }
+        }
+      }
+    },
+    "Then choose “Bypass System Protections”. Read each point, press OK, then “Turn On Full Disk Access”.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle dann „Schutzfunktionen des Systems umgehen“. Lies jeden Punkt, drücke OK, dann „Festplattenvollzugriff aktivieren“."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Luego elige «Eludir protecciones del sistema». Lee cada punto, pulsa Aceptar y luego «Activar acceso total al disco»."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez ensuite « Contourner les protections système ». Lisez chaque point, appuyez sur OK, puis sur « Activer l’accès complet au disque »."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "次に「システム保護を無視」を選びます。各項目を読んで OK を押し、「フルディスクアクセスをオンにする」を押します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "그런 다음 ‘시스템 보호 기능 우회’를 선택하세요. 각 항목을 읽고 확인을 누른 뒤 ‘전체 디스크 접근 켜기’를 누르세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Potem wybierz „Ominięcie ochrony systemowej”. Przeczytaj każdy punkt, naciśnij OK, a potem „Włącz pełny dostęp do dysku”."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Depois escolha “Ignorar Proteções do Sistema”. Leia cada ponto, pressione OK e depois “Ativar Acesso Total ao Disco”."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Затем выберите «Обойти системные механизмы защиты». Прочитайте каждый пункт, нажмите OK, затем «Включить полный доступ к диску»."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Välj sedan ”Kringgå systemskydd”. Läs varje punkt, tryck på OK och sedan på ”Slå på full skivtillgång”."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "然后选择“绕过系统保护”。阅读每一项，按“好”，然后按“打开完全磁盘访问”。"
+          }
+        }
+      }
+    },
+    "Drag the fox into the window": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zieh den Fuchs in das Fenster"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrastra el zorro a la ventana"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faites glisser le renard dans la fenêtre"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キツネをウインドウにドラッグ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "여우를 창으로 드래그하세요"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przeciągnij lisa do okna"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arraste a raposa para a janela"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перетащите лису в окно"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dra räven till fönstret"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将狐狸拖入窗口"
+          }
+        }
+      }
+    },
+    "Or choose Fox there and press the button that adds it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oder wähle Fox dort aus und drücke die Taste, die es hinzufügt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O elige Fox ahí y pulsa el botón que lo añade."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ou choisissez-y Fox et appuyez sur le bouton qui l’ajoute."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "または、そこで Fox を選び、追加するボタンを押します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "또는 거기서 Fox를 선택하고 추가하는 버튼을 누르세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Albo wybierz tam Foxa i naciśnij przycisk, który go dodaje."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ou escolha o Fox ali e pressione o botão que o adiciona."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Или выберите там Fox и нажмите кнопку, которая его добавляет."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eller välj Fox där och tryck på knappen som lägger till det."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "或者在那里选择 Fox，然后按下添加按钮。"
+          }
+        }
+      }
+    },
+    "Read each point, press OK, then Allow": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lies jeden Punkt, drücke OK und erlaube es"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lee cada punto, pulsa Aceptar y permítelo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lisez chaque point, appuyez sur OK, puis autorisez"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "各項目を読んで OK を押し、許可する"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "각 항목을 읽고 확인을 누른 뒤 허용하세요"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przeczytaj każdy punkt, naciśnij OK i zezwól"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leia cada ponto, pressione OK e permita"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прочитайте каждый пункт, нажмите OK и разрешите"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Läs varje punkt, tryck på OK och tillåt"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "阅读每一项，按“好”，然后允许"
+          }
+        }
+      }
+    },
+    "Choose “Override System Protections” first.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle zuerst „Schutzfunktionen des Systems umgehen“."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige primero «Anular protecciones del sistema»."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez d’abord « Ignorer les protections système »."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先に「システム保護を上書き」を選びます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "먼저 ‘시스템 보호 기능 오버라이드’를 선택하세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Najpierw wybierz „Obejście ochrony systemowej”."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha primeiro “Ignorar Proteções do Sistema”."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сначала выберите «Обойти защиту системы»."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Välj först ”Förbigå systemskydd”."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先选择“覆盖系统保护”。"
+          }
+        }
+      }
+    },
+    "Read each point, press OK, then turn it on": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lies jeden Punkt, drücke OK und aktiviere es"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lee cada punto, pulsa Aceptar y actívalo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lisez chaque point, appuyez sur OK, puis activez"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "各項目を読んで OK を押し、オンにする"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "각 항목을 읽고 확인을 누른 뒤 켜세요"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przeczytaj każdy punkt, naciśnij OK i włącz"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leia cada ponto, pressione OK e ative"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прочитайте каждый пункт, нажмите OK и включите"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Läs varje punkt, tryck på OK och slå på"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "阅读每一项，按“好”，然后打开"
+          }
+        }
+      }
+    },
+    "Choose “Bypass System Protections” first.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle zuerst „Schutzfunktionen des Systems umgehen“."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige primero «Eludir protecciones del sistema»."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez d’abord « Contourner les protections système »."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先に「システム保護を無視」を選びます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "먼저 ‘시스템 보호 기능 우회’를 선택하세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Najpierw wybierz „Ominięcie ochrony systemowej”."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha primeiro “Ignorar Proteções do Sistema”."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сначала выберите «Обойти системные механизмы защиты»."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Välj först ”Kringgå systemskydd”."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先选择“绕过系统保护”。"
+          }
+        }
+      }
+    },
+    "Fox is not there? Press + and choose it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox ist nicht da? Drücke + und wähle es aus."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Fox no está ahí? Pulsa + y elígelo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox n’y est pas ? Appuyez sur + et choisissez-le."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox がない場合は、+ を押して選びます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox가 없나요? +를 누르고 선택하세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nie ma Foxa? Naciśnij + i wybierz go."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Fox não está ali? Pressione + e escolha-o."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox там нет? Нажмите + и выберите его."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finns inte Fox där? Tryck på + och välj det."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有看到 Fox？按 + 并选择它。"
+          }
+        }
+      }
+    },
+    "Fox may use only some apps": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox darf nur einige Apps benutzen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox solo puede usar algunas apps"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox ne peut utiliser que certaines apps"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox が使えるのは一部のアプリだけです"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox는 일부 앱만 사용할 수 있습니다"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox może używać tylko niektórych aplikacji"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Fox só pode usar alguns apps"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox может использовать только некоторые приложения"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox får bara använda vissa appar"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox 只能使用部分 App"
+          }
+        }
+      }
+    },
+    "Press (i) beside Fox, then turn on “Control Your Entire Mac and All Apps”.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drücke (i) neben Fox, dann aktiviere „Den gesamten Mac und alle Apps steuern“."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pulsa (i) junto a Fox y activa «Controlar todo el Mac y las apps»."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appuyez sur (i) à côté de Fox, puis activez « Contrôler l’ensemble de votre Mac et toutes les apps »."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox の横の (i) を押し、「このMac全体とすべてのアプリを制御」をオンにします。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox 옆의 (i)를 누른 다음 ‘Mac 전체 및 모든 앱 제어’를 켜세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Naciśnij (i) obok Foxa, potem włącz „Sterowanie wszystkimi funkcjami Maca i aplikacjami”."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pressione (i) ao lado do Fox e ative “Controlar Todo o Mac e Todos os Apps”."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нажмите (i) рядом с Fox, затем включите «Управление Mac и всеми приложениями»."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tryck på (i) bredvid Fox och slå sedan på ”Styra datorn och alla appar”."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按 Fox 旁边的 (i)，然后打开“控制整台Mac和所有App”。"
+          }
+        }
+      }
+    },
+    "Fox is not in the list yet": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox ist noch nicht in der Liste"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox aún no está en la lista"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox n’est pas encore dans la liste"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox はまだリストにありません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox가 아직 목록에 없습니다"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Foxa nie ma jeszcze na liście"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Fox ainda não está na lista"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox ещё нет в списке"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox finns inte i listan än"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox 还不在列表中"
+          }
+        }
+      }
+    },
+    "In System Settings: press +, then choose Fox.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In den Systemeinstellungen: Drücke +, dann wähle Fox."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En Ajustes del Sistema: pulsa + y elige Fox."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dans Réglages Système : appuyez sur +, puis choisissez Fox."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "システム設定で + を押して、Fox を選びます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시스템 설정에서 +를 누른 다음 Fox를 선택하세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "W Ustawieniach systemowych naciśnij +, potem wybierz Foxa."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nos Ajustes do Sistema: pressione + e escolha o Fox."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В Системных настройках нажмите +, затем выберите Fox."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I Systeminställningar: tryck på + och välj sedan Fox."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在“系统设置”中：按 +，然后选择 Fox。"
+          }
+        }
+      }
+    },
+    "Fox still works on another port than the one that paired phones know. Quit Fox, choose Stop everything, then open it again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox arbeitet noch an einem anderen Port als dem, den gekoppelte Telefone kennen. Beende Fox, wähle „Alles stoppen“ und öffne es dann erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox sigue trabajando en un puerto distinto del que conocen los teléfonos vinculados. Sal de Fox, elige Detener todo y ábrelo de nuevo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox fonctionne encore sur un autre port que celui que connaissent les téléphones associés. Quittez Fox, choisissez Tout arrêter, puis rouvrez-le."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox は、ペアリング済みの電話が知っているポートとは別のポートでまだ動作しています。Fox を終了して「すべて停止」を選び、もう一度開いてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox가 페어링한 휴대폰이 아는 포트와 다른 포트에서 계속 실행 중입니다. Fox를 종료하고 모두 중지를 선택한 다음 다시 여세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox nadal działa na innym porcie niż ten, który znają sparowane telefony. Zamknij Fox, wybierz „Zatrzymaj wszystko”, a potem otwórz go ponownie."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Fox ainda está trabalhando em uma porta diferente da que os celulares emparelhados conhecem. Saia do Fox, escolha Parar tudo e abra-o novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox всё ещё работает не на том порту, который знают сопряжённые телефоны. Выйдите из Fox, выберите «Остановить всё», затем откройте его снова."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox arbetar fortfarande på en annan port än den som parkopplade telefoner känner till. Avsluta Fox, välj Stoppa allt och öppna det sedan igen."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox 仍在使用另一个端口，而不是已配对手机所知道的端口。请退出 Fox，选择“全部停止”，然后重新打开。"
+          }
+        }
+      }
+    },
+    "Connect another": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weiteres verbinden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectar otro"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecter un autre"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ほかの端末を接続"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 기기 연결"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Połącz kolejne"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectar outro"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключить ещё"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anslut en till"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接其他设备"
+          }
+        }
+      }
+    },
+    "Your phone is connected": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Telefon ist verbunden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu teléfono está conectado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre téléphone est connecté"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スマートフォンが接続されました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "휴대폰이 연결되었습니다"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefon jest połączony"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu celular está conectado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Телефон подключён"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Din telefon är ansluten"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手机已连接"
+          }
+        }
+      }
+    },
+    "Your phone is paired": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Telefon ist gekoppelt"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu teléfono está vinculado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre téléphone est associé"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スマートフォンをペアリングしました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "휴대폰이 페어링되었습니다"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefon jest sparowany"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu celular está emparelhado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Телефон сопряжён"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Din telefon är parkopplad"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手机已配对"
+          }
+        }
+      }
+    },
+    "Your tablet is connected": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Tablet ist verbunden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu tableta está conectada"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre tablette est connectée"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タブレットが接続されました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "태블릿이 연결되었습니다"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tablet jest połączony"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu tablet está conectado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Планшет подключён"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Din surfplatta är ansluten"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "平板电脑已连接"
+          }
+        }
+      }
+    },
+    "Your tablet is paired": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Tablet ist gekoppelt"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu tableta está vinculada"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre tablette est associée"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タブレットをペアリングしました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "태블릿이 페어링되었습니다"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tablet jest sparowany"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu tablet está emparelhado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Планшет сопряжён"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Din surfplatta är parkopplad"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "平板电脑已配对"
           }
         }
       }

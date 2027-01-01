@@ -65,7 +65,9 @@
 
     private func readKept() async -> Bool {
       guard let key, let file = try? place("bin"), let off = try? place("off") else { return false }
-      if FileManager.default.fileExists(atPath: off.path) {
+      // The second one is of the server, which cannot always reach this app. Without it the kept yes would count again.
+      let notes = [off, off.deletingLastPathComponent().appending(path: "super-agent-off")]
+      if notes.contains(where: { FileManager.default.fileExists(atPath: $0.path) }) {
         await invalidate()
         return false
       }

@@ -494,7 +494,7 @@ final class Welcome: Surface {
                 controller.sharedRoutes = (engine.opened?.localNetwork == true, engine.opened?.tailscalePort != nil)
                 if controller.sharedRoutes.local && !engine.allowLocalNetwork { controller.closingRoutes.insert(.local) }
                 if controller.sharedRoutes.tailscale && engine.tailscalePort == nil { controller.closingRoutes.insert(.anywhere) }
-                controller.movedPort = engine.movedPort
+                controller.portNote = engine.portNote
                 controller.phonePaired = { [engine] in engine.keepPort() }
                 let close = { [weak self, weak controller] in
                   while let self, let controller, app === controller, !Task.isCancelled {

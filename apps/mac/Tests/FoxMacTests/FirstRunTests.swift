@@ -250,6 +250,26 @@ import SwiftUI
     #expect(opened === window)
   }
 
+  @Test @MainActor func aPhoneThatPairedShowsOnThisPageAndContinueLeads() async throws {
+    let (page, _, _) = try setupPage(.phone)
+    var list = PhoneDevices([])
+    page.readPhones = { list }
+    func buttons() -> [SoftButton] { allViews(page).compactMap { $0 as? SoftButton } }
+    #expect(buttons().first { $0.title == "Connect a phone" }?.kind == .primary)
+    #expect(buttons().first { $0.title == "Continue" }?.kind == .second)
+    let laptop = PhoneDevices.Device(id: "l", name: "Safari", kind: .other, connected: true)
+    list = PhoneDevices([laptop, .init(id: "p", name: "Fox Native", kind: .phone, connected: true)])
+    for _ in 0..<40 where page.phones.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+    #expect(page.phones.map(\.id) == ["p"])
+    #expect(allViews(page).contains { ($0 as? NSTextField)?.stringValue == "Your phone is connected" })
+    #expect(buttons().first { $0.title == "Continue" }?.kind == .primary)
+    #expect(buttons().first { $0.title == "Connect another" }?.kind == .second)
+    let app = Application(server: FixtureServer(), live: false, defaults: try #require(UserDefaults(suiteName: UUID().uuidString)))
+    #expect(!app.workspace.isPhone(laptop))
+    app.workspace.rememberPhone(laptop)
+    #expect(app.workspace.isPhone(laptop))
+  }
+
   @Test @MainActor func fullDiskAccessAndSuperAgentModeStandBelowAllowAll() throws {
     let (page, _, _) = try setupPage(.permissions)
     let helper = StandInPermissionCard()
@@ -262,11 +282,11 @@ import SwiftUI
     func shown(_ text: String) -> Bool {
       allViews(page).contains { ($0 as? NSTextField)?.stringValue.contains(text) == true && !$0.isHiddenOrHasHiddenAncestor }
     }
-    #expect(shown("press +, then drag the fox"))
+    #expect(shown("press +, then choose Fox"))
     page.showPermissionPreview(system: new, waiting: "accessibility")
-    #expect(shown("Press +, then drag the fox"))
+    #expect(shown("Press +, then choose Fox"))
     page.showPermissionPreview(system: .init(majorVersion: 27, minorVersion: 2, patchVersion: 0), waiting: "accessibility")
-    #expect(!shown("drag the fox") && shown("Waiting for you in System Settings"))
+    #expect(!shown("choose Fox") && shown("Waiting for you in System Settings"))
     let toggle = try #require(allViews(page).compactMap { $0 as? SettingsSwitch }
       .first { $0.accessibilityLabel() == "Super agent mode" })
     #expect(toggle.state == .off && toggle.isEnabled)
@@ -677,8 +697,11 @@ actor DraftServerProbe: FoxServer {
   #expect(image.pixelsWide >= 176 && image.pixelsWide == image.pixelsHigh)
   #expect(image.colorAt(x: 0, y: 0)?.alphaComponent == 0)
   let text = EnginePermissions.compactText()
-  #expect(text["drag"]?.split(separator: "\n").count == 2 && text["plus"]?.split(separator: "\n").count == 2)
-  #expect(Set(text.keys) == ["title", "grant", "notNow", "granted", "drag", "plus", "add", "confirm", "answer", "switch", "restart"])
+  #expect(text["drag"]?.split(separator: "\n").count == 2)
+  for id in ["accessibility", "full-disk-access"] {
+    #expect(EnginePermissions.steps(id).values.allSatisfy { $0.split(separator: "\n").count == 2 })
+  }
+  #expect(Set(text.keys) == ["title", "grant", "notNow", "granted", "drag", "plus", "add", "confirm", "answer", "switch", "part", "missing", "restart"])
 }
 #endif
 

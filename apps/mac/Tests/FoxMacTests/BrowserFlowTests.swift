@@ -109,12 +109,12 @@ private func servers(_ list: [(Int, String)]) throws -> [TerminalDiscoveredServe
       let rep = try #require(image.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)))
       try #require(rep.representation(using: .png, properties: [:])).write(to: URL(filePath: folder).appending(path: "pick.png"))
     }
-    let send = """
-      for (const name of ["mousedown", "mouseup"]) document.elementFromPoint(60, 40)
-        .dispatchEvent(new MouseEvent(name, { bubbles: true, cancelable: true, clientX: 60, clientY: 40, button: 0 }));
-      true
-      """
-    _ = try await page.evaluateJavaScript(send)
+    let place = page.convert(NSPoint(x: 60, y: page.isFlipped ? 40 : page.bounds.height - 40), to: nil)
+    for (kind, pressure) in [(NSEvent.EventType.leftMouseDown, Float(1)), (.leftMouseUp, 0)] {
+      let event = try #require(NSEvent.mouseEvent(with: kind, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+        windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: pressure))
+      if kind == .leftMouseDown { page.mouseDown(with: event) } else { page.mouseUp(with: event) }
+    }
     for _ in 0..<100 where found == nil { try await Task.sleep(for: .milliseconds(20)) }
     let pick = try #require(found)
     #expect(pick.selector == "#save" && pick.text == "Save route" && pick.tag == "button" && !pick.area)

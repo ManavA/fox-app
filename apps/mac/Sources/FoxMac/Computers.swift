@@ -29,7 +29,7 @@ struct ComputerFacts {
       let model = agent.models.first(where: { $0.slug == p.model }) ?? agent.models.first
     else { return nil }
     return .init(instanceId: agent.instanceId, model: model.slug,
-      options: p.settingOptions(agent: agent.instanceId, model: model.slug))
+      options: p.modelOptions(agent: agent.instanceId, model: model.slug))
   }
 }
 

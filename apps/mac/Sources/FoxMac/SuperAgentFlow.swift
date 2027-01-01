@@ -96,6 +96,7 @@
         work = Task { [weak self, ports] in
           var problem: String?
           do { try await ports.forget() } catch { problem = error.localizedDescription }
+          guard self?.turn == now else { return }
           // The server hears it from this app even when the connection for chats is down.
           self?.endedHere = ports.canAsk()
           self?.tell()

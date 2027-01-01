@@ -43,7 +43,7 @@ import FoxKit
     var closingRoutes: Set<PhoneSheet.Route> = []
     var closePhoneRoute: ((PhoneSheet.Route) async throws -> Void)?
     var phonePaired: (() -> Void)?
-    var movedPort = false
+    var portNote: String?
   #endif
   private var pendingFirstRun: FirstRunProgress?
   private var pendingWalk = false
@@ -57,6 +57,7 @@ import FoxKit
     if main.isVisible { workspace.becameActiveForComposer() }
     #if !FOX_STORE
       firstRun?.returnedToFox()
+      localSetup?.permissions.returned()
     #endif
   }
   func offerFirstRun(upgraded: Bool = false, progress: FirstRunProgress = FirstRunProgress(.standard)) {
@@ -471,6 +472,7 @@ import FoxKit
     }
     if !placed { placeWindow() }
     installMenus()
+    if workspace.live, parent == nil { activityReport.start() }
     if let server = workspace.server as? RemoteServer, workspace.live {
       providersTask = followProviders(of: server)
       keybindingsTask = Task { [weak self] in
@@ -605,6 +607,12 @@ import FoxKit
       }
     }
   }
+  lazy var activityReport = ActivityReport { [weak self] activity in
+    guard let self else { return }
+    let servers = (workspace.connected ? [workspace.server as? RemoteServer].compactMap { $0 } : [])
+      + computers.filter(\.facts.connected).compactMap(\.raw)
+    Task { for server in servers { try? await server.report(activity) } }
+  }
   var machine = "Server"
   func connection(_ state: ConnectionState) {
     let w = workspace
@@ -657,6 +665,7 @@ import FoxKit
       w.needsLayout = true
       w.reportConnection("")
       refreshProviders()
+      if parent == nil, w.live { activityReport.report() }
     } else {
       w.connected = false
       #if !FOX_STORE

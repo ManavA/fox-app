@@ -124,7 +124,8 @@
       withError error: any Error
     ) {
       if (error as NSError).code != NSURLErrorCancelled {
-        browser?.previewError("Could not reach this address.")
+        let url = (error as NSError).userInfo[NSURLErrorFailingURLErrorKey] as? URL ?? webView.url
+        browser?.unanswered(url)
       }
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -157,7 +158,16 @@
       log.scrollToEndOfDocument(nil)
     }
 
+    func unanswered(_ url: URL?) {
+      previewError("Could not reach this address.")
+      if let url, let host = url.host, Style.nearbyAddress(host + (url.port.map { ":\($0)" } ?? "")) != nil {
+        empty.stringValue = NativeStrings.format("%@ does not answer. Is its server running?", host + (url.port.map { ":\($0)" } ?? ""))
+      }
+      needsLayout = true
+    }
+
     func previewError(_ value: String?) {
+      tryAgain.isHidden = value == nil || page == nil
       empty.stringValue = NativeStrings.text(value ?? "Enter a web address to begin")
       empty.isHidden = value == nil && page != nil
       page?.isHidden = value != nil

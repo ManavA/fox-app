@@ -942,56 +942,72 @@ export const readTailscaleServePortIsShareable = Effect.fn(
 
 const TAILSCALE_SERVE_REPAIR_INTERVAL = Duration.seconds(30);
 
-const closeOwnServeRoute = (
+/** Gives whether the route is known to be gone. Without a name Tailscale is not connected yet. */
+const closeOwnServeRoute = Effect.fn("tailscale.closeOwnServeRoute")(function* (
   servePort: number,
   target: { readonly host: string; readonly port: number },
-) =>
-  Effect.all([readTailscaleServeRoutesTo(target), readTailscaleStatus], { concurrency: 2 }).pipe(
-    // Another service may hold the root route by now, or it may sit under a
-    // former name, where `off` would act on the current one; only ours goes.
-    Effect.map(([routes, status]) =>
-      routes.some(
-        (entry) =>
-          entry.servePort === servePort &&
-          entry.mount === "/" &&
-          entry.owner === undefined &&
-          entry.ambiguous === undefined &&
-          entry.host?.toLowerCase() === status.magicDnsName?.toLowerCase(),
-      ),
-    ),
-    Effect.flatMap((ours) =>
-      ours
-        ? disableTailscaleServe({ servePort }).pipe(
-            Effect.tap(() => Effect.logInfo("Tailscale Serve disabled", { servePort })),
-          )
-        : Effect.logInfo("Tailscale Serve left on; its root route is not known to be ours", {
-            servePort,
-          }),
-    ),
+) {
+  const [routes, status] = yield* Effect.all(
+    [readTailscaleServeRoutesTo(target), readTailscaleStatus],
+    { concurrency: 2 },
   );
+  const name = status.magicDnsName?.toLowerCase();
+  if (name === undefined || status.running === false) {
+    yield* Effect.logInfo("Tailscale Serve left on; Tailscale is not connected", { servePort });
+    return false;
+  }
+  // Another service may hold the root route by now, or it may sit under a
+  // former name, where `off` would act on the current one; only ours goes.
+  const ours = routes.some(
+    (entry) =>
+      entry.servePort === servePort &&
+      entry.mount === "/" &&
+      entry.owner === undefined &&
+      entry.ambiguous === undefined &&
+      entry.host?.toLowerCase() === name,
+  );
+  if (ours) {
+    yield* disableTailscaleServe({ servePort });
+    yield* Effect.logInfo("Tailscale Serve disabled", { servePort });
+  } else {
+    yield* Effect.logInfo("Tailscale Serve left on; its root route is not known to be ours", {
+      servePort,
+    });
+  }
+  return true;
+});
 
 /**
- * Takes back a route that an earlier server on this port left behind, after the person turned
- * Tailscale off. Its own release has less than a second on macOS and can miss it.
+ * Takes back a route that an earlier server left behind on `localPort`, after the person turned
+ * Tailscale off. Its own release has less than a second on macOS and can miss it. Gives whether the
+ * route is gone. While another program holds that port the route can be its own, so it stays.
  */
-export const closeTailscaleServe = (input: {
+export const closeTailscaleServe = Effect.fn("tailscale.closeTailscaleServe")(function* (input: {
   readonly localPort: number;
   readonly servePort: number;
-}) =>
-  closeOwnServeRoute(input.servePort, { host: "127.0.0.1", port: input.localPort }).pipe(
+  /** Where this server listens now, when it moved. */
+  readonly ownPort?: number;
+}) {
+  const { localPort, servePort, ownPort = localPort } = input;
+  const net = yield* NetService.NetService;
+  if (ownPort !== localPort && (yield* net.hasListenerOnHost(localPort, "127.0.0.1"))) {
+    return false;
+  }
+  return yield* closeOwnServeRoute(servePort, { host: "127.0.0.1", port: localPort }).pipe(
     Effect.timeout("20 seconds"),
+    Effect.filterOrFail(
+      (gone) => gone,
+      () => new TailscaleStatusParseError({ cause: "Tailscale is not connected" }),
+    ),
     Effect.retry({ times: 2, schedule: Schedule.spaced("5 seconds") }),
-    Effect.as(true),
     Effect.catch((cause) =>
       Effect.as(
-        Effect.logWarning("Failed to disable Tailscale Serve", {
-          cause,
-          servePort: input.servePort,
-        }),
+        Effect.logWarning("Failed to disable Tailscale Serve", { cause, servePort }),
         false,
       ),
     ),
   );
+});
 
 /**
  * Publishes `localHost:localPort` on Tailscale Serve's HTTPS `servePort` for the lifetime of the

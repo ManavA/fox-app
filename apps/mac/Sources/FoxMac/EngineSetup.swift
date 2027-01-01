@@ -23,7 +23,7 @@
       window.center()
       return window
     }()
-    let permissions = EnginePermissions()
+    let permissions = EnginePermissions(system: .live)
     private var resuming: Task<Void, Never>?
     var forgetSuperAgent: (@MainActor () async throws -> Void)?
     lazy var superAgent = superAgentFlow()
@@ -72,6 +72,16 @@
         }
       }
       model.runCommand = { [weak self] command, row in self?.run(command, for: row) }
+      permissions.askAnew = { [weak self] answer in
+        guard let main = self?.controller?.main, main.isVisible else { return answer(false) }
+        Self.openAnewPrompt(self?.controller?.workspace.s ?? main.dialogStyle, answer).present(on: main.attachedSheet ?? main)
+      }
+    }
+
+    static func openAnewPrompt(_ style: Style, _ answer: @escaping (Bool) -> Void) -> GeneralDialog {
+      GeneralDialog.ask(style, title: "Open System Settings again?",
+        message: "Fox is not in the list yet. System Settings has to quit and open again to show it.", symbol: "gearshape",
+        width: 460, buttons: [("Not Now", .cancel), ("Quit and open again", .primary)]) { answer($0 == 1) }
     }
 
     func firstRunAgents(

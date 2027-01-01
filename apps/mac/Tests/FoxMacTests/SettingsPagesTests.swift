@@ -319,6 +319,8 @@ struct SettingsPagesTests {
       #expect(labels.contains("Allow Notifications"))
       #expect(!labels.contains("Allow Microphone"))
       #expect(fixture.texts.contains { $0.contains("Refused") })
+      let allowed = fixture.views(NSTextField.self).filter { $0.accessibilityLabel() == "Allowed" }
+      #expect(allowed.map(\.stringValue) == ["✓ Allowed"] && allowed.first?.textColor == fixture.workspace.s.green)
     }
   #endif
 

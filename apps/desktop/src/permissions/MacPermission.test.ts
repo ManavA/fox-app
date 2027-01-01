@@ -23,3 +23,33 @@ it("writes what the native permission card reads", () => {
     }),
   ).toEqual(cardSetup);
 });
+
+it("tells the way of each list from macOS 27.3", () => {
+  const setup = (systemVersion: string) =>
+    macPermissionCardSetup({
+      subject: "/Applications/Fox.app",
+      appId: "com.example.fox",
+      appName: "Fox",
+      icon: "",
+      systemVersion,
+      states: {
+        accessibility: "unknown",
+        "screen-recording": "unknown",
+        "full-disk-access": "unknown",
+        notifications: "unknown",
+        microphone: "unknown",
+      },
+      start: null,
+    });
+  const own = (id: string) => setup("27.3.1").rows.find((row) => row.id === id);
+  expect(own("accessibility")?.text?.plus).toContain("Override System Protections");
+  expect(own("full-disk-access")?.text?.plus).toContain("Turn On Full Disk Access");
+  for (const id of ["accessibility", "full-disk-access"]) {
+    expect(Object.values(own(id)?.text ?? {}).join()).not.toContain("switch");
+    expect(own(id)?.listed).toBeUndefined();
+  }
+  expect(own("screen-recording")).toMatchObject({ listed: true });
+  expect(own("screen-recording")?.text?.switch).toContain("switch");
+  expect(own("microphone")?.text).toBeUndefined();
+  expect(setup("27.2").rows.every((row) => row.text === undefined)).toBe(true);
+});

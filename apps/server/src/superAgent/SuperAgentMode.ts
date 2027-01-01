@@ -14,8 +14,12 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import { ServerConfig } from "../config.ts";
 import * as DesktopComputerChannel from "../computerControl/DesktopComputerChannel.ts";
@@ -24,6 +28,36 @@ import * as ServerSettings from "../serverSettings.ts";
 const READ_WAIT = "5 seconds";
 /** Written by this server and by the native app. While it exists, no kept yes counts. */
 const OFF_NOTE = "super-agent-off";
+/** What the desktop apps keep. */
+const KEPT_YES = ["super-agent-approval.bin", "native-super-agent-approval.bin"];
+
+const SECRETS = ["super-agent", "super-agent-native"];
+
+/**
+ * Without its secret a copy of a kept yes is worth nothing. Only the helper of the installed app,
+ * so that a checkout never touches the yes of the real one.
+ */
+export const forgetSecrets = Effect.gen(function* () {
+  const { computerControlPath } = yield* ServerConfig;
+  if (computerControlPath === undefined || (yield* HostProcess.Platform) !== "darwin") return;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  for (const name of SECRETS) {
+    yield* spawner
+      .exitCode(
+        ChildProcess.make(computerControlPath, ["--approval", "remove", name], {
+          stdin: "ignore",
+          stdout: "ignore",
+          stderr: "ignore",
+        }),
+      )
+      .pipe(
+        Effect.timeout("5 seconds"),
+        Effect.catch((error) =>
+          Effect.logWarning("Could not end the secret of Super agent mode", error),
+        ),
+      );
+  }
+});
 
 export interface SuperAgentModeShape {
   readonly active: Effect.Effect<boolean>;
@@ -83,7 +117,7 @@ export const withComputerControl = <T extends { readonly enableComputerControl: 
   active: boolean,
 ): T => (active ? { ...settings, enableComputerControl: true } : settings);
 
-export const make = Effect.gen(function* () {
+export const makeWith = Effect.fnUntraced(function* (forgetting: Effect.Effect<void>) {
   const desktop = yield* DesktopComputerChannel.DesktopComputerChannel;
   const { managedPolicy } = yield* ServerSettings.ServerSettingsService;
   const maxRuntimeMode = managedPolicy?.limits?.maxRuntimeMode;
@@ -99,29 +133,60 @@ export const make = Effect.gen(function* () {
   const known = yield* Deferred.make<void>();
   let untilQuit = false;
   const fileSystem = yield* FileSystem.FileSystem;
-  const offNote = `${(yield* ServerConfig).stateDir}/${OFF_NOTE}`;
+  const { stateDir } = yield* ServerConfig;
+  const offNote = `${stateDir}/${OFF_NOTE}`;
   let turnedOff = yield* fileSystem.exists(offNote).pipe(Effect.orElseSucceed(() => false));
-  /** A turn off takes the question back, and a yes to it that comes later. */
-  let withdrawn = false;
+  /** Counts the turn offs. A yes counts only for the question that came after the last one. */
+  let turn = 0;
+  const saving = yield* Semaphore.make(1);
+  let answered = yield* Deferred.make<void>();
+  const wakeAskers = Effect.gen(function* () {
+    const before = answered;
+    answered = yield* Deferred.make<void>();
+    yield* Deferred.succeed(before, undefined);
+  });
+
+  const end = Effect.gen(function* () {
+    turn += 1;
+    turnedOff = true;
+    yield* SubscriptionRef.set(state, false);
+    yield* wakeAskers;
+    yield* fileSystem.writeFileString(offNote, "").pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Super agent mode may be on again after a restart", error),
+      ),
+      Effect.andThen(
+        Effect.forEach(KEPT_YES, (name) =>
+          fileSystem.remove(`${stateDir}/${name}`, { force: true }).pipe(Effect.ignore),
+        ),
+      ),
+      Effect.andThen(forgetting),
+      saving.withPermit,
+    );
+  });
 
   const accept = Effect.fnUntraced(function* (event: DesktopComputerEvent) {
     if (event.type !== "superAgent") return;
-    if (event.on && (event.asked ? withdrawn : turnedOff)) {
+    if (event.off) return yield* end;
+    if (event.asked && event.turn !== turn) return;
+    if (event.on && !event.asked && turnedOff) {
       yield* desktop.send({ type: "forgetSuperAgent" });
       return;
     }
+    const now = turn;
     if (event.on && event.asked) {
+      yield* fileSystem.remove(offNote, { force: true }).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("Super agent mode will be off after a restart", error),
+        ),
+        saving.withPermit,
+      );
+      if (now !== turn) return;
       turnedOff = false;
-      yield* fileSystem
-        .remove(offNote, { force: true })
-        .pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("Super agent mode will be off after a restart", error),
-          ),
-        );
     }
     untilQuit = event.untilQuit === true;
-    yield* SubscriptionRef.set(state, event.on);
+    yield* SubscriptionRef.update(state, () => event.on && now === turn);
+    if (event.asked) yield* wakeAskers;
   });
 
   if (availabilityNow() === "ready") {
@@ -129,8 +194,9 @@ export const make = Effect.gen(function* () {
     yield* Effect.gen(function* () {
       while (true) {
         const event: DesktopComputerEvent = yield* PubSub.take(events);
-        if (event.type === "stop" && untilQuit && !desktop.available) {
-          yield* SubscriptionRef.set(state, false);
+        if (event.type === "stop" && !desktop.available) {
+          if (untilQuit) yield* SubscriptionRef.set(state, false);
+          yield* wakeAskers;
         }
         if (event.type !== "superAgent") continue;
         yield* accept(event);
@@ -171,37 +237,26 @@ export const make = Effect.gen(function* () {
         });
       }
       if (availabilityNow() === "ready" && !(yield* active)) {
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            const events = yield* PubSub.subscribe(desktop.events);
-            withdrawn = false;
-            yield* desktop.send({ type: "checkSuperAgent", ask: true });
-            while (true) {
-              const event = yield* PubSub.take(events);
-              if (event.type === "stop" && !desktop.available) return;
-              if (event.type !== "superAgent" || !event.asked) continue;
-              return yield* accept(event);
-            }
-          }),
-        );
+        const answer = answered;
+        yield* desktop.send({ type: "checkSuperAgent", ask: true, turn });
+        yield* Deferred.await(answer);
       }
       return yield* status;
     }),
     turnOff: Effect.gen(function* () {
-      withdrawn = true;
-      yield* SubscriptionRef.set(state, false);
-      turnedOff = true;
-      yield* fileSystem
-        .writeFileString(offNote, "")
-        .pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("Super agent mode may be on again after a restart", error),
-          ),
-        );
+      yield* end;
       if (availabilityNow() === "ready") yield* desktop.send({ type: "forgetSuperAgent" });
       return yield* status;
     }),
   } satisfies SuperAgentModeShape;
 });
 
-export const layer = Layer.effect(SuperAgentMode, make);
+export const layer = Layer.effect(
+  SuperAgentMode,
+  Effect.gen(function* () {
+    const services = yield* Effect.context<
+      ServerConfig | ChildProcessSpawner.ChildProcessSpawner
+    >();
+    return yield* makeWith(Effect.provide(forgetSecrets, services));
+  }),
+);

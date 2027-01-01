@@ -619,7 +619,15 @@ impl<B: Backend> Session<B> {
         }
         // An app that is not open yet is what an open step is for.
         let opens = input.steps[0].action == Do::Open;
-        if !(opens && input.window.is_none() && input.app.is_none()) {
+        let closed = opens
+            && match input.app.as_deref() {
+                Some(app) => self
+                    .backend
+                    .windows_where(&|known| is_app(known, app))?
+                    .is_empty(),
+                None => true,
+            };
+        if input.window.is_some() || !closed {
             let target = self.target(input.window.as_deref(), input.app.as_deref())?;
             if let Target::Window(key) = &target {
                 self.last_pid = Some(self.window(key)?.app.pid);

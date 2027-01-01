@@ -20,7 +20,7 @@ FoxMac owns AppKit windows and commands, FoxKit owns Foundation-only connection 
 
 ## Developer ID update handoff
 
-Build the Developer ID edition with `FOX_MAC_RELEASE_VERSION=2.0.0-beta.6 scripts/fox-mac/build-app.sh`. The switch writes `Fox.app` to `apps/mac/.build/distribution` with the shipping identity `com.foxapp.desktop` and the full release version in `FoxReleaseVersion`. Use the same Developer ID team as beta 5. The default build uses `com.foxapp.native` in `apps/mac/.build/release`. The App Store edition updates through the App Store.
+Build the Developer ID edition with `FOX_MAC_RELEASE_VERSION=2.0.0-beta.6 scripts/fox-mac/build-app.sh`. The switch writes `Fox.app` to `apps/mac/.build/distribution` with the shipping identity `com.foxapp.desktop` and the full release version in `FoxReleaseVersion`. Use the same Developer ID team as beta 5. The default build uses `com.foxapp.native` in `apps/mac/.build/release`. `FOX_MAC_BUILD_VERSION=2.0.0-beta.6.1` gives it a version for its server, its web pages and the About page. No `package.json` changes. The App Store edition updates through the App Store.
 
 Publish the notarized, stapled `Fox.app` at the root of the arm64 ZIP on the existing Fox releases feed. Run `release-mac.sh`, then `update-files.ts` to generate the feed and blockmaps. Publish the ZIP before the feed. The native feed carries a Darwin 23 minimum so beta 5 can stay installed on macOS 13. If the release serves Intel too, keep a compatible Electron ZIP in its feed and verify architecture selection on each Mac.
 

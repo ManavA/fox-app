@@ -41,15 +41,34 @@ package struct PhoneCode: Sendable {
 }
 
 package struct PhoneDevices: Sendable {
-  package struct Device: Sendable {
-    package let id, name: String
+  package struct Device: Sendable, Equatable {
+    package enum Kind: Sendable { case phone, tablet, other }
+    package let id: String
+    /// Nil when the app on it only gave its own name.
+    package let name: String?
+    package let kind: Kind
     package let connected: Bool
+    package let added: String
+
+    package init(id: String, name: String?, kind: Kind, connected: Bool, added: String = "") {
+      self.id = id
+      self.name = name.flatMap { Self.appNames.contains($0) ? nil : $0 }
+      self.kind = kind
+      self.connected = connected
+      self.added = added
+    }
+
+    private static let appNames: Set = ["Fox Native", "Fox on this device"]
   }
   package var devices: [Device]
   package var openCodes: Set<String>
 
   package init(devices: [(id: String, name: String)], openCodes: Set<String>, waiting: Set<String> = []) {
-    self.devices = devices.map { Device(id: $0.id, name: $0.name, connected: !waiting.contains($0.id)) }
+    self.init(devices.map { Device(id: $0.id, name: $0.name, kind: .phone, connected: !waiting.contains($0.id)) }, openCodes: openCodes)
+  }
+
+  package init(_ devices: [Device], openCodes: Set<String> = []) {
+    self.devices = devices
     self.openCodes = openCodes
   }
 }

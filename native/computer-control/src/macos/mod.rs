@@ -5,6 +5,7 @@ mod card;
 mod keyboard;
 pub mod signer;
 pub mod text;
+mod trust;
 mod watch;
 
 use crate::backend::{
@@ -46,6 +47,7 @@ use std::process::Command;
 use std::ptr::NonNull;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
+use trust::trusted_for_all;
 
 /// Seconds between two looks at a field that the person types into while Fox records.
 const TICK: f64 = 0.25;
@@ -796,11 +798,7 @@ impl Backend for Mac {
 
     fn permissions(&mut self) -> Vec<PermissionState> {
         vec![
-            PermissionState {
-                id: Permission::Accessibility,
-                granted: trusted(),
-                detail: None,
-            },
+            trust::state(trusted_for_all(), trusted()),
             PermissionState {
                 id: Permission::ScreenRecording,
                 granted: CGPreflightScreenCaptureAccess() || new_process_may_record(),
@@ -1538,6 +1536,29 @@ pub fn system_version() -> String {
     format!("{}.{}", version.majorVersion, version.minorVersion)
 }
 
+/// Takes one picture of the screen and drops it. macOS asks a second question at the first capture
+/// of an app that chooses what to capture itself, and not in Apple's own picker. This brings the
+/// question while the person sets Fox up. Nothing here answers it.
+const FIRST_CAPTURE: &str = "--first-capture";
+
+fn first_capture() -> i32 {
+    const FAILED: i32 = 1;
+    const NO_PERMISSION: i32 = 2;
+    if !crate::parent::is_fox() || !CGPreflightScreenCaptureAccess() {
+        return NO_PERMISSION;
+    }
+    let Some(main) = MainThreadMarker::new() else {
+        return FAILED;
+    };
+    NSApplication::sharedApplication(main)
+        .setActivationPolicy(NSApplicationActivationPolicy::Prohibited);
+    let Some(&id) = display_ids().first() else {
+        return FAILED;
+    };
+    let screen = Subject::Display { id, hide_pids: &[] };
+    i32::from(capture::capture_within(&screen, false, Duration::from_secs(120)).is_err())
+}
+
 unsafe extern "C-unwind" fn wake(_: *mut c_void) {}
 
 pub fn run() {
@@ -1547,6 +1568,9 @@ pub fn run() {
     }
     if mode.as_deref() == Some(approval::APPROVAL) {
         std::process::exit(approval::run(std::env::args().skip(2)));
+    }
+    if mode.as_deref() == Some(FIRST_CAPTURE) {
+        std::process::exit(first_capture());
     }
     if mode.as_deref() == Some(card::PERMISSIONS) {
         return card::print_permissions();
