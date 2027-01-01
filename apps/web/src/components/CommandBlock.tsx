@@ -5,6 +5,7 @@ import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { cn } from "~/lib/utils";
 
 import { Button } from "./ui/button";
+import { InlineShellCommand } from "./chat/ShellCommandBlock";
 
 export function CommandBlock({
   command,
@@ -34,7 +35,7 @@ export function CommandBlock({
     >
       <span className="min-w-0 truncate" dir="ltr">
         <span className="mr-2 text-muted-foreground">$</span>
-        {command}
+        <InlineShellCommand code={command} />
       </span>
       <Button
         size="icon-xs"

@@ -1,0 +1,26 @@
+[data-command-diagnostic="error"] {
+  --command-diagnostic-color: var(--destructive);
+}
+
+[data-command-diagnostic="warning"] {
+  --command-diagnostic-color: var(--warning);
+}
+
+[data-command-diagnostic][data-line] {
+  --diffs-line-bg: color-mix(
+    in srgb,
+    var(--command-diagnostic-color) 13%,
+    var(--diffs-computed-diff-line-bg)
+  );
+}
+
+[data-command-diagnostic][data-column-number] {
+  box-shadow: inset 3px 0 0 var(--command-diagnostic-color);
+}
+
+[data-command-diagnostic="warning"][data-column-number] {
+  box-shadow:
+    inset 1px 0 0 var(--command-diagnostic-color),
+    inset 2px 0 0 var(--diffs-computed-diff-line-bg),
+    inset 3px 0 0 var(--command-diagnostic-color);
+}

@@ -234,8 +234,18 @@ export function useCodePalette(appearance: Appearance) {
         ]),
       ) as Record<Role, string>)
     : palette;
+  const shellOperator =
+    colors.operator === colors.attribute || colors.operator === colors.type
+      ? palette.punctuation
+      : colors.operator;
+  const shellVariable =
+    [colors.property, colors.function, palette.keyword].find(
+      (color) => ![colors.text, colors.attribute, colors.type, shellOperator].includes(color),
+    ) ?? palette.property;
   return {
     ...colors,
+    shellOperator,
+    shellVariable,
     flag: colors.attribute,
     path: colors.type,
     subcommand: colors.keyword,

@@ -84,7 +84,12 @@ export function HighlightedCommand({
   const overlays = ranges.map(({ role, start, end }) => ({
     start,
     end,
-    color: palette[role],
+    color:
+      role === "expansion" || role === "variable"
+        ? palette.shellVariable
+        : role === "operator" || role === "redirect"
+          ? palette.shellOperator
+          : palette[role],
   }));
   return (
     <HighlightedTokens

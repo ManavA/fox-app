@@ -160,7 +160,7 @@ export function CommandStepOutput({
       </div>
     );
   }
-  const inference = !/\x1b|\u009b/u.test(text);
+  const inference = !running && !/\x1b|\u009b/u.test(text);
   const command = item?.type === "command_execution" ? item.input : entry.command;
   if (terminalSession && detail !== "brief") {
     const { head, hidden } = terminalOutputPreview(text);

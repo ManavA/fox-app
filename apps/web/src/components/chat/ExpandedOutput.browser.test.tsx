@@ -1,6 +1,8 @@
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import "../../index.css";
+import { FileLinkOpenerContext } from "../files/fileLinkOpener";
 import { ExpandedOutput } from "./ExpandedOutput";
 import { ShellCommandBlock } from "./ShellCommandBlock";
 import { WorkLogBlock } from "./WorkLog";
@@ -140,4 +142,55 @@ it("uses the command block surface behind Raw and Copy", async () => {
   const workLog = screen.container.querySelector("[data-work-log-block]")!;
   expect(getComputedStyle(toolbar).backgroundColor).toBe(getComputedStyle(block).backgroundColor);
   expect(getComputedStyle(toolbar).backgroundColor).toBe(getComputedStyle(workLog).backgroundColor);
+});
+
+it("counts folded lines in place and restores the middle", async () => {
+  const text = Array.from({ length: 50 }, (_, index) => `line ${index + 1} of output`).join("\n");
+  await using screen = await render(<ExpandedOutput text={text} />);
+  const fold = screen.getByRole("button", { name: "Show 30 more lines" });
+  await expect.element(fold).toBeVisible();
+  await expect
+    .element(screen.getByText("line 25 of output", { exact: false }))
+    .not.toBeInTheDocument();
+  await fold.click();
+  await expect.element(screen.getByText("line 25 of output", { exact: false })).toBeVisible();
+  await screen.getByRole("button", { name: "Show less" }).click();
+  await expect.element(fold).toBeVisible();
+});
+
+it("opens a captured compiler diagnostic at its reported line", async () => {
+  const threadRef = {
+    environmentId: EnvironmentId.make("local"),
+    threadId: ThreadId.make("thread"),
+  };
+  const open = vi.fn();
+  await using screen = await render(
+    <FileLinkOpenerContext value={open}>
+      <ExpandedOutput
+        text="main.c:12:5: error: invalid argument"
+        cwd="/workspace"
+        threadRef={threadRef}
+      />
+    </FileLinkOpenerContext>,
+  );
+  await screen.getByRole("link", { name: "main.c:12:5" }).click();
+  await vi.waitFor(() => expect(open).toHaveBeenCalledOnce());
+  const [ref, path, line] = open.mock.calls[0]!;
+  expect(ref).toEqual(threadRef);
+  expect(path).toMatch(/(?:^|\/)main\.c$/u);
+  expect(line).toBe(12);
+});
+
+it("keeps ANSI color across a fold and during streaming", async () => {
+  const text =
+    "\x1b[31m" + Array.from({ length: 50 }, (_, index) => `message ${index + 1}`).join("\n");
+  const view = (text: string, running: boolean) => <ExpandedOutput text={text} running={running} />;
+  await using screen = await render(view(text, false));
+  const color = (value: string) =>
+    getComputedStyle(screen.getByText(value, { exact: false }).element()).color;
+  await expect.element(screen.getByRole("button", { name: "Show 30 more lines" })).toBeVisible();
+  const red = color("message 10");
+  expect(color("message 50")).toBe(red);
+  await screen.rerender(view(text + "\nlast message", true));
+  expect(color("last message")).toBe(red);
 });

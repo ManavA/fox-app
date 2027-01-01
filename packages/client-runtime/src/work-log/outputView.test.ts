@@ -1,5 +1,11 @@
 import { expect, it } from "vite-plus/test";
-import { outputTextMarks, outputTextSections, outputView } from "./outputView.ts";
+import nativeSamples from "./fixtures/color14-samples.json" with { type: "json" };
+import {
+  outputDiagnostics,
+  outputTextMarks,
+  outputTextSections,
+  outputView,
+} from "./outputView.ts";
 
 const corpus = [
   ["markdown", "Read this first.\nThen run the checks.", "head -n 12 README.md"],
@@ -176,5 +182,65 @@ it("finds the full absolute path in plain output", () => {
     ["path", "/var/log/worker.log"],
     ["path", "C:/temp/worker.log"],
     ["info", "2.4 s"],
+  ]);
+});
+
+it.each([
+  ["Compiler locations", "diagnostics"],
+  ["Logs", "logs"],
+  ["Command table", "table"],
+  ["Git diff output", "diff"],
+  ["Git status output", "git-status"],
+  ["Test results", "tests"],
+  ["JSON output", "json"],
+  ["Stack trace", "trace"],
+  ["Untyped JSON", "json"],
+  ["Untyped shell", "shell"],
+  ["Ambiguous fence", "plain"],
+])("recognizes the native %s sample as %s", (title, kind) => {
+  const sample = nativeSamples.find((sample) => sample.title === title)!;
+  expect(outputView(sample.source).kind).toBe(kind);
+});
+
+it("keeps actual diagnostics separate from search hits, logs, and stack frames", () => {
+  expect(
+    outputDiagnostics(
+      [
+        "src/price.ts(12,7): error TS2322: Invalid price",
+        "src/cart.swift:4:2: warning: unused value",
+        "error[E0308]: mismatched types",
+        " --> src/main.rs:8:5",
+        "src/read.ts:2:7:const severity = 'error';",
+        "https://example.org/file.ts:1: error: not a source link",
+        "  at work (src/other.ts:14:8)",
+        "2027-01-01T08:30:02Z ERROR request timed out",
+        "warning: this discusses src/stale.rs:1",
+        "",
+        " --> src/stale.rs:1:5",
+      ].join("\n"),
+    ),
+  ).toEqual([
+    { path: "src/price.ts", line: 12, column: 7, severity: "error" },
+    { path: "src/cart.swift", line: 4, column: 2, severity: "warning" },
+    { path: "src/main.rs", line: 8, column: 5, severity: "error" },
+  ]);
+  expect(outputDiagnostics("\x1b[31msrc/main.rs:8:5: error: bad type\x1b[0m")).toEqual([
+    { path: "src/main.rs", line: 8, column: 5, severity: "error" },
+  ]);
+  expect(
+    outputDiagnostics(
+      "diff --git a/main.rs b/main.rs\n--- a/main.rs\n+++ b/main.rs\n@@ -1 +1 @@\n src/main.rs:8:5: error: example",
+    ),
+  ).toEqual([]);
+});
+
+it("does not record file contents or search results as compiler output", () => {
+  const line = "src/main.ts:14:error: example";
+  expect(outputView(line, "rg -n error").kind).toBe("search");
+  expect(outputDiagnostics(line, "rg -n error")).toEqual([]);
+  expect(outputDiagnostics(line, "cat README.md")).toEqual([]);
+  expect(outputDiagnostics("# Examples\n\n```text\n" + line + "\n```")).toEqual([]);
+  expect(outputDiagnostics("\u009b31m" + line + "\u009b0m")).toEqual([
+    { path: "src/main.ts", line: 14, severity: "error" },
   ]);
 });

@@ -44,6 +44,9 @@ const state = vi.hoisted(() => ({
     trackedFolders?: ReadonlyArray<unknown>;
   },
   toolCallItem: null as unknown,
+  commandRows: [] as ReadonlyArray<
+    import("@t3tools/client-runtime/state/models").ThreadStructureVisibleTurnItem
+  >,
   config: null as unknown as Atom.Atom<null>,
   status: null as unknown as ResultAtom<VcsStatusResult>,
   statusByCwd: new Map<string, ResultAtom<VcsStatusResult>>(),
@@ -100,7 +103,7 @@ vi.mock("~/state/entities", () => ({
       : { projectId: state.thread.projectId, worktreePath: state.thread.worktreePath },
   useProject: () => state.project,
   useThreadCheckpointSummaries: () => state.checkpoints,
-  useQuietThreadVisibleTurnItems: () => [],
+  useQuietThreadVisibleTurnItems: () => state.commandRows,
   useQuietThreadProjection: () => null,
   useQuietThreadShell: () => null,
   useEnvironmentSupportsReviewFileGroups: () => true,
@@ -120,6 +123,22 @@ vi.mock("~/hooks/useTheme", () => ({
   getRenderedAppearance: () => "dark",
   subscribeRenderedAppearance: () => () => {},
 }));
+vi.mock(import("./DiffWorkerPoolProvider"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    DiffWorkerPoolProvider: (props: Parameters<typeof actual.DiffWorkerPoolProvider>[0]) =>
+      state.commandRows.length > 0 ? (
+        <>{props.children}</>
+      ) : (
+        <actual.DiffWorkerPoolProvider {...props} />
+      ),
+    useDiffWorkerPoolReady: (pool: Parameters<typeof actual.useDiffWorkerPoolReady>[0]) => {
+      const ready = actual.useDiffWorkerPoolReady(pool);
+      return state.commandRows.length > 0 || ready;
+    },
+  };
+});
 vi.mock("~/state/queries", () => ({
   useCheckpointDiff: (_input: unknown, options?: { readonly enabled?: boolean }) => {
     if (options?.enabled) state.checkpointDiffReads += 1;
@@ -245,6 +264,7 @@ function setup(failedBaseRef: string | null) {
   state.patchByPath.clear();
   state.taskFolder = null;
   state.toolCallItem = null;
+  state.commandRows = [];
   state.checkpoints = [];
   state.checkpointDiff = null;
   state.checkpointDiffReads = 0;
@@ -570,6 +590,66 @@ it("copies a selection whose first row has scrolled out of the mounted rows", as
     expect(diff.row(1)).toBeNull();
   });
   expect(await diff.copiedRows()).toEqual(longFileLines.slice(0, 20));
+});
+
+it("marks a command warning on the new side of a changed file", async () => {
+  using context = setup("origin/orphan");
+  state.checkpoints = [
+    {
+      runId: "run",
+      checkpointTurnCount: 1,
+      checkpointRef: "ref",
+      status: "ready",
+      files: [],
+      assistantMessageId: null,
+      completedAt: "2026-01-01T00:00:00Z",
+    },
+  ];
+  state.checkpointDiff = {
+    diff: "diff --git a/src/check.ts b/src/check.ts\n--- a/src/check.ts\n+++ b/src/check.ts\n@@ -1 +1 @@\n-const previous = 0;\n+const current = 1;\n",
+  };
+  state.commandRows = [
+    {
+      item: {
+        type: "command_execution",
+        status: "completed",
+        input: "pnpm lint",
+        output: `${cwd}/src/check.ts:1:7: warning: Unused variable`,
+      },
+    } as (typeof state.commandRows)[number],
+  ];
+  useDiffPanelStore.getState().selectTurn(context.threadRef, RunId.make("run"));
+  const view = () => (
+    <RegistryContext.Provider value={context.registry}>
+      <div
+        className="bg-background text-foreground"
+        style={{ height: 600, display: "flex", flexDirection: "column" }}
+      >
+        <DiffPanel
+          threadRef={context.threadRef}
+          composerDraftTarget={context.threadRef}
+          workspaceMutationId={null}
+          visible
+        />
+      </div>
+    </RegistryContext.Provider>
+  );
+  await using screen = await render(view());
+  const row = (type: string) =>
+    screen.container
+      .querySelector("diffs-container")
+      ?.shadowRoot?.querySelector(`[data-line="1"][data-line-type="${type}"]`);
+  await vi.waitFor(
+    () => {
+      const change = row("change-addition");
+      expect(
+        change?.getAttribute("data-command-diagnostic"),
+        screen.container.textContent ?? "",
+      ).toBe("warning");
+    },
+    { timeout: 15_000 },
+  );
+  expect(row("change-deletion")?.hasAttribute("data-command-diagnostic")).toBe(false);
 });
 
 it("says a turn diff cut off at the server's size limit is incomplete", async () => {

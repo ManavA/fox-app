@@ -292,6 +292,7 @@
     "./work-log/command-syntax": "./src/work-log/commandSyntax.ts",
     "./work-log/command-output-highlight": "./src/work-log/commandOutputHighlight.ts",
     "./work-log/output-view": "./src/work-log/outputView.ts",
+    "./work-log/thread-diagnostics": "./src/work-log/thread-diagnostics.ts",
     "./work-log/embedded-scripts": "./src/work-log/embeddedScripts.ts",
     "./work-log/syntax-tokens": "./src/work-log/syntaxTokens.ts",
     "./work-log/work-blocks": "./src/work-log/workBlocks.ts",

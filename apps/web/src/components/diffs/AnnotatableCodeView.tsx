@@ -1,3 +1,6 @@
+import type { DiagnosticLines } from "@t3tools/client-runtime/work-log/thread-diagnostics";
+import { drawCommandDiagnosticRows, useCommandDiagnosticLabels } from "./commandDiagnosticRows";
+import commandDiagnosticRowsCss from "./commandDiagnosticRows.css?inline";
 import type {
   AnnotationSide,
   CodeViewDiffItem,
@@ -170,6 +173,7 @@ interface AnnotatableCodeViewProps {
     collapsed: boolean;
   }>;
   pendingFiles: ReadonlyArray<FileDiffMetadata>;
+  diagnosticsForFile?: (path: string) => DiagnosticLines | undefined;
   sectionId: string;
   sectionTitle: string;
   composerDraftTarget: ScopedThreadRef | DraftId;
@@ -202,6 +206,7 @@ export function AnnotatableCodeView({
   codeViewKey,
   files,
   pendingFiles,
+  diagnosticsForFile,
   sectionId,
   sectionTitle,
   composerDraftTarget,
@@ -237,6 +242,7 @@ export function AnnotatableCodeView({
   } | null>(null);
   const [draftTextStore] = useState(createDraftTextStore);
 
+  const diagnosticLabels = useCommandDiagnosticLabels();
   const filesByKey = new Map(files.map((file) => [file.fileKey, file]));
   const selectedFileDiff = selectedLines ? filesByKey.get(selectedLines.id)?.fileDiff : undefined;
   if (selectedLines && selectedFileDiff && !draft && options.diffStyle === "unified") {
@@ -353,7 +359,9 @@ export function AnnotatableCodeView({
           });
         }
       }
+      const diagnostics = diagnosticsForFile?.(filePath);
       let versionInput = `${fileVersion}:${collapsed ? "1" : "0"}:${imagePath ?? ""}:`;
+      if (diagnostics?.size) versionInput += JSON.stringify([diagnosticLabels, ...diagnostics]);
       if (annotations.length > 0) {
         let firstEntry = true;
         for (const annotation of annotations) {
@@ -427,7 +435,11 @@ export function AnnotatableCodeView({
       {...(viewerRef ? { viewerRef } : {})}
       {...(onScroll ? { onScroll } : {})}
       {...(className ? { className } : {})}
-      {...(unsafeCSSExtra ? { unsafeCSSExtra } : {})}
+      {...(diagnosticsForFile
+        ? { unsafeCSSExtra: [unsafeCSSExtra, commandDiagnosticRowsCss].filter(Boolean).join("\n") }
+        : unsafeCSSExtra
+          ? { unsafeCSSExtra }
+          : {})}
       {...(renderHeaderMetadata
         ? {
             renderHeaderMetadata: (item: CodeViewItem<DiffCommentAnnotationGroup>) =>
@@ -440,6 +452,22 @@ export function AnnotatableCodeView({
       onSelectedLinesChange={setSelectedLines}
       options={{
         ...options,
+        ...(diagnosticsForFile
+          ? {
+              onPostRender: (host, _instance, phase, context) => {
+                if (context.type === "file")
+                  return options.onPostRender?.(host, context.instance, phase, context);
+                if (phase !== "unmount") {
+                  drawCommandDiagnosticRows(
+                    host,
+                    diagnosticsForFile(resolveFileDiffPath(context.item.fileDiff)),
+                    diagnosticLabels,
+                  );
+                }
+                return options.onPostRender?.(host, context.instance, phase, context);
+              },
+            }
+          : {}),
         enableGutterUtility: draft === null,
         enableLineSelection: draft === null,
         onGutterUtilityClick: beginComment,

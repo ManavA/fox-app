@@ -19,3 +19,16 @@ describe("CommandBlock", () => {
     writeText.mockRestore();
   });
 });
+
+it("gives the flag, path, expansion and pipe distinct colors", async () => {
+  await using screen = await render(
+    <CommandBlock command={'tool --flag ./src/test.ts "$HOME" | cat'} />,
+  );
+  const tokens = ["--flag", "./src/test.ts", "$HOME", "|"];
+  await vi.waitFor(() => {
+    const colors = tokens.map(
+      (text) => getComputedStyle(screen.getByText(text, { exact: true }).element()).color,
+    );
+    expect(new Set(colors).size).toBe(tokens.length);
+  });
+});

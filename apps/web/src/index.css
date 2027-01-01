@@ -2555,6 +2555,10 @@ code {
   user-select: none;
 }
 
+.chat-markdown li > :is(ul, ol) {
+  margin-block: 0.25rem;
+}
+
 .chat-markdown li + li {
   margin-top: 0.25rem;
 }
@@ -2646,6 +2650,18 @@ code {
   border-inline-start: 2px solid color-mix(in srgb, currentcolor 35%, transparent);
   padding-inline-start: 0.8rem;
   color: inherit;
+}
+
+.chat-markdown blockquote {
+  padding-block: 0.125rem;
+}
+
+.chat-markdown blockquote > :first-child {
+  margin-block-start: 0;
+}
+
+.chat-markdown blockquote > :last-child {
+  margin-block-end: 0;
 }
 
 .composer-tiptap blockquote {
@@ -2899,6 +2915,11 @@ code {
    chat-markdown wrapping rules (overflow-wrap: anywhere) would let columns
    shrink to single characters, so restore word-boundary wrapping: the min
    column width is the longest word, and only wider content scrolls. */
+.chat-markdown .chat-markdown-table-container {
+  width: fit-content;
+  max-width: 100%;
+}
+
 .chat-markdown table {
   width: 100%;
   border-collapse: collapse;

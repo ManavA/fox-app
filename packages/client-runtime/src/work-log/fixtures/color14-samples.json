@@ -1,0 +1,202 @@
+[
+  {
+    "title": "Pipes and redirects",
+    "language": "bash",
+    "source": "printf '%s\\n' \"$HOME\" | sort -u > ./out/paths.txt"
+  },
+  {
+    "title": "Flags and quotes",
+    "language": "bash",
+    "source": "rg --line-number --glob '*.swift' 'TODO|FIXME' ./Sources"
+  },
+  {
+    "title": "Variables",
+    "language": "bash",
+    "source": "cache=\"${XDG_CACHE_HOME:-$HOME/.cache}\"\nprintf \"%s\\n\" \"$cache\""
+  },
+  {
+    "title": "Here document",
+    "language": "bash",
+    "source": "cat <<'EOF' > ./out/body.txt\nprice=$5\nEOF"
+  },
+  {
+    "title": "Sudo",
+    "language": "bash",
+    "source": "sudo --user=build install -m 755 ./bin/check /usr/local/bin/check"
+  },
+  {
+    "title": "Git command",
+    "language": "bash",
+    "source": "git -C ./work diff --stat -- src/"
+  },
+  {
+    "title": "Docker command",
+    "language": "bash",
+    "source": "docker run --rm -e 'MODE=test' -v \"$PWD:/work\" alpine:3.21"
+  },
+  {
+    "title": "npm command",
+    "language": "bash",
+    "source": "npm run test -- --reporter=dot"
+  },
+  {
+    "title": "Find command",
+    "language": "bash",
+    "source": "find ./src -type f -name '*.tsx' -print"
+  },
+  {
+    "title": "Awk command",
+    "language": "bash",
+    "source": "awk -F, 'NR > 1 { print $1 }' ./data/items.csv"
+  },
+  {
+    "title": "Sed command",
+    "language": "bash",
+    "source": "sed -n '10,20p' ./src/index.ts"
+  },
+  {
+    "title": "SSH command",
+    "language": "bash",
+    "source": "ssh -o BatchMode=yes build@example.test 'printf %s \"$HOME\"'"
+  },
+  {
+    "title": "Git diff output",
+    "language": "diff",
+    "source": "--- a/src/price.ts\n+++ b/src/price.ts\n@@ -1 +1 @@\n-export const total = price * 1.05\n+export const total = price * 1.08"
+  },
+  {
+    "title": "Git status output",
+    "language": "",
+    "source": "On branch update-prices\nChanges to be committed:\n  modified:   src/price.ts\nUntracked files:\n  docs/prices.md"
+  },
+  {
+    "title": "Test results",
+    "language": "",
+    "source": "✓ totals adds tax (3 ms)\n✗ totals rejects negative prices (2 ms)\nTests  1 failed | 1 passed"
+  },
+  {
+    "title": "Compiler locations",
+    "language": "",
+    "source": "src/price.ts:12:7: error: Type 'string' is not assignable to type 'number'.\nsrc/cart.ts:4:2: warning: unused variable 'items'"
+  },
+  {
+    "title": "Logs",
+    "language": "",
+    "source": "2027-01-01T08:30:00Z INFO  inventory ready\n2027-01-01T08:30:01Z WARN  retrying item 42\n2027-01-01T08:30:02Z ERROR request timed out"
+  },
+  {
+    "title": "JSON output",
+    "language": "json",
+    "source": "{\n  \"status\": \"ok\",\n  \"count\": 2,\n  \"cached\": false\n}"
+  },
+  {
+    "title": "Command table",
+    "language": "",
+    "source": "NAME       STATUS    AGE\nworker-1   Running   42s\nworker-2   Pending   4s"
+  },
+  {
+    "title": "Stack trace",
+    "language": "",
+    "source": "TypeError: Price must be a number\n    at total (src/price.ts:12:7)\n    at submit (src/cart.ts:22:9)"
+  },
+  {
+    "title": "Untyped JSON",
+    "language": "",
+    "source": "{\"name\":\"Tea\",\"available\":true,\"count\":3}"
+  },
+  {
+    "title": "Ambiguous fence",
+    "language": "",
+    "source": "total = amount + tax\nready"
+  },
+  {
+    "title": "Untyped shell",
+    "language": "",
+    "source": "$ git status --short\n M src/price.ts"
+  },
+  {
+    "title": "Inline code",
+    "language": "markdown prose",
+    "source": "Run `npm test` after changing `total()`. Check `$HOME` before exporting it."
+  },
+  {
+    "title": "Inline file paths",
+    "language": "markdown prose",
+    "source": "See `src/price.ts:12:7` and [cart](src/cart.ts#L22)."
+  },
+  {
+    "title": "TypeScript",
+    "language": "typescript",
+    "source": "const item: Item = { id: 42 };\nconst label = `Item ${item.id + 1}`;\nconst validId = /^item-[0-9]+$/i;"
+  },
+  {
+    "title": "TSX",
+    "language": "tsx",
+    "source": "export const Card = ({ title }: Props) => <article className=\"card\"><h2>{title}</h2></article>;"
+  },
+  {
+    "title": "HTML with scripts and styles",
+    "language": "html",
+    "source": "<section id=\"card\">Tea</section>\n<style>#card { padding: 1rem; }</style>\n<script>const ready = true;</script>"
+  },
+  {
+    "title": "CSS",
+    "language": "css",
+    "source": ".card:hover { color: var(--ink); padding: 1.5rem; }"
+  },
+  {
+    "title": "Swift",
+    "language": "swift",
+    "source": "let costs = [12, 20]\nlet total = costs.reduce(0, +)\nprint(\"Total: \\(total)\")"
+  },
+  {
+    "title": "Rust",
+    "language": "rust",
+    "source": "fn item(id: u32) -> Option<String> {\n    Some(format!(\"item-{id}\"))\n}"
+  },
+  {
+    "title": "Python",
+    "language": "python",
+    "source": "def label(item: dict) -> str:\n    return f\"Item {item['id']}\""
+  },
+  {
+    "title": "Go",
+    "language": "go",
+    "source": "func total(prices []int) int {\n    sum := 0\n    for _, p := range prices { sum += p }\n    return sum\n}"
+  },
+  {
+    "title": "SQL",
+    "language": "sql",
+    "source": "SELECT name, price FROM items\nWHERE active = TRUE AND name LIKE 'T%'\nORDER BY price DESC;"
+  },
+  {
+    "title": "YAML",
+    "language": "yaml",
+    "source": "service:\n  enabled: true\n  ports: [80, 443]\n  name: \"worker\" # public service"
+  },
+  {
+    "title": "TOML",
+    "language": "toml",
+    "source": "[service]\nname = \"worker\"\nenabled = true\nports = [80, 443]"
+  },
+  {
+    "title": "Dockerfile",
+    "language": "dockerfile",
+    "source": "FROM alpine:3.21\nWORKDIR /app\nCOPY ./bin/check ./check\nCMD [\"./check\", \"--verbose\"]"
+  },
+  {
+    "title": "Markdown inside Markdown",
+    "language": "markdown",
+    "source": "## Check prices\n\n> Run this locally.\n\n```sh\nnpm test\n```"
+  },
+  {
+    "title": "Word diff across lines",
+    "language": "diff",
+    "source": "--- a/src/price.ts\n+++ b/src/price.ts\n@@ -1,4 +1,4 @@\n /* A price\n-   before tax */\n+   after tax */\n-export const rate = 1.05\n+export const rate = 1.08\n export const kind = 'retail'"
+  },
+  {
+    "title": "Markdown layout",
+    "language": "markdown prose",
+    "source": "### Check prices\n\n1. Update the total.\n   - Include tax.\n   - Round once.\n\n> Use the current rate.\n\n| Check | Result |\n| :--- | ---: |\n| Tax | 8% |\n| Total | 108 |\n\n```text\nFinished in 42 ms.\n```"
+  }
+]

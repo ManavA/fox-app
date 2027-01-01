@@ -59,14 +59,17 @@ export function displayedFile(
   return undefined;
 }
 
+export function displayedOutputLanguage(filename: string | undefined, text: string) {
+  if (!filename || /^[-~]|[$*?[\]{}]/u.test(filename) || /^[^\r\n]{2001}/mu.test(text)) return;
+  const language = sourceHighlightLanguage(filename);
+  return language === "text" ? undefined : language;
+}
+
 function inferOutput(text: string, command: string): OutputHighlight | null {
   const [program, ...args] = simpleCommand(command);
   const [subcommand] = args;
-  const filename = displayedFile(program, args);
-  if (filename && !/^[-~]|[$*?[\]{}]/u.test(filename)) {
-    const language = sourceHighlightLanguage(filename);
-    if (language !== "text" && !/^[^\r\n]{2001}/mu.test(text)) return { kind: "syntax", language };
-  }
+  const language = displayedOutputLanguage(displayedFile(program, args), text);
+  if (language) return { kind: "syntax", language };
 
   const hasDiff =
     /^diff --(?:git|cc|combined) /mu.test(text) ||

@@ -24,6 +24,7 @@ const isBlank = (line: string) => line.replace(/\u001B\[[\d;]*m/gu, "").trim() =
 export function outputExcerpt(
   text: string,
   keep: { readonly head: number; readonly tail: number },
+  preserveAnsi = true,
 ) {
   const trimmed = text.replace(BLANK_EDGES, "");
   const lines = trimmed.split("\n");
@@ -39,7 +40,7 @@ export function outputExcerpt(
   return {
     head: lines.slice(0, start).join("\n"),
     hidden: end - start,
-    tail: terminalOutputSlice(trimmed, trimmed.length - tail.length),
+    tail: preserveAnsi ? terminalOutputSlice(trimmed, trimmed.length - tail.length) : tail,
   };
 }
 
