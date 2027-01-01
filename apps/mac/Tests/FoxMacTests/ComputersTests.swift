@@ -13,20 +13,25 @@ import Testing
   let base = try #require(URL(string: "http://127.0.0.1:9"))
   let home = Destination(base: base, environmentID: "home", local: true)
   let peer = Destination(base: base, environmentID: "peer", local: false)
-  let app = Application(server: FixtureServer(), live: false, destination: home,
-    workspaceKey: SymmetricKey(size: .bits256), defaults: defaults)
+  let key = SymmetricKey(size: .bits256)
+  func fixture() -> Application {
+    Application(server: FixtureServer(), live: false, destination: home, workspaceKey: key, defaults: defaults)
+  }
+  let app = fixture()
   defer { app.main.close(); defaults.removePersistentDomain(forName: suite) }
-  func loadPeer() throws -> Computer {
+  func loadPeer(_ app: Application) throws -> Computer {
     try #require(app.addComputer(peer, paused: true) { throw FoxClientError.disconnected })
   }
-  let live = try loadPeer()
+  let live = try loadPeer(app)
   let rows = (0..<300).map { index in
     Chat(id: String(index), projectID: "project", title: "Sample chat", status: .idle, updatedAt: .now)
   }
   app.receive(ShellState(projects: [Project(id: "project", name: "Sample", path: "/sample")], chats: rows), from: live)
   let seen = try #require(live.lastSeen)
   app.cacheShells()
-  let away = try loadPeer()
+  let reopened = fixture()
+  defer { reopened.main.close() }
+  let away = try loadPeer(reopened)
   #expect(away.shell?.stale == true)
   #expect(away.shell?.chats.count == 300)
   #expect(away.lastSeen == seen)
@@ -34,9 +39,29 @@ import Testing
   away.facts.connected = true
   away.lastSeen = .distantPast
   let beforePause = Date()
-  app.pauseComputer(away.id)
-  let paused = try loadPeer()
+  reopened.workspace.pairedProjectShells[away.id] = app.workspace.pairedProjectShells[away.id]
+  reopened.pauseComputer(away.id)
+  let pausedFixture = fixture()
+  defer { pausedFixture.main.close() }
+  let paused = try loadPeer(pausedFixture)
   #expect(try #require(paused.lastSeen) >= beforePause)
+}
+
+@Test @MainActor func replacingAComputerKeepsItsLatestChatsWithoutADiskCache() throws {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  let suite = "FoxReplaceComputer." + UUID().uuidString
+  let defaults = try #require(UserDefaults(suiteName: suite))
+  let base = try #require(URL(string: "http://127.0.0.1:9"))
+  let home = Destination(base: base, environmentID: "home", local: true)
+  let peer = Destination(base: base, environmentID: "peer", local: false)
+  let app = Application(server: FixtureServer(), live: false, destination: home, defaults: defaults)
+  defer { app.main.close(); defaults.removePersistentDomain(forName: suite) }
+  let before = try #require(app.addComputer(peer, paused: true) { throw FoxClientError.disconnected })
+  app.receive(ShellState(chats: [sideChat("42", "Latest chat")]), from: before)
+  let after = try #require(app.addComputer(peer, paused: true) { throw FoxClientError.disconnected })
+  #expect(after.shell?.chats.map(\.title) == ["Latest chat"])
+  #expect(after.shell?.stale == true)
+  #expect(after.lastSeen == before.lastSeen)
 }
 
 @Suite(.serialized, .enabled(if: ComputerServer.node != nil)) struct ComputersTests {
@@ -249,6 +274,38 @@ extension ComputersTests {
     #expect(w.drafts[draft.id]?.text == "A draft for the laptop" && w.tabs.containing(.chat(draft.id)) == nil)
     _ = try window.add(b, "computer-b")
     #expect(w.tabs.containing(.chat(draft.id)) != nil)
+  }
+
+  @MainActor @Test(.timeLimit(.minutes(1))) func quickEntryUsesTheSelectedComputerAndKeepsAwayText() async throws {
+    let a = try await ComputerServer("computer-a", "Laptop"), b = try await ComputerServer("computer-b", "Laptop")
+    defer { a.stop(); b.stop() }
+    try await a.ask("drop")
+    let window = try OneWindow(a, "computer-a")
+    defer { window.close() }
+    let app = window.app, w = app.workspace
+    let peer = try window.add(b, "computer-b")
+    let markedChat = ComputerID.join("computer-b", "chat-1")
+    try await eventually("peer chats") {
+      peer.current && !w.connected && w.shell.chats.contains { $0.id == markedChat }
+    }
+    let quick = QuickEntry()
+    defer { quick.panel.close() }
+    quick.app = app
+    quick.ids = [markedChat]
+    quick.chat.addItem(withTitle: "Same chat number")
+    quick.chat.selectItem(at: 0)
+    quick.field.stringValue = "Send to the peer"
+    quick.send()
+    #expect(quick.sending)
+    try await eventually("sent") { !quick.sending }
+    #expect(try await b.requests().compactMap { $0["text"] as? String } == ["Send to the peer"])
+    #expect(try await a.requests().compactMap { $0["text"] as? String }.isEmpty)
+    #expect(quick.field.stringValue.isEmpty)
+    app.pauseComputer(peer.id)
+    quick.field.stringValue = "Keep this draft"
+    quick.send()
+    #expect(!quick.sending)
+    #expect(quick.field.stringValue == "Keep this draft")
   }
 
   @MainActor @Test(.timeLimit(.minutes(1))) func aHomeThatNeverAnswersKeepsTheOthersUsable() async throws {

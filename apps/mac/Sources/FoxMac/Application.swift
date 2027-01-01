@@ -20,6 +20,7 @@ import FoxKit
   var homeTerminals = [TerminalInfo]()
   var mergeTask: Task<Void, Never>?
   var cacheTask: Task<Void, Never>?
+  var discardsHomeHistory = false
   var lastMerge = ContinuousClock.now - .seconds(1)
   /// The window can open before its first computer answers.
   var waitsForHome = false
@@ -960,6 +961,7 @@ import FoxKit
       Task {
         do {
           try await server.signOut()
+          a.root.forgetHomeHistory(includingPeers: true)
           await a.root.forgetRoutes()
           #if FOX_STORE
             a.root.signedOut?()

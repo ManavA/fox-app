@@ -58,15 +58,25 @@ extension Workspace {
       SidebarComputerRow(id: computer.id, name: computer.name, connected: computer.facts.connected,
         address: address(computer.destination), lastSeen: computer.lastSeen)
     }
+    if p.broadcastMode == true {
+      for index in rows.indices {
+        rows[index].name = NativeStrings.text("Computer") + " " + String(index + 1)
+        rows[index].address = nil
+      }
+      return rows
+    }
     let nameCounts = Dictionary(grouping: rows, by: { $0.name.lowercased() })
-    var occurrences = [String: Int]()
+    var used = Set(rows.filter { nameCounts[$0.name.lowercased(), default: []].count == 1 }.map { $0.name.lowercased() })
     for index in rows.indices {
       let name = rows[index].name
       guard nameCounts[name.lowercased(), default: []].count > 1 else { continue }
       if let address = rows[index].address { rows[index].name = name + " · " + address }
-      let label = rows[index].name.lowercased()
-      occurrences[label, default: 0] += 1
-      if let count = occurrences[label], count > 1 { rows[index].name += " · " + String(count) }
+      let label = rows[index].name
+      var count = 2
+      while !used.insert(rows[index].name.lowercased()).inserted {
+        rows[index].name = label + " · " + String(count)
+        count += 1
+      }
     }
     return rows
   }

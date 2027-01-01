@@ -436,7 +436,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     var chat: Chat?
     var computer: SidebarComputerRow?
     var computerID: String?
-    var computerControl = false
+    var canReconnect = false
     var sectionKey: String?
     var project: Project?
     var group: NamedChatGroup?
@@ -461,6 +461,10 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     var recentSearch = false
     var quickActionSymbol: String?
     var quickActionEnabled = true
+    var dropComputer: String? {
+      guard let id = chat?.id ?? project?.id ?? group?.id else { return computerID }
+      return ComputerID.computer(id) ?? ""
+    }
     var isEmptyNotice: Bool {
       scopedEmpty || chat == nil && project == nil && ["No projects yet", "No projects in the list", "No chats yet", "No matching chats"].contains(name)
     }
@@ -1134,7 +1138,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       shelf: Bool = false, agentSection: Bool = false)
     {
       if rows.isEmpty && !folder && !(shelf && name == "Settled" && currentUnloaded > 0) { return }
-      let sectionKey = currentComputer.map { "computer:" + $0.id + ":" + name } ?? name
+      let sectionKey = currentComputer.flatMap { $0.id.isEmpty ? nil : "computer:" + $0.id + ":" + name } ?? name
       let key = project.map { "project:" + $0.id } ?? sectionKey
       let unloaded = currentUnloaded
       let disclosure = project == nil && (folder || shelf || agentSection)
@@ -1290,8 +1294,9 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         currentComputer = computer
         currentUnloaded = unloadedCount(computerOlderShelf?(computer.id), chats: sortedByComputer[computer.id] ?? [])
         finished = finished || currentUnloaded > 0
-        entries.append(Entry(name: computer.name, computer: computer, computerID: computer.id, disclosure: !folded,
-          summary: computer.lastSeenDetail))
+        entries.append(Entry(name: computer.name, computer: computer, computerID: computer.id,
+          canReconnect: known.contains(computer.id) && !computer.connected && reconnectComputer != nil,
+          disclosure: !folded, summary: computer.lastSeenDetail, gapAbove: start == 0 ? 8 : 18))
         if !folded {
           appendSections(ordinaryByComputer[computer.id] ?? [], projectsByComputer[computer.id] ?? [],
             snoozedByComputer[computer.id] ?? [], settledByComputer[computer.id] ?? [])
@@ -1299,10 +1304,6 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         if filtering, entries.count == start + 1 {
           entries.removeLast()
           continue
-        }
-        if !folded, !filtering, known.contains(computer.id), !computer.connected, let reconnectComputer {
-          entries.append(Entry(name: "Reconnect", computerControl: true, quickAction: { reconnectComputer(computer.id) },
-            quickActionSymbol: "arrow.clockwise"))
         }
         for index in start..<entries.count { entries[index].computerID = computer.id }
       }
@@ -1334,7 +1335,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         Entry(name: chat.title, quickAction: { [weak self] in self?.openArchived?(chat) }, quickActionSymbol: "archivebox")
       }
     }
-    let hasListContent = entries.contains { $0.computer == nil && !$0.computerControl }
+    let hasListContent = entries.contains { $0.computer == nil }
     if !hasListContent, finished, view.hidesFinished {
       entries.append(Entry(name: "Show finished chats", quickAction: { [weak self] in self?.showFinished?() }, quickActionSymbol: "checkmark"))
     }
@@ -1420,7 +1421,8 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         height + (line.contains { $0 == "title:wrap" } ? 34 : 20)
       })
     }
-    return lineHeight + entry.gapAbove + (entry.summary == nil ? 0 : s.size - 1)
+    let detailHeight = entry.computer == nil ? s.size - 1 : s.size + 6
+    return lineHeight + entry.gapAbove + (entry.summary == nil ? 0 : detailHeight)
   }
   static let headingHeight: CGFloat = 22
   private var lineHeight: CGFloat {
@@ -1480,17 +1482,47 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         self?.toggleComputer(computer.id)
       }
       button.leadingLabelX = SidebarAction.projectLabelX
-      button.label.font = s.font(-2, .medium)
+      button.label.font = s.font(-1, .semibold)
+      button.setChromeFocus(s.accent)
+      button.includesInKeyLoop = true
+      if e.gapAbove > 8 {
+        let rule = Surface()
+        rule.paint(s.sidebarMuted.withAlphaComponent(0.24), 0)
+        rule.setAccessibilityElement(false)
+        cell.put(rule, 8, h + e.gapAbove / 2, w - 16, 1)
+      }
       let words = [computer.name, computer.status, computer.lastSeenWords].compactMap { $0 }.joined(separator: ", ")
       button.setAccessibilityLabel(words)
       button.setAccessibilityExpanded(open)
       button.toolTip = words
-      let detailHeight: CGFloat = e.summary == nil ? 0 : s.size
+      button.label.setAccessibilityElement(false)
+      let detailHeight: CGFloat = e.summary == nil ? 0 : s.size + 6
       cell.put(button, 0, detailHeight, w - 48, h - detailHeight)
       if let detail = e.summary {
         let label = s.label(detail, -3.5, s.sidebarMuted)
         label.setAccessibilityElement(false)
-        cell.put(label, SidebarAction.projectLabelX, 0, w - 66, detailHeight)
+        var end = w - 8
+        if e.canReconnect {
+          let title = NativeStrings.text("Reconnect")
+          let reconnect = s.button(title) { [weak self] in self?.reconnectComputer?(computer.id) }
+          reconnect.font = s.font(-3.5)
+          reconnect.contentTintColor = s.sidebarText
+          reconnect.setAccessibilityLabel(title + ", " + computer.name)
+          reconnect.toolTip = title + ", " + computer.name
+          reconnect.setChromeFocus(s.accent)
+          reconnect.includesInKeyLoop = true
+          let width = ceil((title as NSString).size(withAttributes: [.font: s.font(-3.5)]).width) + 10
+          end -= width
+          cell.put(reconnect, end, 0, width, detailHeight)
+          end -= 4
+        }
+        let width = max(0, end - SidebarAction.projectLabelX)
+        if label.intrinsicContentSize.width > width, let lastSeen = computer.lastSeen,
+          let relative = settingsRelativeDate(lastSeen.ISO8601Format())
+        {
+          label.stringValue = computer.status + " · " + relative
+        }
+        cell.put(label, SidebarAction.projectLabelX, 0, width, detailHeight - 2)
       }
       let dot = Surface(frame: .zero)
       dot.paint(computer.connected ? s.green : s.sidebarMuted, 3.5)
@@ -1500,6 +1532,8 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         guard let self, let cell, let menu = computerMenuItems?(computer.id) else { return }
         menu.popUp(positioning: nil, at: NSPoint(x: cell.bounds.width - 24, y: 0), in: cell)
       }
+      more.setChromeFocus(s.accent)
+      more.includesInKeyLoop = true
       more.setAccessibilityLabel(NativeStrings.format("More for %@", computer.name))
       cell.put(more, w - 29, detailHeight + 1, 26, h - detailHeight - 2)
       return cell
@@ -1590,6 +1624,10 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         button.label.textColor = s.sidebarMuted
         button.isEnabled = e.count != 0 && e.name != "Idle"
       }
+      if e.computerID != nil, !section {
+        button.label.font = s.font(-3)
+        button.label.textColor = s.sidebarMuted
+      }
       if folder { button.leadingLabelX = SidebarAction.projectLabelX }
       button.setAccessibilityLabel(e.accessibilityName)
       button.setAccessibilityHelp(open ? "Collapse " + e.title : "Expand " + e.title)
@@ -1639,7 +1677,8 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         cell.tint?(false)
       }
       b.leadingLabelX = SidebarAction.projectLabelX
-      b.label.font = s.font(-2)
+      b.label.font = s.font(e.computerID == nil ? -2 : -3)
+      if e.computerID != nil { b.label.textColor = s.sidebarMuted }
       b.dragged = { [weak self] in self?.dragProject(project.id, with: $0) }
       b.setAccessibilityLabel(e.accessibilityName)
       b.setAccessibilityHelp(NativeStrings.text(e.bareProject ? "Start a chat in this project" : open ? "Collapse project" : "Expand project"))
@@ -1709,7 +1748,6 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     let trailing: CGFloat = 9
     var timeWidth: CGFloat = 0
     let away = (e.computerID != nil || chat.needsYou) && isReachable?(chat.id) == false
-    cell.alphaValue = away ? 0.5 : 1
     if let layout = s.sidebarRowLayout {
       placeCustomChat(chat, layout: layout, in: cell, width: w, selected: selected)
     } else {
@@ -1763,7 +1801,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         cell.put(detail, titleStart, y - detailHeight, room, detailHeight)
       }
       let time = s.label(wake.map { Self.wakeTime($0) } ?? (markAtRight ? "" : Self.age(chat.updatedAt)),
-        -4, wake == nil ? s.sidebarMuted : s.blue)
+        -4, wake == nil || away ? s.sidebarMuted : s.blue)
       time.alignment = .right
       time.autoresizingMask = [.minXMargin]
       cell.time = time
@@ -2681,9 +2719,12 @@ extension SourceList: NSMenuDelegate {
     guard mayWrite(chat.id), query.isEmpty, (0...entries.count).contains(row), chat.status != .working else { return nil }
     let grouped = entries.contains { $0.computer != nil }
     let computer = ComputerID.computer(chat.id) ?? ""
-    if grouped, entries.indices.contains(row), entries[row].computerID != computer { return nil }
+    if entries.indices.contains(row) {
+      let target = entries[row].dropComputer
+      if (target != nil || grouped) && target != computer { return nil }
+    }
     let visible = entries.compactMap(\.chat).filter { $0.id != chat.id
-      && (!grouped || (ComputerID.computer($0.id) ?? "") == computer)
+      && (ComputerID.computer($0.id) ?? "") == computer
       && !Filter.settled.includes($0) && !Filter.snoozed.includes($0) && $0.status != .working }
     let active = visible.filter { !isPinned($0) }
     let pinned = visible.filter { isPinned($0) }
@@ -2693,7 +2734,8 @@ extension SourceList: NSMenuDelegate {
     let entry = entries[row]
     if operation == .above, pinned.isEmpty, !isPinned(chat),
       row == entries.firstIndex(where: {
-        (!grouped || $0.computerID == computer) && ($0.chat != nil || $0.agentSection || $0.shelfSpacer)
+        ($0.dropComputer == computer || !grouped && $0.dropComputer == nil)
+          && ($0.chat != nil || $0.agentSection || $0.shelfSpacer)
       })
     {
       return .pinned([], 0)
@@ -2703,7 +2745,7 @@ extension SourceList: NSMenuDelegate {
     }
     if entry.shelfSpacer { return .active(active, active.count) }
     if entry.agentSection && entry.name != "Working" {
-      let below = entries.dropFirst(row + 1).first(where: { $0.chat != nil && (!grouped || $0.computerID == computer) })?.chat?.id
+      let below = entries.dropFirst(row + 1).first { $0.chat != nil && $0.dropComputer == computer }?.chat?.id
       return .active(active, active.firstIndex { $0.id == below } ?? active.count)
     }
     guard let other = entry.chat, other.id != chat.id, !Filter.snoozed.includes(other),
@@ -2717,7 +2759,7 @@ extension SourceList: NSMenuDelegate {
 
   func projectDropAllowed(_ source: String, row: Int) -> Bool {
     guard entries.indices.contains(row), entries[row].project != nil, !entries[row].bareProject else { return false }
-    return entries[row].computerID.map { $0 == (ComputerID.computer(source) ?? "") } ?? true
+    return entries[row].dropComputer == (ComputerID.computer(source) ?? "")
   }
 
   func tableView(_ tableView: NSTableView, validateDrop info: any NSDraggingInfo, proposedRow row: Int,
@@ -2734,7 +2776,7 @@ extension SourceList: NSMenuDelegate {
     }
     guard value.hasPrefix("chat:"),
       let chat = shell.chats.first(where: { $0.id == value.dropFirst(5) }), mayWrite(chat.id) else { return [] }
-    if let target = entry?.computerID, target != (ComputerID.computer(chat.id) ?? "") { return [] }
+    if let target = entry?.dropComputer, target != (ComputerID.computer(chat.id) ?? "") { return [] }
     if entry?.group != nil {
       tableView.setDropRow(row, dropOperation: .on)
       return .move
@@ -2760,7 +2802,7 @@ extension SourceList: NSMenuDelegate {
     let ids = Set(values.filter { $0.hasPrefix("chat:") }.map { String($0.dropFirst(5)) })
     let chats = shell.chats.filter { ids.contains($0.id) }
     guard !chats.isEmpty, chats.allSatisfy({ chat in
-      mayWrite(chat.id) && (entry?.computerID.map { $0 == (ComputerID.computer(chat.id) ?? "") } ?? true)
+      mayWrite(chat.id) && (entry?.dropComputer.map { $0 == (ComputerID.computer(chat.id) ?? "") } ?? true)
     }) else { return false }
     if let group = entry?.group {
       groupMoved?(chats, group)

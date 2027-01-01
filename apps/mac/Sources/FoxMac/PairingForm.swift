@@ -11,8 +11,10 @@ final class PairingForm {
   private var shown = false
   private var problem: String?
   private var code = "", address = "", query = ""
-  private var matching: [NearbyComputer]?
+  private var matchQuery: String?
+  private let hidesDetails: Bool
   private weak var lookupField: PairingField?
+  private var computerButtons: [SidebarAction] = []
   private var access: String?
   private var drawn = ""
   private var found: [NearbyComputer] = []
@@ -22,11 +24,12 @@ final class PairingForm {
   private let link: ((URL) -> Void)?
 
   init(_ style: Style, language: String?, link: ((URL) -> Void)? = nil, width: CGFloat = 520,
-    send: @escaping (String, [String: JSONValue]) async throws -> Void
+    hidesDetails: Bool = false, send: @escaping (String, [String: JSONValue]) async throws -> Void
   ) {
     self.style = style
     self.send = send
     self.link = link
+    self.hidesDetails = hidesDetails
     dialog = GeneralDialog(style, language: language, width: width)
   }
 
@@ -55,10 +58,6 @@ final class PairingForm {
   func accept(_ list: [NearbyComputer]) {
     guard list != found else { return }
     found = list
-    if let matching {
-      let ids = Set(matching.map { $0.computer.environmentId })
-      self.matching = list.filter { ids.contains($0.computer.environmentId) }
-    }
     if (step["step"]?.string ?? "idle") == "idle", !entering { render() }
   }
 
@@ -81,12 +80,14 @@ final class PairingForm {
   }
 
   func render() {
+    let focused = (dialog.panel.firstResponder as? SidebarAction)?.identifier
     let selection = lookupField?.currentEditor().flatMap { $0 as? NSTextView }?.selectedRange()
     let name = step["step"]?.string ?? "idle"
-    let mark = name + String(entering) + (problem ?? "") + "\(step)" + (entering ? "" : "\(matching ?? found)")
+    let mark = name + String(entering) + (problem ?? "") + "\(step)" + (entering ? "" : "\(found)") + (matchQuery ?? "")
     guard mark != drawn else { return }
     drawn = mark
     dialog.clear()
+    computerButtons.removeAll()
     switch name {
     case "paired": dialog.icon("checkmark", .green)
     case "failed": dialog.icon("exclamationmark.triangle", .orange)
@@ -102,9 +103,11 @@ final class PairingForm {
       value.paint(style.text.withAlphaComponent(0.06), style.corner(9))
       value.isSelectable = true
       dialog.add(value, height: 40)
-      let addresses = dialog.note((step["addresses"]?.elements.compactMap(\.string) ?? []).joined(separator: ", "))
-      addresses.alignment = .center
-      addresses.isSelectable = true
+      if !hidesDetails {
+        let addresses = dialog.note((step["addresses"]?.elements.compactMap(\.string) ?? []).joined(separator: ", "))
+        addresses.alignment = .center
+        addresses.isSelectable = true
+      }
       cancelButton()
     case "confirm": confirmation()
     case "paired":
@@ -124,7 +127,9 @@ final class PairingForm {
     }
     if let problem, name != "idle" || entering { dialog.note(problem).textColor = style.red }
     dialog.layout()
-    if name == "idle", !entering, let lookupField {
+    if let focused, let button = computerButtons.first(where: { $0.identifier == focused }) {
+      dialog.panel.makeFirstResponder(button)
+    } else if name == "idle", !entering, let lookupField {
       dialog.panel.makeFirstResponder(lookupField)
       if let selection, let editor = lookupField.currentEditor() as? NSTextView {
         editor.setSelectedRange(selection)
@@ -141,16 +146,33 @@ final class PairingForm {
     let input = field("Name, address or code", query)
     lookupField = input
     if let problem { dialog.note(problem) }
-    for computer in matching ?? found {
-      let sameName = found.filter { $0.computer.label.localizedCaseInsensitiveCompare(computer.computer.label) == .orderedSame }
-      let title = sameName.count > 1 ? "\(computer.computer.label) · \(computer.address)" : computer.computer.label
-      let row = SoftButton(title, .second, style: style, height: 36) { [weak self] in
+    let choices = matchQuery.map { matchingComputers($0) } ?? found
+    for (index, computer) in choices.enumerated() {
+      let name = hidesDetails ? dialog.text("Computer") + " " + String(index + 1) : computer.computer.label
+      let address = hidesDetails ? nil : computer.address
+      let row = SidebarAction(name, "desktopcomputer", style) { [weak self] in
         self?.chosen = computer
         self?.enter()
       }
-      row.lineBreakMode = .byTruncatingTail
-      row.toolTip = computer.address
-      dialog.add(row, height: 36)
+      row.label.textColor = style.text
+      row.icon.contentTintColor = style.overlayMuted
+      row.trailingInset = 8
+      row.handlesFirstClick = true
+      row.includesInKeyLoop = true
+      row.identifier = NSUserInterfaceItemIdentifier(computer.computer.environmentId + "|" + computer.address)
+      computerButtons.append(row)
+      row.setChromeFocus(style.accent)
+      if let address {
+        row.labelVerticalOffset = -8
+        let detail = style.label(address, -3, style.overlayMuted)
+        detail.setAccessibilityElement(false)
+        row.put(detail, SidebarAction.labelX, 20, dialog.contentWidth - SidebarAction.labelX - 8, 17)
+      }
+      let words = [name, address].compactMap { $0 }.joined(separator: ", ")
+      row.setAccessibilityLabel(words)
+      row.toolTip = words
+      row.label.setAccessibilityElement(false)
+      dialog.add(row, height: 38)
     }
     if found.isEmpty {
       dialog.note("On the other computer, choose Add a computer, then Show a code. It appears here.")
@@ -167,37 +189,38 @@ final class PairingForm {
     next.isEnabled = query.contains { !$0.isWhitespace }
     input.changed = { [weak self, weak next] typed in
       guard let self else { return }
-      if query != typed { code = "" }
+      guard query != typed else { return }
+      code = ""
       query = typed
       next?.isEnabled = typed.contains { !$0.isWhitespace }
+      if matchQuery != nil || problem != nil {
+        matchQuery = nil
+        problem = nil
+        render()
+      }
     }
   }
 
   private func lookUp() {
     let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty else { return }
-    let exact = found.filter {
-      $0.computer.label.localizedCaseInsensitiveCompare(text) == .orderedSame
-        || $0.address.localizedCaseInsensitiveCompare(text) == .orderedSame
-    }
     let addressLike = !text.contains(where: \.isWhitespace) && (text.contains(".") || text.contains(":"))
     let compact = text.uppercased().filter { !$0.isWhitespace && $0 != "-" }
     let codeLike = compact.count == 12 && compact.allSatisfy { "23456789ABCDEFGHJKLMNPQRSTUVWXYZ".contains($0) }
-    let matches = exact.isEmpty && !codeLike && !addressLike
-      ? found.filter { $0.computer.label.localizedCaseInsensitiveContains(text) } : exact
+    let matches = matchingComputers(text, exactOnly: codeLike || addressLike)
     code = ""
     if matches.count == 1 {
       chosen = matches.first
       enter()
     } else if matches.count > 1 {
-      matching = matches
+      matchQuery = text
       problem = "Choose a computer."
       render()
     } else if codeLike {
       code = text
       chosen = nil
       if found.isEmpty { enter() } else {
-        matching = nil
+        matchQuery = nil
         problem = "Choose a computer."
         render()
       }
@@ -206,10 +229,19 @@ final class PairingForm {
       chosen = nil
       enter()
     } else {
-      matching = nil
+      matchQuery = nil
       problem = "No computer found."
       render()
     }
+  }
+
+  private func matchingComputers(_ text: String, exactOnly: Bool = false) -> [NearbyComputer] {
+    let exact = found.filter {
+      $0.computer.label.localizedCaseInsensitiveCompare(text) == .orderedSame
+        || $0.address.localizedCaseInsensitiveCompare(text) == .orderedSame
+    }
+    return exact.isEmpty && !exactOnly
+      ? found.filter { $0.computer.label.localizedCaseInsensitiveContains(text) } : exact
   }
 
   private func enter() {
@@ -242,7 +274,8 @@ final class PairingForm {
 
   private func entry() {
     if let chosen {
-      dialog.note(NativeStrings.format("Enter the code that %@ shows", chosen.computer.label), heading: true)
+      let name = hidesDetails ? dialog.text("Computer") : chosen.computer.label
+      dialog.note(NativeStrings.format("Enter the code that %@ shows", name), heading: true)
     } else {
       dialog.note("Enter the address and the code", heading: true)
       dialog.note(link == nil ? "The other computer shows both after Show a code."
@@ -258,7 +291,7 @@ final class PairingForm {
     dialog.button("Back", footer: true) { [weak self] in
       self?.entering = false
       self?.chosen = nil
-      self?.matching = nil
+      self?.matchQuery = nil
       self?.address = ""
       self?.code = ""
       self?.problem = nil
@@ -285,7 +318,7 @@ final class PairingForm {
   }
 
   private func confirmation() {
-    let other = step["other"]?["label"]?.string ?? "the other computer"
+    let other = (hidesDetails ? nil : step["other"]?["label"]?.string) ?? dialog.text("Computer")
     dialog.note(NativeStrings.format("Pair with %@?", other), heading: true)
     dialog.note("Both computers must show the same number.")
     let digits = style.label(step["digits"]?.string ?? "", 7, style.text, .semibold)

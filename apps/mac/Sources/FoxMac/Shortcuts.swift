@@ -274,9 +274,10 @@ extension Settings {
     panel.makeFirstResponder(field)
   }
   @objc func send() {
-    guard !sending, let w = app?.workspace, w.connected,
+    guard !sending, let w = app?.workspace,
       ids.indices.contains(chat.indexOfSelectedItem),
       let row = w.shell.chats.first(where: { $0.id == ids[chat.indexOfSelectedItem] }),
+      w.mayOperate(row.id),
       !field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     else {
       NSSound.beep()
@@ -287,7 +288,7 @@ extension Settings {
     Task {
       defer { sending = false }
       do {
-        try await w.server.send(
+        try await w.server(for: row.id).send(
           .deliver(row.id, text: value, mode: row.status == .working ? .queue : .immediate))
         panel.title = "Quick Entry"
         if field.stringValue == value {

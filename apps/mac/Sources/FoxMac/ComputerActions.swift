@@ -51,7 +51,9 @@ extension Application {
 
   @discardableResult
   func addComputer(_ peer: Destination, paused: Bool? = nil, connect: @escaping () throws -> RemoteServer) -> Computer? {
-    if let old = computers.first(where: { $0.id == peer.environmentID }) {
+    guard peer.environmentID != homeID else { return nil }
+    let old = computers.first { $0.id == peer.environmentID }
+    if let old {
       stopComputer(old)
       computers.removeAll { $0 === old }
     }
@@ -59,8 +61,8 @@ extension Application {
     let computer = Computer(peer, name: saved?.customName ?? saved?.name ?? peer.base.host ?? "Computer")
     computer.paused = paused ?? (saved?.paused == true)
     let cached = cachedComputer(for: computer.id)
-    computer.shell = cached?.shell
-    computer.lastSeen = cached?.lastSeen
+    computer.shell = old?.shell ?? cached?.shell
+    computer.lastSeen = old?.lastSeen ?? cached?.lastSeen
     computer.connect = connect
     if !pairedEnvironments.contains(where: { $0.environmentID == peer.environmentID }) {
       pairedEnvironments.append(peer)
@@ -314,8 +316,21 @@ extension Application {
     return cache
   }
 
+  func forgetHomeHistory(includingPeers: Bool) {
+    discardsHomeHistory = true
+    cacheTask?.cancel()
+    cacheTask = nil
+    if let destination { LastScreen.forget(destination) }
+    workspaceDefaults.removeObject(forKey: cacheKey(homeID))
+    if includingPeers {
+      for computer in computers {
+        workspaceDefaults.removeObject(forKey: cacheKey(computer.id))
+      }
+    }
+  }
+
   func cacheShellsSoon() {
-    guard workspaceKey != nil, cacheTask == nil else { return }
+    guard workspaceKey != nil, cacheTask == nil, !discardsHomeHistory else { return }
     cacheTask = Task { [weak self] in
       try? await Task.sleep(for: .seconds(20))
       guard let self, !Task.isCancelled else { return }
@@ -325,7 +340,7 @@ extension Application {
   }
 
   func cacheShells() {
-    guard let workspaceKey else { return }
+    guard let workspaceKey, !discardsHomeHistory else { return }
     let defaults = workspaceDefaults
     for computer in computers {
       guard var shell = workspace.pairedProjectShells[computer.id]?.1 else { continue }
@@ -480,6 +495,7 @@ extension Application {
 
   func connectAgain(_ id: String) {
     let computer = computers.first { $0.id == id }
+    guard id == homeID || computer != nil else { return }
     if let computer, computer.paused || computer.raw == nil { resumeComputer(id); return }
     if computer?.state == .needsPairing { workspace.addComputer(); return }
     guard let server = computer?.raw ?? workspace.server as? RemoteServer else { return }
@@ -508,6 +524,7 @@ extension Application {
     workspace.pairedProjectShells[id] = nil
     workspace.seenChats.forget(id)
     shelf.forget(computer: id)
+    LastScreen.forget(computer.destination)
     saveLastScreen()
     workspaceDefaults.removeObject(forKey: cacheKey(id))
     savedRecords.removeAll { $0.environmentID == id }
@@ -532,13 +549,16 @@ extension Application {
       let next = computers.first(where: { $0.facts.connected }) ?? computers.first else { return }
     var saved = snapshot()
     saved = saved.opening(on: next.id, instead: homeID, keepingPrevious: !forgetting)
-    changeRecord(homeID) {
-      $0.paused = forgetting ? nil : true
-      if forgetting { $0.routes = nil }
-    }
+    let previousID = homeID
+    let previousRoutes = routes(of: previousID)
     if forgetting {
-      pairedEnvironments.removeAll { $0.environmentID == homeID }
-      LastScreen.forget(destination)
+      forgetHomeHistory(includingPeers: false)
+      pairedEnvironments.removeAll { $0.environmentID == previousID }
+      savedRecords.removeAll { $0.environmentID == previousID }
+      computerRecords = savedRecords
+      routeStates[previousID] = nil
+    } else {
+      changeRecord(previousID) { $0.paused = true }
     }
     computersPaired?(pairedEnvironments)
     if runsInTheAppSandbox { refreshCommands() }
@@ -547,7 +567,10 @@ extension Application {
       guard let self, let store, let key = try? await store.workspaceKey(next.destination),
         let data = try? saved.sealed(using: key) else { return }
       workspaceDefaults.set(data, forKey: next.destination.key)
-      if forgetting { try? await server?.signOut() }
+      if forgetting {
+        try? await server?.signOut()
+        for base in previousRoutes { try? await store.save(nil, base: base, environmentID: previousID) }
+      }
       changeRecord(next.id) { $0.importedDrafts = true }
       openHome?(next.destination)
     }
@@ -566,7 +589,7 @@ extension Workspace {
       return
     }
     let width = min(520, max(360, window.contentView?.bounds.width ?? 520))
-    let form = PairingForm(s, language: p.language, link: link, width: width) { method, input in
+    let form = PairingForm(s, language: p.language, link: link, width: width, hidesDetails: p.broadcastMode == true) { method, input in
       guard let host else { throw FoxClientError.disconnected }
       _ = try await host.projectSettingsRequest(method, input)
     }

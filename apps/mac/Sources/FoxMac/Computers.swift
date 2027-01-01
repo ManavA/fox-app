@@ -162,7 +162,10 @@ extension Workspace {
   }
   var here: ComputerFacts { facts(for: hereID) }
 
-  func server(for id: String?) -> any FoxServer { computer(for: id)?.server ?? server }
+  func server(for id: String?) -> any FoxServer {
+    guard ComputerID.computer(id) != nil else { return server }
+    return computer(for: id)?.server ?? WaitingServer()
+  }
   var hereServer: any FoxServer { server(for: hereID) }
 
   #if !FOX_STORE

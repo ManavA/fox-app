@@ -341,7 +341,7 @@ struct SettingsPagesTests {
     func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
     func views() -> [NSView] { all(form.dialog.panel.contentView!) }
     func press(_ title: String) throws {
-      try #require(views().compactMap { $0 as? ActionButton }.first { $0.title == title }, Comment(rawValue: title)).performClick(nil)
+      try #require(views().compactMap { $0 as? ActionButton }.first { $0.title == title || $0.accessibilityLabel() == title }, Comment(rawValue: title)).performClick(nil)
     }
     func type(_ text: String, in label: String) throws {
       let field = try #require(views().compactMap { $0 as? NSTextField }.first { $0.accessibilityLabel() == label }, Comment(rawValue: label))
@@ -350,7 +350,7 @@ struct SettingsPagesTests {
     }
     form.render()
     form.accept([NearbyComputer(id: "laptop", name: "Field laptop", address: "192.168.1.20:4010")])
-    try press("Field laptop")
+    try press("Field laptop, 192.168.1.20:4010")
     #expect(!views().contains { $0.accessibilityLabel() == "Address or pairing link" })
     try press("Next")
     #expect(sent.isEmpty)
@@ -377,7 +377,7 @@ struct SettingsPagesTests {
       all(form.dialog.panel.contentView!).compactMap { $0 as? NSTextField }.first { $0.accessibilityLabel() == label }
     }
     func press(_ title: String) throws {
-      let button = all(form.dialog.panel.contentView!).compactMap { $0 as? ActionButton }.first { $0.title == title }
+      let button = all(form.dialog.panel.contentView!).compactMap { $0 as? ActionButton }.first { $0.title == title || $0.accessibilityLabel() == title }
       try #require(button, Comment(rawValue: title)).performClick(nil)
     }
     func find(_ text: String) throws {
@@ -402,7 +402,7 @@ struct SettingsPagesTests {
     try press("Back")
 
     try find("ABCD-EFGH-JKLM")
-    try press("Field laptop")
+    try press("Field laptop, 192.168.1.20:4010")
     #expect(field("Code")?.stringValue == "ABCD-EFGH-JKLM")
     #expect(field("Address or pairing link") == nil)
     try press("Back")
@@ -418,7 +418,7 @@ struct SettingsPagesTests {
     ])
     try find("Laptop")
     #expect(field("Code") == nil)
-    try press("Laptop · laptop.example")
+    try press("Laptop, laptop.example")
     #expect(field("Code") != nil)
     try press("Back")
 
@@ -426,6 +426,26 @@ struct SettingsPagesTests {
     #expect(links.isEmpty)
     try press("Next")
     #expect(links.map(\.absoluteString) == ["https://laptop.example/pair#token=sample"])
+  }
+
+  @Test func ambiguousComputerResultsFollowDiscovery() throws {
+    NSApplication.shared.setActivationPolicy(.prohibited)
+    let fixture = try SettingsPagesFixture()
+    let form = PairingForm(fixture.workspace.s, language: nil) { _, _ in }
+    let first = NearbyComputer(id: "one", name: "Laptop", address: "one.local")
+    let second = NearbyComputer(id: "two", name: "Laptop", address: "two.local")
+    let third = NearbyComputer(id: "three", name: "Laptop", address: "three.local")
+    func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+    func controls() -> [NSView] { all(form.dialog.panel.contentView!) }
+    form.render()
+    form.accept([first, second])
+    let field = try #require(controls().compactMap { $0 as? NSTextField }
+      .first { $0.accessibilityLabel() == "Name, address or code" })
+    field.stringValue = "Laptop"
+    field.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: field))
+    try #require(controls().compactMap { $0 as? ActionButton }.first { $0.title == "Next" }).performClick(nil)
+    form.accept([first, third])
+    #expect(controls().contains { $0.accessibilityLabel()?.contains("three.local") == true || $0.toolTip == "three.local" })
   }
 
   @Test func localModelRowOffersOneNextStep() throws {
