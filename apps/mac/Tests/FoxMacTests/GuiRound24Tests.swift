@@ -92,6 +92,27 @@ private let trail = Project(id: "trail", name: "trail-map", path: "/sample/trail
     }
   }
 
+  @Test func aNarrowRowShortensTheVersionAndNotTheState() async throws {
+    NativeStrings.choice = "de"
+    defer { NativeStrings.choice = nil }
+    let fixture = try SourceSettingsFixture()
+    let w = Workspace(fixture.host, Preferences(), Tabs(), live: false)
+    w.update(fixture.shell)
+    w.connected = true
+    w.permissions = ["settings:write"]
+    let settings = Settings(w)
+    settings.frame.size = NSSize(width: 700, height: 900)
+    settings.select(.sourceControl)
+    await settings.hostTask?.value
+    settings.layoutSubtreeIfNeeded()
+    let labels = all(settings).compactMap { $0 as? NSTextField }
+    let states = labels.filter { $0.stringValue == "Nicht angemeldet" }
+    #expect(!states.isEmpty)
+    for state in states { #expect(state.frame.width >= state.intrinsicContentSize.width) }
+    let version = try #require(labels.first { $0.stringValue.hasPrefix("gh version") })
+    #expect(version.frame.width > 0 && version.frame.width < version.intrinsicContentSize.width)
+  }
+
   @Test func theQuitQuestionSaysItsMemoryOnce() throws {
     let dialog = quitDialog(Style(Preferences())) { _, _ in }
     let content = try #require(dialog.panel.contentView)

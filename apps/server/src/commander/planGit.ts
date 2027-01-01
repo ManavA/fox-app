@@ -167,8 +167,6 @@ export const makePlanGit = Effect.gen(function* () {
   const removeCopy = (folder: string, copy: string) =>
     optional(folder, ["worktree", "remove", "--force", "--force", copy]).pipe(
       Effect.andThen(fs.remove(copy, { recursive: true, force: true })),
-      // The folder of the run goes with its last copy.
-      Effect.andThen(fs.remove(path.dirname(copy))),
       Effect.ignore,
     );
 

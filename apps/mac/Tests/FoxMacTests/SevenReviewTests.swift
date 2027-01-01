@@ -363,16 +363,16 @@ private actor HalfServer: FoxServer, ChatModeHost {
   }
 
   // 17
-  @Test func theFirstLineNamesTheMarkAsItIsShown() throws {
+  @Test func theFirstLineNamesTheButtonAsItIsShown() throws {
     let file = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Sources/FoxMac/Localization/Localizable.xcstrings")
     let strings = try #require(try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: file))["strings"]?.fields)
-    let lines = strings.filter { $0.key.hasPrefix("Press send. A recorded run answers") }
+    let lines = strings.filter { $0.key.hasPrefix("Press “%1$@”. A recorded agent answers") }
     #expect(lines.count == 1)
     for (key, value) in lines {
       #expect(key.contains("%1$@"))
       for (language, text) in value["localizations"]?.fields ?? [:] {
         let words = text["stringUnit"]?["value"]?.string ?? ""
-        #expect(words.contains("%1$@") && !words.contains("Example"), "\(language)")
+        #expect(words.contains("%1$@") && !words.contains("Send"), "\(language)")
       }
     }
   }

@@ -84,7 +84,12 @@ import {
   WORKSPACE_GIT_HARDENED_CONFIG_ARGS,
 } from "./VcsProcess.ts";
 import { makeWorktreeCheckoutCache, runPostCheckoutHook } from "./worktreeCheckoutCache.ts";
-import { COPY_LARGE_KEY, copyIncluded, listIncluded } from "./worktreeInclude.ts";
+import {
+  COPY_LARGE_KEY,
+  copyIncluded,
+  listIncluded,
+  WORKTREE_INCLUDE_FILE,
+} from "./worktreeInclude.ts";
 import {
   linkedAdminDir,
   PAUSED_OPERATION_STATES,
@@ -11891,6 +11896,19 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     };
   });
 
+  /** Looks in the folder and above it, up to the top of its checkout. */
+  const hasIncludeFile = Effect.fnUntraced(function* (cwd: string) {
+    const has = (folder: string, name: string) =>
+      fileSystem.exists(path.join(folder, name)).pipe(Effect.orElseSucceed(() => false));
+    let folder = (yield* resolvePhysicalCwd(cwd)) ?? cwd;
+    while (true) {
+      if (yield* has(folder, WORKTREE_INCLUDE_FILE)) return true;
+      const parent = path.dirname(folder);
+      if (parent === folder || (yield* has(folder, ".git"))) return false;
+      folder = parent;
+    }
+  });
+
   /** A copy that misses a file is still a copy, so this never fails it. */
   const copyIncludedFiles = Effect.fn("copyIncludedFiles")(
     function* (
@@ -11899,6 +11917,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       progress: GitVcsDriver.CreateWorktreeProgress | undefined,
     ) {
       const operation = "GitVcsDriver.copyIncludedFiles";
+      // Most projects have no list, and then a new worktree asks Git nothing more.
+      if (!(yield* hasIncludeFile(cwd))) return;
       const top = yield* readWorktreeRoot(cwd);
       if (top === null) return;
       const prefix = yield* runGitStdout(operation, cwd, ["rev-parse", "--show-prefix"]);

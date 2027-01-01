@@ -571,16 +571,20 @@ import FoxKit
         put(icon, 14, floor((rowHeight - extra - 22) / 2), 22, 22)
         var x = left + ceil((name as NSString).size(withAttributes: [.font: title.font ?? .systemFont(ofSize: 14)]).width) + 8
         let headingEnd = left + titleWidth
+        let badgeWidth = badge.map {
+          $0.font = .systemFont(ofSize: 10.5, weight: .medium)
+          return ceil($0.intrinsicContentSize.width) + 8
+        } ?? 0
         if let headingDetail {
           let measured = (headingDetail.stringValue as NSString).size(withAttributes: [.font: headingDetail.font ?? NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)]).width
-          let width = min(ceil(measured) + 8, max(0, headingEnd - x))
+          // The version gives way, so that the state can be read in full.
+          let room = headingEnd - x - (badge == nil ? 0 : badgeWidth + 8)
+          let width = min(ceil(measured) + 8, max(0, room))
           put(headingDetail, x, titleY + 2, width, titleSize)
           x += width + 8
         }
         if let badge {
-          badge.font = .systemFont(ofSize: 10.5, weight: .medium)
-          let measured = (badge.stringValue as NSString).size(withAttributes: [.font: badge.font ?? NSFont.systemFont(ofSize: 10.5)]).width
-          put(badge, x, titleY + 3, min(ceil(measured) + 8, max(0, headingEnd - x)), 16)
+          put(badge, x, titleY + 3, min(badgeWidth, max(0, headingEnd - x)), 16)
         }
       } else if general && icon.image != nil { put(icon, 12, floor((rowHeight - extra - 28) / 2), 28, 28) }
       else { put(icon, 14, (rowHeight - 19) / 2, 19, 19) }

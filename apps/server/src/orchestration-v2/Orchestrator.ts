@@ -10475,7 +10475,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       queueBehindRun === undefined &&
       dispatchMode.type !== "defer_start" &&
       (yield* waitsForUpdate(command.threadId, command).pipe(mapDispatchError(command)));
-    const shouldQueue = startsOrQueuesRun && (queueBehindRun !== undefined || queuedForUpdate);
+    // A race only notes its task in the chat. Queued behind the chat's helpers or an update, the
+    // chat's own agent would do the task too.
+    const shouldQueue =
+      startsOrQueuesRun &&
+      command.racePrompt !== true &&
+      (queueBehindRun !== undefined || queuedForUpdate);
     // An explicit pick queued ahead reaches the thread only when its run starts. A goal or
     // restart command that stops the active run goes first, so nothing queued applies before it.
     // Buffered provider wakes drain output their own provider already produced.

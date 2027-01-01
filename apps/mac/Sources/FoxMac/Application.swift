@@ -854,7 +854,10 @@ import FoxKit
           action(self, self.workspace)
         })
     }
-    add("Tab", "Move Tab to New Window") { a, w in if let tab = w.tabs.active { a.detach(tab, nil) }
+    if parent == nil {
+      add("Tab", "Move Tab to New Window") { a, w in if let tab = w.tabs.active { a.detach(tab, nil) } }
+    } else {
+      add("Tab", "Move to main window") { a, w in if let tab = w.tabs.active { a.moveToMainWindow(tab) } }
     }
     add("Pane", "Move Pane to New Tab", "t", [.control, .option, .command]) { _, w in
       if let pane = w.selected { w.movePaneToOwnTab(pane) }
@@ -1028,7 +1031,7 @@ import FoxKit
         a.main.close()
       }
     }
-    add("File", "Close Window", "w", [.shift, .command]) { _, _ in NSApp.keyWindow?.close() }
+    add("File", "Close Window", "w", [.shift, .command]) { _, _ in NSApp.keyWindow?.performClose(nil) }
     add("Edit", "Find…", "f") { _, w in
       if let page = w.page {
         page.focusSearch()
