@@ -520,7 +520,8 @@ final class PaneView: Surface, NSSearchFieldDelegate {
       header.put(position, x, floor((headerHeight - 16) / 2), width, 16)
       x -= Self.controlGap
     }
-    close.isEnabled = pane?.terminalRef == nil || workspace?.allowsWorkspaceOperation("terminal:operate") == true
+    close.isEnabled = pane?.terminalRef == nil || workspace?.lacksTerminals(pane?.chatID) == true
+      || workspace?.allowsWorkspaceOperation("terminal:operate") == true
     split.isEnabled = pane.map { workspace?.canSplitPane($0) == true } ?? false
     let markWidth: CGFloat = attention == nil ? 0 : 18
     let available = max(0, x - Self.textInset - markWidth)
@@ -1036,6 +1037,10 @@ extension Workspace {
       #endif
       host = PaneView(browser, "Browser", s)
     case .terminal(let chat, let id):
+      if lacksTerminals(chat) {
+        host = PaneView(NoTerminalPanel(s) { [weak self] in self?.addComputer() }, "Terminal", s)
+        break
+      }
       if openingTerminals.contains(.init(chatID: chat, terminalID: id)) {
         host = PaneView(s.label("Opening terminal…", -3, s.muted), "Terminal", s)
         break

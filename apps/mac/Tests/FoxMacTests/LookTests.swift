@@ -176,7 +176,11 @@ import Testing
     card.layoutSubtreeIfNeeded()
     let shown = words(card)
     for name in NewChatChoices.permissionNames { #expect(shown.contains(name)) }
-    #expect(shown.contains("Super agent mode"))
+    #if FOX_STORE_ENGINE
+      #expect(!shown.contains("Super agent mode"))
+    #else
+      #expect(shown.contains("Super agent mode"))
+    #endif
     let list = try #require(lookViews(card).first { String(describing: type(of: $0)) == "PermissionList" })
     let up = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
       windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 126))
@@ -578,6 +582,7 @@ import Testing
     #expect(SuperAgentState(here: true).hint == "Quit Fox, choose Stop everything, then open it again.")
     #expect(SuperAgentState(available: true, waiting: true).hint == "Waiting for you in System Settings")
     #expect(SuperAgentState(available: true, asking: true).hint == "Answer the question that Fox shows on this computer.")
+    #if !FOX_STORE_ENGINE
     let (window, _, chat) = try make()
     defer { window.close() }
     #expect(words(chat.makeDraftPermissions()).contains(cannot))
@@ -585,6 +590,7 @@ import Testing
     let shown = words(chat.makeDraftPermissions())
     #expect(shown.contains(SuperAgentState.summary))
     #expect(!shown.contains(cannot))
+    #endif
   }
 
   @Test func currentMatchIsNeverUnderTheFindField() throws {

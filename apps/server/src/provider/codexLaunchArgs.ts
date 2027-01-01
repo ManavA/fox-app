@@ -1,4 +1,5 @@
 import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
+import { inAppSandbox } from "../appSandbox.ts";
 import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 
 const T3CODE_CODEX_LAUNCH_ARGS_ENV = "T3CODE_CODEX_LAUNCH_ARGS";
@@ -23,7 +24,11 @@ export const codexUsesStrictConfig = (launchArgs?: string) =>
  */
 const FALLBACK_SANDBOX_ARGS = ["-c", 'sandbox_mode="read-only"'];
 
-export const codexAppServerArgs = (launchArgs?: string, strictConfigVersion?: string | null) => {
+export const codexAppServerArgs = (
+  launchArgs?: string,
+  strictConfigVersion?: string | null,
+  appSandbox = inAppSandbox(),
+) => {
   const args = codexLaunchArgv(launchArgs);
   // Strict config rejects this key before Codex 0.154. Leave unknown versions untouched.
   const setUnloadDelay =
@@ -35,6 +40,7 @@ export const codexAppServerArgs = (launchArgs?: string, strictConfigVersion?: st
     "app-server",
     ...(setUnloadDelay ? ["-c", "thread_unload_delay_secs=0"] : []),
     ...FALLBACK_SANDBOX_ARGS,
+    ...(appSandbox ? ["--disable", "unified_exec_tty"] : []),
     ...args,
   ];
 };

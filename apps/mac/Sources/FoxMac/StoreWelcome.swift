@@ -23,6 +23,11 @@
       action: nil)
     let address = LiteralTextField()
     let secret = NSSecureTextField()
+    #if FOX_STORE_ENGINE
+      var useThisMac: (() -> Void)?
+      private(set) var problem = ""
+      let other: SoftButton
+    #endif
     let start, submit, sample, policy, again, cancel: SoftButton
     let back: SoftBackButton
     private(set) var page = Page.welcome
@@ -48,6 +53,10 @@
       note.textColor = s.muted
       note.isSelectable = false
       start = SoftButton(text("Continue"), .primary, style: s, arrow: true, height: SoftButton.large) {}
+      #if FOX_STORE_ENGINE
+        start.title = text("Use Fox on this Mac")
+        other = SoftButton(text("Connect to another computer"), style: s) {}
+      #endif
       submit = SoftButton(text("Connect"), .primary, style: s, arrow: true) {}
       sample = SoftButton(text("Try a sample project"), .plain, style: s) {}
       again = SoftButton(text("Try again"), style: s, height: 24) {}
@@ -74,7 +83,13 @@
       for view in [fox, tile, card, heading, instructions, method, address, secret, back, start, submit, sample, note, again,
         cancel, recent, policy, dots] as [NSView] { addSubview(view) }
       again.isHidden = true
-      start.run = { [weak self] in self?.show(.connect) }
+      #if FOX_STORE_ENGINE
+        addSubview(other)
+        start.run = { [weak self] in self?.useThisMac?() }
+        other.run = { [weak self] in self?.show(.connect) }
+      #else
+        start.run = { [weak self] in self?.show(.connect) }
+      #endif
       back.run = { [weak self] in self?.show(.welcome) }
       submit.run = { [weak self] in
         guard let self else { return }
@@ -138,6 +153,22 @@
       change()
     }
 
+    #if FOX_STORE_ENGINE
+      func showStarting() {
+        problem = ""
+        reconnecting = true
+        waiting = NativeStrings.text("Starting Fox…")
+        needsLayout = true
+      }
+
+      func showLocalProblem(_ reason: String) {
+        problem = reason
+        reconnecting = false
+        page = .welcome
+        needsLayout = true
+      }
+    #endif
+
     func showReconnecting(_ destination: Destination) {
       reconnecting = true
       waiting = NativeStrings.text("Connecting to %@…").replacingOccurrences(of: "%@", with: destination.name)
@@ -196,6 +227,9 @@
       super.layout()
       let welcoming = page == .welcome && !reconnecting, connecting = page == .connect && !reconnecting
       for view in [fox, start, sample] { view.isHidden = !welcoming }
+      #if FOX_STORE_ENGINE
+        other.isHidden = !welcoming
+      #endif
       for view in [tile, card, method, secret, submit, back, note] { view.isHidden = !connecting }
       address.isHidden = !connecting || method.selectedSegment == 0
       recent.isHidden = !connecting || destinations.isEmpty
@@ -239,8 +273,14 @@
       }
       if welcoming {
         instructions.stringValue = NativeStrings.text("Your coding agents, in one window. They work on your own computer.")
+        #if FOX_STORE_ENGINE
+          let more: CGFloat = 40
+          if !problem.isEmpty { instructions.stringValue = problem }
+        #else
+          let more: CGFloat = 0
+        #endif
         let words = tall(instructions, width - 80)
-        var y = floor(bounds.midY - (M.fox + M.underFox + title + M.underTitle + words + M.aboveButtons + 36 + 78) / 2)
+        var y = floor(bounds.midY - (M.fox + M.underFox + title + M.underTitle + words + M.aboveButtons + 36 + 78 + more) / 2)
         middle(fox, y)
         y += M.fox + M.underFox
         put(heading, x, y, width, title)
@@ -248,8 +288,11 @@
         put(instructions, x + 40, y, width - 80, words)
         y += words + M.aboveButtons
         middle(start, y)
-        middle(sample, y + 36 + M.underButtons)
-        middle(policy, y + 36 + M.underButtons + 34)
+        #if FOX_STORE_ENGINE
+          middle(other, y + 36 + M.underButtons)
+        #endif
+        middle(sample, y + 36 + M.underButtons + more)
+        middle(policy, y + 36 + M.underButtons + 34 + more)
         return
       }
       instructions.stringValue = hint

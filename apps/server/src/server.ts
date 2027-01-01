@@ -1,3 +1,4 @@
+import { inAppSandbox } from "./appSandbox.ts";
 import * as DesktopHandoff from "./desktopHandoff.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as DatabaseMigrationProgress from "./persistence/DatabaseMigrationProgress.ts";
@@ -67,6 +68,7 @@ import * as AsarSafeFileSystem from "./AsarSafeFileSystem.ts";
 import * as ProcessLauncher from "./process/ProcessLauncher.ts";
 import * as SpawnWorker from "./process/SpawnWorker.ts";
 import * as WatchWorker from "./process/WatchWorker.ts";
+import * as NoPtyAdapter from "./terminal/NoPtyAdapter.ts";
 import * as NodePtyAdapter from "./terminal/NodePtyAdapter.ts";
 import * as TerminalHostAdapter from "./terminal/TerminalHostAdapter.ts";
 import * as PullRequestHttp from "./pullRequest/http.ts";
@@ -375,10 +377,12 @@ const layerServerSettings = ServerSettings.layer.pipe(
   Layer.provideMerge(SqlitePersistence.layerConfig),
 );
 
-const layerPtyAdapter = TerminalHostAdapter.layer.pipe(
-  Layer.provide(NodePtyAdapter.layer),
-  Layer.provide(layerServerSettings),
-);
+const layerPtyAdapter = inAppSandbox()
+  ? NoPtyAdapter.layer
+  : TerminalHostAdapter.layer.pipe(
+      Layer.provide(NodePtyAdapter.layer),
+      Layer.provide(layerServerSettings),
+    );
 
 const layerNativeTelemetry = NativeTelemetryClient.layer.pipe(
   Layer.provide(ResourceMonitorBinary.layer),

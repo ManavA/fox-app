@@ -1,4 +1,4 @@
-#if !FOX_STORE
+#if !FOX_STORE || FOX_STORE_ENGINE
   import AppKit
   import CryptoKit
   import Darwin
@@ -38,6 +38,11 @@
       let credential: FoxCredential
     }
 
+    #if FOX_STORE
+      static let outlivesTheApp = false
+    #else
+      static let outlivesTheApp = true
+    #endif
     private let resources: URL
     private let environment: [String: String]
     private lazy var session: URLSession = {
@@ -97,15 +102,17 @@
     private var starts: [ContinuousClock.Instant] = []
     private var stopping = false
     var onExit: (() -> Void)?
-    var computerWindow: (() -> NSWindow?)?
-    var computerPermissions: (() -> Void)?
-    private var computerChannel: EngineComputerChannel?
-    var allowsComputerControl: Bool { computerChannel != nil }
-    private(set) lazy var superAgent = SuperAgentApproval(folder: { [weak self] in
-      guard let self else { throw EngineError.unsafeHome }
-      return try data
-    }, secrets: .helper(resources.appending(path: "computer-control/t3-computer-control")))
-    func allowControlFromPage(_ yes: ControlYes) { computerChannel?.allowFromPage(yes) }
+    #if !FOX_STORE
+      var computerWindow: (() -> NSWindow?)?
+      var computerPermissions: (() -> Void)?
+      private var computerChannel: EngineComputerChannel?
+      var allowsComputerControl: Bool { computerChannel != nil }
+      private(set) lazy var superAgent = SuperAgentApproval(folder: { [weak self] in
+        guard let self else { throw EngineError.unsafeHome }
+        return try data
+      }, secrets: .helper(resources.appending(path: "computer-control/t3-computer-control")))
+      func allowControlFromPage(_ yes: ControlYes) { computerChannel?.allowFromPage(yes) }
+    #endif
 
     init(
       resources: URL = Bundle.main.resourceURL!,
@@ -247,8 +254,7 @@
             process.terminationHandler = { [weak self] stopped in
               Task { @MainActor in
                 guard let self, self.child === stopped, !self.stopping else { return }
-                self.computerChannel?.close()
-                self.computerChannel = nil
+                self.closeComputerChannel()
                 self.child = nil
                 self.bootstrap = nil
                 self.onExit?()
@@ -333,6 +339,20 @@
       return credential
     }
 
+    #if FOX_STORE
+      /// The App Sandbox refuses the git in /usr/bin, which only starts the one of the developer tools.
+      static func sandboxPath(_ own: String) -> String {
+        [own, "/Library/Developer/CommandLineTools/usr/bin",
+          "/Applications/Xcode.app/Contents/Developer/usr/bin", own + "/../no-tools", "/usr/bin", "/bin", "/usr/sbin", "/sbin",
+        ].joined(separator: ":")
+      }
+
+      static func hasGit(_ path: String) -> Bool {
+        path.split(separator: ":").contains { !$0.hasSuffix("/no-tools") && $0 != "/usr/bin"
+          && FileManager.default.isExecutableFile(atPath: $0 + "/git") }
+      }
+    #endif
+
     private func childEnvironment(_ directory: URL) -> [String: String] {
       var env = environment
       for key in [
@@ -346,6 +366,10 @@
         resources.appending(path: "engine/bin").path + ":"
         + (env["PATH"].map { $0 + ":" } ?? "")
         + home.appending(path: ".local/bin").path + ":" + usual
+      #if FOX_STORE
+        env["PATH"] = Self.sandboxPath(resources.appending(path: "engine/bin").path)
+        env["FOX_APP_SANDBOX"] = "1"
+      #endif
       env["T3CODE_HOME"] = directory.deletingLastPathComponent().path
       env["T3CODE_NO_BROWSER"] = "1"
       env["T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD"] = "0"
@@ -393,34 +417,42 @@
         "t3Home": directory.deletingLastPathComponent().path,
         "desktopBootstrapToken": Self.token(secret), "desktopBootstrapSecret": secret,
         "desktopReadinessSecret": readiness, "tailscaleServeEnabled": tailscalePort != nil,
-        "desktopKeepWorking": true,
+        "desktopKeepWorking": Self.outlivesTheApp,
         "shellEnvironmentPrepared": environment["FOX_ENGINE_TEST"] == "1",
         "tailscaleServePort": tailscalePort ?? port,
         "resourceMonitorPath": resources.appending(path: "resource-monitor/t3-resource-monitor")
           .path,
       ]
-      let helper = resources.appending(path: "computer-control/t3-computer-control")
-      var computer: EngineComputerChannel?
-      if environment["FOX_ENGINE_TEST"] != "1", let channel = EngineComputerChannel(helper: helper, superAgent: superAgent) {
-        computer = channel
-        channel.window = computerWindow
-        channel.openPermissions = computerPermissions
-        channel.configure(process)
-        envelope["desktopComputerFd"] = 8
-        envelope["desktopComputerControlFd"] = 9
-        envelope["computerControlPath"] = helper.path
-      }
+      #if !FOX_STORE
+        let helper = resources.appending(path: "computer-control/t3-computer-control")
+        var computer: EngineComputerChannel?
+        if environment["FOX_ENGINE_TEST"] != "1", let channel = EngineComputerChannel(helper: helper, superAgent: superAgent) {
+          computer = channel
+          channel.window = computerWindow
+          channel.openPermissions = computerPermissions
+          channel.configure(process)
+          envelope["desktopComputerFd"] = 8
+          envelope["desktopComputerControlFd"] = 9
+          envelope["computerControlPath"] = helper.path
+        }
+      #endif
       // Write before spawn so a failed exec cannot cause SIGPIPE while transferring the envelope.
       try input.fileHandleForWriting.write(
         contentsOf: JSONSerialization.data(withJSONObject: envelope) + Data([10]))
       try input.fileHandleForWriting.close()
       process.standardInput = input
-      if computer == nil { process.standardOutput = log }
+      #if FOX_STORE
+        process.standardOutput = log
+      #else
+        if computer == nil { process.standardOutput = log }
+      #endif
       process.standardError = log
       try process.run()
-      computerChannel?.close()
-      computerChannel = computer
-      computer?.start()
+      #if !FOX_STORE
+        computerChannel?.close()
+        computerChannel = computer
+        computer?.start()
+      #endif
       child = process
       bootstrap = secret
       return process
@@ -473,8 +505,7 @@
       guard let process, process.isRunning, process.processIdentifier > 1 else { return }
       try markTerminalsForShutdown()
       // Only this Process instance can be signaled. A background host stops itself.
-      computerChannel?.close()
-      computerChannel = nil
+      closeComputerChannel()
       process.terminate()
       await Task { @MainActor in
         for _ in 0..<100 where process.isRunning {
@@ -484,6 +515,13 @@
       guard !process.isRunning else { throw EngineError.stopping }
       child = nil
       bootstrap = nil
+    }
+
+    private func closeComputerChannel() {
+      #if !FOX_STORE
+        computerChannel?.close()
+        computerChannel = nil
+      #endif
     }
 
     private func markTerminalsForShutdown() throws {
@@ -498,8 +536,7 @@
       if let child, child.isRunning, let folder = try? data {
         try? Data().write(to: folder.appending(path: "native-engine-keep-\(child.processIdentifier)"), options: .atomic)
       }
-      computerChannel?.close()
-      computerChannel = nil
+      closeComputerChannel()
       child?.terminationHandler = nil
       joinedExit?.cancel()
       joinedExit = nil

@@ -6,9 +6,11 @@ export class PtySpawnError extends Schema.TaggedError<PtySpawnError>()("PtySpawn
   adapter: Schema.String,
   shell: Schema.optional(Schema.String),
   attemptedShells: Schema.optional(Schema.Array(Schema.String)),
+  detail: Schema.optional(Schema.String),
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
+    if (this.detail !== undefined) return this.detail;
     const shell = this.shell === undefined ? "" : ` '${this.shell}'`;
     const attemptedShells =
       this.attemptedShells === undefined || this.attemptedShells.length === 0

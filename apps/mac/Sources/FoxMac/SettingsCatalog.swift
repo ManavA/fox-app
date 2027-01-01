@@ -103,7 +103,8 @@ extension Settings {
   ]
 
   func pageIsAvailable(_ page: Page) -> Bool {
-    Self.pages.contains(page) && (hostState.offersEngine || ![.localModels, .decisionEngine].contains(page))
+    Self.pages.contains(page) && (page != .permissions || workspace.owner?.offersTerminals != false)
+      && (hostState.offersEngine || ![.localModels, .decisionEngine].contains(page))
   }
 
   struct SearchResult {
@@ -303,18 +304,25 @@ extension Settings {
     #endif
   }
 
+  private static let notInTheSandbox: Set = ["Terminal font", "Terminal colors", "Readable terminal colors", "Terminal cursor",
+    "Cursor trail", "Smooth scrolling", "Flash copied text", "Color what you type", "Lines kept in a terminal",
+    "Ask before a risky paste", "Ask before closing several running terminals", "Option key as Alt", "Quick terminal",
+    "Terminal prefix key", "Keep terminals running when Fox restarts", "Super agent mode", "Computer control",
+    "Computer control for Codex"]
+
   static func searchResults(
-    _ value: String, keybindings: SettingsKeybindings? = nil, localized: Bool = false
+    _ value: String, keybindings: SettingsKeybindings? = nil, localized: Bool = false, terminals: Bool = true
   ) -> [SearchResult] {
     let terms = value.split(whereSeparator: \.isWhitespace)
     guard !terms.isEmpty else { return [] }
     var seen = Set<String>()
-    let shortcuts = keybindings?.keybindings.compactMap { rule in
+    let shortcuts = keybindings?.keybindings.filter { terminals || KeyboardShortcutRows.group($0.command) != "Terminal" }.compactMap { rule in
       seen.insert(rule.command).inserted
         ? SearchResult.row(.keyboard, rule.label, rule.shortcut.source + " " + rule.command) : nil
     } ?? []
     let all = searchableRows + shortcuts + pages.map { SearchResult($0, $0.rawValue) }
     return all.filter { item in
+      if !terminals, notInTheSandbox.contains(item.title) { return false }
       var words = [item.title, item.page.rawValue, item.keywords]
       if localized { words += [NativeStrings.text(item.title), NativeStrings.text(item.page.rawValue)] }
       let index = words.joined(separator: " ")

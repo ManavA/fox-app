@@ -71,6 +71,9 @@ if CommandLine.arguments.contains("--hidden-self-test") {
     do {
       #if FOX_STORE
         try await checkStore()
+        #if FOX_STORE_ENGINE
+          try await checkStoreEngine()
+        #endif
       #else
         try await checkDirect()
       #endif

@@ -571,6 +571,7 @@ extension Workspace {
 
   func attention(for pane: Pane) -> TabAttention? {
     if case .terminal(let chat, let id) = pane {
+      if lacksTerminals(chat) { return nil }
       if tabs.terminalLaunchFailures[pane] != nil || (panes[pane] ?? parked[pane])?.terminalStopped == true {
         return .failed
       }
@@ -936,7 +937,10 @@ extension Workspace {
   func requestPaneClose(_ pane: Pane) {
     guard tabs.containing(pane) != nil else { return }
     guard pane.terminalRef != nil else { closePane(pane); return }
-    if tabs.terminalLaunchFailures.removeValue(forKey: pane) != nil { removeTerminalPane(pane); return }
+    if tabs.terminalLaunchFailures.removeValue(forKey: pane) != nil || lacksTerminals(pane.chatID) {
+      removeTerminalPane(pane)
+      return
+    }
     closeTerminalGroup([pane])
   }
 

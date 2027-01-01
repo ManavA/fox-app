@@ -17,6 +17,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import { inAppSandbox, NO_INSTALL_DETAIL } from "../appSandbox.ts";
 import * as CodexInstallation from "./CodexInstallation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AntigravityInstallation from "./AntigravityInstallation.ts";
@@ -320,6 +321,12 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
   }
 
   const start = Effect.fn("ProviderInstallation.start")(function* (input: ProviderSetupInput) {
+    if (inAppSandbox())
+      return yield* new ProviderSetupError({
+        instanceId: input.instanceId,
+        operation: "install",
+        detail: NO_INSTALL_DETAIL,
+      });
     const { route } = yield* requireRoute(input.instanceId, "install", true);
     return yield* route.start.pipe(Effect.mapError(failure(input.instanceId)));
   });

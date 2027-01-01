@@ -39,21 +39,27 @@ final class TerminalLaunchPanel: Surface {
 
   required init?(coder: NSCoder) { fatalError() }
 
+  private func height(_ width: CGFloat) -> CGFloat {
+    ceil(detail.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: max(1, width), height: .greatestFiniteMagnitude)).height ?? 0)
+  }
+
   override func layout() {
     super.layout()
     let width = min(380, max(0, bounds.width - 32))
     let x = (bounds.width - width) / 2
     if let openChat {
-      let y = max(8, (bounds.height - 150) / 2)
+      let words = height(width)
+      let y = max(8, (bounds.height - words - 96) / 2)
       put(heading, x, y, width, 30)
-      put(detail, x, y + 36, width, 54)
+      put(detail, x, y + 36, width, words)
       let wide = max(82, ceil(retry.intrinsicContentSize.width) + 20)
-      put(retry, x, y + 94, wide, 30)
-      put(openChat, x + wide + 8, y + 94, max(150, ceil(openChat.intrinsicContentSize.width) + 20), 30)
+      put(retry, x, y + words + 46, wide, 30)
+      put(openChat, x + wide + 8, y + words + 46, max(150, ceil(openChat.intrinsicContentSize.width) + 20), 30)
     } else {
-      let y = max(0, bounds.height - 66)
-      put(detail, 12, y, bounds.width - 24, 32)
-      put(retry, 8, y + 34, 82, 28)
+      let words = height(bounds.width - 24)
+      let y = max(0, bounds.height - words - 42)
+      put(detail, 12, y, bounds.width - 24, words)
+      put(retry, 8, y + words + 6, max(82, ceil(retry.intrinsicContentSize.width) + 20), 28)
     }
   }
 }

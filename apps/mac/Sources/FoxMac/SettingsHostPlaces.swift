@@ -406,6 +406,9 @@ extension Settings {
     rows.item("Version", label.isEmpty ? "Development build" : label)
     #if FOX_STORE
       rows.item("Updates", "Delivered through the Mac App Store.")
+      #if FOX_STORE_ENGINE
+        rows.item("On this Mac", "This edition runs Codex in the folders you choose. Apple does not let it open terminals, control other apps, run other agents or work in the background after you quit. Connect to another computer with Fox for these.")
+      #endif
     #else
       if let updater = workspace.updater {
         let action: ActionButton
@@ -789,8 +792,10 @@ extension Settings {
     scope.toggle("continueThreadsAfterServerUpdate", "Continue chats after restarts",
       "After an update, a crash or a restart of the computer.", default: true)
     guard everywhere else { return }
-    scope.toggle("terminalHost", "Keep terminals running when Fox restarts",
-      "For terminals you open from now on.")
+    if workspace.owner?.offersTerminals != false {
+      scope.toggle("terminalHost", "Keep terminals running when Fox restarts",
+        "For terminals you open from now on.")
+    }
     rows.section("Background activity")
     let profiles = scope.values("backgroundActivity", field: "profile", default: .string("balanced"))
     let mixed = profiles.contains { $0 != profiles.first }

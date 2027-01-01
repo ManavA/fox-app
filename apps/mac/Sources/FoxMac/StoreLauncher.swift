@@ -22,6 +22,12 @@
     }
 
     var app: Application?
+    #if FOX_STORE_ENGINE
+      lazy var engine = Engine()
+      var access = FolderAccess.shared
+      private var recovery = EngineRecovery()
+      private var newFolder: URL?
+    #endif
     private let connectJoinNotices = ConnectJoinNotices()
     var pendingPromptLink: URL?
     var task: Task<Void, Never>?
@@ -44,6 +50,10 @@
       welcome.sample.run = { [weak self] in self?.sample() }
       welcome.pair = { [weak self] in self?.confirm($0) }
       welcome.cancel.run = { [weak self] in self?.showWelcome() }
+      #if FOX_STORE_ENGINE
+        welcome.useThisMac = { [weak self] in self?.useThisMac() }
+        engine.onExit = { [weak self] in self?.engineStopped() }
+      #endif
       welcome.resume = { [weak self] destination in
         guard let parts = URLComponents(url: destination.base, resolvingAgainstBaseURL: false),
           Destination.allows(parts)
@@ -59,12 +69,65 @@
 
     func resumeLast() {
       guard let last = recent.first else { return }
+      #if FOX_STORE_ENGINE
+        if last.local { useThisMac(); return }
+      #endif
       guard PlainAddress.accepted(last.base, in: defaults) else { ask(last.base, last); return }
       welcome.showReconnecting(last)
       connect(previous: last)
     }
 
+    #if FOX_STORE_ENGINE
+      func useThisMac() {
+        access.restore()
+        guard access.folders.isEmpty else { connect(local: true); return }
+        let panel = FolderAccess.panel()
+        panel.beginSheetModal(for: main) { [weak self] answer in
+          if answer == .OK, let folder = panel.url { self?.allow(folder) }
+        }
+      }
+
+      func allow(_ folder: URL) {
+        do {
+          try access.keep(folder)
+          newFolder = folder
+          connect(local: true)
+        } catch { welcome.showLocalProblem(error.localizedDescription) }
+      }
+
+      private func engineStopped() {
+        guard app == nil || app?.destination?.local == true else { return }
+        let pause = recovery.pause()
+        showWelcome()
+        if let pause { connect(local: true, delay: pause) }
+        else { welcome.showLocalProblem(NativeStrings.text("Fox stopped several times. Try again.")) }
+      }
+
+      /// The chosen folder becomes the first project, so the first chat has a place to work.
+      private func addNewFolder(_ controller: Application) {
+        guard let folder = newFolder else { return }
+        newFolder = nil
+        Task { [weak controller] in
+          for _ in 0..<100 {
+            guard let workspace = controller?.workspace else { return }
+            if workspace.hasShell, !workspace.shell.stale {
+              do {
+                let project = try await workspace.registerFolder(folder.path, on: nil, server: workspace.server)
+                let progress = FirstRunProgress(.standard)
+                if progress.isComplete { workspace.newChat(project.id) } else { progress.project = project.id }
+              } catch { workspace.report(error.localizedDescription) }
+              return
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+          }
+        }
+      }
+    #endif
+
     private func open(_ destination: Destination) {
+      #if FOX_STORE_ENGINE
+        if destination.local { useThisMac(); return }
+      #endif
       if PlainAddress.accepted(destination.base, in: defaults) { connect(previous: destination) }
       else { ask(destination.base, destination) }
     }
@@ -121,7 +184,7 @@
       main.appearance = nil
       main.contentMinSize = NSSize(width: 500, height: 610)
       main.contentView = welcome
-      welcome.reset(recent)
+      welcome.reset(recent.filter { !$0.local })
       let bar = NSMenu()
       let fox = NSMenu(title: clientName)
       bar.addItem(withTitle: clientName, action: nil, keyEquivalent: "").submenu = fox
@@ -154,24 +217,39 @@
     }
 
     /// One computer that does not answer must not keep the window with the others closed.
-    private func opening(_ state: ConnectionState, base: URL, previous: Destination?) -> Destination? {
-      if case .ready(let info) = state { return Destination(base: base, environmentID: info.environmentID, local: false) }
+    private func opening(_ state: ConnectionState, base: URL, previous: Destination?, local: Bool) -> Destination? {
+      if case .ready(let info) = state { return Destination(base: base, environmentID: info.environmentID, local: local) }
       guard let previous, state != .connecting, recent.contains(where: { $0.environmentID != previous.environmentID })
       else { return nil }
       return previous
     }
 
-    private func connect(previous: Destination? = nil, link: URL? = nil) {
+    private func connect(local: Bool = false, previous: Destination? = nil, link: URL? = nil, delay: Int = 0) {
       task?.cancel()
-      welcome.show(.connect)
-      welcome.note.stringValue = NativeStrings.text("Connecting…")
-      if store.waits { welcome.showKeychainWait(true, previous) }
+      #if FOX_STORE_ENGINE
+        if local { welcome.showStarting() }
+      #endif
+      if !local {
+        welcome.show(.connect)
+        welcome.note.stringValue = NativeStrings.text("Connecting…")
+        if store.waits { welcome.showKeychainWait(true, previous) }
+      }
       task = Task { [self] in
         do {
           let model = FoxModel(instanceId: "codex", model: "default")
           let server: RemoteServer
           let base: URL
-          if let link {
+          #if FOX_STORE_ENGINE
+            if delay > 0 { try await Task.sleep(for: .milliseconds(delay)) }
+            let host = local ? try await engine.start() : nil
+          #else
+            let host: (base: URL, environmentID: String, credential: FoxCredential)? = nil
+          #endif
+          if let host {
+            base = host.base
+            server = try RemoteServer(base: base, credential: host.credential, model: model,
+              expectedEnvironmentID: host.environmentID)
+          } else if let link {
             base = try Destination.origin(link)
             server = try RemoteServer(pairingLink: link, model: model, store: store)
           } else if let previous {
@@ -184,19 +262,22 @@
           }
           for await state in server.connection() {
             try Task.checkCancellation()
-            if app == nil, let destination = opening(state, base: base, previous: previous) {
+            if app == nil, let destination = opening(state, base: base, previous: previous, local: local) {
               let key = try? await store.workspaceKey(destination)
               try Task.checkCancellation()
-              recent = [destination] + recent.filter { $0.base != base && $0.environmentID != destination.environmentID }.prefix(15)
+              recent = [destination] + recent.filter { $0.base != base && !(local && $0.local) && $0.environmentID != destination.environmentID }.prefix(15)
               let screen = LastScreen.load(destination, store: store)?.1
               let controller = Application(
                 server: server, window: main,
                 destination: destination, workspaceKey: key, lastScreen: screen)
               controller.connectJoinNotices = connectJoinNotices
-              controller.pairedEnvironments = recent
+              controller.pairedEnvironments = recent.filter { !$0.local }
               controller.pairedSessionStore = store
               controller.waitsForHome = !state.isReady
-              controller.computersPaired = { [weak self] in self?.recent = $0 }
+              controller.computersPaired = { [weak self] in
+                guard let self else { return }
+                recent = recent.filter(\.local) + $0
+              }
               controller.openHome = { [weak self] peer in
                 self?.showWelcome()
                 self?.open(peer)
@@ -211,6 +292,9 @@
               app = controller
               controller.start()
               controller.offerFirstRun(upgraded: previous != nil)
+              #if FOX_STORE_ENGINE
+                if local { addNewFolder(controller) }
+              #endif
             }
             if let app {
               app.connection(state)
@@ -222,6 +306,16 @@
               }
               return
             }
+            #if FOX_STORE_ENGINE
+              if local {
+                switch state {
+                case .needsPairing, .failed:
+                  welcome.showLocalProblem(NativeStrings.text("Fox couldn’t open its local session. Try again."))
+                  return
+                case .waiting, .connecting, .ready: continue
+                }
+              }
+            #endif
             switch state {
             case .needsPairing:
               welcome.note.stringValue = NativeStrings.text("Create a fresh pairing link on this server and try again.")
@@ -234,6 +328,12 @@
             }
           }
         } catch {
+          #if FOX_STORE_ENGINE
+            if local {
+              if !Task.isCancelled { welcome.showLocalProblem(error.localizedDescription) }
+              return
+            }
+          #endif
           if !Task.isCancelled, previous.map(couldNotResume) != true {
             welcome.note.stringValue = NativeStrings.text("Couldn’t open the session. Unlock your Mac and try again.")
           }
@@ -249,7 +349,19 @@
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-      FileEdit.quit(sender, app?.workspace.s ?? Style(Preferences())) { .terminateNow }
+      FileEdit.quit(sender, app?.workspace.s ?? Style(Preferences())) { [weak self] in
+        #if FOX_STORE_ENGINE
+          if let self, engine.ownsRunningHost {
+            app?.saveOpenWorkspaces()
+            Task {
+              try? await engine.stop()
+              sender.reply(toApplicationShouldTerminate: true)
+            }
+            return .terminateLater
+          }
+        #endif
+        return .terminateNow
+      }
     }
 
     func applicationWillTerminate(_ notification: Notification) {

@@ -142,7 +142,8 @@ final class Settings: Surface, NSSearchFieldDelegate {
     let previous = NativeStrings.choice
     NativeStrings.choice = workspace.p.language
     defer { NativeStrings.choice = previous }
-    return Self.searchResults(search.stringValue, keybindings: workspace.sharedKeybindings, localized: true)
+    return Self.searchResults(search.stringValue, keybindings: workspace.sharedKeybindings, localized: true,
+      terminals: workspace.owner?.offersTerminals != false)
       .filter { pageIsAvailable($0.page) }
   }
 

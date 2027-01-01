@@ -121,12 +121,13 @@ enum KeyboardShortcutRows {
     return KeyboardShortcutDefaults.rules.filter { !bound.contains($0.command) } + rules
   }
 
-  @MainActor static func groups(config: SettingsKeybindings?, send: SendShortcut, search: String) -> [Group] {
+  @MainActor static func groups(config: SettingsKeybindings?, send: SendShortcut, search: String,
+    terminals: Bool = true) -> [Group] {
     let rules = Dictionary(grouping: resolved(config), by: \.command)
     let defaults = Dictionary(grouping: KeyboardShortcutDefaults.rules, by: \.command)
     let catalog = KeyboardShortcutDefaults.catalog.map(\.command)
     let extras = Set(rules.keys).subtracting(catalog)
-    let commands = catalog + extras.sorted()
+    let commands = (catalog + extras.sorted()).filter { terminals || group($0) != "Terminal" }
     let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
     var rows: [Row] = []
     for command in commands {

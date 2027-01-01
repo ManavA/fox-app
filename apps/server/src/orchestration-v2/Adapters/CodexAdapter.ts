@@ -2,6 +2,7 @@ import {
   nativeProgramResumeArgs,
   ThreadTerminalUnavailableError,
 } from "@t3tools/contracts/terminal";
+import { inAppSandbox } from "../../appSandbox.ts";
 import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
 import { makeCodexFoxSkills } from "./codexFoxSkills.ts";
 import {
@@ -894,11 +895,27 @@ const isProviderAdapterRuntimeRequestResponseError = Schema.is(
   ProviderAdapter.ProviderAdapterRuntimeRequestResponseError,
 );
 
-function codexRuntimeModeTurnDefaults(runtimeMode: RuntimeMode): {
+interface CodexTurnDefaults {
   readonly approvalPolicy: CodexSchema.V2AskForApproval;
   readonly approvalsReviewer: CodexSchema.V2ApprovalsReviewer;
   readonly sandboxPolicy: CodexSchema.V2SandboxPolicy;
-} {
+}
+
+export function codexRuntimeModeTurnDefaults(
+  runtimeMode: RuntimeMode,
+  appSandbox = inAppSandbox(),
+): CodexTurnDefaults {
+  const defaults = codexOwnSandboxTurnDefaults(runtimeMode);
+  if (!appSandbox || defaults.sandboxPolicy.type === "dangerFullAccess") return defaults;
+  // Codex cannot start its sandbox inside the App Sandbox, so it asks before it acts instead.
+  return {
+    ...defaults,
+    approvalPolicy: "untrusted",
+    sandboxPolicy: { type: "externalSandbox", networkAccess: "enabled" },
+  };
+}
+
+function codexOwnSandboxTurnDefaults(runtimeMode: RuntimeMode): CodexTurnDefaults {
   switch (runtimeMode) {
     case "approval-required":
       return {

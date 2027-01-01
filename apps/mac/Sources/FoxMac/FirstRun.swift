@@ -178,7 +178,11 @@ enum FirstRunMeasures {
       superAgentFlow = preview ? nil : app.localSetup?.superAgent
     #endif
     #if FOX_STORE
-      steps = [.look, .done]
+      #if FOX_STORE_ENGINE
+        steps = app.destination?.local == true ? [.look, .agents, .done] : [.look, .done]
+      #else
+        steps = [.look, .done]
+      #endif
     #else
       let hasPhone = app.destination?.local == true || preview
       steps = Step.allCases.filter { ($0 != .permissions || hasPermissions) && ($0 != .phone || hasPhone) }
@@ -297,7 +301,7 @@ enum FirstRunMeasures {
       return use
     case .work: return text("Continue the projects and chats you started in other apps.")
     case .phone: return text("Follow your agents and answer them from your phone or tablet.")
-    case .done: return text("Three keys worth knowing.")
+    case .done: return text(app?.offersTerminals == false ? "Two keys worth knowing." : "Three keys worth knowing.")
     }
   }
 
@@ -612,6 +616,13 @@ enum FirstRunMeasures {
       }
     #endif
     let card = SoftCard(style)
+    #if FOX_STORE_ENGINE
+      if app?.destination?.local == true {
+        let signIn = StoreSignIn(style, server: app?.workspace.server as? RemoteServer)
+        card.add(signIn)
+        return card
+      }
+    #endif
     for provider in app?.workspace.providers ?? [] {
       let space = Surface()
       space.setContentHuggingPriority(.init(1), for: .horizontal)
@@ -1064,6 +1075,7 @@ enum FirstRunMeasures {
     super.init(frame: .zero)
     stringValue = title
     self.font = font
+    alignment = .center
     textColor = color
     isEditable = false
     isSelectable = false

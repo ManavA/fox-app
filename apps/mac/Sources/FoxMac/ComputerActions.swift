@@ -378,6 +378,7 @@ extension Application {
       $0.paused = nil
     }
     computersPaired?(pairedEnvironments)
+    if runsInTheAppSandbox { refreshCommands() }
     addComputer(peer, paused: false) { server }
   }
 
@@ -485,6 +486,7 @@ extension Application {
     savedRecords.removeAll { $0.environmentID == id }
     if destination != nil { computerRecords = savedRecords }
     computersPaired?(pairedEnvironments)
+    if runsInTheAppSandbox { refreshCommands() }
     let store = pairedSessionStore, peer = computer.destination
     Task {
       try? await raw?.signOut()
@@ -509,6 +511,7 @@ extension Application {
       LastScreen.forget(destination)
     }
     computersPaired?(pairedEnvironments)
+    if runsInTheAppSandbox { refreshCommands() }
     let store = pairedSessionStore, server = workspace.server as? RemoteServer
     Task { [weak self] in
       guard let self, let store, let key = try? await store.workspaceKey(next.destination),

@@ -12,6 +12,7 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
 
+import { inAppSandbox } from "../appSandbox.ts";
 import { mapSettingsSecrets } from "../settingsSecrets.ts";
 
 const encodeSettings = Schema.encodeSync(ServerSettings);
@@ -199,14 +200,22 @@ export interface ManagedSettings {
     | undefined;
 }
 
-export const unmanagedSettings: ManagedSettings = {
-  keepStored: undefined,
-  withDefaults: (persisted) => persisted,
-  defaults: DEFAULT_SERVER_SETTINGS,
-  applyLocks: (settings) => settings,
-  vetWrite: (_current, next) => ({ _tag: "Allowed", settings: next }),
-  lockedPaths: [],
+// Codex cannot use its own sandbox inside Apple's App Sandbox, so new chats ask first there.
+export const makeUnmanagedSettings = (appSandbox: boolean): ManagedSettings => {
+  const edition: Partial<ServerSettings> = appSandbox
+    ? { defaultRuntimeMode: "approval-required" }
+    : {};
+  return {
+    keepStored: undefined,
+    withDefaults: (persisted) => fillMissing(persisted, edition),
+    defaults: { ...DEFAULT_SERVER_SETTINGS, ...edition },
+    applyLocks: (settings) => settings,
+    vetWrite: (_current, next) => ({ _tag: "Allowed", settings: next }),
+    lockedPaths: [],
+  };
 };
+
+export const unmanagedSettings = makeUnmanagedSettings(inAppSandbox());
 
 interface Entry {
   readonly path: string;

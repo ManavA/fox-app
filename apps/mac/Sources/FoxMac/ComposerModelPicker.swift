@@ -243,6 +243,7 @@ struct ModelPickerSection: Identifiable {
   var notifyAdjustment: (String) -> Void = { _ in }
   let choose: (FoxModel) -> Void
   let setUp: () -> Void
+  var signIn: ((Provider) -> Void)? = nil
   let saveFavorites: (Set<String>, String) -> Void
   let saveDefault: (FoxModel, Provider.Model) -> Void
   let savedOptions: (String, String) -> [ModelSetting]?
@@ -331,12 +332,17 @@ struct ModelPickerSection: Identifiable {
   var initialHeight: CGFloat {
     let agent = catalog.first { $0.instanceId == selection?.instanceId } ?? catalog.first
     let model = agent?.pickerModel(selection?.model ?? "")
+    let rail = CGFloat(showsRail ? shownAgents.count : 0) * 34
+    if let agent, agent.pickerStatus != nil, favorites.isEmpty, recent.isEmpty, multiple == nil {
+      let lines = CGFloat((online ? 1 : 0) + (online && signsIn(agent) ? 1 : 0))
+      let offline: CGFloat = online ? 0 : 50
+      return (showsSearch ? 44 : 5) + max(max(24, style.size + 5) + lines * rowHeight + offline + Overlay.inset, rail)
+    }
     let most = shownAgents.map { agent in agent.models.count { $0.isLegacy != true } }.max() ?? 0
     let promoted = data.entries.count { $0.available && favorites.contains($0.id) } + data.recent(recent).count
     let headings = CGFloat(1 + (favorites.isEmpty ? 0 : 1) + (recent.isEmpty ? 0 : 1)) * 32
     let footer: CGFloat = multiple != nil || model != nil ? footerHeight(model) : 0
     let rows = CGFloat(most + promoted + 1) * rowHeight
-    let rail = CGFloat(showsRail ? shownAgents.count : 0) * 34
     return min(ModelPickerPlacement.height, max(200, (showsSearch ? 44 : 6) + max(rows + headings + 12, rail) + footer))
   }
 
@@ -564,6 +570,12 @@ struct ModelPickerSection: Identifiable {
           }
           if online && (catalog.isEmpty || sections.contains(where: { $0.status != nil })
             || provider?.models.isEmpty == true || provider?.updateRequiredModels?.isEmpty == false) {
+            if let provider, signsIn(provider) {
+              linkRow(signInTitle(provider), "person.crop.circle") {
+                close()
+                signIn?(provider)
+              }
+            }
             linkRow("Open agent settings", "arrow.up.right")
           }
           else if online && !searching { linkRow("Set up another agent", "plus") }
@@ -578,6 +590,15 @@ struct ModelPickerSection: Identifiable {
         if let value { proxy.scrollTo(value) }
       }
     }
+  }
+
+  private func signsIn(_ agent: Provider) -> Bool {
+    signIn != nil && !searching && agent.auth?.status == "unauthenticated" && agent.enabled != false && agent.installed != false
+  }
+
+  private func signInTitle(_ agent: Provider) -> String {
+    agent.driver == "codex" ? "Sign in with ChatGPT"
+      : NativeStrings.text("Sign in to %@").replacingOccurrences(of: "%@", with: agent.title)
   }
 
   private func linkRow(_ title: String, _ symbol: String, action: (() -> Void)? = nil) -> some View {
