@@ -212,6 +212,8 @@ export interface McpInvocationScope {
   readonly superAgent?: boolean;
   /** The calling thread is a chat of a Bot, which keeps notes. */
   readonly bot?: boolean;
+  /** The calling thread is Commander's home chat. */
+  readonly commander?: boolean;
   /** True while Labs → Thread groups is on here; `/mcp` reads it per request. Unset is off. */
   readonly threadGroups?: boolean;
   /**
@@ -296,6 +298,13 @@ export const botsOnly = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope === undefined || (scope.thread !== undefined && scope.bot === true);
+};
+
+/** Keep the draft-only planning tool in Commander's own chat. */
+export const commanderOnly = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope === undefined || scope.commander === true;
 };
 
 /** Agent groups: hidden from a worker that may start no workers of its own. */

@@ -1,11 +1,13 @@
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { commitFiles, makeCommanderMachine } from "../../../../testkit/CommanderFixtures.ts";
+import { BotChats } from "../../../bots/BotChats.ts";
 import * as Commander from "../../../commander/Commander.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -13,25 +15,53 @@ import * as McpToolAccessTestkit from "../../McpToolAccess.testkit.ts";
 import * as CommanderHandlers from "./handlers.ts";
 import { CommanderToolkit } from "./tools.ts";
 
-const call = (input: { readonly [key: string]: Schema.Json }) =>
+const threadCaller = {
+  threadId: ThreadId.make("thread:commander"),
+  providerSessionId: "provider-session:commander",
+  providerInstanceId: ProviderInstanceId.make("codex"),
+};
+const call = (
+  input: { readonly [key: string]: Schema.Json },
+  name: "t3_plan" | "t3_commander_plan" = "t3_plan",
+) =>
   Effect.gen(function* () {
     const toolkit = yield* CommanderToolkit;
-    return yield* toolkit.handle("t3_plan", input as never).pipe(
+    return yield* toolkit.handle(name, input as never).pipe(
       Stream.unwrap,
       Stream.runCollect,
       Effect.map((parts) => parts.at(-1)?.result as Record<string, unknown>),
     );
   });
-const as = (access: "full-access" | "approval-required") =>
+const as = (access: "full-access" | "approval-required", commander?: boolean) =>
   McpToolAccess.HandlersLayer.layer(CommanderHandlers.layer).pipe(
     Layer.provideMerge(
-      Layer.merge(
+      Layer.mergeAll(
         McpToolAccessTestkit.liveThreadsLayer,
+        Layer.succeed(BotChats, {
+          of: () =>
+            Effect.succeed(
+              commander === true
+                ? {
+                    botId: "commander",
+                    kind: "commander",
+                    name: "Commander",
+                    role: "",
+                    notes: "",
+                    mode: "approval-required",
+                    taskId: null,
+                    own: true,
+                  }
+                : null,
+            ),
+        }),
         Layer.succeed(McpInvocationContext.McpInvocationContext, {
           environmentId: EnvironmentId.make("environment:plans"),
           requestNamespace: "client:plans",
-          thread: undefined,
-          client: { sessionId: "session-1", label: "fox-app CLI", access },
+          thread: commander === undefined ? undefined : threadCaller,
+          client:
+            commander === undefined
+              ? { sessionId: "session-1", label: "fox-app CLI", access }
+              : undefined,
           capabilities: new Set(["orchestration"] as const),
           issuedAt: 0,
         }),
@@ -77,6 +107,38 @@ it.live("an agent drafts, changes and stops a plan, and has no way to try it or 
       expect(plans).toMatchObject([
         { planId, state: "draft", version: 2, approved: null, runs: [] },
       ]);
+    }).pipe(Effect.provide(machine.server()));
+  }),
+);
+
+it.live("a supervised Commander can draft only an inactive plan in its own chat", () =>
+  Effect.gen(function* () {
+    const machine = yield* makeCommanderMachine({
+      library: { "a.txt": "1" },
+      apps: { shop: { "app.test.mjs": "" } },
+    });
+    const plan = machine.body as never;
+    yield* Effect.gen(function* () {
+      const invoke = (input: Parameters<typeof call>[0], own: boolean) =>
+        call(input, "t3_commander_plan").pipe(Effect.provide(as("approval-required", own)));
+      expect(yield* invoke({ action: "help" }, true)).toHaveProperty("help");
+      expect(yield* invoke({ action: "draft", plan }, false)).toHaveProperty(
+        "_tag",
+        "OrchestratorMcpFailure",
+      );
+      const drafted = yield* invoke({ action: "draft", plan }, true);
+      expect(drafted.plan).toMatchObject({
+        state: "draft",
+        approved: null,
+        threadId: threadCaller.threadId,
+        runs: [],
+      });
+      const { planId } = drafted.plan as { planId: string };
+      expect(yield* invoke({ action: "show", planId }, true)).toMatchObject({ plan: { planId } });
+      expect(yield* invoke({ action: "list" }, true)).toMatchObject({ plans: [{ planId }] });
+      for (const action of ["change", "off", "try", "approve"]) {
+        expect(yield* invoke({ action, planId }, true)).toHaveProperty("_tag", "AiError");
+      }
     }).pipe(Effect.provide(machine.server()));
   }),
 );

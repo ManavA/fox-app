@@ -1,3 +1,4 @@
+import { PlanError } from "@t3tools/contracts/commander";
 import type { AgentProgramsAnswer } from "@t3tools/contracts/agentPrograms";
 import type { Swarm, SwarmListResult } from "@t3tools/contracts/swarm";
 import { holdsUpdate } from "./background/memoryWork.ts";
@@ -4086,6 +4087,7 @@ const layerWsRpc = (
         const currentSessionId = currentSession.sessionId;
         const sql = yield* SqlClient.SqlClient;
         const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+        const bots = yield* Bots.Bots;
         const intakeContext = yield* Effect.context<
           | ThreadManagementService.ThreadManagementService
           | ThreadLaunchService.ThreadLaunchService
@@ -4590,6 +4592,28 @@ const layerWsRpc = (
                           : { reuseExistingThread: input.reuseExistingThread }),
                         projectId: input.projectId,
                         title: input.title,
+                        ...(input.registerCommander !== true || input.reuseExistingThread === true
+                          ? {}
+                          : {
+                              onThreadCreated: (threadId: ThreadId) =>
+                                bots
+                                  .act(
+                                    { action: "make-commander", threadId },
+                                    currentSession,
+                                    Effect.succeed("Fox"),
+                                  )
+                                  .pipe(
+                                    Effect.filterOrFail(
+                                      (bot) => bot?.homeThreadId === threadId,
+                                      () =>
+                                        new PlanError({
+                                          code: "invalid",
+                                          detail: "Commander already has a chat.",
+                                        }),
+                                    ),
+                                    Effect.asVoid,
+                                  ),
+                            }),
                         ...(input.generateTitle === undefined
                           ? {}
                           : { generateTitle: input.generateTitle }),

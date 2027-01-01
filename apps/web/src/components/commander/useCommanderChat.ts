@@ -27,7 +27,10 @@ export function useCommanderEnvironment(wanted: EnvironmentId | null) {
   return supported && canAct ? environmentId : null;
 }
 
-const COMMANDER_PROMPT = msg(
+export const COMMANDER_PROMPT = msg(
+  "You are my Commander. Use t3_project_list to find the projects and t3_commander_plan to get help, list or show plans, and save a new draft. If the plan tool is unavailable, use `fox-app plan draft --help` for the format. Choose the source branch, agent, model and project checks. Save an inactive draft and show me its card. Only I can Try once or turn it on. Write a plan for this request: ",
+);
+const OLD_COMMANDER_PROMPT = msg(
   "You are my Commander. Use the fox-dev commander skill, or read `fox-app plan --help`. Write a plan for this and show it to me: ",
 );
 
@@ -49,8 +52,12 @@ export function useNameCommander() {
   const rename = useAtomCommand(threadEnvironment.updateMetadata, { reportFailure: false });
   const act = useAtomCommand(orchestrationEnvironment.bot.act, { reportFailure: false });
   const { pinThread } = useThreadActions();
-  return (thread: ScopedThreadRef, sent: string) => {
-    if (!sent.startsWith(m(COMMANDER_PROMPT).trim())) return;
+  const isCommanderRequest = (sent: string) =>
+    sent.startsWith(m(COMMANDER_PROMPT).trim()) || sent.startsWith(m(OLD_COMMANDER_PROMPT).trim());
+  const shouldRegisterCommander = (environmentId: EnvironmentId, sent: string) =>
+    isCommanderRequest(sent) && hasBots(environmentId) && commanderOf(environmentId) === undefined;
+  const nameCommander = (thread: ScopedThreadRef, sent: string) => {
+    if (!isCommanderRequest(sent)) return;
     if (commanderOf(thread.environmentId) !== undefined) return;
     if (hasBots(thread.environmentId)) {
       void act({
@@ -65,6 +72,7 @@ export function useNameCommander() {
     });
     void pinThread(thread);
   };
+  return { nameCommander, shouldRegisterCommander };
 }
 
 /** Opens the Commander chat of a computer, or a draft of it when there is none yet. */

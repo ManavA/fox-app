@@ -452,6 +452,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
         fullAccess: mode === "full-access",
         deepestWorker: depth >= depthLimit,
         bot: bot?.own === true,
+        commander:
+          thread.subagent !== true && bot?.kind === "commander" && bot.own && bot.taskId === null,
       };
     },
     Effect.orElseSucceed(() => ({})),
@@ -2294,6 +2296,12 @@ const layerDeferredListing = McpServer.visibility(
         !CODEX_DIRECT_ONLY_T3_TOOL_SET.has(target)
       ) {
         return false;
+      }
+      if (
+        Option.getOrUndefined(scope)?.commander === true &&
+        (target === "t3_commander_plan" || target === "t3_project_list")
+      ) {
+        return true;
       }
       const mode = parseMcpToolExposureMode(headers[MCP_TOOL_EXPOSURE_HEADER]);
       if (mode === undefined || providerSessionId === undefined) {
