@@ -5,7 +5,7 @@ import FoxKit
 extension Tour {
   struct PlanPlace { let computer: String?; let sample: Bool }
 
-  static let plans = TourStep("Your plans are here. In Commander you say which change should go into which projects. Read each plan first: only you can turn it on.", .plans)
+  static let plans = TourStep("Press a plan to read it. It runs only after you turn it on.", .plans)
 
   /// The computer whose plans the card shows. One that can make the sample comes first.
   static func planPlace(_ workspace: Workspace) -> PlanPlace? {
@@ -157,12 +157,26 @@ extension Tour {
     }
   }
 
-  /// A plan that is on has another button than one that is off.
+  var planFoot: NSView? {
+    guard let plan, let page = app?.workspace.page as? CommanderPage else { return nil }
+    return (page.details.first(where: { $0.id == plan })?.view as? PlanView)?.foot
+  }
+
+  /// The words with the name that the button has now. A plan that is on has another button than one that is off.
   func words(of step: TourStep) -> String {
+    if [.split, .model, .permission].contains(step.place), let name = target(step.place).flatMap({ shownName($0) }) {
+      return said(step.text, [name] + step.names.dropFirst().map { NativeStrings.text($0) })
+    }
     guard step.place == .planOn, let plan, let page = app?.workspace.page as? CommanderPage,
       let view = page.details.first(where: { $0.id == plan })?.view as? PlanView,
       view.control("Turn on") == nil, view.control("Turn off") != nil else { return step.words }
-    return said("The plan is on. Leave it on for the next step. “%1$@” stops it at any time.", NativeStrings.text("Turn off"))
+    return said("The plan is on, so leave it on for the next step. “%1$@” stops it at any time.", NativeStrings.text("Turn off"))
+  }
+
+  private func shownName(_ view: NSView) -> String? {
+    let name = (view as? SidebarAction).map { $0.label.isHidden ? "" : $0.label.stringValue } ?? (view as? NSButton)?.title ?? ""
+    let plain = name.trimmingCharacters(in: .whitespaces)
+    return plain.isEmpty || (view as? NSButton)?.imagePosition == .imageOnly ? nil : plain
   }
 
   static let noButton = "If you do not see the button, open the plan. An app that Fox does not know may not do this: use the Fox window on the computer, or ask for permission in the plan."

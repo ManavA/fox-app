@@ -20,6 +20,7 @@ import AppKit
   private var fits: ((CGFloat) -> CGFloat)?
   private var closeButton: ActionButton?
   private var heading: NSTextField?
+  private(set) var coach: TourPageCoach?
 
   init(_ tour: Tour, style: Style, content: Content) {
     self.tour = tour
@@ -59,6 +60,11 @@ import AppKit
     NSAccessibility.post(element: heading, notification: .layoutChanged)
   }
 
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    if window == nil { coach?.stop() }
+  }
+
   func update(_ style: Style) {
     self.style = style
     draw()
@@ -78,6 +84,8 @@ import AppKit
     let place = scroll.contentView.bounds.minY
     let focused = tiles.first { window?.firstResponder === $0.show }?.card.id
     tiles = []
+    coach?.stop()
+    coach = nil
     paint(style.canvas)
     appearance = style.appearance
     body.removeFromSuperview()
@@ -90,6 +98,7 @@ import AppKit
     case .ask, .changes, .card: drawExample()
     }
     let close = SoftCloseButton(NativeStrings.text("Close"), style: style) { [weak self] in self?.pressedClose() }
+    close.layer?.zPosition = 501
     addSubview(close)
     closeButton = close
     needsLayout = true
@@ -159,62 +168,51 @@ import AppKit
     let count, name: String, step: TourExample.State
     switch content {
     case .ask: (count, name, step) = ("1", "Ask an agent", old ?? .ready)
-    case .changes: (count, name, step) = ("2", "Look at the change", old ?? .answered)
+    case .changes: (count, name, step) = ("2", "See what changed", old ?? .answered)
     case .card(let card, _): (count, name, step) = ("", card.title, old ?? .answered)
     default: return
     }
-    let number = words(count.isEmpty ? "" : NativeStrings.format("%1$@ of %2$@", count, "3"), 12)
-    let heading = title(name)
-    self.heading = heading
-    let line = words("")
+    let isWalk = !count.isEmpty, asks = count == "1"
     let chat = TourExample(style, state: step)
     example = chat
-    let isWalk = count.isEmpty == false
-    let onward = button(isWalk ? "Next" : "Done", .primary) { [weak self] in
-      guard let self else { return }
-      isWalk ? tour.walkOn() : tour.next()
-    }
-    let leave = button(isWalk ? "Skip" : "Back to the list", .plain) { [weak self] in
-      guard let self else { return }
-      isWalk ? tour.skip() : tour.openList()
-    }
-    for label in [number, heading, line] { label.alignment = .center }
-    for view in [number, heading, line, chat, onward, leave] { body.addSubview(view) }
-    let asks = count == "1"
-    chat.changed = { [weak self, weak chat, weak line, weak onward] in
-      guard let self, let chat, let line, let onward else { return }
-      let text = switch chat.state {
-      case .ready: "Press send. A recorded run answers, marked \"%1$@\". It costs nothing."
-      case .working: "The agent is still working. A button for its changes comes when a file changed."
-      case .answered where asks: "The agent has answered. Next you see what it changed."
-      case .answered: "Press the marked button. It shows what this chat changed."
-      case .open, .undone: "Green lines are new, red lines are gone. The arrow beside the file takes the change back."
-      }
-      line.stringValue = said(text, NativeStrings.text("Example"))
-      onward.isEnabled = asks ? chat.state == .answered : [.open, .undone].contains(chat.state)
-      onward.keyEquivalent = onward.isEnabled ? "\r" : ""
-      NSAccessibility.post(element: line, notification: .announcementRequested, userInfo: [
-        .announcement: line.stringValue, .priority: NSAccessibilityPriorityLevel.medium.rawValue,
-      ])
-      needsLayout = true
-    }
     chat.offersChanges = !asks
-    chat.changed?()
-    fits = { [weak self] width in
-      guard let self else { return 0 }
-      var y: CGFloat = 0
-      if isWalk { body.put(number, 0, 0, width, 16); y = 22 }
-      let top = height(heading, width)
-      body.put(heading, 0, y, width, top)
-      y += top + 8
-      let lines = height(line, width)
-      body.put(line, 0, y, width, max(38, lines))
-      y += max(38, lines) + 16
-      let room = chat.height(for: width)
-      body.put(chat, 0, y, width, room)
-      y += room + 20
-      return y + place([onward, leave], y: y, width: width)
+    body.addSubview(chat)
+    let coach = TourPageCoach(style, title: NativeStrings.text(name), words: "",
+      count: isWalk ? NativeStrings.format("%1$@ of %2$@", count, "3") : "", onward: isWalk ? "Next" : "Done", leave: "Skip", back: isWalk && !asks)
+    coach.example = chat
+    coach.onward.run = { [weak self] in isWalk ? self?.tour.walkOn() : self?.tour.next() }
+    coach.leave.run = { [weak self] in self?.tour.escape() }
+    coach.back?.run = { [weak self] in self?.tour.back() }
+    coach.press = { [weak chat] in (chat?.target as? SoftButton)?.run?() }
+    self.coach = coach
+    heading = coach.title
+    chat.changed = { [weak self, weak chat, weak coach] in
+      guard let self, let chat, let coach else { return }
+      let (text, names): (String, [String]) = switch chat.state {
+      case .ready: ("Press “%1$@”. A recorded agent answers, so nothing is sent and nothing is paid.", ["Send"])
+      case .working: ("Wait a moment. The agent is changing a file.", [])
+      case .answered where asks: ("Press “%1$@”. The agent has answered, and you see what it changed.", ["Next"])
+      case .answered: ("Press “%1$@”. Green lines are new, red lines are gone.", ["Changes"])
+      case .open: ("Press “%1$@” to take the change back. Press “%2$@” to go on.", ["Undo this file", isWalk ? "Next" : "Done"])
+      case .undone: ("Press “%1$@” to bring the change back. Press “%2$@” to go on.", ["Restore", isWalk ? "Next" : "Done"])
+      }
+      let words = said(text, names.map { NativeStrings.text($0) })
+      let isNew = !coach.words.isEmpty && coach.words != words
+      coach.text.stringValue = words
+      coach.onward.isEnabled = asks ? chat.state == .answered : [.open, .undone].contains(chat.state)
+      if isNew { coach.announce(words) }
+      needsLayout = true
+      layoutSubtreeIfNeeded()
+      chat.target.scrollToVisible(chat.target.bounds.insetBy(dx: 0, dy: -12))
+      coach.needsLayout = true
     }
+    fits = { [weak self] width in
+      let room = chat.height(for: width)
+      self?.body.put(chat, 0, 0, width, room)
+      return room
+    }
+    coach.start(in: self)
+    chat.changed?()
   }
 
   // MARK: The end of the short walk
@@ -331,7 +329,17 @@ import AppKit
     let tall = max(bounds.height, high + 2 * edge)
     document.frame = NSRect(x: 0, y: 0, width: bounds.width, height: tall)
     document.put(body, floor((bounds.width - width) / 2), content.isList ? edge : floor((tall - high) / 2), width, high)
+    coach?.needsLayout = true
   }
+}
+
+/// The card beside the recorded example.
+@MainActor final class TourPageCoach: TourCoach {
+  weak var example: TourExample?
+
+  override func marked() -> NSRect? { example.map { convert($0.target.shownPart, from: $0.target) } }
+  override func kept() -> [NSRect] { [NSRect(x: bounds.width - 50, y: 0, width: 50, height: 46)] }
+  override func spared() -> [NSRect] { example?.reading.map { convert($0.bounds, from: $0) } ?? [] }
 }
 
 /// One feature on the page.

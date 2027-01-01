@@ -102,8 +102,8 @@ actor TourPlanServer: FoxServer, ProjectSettingsHost, PlansHost {
     try await soon("Try once is marked") { ticked(tour)?.ringFrame != nil }
     #expect(tour.guide?.words.contains("“Try once”") == true)
     #expect(tour.target(.planTry)?.accessibilityLabel() == "Try once")
-    let guide = try #require(ticked(tour)), body = try #require(tour.planTarget(.plan))
-    #expect(!guide.panelFrame.intersects(guide.convert(body.bounds, from: body)))
+    let guide = try #require(ticked(tour)), mark = try #require(guide.ringFrame)
+    #expect(guide.side != nil && !guide.panelFrame.intersects(mark))
     tour.next()
     _ = ticked(tour)
     #expect(tour.guide?.words.contains("“Turn on”") == true && tour.target(.planOn)?.accessibilityLabel() == "Turn on")
@@ -118,7 +118,9 @@ actor TourPlanServer: FoxServer, ProjectSettingsHost, PlansHost {
     defer { withExtendedLifetime(app6) {} }
     tour.open(try card(tour), at: 1)
     try await soon("the words are there") { ticked(tour)?.lostWords?.contains("ask for permission in the plan") == true }
-    #expect(tour.guide?.ringFrame == nil)
+    #expect(tour.target(.planTry) == nil)
+    let guide = try #require(tour.guide), foot = try #require(tour.planFoot)
+    #expect(guide.ringFrame == guide.convert(foot.shownPart, from: foot))
   }
 
   @Test func thePricesChangeFromTheLastStep() async throws {

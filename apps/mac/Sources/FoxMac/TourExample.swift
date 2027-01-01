@@ -21,7 +21,7 @@ import AppKit
   let send, changes, undo: SoftButton
   private let mark: SoftStatus
   private let project, asked, step, answered, draft, name: NSTextField
-  private let bubble = Surface(), box = Surface(), diff = Surface(), ring = Surface()
+  private let bubble = Surface(), box = Surface(), diff = Surface()
   private let rows: [NSTextField]
   private var run: Task<Void, Never>?
   private let edge: CGFloat = 16
@@ -50,13 +50,10 @@ import AppKit
     bubble.paint(style.softAccent, style.corner(12))
     box.paint(style.composerSurface, style.corner(14), style.composerLine)
     diff.paint(style.canvas, style.corner(8), style.softLine)
-    ring.paint(.clear, style.corner(16), style.accent)
-    ring.layer?.borderWidth = 2
-    ring.setAccessibilityElement(false)
     bubble.addSubview(asked)
     for view in [draft, send] { box.addSubview(view) }
     for view in [name, undo] + rows { diff.addSubview(view) }
-    for view in [mark, project, bubble, step, answered, changes, diff, box, ring] { addSubview(view) }
+    for view in [mark, project, bubble, step, answered, changes, diff, box] { addSubview(view) }
     send.run = { [weak self] in self?.play() }
     changes.run = { [weak self] in self?.showChanges() }
     undo.run = { [weak self] in self?.turnBack() }
@@ -74,6 +71,18 @@ import AppKit
     super.viewDidMoveToWindow()
     if window == nil { run?.cancel() }
   }
+
+  /// What the person presses or looks at now.
+  var target: NSView {
+    switch state {
+    case .ready: send
+    case .working: step
+    case .answered: offersChanges ? changes : answered
+    case .open, .undone: diff
+    }
+  }
+  /// What should stay readable beside it.
+  var reading: [NSView] { ([bubble, step, answered, changes, diff, draft] as [NSView]).filter { !$0.isHiddenOrHasHiddenAncestor && $0 !== target } }
 
   private func play() {
     guard state == .ready else { return }
@@ -100,7 +109,6 @@ import AppKit
     changes.isHidden = !answers || !offersChanges
     diff.isHidden = !opened
     box.isHidden = state != .ready
-    send.keyEquivalent = state == .ready ? "\r" : ""
     let undone = state == .undone
     undo.title = "↩ " + NativeStrings.text(undone ? "Restore" : "Undo this file")
     undo.setAccessibilityLabel(NativeStrings.text(undone ? "Restore" : "Undo this file"))
@@ -112,7 +120,6 @@ import AppKit
       label.isHidden = undone && line.0 == "+"
       if line.0 == "-" { label.stringValue = (undone ? "   " : " - ") + line.1 }
     }
-    ring.isHidden = state == .working || opened || state == .answered && !offersChanges
     needsLayout = true
     superview?.superview?.superview?.superview?.needsLayout = true
   }
@@ -147,7 +154,6 @@ import AppKit
     y += words + 12
     let button = min(room, changes.intrinsicContentSize.width)
     put(changes, edge, y, button, 24)
-    if state == .answered { put(ring, edge - 4, y - 4, button + 8, 32) }
     y += 36
     put(diff, edge, y, room, 34 + 80 + 8)
     let back = min(room - 120, undo.intrinsicContentSize.width)
@@ -164,8 +170,5 @@ import AppKit
     put(box, edge, bounds.height - edge - high, room, high)
     box.put(draft, 14, floor((high - text) / 2), room - button2 - 36, text)
     box.put(send, room - button2 - 12, floor((high - 30) / 2), button2, 30)
-    if state == .ready {
-      put(ring, edge + room - button2 - 16, bounds.height - edge - high + floor((high - 30) / 2) - 4, button2 + 8, 38)
-    }
   }
 }

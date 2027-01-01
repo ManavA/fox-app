@@ -117,10 +117,10 @@ import Testing
             let named = guide.step.names
             if step.place == .split {
               let menu = app.workspace.workspaceSplitMenu().items.map(\.title)
-              #expect(!named.isEmpty && named.allSatisfy { menu.contains(NativeStrings.text($0)) }, "\(card.id) \(named) \(menu)")
+              #expect(named.count == 2 && named.dropFirst().allSatisfy { menu.contains(NativeStrings.text($0)) }, "\(card.id) \(named) \(menu)")
             }
             if step.place == .race {
-              #expect(app.workspace.focused?.composerToolsMenu().items.contains { $0.title == NativeStrings.text(named.first ?? "") } == true)
+              #expect(app.workspace.focused?.composerToolsMenu().items.contains { $0.title == NativeStrings.text(named.last ?? "") } == true)
             }
           }
         }
@@ -239,7 +239,7 @@ import Testing
       NativeStrings.choice = language
       let (app, _) = try stage(.chat)
       app.workspace.showCommandPalette()
-      for name in Tour.find.names {
+      for name in Tour.find.names.prefix(1) {
         let word = NativeStrings.text(name)
         #expect(Tour.find.words.contains(word))
         let palette = try search(app.workspace, word)

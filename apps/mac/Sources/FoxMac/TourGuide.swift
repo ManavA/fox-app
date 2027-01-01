@@ -1,142 +1,78 @@
 import AppKit
 
-/// Lies over the real screen: a ring around the control of this step, and a small card with the words.
-@MainActor final class TourGuide: Surface {
-  static let width: CGFloat = 340
-
+/// A step over the real screen of Fox, or over its settings.
+@MainActor final class TourGuide: TourCoach {
   let card: TourCard?
   let step: TourStep
-  let onward, leave: SoftButton
   let again: SoftButton
   let extra: SoftButton?
   /// What the last press of the step's own button did.
   var notice: String?
-  private unowned let tour: Tour
-  private let count: String
-  private let panel = Surface(), ring = Surface()
-  private var title, text, number, missing: NSTextField
+  private weak var tour: Tour?
   private weak var host: NSView?
-  private var timer: Timer?
-  private var monitor: Any?
   private var sawSearch = false
   private var age = 0, steady = 0
-  private(set) var ringFrame: NSRect?
-  var panelFrame: NSRect { panel.frame }
+  private var shown = false
 
-  init(_ tour: Tour, style: Style, card: TourCard?, step: TourStep, count: String) {
+  init(_ tour: Tour, style: Style, card: TourCard?, step: TourStep, count: String, index: Int) {
     self.tour = tour
     self.card = card
     self.step = step
-    self.count = count
-    let last = card.map { $0.steps.last == step } ?? false
+    let last = card.map { index + 1 == $0.steps.count } ?? false
     let end = step.place == .end
-    onward = SoftButton(NativeStrings.text(end ? "See what else Fox can do" : card == nil ? "Open search" : last ? "Done" : "Next"),
-      .primary, style: style) {}
-    leave = SoftButton(NativeStrings.text(end ? "Close" : card == nil ? "Skip" : "Back to the list"), .plain, style: style) {}
     again = SoftButton(NativeStrings.text("Show the place again"), style: style, height: 24) {}
     extra = step.button.map { SoftButton(NativeStrings.text($0), style: style) {} }
-    title = style.softLabel(NativeStrings.text(card?.title ?? (end ? "That is the short walkthrough" : "Find everything")), 14, .semibold, wraps: true)
-    text = style.softLabel(step.words, 13, wraps: true)
-    number = style.softLabel(card == nil && !end ? NativeStrings.format("%1$@ of %2$@", "3", "3") : count, 12, muted: true)
-    missing = style.softLabel(NativeStrings.text("It is not on the screen now. First choose a project or open a chat."), 12, muted: true, wraps: true)
-    super.init(frame: .zero)
-    autoresizingMask = [.width, .height]
-    layer?.zPosition = 500
-    onward.keyEquivalent = ""
+    super.init(style, title: NativeStrings.text(card?.title ?? (end ? "That is the short walkthrough" : "Find everything")),
+      words: step.words, count: count, onward: end ? "See what else Fox can do" : last ? "Done" : "Next",
+      leave: end ? "Close" : "Skip", back: card == nil ? !end : index > 0)
+    again.isHidden = true
+    for view in [again, extra].compactMap({ $0 }) { panel.addSubview(view) }
     onward.run = { [weak self] in self?.goOn() }
-    leave.run = { [weak self] in self?.tour.escape() }
-    again.run = { [weak self] in self?.tour.showPlaceAgain() }
-    extra?.run = { [weak self] in self?.tour.changePrices() }
-    for view in [title, text, number, missing, onward, leave, again, extra].compactMap({ $0 }) { panel.addSubview(view) }
-    ring.setAccessibilityElement(false)
-    addSubview(ring)
-    addSubview(panel)
-    panel.setAccessibilityElement(true)
-    panel.setAccessibilityRole(.group)
-    panel.setAccessibilityLabel(NativeStrings.text("Walkthrough"))
-    update(style)
+    leave.run = { [weak self] in self?.tour?.escape() }
+    back?.run = { [weak self] in self?.tour?.back() }
+    again.run = { [weak self] in self?.tour?.showPlaceAgain() }
+    extra?.run = { [weak self] in self?.tour?.changePrices() }
   }
 
   required init?(coder: NSCoder) { fatalError() }
 
-  func update(_ style: Style) {
-    appearance = style.appearance
-    panel.paint(style.panel, style.corner(14), style.windowLine)
-    panel.layer?.masksToBounds = false
-    panel.shadow = NSShadow()
-    panel.layer?.shadowColor = NSColor.black.cgColor
-    panel.layer?.shadowOpacity = style.dark ? 0.5 : 0.2
-    panel.layer?.shadowRadius = 18
-    panel.layer?.shadowOffset = CGSize(width: 0, height: 6)
-    ring.paint(.clear, style.corner(9), style.accent)
-    ring.layer?.borderWidth = 2
-    title.textColor = style.text
-    text.textColor = style.text
-    for label in [number, missing] { label.textColor = style.muted }
-    title.font = style.soft(14, .semibold)
-    text.font = style.soft(13)
-    for label in [number, missing] { label.font = style.soft(12) }
-    for button in [onward, leave, again, extra].compactMap({ $0 }) { button.restyle(style) }
-    needsLayout = true
+  override func update(_ style: Style) {
+    super.update(style)
+    for button in [again, extra].compactMap({ $0 }) { button.restyle(style) }
   }
 
   func say(_ words: String) {
     notice = words
     needsLayout = true
-    NSAccessibility.post(element: panel, notification: .announcementRequested, userInfo: [
-      .announcement: words, .priority: NSAccessibilityPriorityLevel.high.rawValue,
-    ])
+    announce(words)
   }
 
   func attach(to view: NSView) {
     host = view
-    frame = view.bounds
-    view.addSubview(self)
+    start(in: view)
     tick()
-    timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-      MainActor.assumeIsolated { self?.tick() }
-    }
-    monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-      MainActor.assumeIsolated { self?.takes(event) == true } ? nil : event
-    }
-    NSAccessibility.post(element: panel, notification: .announcementRequested, userInfo: [
-      .announcement: [title, text].map(\.stringValue).joined(separator: ". "),
-      .priority: NSAccessibilityPriorityLevel.high.rawValue,
-    ])
   }
 
-  func stop() {
-    timer?.invalidate()
-    timer = nil
-    monitor.map(NSEvent.removeMonitor)
-    monitor = nil
-    removeFromSuperview()
-  }
-
-  /// Escape leaves the step, unless something above it takes the key first.
-  private func takes(_ event: NSEvent) -> Bool {
-    guard step.place != .end, event.keyCode == 53, event.window === window, !isHidden, window?.attachedSheet == nil,
-      event.modifierFlags.intersection([.command, .shift, .option, .control]).isEmpty,
-      (window?.firstResponder as? NSTextView)?.hasMarkedText() != true,
-      tour.app?.workspace.focused?.draftFloatingMenu == nil else { return false }
-    tour.escape()
-    return true
+  override var takesKeys: Bool {
+    step.place != .end && tour?.app?.workspace.palette == nil && tour?.app?.workspace.focused?.draftFloatingMenu == nil
   }
 
   private func goOn() {
-    if step.place == .end { tour.seeTheRest() }
-    else if card == nil { tour.app?.workspace.showCommandPalette() } else { tour.next() }
+    if step.place == .end { tour?.seeTheRest() } else if card == nil { tour?.walkOn() } else { tour?.next() }
   }
 
   /// Follows the control while the window changes, and goes on when the search was opened.
-  func tick() {
+  override func tick() {
+    guard let tour else { return stop() }
     guard let host else { return tour.close() }
     age += 1
-    let searching = tour.app?.workspace.palette != nil
-    isHidden = searching && !step.place.isInSettings
+    let workspace = tour.app?.workspace, searching = workspace?.palette != nil
+    // A menu that the step asks for lies free.
+    let choosing = workspace?.workspaceMenu != nil || workspace?.focused?.draftFloatingMenu != nil
+    isHidden = (searching || choosing) && !step.place.isInSettings
     if step.place == .search {
       if searching { sawSearch = true }
-      else if sawSearch { return tour.app?.workspace.choseInSearch == true ? tour.found() : tour.walkOn() }
+      else if sawSearch { return workspace?.choseInSearch == true ? tour.found() : tour.walkOn() }
     }
     if superview == nil || step.place.isInSettings && host.subviews.last !== self { host.addSubview(self) }
     if frame.size != host.bounds.size { frame = host.bounds }
@@ -149,112 +85,82 @@ import AppKit
 
   /// A settings page fills in when the computer answers, so its row can move away at first.
   private func settle() {
-    guard steady < 3, case .setting(_, let row) = step.place, let rows, let place = rows.place(of: row) else { return }
-    if rows.contentView.bounds.insetBy(dx: 0, dy: -1).contains(place) { steady += 1 } else { steady = rows.reveal(row) ? 0 : 3 }
+    guard steady < 3, case .setting(_, let row) = step.place, let rows, let place = place(of: row, in: rows) else { return }
+    if rows.contentView.bounds.insetBy(dx: 0, dy: -1).contains(place) { steady += 1 } else { if rows.reveal(row) { steady = 0 } else {
+      rows.documentView?.scrollToVisible(place.insetBy(dx: 0, dy: -40))
+      steady = 3
+    } }
   }
 
   private var rows: SettingsRows? { host?.subviews.lazy.compactMap { $0 as? SettingsRows }.first }
 
-  var words: String { text.stringValue }
+  /// A button that this computer does not offer now leaves the heading it belongs to.
+  private func place(of row: String, in rows: SettingsRows) -> NSRect? {
+    rows.place(of: row) ?? (row == "Connect a phone" ? rows.place(of: "Phones, tablets and browsers") : nil)
+  }
+
   var lostWords: String? { missing.isHidden ? nil : missing.stringValue }
 
-  private func marked() -> NSRect? {
+  private var named: NSRect? {
     if case .setting(_, let row) = step.place {
-      guard let rows, let place = rows.place(of: row) else { return nil }
+      guard let rows, let place = place(of: row, in: rows) else { return nil }
       return convert(place, from: rows.documentView).intersection(convert(rows.bounds, from: rows))
     }
-    return tour.target(step.place).map { convert($0.bounds, from: $0) }
+    guard let tour, let view = tour.target(step.place) else { return nil }
+    if !shown {
+      shown = true
+      if view.enclosingScrollView != nil, view.shownPart.size != view.bounds.size { view.scrollToVisible(view.bounds) }
+    }
+    return convert(tour.part(of: view, for: step.place), from: view)
   }
 
-  private var wantsControl: Bool {
-    switch step.place {
-    case .split, .tabs, .model, .permission, .race, .memory, .plans, .plan, .planTry, .planOn: true
-    default: false
-    }
+  override func marked() -> NSRect? {
+    let named = named.flatMap { $0.width > 1 && $0.height > 1 ? $0 : nil }
+    let lost = named == nil && step.place != .end && age > (step.place.isInSettings ? 12 : 1)
+    let near = lost ? tour?.nearest(step.place) : nil
+    missing.stringValue = notice ?? (lost ? near?.words ?? NativeStrings.text("It is not on the screen now.") : "")
+    missing.isHidden = missing.stringValue.isEmpty
+    again.isHidden = !lost || near != nil && !step.place.isInSamplePlan
+    return named ?? near.map { convert($0.view.shownPart, from: $0.view) }
   }
 
-  override func layout() {
-    super.layout()
-    let mark = marked().flatMap { $0.width > 1 && $0.height > 1 ? $0 : nil }
-    ringFrame = mark
-    ring.isHidden = mark == nil
-    if let mark { ring.frame = mark.insetBy(dx: -4, dy: -4).intersection(bounds.insetBy(dx: 1, dy: 1)) }
-    let lost = wantsControl && mark == nil && age > 1
-    missing.isHidden = !lost && notice == nil
-    if step.place.isInPlans { missing.stringValue = notice ?? NativeStrings.text([.planTry, .planOn].contains(step.place) ? Tour.noButton : "It is not on the screen now.") }
-    again.isHidden = !lost
-    let size = arrange(min(Self.width, bounds.width - 24))
-    var avoid = [mark?.insetBy(dx: -8, dy: -8)].compactMap { $0 }
-    avoid.append(NSRect(x: 0, y: 0, width: bounds.width, height: step.place.isInSettings ? 60 : 46))
-    if !step.place.isInSettings, let chat = tour.app.flatMap({ $0.workspace.focused ?? $0.workspace.primary }) {
-      for view in [chat.composer, chat.draftStart, chat.heroHeading, chat.heroProject] as [NSView]
-      where view.superview != nil && !view.isHiddenOrHasHiddenAncestor && view.isDescendant(of: host ?? view) {
-        avoid.append(convert(view.bounds, from: view))
-      }
-    }
-    if [.planTry, .planOn].contains(step.place), let plan = tour.planTarget(.plan) { avoid.append(convert(plan.bounds, from: plan)) }
-    panel.frame = NSRect(origin: Self.spot(size, in: bounds.insetBy(dx: 12, dy: 12), avoid: avoid, near: mark), size: size)
+  private var chat: Conversation? { tour?.app.flatMap { $0.workspace.focused ?? $0.workspace.primary } }
+
+  private func frames(_ views: [NSView]) -> [NSRect] {
+    views.filter { $0.superview != nil && !$0.isHiddenOrHasHiddenAncestor && $0.isDescendant(of: host ?? $0) }.map { convert($0.bounds, from: $0) }
   }
 
-  /// The free spot that is closest to the control. Without a control it is the lower right corner.
-  static func spot(_ size: NSSize, in room: NSRect, avoid: [NSRect], near: NSRect?) -> NSPoint {
-    let goal = near.map { NSPoint(x: $0.midX, y: $0.midY) } ?? NSPoint(x: room.maxX, y: room.maxY)
-    let wide = max(0, room.width - size.width), high = max(0, room.height - size.height)
-    var best = (cost: CGFloat.infinity, point: room.origin)
-    for column in 0...24 {
-      for row in 0...24 {
-        let point = NSPoint(x: floor(room.minX + wide * CGFloat(column) / 24), y: floor(room.minY + high * CGFloat(row) / 24))
-        let frame = NSRect(origin: point, size: size)
-        let covered = avoid.reduce(CGFloat(0)) { sum, other in
-          let part = frame.intersection(other)
-          return sum + (part.isNull ? 0 : part.width * part.height)
-        }
-        let cost = covered * 1000 + hypot(frame.midX - goal.x, frame.midY - goal.y)
-        if cost < best.cost { best = (cost, point) }
-      }
-    }
-    return best.point
+  override func kept() -> [NSRect] {
+    guard !step.place.isInSettings else { return [] }
+    return [NSRect(x: 0, y: 0, width: bounds.width, height: 46)] + frames(chat.map { [$0.composer] } ?? [])
   }
 
-  private func arrange(_ width: CGFloat) -> NSSize {
-    let edge: CGFloat = 16, room = width - 32
-    func tall(_ label: NSTextField, _ width: CGFloat) -> CGFloat {
-      ceil(label.sizeThatFits(NSSize(width: width, height: .greatestFiniteMagnitude)).height)
+  override func spared() -> [NSRect] {
+    guard step.place.isInSettings else {
+      let plan = [.planTry, .planOn].contains(step.place) ? tour?.planTarget(.plan) : nil
+      return frames((chat.map { [$0.draftStart, $0.heroHeading, $0.heroProject] } ?? []) + [plan].compactMap { $0 })
     }
-    let counted = number.stringValue.isEmpty ? 0 : ceil(number.sizeThatFits(NSSize(width: 200, height: 20)).width) + 6
-    var y = edge
-    let top = tall(title, room - counted - 8)
-    panel.put(title, edge, y, room - counted - 8, top)
-    panel.put(number, width - edge - counted, y + 1, counted, 16)
-    y += top + 6
-    let words = tall(text, room)
-    panel.put(text, edge, y, room, words)
-    y += words + 14
-    if !missing.isHidden {
-      let more = tall(missing, room)
-      panel.put(missing, edge, y - 4, room, more)
-      if !again.isHidden { panel.put(again, edge, y + more + 4, min(room, again.intrinsicContentSize.width), 24) }
-      y += more + (again.isHidden ? 10 : 42)
+    guard let rows else { return [] }
+    func parts(_ view: NSView) -> [NSView] {
+      if view.isHidden { return [] }
+      if let label = view as? NSTextField { return label.stringValue.isEmpty ? [] : [label] }
+      return view is NSControl ? [view] : view.subviews.flatMap(parts)
+    }
+    let shown = convert(rows.bounds, from: rows)
+    return parts(rows.documentView ?? rows).map { convert($0.bounds, from: $0).intersection(shown) }.filter { !$0.isEmpty }
+      + [NSRect(x: 0, y: 0, width: shown.minX, height: bounds.height)]
+  }
+
+  override func arrangeMore(_ y: CGFloat, edge: CGFloat, room: CGFloat) -> CGFloat {
+    var y = y
+    if !again.isHidden {
+      panel.put(again, edge, y, min(room, again.intrinsicContentSize.width), 24)
+      y += 38
     }
     if let extra {
       panel.put(extra, edge, y, min(room, extra.intrinsicContentSize.width), SoftButton.height)
-      y += SoftButton.height + 12
+      y += SoftButton.height + 14
     }
-    let go = onward.intrinsicContentSize.width, back = leave.intrinsicContentSize.width
-    if go + back + 8 <= room + 6 {
-      panel.put(leave, edge - 6, y, back, 30)
-      panel.put(onward, width - edge - go, y, go, 30)
-      y += 30
-    } else {
-      panel.put(onward, edge, y, min(room, go), 30)
-      panel.put(leave, edge - 6, y + 34, min(room + 6, back), 30)
-      y += 64
-    }
-    return NSSize(width: width, height: y + edge)
-  }
-
-  override func hitTest(_ point: NSPoint) -> NSView? {
-    let found = super.hitTest(point)
-    return found === self || found?.isDescendant(of: ring) == true ? nil : found
+    return y
   }
 }

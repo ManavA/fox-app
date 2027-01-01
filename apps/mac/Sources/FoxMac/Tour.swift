@@ -206,7 +206,8 @@ struct TourCard: Identifiable {
   /// A card of a feature that the computer confirms later opens when the answer is here.
   private func openAwaited(last: Bool) {
     guard let open = awaited else { return }
-    if let card = cards.first(where: { $0.id == open.card }) {
+    // A computer can confirm more steps later, so a step that is not here yet waits too.
+    if let card = cards.first(where: { $0.id == open.card }), last || open.step < card.steps.count {
       awaited = nil
       self.open(card, at: open.step)
     } else if last {
@@ -344,12 +345,27 @@ struct TourCard: Identifiable {
     }
   }
 
-  private func showFind() { guide(card: nil, step: Self.find, count: "") }
+  private func showFind() { guide(card: nil, step: Self.find, count: NativeStrings.format("%1$@ of %2$@", "3", "3")) }
+
+  /// One step back, in the walk or in a card.
+  func back() {
+    switch progress.walk {
+    case .changes:
+      progress.walk = .ask
+      show(.ask)
+    case .find:
+      progress.walk = .changes
+      show(.changes)
+    default:
+      guard let open = progress.open, open.step > 0, let card = cards.first(where: { $0.id == open.card }) else { return }
+      self.open(card, at: open.step - 1)
+    }
+  }
 
   /// The person chose something in the search. It stays, and the walk says its last words beside it.
   func found() {
     progress.walk = .last
-    guide(card: nil, step: .init("Next: your own work, or a look at the rest.", .end), count: "")
+    guide(card: nil, step: Self.end, count: "")
   }
 
   func seeTheRest() {
@@ -374,16 +390,16 @@ struct TourCard: Identifiable {
     let step = card.steps[index]
     let count = card.steps.count > 1
       ? NativeStrings.format("%1$@ of %2$@", String(index + 1), String(card.steps.count)) : ""
-    guide(card: card, step: step, count: count)
+    guide(card: card, step: step, count: count, index: index)
   }
 
   /// "Files" needs a chat that has begun, so a new chat names what its menu has.
   private func named(_ step: TourStep) -> TourStep {
     guard step.place == .split, let workspace else { return step }
     let open = workspace.workspaceSplitSurfaces.map(\.title)
-    guard let first = open.first, !step.names.allSatisfy(open.contains) else { return step }
+    guard let first = open.first, !step.names.dropFirst().allSatisfy(open.contains) else { return step }
     var step = step
-    step.names = [first]
+    step.names[1] = first
     return step
   }
 
@@ -400,7 +416,7 @@ struct TourCard: Identifiable {
     workspace?.needsLayout = true
   }
 
-  private func guide(card: TourCard?, step: TourStep, count: String) {
+  private func guide(card: TourCard?, step: TourStep, count: String, index: Int = 0) {
     guard let app else { return }
     removeGuide()
     showWorkspace()
@@ -416,7 +432,7 @@ struct TourCard: Identifiable {
       }
       host = app.workspace
     }
-    let view = TourGuide(self, style: app.workspace.s, card: card, step: named(step), count: count)
+    let view = TourGuide(self, style: app.workspace.s, card: card, step: named(step), count: count, index: index)
     guide = view
     view.attach(to: host)
   }
@@ -463,6 +479,10 @@ struct TourCard: Identifiable {
     case .permission: chat?.permission
     case .race: chat?.composerOverflow
     case .memory: workspace.foxPanelOpen ? workspace.inspector : nil
+    case .search: workspace.sidebarQuery
+    case .end: chat?.composer
+    case .pulls: workspace.page
+    case .usage: workspace.usageSheet?.card
     case .plans, .plan, .planTry, .planOn: planTarget(place)
     default: nil
     }
@@ -470,6 +490,36 @@ struct TourCard: Identifiable {
     guard let view, view.window != nil || !workspace.live, view.superview != nil, !view.isHiddenOrHasHiddenAncestor,
       view.bounds.width > 1, view.bounds.height > 1 else { return nil }
     return view
+  }
+
+  /// The part of a control or a page that the ring goes around.
+  func part(of view: NSView, for place: TourPlace) -> NSRect {
+    let shown = view.shownPart
+    switch place {
+    case .search: return shown.insetBy(dx: -4, dy: -3)
+    case .pulls, .plans: return NSRect(x: shown.minX + 8, y: shown.minY + 52, width: shown.width - 16, height: min(230, shown.height * 0.4))
+    case .usage: return NSRect(x: shown.minX + 8, y: shown.minY + 48, width: shown.width - 16, height: min(230, shown.height * 0.4))
+    case .memory, .plan where shown.width > (workspace?.bounds.width ?? 0) * 0.6:
+      return NSRect(x: shown.minX, y: shown.minY, width: shown.width, height: min(230, shown.height * 0.4))
+    default: return shown
+    }
+  }
+
+  /// A step whose place is not on the screen marks where the way to it begins, and says so.
+  func nearest(_ place: TourPlace) -> (view: NSView, words: String)? {
+    guard let workspace else { return nil }
+    func visible(_ view: NSView) -> Bool {
+      view.superview != nil && !view.isHiddenOrHasHiddenAncestor && view.shownPart.width > 1 && view.shownPart.height > 1
+    }
+    if place.isInSamplePlan { return planFoot.map { ($0, NativeStrings.text(Self.noButton)) } }
+    if place == .tabs, visible(workspace.compactTabs) {
+      return (workspace.compactTabs, NativeStrings.text("Your tabs are in the marked menu. A wider window shows them side by side."))
+    }
+    if place == .search || !visible(workspace.newChatAction) {
+      guard visible(workspace.toggle) else { return nil }
+      return (workspace.toggle, NativeStrings.text("The side list is closed. Press the marked button to open it."))
+    }
+    return (workspace.newChatAction, said("First press “%1$@”. This step is in a chat.", NativeStrings.text("New chat")))
   }
 
   // MARK: What this computer has
