@@ -84,7 +84,8 @@ struct ReviewDraftComment: Codable, Equatable {
 }
 
 struct ArrivingComments {
-  let base: String?
+  /// What Changes compared: the base and the local commit.
+  let base, head: String?
   /// Takes them out of Changes at the moment they arrive.
   let take: () -> [ReviewDraftComment]
 }

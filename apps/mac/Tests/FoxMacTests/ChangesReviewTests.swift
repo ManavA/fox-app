@@ -234,6 +234,16 @@ import Testing
     #expect(after.state.detail?.headSha == "bbbbbbbb2222" && after.state.reviewHead == nil)
   }
 
+  @Test func anotherCommitKeepsTheCommentsInChanges() async throws {
+    let (app, panel, host) = try await Self.stage(["headSha": "aaaaaaaa1111"])
+    defer { app.main.close() }
+    try Self.comment(panel, 11...11, "Sort by name.")
+    await host.push("bbbbbbbb2222")
+    panel.addCommentsToReview()
+    try await ChangesBarTests.settle { self.view(app)?.state.detail != nil && self.view(app)?.state.loading == false }
+    #expect(view(app)?.state.pending.isEmpty == true && panel.reviewComments.count == 1)
+  }
+
   private func second(_ stage: (Application, Inspector, SamplePages)) throws -> PullRequestView {
     let first = try #require(view(stage.0))
     return PullRequestView(first.page, first.key, first.ref, nil, stage.2)

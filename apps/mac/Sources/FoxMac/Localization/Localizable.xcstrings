@@ -1,6 +1,18 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "The pull request has other commits than this folder. Pull or push first, so that the lines match.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Die Pull-Anfrage hat andere Commits als dieser Ordner. Hole oder übertrage sie zuerst, damit die Zeilen stimmen."}},
+      "es": {"stringUnit": {"state": "translated", "value": "La solicitud tiene commits distintos a los de esta carpeta. Descárgalos o súbelos primero para que las líneas coincidan."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "La demande de fusion contient d’autres commits que ce dossier. Récupérez ou envoyez-les d’abord pour que les lignes correspondent."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "プルリクエストのコミットがこのフォルダと異なります。行が一致するように、先にプルまたはプッシュしてください。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "풀 리퀘스트의 커밋이 이 폴더와 다릅니다. 줄이 맞도록 먼저 풀하거나 푸시하세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Pull request ma inne commity niż ten folder. Najpierw je pobierz lub wypchnij, aby wiersze się zgadzały."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "O pull request tem commits diferentes dos desta pasta. Baixe ou envie primeiro para que as linhas coincidam."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "В запросе на слияние другие коммиты, чем в этой папке. Сначала получите или отправьте их, чтобы строки совпали."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Pull requesten har andra commits än den här mappen. Hämta eller skicka dem först så att raderna stämmer."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "拉取请求的提交与此文件夹不同。请先拉取或推送，以便行号一致。"}}
+    } },
     "Paste as Text": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Als Text einsetzen"}},
       "es": {"stringUnit": {"state": "translated", "value": "Pegar como texto"}},
