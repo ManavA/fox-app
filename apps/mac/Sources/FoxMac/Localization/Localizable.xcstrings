@@ -1,6 +1,66 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Could not load the history.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Der Verlauf konnte nicht geladen werden."}},
+      "es": {"stringUnit": {"state": "translated", "value": "No se pudo cargar el historial."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Impossible de charger l’historique."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "履歴を読み込めませんでした。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "기록을 불러올 수 없습니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Nie udało się wczytać historii."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Não foi possível carregar o histórico."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Не удалось загрузить историю."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Historiken kunde inte läsas in."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "无法加载历史记录。"}}
+    }},
+    "Missed %1$@ time": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "%1$@-mal verpasst"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Se perdió %1$@ vez"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Manquée %1$@ fois"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%1$@回逃しました"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "%1$@번 놓침"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Pominięto %1$@ raz"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Perdida %1$@ vez"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Пропущено %1$@ раз"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Missades %1$@ gång"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "错过 %1$@ 次"}}
+    }},
+    "Missed %1$@ time, ran late": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "%1$@-mal verpasst, später ausgeführt"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Se perdió %1$@ vez, se ejecutó tarde"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Manquée %1$@ fois, exécutée en retard"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%1$@回逃し、後で1回実行"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "%1$@번 놓침, 나중에 한 번 실행"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Pominięto %1$@ raz, uruchomiono później"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Perdida %1$@ vez, executada com atraso"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Пропущено %1$@ раз, запущено позже"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Missades %1$@ gång, kördes sent"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "错过 %1$@ 次，稍后运行了一次"}}
+    }},
+    "Missed %1$@ times": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "%1$@-mal verpasst"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Se perdió %1$@ veces"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Manquée %1$@ fois"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%1$@回逃しました"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "%1$@번 놓침"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Pominięto %1$@ razy"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Perdida %1$@ vezes"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Пропущено раз: %1$@"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Missades %1$@ gånger"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "错过 %1$@ 次"}}
+    }},
+    "Missed %1$@ times, ran once late": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "%1$@-mal verpasst, später einmal ausgeführt"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Se perdió %1$@ veces, se ejecutó una vez tarde"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Manquée %1$@ fois, exécutée une fois en retard"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%1$@回逃し、後で1回実行"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "%1$@번 놓침, 나중에 한 번 실행"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Pominięto %1$@ razy, uruchomiono raz później"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Perdida %1$@ vezes, executada uma vez com atraso"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Пропущено раз: %1$@, запущено один раз позже"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Missades %1$@ gånger, kördes en gång sent"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "错过 %1$@ 次，稍后运行了一次"}}
+    }},
     "Project folder, or a copy when it is in use": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Projektordner, oder Worktree, wenn belegt"}},
       "es": {"stringUnit": {"state": "translated", "value": "Carpeta del proyecto, o worktree si está en uso"}},

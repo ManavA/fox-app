@@ -544,6 +544,7 @@ extension Settings {
     let tasks = answer?["tasks"]?.elements ?? []
     let projects = host.target?.shell.projects ?? []
     let editable = host.can("orchestration:operate")
+    let offered = Self.scheduleOffers(host)
     rows.section("Scheduled tasks", headerAction: host.button("New task", for: "schedule", enabled: editable && !projects.isEmpty) { [weak self] in
       self?.editSchedule(host, task: nil, draft: nil)
     })
@@ -568,6 +569,11 @@ extension Settings {
         },
         host.button("Run now", for: title, enabled: editable) { host.call("scheduledTasks.runNow", ["id": id]) },
       ]
+      if offered.contains("scheduledTaskWhenAsleep") {
+        controls.append(host.button("History", for: title) { [weak self] in
+          self?.showScheduleHistory(host, task: task, title: title)
+        })
+      }
       if !webhook {
         controls.append(host.button("Edit", for: title, enabled: editable) { [weak self] in
           self?.editSchedule(host, task: task, draft: nil)
@@ -597,6 +603,11 @@ extension Settings {
     rows.item("On schedule", "The task starts at its time as long as the computer is running.")
     rows.item("In its workspace", "A project folder or a fresh folder copy, with the model you chose.")
     rows.item("As a chat", "It lands in the sidebar as a chat, like any other run.")
+  }
+
+  private static func scheduleOffers(_ host: HostPage) -> Set<String> {
+    let capabilities = host.config["environment"]?["capabilities"]?.fields ?? [:]
+    return Set(["scheduledTaskGateScripts", "scheduledTaskCheckChoice", "scheduledTaskWhenAsleep"].filter { capabilities[$0] == .bool(true) })
   }
 
   private func editSchedule(_ host: HostPage, task: JSONValue?, draft: ScheduleText.Example?) {
@@ -632,6 +643,19 @@ extension Settings {
       keeps ? 2 : strategy?["type"]?.string == "worktree" ? 1 : 0)
     let time = ScheduleTime(schedule, style: workspace.s)
     form.add("When", time, height: ScheduleTime.height)
+    let options = ScheduleOptions(task, offers: Self.scheduleOffers(host), style: workspace.s)
+    options.show(daily: time.isDaily)
+    form.block(options, height: options.wanted)
+    options.changed = { [weak options, weak form] in if let options { form?.resize(options, to: options.wanted) } }
+    time.switched = { [weak options, weak time] in if let options, let time { options.show(daily: time.isDaily) } }
+    options.run = { [weak host = target.host as AnyObject?] input in
+      guard let host = host as? any ProjectSettingsHost else { throw FoxClientError.disconnected }
+      return try await host.projectSettingsRequest("scheduledTasks.tryCheck", input)
+    }
+    options.tryButton.run = { [weak options] in
+      Task { await options?.tryNow(project: projects[project.indexOfSelectedItem].id, thread: task?["threadId"],
+        strategy: place.indexOfSelectedItem == 2 ? strategy : nil) }
+    }
     form.present(on: window) {
       let title = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
       let text = prompt.string.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -649,6 +673,7 @@ extension Settings {
         "interactionMode": task?["interactionMode"] ?? .string("default"),
       ]
       let same = selection?["instanceId"]?.string == chosen.provider.instanceId && selection?["model"]?.string == chosen.model.slug
+      input.merge(options.fields) { $1 }
       input["modelSelection"] = same ? selection : .object([
         "instanceId": .string(chosen.provider.instanceId), "model": .string(chosen.model.slug)])
       if let id = task?["id"] {
