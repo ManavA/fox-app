@@ -29,11 +29,12 @@ struct QueuedPromptEdit: Codable, Equatable {
 }
 
 enum ComposerAvailability: Equatable {
-  case disconnected, waiting, preparingWorktree, sending, stopping
+  case disconnected, readOnly, waiting, preparingWorktree, sending, stopping
 
   var title: String {
     switch self {
     case .disconnected: "Computer disconnected"
+    case .readOnly: "This device may only read here."
     case .waiting: "Sending when ready"
     case .preparingWorktree: "Preparing folder copy"
     case .sending: "Submitting message"
@@ -43,8 +44,16 @@ enum ComposerAvailability: Equatable {
 }
 
 extension Conversation {
+  /// A computer that has not named its rights yet counts as one that allows replies.
+  var mayReply: Bool {
+    guard let workspace, workspace.live else { return true }
+    let rights = workspace.facts(for: id).permissions
+    return rights.isEmpty || rights.contains("orchestration:operate")
+  }
+
   var composerAvailability: ComposerAvailability? {
     if !online { return .disconnected }
+    if !mayReply { return .readOnly }
     if stoppingRun { return .stopping }
     if draft.sendHeld || draft.heldAttachmentSend != nil { return .waiting }
     if draft.sending && draft.newChat?.worktree == true && draft.newChat?.worktreePath == nil { return .preparingWorktree }
@@ -54,7 +63,7 @@ extension Conversation {
 
   var composerStatus: String? {
     guard let availability = composerAvailability else { return nil }
-    guard availability == .disconnected, let name = workspace?.markStyle(for: id)?.name else { return availability.title }
+    guard availability == .disconnected, let name = workspace?.markStyle(for: id)?.name else { return NativeStrings.text(availability.title) }
     return awayNotice.isHidden ? name + " is not connected" : nil
   }
 

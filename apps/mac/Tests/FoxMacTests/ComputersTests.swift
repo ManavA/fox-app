@@ -282,6 +282,34 @@ extension ComputersTests {
     #expect(w.focused?.composerRequest.enabled == true && w.focused?.composerRequest.reason == nil)
   }
 
+  @MainActor @Test(.timeLimit(.minutes(1))) func aLinkedChatKeepsTheRightsOfItsComputer() async throws {
+    let a = try await ComputerServer("computer-a", "Studio"), b = try await ComputerServer("computer-b", "Laptop")
+    defer { a.stop(); b.stop() }
+    let window = try OneWindow(a, "computer-a")
+    defer { window.close() }
+    let w = window.app.workspace
+    let laptop = try window.add(b, "computer-b")
+    try await eventually("chats of both") { w.shell.chats.count == 6 && laptop.current && w.connected }
+    w.open("chat-1")
+    #expect(w.linkedChat("chat-1", environment: "computer-c", from: "chat-1") == nil)
+    #expect(w.chatNotices.values.contains("Add the linked computer to open this chat."))
+    let far = try #require(w.linkedChat("chat-2", environment: "computer-b", from: "chat-1"))
+    #expect(far == ComputerID.join("computer-b", "chat-2") && w.mayOperate(far))
+    w.open(far)
+    try await eventually("request shown") { w.focused?.composerRequest.message != nil }
+    #expect(w.focused?.composerRequest.enabled == true)
+    laptop.facts.permissions = ["orchestration:read"]
+    let chat = try #require(w.focused)
+    chat.draft.text = "Carry on"
+    chat.refresh()
+    #expect(!w.mayOperate(far) && w.mayOperate("chat-1"))
+    #expect(!chat.composerRequest.enabled && !chat.send.isEnabled && !chat.stop.isEnabled)
+    #expect(chat.composerStatus == "This device may only read here.")
+    chat.submit()
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(try await b.requests().allSatisfy { $0["text"] == nil })
+  }
+
   @MainActor @Test(.timeLimit(.minutes(1))) func noticeAnswersGoToTheComputerOfTheChat() async throws {
     let a = try await ComputerServer("computer-a", "Studio"), b = try await ComputerServer("computer-b", "Laptop")
     defer { a.stop(); b.stop() }

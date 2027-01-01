@@ -822,7 +822,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     if isHero { permission.font = s.font(-3) }
     refreshDraftStart()
     composerRequest.show(pendingComposerRequests.first(where: { draft.answers[$0.id] == nil }) ?? composerPlan)
-    composerRequest.enabled = online && !draft.sending
+    composerRequest.enabled = online && mayReply && !draft.sending
     composerRequest.reason = awayName.map { $0 + " is offline" }
     refreshAwayNotice()
     refreshNotice()
@@ -854,7 +854,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       voiceStatus.isHidden = voiceStatus.stringValue.isEmpty
       cancelVoiceDownload.isHidden = pendingVoiceDownload == nil
     #endif
-    stop.isEnabled = online
+    stop.isEnabled = online && mayReply
     send.isEnabled =
       online && !changingModel && !draft.sending && !draft.sendHeld && draft.heldAttachmentSend == nil && !switchingDraftBranch
       && (draft.newChat == nil || draft.pendingLaunch
@@ -871,6 +871,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       send.isEnabled = composerRequest.enabled
         && !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
+    if !mayReply { send.isEnabled = false }
     if planWaits { hint.stringValue = NativeStrings.text("Say what to change in the plan") }
     if !online {
       hint.stringValue = awayName.map { said("%1$@ is offline. Your message waits here.", $0) }

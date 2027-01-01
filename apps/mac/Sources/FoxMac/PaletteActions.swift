@@ -637,20 +637,31 @@ extension Workspace {
   }
 
   func sharePaletteChat(_ chat: Chat, via remote: RemoteServer) {
-    guard let window else { return }
-    GeneralDialog.ask(s, title: said("Share “%1$@” with a guest?", chat.title),
-      message: "The guest can read this chat and suggest messages. The link expires in 24 hours.", symbol: "person.badge.plus",
+    Task { [weak self] in
+      let share = try? await remote.guestShare(chat.id)
+      self?.askToShare(chat, shared: share != nil, copy: Self.copyLink) { try await remote.createGuestLink(for: chat.id) }
+    }
+  }
+
+  func askToShare(_ chat: Chat, shared: Bool, copy: @escaping (URL) -> Void, create: @escaping () async throws -> URL) {
+    guard let window, window.attachedSheet == nil else { return }
+    let message = ["The guest sees the chat as you do, including command output and the agent's reasoning. Each message they send waits for you.",
+      shared ? "A new link ends the current one." : "The link works once and expires in 24 hours."].map { said($0) }.joined(separator: " ")
+    GeneralDialog.ask(s, title: said("Share “%1$@” with a guest?", chat.title), message: message, symbol: "person.badge.plus",
       buttons: [("Cancel", .cancel), ("Create link", .primary)]) { [weak self] pressed in
       guard pressed == 1 else { return }
       Task { [weak self] in
         do {
-          let url = try await remote.createGuestLink(for: chat.id)
-          NSPasteboard.general.clearContents()
-          NSPasteboard.general.setString(url.absoluteString, forType: .string)
+          copy(try await create())
           self?.report("Guest link copied.")
         } catch { self?.report(error.localizedDescription) }
       }
     }.present(on: window)
+  }
+
+  private static func copyLink(_ url: URL) {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(url.absoluteString, forType: .string)
   }
 
   private func dropPaletteChat(_ id: String, at screenPoint: NSPoint) -> Bool {
