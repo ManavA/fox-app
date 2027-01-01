@@ -213,6 +213,8 @@ export interface McpInvocationScope {
   readonly deepestWorker?: boolean;
   /** The person turned on Super agent mode, and it covers the calling thread. */
   readonly superAgent?: boolean;
+  /** The calling thread is Commander's registered chat. */
+  readonly commander?: boolean;
   /** True while Labs → Thread groups is on here; `/mcp` reads it per request. Unset is off. */
   readonly threadGroups?: boolean;
   /**
@@ -265,6 +267,13 @@ export const hiddenFromSubagents = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope?.thread?.subagent !== true;
+};
+
+/** Keeps the plan tool in the registered Commander chat. */
+export const commanderOnly = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope === undefined || scope.commander === true;
 };
 
 /**

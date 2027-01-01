@@ -36,4 +36,29 @@ const PlanTool = Tool.make("t3_plan", {
   // As with workflow runs, an agent in a thread uses the command line.
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromThreads);
 
-export const CommanderToolkit = Toolkit.make(PlanTool);
+const CommanderPlanTool = Tool.make("t3_commander_plan", {
+  description:
+    "Read plan help, list plans, show a plan and its results, or save a new inactive draft to this Commander chat. The person can try or turn on the draft from its card.",
+  parameters: Schema.Struct({
+    action: Schema.Literals(["help", "list", "show", "draft"]),
+    planId: Schema.optional(TrimmedNonEmptyString),
+    plan: Schema.optional(PlanBody),
+  }),
+  success: Schema.Struct({
+    help: Schema.optional(Schema.String),
+    plan: Schema.optional(Plan),
+    plans: Schema.optional(Schema.Array(Plan)),
+  }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return" as const,
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    Commander.Commander,
+    ThreadManagementService.ThreadManagementService,
+  ],
+})
+  .annotate(Tool.Title, "Commander plans")
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.commanderOnly);
+
+export const CommanderToolkit = Toolkit.make(PlanTool, CommanderPlanTool);

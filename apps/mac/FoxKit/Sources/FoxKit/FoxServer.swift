@@ -404,6 +404,7 @@ public struct FirstMessage: Codable, Sendable, Equatable {
   let creationSource: String
   let interactionMode: String
   let generateTitle: Bool
+  let registerCommander: Bool?
   let group: NamedChatGroup?
 
   package struct Message: Codable, Sendable, Equatable {
@@ -415,7 +416,8 @@ public struct FirstMessage: Codable, Sendable, Equatable {
   package init(
     commandID: String, chat: String, project: String, model: FoxModel, permission: String,
     workspace: Workspace, messageID: String, text: String, attachments: [Attachment],
-    group: NamedChatGroup? = nil, interaction: String = "default", context: TerminalMessageContext? = nil
+    group: NamedChatGroup? = nil, interaction: String = "default", context: TerminalMessageContext? = nil,
+    registerCommander: Bool? = nil
   ) {
     commandId = commandID
     threadId = chat
@@ -430,6 +432,7 @@ public struct FirstMessage: Codable, Sendable, Equatable {
     creationSource = "web"
     interactionMode = interaction
     generateTitle = true
+    self.registerCommander = registerCommander
   }
 }
 

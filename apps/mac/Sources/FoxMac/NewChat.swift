@@ -140,7 +140,7 @@ extension Workspace {
     let entry = project.map { ProjectSettingsValues.overrides($0.id, in: projectDefaults) } ?? [:]
     if let mode = (entry["defaultRuntimeMode"] ?? projectDefaults["defaultRuntimeMode"])?.string { return mode }
     #if FOX_STORE
-      return p.lastDraftPermission ?? (lacksTerminals(project?.id) ? "approval-required" : "full-access")
+      return p.lastDraftPermission ?? "full-access"
     #else
       return p.lastDraftPermission ?? p.threadPermissions ?? "full-access"
     #endif
@@ -771,7 +771,8 @@ extension Conversation {
           permission: NewChatChoices.permissions[draftPermissionIndex], workspace: launchChoices.launchWorkspace(defaultBranch: branch),
           messageID: choices.messageID, text: choices.commander == true ? Workspace.commanderPrompt + text : text,
         attachments: attachments, group: choices.group,
-          interaction: choices.interactionMode ?? "default", context: context)
+          interaction: choices.interactionMode ?? "default", context: context,
+          registerCommander: choices.commander == true ? true : nil)
         draft.pendingFirstMessage = message
         workspace.owner?.root.save()
       }
@@ -793,7 +794,7 @@ extension Conversation {
       draft.visible?.showDraftFailure(nil)
       draft.launched = true
       let defaults = workspace.owner?.root.workspace ?? workspace
-      defaults.p.lastDraftPermission = message.runtimeMode
+      if choices.commander != true { defaults.p.lastDraftPermission = message.runtimeMode }
       defaults.p.agent = model.instanceId
       defaults.p.model = model.model
       defaults.changed?()

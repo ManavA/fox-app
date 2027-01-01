@@ -411,6 +411,16 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const registerChat = Effect.fn("Commander.registerChat")(function* (
+    threadId: ThreadId,
+    session: AuthenticatedSession,
+  ) {
+    if (!(yield* mayApprove(session))) return yield* failed("not-a-person", NOT_A_PERSON);
+    if (!(yield* store.registerCommanderChat(threadId))) {
+      return yield* failed("invalid", "Commander already has a chat or this chat is unavailable.");
+    }
+  });
+
   const act = Effect.fn("Commander.act")(function* (
     { planId, version, action }: PlanAction,
     session: AuthenticatedSession,
@@ -602,6 +612,8 @@ const make = Effect.gen(function* () {
     draft,
     act,
     access,
+    registerChat,
+    isChat: store.isCommanderChat,
     turnOff,
     watch,
     start,

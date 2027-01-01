@@ -701,7 +701,7 @@ final class PlanView: PageDetail {
 extension Workspace {
   static let commander = "Commander"
   static var commanderPrompt: String {
-    NativeStrings.text("You are my Commander. Use the fox-dev commander skill, or read `fox-app plan --help`. Write a plan for this and show it to me: ")
+    NativeStrings.text("You are my Commander. Use t3_project_list to find the projects and t3_commander_plan for help, list, show, and draft. Pick the source branch, agent, model, and project checks. Save an inactive draft and show its card. I can Try once or turn it on. Write a plan for this request: ")
   }
 
   var planSources: [PlanSource] {

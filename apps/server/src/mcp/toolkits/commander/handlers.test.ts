@@ -1,11 +1,17 @@
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 
-import { commitFiles, makeCommanderMachine } from "../../../../testkit/CommanderFixtures.ts";
+import {
+  commitFiles,
+  makeCommanderMachine,
+  person,
+} from "../../../../testkit/CommanderFixtures.ts";
 import * as Commander from "../../../commander/Commander.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -13,16 +19,19 @@ import * as McpToolAccessTestkit from "../../McpToolAccess.testkit.ts";
 import * as CommanderHandlers from "./handlers.ts";
 import { CommanderToolkit } from "./tools.ts";
 
-const call = (input: { readonly [key: string]: Schema.Json }) =>
+const call = (
+  input: { readonly [key: string]: Schema.Json },
+  name: "t3_plan" | "t3_commander_plan" = "t3_plan",
+) =>
   Effect.gen(function* () {
     const toolkit = yield* CommanderToolkit;
-    return yield* toolkit.handle("t3_plan", input as never).pipe(
+    return yield* toolkit.handle(name, input as never).pipe(
       Stream.unwrap,
       Stream.runCollect,
       Effect.map((parts) => parts.at(-1)?.result as Record<string, unknown>),
     );
   });
-const as = (access: "full-access" | "approval-required") =>
+const as = (access: "full-access" | "approval-required", threadId?: ThreadId) =>
   McpToolAccess.HandlersLayer.layer(CommanderHandlers.layer).pipe(
     Layer.provideMerge(
       Layer.merge(
@@ -30,8 +39,18 @@ const as = (access: "full-access" | "approval-required") =>
         Layer.succeed(McpInvocationContext.McpInvocationContext, {
           environmentId: EnvironmentId.make("environment:plans"),
           requestNamespace: "client:plans",
-          thread: undefined,
-          client: { sessionId: "session-1", label: "fox-app CLI", access },
+          thread:
+            threadId === undefined
+              ? undefined
+              : {
+                  threadId,
+                  providerSessionId: "provider-session:commander",
+                  providerInstanceId: ProviderInstanceId.make("codex"),
+                },
+          client:
+            threadId === undefined
+              ? { sessionId: "session-1", label: "fox-app CLI", access }
+              : undefined,
           capabilities: new Set(["orchestration"] as const),
           issuedAt: 0,
         }),
@@ -77,6 +96,64 @@ it.live("an agent drafts, changes and stops a plan, and has no way to try it or 
       expect(plans).toMatchObject([
         { planId, state: "draft", version: 2, approved: null, runs: [] },
       ]);
+    }).pipe(Effect.provide(machine.server()));
+  }),
+);
+
+it.live("only the registered Commander may save an inactive draft", () =>
+  Effect.gen(function* () {
+    const machine = yield* makeCommanderMachine({
+      library: { "a.txt": "1" },
+      apps: { shop: { "app.test.mjs": "" } },
+    });
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const commander = yield* Commander.Commander;
+      const home = ThreadId.make("thread:commander");
+      const other = ThreadId.make("thread:other");
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_threads
+          (thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+           created_at, updated_at, payload_json)
+        VALUES
+          (${home}, 'library', 'Commander', 'codex', 'approval-required', 'default', '', '', '{}'),
+          (${other}, 'library', 'Commander', 'codex', 'approval-required', 'default', '', '', '{}')
+      `;
+      const refused = yield* commander
+        .registerChat(home, {
+          ...person,
+          subject: "unknown-client",
+        })
+        .pipe(Effect.flip);
+      expect(refused.code).toBe("not-a-person");
+      yield* commander.registerChat(home, person);
+      yield* commander.registerChat(home, person);
+      expect((yield* commander.registerChat(other, person).pipe(Effect.flip)).code).toBe("invalid");
+      const invoke = (input: Parameters<typeof call>[0], threadId: ThreadId) =>
+        call(input, "t3_commander_plan").pipe(Effect.provide(as("approval-required", threadId)));
+      const plan = machine.body as never;
+      expect(yield* invoke({ action: "help" }, home)).toHaveProperty("help");
+      expect(yield* invoke({ action: "draft", plan }, other)).toHaveProperty(
+        "_tag",
+        "OrchestratorMcpFailure",
+      );
+      const drafted = yield* invoke({ action: "draft", plan }, home);
+      expect(drafted.plan).toMatchObject({
+        state: "draft",
+        approved: null,
+        threadId: home,
+        runs: [],
+      });
+      const { planId } = drafted.plan as { planId: string };
+      expect(yield* invoke({ action: "show", planId }, home)).toMatchObject({ plan: { planId } });
+      expect(yield* invoke({ action: "list" }, home)).toMatchObject({ plans: [{ planId }] });
+      for (const action of ["change", "off", "try", "approve"]) {
+        expect(yield* invoke({ action, planId }, home)).toHaveProperty("_tag", "AiError");
+      }
+      yield* sql`UPDATE orchestration_v2_projection_threads SET archived_at = '2027-01-01' WHERE thread_id = ${home}`;
+      yield* commander.registerChat(other, person);
+      expect(yield* commander.isChat(home)).toBe(false);
+      expect(yield* commander.isChat(other)).toBe(true);
     }).pipe(Effect.provide(machine.server()));
   }),
 );

@@ -108,6 +108,7 @@ import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
 import * as AttachmentHandlers from "./toolkits/attachment/handlers.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
 import { WorkflowToolkit } from "./toolkits/workflow/tools.ts";
+import * as Commander from "../commander/Commander.ts";
 import * as CommanderHandlers from "./toolkits/commander/handlers.ts";
 import { CommanderToolkit } from "./toolkits/commander/tools.ts";
 import * as WorkflowHandlers from "./toolkits/workflow/handlers.ts";
@@ -412,6 +413,7 @@ const computerControlSwitched = (
 
 const makeMcpAuthMiddleware = Effect.gen(function* () {
   const registry = yield* McpSessionRegistry.McpSessionRegistry;
+  const commander = yield* Effect.serviceOption(Commander.Commander);
   const clients = yield* Effect.serviceOption(McpClientAuthenticator);
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const runtimeModeCeiling = serverSettings.managedPolicy?.limits?.maxRuntimeMode;
@@ -456,6 +458,10 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       return {
         fullAccess: permitsFullAccessTools(own, superAgent),
         deepestWorker: depth >= depthLimit,
+        commander:
+          thread.subagent !== true &&
+          Option.isSome(commander) &&
+          (yield* commander.value.isChat(thread.threadId)),
       };
     },
     Effect.orElseSucceed(() => ({})),
@@ -2327,6 +2333,12 @@ const layerDeferredListing = McpServer.visibility(
         !CODEX_DIRECT_ONLY_T3_TOOL_SET.has(target)
       ) {
         return false;
+      }
+      if (
+        Option.getOrUndefined(scope)?.commander === true &&
+        (target === "t3_commander_plan" || target === "t3_project_list")
+      ) {
+        return true;
       }
       const mode = parseMcpToolExposureMode(headers[MCP_TOOL_EXPOSURE_HEADER]);
       if (mode === undefined || providerSessionId === undefined) {

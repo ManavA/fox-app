@@ -217,6 +217,28 @@ const make = Effect.gen(function* () {
 
   return {
     changed,
+    isCommanderChat: (threadId: ThreadId) =>
+      sql`
+        SELECT thread_id FROM commander_chat WHERE thread_id = ${threadId}
+      `.pipe(
+        Effect.map((rows) => rows.length > 0),
+        Effect.orDie,
+      ),
+    registerCommanderChat: (threadId: ThreadId) =>
+      sql`
+        INSERT INTO commander_chat (singleton, thread_id)
+        SELECT 1, thread_id FROM orchestration_v2_projection_threads
+        WHERE thread_id = ${threadId} AND archived_at IS NULL AND deleted_at IS NULL
+        ON CONFLICT(singleton) DO UPDATE SET thread_id = excluded.thread_id
+        WHERE commander_chat.thread_id = excluded.thread_id OR NOT EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_threads
+          WHERE thread_id = commander_chat.thread_id AND archived_at IS NULL AND deleted_at IS NULL
+        )
+        RETURNING thread_id
+      `.pipe(
+        Effect.map((rows) => rows.length > 0),
+        Effect.orDie,
+      ),
     list: (where: { readonly threadId?: ThreadId } = {}) =>
       Effect.flatMap(recordsOf(where), Effect.forEach(planOf)),
     overview: (projectId?: ProjectId) =>

@@ -330,6 +330,27 @@ it.live("bounds concurrent first launches to one thread per command and replays 
   ),
 );
 
+it.live("registers a new Commander before creating its first run", () =>
+  withGitRepo("launch-commander-", ({ repo }) =>
+    Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const request = {
+        ...launchInput({ command: "command:launch:commander", message: "Write a plan." }),
+        onThreadCreated: Effect.fnUntraced(function* (threadId: ThreadId) {
+          const projection = yield* threads.getThreadProjection(threadId).pipe(Effect.orDie);
+          assert.equal(projection.runs.length, 0);
+          assert.equal(projection.messages.length, 0);
+        }),
+      };
+      const launched = yield* launches.launch(request);
+      const projection = yield* threads.getThreadProjection(launched.threadId);
+      assert.equal(projection.runs.length, 1);
+      assert.equal(projection.messages.length, 1);
+    }).pipe(Effect.provide(makeLaunchFixture({ workspaceRoot: repo }).layer)),
+  ),
+);
+
 it.live(
   "a client without a base can launch in a plain folder but must choose a branch in a Git repository",
   () =>

@@ -12,6 +12,7 @@ import {
   type RunId,
   type ScheduledTaskId,
 } from "@t3tools/contracts/baseSchemas";
+import type { PlanError } from "@t3tools/contracts/commander";
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import { GitCommandError } from "@t3tools/contracts/git";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -125,6 +126,8 @@ export interface ThreadLaunchInput {
   readonly commandId: CommandId;
   readonly threadId?: ThreadId;
   readonly reuseExistingThread?: boolean;
+  /** Registers the new chat before the first message becomes runnable. */
+  readonly onThreadCreated?: (threadId: ThreadId) => Effect.Effect<void, PlanError>;
   readonly projectCheckStartedAt?: string;
   readonly projectId: ProjectId;
   readonly title: string;
@@ -203,6 +206,7 @@ export class ThreadLaunchError extends Schema.TaggedError<ThreadLaunchError>()(
       "provision-worktree",
       "run-setup-script",
       "create-thread",
+      "register-commander",
       "update-thread",
       "verify-thread",
       "dispatch-message",
@@ -1867,7 +1871,7 @@ const make = Effect.gen(function* () {
               ...(input.workflowRun === undefined ? {} : { workflowRun: input.workflowRun }),
               createdBy: input.createdBy,
               creationSource: input.creationSource,
-              ...(initialMessage === undefined
+              ...(initialMessage === undefined || input.onThreadCreated !== undefined
                 ? {}
                 : { initialMessage: { ...initialMessage, workspaceStrategy } }),
             });
@@ -1897,6 +1901,11 @@ const make = Effect.gen(function* () {
         .pipe(Effect.mapError(verificationError));
       if (committedThread?.projectId !== input.projectId) {
         return yield* verificationError("Project identity changed.");
+      }
+      if (input.onThreadCreated !== undefined) {
+        yield* input
+          .onThreadCreated(threadId)
+          .pipe(Effect.mapError(mapError(input, "create-thread", threadId)));
       }
       let runId: RunId | null = null;
       let messageSequence: number | undefined;

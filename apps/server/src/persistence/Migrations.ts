@@ -586,6 +586,7 @@ const migrationEntries = [
   [217, "CommanderRuns", () => import("./Migrations/217_CommanderRuns.ts")],
   [218, "ScheduledTaskHistory", () => import("./Migrations/218_ScheduledTaskHistory.ts")],
   [219, "ScheduledTaskCheckChoice", () => import("./Migrations/219_ScheduledTaskCheckChoice.ts")],
+  [220, "CommanderChat", () => import("./Migrations/220_CommanderChat.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

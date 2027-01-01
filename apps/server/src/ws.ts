@@ -4049,6 +4049,7 @@ const layerWsRpc = (
         const currentSessionId = currentSession.sessionId;
         const sql = yield* SqlClient.SqlClient;
         const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+        const commander = yield* Commander.Commander;
         const intakeContext = yield* Effect.context<
           | ThreadManagementService.ThreadManagementService
           | ThreadLaunchService.ThreadLaunchService
@@ -4554,6 +4555,12 @@ const layerWsRpc = (
                           : { reuseExistingThread: input.reuseExistingThread }),
                         projectId: input.projectId,
                         title: input.title,
+                        ...(input.registerCommander !== true || input.reuseExistingThread === true
+                          ? {}
+                          : {
+                              onThreadCreated: (id: ThreadId) =>
+                                commander.registerChat(id, currentSession),
+                            }),
                         ...(input.generateTitle === undefined
                           ? {}
                           : { generateTitle: input.generateTitle }),
