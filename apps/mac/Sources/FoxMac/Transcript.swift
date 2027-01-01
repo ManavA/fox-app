@@ -1357,11 +1357,19 @@ final class Transcript: OverlayScroll {
           i += 1
           continue
         }
+        let answerGap: CGFloat
+        if items[i].isAnswer, !items[i].streaming, let next = ((i + 1)..<items.count).first(where: { heights[$0] > 0 }),
+          items[next].isTranscriptWork {
+          answerGap = Measures.stepParagraphGap
+        } else {
+          answerGap = Measures.messageGap
+        }
         let row: MessageRow
-        if let existing = visible[i], !changed.contains(i) {
+        if let existing = visible[i], !changed.contains(i), existing.answerGap == answerGap {
           row = existing
         } else {
           row = visible[i] ?? reuse.popLast() ?? MessageRow()
+          row.answerGap = answerGap
           changed.remove(i)
           visible[i] = row
           let item = displayItem(at: i)
@@ -1530,13 +1538,6 @@ final class Transcript: OverlayScroll {
             : startsSteps && previousItem?.isAnswer == true ? (previousItem?.streaming == true ? Measures.stepParagraphGap : 0)
             : startsSteps ? Measures.stepParagraphGap - Measures.messageBottomGap
             : 0
-          let answerGap: CGFloat
-          if item.isAnswer, !item.streaming, let next = ((i + 1)..<items.count).first(where: { heights[$0] > 0 }),
-            items[next].isTranscriptWork {
-            answerGap = Measures.stepParagraphGap
-          } else {
-            answerGap = Measures.messageGap
-          }
           let bound = row.bind(
             item, width: w, style: style, open: open, answer: answers[id],
             agent: agent, agentLogo: agentLogo, root: root, proposal: proposal,
@@ -1546,7 +1547,7 @@ final class Transcript: OverlayScroll {
             failure: failures[proposal?.id ?? id],
             toggle: { [weak self] in self?.toggle(id) },
             respond: { [weak self] value in self?.answer?(id, value) }, topGap: gap,
-            approvalsEnabled: approvalsEnabled, answerGap: answerGap)
+            approvalsEnabled: approvalsEnabled)
           let own = editing?.message.id == items[i].id ? editing.map { row.place($0, width: w, top: gap, style: style) } : nil
           let withRaces = bound + row.place((racesByRow[items[i].id] ?? []).compactMap { raceCards[$0] },
             below: bound, width: w, style: style)

@@ -52,7 +52,7 @@ import Testing
     #expect(!shown(chat.draftStart).filter { !$0.isEmpty }.isEmpty)
     #expect(!chat.send.isEnabled)
     #expect(!chat.composer.isHidden && chat.editor.isEditable)
-    #expect(chat.hint.stringValue == NativeStrings.text("Ask anything. @ files, $ skills, / commands"))
+    #expect(chat.hint.stringValue == NativeStrings.text("Message \(clientName)…"))
     #expect(chat.draftStart.frame.maxY <= chat.composer.frame.minY)
   }
 

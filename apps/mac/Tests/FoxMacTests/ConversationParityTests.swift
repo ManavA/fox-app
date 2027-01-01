@@ -176,7 +176,9 @@ private func parityViews(_ view: NSView) -> [NSView] {
 }
 
 @Test @MainActor func conversationMarkupUsesSeparateProseAndTableWidths() throws {
-  let style = Style(Preferences())
+  var preferences = Preferences()
+  preferences.chatWidth = .comfortable
+  let style = Style(preferences)
   let row = MessageRow()
   let item = ChatMessage(
     id: "answer", role: .assistant,
@@ -185,7 +187,7 @@ private func parityViews(_ view: NSView) -> [NSView] {
     createdAt: .now)
   let blocks = row.renderBlocks(item, style, 975)
   let prose = try #require(blocks.subviews.compactMap { $0 as? TranscriptText }.first)
-  #expect(prose.frame.width < 975)
+  #expect(prose.frame.width == ChatWidth.comfortable.column)
   let table = try #require(
     parityViews(blocks).compactMap { $0 as? NSButton }
       .first { $0.accessibilityLabel() == "Copy table" })

@@ -278,12 +278,12 @@ extension LiveRepairsTests {
     workspace.layoutSubtreeIfNeeded()
     transcript.scrollToEnd()
 
-    func checkGap() throws -> NSView {
+    func checkGap(grouped: Bool = true) throws -> NSView {
       let views = lookViews(transcript).filter { !$0.isHiddenOrHasHiddenAncestor }
       let code = try #require(views.compactMap { $0 as? NSTextView }.first { $0.string.hasPrefix("XXXXX") })
       let card = try #require(code.enclosingScrollView?.superview)
       let step = try #require(views.compactMap { $0 as? ActivityRow }
-        .first { $0.verb.stringValue.contains("Waiting on 1 command") })
+        .first { grouped ? $0.verb.stringValue.contains("Waiting on 1 command") : $0.subject.stringValue == "git status" })
       let cardFrame = card.convert(card.bounds, to: transcript.sheet)
       let stepFrame = step.convert(step.bounds, to: transcript.sheet)
       let gap = stepFrame.minY - cardFrame.maxY
@@ -310,10 +310,22 @@ extension LiveRepairsTests {
 
     note.streaming = false
     chat.acceptChatUpdate(.upsert(note))
+    transcript.flush()
     _ = try checkGap()
 
     note.assistantPhase = "commentary"
     chat.acceptChatUpdate(.upsert(note))
+    transcript.flush()
     _ = try checkGap()
+
+    note.assistantPhase = nil
+    chat.acceptChatUpdate(.snapshot([prompt, check, note]))
+    workspace.layoutSubtreeIfNeeded()
+    transcript.scrollToEnd()
+    var standalone = later
+    standalone.runID = nil
+    chat.acceptChatUpdate(.upsert(standalone))
+    transcript.flush()
+    _ = try checkGap(grouped: false)
   }
 }

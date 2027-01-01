@@ -807,6 +807,7 @@ final class MessageRow: Surface {
   private weak var restingDetails: NSView?
   private lazy var quiet = Quiet.attach(self) { [weak self] in [self?.restingDetails].compactMap { $0 } }
   private(set) var copyMessageAction: (() -> Void)?
+  var answerGap = Measures.messageGap
   var searchQuery = ""
   var selectedOccurrence: Int?
   var searchOffset = 0
@@ -886,7 +887,7 @@ final class MessageRow: Surface {
     agent: String, agentLogo: String = "", root: String?, proposal: ChatMessage?, groupCount: Int?, showGroup: Bool,
     insideGroup: Bool = false, toggleGroup: @escaping () -> Void, failure: String?,
     toggle: @escaping () -> Void, respond: @escaping (String) -> Void, topGap: CGFloat = 0,
-    approvalsEnabled: Bool = true, answerGap: CGFloat = Measures.messageGap
+    approvalsEnabled: Bool = true
   ) -> CGFloat {
     searchOffset = 0
     clock?.cancel()

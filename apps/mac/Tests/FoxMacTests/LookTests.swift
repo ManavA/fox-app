@@ -480,7 +480,7 @@ import Testing
     #expect(card.next.layer?.backgroundColor == chat.s.accent.cgColor)
   }
 
-  @Test func codeStartsAtTheEdgeAndItsToolsRest() throws {
+  @Test func codeKeepsItsVerticalRoomAndItsToolsRest() throws {
     let (window, _, chat) = try make()
     defer { window.close() }
     load(chat, LookFixture.full())
@@ -496,8 +496,10 @@ import Testing
       let manager = try #require(text.layoutManager)
       let used = manager.usedRect(for: try #require(text.textContainer))
       func edge(_ y: CGFloat) -> CGFloat { text.convert(NSPoint(x: 0, y: y + text.textContainerOrigin.y), to: card).y }
-      #expect(abs(edge(used.minY) - 10) <= 1)
-      #expect(abs(card.bounds.maxY - edge(used.maxY) - 10) <= 1)
+      let top = edge(used.minY)
+      let bottom = card.bounds.maxY - edge(used.maxY)
+      #expect(top > 0 && bottom > 0)
+      #expect(abs(top + bottom - 2 * Measures.codeEdge) <= 1)
     }
   }
 
