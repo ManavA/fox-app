@@ -268,6 +268,30 @@ import Testing
     }
   }
 
+  @Test func theSidebarNameKeepsItsPositionIfClosingCleanupIsLate() async throws {
+    let stage = try FeelStage()
+    defer { stage.close() }
+    try await moving {
+      let w = stage.w
+      let expected = w.sidebarName.convert(NSPoint.zero, to: w).x
+      w.toggleSidebar()
+      #expect(!w.sidebarShown && !w.rail.isHidden)
+      w.rail.layer?.removeAllAnimations()
+      w.sidebarName.layer?.removeAllAnimations()
+      w.toggleSidebar()
+      w.layoutSubtreeIfNeeded()
+      CATransaction.flush()
+      let layer = try #require(w.sidebarName.layer)
+      let slide = try #require(moves(layer).compactMap { layer.animation(forKey: $0) as? CABasicAnimation }
+        .first { $0.keyPath == "position" })
+      let origin = try #require(slide.fromValue as? NSValue)
+      #expect(origin.pointValue.x == w.rail.frame.width)
+      if let place = shown(w.sidebarName, .zero, in: w) {
+        #expect(abs(place.x - expected) < 1)
+      }
+    }
+  }
+
   @Test func nameOfTheAppKeepsItsPlaceBesideTheSidebarButton() async throws {
     let stage = try FeelStage()
     defer { stage.close(); Motion.pace = 1 }

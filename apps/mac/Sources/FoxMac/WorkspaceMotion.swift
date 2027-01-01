@@ -7,6 +7,7 @@ import FoxTerm
     let tabFrame: CGRect?
     let outline: CGRect?
     let sidebar: Bool
+    let sidebarShown: Bool
     let shade: Bool
     let chats: [ObjectIdentifier: ChatPlace]
     let visible: Set<Pane>
@@ -44,7 +45,8 @@ import FoxTerm
     guard depth == 1, !held, Motion.runs(in: workspace), workspace.dragSession?.moving != true else { return }
     let w = workspace
     before = Before(tab: w.tabs.active, tabFrame: w.tabs.active.flatMap { w.tabCells[$0]?.frame },
-      outline: outline(), sidebar: !w.rail.isHidden, shade: !w.shade.isHidden, chats: chatPlaces(),
+      outline: outline(), sidebar: !w.rail.isHidden, sidebarShown: w.sidebarShown,
+      shade: !w.shade.isHidden, chats: chatPlaces(),
       visible: Set(w.panes.filter { !$0.value.isHidden && !$0.value.leaving }.keys))
     flight = Flight(movers())
   }
@@ -239,7 +241,7 @@ import FoxTerm
     flight.land(movers().filter { ($0 as? PaneView)?.leaving != true && !resting.contains(ObjectIdentifier($0)) },
       entering: entering, rigid: rigid, still: covered)
     arriving.forEach(flight.append)
-    if sidebar != before.sidebar, let name = w.sidebarName.layer {
+    if sidebar != before.sidebarShown, let name = w.sidebarName.layer {
       flight.append(.init(layer: name, offset: CGPoint(x: w.rail.frame.width, y: 0), growth: .zero, fades: true, leaves: !sidebar))
     }
     for host in w.panes.values where !host.isHidden && !host.leaving {
