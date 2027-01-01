@@ -51,6 +51,7 @@ struct NewChatChoices: Codable, Equatable {
   static let permissionNames = ["Supervised", "Auto-accept edits", "Auto", "Full access"]
   static let sandboxFullAccess = "Work in your chosen folders without asking."
   static let sandboxReason = "New chats ask first, because Codex cannot use its own sandbox inside an App Store app."
+  static let superAgentSymbol = "bolt.fill"
   static let permissionSymbols = ["lock", "pencil", "checkmark.shield", "shield.slash"]
   static let permissionDescriptions = [
     "Ask before commands and file changes.",
@@ -439,7 +440,7 @@ extension Conversation {
     #if !FOX_STORE
       if superAgentFlow?.state.on == true {
         permission.title = NativeStrings.text("Super agent mode")
-        permission.image = ChromeGlyph.spaced(s.symbol("bolt.fill", size: new ? 11 : 12), trailing: 4)
+        permission.image = ChromeGlyph.spaced(s.symbol(NewChatChoices.superAgentSymbol, size: new ? 11 : 12), trailing: 4)
         permission.toolTip = NativeStrings.text("On for all chats. The choice above applies again when you turn this off.")
       }
     #endif

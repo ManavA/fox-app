@@ -1826,9 +1826,9 @@ final class Workspace: Surface {
       choice("FoxDB", "checklist", open: foxPanelOpen) { [weak self] in self?.toggleFoxPanel() }
     }
     if let browser = leaves.first(where: \.isBrowser) {
-      choice("Preview", "globe", open: true) { [weak self] in self?.closePane(browser) }
+      choice("Browser", "globe", open: true) { [weak self] in self?.closePane(browser) }
     } else if here.connected, !live || here.permissions.contains("preview:operate") {
-      choice("Preview", "globe", open: false) { [weak self] in
+      choice("Browser", "globe", open: false) { [weak self] in
         self?.toggleChatPreview()
       }
     }

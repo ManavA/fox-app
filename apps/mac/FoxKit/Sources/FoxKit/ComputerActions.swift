@@ -119,6 +119,36 @@ extension JSONValue {
     default: return false
     }
   }
+  /// What a failed call says to a person, without the wrapping of its protocol.
+  func failureWords(_ depth: Int = 0) -> String? {
+    guard depth <= 5 else { return nil }
+    switch self {
+    case .string(let text):
+      let text = text.trimmed
+      guard let first = text.first else { return nil }
+      guard "{[".contains(first), let value = try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)) else { return text }
+      return value.failureWords(depth + 1)
+    case .array(let blocks):
+      let words = blocks.compactMap { block in
+        block.record == nil ? block.failureWords(depth + 1) : (block.record?["text"] ?? block.record?["content"])?.failureWords(depth + 1)
+      }
+      return words.isEmpty ? nil : words.joined(separator: "\n")
+    case .object(let fields):
+      for key in ["failed", "error", "message", "detail", "reason", "structuredContent", "content", "text"] {
+        if let words = fields[key]?.failureWords(depth + 1) { return words }
+      }
+      return nil
+    default: return nil
+    }
+  }
+
+  /// The result without what only the protocol reads.
+  var withoutProtocol: JSONValue {
+    guard var fields = record, fields["_meta"] != nil else { return self }
+    fields["_meta"] = nil
+    return .object(fields)
+  }
+
   /// How many pictures a step gave back, in the order the server serves them.
   var pictures: Int { min(8, blocks.count(where: \.isPicture)) }
   /// The same result for its details, where the picture stands above.

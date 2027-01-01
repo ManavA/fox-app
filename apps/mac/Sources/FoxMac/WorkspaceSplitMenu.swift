@@ -56,7 +56,7 @@ enum WorkspaceSplitSurface: String, CaseIterable, Codable {
   case plan = "Plan and tasks"
 
   /// The word on the screen. The raw value stays as it is in saved layouts.
-  var title: String { self == .ready ? "FoxDB" : rawValue }
+  var title: String { self == .ready ? "FoxDB" : self == .preview ? "Browser" : rawValue }
 
   var symbol: String {
     switch self {

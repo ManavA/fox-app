@@ -475,7 +475,7 @@ import Testing
   let chat = Chat(id: "chat", projectID: trail.id, title: "Trail labels", status: .idle, updatedAt: .now)
   workspace.update(.init(projects: [trail], chats: [chat]))
   #expect(workspace.sidebarProjectMenu(trail).item(withTitle: "Project settings") != nil)
-  #expect(workspace.splitMenu().item(withTitle: "Preview") != nil)
+  #expect(workspace.splitMenu().item(withTitle: "Browser") != nil)
 }
 
 @Test @MainActor func windowFrameLoadsOlderSettledChatsAndRetries() async throws {

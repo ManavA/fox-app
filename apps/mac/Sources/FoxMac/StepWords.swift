@@ -54,6 +54,15 @@ enum StepStatus: Int {
 
   // MARK: The computer and the browser
 
+  /// A shortcut with the signs of a Mac, in the order of its menus.
+  static func keys(_ value: String) -> String {
+    let signs = [("Control", "⌃"), ("Option", "⌥"), ("Alt", "⌥"), ("Shift", "⇧"), ("Command", "⌘"), ("Ctrl/Cmd", "⌘")]
+    let parts = value.components(separatedBy: "-")
+    guard parts.count > 1, let key = parts.last, parts.dropLast().allSatisfy({ part in signs.contains { $0.0 == part } })
+    else { return value }
+    return signs.filter { parts.dropLast().contains($0.0) }.map(\.1).joined() + key
+  }
+
   private static func words(_ action: ComputerAction, done: Bool, alone: Bool) -> String {
     let name = action.place?.name
     func say(_ past: String, _ now: String, _ value: String? = nil) -> String {
@@ -66,7 +75,7 @@ enum StepStatus: Int {
       guard let count = action.count else { return say("Typed", "Typing") }
       return done ? counted("Typed %@ character", "Typed %@ characters", count, [String(count)])
         : counted("Typing %@ character", "Typing %@ characters", count, [String(count)])
-    case .key: return action.keys.map { say("Pressed %@", "Pressing %@", $0) } ?? say("Pressed a key", "Pressing a key")
+    case .key: return action.keys.map { say("Pressed %@", "Pressing %@", keys($0)) } ?? say("Pressed a key", "Pressing a key")
     case .scroll: return say("Scrolled", "Scrolling")
     case .drag: return say("Dragged", "Dragging")
     case .choose:
@@ -116,7 +125,7 @@ enum StepStatus: Int {
   }
 
   private static func lowered(_ words: String, _ action: ComputerAction) -> String {
-    [action.keys, action.target, action.place?.name].contains { $0.map(words.hasPrefix) ?? false }
+    [action.keys.map(keys), action.target, action.place?.name].contains { $0.map(words.hasPrefix) ?? false }
       ? words : words.prefix(1).lowercased() + words.dropFirst()
   }
 

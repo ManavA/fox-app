@@ -21,7 +21,7 @@ struct QuitWork: Equatable {
   init(chats: [Chat], terminals: [TerminalInfo], known: Bool, controlsComputer: Bool) {
     self.init(
       agents: chats.filter { $0.status == .working || $0.activeRunID != nil || $0.needsYou }.map(\.title),
-      terminals: terminals.filter { ["running", "starting"].contains($0.status) }.map(\.label),
+      terminals: terminals.filter { ["running", "starting"].contains($0.status) && $0.hasRunningSubprocess != false }.map(\.label),
       known: known, controlsComputer: controlsComputer)
   }
 

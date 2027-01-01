@@ -143,6 +143,13 @@ extension Settings {
     foxAgentRows(host)
   }
 
+  /// The newer version, while the installed one is older. That Fox could update says nothing about that.
+  static func updateOffer(_ provider: JSONValue) -> String? {
+    guard let advice = provider["versionAdvisory"], advice["canUpdate"]?.bool == true,
+      advice["status"]?.string == "behind_latest" else { return nil }
+    return advice["latestVersion"]?.string
+  }
+
   private func providerDetail(_ host: HostPage, _ provider: ProviderSummary, _ value: JSONValue, editable: Bool) {
     let rows = host.rows
     let instance = host.settings["providerInstances"]?[provider.id]?.fields ?? [:]
@@ -177,11 +184,10 @@ extension Settings {
           : provider.signedIn ? value["auth"]?["email"]?.string ?? "" : "Sign in, or use an API key.",
         controls: next)
     }
-    if value["versionAdvisory"]?["canUpdate"]?.bool == true {
-      let latest = value["versionAdvisory"]?["latestVersion"]?.string
-      rows.item("Update available", latest ?? "", controls: [host.button("Update", for: provider.name, enabled: editable) {
+    if let latest = Self.updateOffer(value) {
+      rows.item("Update available", latest, controls: [host.button("Update", for: provider.name, enabled: editable) {
         host.call("server.updateProvider", ["provider": .string(driver), "instanceId": .string(id)]
-          .merging(latest.map { ["targetVersion": .string($0)] } ?? [:]) { $1 })
+          .merging(["targetVersion": .string(latest)]) { $1 })
       }])
     }
     if let detail = usageDetail(driver) {

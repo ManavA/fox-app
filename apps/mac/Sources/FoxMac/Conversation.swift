@@ -1463,7 +1463,10 @@ final class Conversation: Surface, NSTextViewDelegate {
     if !isHero {
       permission.font = s.font(-1)
       permission.contentTintColor = s.boxInk
-      let symbol = NewChatChoices.permissionSymbols[draftPermissionIndex]
+      var symbol = NewChatChoices.permissionSymbols[draftPermissionIndex]
+      #if !FOX_STORE
+        if superAgentFlow?.state.on == true { symbol = NewChatChoices.superAgentSymbol }
+      #endif
       permission.image = symbol == "lock" ? ChromeGlyph.shared(.lock, size: Measures.standardSymbol, trailing: 3)
         : ChromeGlyph.spaced(s.symbol(symbol, size: Measures.compactSymbol), trailing: 4)
       permission.imagePosition = .imageLeading

@@ -388,7 +388,8 @@ extension Settings {
     }
     let page = LearningPage(view)
     if page.shown.isEmpty {
-      rows.item("When a check fails, Fox suggests a rule here and waits for you.")
+      rows.item(mode == "off" ? "Turn this on, and Fox suggests a rule here when a check fails. Nothing changes without you."
+        : "When a check fails, Fox suggests a rule here and waits for you.")
     }
     func show(_ groups: [LearningPage.Group]) {
       for group in groups {

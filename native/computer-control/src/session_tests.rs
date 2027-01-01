@@ -1602,6 +1602,30 @@ fn a_step_does_not_press_what_an_earlier_step_of_the_batch_turned_its_element_in
 }
 
 #[test]
+fn an_open_step_starts_the_app_that_the_call_names() {
+    let (mut session, world) = setup(|_| {});
+    let closed: Vec<_> = {
+        let mut world = world.borrow_mut();
+        std::mem::take(&mut world.windows)
+    };
+    let out = session.act(
+        &serde_json::from_value(
+            json!({"app": "Notes", "steps": [{"do": "open", "app": "Notes"}, {"do": "wait", "text": "x", "timeout_ms": 1}]}),
+        )
+        .unwrap(),
+    );
+    assert!(!closed.is_empty());
+    assert!(world.borrow().log.contains(&"open Notes".to_owned()), "{out:?}");
+    let refused = session.act(
+        &serde_json::from_value(
+            json!({"app": "Notes", "steps": [{"do": "click", "on": "New note"}]}),
+        )
+        .unwrap(),
+    );
+    assert!(refused.is_err());
+}
+
+#[test]
 fn a_step_asks_no_other_app_for_its_windows() {
     let (mut session, world) = setup(|_| {});
     let list = session.list(&ListInput::default()).unwrap();
