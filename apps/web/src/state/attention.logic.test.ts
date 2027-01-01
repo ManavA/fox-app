@@ -1,21 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
-import {
-  chatAttentionReason,
-  orderAttention,
-  terminalAttention,
-  waitingAbove,
-} from "./attention.logic";
+import { orderAttention, terminalAttention, waitingAbove } from "./attention.logic";
 
 describe("attention reasons", () => {
-  it("counts approvals, questions and sign-in, and excludes settled states", () => {
-    expect(
-      (["approval", "input", "action", "ready", "limited", "offline"] as const).map(
-        chatAttentionReason,
-      ),
-    ).toEqual(["permission", "question", "question", null, null, null]);
-  });
-
   it("keeps native Codex and Claude waiting even when a tab is closed", () => {
     for (const terminalId of [
       "native-codex-00000000-0000-4000-8000-000000000001",
@@ -41,7 +28,6 @@ describe("attention reasons", () => {
       status: "running",
       finishedCommand: { exitCode: 1, finishedAt: 50 },
     } as const;
-    expect(chatAttentionReason("failed")).toBe("failed");
     expect(terminalAttention(terminal, 0)).toEqual({ reason: "failed", failedAt: 50 });
     expect(terminalAttention(terminal, 50)).toBeNull();
     expect(

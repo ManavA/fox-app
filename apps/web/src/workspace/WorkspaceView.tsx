@@ -180,7 +180,9 @@ declare module "@tanstack/react-router" {
 const TAB_GLIDES = '[data-glide^="tab:"], [data-glide="tab-surface"]';
 
 function CollapsedSidebarAttention() {
-  return useSidebar().state === "collapsed" ? <SidebarAttention /> : null;
+  const { state, isMobile } = useSidebar();
+  // A phone shows the same notice above the page.
+  return state === "collapsed" && !isMobile ? <SidebarAttention /> : null;
 }
 
 export function WorkspaceView({

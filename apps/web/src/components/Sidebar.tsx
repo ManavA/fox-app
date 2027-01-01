@@ -1,3 +1,4 @@
+import { sidebarRaceStatusesAtom } from "../state/raceStatuses";
 import { workspaceLayoutStore } from "../workspaceLayoutStore";
 import { openAskingWorker } from "../lib/askingWorker";
 import { useShallow } from "zustand/react/shallow";
@@ -41,7 +42,6 @@ import { discardComposerDraft } from "../lib/discardComposerDraft";
 import {
   describeAgentRow,
   readNextAgentNeedingYou,
-  sidebarRaceStatusesAtom,
   useAgentSections,
   useAttentionThreadKeys,
   useListHold,
