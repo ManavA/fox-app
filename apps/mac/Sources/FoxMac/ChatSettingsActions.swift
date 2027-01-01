@@ -169,7 +169,7 @@ extension Workspace {
 
   private func openExternalChatURL(_ url: URL) {
     if let externalChatLinkOpen { externalChatLinkOpen(url) }
-    else { NSWorkspace.shared.open(url) }
+    else { Outside.open(url) }
   }
 
   private func showSideConversation(
@@ -756,7 +756,7 @@ extension Inspector {
   func loadLinkedItem(_ reference: ChatForgeItem, url: URL, reader: (any ChatLinkSourceControl)?) {
     guard !busy else { return }
     reset()
-    let outside = s.button("Open in Browser") { NSWorkspace.shared.open(url) }
+    let outside = s.button("Open in Browser") { Outside.open(url) }
     controls.addArrangedSubview(outside)
     guard let reader else {
       status.stringValue = "Linked items are unavailable on this connection."

@@ -315,7 +315,7 @@ final class TerminalChatDetails: NSScrollView {
         }
       }
       if let external = limits.externalUsage, ["http", "https"].contains(external.url.scheme?.lowercased() ?? "") {
-        action("Open usage", symbol: "arrow.up.right") { NSWorkspace.shared.open(external.url) }
+        action("Open usage", symbol: "arrow.up.right") { Outside.open(external.url) }
       }
     }
     if let context = state.context {
@@ -401,7 +401,7 @@ extension Workspace {
         && (here.destination?.local != false || here.workspaceCapabilities?.serverBrowser == true)
     #endif
     if terminalLink, !canPreview || external {
-      NSWorkspace.shared.open(url)
+      Outside.open(url)
       return
     }
     let open: @MainActor @Sendable (URL) -> Void = { [weak workspace = self] url in
@@ -416,7 +416,7 @@ extension Workspace {
           return
         }
       #endif
-      NSWorkspace.shared.open(url)
+      Outside.open(url)
     }
     let host = url.host?.lowercased()
     guard host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]" else {
@@ -438,19 +438,19 @@ extension Workspace {
         Task { [weak workspace = self] in
           guard let workspace else { return }
           guard (try? await remote.previewTunnelAllowed()) == true else {
-            if terminalLink { NSWorkspace.shared.open(url) }
+            if terminalLink { Outside.open(url) }
             else { workspace.report("The preview tunnel is unavailable on this computer.") }
             return
           }
           forwards.start(port, server: remote, ready: useLocal) { [weak workspace] message in
-            if terminalLink { NSWorkspace.shared.open(url) }
+            if terminalLink { Outside.open(url) }
             else { workspace?.report(message) }
           }
         }
         return
       }
     #endif
-    if terminalLink { NSWorkspace.shared.open(url) }
+    if terminalLink { Outside.open(url) }
     else { report("This server runs on another computer.") }
   }
 }

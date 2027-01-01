@@ -1529,7 +1529,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
       }
       if let onWebLink { onWebLink(web.url, web.external) }
       else if let onLink { onLink(web.url) }
-      else { NSWorkspace.shared.open(web.url) }
+      else { Outside.open(web.url) }
       return
     }
     if draggingText != nil {
@@ -1565,7 +1565,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     case .web(let url):
       if let onWebLink { onWebLink(url, sender.tag == 1) }
       else if let onLink { onLink(url) }
-      else { NSWorkspace.shared.open(url) }
+      else { Outside.open(url) }
     case .file(let paths): openFileLink?(paths)
     }
   }

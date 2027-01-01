@@ -136,7 +136,7 @@ final class LicenseList: Surface, NSSearchFieldDelegate, NSTableViewDataSource, 
     scroll.documentView = text
     dialog.add(scroll, height: 380)
     if let source = entry.sourceUrl.flatMap(URL.init), source.scheme == "https" {
-      dialog.button("Open website", footer: true) { NSWorkspace.shared.open(source) }
+      dialog.button("Open website", footer: true) { Outside.open(source) }
     }
     dialog.button("Close", footer: true) { [weak dialog] in dialog?.close() }
     dialog.layout()

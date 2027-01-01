@@ -370,7 +370,7 @@ import FoxKit
       if let (label, url) = link, let range = subtitle.range(of: label) {
         let font = style.font(-3)
         let displayLabel = NativeStrings.text(label)
-        let button = style.button(displayLabel) { NSWorkspace.shared.open(url) }
+        let button = style.button(displayLabel) { Outside.open(url) }
         button.attributedTitle = NSAttributedString(string: displayLabel, attributes: [
           .foregroundColor: style.muted, .font: font, .underlineStyle: NSUnderlineStyle.single.rawValue,
         ])

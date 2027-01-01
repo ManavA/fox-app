@@ -156,7 +156,7 @@ extension Settings {
       }])
     var next: [NSView] = []
     if let docs = provider.docs {
-      next.append(host.button("Open guide", for: provider.name) { NSWorkspace.shared.open(docs) })
+      next.append(host.button("Open guide", for: provider.name) { Outside.open(docs) })
     }
     #if !FOX_STORE
       if let agent = value.decode(SetupAgent.self), let server = host.target?.server as? RemoteServer {

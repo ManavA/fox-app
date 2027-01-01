@@ -15,7 +15,7 @@
     private var flow: Task<Void, Never>?
     private var page: URL?
     var hasGit = Engine.hasGit(Engine.sandboxPath("")) { didSet { show() } }
-    var open: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    var open: (URL) -> Void = { Outside.open($0) }
     var changed: ((Bool) -> Void)?
     private(set) var status = Status.checking { didSet { show() } }
 

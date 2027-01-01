@@ -207,7 +207,7 @@ final class Welcome: Surface {
       connect(local: true, previous: saved?.local == true ? saved : nil)
     }
     welcome.log.run = { [weak self] in
-      if let url = self?.engine.logURL { NSWorkspace.shared.open(url) }
+      if let url = self?.engine.logURL { Outside.open(url) }
     }
     welcome.pair.run = { [weak self] in self?.askForLink() }
     welcome.submit.run = { [weak self] in
@@ -652,7 +652,7 @@ final class Welcome: Surface {
             self?.restartEngine()
           }),
           ("Show log", { [weak self] in
-            if let url = self?.engine.logURL { NSWorkspace.shared.open(url) }
+            if let url = self?.engine.logURL { Outside.open(url) }
           }),
         ])
         return
@@ -831,7 +831,7 @@ final class Welcome: Surface {
     app?.saveOpenWorkspaces()
     waitingApp?.save()
     task?.cancel()
-    if permissionRestart, Bundle.main.bundleURL.pathExtension == "app" {
+    if permissionRestart, !Outside.recordsOnly, Bundle.main.bundleURL.pathExtension == "app" {
       let pipe = Pipe()
       let restart = Process()
       restart.executableURL = URL(filePath: "/bin/sh")

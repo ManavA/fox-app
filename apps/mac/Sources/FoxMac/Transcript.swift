@@ -1358,7 +1358,7 @@ final class Transcript: OverlayScroll {
           }
           if let url = TranscriptRecovery.verificationURL(item.verificationURL) {
             row.activityActions.append(("Verify Google account", "arrow.up.right", {
-              NSWorkspace.shared.open(url)
+              Outside.open(url)
             }))
           }
           if item.runID != nil && item.retryPreparation == true {

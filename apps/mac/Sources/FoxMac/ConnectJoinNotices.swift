@@ -90,7 +90,7 @@ final class ConnectJoinNotices {
         dialog.note("Enter this code in your browser:")
         dialog.note(prompt.user_code, heading: true).isSelectable = true
         dialog.button("Open browser", primary: true, footer: true) {
-          NSWorkspace.shared.open(prompt.verification_uri)
+          Outside.open(prompt.verification_uri)
         }
         dialog.button("Cancel", footer: true) { [weak dialog] in dialog?.close() }.keyEquivalent = "\u{1b}"
         dialog.layout()

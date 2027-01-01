@@ -433,7 +433,7 @@ extension Settings {
         rows.item("Software update", "Automatic updates are not available in this build.")
       }
       rows.item("What’s new", controls: [
-        host.button("Open", for: "release notes") { NSWorkspace.shared.open(UpdateSource.releases) },
+        host.button("Open", for: "release notes") { Outside.open(UpdateSource.releases) },
       ])
       if let app = workspace.owner?.root, app.localSetup != nil {
         rows.item("Welcome page", "Choose a look, set up agents and import projects.", controls: [
@@ -450,7 +450,7 @@ extension Settings {
     rows.item("Usage data guide", "Fox sends no usage data unless you set that up.", controls: [
       host.button("View guide", for: "usage data") {
         if let url = URL(string: "https://github.com/ManavA/fox-app/blob/main/docs/user/telemetry.md") {
-          NSWorkspace.shared.open(url)
+          Outside.open(url)
         }
       },
     ])
@@ -946,7 +946,7 @@ extension Settings {
     hostState.polls = models.contains { ["downloading", "verifying"].contains($0["state"]?.string) }
     rows.item("Microphone", workspace.live ? AVCaptureDevice.default(for: .audio)?.localizedName ?? "No input device available" : "System default",
       controls: [host.button("Sound settings", for: "microphone") {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.Sound-Settings.extension") { NSWorkspace.shared.open(url) }
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Sound-Settings.extension") { Outside.open(url) }
       }])
     host.fold("Advanced", targets: ["Model that tidies dictated text", "Shared dictionary", "Free the memory", "Run speech on"]) {
       sourceModel(scope, key: "speechPostProcessingModelSelection", title: "Model that tidies dictated text",
@@ -1081,7 +1081,7 @@ extension Settings {
       rows.item("Screen Recording", allowed ? "Allowed" : "Allow Fox to capture windows in System Settings.", controls: allowed ? [] : [
         host.button("Open System Settings", for: "Screen Recording") {
           if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
-            NSWorkspace.shared.open(url)
+            Outside.open(url)
           }
         },
       ])

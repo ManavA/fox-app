@@ -302,12 +302,12 @@ final class PhoneSheet {
       restart("Fox must restart once to open on this network. It restarts only when no agent is working, and only devices you pair get in.") { try await open() }
     case (_, "no-tailscale"):
       dialog.note("Tailscale, a free app, connects your own devices wherever they are. Install it here and on the phone, and sign in to the same account on both.")
-      dialog.button("Get Tailscale") { NSWorkspace.shared.open(URL(string: "https://tailscale.com/download")!) }
+      dialog.button("Get Tailscale") { Outside.open(URL(string: "https://tailscale.com/download")!) }
     case (_, "tailscale-off"):
       dialog.note("Tailscale is on this computer but not connected. Open it, sign in and turn it on. This page notices by itself.")
     case (_, "no-certificates"):
       dialog.note("Tailscale is connected, but HTTPS is off for your network. On its DNS page, turn on MagicDNS and HTTPS Certificates.")
-      dialog.button("Open Tailscale’s DNS page") { NSWorkspace.shared.open(URL(string: "https://login.tailscale.com/admin/dns")!) }
+      dialog.button("Open Tailscale’s DNS page") { Outside.open(URL(string: "https://login.tailscale.com/admin/dns")!) }
     case (_, .some):
       guard let open = routes.openTailscale else {
         dialog.note("Tailscale is ready. Open this page on the computer that runs Fox to share it with your own devices.")
