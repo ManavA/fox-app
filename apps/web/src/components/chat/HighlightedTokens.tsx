@@ -3,7 +3,7 @@ import {
   type SyntaxOverlay,
 } from "@t3tools/client-runtime/work-log/command-syntax";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { Fragment, use, type CSSProperties } from "react";
+import { type ReactNode, Fragment, use, type CSSProperties } from "react";
 
 import {
   keyedLines,
@@ -118,6 +118,7 @@ export function HighlightedTokens({
   markedLines,
   codeLines = false,
   breakAfter,
+  fold,
 }: {
   code: string;
   language: string;
@@ -129,6 +130,7 @@ export function HighlightedTokens({
   markedLines?: readonly number[] | undefined;
   codeLines?: boolean;
   breakAfter?: ReadonlySet<number> | undefined;
+  fold?: { start: number; end: number; control: ReactNode } | undefined;
 }) {
   const themeName = useDiffThemeName(theme);
   const highlighter = use(getSyntaxHighlighterPromise(language));
@@ -146,43 +148,62 @@ export function HighlightedTokens({
     withEmbeddedScripts(code, tokenize(code, language), embedded, tokenize),
     overlays,
   );
-  if (tokens.reduce((count, line) => count + line.length, 0) > MAX_TOKEN_SPANS) return code;
+  if (tokens.reduce((count, line) => count + line.length, 0) > MAX_TOKEN_SPANS) {
+    if (!fold) return code;
+    const lines = code.split("\n");
+    return (
+      <>
+        {lines.slice(0, fold.start).join("\n")}
+        {"\n"}
+        {fold.control}
+        {"\n"}
+        {lines.slice(fold.end).join("\n")}
+      </>
+    );
+  }
   const lines = keyedLines<MarkedToken>(code, markedTokens(tokens, marks));
 
   // The compiler requires JSX to recognize this component; `use` alone does not suffice.
   return (
     <>
-      {lines.map(({ key, tokens, ending }, index) => (
-        <span
-          key={key}
-          className={codeLines ? "line" : undefined}
-          data-marked-line={markedLines?.includes(index + 1) ? "" : undefined}
-        >
-          {wordClassName
-            ? wordsOf(tokens).map((part) =>
-                typeof part === "string" ? (
-                  part
-                ) : (
-                  <span key={part.key} className={wordClassName}>
-                    {part.pieces.map((piece) =>
-                      breakAfter?.has(Number(piece.key) + piece.text.length) ? (
-                        <Fragment key={piece.key}>
-                          {renderToken(piece.token, piece.text, piece.key)}
-                          <wbr />
-                        </Fragment>
-                      ) : (
-                        renderToken(piece.token, piece.text, piece.key)
-                      ),
-                    )}
-                  </span>
-                ),
-              )
-            : tokens.map((token) =>
-                renderToken(token, token.content, `${token.offset}:${token.content}`),
-              )}
-          {ending}
-        </span>
-      ))}
+      {lines.map(({ key, tokens, ending }, index) =>
+        fold && index === fold.start ? (
+          <Fragment key={key}>
+            {fold.control}
+            {"\n"}
+          </Fragment>
+        ) : fold && index > fold.start && index < fold.end ? null : (
+          <span
+            key={key}
+            className={codeLines ? "line" : undefined}
+            data-marked-line={markedLines?.includes(index + 1) ? "" : undefined}
+          >
+            {wordClassName
+              ? wordsOf(tokens).map((part) =>
+                  typeof part === "string" ? (
+                    part
+                  ) : (
+                    <span key={part.key} className={wordClassName}>
+                      {part.pieces.map((piece) =>
+                        breakAfter?.has(Number(piece.key) + piece.text.length) ? (
+                          <Fragment key={piece.key}>
+                            {renderToken(piece.token, piece.text, piece.key)}
+                            <wbr />
+                          </Fragment>
+                        ) : (
+                          renderToken(piece.token, piece.text, piece.key)
+                        ),
+                      )}
+                    </span>
+                  ),
+                )
+              : tokens.map((token) =>
+                  renderToken(token, token.content, `${token.offset}:${token.content}`),
+                )}
+            {ending}
+          </span>
+        ),
+      )}
     </>
   );
 }

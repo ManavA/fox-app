@@ -1,6 +1,19 @@
+import type { DiagnosticLines } from "@t3tools/client-runtime/work-log/thread-diagnostics";
+import {
+  drawCommandDiagnosticRows,
+  useCommandDiagnosticLabels,
+} from "../diffs/commandDiagnosticRows";
+import commandDiagnosticRowsCss from "../diffs/commandDiagnosticRows.css?inline";
 import type { CodeViewItem, File as FileInstance, FileDiff, PostRenderPhase } from "@pierre/diffs";
 import type { FileOptions } from "@pierre/diffs/react";
-import { type ClipboardEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
+import {
+  type ClipboardEvent,
+  type KeyboardEvent,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { StyledDiffCodeView } from "~/components/diffs/StyledDiffCodeView";
 import { useClientSettings } from "~/hooks/useSettings";
@@ -31,7 +44,11 @@ export interface ReadOnlySourceQuoteSelection {
   readonly contents: string;
 }
 
-const READ_ONLY_SOURCE_UNSAFE_CSS = FILE_LINK_REVEAL_UNSAFE_CSS + "\n" + readOnlySourceCss;
+const READ_ONLY_SOURCE_UNSAFE_CSS = [
+  FILE_LINK_REVEAL_UNSAFE_CSS,
+  readOnlySourceCss,
+  commandDiagnosticRowsCss,
+].join("\n");
 
 export default function ReadOnlySourcePreview(props: {
   readonly name: string;
@@ -40,6 +57,7 @@ export default function ReadOnlySourcePreview(props: {
   readonly onPostRender?: FileOptions<unknown, undefined>["onPostRender"];
   /** A preview's own wrap toggle; omitted follows the word wrap setting. */
   readonly wordWrap?: boolean;
+  readonly diagnostics?: DiagnosticLines | undefined;
   /** Files with more lines than this render without highlighting; omitted keeps Pierre's limit. */
   readonly tokenizeMaxLength?: number;
   readonly onQuoteSelection?: (selection: ReadOnlySourceQuoteSelection) => void;
@@ -48,7 +66,7 @@ export default function ReadOnlySourcePreview(props: {
   const diffThemeName = useDiffThemeName(resolvedTheme);
   const defaultWordWrap = useClientSettings((settings) => settings.wordWrap);
   const wordWrap = props.wordWrap ?? defaultWordWrap;
-  const { text, onPostRender, onQuoteSelection } = props;
+  const { text, onPostRender, onQuoteSelection, diagnostics } = props;
   const wrapper = useRef<HTMLDivElement>(null);
   const [scrollContainer, setScrollContainer] = useState<HTMLElement | null>(null);
   const [selection] = useState(() => new SourceSelection());
@@ -114,12 +132,21 @@ export default function ReadOnlySourcePreview(props: {
     if (!root || !pre || pre.childNodes.length === 0) return;
     selection.selectAll(root, pre, rows);
   };
+  const diagnosticLabels = useCommandDiagnosticLabels();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- redraws the existing Pierre rows when command diagnostics change independently of source
+  useLayoutEffect(() => {
+    const host = wrapper.current?.querySelector<HTMLElement>("diffs-container");
+    if (host) drawCommandDiagnosticRows(host, diagnostics, diagnosticLabels);
+  }, [diagnostics, diagnosticLabels]);
   const drawSelection = (
     node: HTMLElement,
     instance: FileInstance<unknown, undefined> | FileDiff<unknown, undefined>,
     phase: PostRenderPhase,
   ) => {
-    if (phase !== "unmount" && node.shadowRoot) selection.render(node.shadowRoot, rows);
+    if (phase !== "unmount" && node.shadowRoot) {
+      selection.render(node.shadowRoot, rows);
+      if (diagnostics) drawCommandDiagnosticRows(node, diagnostics, diagnosticLabels);
+    }
     if (onPostRender && "file" in instance) return onPostRender(node, instance, phase);
   };
   const items: CodeViewItem<unknown>[] = [

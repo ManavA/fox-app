@@ -1,3 +1,7 @@
+import {
+  diagnosticsForPath,
+  threadDiagnostics,
+} from "@t3tools/client-runtime/work-log/thread-diagnostics";
 import { createPortal } from "react-dom";
 import { useWorkspaceRightPanel } from "./chat/ChatRightPanelContext";
 import { T, useGT, useMessages, Var, plural, part } from "gt-react";
@@ -369,6 +373,8 @@ export default function DiffPanel({
       : null,
   );
   const activeCwd = activeThread?.worktreePath ?? activeProject?.workspaceRoot;
+  const commandRows = useQuietThreadVisibleTurnItems(visible && activeCwd ? threadRef : null);
+  const diagnosticFiles = activeCwd ? threadDiagnostics(commandRows, activeCwd) : undefined;
   const availableEditors = useAtomValue(
     serverEnvironment.configValueAtom(activeThread?.environmentId ?? null),
     (config) => config?.availableEditors,
@@ -1272,6 +1278,15 @@ export default function DiffPanel({
       )?.cwd,
     };
   };
+  const diagnosticsForDiff = (filePath: string) => {
+    if (!diagnosticFiles?.size || !activeCwd) return undefined;
+    const repositoryFile = repositoryFileTarget(filePath);
+    return diagnosticsForPath(
+      diagnosticFiles,
+      repositoryFile?.cwd ? repositoryFile.path : filePath,
+      repositoryFile?.cwd ?? diffPathRepositoryRoot ?? activeCwd,
+    );
+  };
   // Only uncommitted and branch changes end at the working tree, the one version that can be shown.
   const workingTreeImagePath = (filePath: string) => {
     if (
@@ -2172,6 +2187,7 @@ export default function DiffPanel({
                       codeViewKey={codeViewMountKey}
                       className="h-full min-h-0 overflow-auto"
                       files={codeViewFiles}
+                      diagnosticsForFile={diagnosticsForDiff}
                       pendingFiles={pendingFiles}
                       renderCodeViewFooter={renderLoadingBoundary}
                       sectionId={reviewSectionId}

@@ -1,3 +1,4 @@
+import type { DiagnosticLines } from "@t3tools/client-runtime/work-log/thread-diagnostics";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { DEFAULT_TOKENIZE_MAX_LENGTH } from "@pierre/diffs";
 import type { FileOptions } from "@pierre/diffs/react";
@@ -35,6 +36,7 @@ export default function LargeFilePreview(props: {
   readonly revealLine: number | null;
   readonly revealRequestId: number;
   readonly wordWrap: boolean;
+  readonly diagnostics?: DiagnosticLines | undefined;
   readonly onQuoteSelection?: (selection: ReadOnlySourceQuoteSelection) => void;
 }) {
   const plain = props.delimiter !== null || props.sizeBytes > FULL_TEXT_MAX_BYTES;
@@ -72,6 +74,7 @@ function FullTextPreview(props: Parameters<typeof LargeFilePreview>[0]) {
           text={file.text}
           onPostRender={props.onPostRender?.(file.done)}
           wordWrap={props.wordWrap}
+          diagnostics={props.diagnostics}
           tokenizeMaxLength={highlight ? Number.POSITIVE_INFINITY : 0}
           {...(props.onQuoteSelection ? { onQuoteSelection: props.onQuoteSelection } : {})}
         />

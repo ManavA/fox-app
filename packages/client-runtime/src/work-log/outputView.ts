@@ -1,4 +1,6 @@
-import { commandOutputHighlight, displayedFile, simpleCommand } from "./commandOutputHighlight.ts";
+import { terminalOutputPlainText } from "@t3tools/shared/terminalOutput";
+
+import { displayedFile, displayedOutputLanguage, simpleCommand } from "./commandOutputHighlight.ts";
 
 export type JsonValue =
   | null
@@ -9,6 +11,9 @@ export type JsonValue =
   | { [key: string]: JsonValue };
 
 type LineKind =
+  | "diagnostics"
+  | "logs"
+  | "shell"
   | "trace"
   | "tests"
   | "diff"
@@ -36,13 +41,16 @@ export interface OutputLine {
   path?: string | undefined;
   pathLabel?: string | undefined;
   match?: string | undefined;
+  shell?: string | undefined;
+  diagnostic?: OutputDiagnostic | undefined;
+  roleLabel?: string | undefined;
   role?: "heading" | "error" | "success" | "warning" | "info" | undefined;
   fold?: "library" | "passed";
 }
 
 const MAX_SIZE = 48 * 1024;
 const MAX_LINES = 400;
-const pathPattern = String.raw`(?:[A-Za-z]:[\\/])?(?:\.{1,2}[\\/]|[\\/])?[\w@~+. -]+(?:[\\/][\w@+. -]+|\.[\w-]+)+`;
+const pathPattern = String.raw`(?:(?:(?:[A-Za-z]:)?[\\/])?[\w@~+. -]+[\\/](?:[\w@+. -]+[\\/])*[\w@+. -]+|[\w@~+. -]+\.[\w-]+)`;
 const searchPrefix = new RegExp(`^(${pathPattern}:\\d+(?::\\d+)?):`, "u");
 const groupedSearchPath = new RegExp(`^${pathPattern}$`, "u");
 const fileMode =
@@ -50,7 +58,7 @@ const fileMode =
 const libraryFrame =
   /(?:\bnode:|(?:^|[\\/])(?:node_modules|site-packages|dist-packages|vendor|\.rustup|\.cargo|lib\/python[^/]*)[\\/]|\/usr\/local\/go\/src\/|\bat (?:java|jdk|sun)\.)/u;
 const failure =
-  /(?:^\s*(?:[×✗✕]|FAIL(?:ED|URE)?\b|ERROR\b|not ok\b)|\s(?:FAILED|failed)\s*$|\b[1-9]\d* (?:failures|errors)\b)/u;
+  /(?:^\s*(?:[×✗✕]|FAIL(?:ED|URE)?\b|--- FAIL:|ERROR\b|not ok\b)|\s(?:FAILED|failed)\s*$|\b[1-9]\d* (?:failures|errors)\b)/u;
 const pass = /(?:^\s*(?:[✓✔]|PASS\b|ok\b|--- PASS:)|(?:\.\.\.|\)) (?:ok|passed)\b)/u;
 const counts =
   /(?:^\s*(?:Tests?(?: Files| Suites)?\b|Ran \d+ tests?\b|Executed \d+ tests?\b|test result:)|\b\d+ (?:failed|passed|skipped)\b|^FAILED \((?:errors|failures)=)/u;
@@ -59,6 +67,96 @@ const traceHeader =
 const traceError =
   /(?:^\s*(?:[\w.]*?(?:Error|Exception)(?:\s|:|$)|Exception in thread |thread '.+?' panicked at |panic: |fatal error: )|: Fatal error:)/u;
 const mainFields = ["type", "role", "text", "name", "status"];
+
+export interface OutputDiagnostic {
+  readonly path: string;
+  readonly line: number;
+  readonly column?: number;
+  readonly severity: "error" | "warning";
+}
+
+const compilerLocation =
+  /^\s*(.+?)(?::(\d{1,8})(?::(\d{1,8}))?|\((\d{1,8}),(\d{1,8})\)):\s*(?:fatal )?(error|warning)(?=[:\s]|$)/iu;
+const rustSeverity = /^(error|warning)(?:\[[A-Z]\d+\])?:\s+\S/iu;
+const rustLocation = /^\s*-->\s+(.+?):(\d{1,8})(?::(\d{1,8}))?\s*$/u;
+const logLevel =
+  /^(?:\[?\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?\]?\s+\[?(TRACE|DEBUG|INFO|WARN(?:ING)?|ERROR|FATAL)\b|\[(TRACE|DEBUG|INFO|WARN(?:ING)?|ERROR|FATAL)\])(?=\s|:|\])/iu;
+const shortGitStatus = /^(?!  )[ MADRCUT?!]{2} (\S.*)$/u;
+const shellPrompt = /^\$[ \t]+(\S.*)$/u;
+
+function diagnosticLocation(
+  path: string,
+  line: string,
+  column: string | undefined,
+  severity: string,
+) {
+  if (
+    Number(line) < 1 ||
+    (column !== undefined && Number(column) < 1) ||
+    !/^(?:[a-z]:[\\/])?[^:<>|?*"\r\n]+$/iu.test(path) ||
+    !/[\\/]|\.[\w-]+$/u.test(path)
+  )
+    return;
+  return {
+    path,
+    line: Number(line),
+    ...(column !== undefined ? { column: Number(column) } : {}),
+    severity: severity.toLowerCase() === "warning" ? "warning" : "error",
+  } satisfies OutputDiagnostic;
+}
+
+function diagnosticRows(lines: readonly string[]) {
+  const matches = new Map<number, { diagnostic: OutputDiagnostic; label: string }>();
+  for (const [index, line] of lines.entries()) {
+    if (line.length > 2000) continue;
+    const location = compilerLocation.exec(line);
+    if (location) {
+      const diagnostic = diagnosticLocation(
+        location[1]!.trim(),
+        (location[2] ?? location[4])!,
+        location[3] ?? location[5],
+        location[6]!,
+      );
+      if (diagnostic) {
+        const label = location[4]
+          ? `${diagnostic.path}(${location[4]},${location[5]})`
+          : `${diagnostic.path}:${location[2]}${location[3] ? `:${location[3]}` : ""}`;
+        matches.set(index, { diagnostic, label });
+      }
+    }
+    const previous = lines[index - 1];
+    if (!previous || previous.length > 2000 || !line.trimStart().startsWith("-->")) continue;
+    const header = rustSeverity.exec(previous);
+    const continuation = header ? rustLocation.exec(line) : null;
+    if (!header || !continuation) continue;
+    const diagnostic = diagnosticLocation(
+      continuation[1]!,
+      continuation[2]!,
+      continuation[3],
+      header[1]!,
+    );
+    if (diagnostic) matches.set(index, { diagnostic, label: line.trim().slice(4).trimStart() });
+  }
+  return matches;
+}
+
+export function outputDiagnostics(text: string, command = ""): readonly OutputDiagnostic[] {
+  if (command.length > 4096 || !/(?:error|warning)/iu.test(text)) return [];
+  const [program, ...args] = simpleCommand(command);
+  if (program === "grep" || program === "rg" || displayedFile(program, args)) return [];
+  const plain = /[\x1b\u009b]/u.test(text)
+    ? terminalOutputPlainText(text.slice(-MAX_SIZE).replaceAll("\u009b", "\x1b["))
+    : text;
+  // Keep the same inference budget as the output view. Diagnostics from a
+  // recognized diff or document are examples, not results of the command.
+  const view = outputView(plain, command);
+  const blocks = view.kind === "sections" ? view.sections.map(({ view }) => view) : [view];
+  return blocks.flatMap((block) =>
+    "lines" in block
+      ? block.lines.flatMap((line) => (line.diagnostic ? [line.diagnostic] : []))
+      : [],
+  );
+}
 
 export function orderedJsonEntries(value: { [key: string]: JsonValue }): [string, JsonValue][] {
   return [
@@ -108,7 +206,17 @@ function tableRows(lines: string[], csv: boolean): string[][] | null {
     const width = rows[0]?.length ?? 0;
     return width >= 2 && width <= 24 && rows.every((row) => row.length === width) ? rows : null;
   }
-  if (lines.length < 2 || !lines[0]?.includes(",")) return null;
+  if (lines.length < 2) return null;
+  const headerFields = lines[0]!.trim().split(/[ \t]{2,}|\t/u);
+  if (
+    headerFields.length >= 2 &&
+    headerFields.length <= 24 &&
+    headerFields.every((field) => /^[A-Z][A-Z\d _/-]*$/u.test(field))
+  ) {
+    const rows = lines.map((line) => line.trim().split(/[ \t]{2,}|\t/u));
+    if (rows.every((row) => row.length === headerFields.length)) return rows;
+  }
+  if (!lines[0]?.includes(",")) return null;
   const header = csvRow(lines[0]);
   if (
     !header ||
@@ -131,7 +239,6 @@ type CommandContext = {
   program: string | undefined;
   args: readonly string[];
   filename: string | undefined;
-  command: string;
 };
 
 function lineOutput(
@@ -139,6 +246,7 @@ function lineOutput(
   text: string,
   lines: string[],
   context: CommandContext,
+  diagnostics: ReturnType<typeof diagnosticRows> | undefined,
 ): OutputBlock {
   const fixed = context.args.findIndex(
     (arg) => /^-[nHhwo]*F[nHhwo]*$/u.test(arg) || arg === "--fixed-strings",
@@ -169,6 +277,41 @@ function lineOutput(
       : undefined;
   const items = lines.map((line, index): OutputLine => {
     const row: OutputLine = { text: line };
+    if (line.length > 2000) return row;
+    if (kind === "diagnostics" || kind === "tests" || kind === "trace" || kind === "shell") {
+      const match = diagnostics?.get(index);
+      if (match) {
+        const { diagnostic, label } = match;
+        const { path, line, column, severity } = diagnostic;
+        return {
+          ...row,
+          diagnostic,
+          path: `${path}:${line}${column ? `:${column}` : ""}`,
+          pathLabel: label,
+          role: severity,
+        };
+      }
+    }
+    if (kind === "diagnostics") {
+      const severity = rustSeverity.exec(line)?.[1]?.toLowerCase();
+      if (severity === "error" || severity === "warning") row.role = severity;
+    } else if (kind === "logs") {
+      const prefix = logLevel.exec(line);
+      const level = prefix?.[1] ?? prefix?.[2];
+      if (level) {
+        row.roleLabel = level;
+        row.role = /^warn/iu.test(level)
+          ? "warning"
+          : /error|fatal/iu.test(level)
+            ? "error"
+            : "info";
+      }
+    } else if (kind === "shell") {
+      row.shell = shellPrompt.exec(line)?.[1];
+      row.path = shortGitStatus.exec(line)?.[1];
+      if (row.path) row.roleLabel = line.slice(0, 2);
+      if (row.path) row.role = "info";
+    }
     if (kind === "search") {
       row.path = searchPrefix.exec(line)?.[1];
       if (!row.path && groupedSearchPath.test(line) && /^\d+:/u.test(lines[index + 1] ?? "")) {
@@ -186,6 +329,7 @@ function lineOutput(
         : java
           ? `${java[1]}:${java[2]}`
           : traceFileLocation(line);
+      if (python) row.pathLabel = python[0].slice('File "'.length);
       if (traceError.test(line)) row.role = "error";
       else if (libraryFrame.test(row.path ?? "") || libraryFrame.test(line)) {
         row.fold = "library";
@@ -214,7 +358,14 @@ function lineOutput(
     } else if (kind === "git-status") {
       row.path =
         /^\s+(?:modified:|deleted:|new file:|renamed:)\s+(.+)$/u.exec(line)?.[1] ??
-        /^[ MADRCUT?!]{2} (.+)$/u.exec(line)?.[1];
+        shortGitStatus.exec(line)?.[1];
+      const status = shortGitStatus.test(line)
+        ? line.slice(0, 2)
+        : /^\s+(modified:|deleted:|new file:|renamed:)/u.exec(line)?.[1];
+      if (status) {
+        row.roleLabel = status;
+        row.role = "info";
+      }
       if (row.path?.includes(" -> ")) row.path = row.path.split(" -> ").at(-1);
       if (!row.path) row.role = "heading";
     } else if (kind === "listing") {
@@ -252,28 +403,36 @@ function lineOutput(
 function classify(text: string, lines: string[], context: CommandContext): OutputBlock {
   const trimmed = text.trim();
   const nonempty = lines.filter((line) => line.trim());
-  const { program, args, filename, command } = context;
+  const { program, args, filename } = context;
+  // The first matching kind owns the whole block.
   const json = parseJson(trimmed);
   if (json !== undefined) return { kind: "json", records: [json] };
   if (nonempty.length >= 2 && nonempty.every((line) => line.trimStart().startsWith("{"))) {
     const records = nonempty.map((line) => parseJson(line.trim()));
     if (records.every((record) => record !== undefined)) return { kind: "jsonl", records };
   }
-  const rows = tableRows(nonempty, /\.csv$/iu.test(filename ?? ""));
-  if (rows) return { kind: "table", rows };
-
-  const asLines = (kind: LineKind) => lineOutput(kind, text, lines, context);
+  let diagnostics: ReturnType<typeof diagnosticRows> | undefined;
+  const asLines = (kind: LineKind) =>
+    lineOutput(
+      kind,
+      text,
+      lines,
+      context,
+      kind === "trace" || kind === "tests" || kind === "diagnostics" || kind === "shell"
+        ? (diagnostics ??= diagnosticRows(lines))
+        : undefined,
+    );
+  if (
+    lines.some((line) => /^(?:diff --(?:git|cc|combined) |@@ -\d)/u.test(line)) &&
+    (program === "git" || /^diff --/mu.test(text) || /^--- .+\r?\n\+\+\+ /mu.test(text))
+  )
+    return asLines("diff");
   if (
     nonempty.some((line) => traceHeader.test(line) || /: Fatal error:/u.test(line)) ||
     (traceError.test(trimmed.split("\n", 1)[0] ?? "") &&
       lines.some((line) => /^\s+at /u.test(line)))
   )
     return asLines("trace");
-  if (
-    lines.some((line) => /^(?:diff --(?:git|cc|combined) |@@ -\d)/u.test(line)) &&
-    (program === "git" || /^diff --/mu.test(text) || /^--- .+\r?\n\+\+\+ /mu.test(text))
-  )
-    return asLines("diff");
   if (
     nonempty.some((line) =>
       /test session starts|^test result:|^Test Suites:|^Executed \d+ tests?, with|^Ran \d+ tests? in|^=== RUN\s+Test|^\s*Tests\s+\d+ (?:failed|passed)/u.test(
@@ -282,27 +441,42 @@ function classify(text: string, lines: string[], context: CommandContext): Outpu
     )
   )
     return asLines("tests");
+  if (shellPrompt.test(nonempty[0] ?? "")) return asLines("shell");
   if (/^commit [0-9a-f]{7,64}\b/mu.test(text) || (program === "git" && args[0] === "log"))
     return asLines("git-log");
   if (
     /^On branch .+/mu.test(text) ||
+    (nonempty.length > 0 && nonempty.every((line) => shortGitStatus.test(line))) ||
     (program === "git" && args.some((argument) => argument === "status"))
   )
     return asLines("git-status");
+  const groupedSearch =
+    (program === "rg" || program === "grep") &&
+    nonempty.some(
+      (line, index) => groupedSearchPath.test(line) && /^\d+:/u.test(nonempty[index + 1] ?? ""),
+    );
+  const hasSearchLocations = () =>
+    nonempty.some((line) => line.length <= 2000 && searchPrefix.test(line));
+  if ((program === "rg" || program === "grep") && (groupedSearch || hasSearchLocations()))
+    return asLines("search");
+  if (
+    /\.m(?:d|arkdown)$/iu.test(filename ?? "") ||
+    /^(?:#{1,6}\s+\S|(?:`{3,}|~{3,})[\w+-]+\s*$|\|.+\|\n\|[ :|-]+\|)/mu.test(text)
+  )
+    return { kind: "markdown", text };
+  if (nonempty.length > 0 && nonempty.every((line) => logLevel.test(line))) return asLines("logs");
+  const language = displayedOutputLanguage(filename, text);
+  if (!language && (diagnostics ??= diagnosticRows(lines)).size > 0) return asLines("diagnostics");
+  if (nonempty.some((line) => logLevel.test(line))) return asLines("logs");
+  const rows = tableRows(nonempty, /\.csv$/iu.test(filename ?? ""));
+  if (rows) return { kind: "table", rows };
   if (nonempty.some((line) => fileMode.test(line))) return asLines("listing");
   if (
     /[├└]── /u.test(text) &&
     (program === "tree" || nonempty.filter((line) => /[├└]── /u.test(line)).length >= 2)
   )
     return asLines("tree");
-  if (
-    nonempty.some((line) => searchPrefix.test(line)) ||
-    ((program === "rg" || program === "grep") &&
-      nonempty.some(
-        (line, index) => groupedSearchPath.test(line) && /^\d+:/u.test(nonempty[index + 1] ?? ""),
-      ))
-  )
-    return asLines("search");
+  if (hasSearchLocations()) return asLines("search");
   if (
     nonempty.length > 0 &&
     (program === "find" || (program === "rg" && args.includes("--files"))) &&
@@ -323,16 +497,9 @@ function classify(text: string, lines: string[], context: CommandContext): Outpu
     /^ +(?:[\w.-]+:|[-+]\s+)/mu.test(text)
   )
     return { kind: "yaml", text, language: "yaml" };
-  if (
-    /\.m(?:d|arkdown)$/iu.test(filename ?? "") ||
-    /^(?:#{1,6}\s+\S|(?:`{3,}|~{3,})[\w+-]+\s*$|\|.+\|\n\|[ :|-]+\|)/mu.test(text) ||
-    /\*\*[^*\n]+\*\*|\[[^\]\n]+\]\(https?:\/\/[^)\s]+\)/u.test(text)
-  )
+  if (/\*\*[^*\n]+\*\*|\[[^\]\n]+\]\(https?:\/\/[^)\s]+\)/u.test(text))
     return { kind: "markdown", text };
-  const highlight = commandOutputHighlight(text, command);
-  return highlight?.kind === "syntax"
-    ? { kind: "source", text, language: highlight.language }
-    : { kind: "plain", text };
+  return language ? { kind: "source", text, language } : { kind: "plain", text };
 }
 
 export function outputView(text: string, command = ""): OutputView {
@@ -341,7 +508,7 @@ export function outputView(text: string, command = ""): OutputView {
   const lines = text.split(/\r?\n/u);
   if (lines.length > MAX_LINES) return { kind: "plain", text };
   const [program, ...args] = simpleCommand(command);
-  const context = { program, args, command, filename: displayedFile(program, args) };
+  const context = { program, args, filename: displayedFile(program, args) };
   const headings: { title: string; line: number }[] = [];
   if (lines[0]?.startsWith("--- ") && !lines[1]?.startsWith("+++ ")) {
     let fence: string | undefined;
@@ -367,7 +534,6 @@ export function outputView(text: string, command = ""): OutputView {
         title: heading.title,
         view: classify(content, content.split(/\r?\n/u), {
           ...context,
-          command: "",
           filename: undefined,
         }),
       };

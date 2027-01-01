@@ -13,6 +13,9 @@ import { createWorkspaceFocusController, workspaceAreaProps } from "~/lib/worksp
 
 const state = vi.hoisted(() => ({
   file: null as ProjectReadFileResult | null,
+  turnItems: [] as ReadonlyArray<
+    import("@t3tools/client-runtime/state/models").ThreadStructureVisibleTurnItem
+  >,
   readError: null as ProjectReadFileError | null,
   fileRefresh: vi.fn(),
   optimistic: null as ProjectReadFileResult | null,
@@ -33,6 +36,10 @@ vi.mock(import("@t3tools/client-runtime/state/runtime"), async (original) => ({
   ...(await original()),
   runAtomCommand: ((_registry: unknown, _command: unknown, request: unknown) =>
     state.writeFile(request)) as never,
+}));
+vi.mock(import("~/state/entities"), async (original) => ({
+  ...(await original()),
+  useQuietThreadVisibleTurnItems: () => state.turnItems,
 }));
 vi.mock(import("~/state/session"), async (original) => ({
   ...(await original()),
@@ -230,6 +237,7 @@ function setup() {
   localStorage.setItem(keys[0]!, "false");
   localStorage.setItem(keys[1]!, "true");
   state.file = null;
+  state.turnItems = [];
   state.readError = null;
   state.fileRefresh.mockReset();
   state.optimistic = null;
@@ -1445,6 +1453,47 @@ describe("source file highlight quoting", () => {
       });
       expect(screen.container.querySelector("[data-diff-comment-annotation]")).toBeNull();
     });
+  });
+
+  it("marks captured command diagnostics on the matching source line and clears them after a rerun", async () => {
+    using _settings = setup();
+    await getSyntaxHighlighterPromise("typescript");
+    const relativePath = "src/check.ts";
+    const contents = "const one = 1;\nconst two = 2;\nconst three = 3;\n";
+    state.file = { relativePath, contents, byteLength: contents.length, truncated: false };
+    const command = (id: string, output: string) =>
+      ({
+        item: {
+          id,
+          type: "command_execution",
+          status: "completed",
+          cwd: "/workspace/src",
+          input: "pnpm lint",
+          output,
+        },
+      }) as (typeof state.turnItems)[number];
+    state.turnItems = [
+      command(
+        "initial",
+        "check.ts:2:1: error: Unexpected identifier\nother.ts:1:1: warning: Unused import",
+      ),
+    ];
+    const view = () => (
+      <div style={{ height: 500, width: 800, display: "flex", flexDirection: "column" }}>
+        {filePreview(relativePath)}
+      </div>
+    );
+    await using screen = await render(view());
+    const line = (number: number) =>
+      screen.container
+        .querySelector("diffs-container")
+        ?.shadowRoot?.querySelector(`[data-line="${number}"]`);
+    await vi.waitFor(() => expect(line(2)?.getAttribute("data-command-diagnostic")).toBe("error"));
+    expect(line(1)?.hasAttribute("data-command-diagnostic")).toBe(false);
+
+    state.turnItems = [...state.turnItems, command("rerun", "All checks passed")];
+    await screen.rerender(view());
+    await vi.waitFor(() => expect(line(2)?.hasAttribute("data-command-diagnostic")).toBe(false));
   });
 
   it("shows a submitted comment inline again after the file view remounts", async () => {

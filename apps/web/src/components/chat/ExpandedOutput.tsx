@@ -10,7 +10,7 @@ import {
   type OutputLine,
   type OutputView,
 } from "@t3tools/client-runtime/work-log/output-view";
-import { useGT, useMessages } from "gt-react";
+import { part, plural, useGT, useMessages } from "gt-react";
 import {
   Suspense,
   use,
@@ -33,6 +33,8 @@ import {
 } from "../ui/anchoredCopyToast";
 import { InlineButton } from "../ui/button";
 import { CommandOutputText } from "./CommandOutputText";
+import { InlineShellCommand } from "./ShellCommandBlock";
+import { outputExcerpt } from "./TimelineStepRow.logic";
 import { HighlightedTokens } from "./HighlightedTokens";
 import { useSyntaxVisibility } from "./useSyntaxVisibility";
 import { TerminalSessionContext } from "./timelineRowContext";
@@ -41,6 +43,7 @@ import { markdownUrlTransform } from "./markdownUrlTransform";
 type LinkContext = Pick<ComponentProps<typeof ChatMarkdown>, "cwd" | "threadRef">;
 type Palette = ReturnType<typeof useCodePalette>;
 type Block = Exclude<OutputView, { kind: "sections" }>;
+const OUTPUT_PREVIEW = { head: 10, tail: 10 };
 
 export function ExpandedOutput({
   text,
@@ -118,9 +121,13 @@ export function ExpandedOutput({
         </div>
       ) : null}
       {raw ? (
-        <div>{text}</div>
+        <FoldedText text={text} raw />
       ) : !view ? (
-        <CommandOutputText text={text} inference={false} />
+        running ? (
+          <CommandOutputText text={text} inference={false} />
+        ) : (
+          <FoldedText text={text} />
+        )
       ) : view.kind === "sections" ? (
         view.sections.map((section, index) => (
           // oxlint-disable-next-line react/no-array-index-key -- sections are ordered source slices
@@ -156,7 +163,7 @@ function OutputBlock({
 }) {
   switch (view.kind) {
     case "ansi":
-      return <CommandOutputText text={view.text} inference={false} />;
+      return <FoldedText text={view.text} />;
     case "markdown":
       return (
         <ChatMarkdown
@@ -171,16 +178,18 @@ function OutputBlock({
     case "jsonl":
       return (
         <div className="whitespace-pre-wrap">
-          {view.records.map((record, index) => (
-            <JsonNode
-              // oxlint-disable-next-line react/no-array-index-key -- records stay in source order
-              key={index}
-              value={record}
-              depth={0}
-              foldRoot={view.kind === "jsonl"}
-              palette={palette}
-            />
-          ))}
+          <FoldedRows
+            rows={view.records}
+            renderRow={(record, index) => (
+              <JsonNode
+                key={index}
+                value={record}
+                depth={0}
+                foldRoot={view.kind === "jsonl"}
+                palette={palette}
+              />
+            )}
+          />
         </div>
       );
     case "table":
@@ -203,20 +212,23 @@ function OutputBlock({
               </tr>
             </thead>
             <tbody>
-              {view.rows.slice(1).map((row, index) => (
-                // oxlint-disable-next-line react/no-array-index-key -- source rows can repeat
-                <tr key={index}>
-                  {row.map((cell, column) => (
-                    <td
-                      // oxlint-disable-next-line react/no-array-index-key -- source cells can repeat
-                      key={column}
-                      className="max-w-96 border-b border-border/60 px-2 py-0.5 align-top wrap-anywhere"
-                    >
-                      {cell}
-                    </td>
-                  ))}
-                </tr>
-              ))}
+              <FoldedRows
+                rows={view.rows.slice(1)}
+                controlColumns={view.rows[0]?.length}
+                renderRow={(row, index) => (
+                  <tr key={index}>
+                    {row.map((cell, column) => (
+                      <td
+                        // oxlint-disable-next-line react/no-array-index-key -- source cells can repeat
+                        key={column}
+                        className="max-w-96 border-b border-border/60 px-2 py-0.5 align-top wrap-anywhere"
+                      >
+                        {cell}
+                      </td>
+                    ))}
+                  </tr>
+                )}
+              />
             </tbody>
           </table>
         </div>
@@ -226,18 +238,17 @@ function OutputBlock({
     case "toml":
     case "html":
     case "xml":
-      return (
-        <RenderErrorBoundary fallback={view.text} resetKeys={[view.text, view.language]}>
-          <Suspense fallback={view.text}>
-            <HighlightedTokens code={view.text} language={view.language} theme={appearance} />
-          </Suspense>
-        </RenderErrorBoundary>
-      );
+      return <FoldedSource text={view.text} language={view.language} appearance={appearance} />;
     case "plain":
-      return view.text.length > 12_000 ? (
-        view.text
-      ) : (
-        <MarkedText text={view.text} context={context} palette={palette} />
+      return (
+        <FoldedText
+          text={view.text}
+          render={
+            view.text.length > 12_000
+              ? undefined
+              : (text) => <MarkedText text={text} context={context} palette={palette} plain />
+          }
+        />
       );
     default:
       if (!("lines" in view)) return null;
@@ -245,6 +256,136 @@ function OutputBlock({
         <OutputLines kind={view.kind} lines={view.lines} context={context} palette={palette} />
       );
   }
+}
+
+function OutputFold({
+  count,
+  expanded,
+  toggle,
+}: {
+  count: number;
+  expanded: boolean;
+  toggle: () => void;
+}) {
+  const gt = useGT();
+  return (
+    <InlineButton className="my-1" tone="muted" aria-expanded={expanded} onClick={toggle}>
+      {expanded
+        ? gt`Show less`
+        : gt`${plural(
+            { count },
+            { one: part`Show ${{ count }} more line`, other: part`Show ${{ count }} more lines` },
+          )}`}
+    </InlineButton>
+  );
+}
+
+function FoldedRows<A>({
+  rows,
+  renderRow,
+  controlColumns,
+}: {
+  rows: readonly A[];
+  renderRow: (row: A, index: number) => ReactNode;
+  controlColumns?: number | undefined;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const hidden = rows.length - OUTPUT_PREVIEW.head - OUTPUT_PREVIEW.tail;
+  if (hidden <= 2) return rows.map(renderRow);
+  const control = (
+    <OutputFold count={hidden} expanded={expanded} toggle={() => setExpanded(!expanded)} />
+  );
+  const tailStart = rows.length - OUTPUT_PREVIEW.tail;
+  return (
+    <>
+      {(expanded ? rows : rows.slice(0, OUTPUT_PREVIEW.head)).map(renderRow)}
+      {controlColumns === undefined ? (
+        control
+      ) : (
+        <tr>
+          <td colSpan={controlColumns}>{control}</td>
+        </tr>
+      )}
+      {!expanded
+        ? rows.slice(tailStart).map((row, index) => renderRow(row, tailStart + index))
+        : null}
+    </>
+  );
+}
+
+function FoldedSource({
+  text,
+  language,
+  appearance,
+}: {
+  text: string;
+  language: string;
+  appearance: "light" | "dark";
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const lines = text.split("\n").length;
+  const tailStart = lines - OUTPUT_PREVIEW.tail;
+  const hidden = tailStart - OUTPUT_PREVIEW.head;
+  const control =
+    hidden > 2 ? (
+      <OutputFold count={hidden} expanded={expanded} toggle={() => setExpanded(!expanded)} />
+    ) : null;
+  const fallback = <FoldedText text={text} />;
+  return (
+    <RenderErrorBoundary fallback={fallback} resetKeys={[text, language]}>
+      <Suspense fallback={fallback}>
+        <HighlightedTokens
+          code={text}
+          language={language}
+          theme={appearance}
+          fold={
+            !expanded && control
+              ? { start: OUTPUT_PREVIEW.head, end: tailStart, control }
+              : undefined
+          }
+        />
+        {expanded ? control : null}
+      </Suspense>
+    </RenderErrorBoundary>
+  );
+}
+
+function FoldedText({
+  text,
+  raw,
+  render,
+}: {
+  text: string;
+  raw?: boolean;
+  render?: ((text: string) => ReactNode) | undefined;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const excerpt = outputExcerpt(
+    raw ? text : text.replaceAll("\u009b", "\x1b["),
+    OUTPUT_PREVIEW,
+    !raw,
+  );
+  const content =
+    render ??
+    (raw
+      ? (value: string) => value
+      : (value: string) => <CommandOutputText text={value} inference={false} />);
+  if (excerpt.hidden === 0) return <div>{content(text)}</div>;
+  const toggle = (
+    <OutputFold count={excerpt.hidden} expanded={expanded} toggle={() => setExpanded(!expanded)} />
+  );
+  return expanded ? (
+    <>
+      <div>{content(text)}</div>
+      {toggle}
+    </>
+  ) : (
+    <>
+      <div>{content(excerpt.head)}</div>
+      {toggle}
+      <div>{content(excerpt.tail)}</div>
+    </>
+  );
 }
 
 function OutputLink({
@@ -325,10 +466,12 @@ function MarkedText({
   text,
   palette,
   context,
+  plain = false,
 }: {
   text: string;
   palette: Palette;
   context: LinkContext;
+  plain?: boolean;
 }) {
   const terminalSession = use(TerminalSessionContext);
   const parts: ReactNode[] = [];
@@ -362,6 +505,8 @@ function MarkedText({
       parts.push(<OutputFileLink key={mark.start} path={label} label={label} context={context} />);
     } else if (mark.role === "url") {
       parts.push(<OutputLink key={mark.start} context={context} label={label} href={label} />);
+    } else if (plain) {
+      parts.push(label);
     } else {
       const color = {
         error: palette.removed,
@@ -414,20 +559,44 @@ function OutputLines({
         ? [...matchParts.slice(0, 80), matchParts.slice(80).join(line.match)]
         : matchParts;
     const equals = kind === "env" ? line.text.indexOf("=") : -1;
+    const color = line.role ? colors[line.role] : undefined;
+    const labelStart = line.roleLabel === undefined ? -1 : line.text.indexOf(line.roleLabel);
+    const labelEnd = labelStart + (line.roleLabel?.length ?? 0);
+    const rolePrefix =
+      labelStart >= 0 ? (
+        <>
+          {line.text.slice(0, labelStart)}
+          <span style={{ color }}>{line.roleLabel}</span>
+          {line.text.slice(labelEnd, link ? from : undefined)}
+        </>
+      ) : null;
     return (
       <div
         key={index}
         className="min-h-lh"
-        style={line.role ? { color: colors[line.role] } : undefined}
+        style={line.roleLabel === undefined ? { color } : undefined}
       >
-        {link ? (
+        {line.shell !== undefined ? (
+          <>
+            {line.text.slice(0, line.text.length - line.shell.length)}
+            <InlineShellCommand code={line.shell} />
+          </>
+        ) : link ? (
           <>
             {kind === "listing" ? (
               <span style={{ color: palette.comment }}>{line.text.slice(0, from)}</span>
             ) : (
-              line.text.slice(0, from)
+              (rolePrefix ?? line.text.slice(0, from))
             )}
-            <OutputFileLink context={context} label={line.text.slice(from, to)} path={link.path} />
+            {line.diagnostic ? (
+              <OutputLink context={context} label={line.text.slice(from, to)} href={link.href} />
+            ) : (
+              <OutputFileLink
+                context={context}
+                label={line.text.slice(from, to)}
+                path={link.path}
+              />
+            )}
             {shownMatches && shownMatches.length > 1 && line.match
               ? shownMatches.map((part, index) =>
                   index === 0 ? (
@@ -449,25 +618,28 @@ function OutputLines({
             <span style={{ color: palette.string }}>{line.text.slice(equals + 1)}</span>
           </>
         ) : (
-          <MarkedText text={line.text} context={context} palette={palette} />
+          (rolePrefix ?? <MarkedText text={line.text} context={context} palette={palette} />)
         )}
       </div>
     );
   };
+  const ordinary = lines.filter((line) => !line.fold);
   const passed = lines.filter((line) => line.fold === "passed");
   const library = lines.filter((line) => line.fold === "library");
   return (
     <>
-      {lines.filter((line) => !line.fold).map(renderLine)}
+      <FoldedRows rows={ordinary} renderRow={renderLine} />
       {passed.length ? (
         <details>
-          <summary className="cursor-pointer">{gt`Passed`}</summary>
+          <summary className="cursor-pointer">{gt`${{ count: passed.length }} passed`}</summary>
           {passed.map(renderLine)}
         </details>
       ) : null}
       {library.length ? (
         <details>
-          <summary className="cursor-pointer">{gt`Library frames`}</summary>
+          <summary className="cursor-pointer">
+            {gt`Library frames`} · {library.length}
+          </summary>
           {library.map(renderLine)}
         </details>
       ) : null}
@@ -527,17 +699,20 @@ function JsonNode({
     );
   const fields = (
     <div className="border-s border-border/60 ps-2">
-      {entries.slice(0, 100).map(([key, field]) => (
-        <div key={key} className="wrap-anywhere">
-          {!array ? (
-            <>
-              <span style={{ color: palette.property }}>{JSON.stringify(key)}</span>
-              {": "}
-            </>
-          ) : null}
-          <JsonNode value={field} palette={palette} depth={depth + 1} />
-        </div>
-      ))}
+      <FoldedRows
+        rows={entries.slice(0, 100)}
+        renderRow={([key, field]) => (
+          <div key={key} className="wrap-anywhere">
+            {!array ? (
+              <>
+                <span style={{ color: palette.property }}>{JSON.stringify(key)}</span>
+                {": "}
+              </>
+            ) : null}
+            <JsonNode value={field} palette={palette} depth={depth + 1} />
+          </div>
+        )}
+      />
       {(array ? value.length : entries.length) > 100 ? "…" : null}
     </div>
   );

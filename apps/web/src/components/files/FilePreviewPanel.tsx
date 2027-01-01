@@ -1,3 +1,14 @@
+import { useQuietThreadVisibleTurnItems } from "~/state/entities";
+import {
+  diagnosticsForPath,
+  threadDiagnostics,
+  type DiagnosticLines,
+} from "@t3tools/client-runtime/work-log/thread-diagnostics";
+import {
+  drawCommandDiagnosticRows,
+  useCommandDiagnosticLabels,
+} from "../diffs/commandDiagnosticRows";
+import commandDiagnosticRowsCss from "../diffs/commandDiagnosticRows.css?inline";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type FileTabMode, useRightPanelStore } from "~/rightPanelStore";
 import {
@@ -64,6 +75,7 @@ import {
   useContext,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useRef,
   useState,
   type ComponentProps,
@@ -1055,6 +1067,7 @@ interface EditableFileSurfaceProps {
   relativePath: string;
   composerDraftTarget: ScopedThreadRef | DraftId;
   contents: string;
+  diagnostics: DiagnosticLines;
   resolvedTheme: "light" | "dark";
   revealRequestId: number;
   wordWrap: boolean;
@@ -1075,6 +1088,7 @@ function EditableFileSurface({
   relativePath,
   composerDraftTarget,
   contents,
+  diagnostics,
   resolvedTheme,
   revealRequestId,
   wordWrap,
@@ -1109,6 +1123,12 @@ function EditableFileSurface({
     surfaceRef.current = node;
     setScrollContainer(node?.querySelector<HTMLElement>(".file-preview-virtualizer") ?? null);
   };
+  const diagnosticLabels = useCommandDiagnosticLabels();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- redraws the existing Pierre rows when command diagnostics change independently of source
+  useLayoutEffect(() => {
+    const host = surfaceRef.current?.querySelector<HTMLElement>("diffs-container");
+    if (host) drawCommandDiagnosticRows(host, diagnostics, diagnosticLabels);
+  }, [diagnostics, diagnosticLabels]);
   const selectionFrameRef = useRef<number | null>(null);
   const saveTarget = { environmentId, cwd, relativePath };
   useFileSaveSession(saveTarget, onPendingChange);
@@ -1405,6 +1425,8 @@ function EditableFileSurface({
   const noteLongLines = useLongLineNotes();
   const handlePostRender: FilePostRender = (fileContainer, instance, phase) => {
     noteLongLines(fileContainer);
+    if (phase !== "unmount")
+      drawCommandDiagnosticRows(fileContainer, diagnostics, diagnosticLabels);
     onPostRender(fileContainer, instance, phase);
     onEditablePostRender(instance.file, phase);
 
@@ -1447,7 +1469,7 @@ function EditableFileSurface({
               theme: diffThemeName,
               preferredHighlighter: PREFERRED_HIGHLIGHTER,
               themeType: resolvedTheme,
-              unsafeCSS: FILE_LINK_REVEAL_UNSAFE_CSS,
+              unsafeCSS: FILE_LINK_REVEAL_UNSAFE_CSS + "\n" + commandDiagnosticRowsCss,
               onPostRender: handlePostRender,
             }}
             selectedLines={selectedRange}
@@ -1531,6 +1553,7 @@ function RenderedMarkdownSurface({
   | "wordWrap"
   | "onPostRender"
   | "onEditorChange"
+  | "diagnostics"
 > & {
   threadRef: ScopedThreadRef;
   readOnly: boolean;
@@ -1913,6 +1936,11 @@ function FilePreviewPanelContent({
       : relativePath && attachment === undefined
         ? resolvePathLinkTarget(relativePath, cwd)
         : null;
+  const commandRows = useQuietThreadVisibleTurnItems(
+    relativePath && !attachment ? threadRef : null,
+  );
+  const diagnosticFiles = threadDiagnostics(commandRows, cwd);
+  const diagnostics = diagnosticsForPath(diagnosticFiles, relativePath, cwd);
   const downloadFile = useFileDownload(environmentId);
   // PDFs, large text, and binary or document files render their own Save button.
   const rendersOwnSave = isPdf || showsLargeText || rendersDocumentPreview;
@@ -2364,6 +2392,7 @@ function FilePreviewPanelContent({
               revealLine={revealLine}
               revealRequestId={revealRequestId}
               wordWrap={wordWrap}
+              diagnostics={diagnostics}
               onQuoteSelection={(selection) => quoteReadOnlySelection(relativePath, selection)}
             />
           ) : relativePath &&
@@ -2460,6 +2489,7 @@ function FilePreviewPanelContent({
                 text={file.data.contents}
                 onPostRender={fileLineReveal("codeView")}
                 wordWrap={wordWrap}
+                diagnostics={diagnostics}
                 onQuoteSelection={(selection) => quoteReadOnlySelection(relativePath, selection)}
               />
             ) : (
@@ -2472,6 +2502,7 @@ function FilePreviewPanelContent({
                   relativePath={relativePath}
                   composerDraftTarget={composerDraftTarget}
                   contents={file.data.contents}
+                  diagnostics={diagnostics}
                   resolvedTheme={resolvedTheme}
                   revealRequestId={revealRequestId}
                   wordWrap={wordWrap}
@@ -2627,6 +2658,7 @@ export function WorkspaceLargeTextPreview(props: {
   revealLine: number | null;
   revealRequestId: number;
   wordWrap: boolean;
+  diagnostics?: DiagnosticLines | undefined;
   onQuoteSelection?: (selection: ReadOnlySourceQuoteSelection) => void;
 }) {
   const m = useMessages();
@@ -2707,6 +2739,7 @@ export function WorkspaceLargeTextPreview(props: {
       revealLine={props.revealLine}
       revealRequestId={props.revealRequestId}
       wordWrap={props.wordWrap}
+      diagnostics={props.diagnostics}
       {...(props.onQuoteSelection ? { onQuoteSelection: props.onQuoteSelection } : {})}
     />
   );

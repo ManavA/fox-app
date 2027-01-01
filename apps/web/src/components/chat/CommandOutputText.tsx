@@ -22,8 +22,11 @@ export function CommandOutputText({
   const { visible, observe } = useSyntaxVisibility();
   const deferredText = useDeferredValue(inference && visible ? text : "", "");
 
-  if (text.includes("\x1b")) {
-    return terminalOutputSpans(text, TERMINAL_PALETTES[appearance]).map((span, index) =>
+  if (/[\x1b\u009b]/u.test(text)) {
+    return terminalOutputSpans(
+      text.replaceAll("\u009b", "\x1b["),
+      TERMINAL_PALETTES[appearance],
+    ).map((span, index) =>
       span.style === null ? (
         span.text
       ) : (
