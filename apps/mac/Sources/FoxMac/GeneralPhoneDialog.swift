@@ -38,19 +38,21 @@ final class GeneralPhoneDialog {
     }
     refresh = Task { [weak self, server] in
       while !Task.isCancelled {
-        let address = try? await server.phoneAlertsSetup()
-        guard !Task.isCancelled, self?.accept(address) == true else { return }
+        var address: PhoneAlertsSetup?, reason: String?
+        do { address = try await server.phoneAlertsSetup() } catch { reason = error.localizedDescription }
+        guard !Task.isCancelled, self?.accept(address, reason) == true else { return }
         do { try await Task.sleep(for: .seconds(3)) } catch { return }
       }
     }
   }
 
-  private func accept(_ next: PhoneAlertsSetup?) -> Bool {
+  private func accept(_ next: PhoneAlertsSetup?, _ reason: String?) -> Bool {
     guard let settings, dialog.isPresented else { return false }
     let resolved = settings.workspace.connected ? next : nil
     let wasLoading = address == nil && problem == nil
     if resolved == nil, wasLoading || address != nil {
-      problem = "Could not load the address. Try again when the computer is connected."
+      problem = settings.workspace.connected ? reason : nil
+      problem = problem ?? "Could not load the address. Try again when the computer is connected."
     } else if resolved != nil, address == nil {
       problem = nil
     }

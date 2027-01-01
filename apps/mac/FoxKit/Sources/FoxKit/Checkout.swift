@@ -32,10 +32,15 @@ package protocol ProjectReader: AnyObject, Sendable {
   func checkout(_ cwd: String) async throws -> Checkout
   func patch(_ cwd: String, path: String) async throws -> String
   func readiness(_ project: String, _ chat: String) async throws -> Readiness
+  func indexProject(_ project: String) async throws
   func modules(_ project: String, _ chat: String) async throws -> ModuleMap
   func decisions(_ project: String, query: String, cursor: Int?, reference: String?) async throws
     -> Decisions
   func asset(_ resource: [String: String]) async throws -> Data
+}
+
+extension ProjectReader {
+  package func indexProject(_ project: String) async throws { throw FoxClientError.unknownRequest }
 }
 
 extension RemoteServer: ProjectReader {

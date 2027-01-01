@@ -232,6 +232,7 @@
       if !local {
         welcome.show(.connect)
         welcome.note.stringValue = NativeStrings.text("Connecting…")
+        if store.waits { welcome.showKeychainWait(true, previous) }
       }
       task = Task { [self] in
         do {

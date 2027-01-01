@@ -9,8 +9,9 @@ extension Settings {
       rows.item("Loading…", icon: "")
       return
     }
-    guard let response = try? result.get() else {
-      rows.item("Could not load issue trackers", icon: "", controls: [sourceRefresh(rows, label: "Retry")])
+    let response: JSONValue
+    do { response = try result.get() } catch {
+      rows.item("Could not load issue trackers", settingsRefusal(error), icon: "", controls: [sourceRefresh(rows, label: "Retry")])
       return
     }
     let trackers = response.fields["trackers"]?.elements ?? []

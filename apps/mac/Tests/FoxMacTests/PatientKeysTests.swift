@@ -116,7 +116,9 @@ private let desk = Destination(base: URL(string: "http://127.0.0.1:9")!, environ
     let launcher = Launcher(store: FakeKeychain(refuses: true), window: window)
     launcher.engine = Engine(resources: empty, environment: ["HOME": empty.path])
     launcher.keychainWaits(true)
-    #expect(launcher.welcome.note.stringValue == NativeStrings.text("macOS asks for permission to open your keychain."))
+    let asks = NativeStrings.text("macOS asks for permission to open your keychain.")
+    #expect(launcher.welcome.note.stringValue.hasPrefix(asks))
+    #expect(launcher.welcome.note.stringValue.contains("Always Allow"))
     launcher.keychainWaits(false)
     #expect(launcher.welcome.note.stringValue == Welcome.introduction)
 
@@ -126,7 +128,53 @@ private let desk = Destination(base: URL(string: "http://127.0.0.1:9")!, environ
     #expect(!launcher.startsHere(after: .needsPairing, previous: desk, link: desk.base))
     #expect(!launcher.startsHere(after: .waiting(retryAt: .now), previous: desk, link: nil))
   }
+
+  @Test @MainActor func theWaitForTheKeychainCanBeLeft() async throws {
+    _ = NSApplication.shared
+    let empty = FileManager.default.temporaryDirectory.appending(path: "keys-\(UUID().uuidString)")
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 510), styleMask: [.titled],
+      backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    let launcher = Launcher(store: FakeKeychain(), window: window)
+    launcher.engine = Engine(resources: empty, environment: ["HOME": empty.path])
+    let page = launcher.welcome
+    page.frame = NSRect(x: 0, y: 0, width: 500, height: 430)
+    page.starting = true
+    launcher.keychainWaits(true)
+    page.layoutSubtreeIfNeeded()
+    #expect(!page.pair.isHidden)
+    let room = page.note.sizeThatFits(NSSize(width: page.note.frame.width, height: .greatestFiniteMagnitude)).height
+    #expect(room <= page.note.frame.height)
+    launcher.askForLink()
+    #expect(page.pairing && !page.note.stringValue.contains("Always Allow"))
+    launcher.connect(local: false, previous: desk)
+    #expect(page.note.stringValue.contains("Always Allow"))
+    launcher.task?.cancel()
+    launcher.showWelcome()
+    page.layoutSubtreeIfNeeded()
+    #expect(!page.local.isHidden)
+  }
 #else
+  @Test @MainActor func theWaitForTheKeychainCanBeLeft() async throws {
+    _ = NSApplication.shared
+    let suite = "keys-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(try JSONEncoder().encode([desk]), forKey: "servers")
+    let launcher = Launcher(store: FakeKeychain(), defaults: defaults)
+    launcher.main.isReleasedWhenClosed = false
+    launcher.welcome.cancel.run = { launcher.showWelcome() }
+    launcher.welcome.frame = NSRect(x: 0, y: 0, width: 500, height: 610)
+    launcher.welcome.showReconnecting(desk)
+    launcher.welcome.showKeychainWait(true, desk)
+    launcher.welcome.layoutSubtreeIfNeeded()
+    #expect(!launcher.welcome.cancel.isHidden && !launcher.welcome.instructions.isHidden)
+    #expect(launcher.welcome.instructions.frame.maxY <= launcher.welcome.cancel.frame.minY)
+    launcher.welcome.cancel.invoke()
+    launcher.welcome.layoutSubtreeIfNeeded()
+    #expect(!launcher.welcome.reconnecting && !launcher.welcome.submit.isHidden && launcher.welcome.note.stringValue.isEmpty)
+  }
+
   @Test @MainActor func theStorePageNamesTheKeychain() {
     let text = NativeStrings.text("macOS asks for permission to open your keychain.")
     let welcome = StoreWelcome()
@@ -138,12 +186,14 @@ private let desk = Destination(base: URL(string: "http://127.0.0.1:9")!, environ
     welcome.layoutSubtreeIfNeeded()
     #expect(welcome.heading.stringValue == text)
     #expect(welcome.heading.intrinsicContentSize.width <= welcome.heading.frame.width)
+    #expect(welcome.instructions.stringValue.contains("Always Allow"))
     welcome.showKeychainWait(false, desk)
     welcome.layoutSubtreeIfNeeded()
+    #expect(welcome.instructions.isHidden)
     #expect(welcome.heading.stringValue == before && welcome.heading.font?.pointSize == font?.pointSize)
 
     welcome.reset([])
     welcome.showKeychainWait(true, nil)
-    #expect(welcome.note.stringValue == text)
+    #expect(welcome.note.stringValue.hasPrefix(text) && welcome.note.stringValue.contains("Always Allow"))
   }
 #endif

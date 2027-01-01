@@ -302,7 +302,7 @@ extension Conversation {
             suggestions.explain(said("No file named “%1$@”", String(token.dropFirst())))
           }
         } catch {
-          if force, !Task.isCancelled { self?.report?("Files are unavailable.") }
+          if force, !Task.isCancelled { self?.report?(error.localizedDescription) }
         }
       }
     }

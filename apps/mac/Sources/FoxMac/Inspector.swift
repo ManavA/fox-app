@@ -236,6 +236,20 @@ final class Inspector: Surface {
   lazy var oldDetail = OverlayScroll.forText(wrap: s.wordWrap)
   var pinnedKind: PinnedChatPane?
   var classicPane: PaneView?
+  /// The pane around this panel shows the title and the buttons. Changes has its own bar.
+  var sharesHeader: Bool {
+    if case .dock(let surface, _) = dockPane { surface != .changes } else { false }
+  }
+  /// Prose instead of code or a patch in the lower part.
+  var prose = false
+  /// Stands in for the list and the text.
+  var problem: (any Fitted)? {
+    didSet {
+      oldValue?.removeFromSuperview()
+      if let problem { addSubview(problem) }
+      needsLayout = true
+    }
+  }
   var customContent: NSView? {
     didSet {
       oldValue?.removeFromSuperview()
@@ -269,7 +283,7 @@ final class Inspector: Surface {
     if title == "Changes" { connectChanges(); connectLanding() }
     close.run = { [weak self] in self?.dismiss() }
     refresh.run = { [weak self] in self?.reload() }
-    paint(s.panel, 0, s.softLine)
+    paintPanel()
     list.documentView = doc
     list.drawsBackground = false
     list.hasVerticalScroller = true
@@ -295,13 +309,16 @@ final class Inspector: Surface {
     }
   }
   required init?(coder: NSCoder) { fatalError() }
+  private func paintPanel() {
+    if sharesHeader { paint(s.canvas) } else { paint(s.panel, 0, s.softLine) }
+  }
   func apply(_ style: Style) {
     let wrapChanged = s.wordWrap != style.wordWrap
     s = style
     if wrapChanged {
       for scroll in [detail, oldDetail] { scroll.setWordWrap(style.wordWrap) }
     }
-    paint(s.panel, 0, s.softLine)
+    paintPanel()
     titleLabel.textColor = s.text
     titleLabel.font = s.font(-2, .medium)
     inlineDiff.style = s
@@ -386,8 +403,8 @@ final class Inspector: Surface {
       text?.textStorage?.setAttributedString(s.transcriptPatch(columns.new, limit: 20_000, numberedSide: .after))
     } else {
       (oldDetail.documentView as? NSTextView)?.string = ""
-      text?.setAccessibilityLabel("Diff")
-      text?.textStorage?.setAttributedString(numbered.flatMap { $0.length > 0 ? $0 : nil }
+      text?.setAccessibilityLabel(prose ? titleLabel.stringValue : "Diff")
+      text?.textStorage?.setAttributedString(prose ? s.prose(patchText) : numbered.flatMap { $0.length > 0 ? $0 : nil }
         ?? s.highlight(patchText, language: previewLanguage))
     }
     text?.scrollToBeginningOfDocument(nil)
@@ -407,6 +424,7 @@ final class Inspector: Surface {
   }
 
   func reset() {
+    problem = nil
     patchRevision += 1
     revision += 1
     moreMemory = nil
@@ -443,7 +461,7 @@ final class Inspector: Surface {
       }
       do { try await block() } catch {
         waiting = error as? FoxClientError == .disconnected
-        status.stringValue = error.localizedDescription
+        status.stringValue = NativeStrings.text(error.localizedDescription)
         status.toolTip = status.stringValue
       }
     }
@@ -568,8 +586,12 @@ final class Inspector: Surface {
     previewTask?.cancel()
     show("Loading " + path + "…")
     previewTask = Task {
-      let result = try? await previewPatch(path)
-      if patchRevision == token { show(result?.isEmpty == false ? result! : "No preview for " + path) }
+      var words = "No preview for " + path
+      do {
+        let result = try await previewPatch(path)
+        if !result.isEmpty { words = result }
+      } catch { words = NativeStrings.text(error.localizedDescription) }
+      if patchRevision == token { show(words) }
     }
   }
   var hidesWhitespace: Bool {
@@ -646,23 +668,33 @@ final class Inspector: Surface {
     }
     for view in [inlineDiff, filesCaption, branchCaption, addedCaption, removedCaption, scopeButton, more, bar] { view.isHidden = true }
     for view in [list, detail, controls, status, refresh] { view.isHidden = false }
-    put(titleLabel, 16, 9, w - 133, 26)
-    put(close, w - 40, 8, 28, 28)
-    put(maximize, w - 73, 8, 28, 28)
-    put(refresh, w - 106, 8, 28, 28)
+    for view in [titleLabel, close, maximize] { view.isHidden = sharesHeader }
+    let start: CGFloat = sharesHeader ? 0 : 39
+    if !sharesHeader {
+      put(titleLabel, 16, 9, w - 133, 26)
+      put(close, w - 40, 8, 28, 28)
+      put(maximize, w - 73, 8, 28, 28)
+      put(refresh, w - 106, 8, 28, 28)
+    }
     if let content = customContent ?? files {
-      put(content, 0, 39, w, h - 39)
+      put(content, 0, start, w, h - start)
       return
     }
     if let workspaceBody {
-      put(workspaceBody, 8, 37, max(0, w - 16), max(0, h - 45))
+      put(workspaceBody, 8, max(0, start - 2), max(0, w - 16), max(0, h - start - 6))
       for view in [list, detail, controls, status, refresh] { view.isHidden = true }
       return
     }
-    put(status, 16, 39, w - 32, 22)
-    put(controls, 12, 66, w - 24, 32)
+    put(status, 16, start, w - 32, 22)
+    put(controls, 12, start + 27, w - 24, 32)
     status.isHidden = roster && !doc.subviews.isEmpty
-    let top: CGFloat = status.isHidden ? 44 : controls.arrangedSubviews.isEmpty ? 66 : 104
+    let top: CGFloat = status.isHidden ? start + 5 : start + (controls.arrangedSubviews.isEmpty ? 27 : 65)
+    if let problem {
+      for view in [list, detail, oldDetail, status] { view.isHidden = true }
+      let height = problem.height(for: w)
+      put(problem, 0, max(top, floor((h - height) / 2)), w, height)
+      return
+    }
     let l = inline ? max(0, h - top - 8) : min(floor(h * 0.3), CGFloat(doc.subviews.count) * 30 + 12)
     put(list, 12, top, w - 24, l)
     let rowWidth = list.contentSize.width

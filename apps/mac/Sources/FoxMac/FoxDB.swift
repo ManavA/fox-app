@@ -13,10 +13,12 @@ extension Workspace {
     search.target = panel
     search.action = #selector(Inspector.searchMemory)
     let pages = ["Decisions", "Index", "Map"]
-    let pick = Choice("Memory", pages, "Decisions") { [weak panel] _ in panel?.reload() }
+    let pick = Choice("Memory", pages.map { NativeStrings.text($0) }, NativeStrings.text("Decisions")) { [weak panel] _ in panel?.reload() }
+    panel.prose = true
     panel.reloadAction = { [weak panel] in
       guard let panel else { return }
-      let page = pick.titleOfSelectedItem
+      panel.problem = nil
+      let page = pages[pick.indexOfSelectedItem]
       let typing = panel.controls.arrangedSubviews.contains(search) && page == "Decisions"
       if typing { panel.doc.subviews = []; panel.show("") }
       else {
@@ -34,8 +36,12 @@ extension Workspace {
         } catch {
           if Task.isCancelled { return }
           panel.waiting = error as? FoxClientError == .disconnected
-          panel.status.stringValue = NativeStrings.text("Memory is not available")
-          panel.show(NativeStrings.text("Check the connection to this computer and what you may do there. The project settings show the state of its index."))
+          if error as? FoxClientError == .rejected(foxNotIndexed) {
+            let copy = page == "Decisions" ? nil : await (panel.remote as? RemoteServer)?.threadWorktree(panel.chat)
+            panel.offerIndex(project, folderCopy: copy != nil)
+          } else {
+            panel.explain("FoxDB could not answer", error.localizedDescription, button: "Try again") { [weak panel] in panel?.reload() }
+          }
         }
       }
     }
@@ -43,7 +49,51 @@ extension Workspace {
   }
 }
 
+extension Style {
+  func prose(_ text: String) -> NSAttributedString {
+    let lines = NSMutableParagraphStyle()
+    lines.lineSpacing = 3
+    return NSAttributedString(string: text, attributes: [.font: font(), .foregroundColor: self.text, .paragraphStyle: lines])
+  }
+}
+
 extension Inspector {
+  func explain(_ title: String, _ words: String, symbol: String = "exclamationmark.triangle", button: String? = nil,
+    _ run: @escaping () -> Void = {}) {
+    let buttons = button.map { [PageControl(s, NativeStrings.text($0), run)] } ?? []
+    problem = PageEmpty(s, symbol: symbol, NativeStrings.text(title), NativeStrings.text(words), buttons)
+  }
+
+  /// A folder copy has its own index. Only the command in that folder makes it, as in the web app.
+  func offerIndex(_ project: String, folderCopy: Bool) {
+    let title = folderCopy ? "This folder copy is not indexed yet" : "This project is not indexed yet"
+    guard workspace?.allowsWorkspaceOperation("terminal:operate") == true else {
+      return explain(title, "Indexing requires terminal access.", symbol: "tray")
+    }
+    let words = "FoxDB reads the files once. Then this pane shows decisions, callers and a map of the code."
+    explain(title, words, symbol: "tray", button: folderCopy ? "Index in a terminal" : "Index project") { [weak self] in
+      guard let self else { return }
+      if folderCopy { workspace?.conversation(chat).transcript.runSnippet("fox index .") } else { index(project) }
+    }
+  }
+
+  private func index(_ project: String) {
+    guard !busy else { return }
+    explain("Indexing…", "This can take a few minutes. You can go on working.", symbol: "tray")
+    (problem as? PageEmpty)?.work(s)
+    run { [self] in
+      do { try await remote.indexProject(project) } catch {
+        if Task.isCancelled { return }
+        explain("Indexing failed.", error.localizedDescription, button: "Try again") { [weak self] in self?.index(project) }
+        return
+      }
+      Task { [weak self] in
+        await self?.loadTask?.value
+        self?.reload()
+      }
+    }
+  }
+
   @objc func searchMemory() {
     memorySearch?.cancel()
     memorySearch = Task { [weak self] in

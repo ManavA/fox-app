@@ -384,6 +384,11 @@ actor SignIn {
 }
 
 extension FoxClientError: LocalizedError {
+  /// These name the request that failed. They are no reason for a person.
+  private static let requestNames: Set = ["RPC", "Attachment transfer", "Decision", "File transfer", "Fox Connect sign-in",
+    "Git action", "Permission", "Push", "Queue", "Refresh older chats", "Relay", "Request", "Session", "Terminal",
+    "Terminal startup"]
+
   public var errorDescription: String? {
     switch self {
     case .invalidEndpoint: "Check the server address and pairing link."
@@ -391,6 +396,7 @@ extension FoxClientError: LocalizedError {
     case .incompatibleServer(let v): "This server uses unsupported protocol version \(v)."
     case .environmentChanged: "A different server answered at this address."
     case .disconnected: "The connection was lost. Check the result before trying again."
+    case .rejected(let words) where !words.isEmpty && !Self.requestNames.contains(words): words
     case .rejected: "The server refused this action. Open the chat again and retry. If it is refused again, check the access of this device in Settings > Sharing & access."
     case .unknownRequest: "This server does not offer this function. Update Fox on that computer."
     case .invalidFrame: "The server sent a response Fox could not read."

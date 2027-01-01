@@ -36,7 +36,10 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     if let pane { workspace?.focus(pane) }
     return true
   }
-  private lazy var actions = Quiet.attach(self) { [weak self] in self.map { $0.zoomedIn ? [$0.close] : [$0.split, $0.zoom, $0.close] } ?? [] }
+  private lazy var actions = Quiet.attach(self) { [weak self] in self.map { ($0.zoomedIn ? [$0.close] : [$0.split, $0.zoom, $0.close]) + [$0.refresh].compactMap { $0 } } ?? [] }
+  /// Changes has a bar of its own with choices.
+  private var ownsHeader: Bool { (content as? Inspector)?.sharesHeader == false }
+  private var refresh: ActionButton? { (content as? Inspector).flatMap { $0.sharesHeader ? $0.refresh : nil } }
   func lookForPointer() { actions.look() }
   /// Which of the panes shows alone, such as "1 of 2".
   let position = NSTextField(labelWithString: "")
@@ -44,13 +47,13 @@ final class PaneView: Surface, NSSearchFieldDelegate {
   var outlineLayer: CALayer? { edge.layer }
   override func hitTest(_ point: NSPoint) -> NSView? {
     guard !leaving, let view = super.hitTest(point) else { return nil }
-    guard content is Inspector, headerShown, convert(point, from: superview).y < Self.headerHeight + 4,
+    guard ownsHeader, headerShown, convert(point, from: superview).y < Self.headerHeight + 4,
       !(view is NSControl) || (view as? NSTextField)?.isEditable == false
     else { return view }
     return header
   }
   override func resetCursorRects() {
-    guard content is Inspector, headerShown else { return }
+    guard ownsHeader, headerShown else { return }
     addCursorRect(NSRect(x: 0, y: 0, width: bounds.width, height: Self.headerHeight + 4), cursor: .openHand)
   }
   var terminalStopped: Bool { stopped }
@@ -486,8 +489,8 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     super.layout()
     let w = bounds.width
     let terminal = content is TerminalView
-    let floats = headerFloats
-    header.isHidden = content is Inspector || !(headerShown || renamingTerminal) || floats && !headerTouched
+    let floats = headerFloats && headerShown
+    header.isHidden = ownsHeader || !(headerShown || renamingTerminal || refresh != nil) || floats && !headerTouched
     edge.isHidden = !framed || !focused
     let headerHeight = Self.headerHeight
     let start: CGFloat = header.isHidden || floats ? 0 : headerHeight
@@ -503,7 +506,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     header.toolTip = place.isEmpty ? nil : place
     header.setAccessibilityLabel([label.stringValue, place].filter { !$0.isEmpty }.joined(separator: ", "))
     var x = w - 6 - headerReserve
-    for (control, minimum) in [(close, CGFloat(90)), (zoom, 150), (split, 220)] {
+    for (control, minimum) in [(close, CGFloat(90)), (zoom, 150), (split, 220)] + (refresh.map { [($0, 120)] } ?? []) {
       control.isHidden = w - headerReserve < minimum || zoomedIn && control === split
       guard !control.isHidden else { continue }
       x -= Self.control.width
@@ -1495,7 +1498,7 @@ extension Workspace {
       reserve = width + 4
       canvas.put(switchPane, room.maxX - width - 4, 2, width, 24)
       canvas.addSubview(switchPane, positioned: .above, relativeTo: nil)
-      if front.dockSurface != nil { room = room.divided(atDistance: PaneView.headerHeight, from: .minYEdge).remainder }
+      if front.dockSurface == .changes { room = room.divided(atDistance: PaneView.headerHeight, from: .minYEdge).remainder }
     }
     cards = (shown?.leaves.count ?? 0) > 1
     if cards { room = room.insetBy(dx: PaneView.gap / 2, dy: PaneView.gap / 2) }

@@ -67,7 +67,7 @@ final class PairingForm {
     shown = true
     Task { [weak self] in
       do { try await self?.send(method, input) } catch {
-        self?.problem = "Pairing did not work. Check the connection and try again."
+        self?.problem = settingsRefusal(error)
         self?.render()
       }
     }

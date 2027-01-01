@@ -64,7 +64,7 @@ extension Settings {
     let editable = host.can("access:write") && snapshot != nil
     let computers = snapshot?["computers"]?.elements ?? []
     if computers.isEmpty {
-      if host.failure("pairing.subscribe") != nil { host.unavailable("Could not load paired computers") }
+      if let reason = host.failure("pairing.subscribe") { host.unavailable("Could not load paired computers", reason) }
       else { rows.item("Share memory and workers", "Add a computer to use both together.") }
     } else { rows.section("Paired computers") }
     let access = [("Memory only", "memory"), ("Memory and workers", "workers"), ("Full access", "full-access")]
@@ -200,7 +200,7 @@ extension Settings {
       ]))
     let clients = (snapshot?["clientSessions"]?.elements ?? []).filter { $0["pairedComputer"]?.bool != true }
     if snapshot == nil {
-      if host.failure("subscribeAuthAccess") != nil { host.unavailable("Couldn't check who has access") }
+      if let reason = host.failure("subscribeAuthAccess") { host.unavailable("Couldn't check who has access", reason) }
       else { rows.item("Checking who has access…") }
     } else if clients.isEmpty { rows.item("No clients", "Devices appear here after pairing.") }
     for client in SettingsClientRow.all(clients) {
@@ -306,7 +306,7 @@ extension Settings {
     let chats = answer?["threads"]?.elements ?? []
     rows.section("Archived chats")
     if answer == nil {
-      if host.failure(method, input) != nil { host.unavailable("Could not load archived chats") }
+      if let reason = host.failure(method, input) { host.unavailable("Could not load archived chats", reason) }
       else { rows.item("Loading archived chats") }
       return
     }
@@ -516,7 +516,7 @@ extension Settings {
       self?.editSchedule(host, task: nil, draft: nil)
     })
     if answer == nil {
-      if host.failure("scheduledTasks.subscribe") != nil { host.unavailable("Could not load scheduled tasks") }
+      if let reason = host.failure("scheduledTasks.subscribe") { host.unavailable("Could not load scheduled tasks", reason) }
       else { rows.item("Loading scheduled tasks…") }
       return
     }
@@ -828,7 +828,7 @@ extension Settings {
     let answer = host.answer(method, input)
     rows.section("Resource monitor", headerAction: host.button("Refresh", for: "resource use") { [weak self] in self?.loadHostPage(rows, forced: true) })
     if answer == nil {
-      if host.failure(method, input) != nil { host.unavailable("Could not read resource use") }
+      if let reason = host.failure(method, input) { host.unavailable("Could not read resource use", reason) }
       else { rows.item("Reading resource use…") }
       return
     }
@@ -885,7 +885,7 @@ extension Settings {
     rows.section("Transcription")
     rows.item("Dictation in this app", "This Mac turns your voice into text.")
     if answer == nil {
-      if host.failure("voice.models") != nil { host.unavailable("Could not load transcription models") }
+      if let reason = host.failure("voice.models") { host.unavailable("Could not load transcription models", reason) }
       else { rows.item("Reading transcription models…") }
     }
     func show(_ model: JSONValue, title: String? = nil) {
@@ -974,7 +974,7 @@ extension Settings {
       if $0 { turnOn() } else { host.patch(["enableComputerControl": .bool(false)]) }
     }
     if on || superAgent {
-      if status == nil, host.failure("computerControl.status") != nil { host.unavailable("Could not check permissions") }
+      if status == nil, let reason = host.failure("computerControl.status") { host.unavailable("Could not check permissions", reason) }
       if let status, status["approved"]?.bool != true, status["availability"]?.string == "ready" {
         rows.section("Not on yet")
         rows.item("Needs your answer in the desktop app",

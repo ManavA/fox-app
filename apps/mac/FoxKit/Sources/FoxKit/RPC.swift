@@ -21,11 +21,28 @@ package func issueTrackerFailureDetail(_ data: Data) -> String? {
   let failure = exit?["cause"]?.elements.first { $0.fields["_tag"] == .string("Fail") }
   let detail = failure?.fields["error"]?.fields
   if detail?["failure"] == .string(changedOnDisk) { return changedOnDisk }
-  if let tag = detail?["_tag"]?.string,
-    ["OrchestratorMcpFailure", "ProjectCreateNewError", "OrchestrationDispatchCommandError"].contains(tag)
-  { return detail?["message"]?.string }
-  guard detail?["_tag"] == .string("IssueTrackerConnectionError") else { return nil }
-  return detail?["detail"]?.string
+  if detail?["_tag"] == .string("IssueTrackerConnectionError") { return detail?["detail"]?.string }
+  if detail?["_tag"] == .string("FoxError") { return foxReason(detail?["reason"]?.string) }
+  // Its words name a permission by its code. The general text says where to look.
+  if detail?["_tag"] == .string("EnvironmentAuthorizationError") { return nil }
+  return detail?["message"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+}
+
+package let foxNotIndexed = "This project is not indexed in FoxDB."
+
+/// The server sends only the reason. The words are those of `FoxError` in the contracts.
+private func foxReason(_ reason: String?) -> String? {
+  switch reason {
+  case "missing": "The fox CLI is unavailable on this host."
+  case "too-old": "The fox CLI on this host is too old."
+  case "unindexed": foxNotIndexed
+  case "no-commit": "This checkout has no commit yet."
+  case "no-git": "This folder is not in a Git repository."
+  case "not-found": "The project or thread could not be found."
+  case "timed-out": "The fox CLI took too long to answer."
+  case "failed": "The fox CLI could not answer."
+  default: nil
+  }
 }
 
 package func requestFailure(_ data: Data) -> FoxClientError {

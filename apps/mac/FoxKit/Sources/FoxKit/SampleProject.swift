@@ -226,6 +226,7 @@ extension FixtureServer: ProjectReader {
       +
       """
   }
+  package func indexProject(_ project: String) {}
   package func readiness(_ project: String, _ chat: String) -> Readiness {
     Readiness(
       state: "ready", branch: "main", callers: .init(status: "All updated"),

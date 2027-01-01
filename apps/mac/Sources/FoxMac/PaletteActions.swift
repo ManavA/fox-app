@@ -5,6 +5,7 @@ private let palettePaneCommands = ["Changes", "FoxDB", "Split with Terminal", "S
 
 extension Workspace {
   func showCommandPalette() {
+    closeMenusForSearch()
     overlay = false
     palette?.searchTask?.cancel()
     palette?.removeFromSuperview()
