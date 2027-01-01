@@ -1,0 +1,134 @@
+import Foundation
+
+/// A phone, tablet, browser or other app that may use this computer. Sessions with one device key are one device.
+package struct ConnectedDevice: Identifiable, Equatable, Sendable {
+  package enum Kind: String, Sendable { case phone, tablet, browser, desktop, app }
+  package enum Route: String, Sendable {
+    case computer = "this-computer"
+    case network, tailscale, relay
+  }
+
+  package let id: String
+  /// The session to end. Ending it ends every session of its device key.
+  package let session: String
+  package let label, system, browser, address: String?
+  package let kind: Kind
+  package let scopes: Set<String>
+  package let connected: Bool
+  package let route: Route?
+  package let lastConnected, paired: Date?
+  /// This app itself. It cannot be removed here.
+  package let current: Bool
+
+  package var wasConnected: Bool { connected || lastConnected != nil }
+}
+
+/// The sign-ins of one computer, kept current by the events of its server.
+package struct AccessList: Equatable, Sendable {
+  private var sessions = [String: JSONValue]()
+  package private(set) var links = [JSONValue]()
+  package private(set) var received = false
+
+  package init() {}
+
+  package mutating func apply(_ event: JSONValue) {
+    let payload = event.fields["payload"]?.fields ?? [:]
+    switch event.fields["type"]?.string {
+    case "snapshot":
+      received = true
+      links = payload["pairingLinks"]?.elements ?? []
+      sessions = [:]
+      for session in payload["clientSessions"]?.elements ?? [] {
+        if let id = session.fields["sessionId"]?.string { sessions[id] = session }
+      }
+    case "clientUpserted":
+      guard let id = payload["sessionId"]?.string else { return }
+      var next = payload
+      // Older servers leave these out of a change.
+      for key in ["pairedComputer", "proofKeyThumbprint"] where next[key] == nil {
+        next[key] = sessions[id]?.fields[key]
+      }
+      sessions[id] = .object(next)
+    case "clientRemoved":
+      if let id = payload["sessionId"]?.string { sessions[id] = nil }
+    case "pairingLinkUpserted":
+      let id = payload["id"]
+      links.removeAll { $0.fields["id"] == id }
+      links.append(.object(payload))
+    case "pairingLinkRemoved":
+      let id = payload["id"]
+      links.removeAll { $0.fields["id"] == id }
+    default: break
+    }
+  }
+
+  /// Without paired computers. Connected devices first, then the one seen last.
+  package var devices: [ConnectedDevice] {
+    let groups = Dictionary(grouping: sessions.values.filter { $0.fields["pairedComputer"]?.bool != true }) {
+      $0.fields["proofKeyThumbprint"]?.string ?? $0.fields["sessionId"]?.string ?? ""
+    }
+    return groups.map { Self.device($0.key, $0.value) }.sorted { first, second in
+      if first.connected != second.connected { return first.connected }
+      let a = first.lastConnected ?? .distantPast, b = second.lastConnected ?? .distantPast
+      return a == b ? first.id < second.id : a > b
+    }
+  }
+
+  private static func device(_ id: String, _ group: [JSONValue]) -> ConnectedDevice {
+    func date(_ session: JSONValue, _ key: String) -> Date? {
+      guard let text = session.fields[key]?.string else { return nil }
+      return (try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+        ?? (try? Date(text, strategy: .iso8601))
+    }
+    func live(_ session: JSONValue) -> Bool { session.fields["connected"]?.bool == true }
+    let newest = group.max { first, second in
+      if live(first) != live(second) { return live(second) }
+      let a = date(first, "issuedAt") ?? .distantPast, b = date(second, "issuedAt") ?? .distantPast
+      return a == b ? (first.fields["sessionId"]?.string ?? "") < (second.fields["sessionId"]?.string ?? "") : a < b
+    } ?? .null
+    let client = newest.fields["client"]?.fields ?? [:]
+    let system = client["os"]?.string, browser = client["browser"]?.string
+    let kind: ConnectedDevice.Kind = switch client["deviceType"]?.string {
+    case "mobile": .phone
+    case "tablet": .tablet
+    case "bot": .app
+    default: ["iOS", "iPadOS", "Android"].contains(system ?? "") ? .phone : browser == nil || browser == "Electron" ? .desktop : .browser
+    }
+    return ConnectedDevice(id: id, session: newest.fields["sessionId"]?.string ?? "",
+      label: client["label"]?.string, system: system, browser: browser, address: client["ipAddress"]?.string, kind: kind,
+      scopes: Set((newest.fields["scopes"] ?? newest.fields["permissions"])?.elements.compactMap(\.string) ?? []),
+      connected: group.contains(where: live),
+      route: newest.fields["route"]?.string.flatMap(ConnectedDevice.Route.init),
+      lastConnected: group.compactMap { date($0, "lastConnectedAt") }.max(),
+      paired: group.compactMap { date($0, "issuedAt") }.min(),
+      current: group.contains { $0.fields["current"]?.bool == true })
+  }
+}
+
+/// The devices that were already named once. It outlives a restart.
+package struct DeviceMemory: Codable, Equatable, Sendable {
+  private var known: Set<String>?
+
+  package init() {}
+
+  /// The devices that are connected for the first time. The very first list only fills the memory.
+  package mutating func arrivals(_ devices: [ConnectedDevice]) -> [ConnectedDevice] {
+    let devices = devices.filter { !$0.current && $0.kind != .app }
+    guard let known else {
+      self.known = Set(devices.filter(\.wasConnected).map(\.id))
+      return []
+    }
+    let new = devices.filter { $0.connected && !known.contains($0.id) }
+    self.known = known.intersection(devices.map(\.id)).union(new.map(\.id))
+    return new
+  }
+}
+
+extension RemoteServer {
+  package func accessEvents() -> AsyncThrowingStream<JSONValue, Error> { connectionEvents("subscribeAuthAccess") }
+  package func pairingSnapshots() -> AsyncThrowingStream<JSONValue, Error> { connectionEvents("pairing.subscribe") }
+
+  private func connectionEvents(_ tag: String) -> AsyncThrowingStream<JSONValue, Error> {
+    decodedStream(tag, [String: String]()) { try JSONDecoder().decode(Chunk<JSONValue>.self, from: $0).values }
+  }
+}

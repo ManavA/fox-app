@@ -22,7 +22,7 @@ extension Settings.Page {
     case .learning: "graduationcap"
     case .projects: "rectangle.split.2x1"
     case .sourceControl: "arrow.triangle.branch"
-    case .computers: "server.rack"
+    case .computers: "laptopcomputer.and.iphone"
     case .localModels: "cpu"
     case .decisionEngine: "point.3.connected.trianglepath.dotted"
     case .scheduling: "calendar.badge.clock"
@@ -75,6 +75,7 @@ extension Settings.Page {
     switch self {
     case .licenses: .about
     case .diagnostics: .maintenance
+    case .access: .computers
     default: self
     }
   }
@@ -97,7 +98,7 @@ extension Settings {
   static let navGroups = [
     NavGroup(pages: [.general, .appearance, .chat, .keyboard, .voice]),
     NavGroup(heading: "Agents", pages: [.agents, .threads, .tools, .learning, .localModels, .decisionEngine, .permissions]),
-    NavGroup(heading: "Projects & computers", pages: [.projects, .sourceControl, .computers, .access]),
+    NavGroup(heading: "Projects & computers", pages: [.projects, .sourceControl, .computers]),
     NavGroup(pages: [.archived, .about]),
     NavGroup(advanced: true, pages: [.browser, .scheduling] + snapshotPages + [.worktrees, .secrets, .maintenance, .labs]),
   ]
@@ -271,8 +272,11 @@ extension Settings {
       .row(.maintenance, "Agent feedback", "reports"),
       .row(.permissions, "Computer control", "screen apps access enable"),
       SearchResult(.permissions, "Computer control for Codex", "own computer use", row: "Codex"),
-      .row(.computers, "Paired computers", "pair link machine workers memory computer"),
+      SearchResult(.computers, "Phones, tablets and browsers", "devices clients sessions revoke sign out phone iphone ipad pair connected sharing & access",
+        row: "Phones, tablets and browsers"),
+      SearchResult(.computers, "Computers", "paired pair link machine workers memory computer connect", row: "Computers"),
       .row(.computers, "Shared memory", "notes foxdb projects"),
+      SearchResult(.access, "Sharing & access", "links invite sign out others shared chats"),
       .row(.access, "MCP URL", "another app"),
       .row(.access, "Open local pages on other devices", "preview tunnel local servers devices"),
       .row(.worktrees, "Folder copy location", "worktrees folder directory path copies"),

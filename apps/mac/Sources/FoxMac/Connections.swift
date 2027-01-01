@@ -1,0 +1,290 @@
+import AppKit
+import FoxKit
+
+extension ConnectedDevice {
+  @MainActor var name: String {
+    // The first iPhone app gave this name for every device.
+    if label == "Fox Native" { return NativeStrings.text("Fox app") }
+    if let label, !label.isEmpty { return label }
+    if let browser, let system { return NativeStrings.format("%1$@ on %2$@", browser, system) }
+    return system ?? browser ?? NativeStrings.text("Unknown device")
+  }
+
+  @MainActor var routeName: String? {
+    switch route {
+    case .computer: NativeStrings.text("This computer")
+    case .network: NativeStrings.text("Same Wi-Fi")
+    case .tailscale: "Tailscale"
+    case .relay: NativeStrings.text("Relay")
+    case nil: nil
+    }
+  }
+
+  @MainActor var access: String {
+    let words = scopes.contains("access:write") ? "Can use Fox here and manage devices"
+      : scopes.contains("orchestration:operate") ? "Can use Fox here"
+      : scopes.contains("terminal:operate") ? "Custom access" : "Can watch"
+    return NativeStrings.text(words)
+  }
+
+  var computerKind: ComputerKind {
+    switch kind {
+    case .phone: .phone
+    case .tablet: .tablet
+    case .browser: .browser
+    case .desktop: label == "Fox Native" ? .app : .init(system: system, name: label ?? "")
+    case .app: .app
+    }
+  }
+
+  @MainActor func state(online: Bool) -> String {
+    guard online, connected else { return Connections.away(lastConnected) }
+    return [NativeStrings.text("Connected"), routeName].compactMap { $0 }.joined(separator: " · ")
+  }
+}
+
+/// Everything that is connected to the computer of this app. One subscription serves every window and page.
+@MainActor final class Connections {
+  struct Entry: Equatable {
+    let id, name, state: String
+    let connected: Bool
+    let kind: ComputerKind
+  }
+
+  private(set) var access = AccessList()
+  private(set) var devices = [ConnectedDevice]()
+  private(set) var paired: JSONValue?
+  private(set) var online = false
+  private weak var app: Application?
+  private var tasks = [String: Task<Void, Never>]()
+  private var memory = DeviceMemory()
+  private var waiting = Set<String>()
+  private var held = [(session: String, text: String)]()
+  var patience = Duration.seconds(5)
+  var isInFront: () -> Bool = { NSApp?.isActive == true }
+
+  static func away(_ date: Date?) -> String {
+    guard let date else { return NativeStrings.text("Never connected") }
+    return NativeStrings.format("Last seen %@", settingsRelativeDate(date.ISO8601Format()) ?? "")
+  }
+
+  isolated deinit { tasks.values.forEach { $0.cancel() } }
+
+  init(_ app: Application) {
+    self.app = app
+    memory = key.flatMap { app.workspaceDefaults.data(forKey: $0) }
+      .flatMap { try? JSONDecoder().decode(DeviceMemory.self, from: $0) } ?? DeviceMemory()
+    NotificationCenter.default.addObserver(self, selector: #selector(cameToFront),
+      name: NSApplication.didBecomeActiveNotification, object: nil)
+  }
+
+  private var key: String? { app?.destination.map { "connectedDevices." + $0.environmentID } }
+
+  /// Called for each new connection. A list that runs already renews itself.
+  func follow(_ server: RemoteServer) {
+    follow("access") { [weak self] in for try await event in server.accessEvents() { self?.accept(event) } }
+    follow("pairing") { [weak self] in
+      for try await snapshot in server.pairingSnapshots() {
+        self?.paired = snapshot
+        self?.changed()
+      }
+    }
+  }
+
+  private func follow(_ name: String, _ run: @escaping @MainActor () async throws -> Void) {
+    guard tasks[name] == nil else { return }
+    tasks[name] = Task { [weak self] in
+      try? await run()
+      if !Task.isCancelled { self?.tasks[name] = nil }
+    }
+  }
+
+  func lost() {
+    guard online else { return }
+    online = false
+    changed()
+  }
+
+  func accept(_ event: JSONValue) {
+    access.apply(event)
+    guard access.received else { return }
+    online = true
+    devices = access.devices
+    let before = memory
+    let arrivals = memory.arrivals(devices)
+    if memory != before, let key { app?.workspaceDefaults.set(try? JSONEncoder().encode(memory), forKey: key) }
+    for device in arrivals { tell(device, "%@ is connected") }
+    let silent = devices.filter { !$0.current && $0.kind != .app && !$0.wasConnected }.map(\.id)
+    if event["type"]?.string == "clientUpserted" {
+      for id in silent where !waiting.contains(id) { expect(id) }
+    }
+    waiting = Set(silent)
+    changed()
+  }
+
+  /// An app connects right after it pairs, so only one that stays away needs this hint.
+  private func expect(_ id: String) {
+    Task { [weak self, patience] in
+      try? await Task.sleep(for: patience)
+      guard let self, let device = devices.first(where: { $0.id == id }), !device.wasConnected else { return }
+      tell(device, "%@ is paired. Open Fox on it to connect.")
+    }
+  }
+
+  private func changed() {
+    guard let app else { return }
+    for window in [app] + app.children { window.workspace.needsLayout = true }
+    if let settings = (app.preferences as? SettingsWindow)?.settings, [.computers, .access].contains(settings.page) {
+      settings.redrawHostPage()
+    }
+    app.attention.connectionsChanged()
+  }
+
+  // MARK: The note
+
+  private func tell(_ device: ConnectedDevice, _ words: String) {
+    let text = NativeStrings.format(words, device.name)
+    guard let app, !([app] + app.children).contains(where: { $0.workspace.phoneSheet != nil }) else {
+      held.append((device.session, text))
+      return
+    }
+    show(text, for: device.session)
+  }
+
+  private func show(_ text: String, for session: String) {
+    guard isInFront() else {
+      Task { [weak self] in
+        guard let self else { return }
+        if await app?.attention.postConnection(text) == true { return }
+        if isInFront() { show(text, for: session) }
+        else { held.append((session, text)) }
+      }
+      return
+    }
+    let windows = app.map { [$0] + $0.children } ?? []
+    (windows.first { $0.main.isKeyWindow } ?? windows.first)?.workspace.showDeviceNote(text)
+  }
+
+  /// `shown` is the device that the sheet has named itself.
+  func sheetClosed(showed shown: String?) {
+    held.removeAll { $0.session == shown }
+    release()
+  }
+
+  @objc private func cameToFront() {
+    guard let app, !([app] + app.children).contains(where: { $0.workspace.phoneSheet != nil }) else { return }
+    release()
+  }
+
+  private func release() {
+    let notes = held
+    held = []
+    guard let last = notes.last else { return }
+    show(notes.map(\.text).joined(separator: "\n"), for: last.session)
+  }
+
+  // MARK: The short list
+
+  var others: [ConnectedDevice] { devices.filter { !$0.current && $0.kind != .app } }
+
+  var entries: [Entry] {
+    guard let app else { return [] }
+    var computers = app.computers.map { computer in
+      Entry(id: computer.id, name: computer.name, state: computer.facts.connected ? NativeStrings.text("Connected")
+        : computer.state == .needsPairing || computer.paused || computer.lastSeen == nil ? NativeStrings.text(computer.label)
+        : Self.away(computer.lastSeen), connected: computer.facts.connected, kind: .init(system: nil, name: computer.name))
+    }
+    for pair in pairs {
+      let id = pair["environmentId"]?.string ?? "", on = online && pair["status"]?.string == "on"
+      let name = pair["label"]?.string ?? NativeStrings.text("Computer")
+      computers.append(Entry(id: id, name: name, state: on ? NativeStrings.text("Connected") : Self.away(settingsDate(pair["lastSeenAt"]?.string)),
+        connected: on, kind: .init(system: pair["os"]?.string, name: name)))
+    }
+    return others.map {
+      Entry(id: $0.id, name: $0.name, state: $0.state(online: online), connected: online && $0.connected, kind: $0.computerKind)
+    } + computers.sorted { $0.connected && !$1.connected }
+  }
+
+  private var pairs: [JSONValue] {
+    (paired?["computers"]?.elements ?? []).filter { pair in app?.computers.contains { $0.id == pair["environmentId"]?.string } != true }
+  }
+
+  var isEmpty: Bool { others.isEmpty && app?.computers.isEmpty != false && pairs.isEmpty }
+
+  /// How many devices and computers are connected now.
+  var count: Int {
+    (app?.computers.count(where: \.facts.connected) ?? 0)
+      + (online ? others.count(where: \.connected) + pairs.count { $0["status"]?.string == "on" } : 0)
+  }
+
+  static func words(_ count: Int) -> String {
+    count == 1 ? NativeStrings.text("1 device connected") : NativeStrings.format("%d devices connected", count)
+  }
+}
+
+extension Workspace {
+  func offerNoticeActions() {
+    notice.offer(!connectionNotice.isEmpty ? connectionActions : deviceNote.isEmpty ? [] : [
+      (NativeStrings.text("Connections"), { [weak self] in
+        self?.showDeviceNote("")
+        self?.owner?.root.openSettings(.computers)
+      }),
+    ])
+  }
+
+  func showDeviceNote(_ text: String) {
+    deviceNote = text
+    deviceNoteTimer?.cancel()
+    offerNoticeActions()
+    needsLayout = true
+    guard !text.isEmpty else { return }
+    if let window {
+      NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [
+        .announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue,
+      ])
+    }
+    deviceNoteTimer = Task { [weak self] in
+      do { try await Task.sleep(for: .seconds(6)) } catch { return }
+      self?.showDeviceNote("")
+    }
+  }
+
+  func placeConnections(_ connections: Connections?) {
+    connectionsButton.isHidden = connections?.isEmpty != false || page != nil
+    guard let connections, !connectionsButton.isHidden else { return }
+    let count = connections.count
+    let words = count == 0 ? NativeStrings.text("Nothing else connected") : Connections.words(count)
+    connectionsButton.toolTip = words
+    connectionsButton.setAccessibilityLabel(NativeStrings.text("Connections") + ", " + words)
+    connectionsDot.isHidden = count == 0
+    connectionsDot.paint(s.green, 3.5, s.sidebar)
+    connectionsButton.put(connectionsDot, Measures.sidebarFooterButton - 11, 4, 7, 7)
+  }
+
+  func connectionsMenu() -> NSMenu {
+    let menu = NSMenu()
+    menu.appearance = appearance
+    guard let root = owner?.root else { return menu }
+    for entry in root.connections.entries {
+      menu.chatAction(entry.name) { [weak root] in root?.openConnection(entry.id) }
+      (menu.items.last as? ChatMenuItem)?.detail = entry.state
+    }
+    menu.addItem(.separator())
+    menu.chatAction("Connect a phone") { [weak self] in self?.openOnDevice() }
+    menu.chatAction("Open Connections") { [weak root] in root?.openSettings(.computers) }
+    return menu
+  }
+
+  func showConnections() {
+    showSidebarPopup(connectionsMenu(), anchor: connectionsButton, width: 280)
+  }
+}
+
+extension Application {
+  func openConnection(_ id: String) {
+    openSettings(.computers)
+    guard let settings = (preferences as? SettingsWindow)?.settings else { return }
+    settings.hostState.open.insert(Settings.connectionFold(id))
+    settings.redrawHostPage()
+  }
+}

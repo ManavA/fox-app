@@ -11,7 +11,7 @@ struct SettingsPaletteParityTests {
     #expect(Settings.mainPages.map(\.rawValue) == [
       "General", "Appearance", "Chat", "Keyboard shortcuts", "Voice",
       "Providers", "Agent defaults", "Tools", "Learning", "Local models", "Decision engine", "Computer control",
-      "Projects", "Git and issues", "Computers", "Sharing & access",
+      "Projects", "Git and issues", "Connections",
       "Archived chats", "About Fox",
     ])
     #expect(Settings.advancedPages.filter { $0.route != "snap-shot" }.map(\.rawValue) == [

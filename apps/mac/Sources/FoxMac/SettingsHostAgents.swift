@@ -41,7 +41,7 @@ extension Settings {
     case .learning: [HostQuery("skillLearning.view")]
     case .localModels, .decisionEngine: [HostQuery("decisionEngine.status")]
     case .permissions: [HostQuery("computerControl.status")]
-    case .computers: [HostQuery("pairing.subscribe"), HostQuery("pairing.memory.subscribe")]
+    case .computers: [HostQuery("subscribeAuthAccess"), HostQuery("pairing.subscribe"), HostQuery("pairing.memory.subscribe")]
     case .access: [HostQuery("subscribeAuthAccess"), HostQuery("guestShare.list")]
     case .archived: [HostQuery("orchestration.getArchivedShellSnapshot",
       ["compactShell": .bool(false), "compactIds": .bool(false)])]

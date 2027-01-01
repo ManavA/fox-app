@@ -59,6 +59,7 @@ final class PhoneSheet {
   private var problem: String?
   private var device: PhoneDevices.Device?
   private var connected: Bool { device?.connected == true }
+  var shownDevice: String? { device?.id }
   private var before: Set<String>?
   private weak var countdown: NSTextField?
   private var tasks: [Task<Void, Never>] = []
@@ -210,7 +211,7 @@ final class PhoneSheet {
       dialog.icon(device.connected ? "checkmark" : "iphone", device.connected ? .green : .teal)
       dialog.note(NativeStrings.format(device.connected ? "%@ is connected" : "%@ is paired", device.name), heading: true)
       if !device.connected { dialog.note("Waiting for it to connect. Keep Fox open on it.") }
-      dialog.note("You can remove it at any time in Settings, under Sharing & access.")
+      dialog.note("You can remove it at any time in Settings, under Connections.")
       if let alerts {
         dialog.button("Set up alerts", footer: true) { [weak self] in
           self?.dialog.close()
@@ -370,7 +371,11 @@ extension Workspace {
     let sheet = PhoneSheet(s, language: p.language, host: host, routes: routes, permissions: permissions,
       session: session, route: route, alerts: alerts)
     phoneSheet = sheet
-    sheet.present(on: window) { [weak self] in self?.phoneSheet = nil }
+    sheet.present(on: window) { [weak self] in
+      let shown = self?.phoneSheet?.shownDevice
+      self?.phoneSheet = nil
+      self?.owner?.root.connections.sheetClosed(showed: shown)
+    }
   }
 
   /// `peer` is another computer of this window; nil is the one it opened with.

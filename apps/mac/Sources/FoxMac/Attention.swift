@@ -319,6 +319,21 @@ extension Preferences {
     return image
   }()
 
+  private static let connectionPrefix = "device-"
+
+  /// Says that a device connected while Fox is in the background. False when macOS does not show it.
+  func postConnection(_ text: String) async -> Bool {
+    guard let center, await center.notificationSettings().authorizationStatus == .authorized else { return false }
+    let content = UNMutableNotificationContent()
+    content.title = clientName
+    content.body = text
+    return (try? await center.add(.init(identifier: Self.connectionPrefix + UUID().uuidString, content: content, trigger: nil))) != nil
+  }
+
+  func connectionsChanged() {
+    if alertsPanel?.isVisible == true { alertsPanel?.refresh() }
+  }
+
   private func post(_ chat: Chat, kind: AttentionKind, workspace: Workspace, body: String? = nil) {
     guard let center else { return }
     for (id, notice) in pending where notice.chat.id == chat.id && notice.kind == kind { remove(id) }
@@ -409,6 +424,7 @@ extension Preferences {
   }
 
   private func presentation(_ id: String) -> UNNotificationPresentationOptions {
+    if id.hasPrefix(Self.connectionPrefix) { return [.banner, .list] }
     guard let notice = pending[id], notice.chat.id != frontChat else { return [] }
     return [.banner, .list, .sound]
   }
@@ -422,6 +438,10 @@ extension Preferences {
   }
 
   func respond(_ id: String, _ action: String, text: String? = nil) async {
+    if id.hasPrefix(Self.connectionPrefix) {
+      app?.openSettings(.computers)
+      return
+    }
     guard let notice = pending.removeValue(forKey: id), let w = app?.workspace else { return }
     let chat = notice.chat.id
     let server = w.server(for: chat)

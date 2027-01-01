@@ -62,7 +62,7 @@ final class WorkspaceNotice: Surface {
 
 extension Workspace {
   var noticeChat: String { focused?.id ?? contextChat?.id ?? "" }
-  var warning: String { NativeStrings.text(connectionNotice.isEmpty ? chatNotices[noticeChat] ?? "" : connectionNotice) }
+  var warning: String { NativeStrings.text([connectionNotice, deviceNote, chatNotices[noticeChat] ?? ""].first { !$0.isEmpty } ?? "") }
 
   func report(_ value: String) { report(value, in: noticeChat) }
 
@@ -80,11 +80,14 @@ extension Workspace {
 
   func reportConnection(_ value: String, actions: [(title: String, run: () -> Void)] = []) {
     connectionNotice = value
-    notice.offer(actions)
+    connectionActions = actions
+    offerNoticeActions()
     needsLayout = true
   }
 
   func dismissNotice() {
-    if connectionNotice.isEmpty { report("", in: noticeChat) } else { reportConnection("") }
+    if !connectionNotice.isEmpty { reportConnection("") }
+    else if !deviceNote.isEmpty { showDeviceNote("") }
+    else { report("", in: noticeChat) }
   }
 }

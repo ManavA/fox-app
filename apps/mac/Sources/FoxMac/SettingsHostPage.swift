@@ -237,7 +237,7 @@ extension Settings {
 
   func hostPage(_ rows: SettingsRows) -> HostPage {
     let targets = projectTargets
-    let chosen = sourceControl.environment.flatMap { id in targets.first { $0.id == id } }
+    let chosen = page == .computers ? nil : sourceControl.environment.flatMap { id in targets.first { $0.id == id } }
     let target = chosen ?? targets.first { $0.host != nil } ?? targets.first
     let single = hostScope != .projects
     let active = (single ? [target].compactMap { $0 } : targets.filter { chosen == nil || $0.id == chosen?.id })

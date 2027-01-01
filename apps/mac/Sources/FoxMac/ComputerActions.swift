@@ -526,11 +526,6 @@ extension Application {
 }
 
 extension Workspace {
-  func showComputersMenu() {
-    let anchor = toggle
-    computersMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: -4), in: anchor)
-  }
-
   /// One sheet for every way to add a computer: found nearby, by code and address, or by pairing link.
   func addComputer(over other: NSWindow? = nil, closed: @escaping () -> Void = {}) {
     guard let window = other ?? window, window.attachedSheet == nil, pairingForm == nil else { return }
@@ -604,16 +599,16 @@ extension Workspace {
       menu.chatAction("Disconnect") { [weak app] in app?.pauseComputer(id) }
     }
     if mayLeave {
-      menu.chatAction("Forget…") { [weak self] in self?.confirmForget(id, name: name) }
+      menu.chatAction("Remove…") { [weak self] in self?.confirmForget(id, name: name) }
     }
     return menu
   }
 
   func confirmForget(_ id: String, name: String, over other: NSWindow? = nil) {
     guard let window = other ?? window else { return }
-    GeneralDialog.confirmation(s, title: "Forget \(name)?",
-      message: "Its chats leave this window and stay on \(name). Unsent drafts return when you pair again.",
-      action: "Forget", destructive: true) { [weak self] in self?.owner?.root.forgetComputer(id) }
+    GeneralDialog.confirmation(s, title: NativeStrings.format("Remove %@?", name),
+      message: NativeStrings.format("Its chats leave this window and stay on %@. Unsent drafts return when you pair again.", name),
+      action: "Remove", destructive: true) { [weak self] in self?.owner?.root.forgetComputer(id) }
       .present(on: window)
   }
 

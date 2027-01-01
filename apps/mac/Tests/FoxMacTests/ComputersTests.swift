@@ -325,10 +325,10 @@ extension ComputersTests {
     func button(_ label: String) -> NSButton? {
       all(settings).compactMap { $0 as? NSButton }.first { $0.accessibilityLabel() == label }
     }
-    try await eventually("computers page") { texts().contains("Laptop") && button("Disconnect Laptop") != nil }
-    #expect(texts().filter { $0 == "Computers in this window" }.count == 1)
-    #expect(!texts().contains("Paired computers"))
-    #expect(button("Forget Laptop") != nil)
+    try await eventually("computers page") { texts().contains("Laptop") && button("Details Laptop") != nil }
+    try #require(button("Details Laptop")).performClick(nil)
+    #expect(button("Disconnect Laptop") != nil && button("Remove Laptop") != nil)
+    #expect(button("Remove Studio") == nil)
     let fresh = Settings(w)
     fresh.select(.projects)
     #expect(fresh.projectTargets.last?.label == "Laptop")
