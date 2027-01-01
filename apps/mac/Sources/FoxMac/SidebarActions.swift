@@ -394,7 +394,7 @@ extension Workspace {
     menu.chatAction(NativeStrings.text("Open terminal"), enabled: mayOperate(project.id)
       && facts(for: project.id).permissions.contains("terminal:operate")) { [weak self] in self?.openProjectTerminal(project) }
     if facts(for: project.id).destination?.local != false, ComputerID.computer(project.id) == nil {
-      menu.chatAction(NativeStrings.text("Show in Finder")) { NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: project.path)]) }
+      menu.chatAction(NativeStrings.text("Show in Finder")) { Outside.showInFinder([URL(filePath: project.path)]) }
     }
     menu.chatAction("Copy path") { SourceList.copy(project.path) }
     if sidebarProjectPin != nil {
@@ -493,7 +493,7 @@ extension Workspace {
       if let web = facts(for: project.id).destination.map({ Self.sidebarProjectWebURL(project, destination: $0) }) {
         form.dialog.button("Open Project Settings in Browser") { [weak form] in
           form?.dismiss()
-          NSWorkspace.shared.open(web)
+          Outside.open(web)
         }
       }
       form.present(on: window) { [weak self] in

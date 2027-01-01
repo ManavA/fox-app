@@ -1615,7 +1615,7 @@ final class Workspace: Surface {
       let url = destination.base.appending(component: destination.environmentID).appending(
         component: ComputerID.local(id))
       #if FOX_STORE
-        NSWorkspace.shared.open(url)
+        Outside.open(url)
       #else
         guard let browser = showBrowser() else { return }
         browser.address.stringValue = url.absoluteString

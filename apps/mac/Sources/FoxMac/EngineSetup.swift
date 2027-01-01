@@ -6,12 +6,13 @@
 
   extension Notification.Name {
     static let nativeGitHubStatusNeedsRefresh = Self("fox.native.github-status-refresh")
+    static let nativeAgentCheckChanged = Self("fox.native.agent-check-changed")
   }
 
   @MainActor final class EngineSetup: NSObject, NSWindowDelegate {
     private weak var controller: Application?
     private let server: RemoteServer
-    private let model: AgentSetupModel
+    let model: AgentSetupModel
     private lazy var window: NSWindow = {
       let window = NSWindow(
         contentRect: NSRect(x: 0, y: 0, width: 680, height: 640),
@@ -64,6 +65,12 @@
       model.provider = { [weak controller] id in
         controller?.workspace.providers.first { $0.instanceId == id }
       }
+      if local || server === controller.workspace.server as? RemoteServer {
+        model.openSettings = { [weak self, weak controller] row in
+          self?.window.close()
+          controller?.openSettings(.agents, target: "Providers", provider: row.id)
+        }
+      }
       model.runCommand = { [weak self] command, row in self?.run(command, for: row) }
     }
 
@@ -95,11 +102,13 @@
       else { displayPage() }
     }
 
-    func manage(_ row: SetupRow, github: GitHubSetup? = nil) {
+    func manage(_ row: SetupRow, github: GitHubSetup? = nil, computer: String? = nil) {
       guard terminal == nil else { return }
+      let main = server === controller?.workspace.server as? RemoteServer
+      if let name = computer ?? (main ? controller?.homeName : nil), !name.isEmpty { model.computer = name }
       fromSettings = true
       if row.driver == "github" { model.github = github }
-      model.select(row)
+      model.select(row, signIn: true)
       displayPage()
       window.makeKeyAndOrderFront(nil)
     }

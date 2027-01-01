@@ -23,6 +23,7 @@ package func issueTrackerFailureDetail(_ data: Data) -> String? {
   if detail?["failure"] == .string(changedOnDisk) { return changedOnDisk }
   if detail?["_tag"] == .string("IssueTrackerConnectionError") { return detail?["detail"]?.string }
   if detail?["_tag"] == .string("FoxError") { return foxReason(detail?["reason"]?.string) }
+  if detail?["_tag"] == .string("ProviderSetupError") { return detail?["detail"]?.string }
   // Its words name a permission by its code. The general text says where to look.
   if detail?["_tag"] == .string("EnvironmentAuthorizationError") { return nil }
   return detail?["message"]?.string.flatMap { $0.isEmpty ? nil : $0 }

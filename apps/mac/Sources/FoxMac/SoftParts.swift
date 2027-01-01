@@ -436,6 +436,7 @@ struct SoftButtonStyle: ButtonStyle {
   let style: Style?
   var primary = false
   var compact = true
+  @Environment(\.isEnabled) private var enabled
 
   func makeBody(configuration: Configuration) -> some View {
     let accent = Color(nsColor: style?.accent ?? .controlAccentColor)
@@ -448,6 +449,7 @@ struct SoftButtonStyle: ButtonStyle {
       .padding(.horizontal, compact ? 11 : 15)
       .frame(height: compact ? 24 : 30)
       .background(shape.fill(accent.opacity((primary ? 1 : 0.15) + (configuration.isPressed ? (primary ? -0.2 : 0.12) : 0))))
+      .opacity(enabled ? 1 : 0.45)
       .contentShape(shape)
   }
 }

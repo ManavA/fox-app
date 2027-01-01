@@ -41,7 +41,7 @@ extension Workspace {
       do {
         if editor == nil, local {
           let url = URL(filePath: cwd, directoryHint: .isDirectory).appending(path: path)
-          if !NSWorkspace.shared.open(url) { self?.report(NativeStrings.text("Could not open this file.")) }
+          if !Outside.open(url) { self?.report(NativeStrings.text("Could not open this file.")) }
         } else {
           try await server.openProjectFile(cwd: cwd, path: path, line: line, editor: editor?.id ?? "vscode")
         }
@@ -420,7 +420,7 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
     edit?.save()
     if local, editor == nil || !Self.isText(path) {
       let url = URL(filePath: cwd, directoryHint: .isDirectory).appending(path: path)
-      if !NSWorkspace.shared.open(url) { status.stringValue = NativeStrings.text("Could not open this file.") }
+      if !Outside.open(url) { status.stringValue = NativeStrings.text("Could not open this file.") }
       return
     }
     let saved = edit?.work, id = editor?.id ?? "vscode"

@@ -68,7 +68,7 @@ extension Transcript {
         URLQueryItem(name: "environmentId", value: destination.environmentID),
         URLQueryItem(name: "taskId", value: id),
       ]
-      if let url = link.url { NSWorkspace.shared.open(url) }
+      if let url = link.url { Outside.open(url) }
     #else
       guard let conversation, let owner = conversation.workspace?.owner,
         let remote = conversation.server as? RemoteServer

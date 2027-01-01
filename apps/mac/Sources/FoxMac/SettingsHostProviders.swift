@@ -59,8 +59,63 @@ extension Settings {
       LaunchField(key: "shadowHomePath", title: "Account folder", detail: "Separate sign-in for a second account."), arguments]
     case "claudeAgent": return [command, folder, arguments]
     case "pi": return [command, arguments]
-    case "opencode", "muse": return [command]
+    case "opencode", "muse", "antigravity": return [command]
     default: return []
+    }
+  }
+
+  private static let antigravityMethods = [
+    ("Google account", "oauth-personal"), ("Gemini Enterprise", "oauth-business"),
+    ("Gemini API key", "gemini-api-key"), ("Agent Platform (Vertex AI)", "agent-platform"),
+  ]
+
+  static func antigravityFields(_ method: String) -> [String] {
+    switch method {
+    case "oauth-business": ["gcpProject", "gcpLocation"]
+    case "gemini-api-key": ["apiKey"]
+    case "agent-platform": ["apiKey", "gcpProject", "gcpLocation"]
+    default: []
+    }
+  }
+
+  private func antigravityRows(_ host: HostPage, _ provider: ProviderSummary, _ config: [String: JSONValue], editable: Bool) {
+    let rows = host.rows, id = provider.id
+    func save(_ key: String, _ text: String) {
+      change(host, id, driver: provider.driver) { instance in
+        var config = instance["config"]?.fields ?? [:]
+        config[key] = text.isEmpty ? nil : .string(text)
+        instance["config"] = .object(config)
+      }
+    }
+    let method = config["authMethod"]?.string ?? "oauth-personal"
+    let shown = Self.antigravityFields(method)
+    rows.item("Sign-in method", "API key and Agent Platform charge per use.", controls: [
+      host.choice("Sign-in method", Self.antigravityMethods, selected: method, width: 220, enabled: editable) { save("authMethod", $0) },
+    ])
+    if shown.contains("apiKey") {
+      let saved = config["apiKey"].map { $0.string != "" } ?? false
+      var controls: [NSView] = [host.button(saved ? "Change" : "Add key", for: "API key", enabled: editable) { [weak self] in
+        guard let self, let window else { return }
+        let form = SettingsForm(workspace.s, title: "API key", verb: "Save", language: workspace.p.language)
+        let value = form.field("Key", secure: true)
+        form.note("Fox keeps the value on the computer and does not show it again.")
+        form.present(on: window) {
+          let key = value.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+          if key.isEmpty { return "Enter an API key." }
+          save("apiKey", key)
+          return nil
+        }
+      }]
+      if saved { controls.append(host.button("Remove", for: "API key", enabled: editable, destructive: true) { save("apiKey", "") }) }
+      rows.item("API key", saved ? "Hidden" : "Gemini or Vertex AI express key.", controls: controls)
+    }
+    for (key, title, detail, example) in [
+      ("gcpProject", "Google Cloud project", "The project's ID, not its name.", "my-project-id"),
+      ("gcpLocation", "Google Cloud region", "Needed together with the project.", "us-central1"),
+    ] where shown.contains(key) {
+      rows.item(title, detail, controls: [
+        host.field(title, value: config[key]?.string ?? "", placeholder: example, enabled: editable) { save(key, $0.trimmingCharacters(in: .whitespaces)) },
+      ])
     }
   }
 
@@ -155,14 +210,21 @@ extension Settings {
         self?.change(host, id, driver: driver) { $0["enabled"] = .bool(on) }
       }])
     var next: [NSView] = []
+    var checking: String?
     if let docs = provider.docs {
-      next.append(host.button("Open guide", for: provider.name) { NSWorkspace.shared.open(docs) })
+      next.append(host.button("Open guide", for: provider.name) { Outside.open(docs) })
     }
     #if !FOX_STORE
       if let agent = value.decode(SetupAgent.self), let server = host.target?.server as? RemoteServer {
         let row = SetupRow(agent)
+        checking = checkNote(server, id)
+        if row.unchecked, agentSetup(server)?.model.checks[id] != .running {
+          next = [host.button("Check Again", for: provider.name, enabled: editable) { [weak self] in
+            self?.agentSetup(server, create: true)?.model.checkAccount(row)
+          }]
+        }
         next.append(host.button(provider.installed ? row.actionTitle : "Set up", for: provider.name, enabled: editable) { [weak self] in
-          self?.manageSetup(row, server: server)
+          self?.manageSetup(row, server: server, computer: host.target?.label)
         })
       }
     #endif
@@ -173,8 +235,8 @@ extension Settings {
         })
       }
       rows.item(provider.installed ? "Account" : NativeStrings.format("Set up %@", provider.name),
-        !provider.installed ? "Install the command on this computer, then sign in."
-          : provider.signedIn ? value["auth"]?["email"]?.string ?? "" : "Sign in, or use an API key.",
+        checking ?? (!provider.installed ? "Install the command on this computer, then sign in."
+          : provider.signedIn ? value["auth"]?["email"]?.string ?? "" : "Sign in, or use an API key."),
         controls: next)
     }
     if value["versionAdvisory"]?["canUpdate"]?.bool == true {
@@ -189,6 +251,7 @@ extension Settings {
         self?.change(host, id, driver: driver) { $0["usageAccess"] = .string(on ? "allowed" : "denied") }
       }
     }
+    if driver == "antigravity" { antigravityRows(host, provider, config, editable: editable) }
     let fields = launchFields(provider)
     rows.section("Launch settings")
     for field in fields {
@@ -552,18 +615,29 @@ extension Settings {
   }
 
   #if !FOX_STORE
-    func manageSetup(_ row: SetupRow, github: GitHubSetup? = nil, server chosen: RemoteServer? = nil) {
-      guard workspace.live, let owner = workspace.owner?.root,
-        let server = chosen ?? workspace.server as? RemoteServer else { return }
-      if let setup = owner.localSetup, server === owner.workspace.server as? RemoteServer {
-        setup.manage(row, github: github)
-      } else {
-        if remoteSetup == nil || remoteSetupServer !== server {
-          remoteSetup = EngineSetup(owner, server: server, local: false)
-          remoteSetupServer = server
-        }
-        remoteSetup?.manage(row, github: github)
+    /// The same one that signs in, so its checks are known here.
+    func agentSetup(_ server: RemoteServer, create: Bool = false) -> EngineSetup? {
+      let owner = workspace.owner?.root
+      if let setup = owner?.localSetup, server === owner?.workspace.server as? RemoteServer { return setup }
+      if remoteSetupServer !== server {
+        guard create, let owner else { return nil }
+        remoteSetup = EngineSetup(owner, server: server, local: false)
+        remoteSetupServer = server
       }
+      return remoteSetup
+    }
+
+    func checkNote(_ server: RemoteServer, _ id: String) -> String? {
+      switch agentSetup(server)?.model.checks[id] {
+      case .running: NativeStrings.text("Checking your sign-in…")
+      case .failed(let reason): AgentSignInReasons.text(reason)
+      case nil: nil
+      }
+    }
+
+    func manageSetup(_ row: SetupRow, github: GitHubSetup? = nil, server chosen: RemoteServer? = nil, computer: String? = nil) {
+      guard workspace.live, let server = chosen ?? workspace.server as? RemoteServer else { return }
+      agentSetup(server, create: true)?.manage(row, github: github, computer: computer)
     }
   #endif
 }

@@ -210,7 +210,7 @@ final class TranscriptText: NSTextView, NSTextViewDelegate {
       openFile?(file)
       return true
     }
-    if case .web(let url) = target { NSWorkspace.shared.open(url) }
+    if case .web(let url) = target { Outside.open(url) }
     return true
   }
 }
@@ -346,7 +346,7 @@ extension Workspace {
     }
     if canReadWorkspaceFiles, local, let absolute {
       menu.chatAction("Reveal in Finder") {
-        NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: absolute)])
+        Outside.showInFinder([URL(filePath: absolute)])
       }
     }
     if canFetchFile, let reader = server as? any ProjectReader, let thread = contextChat?.id, let fileType {

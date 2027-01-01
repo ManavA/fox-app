@@ -1113,7 +1113,7 @@ extension Workspace {
       }
       view.onWebLink = { [weak host] url, external in
         if let workspace = host?.workspace { workspace.openTerminalWebLink(url, external: external) }
-        else { NSWorkspace.shared.open(url) }
+        else { Outside.open(url) }
       }
       view.prefixAction = { [weak host] keyName in
         guard let self = host?.workspace, self.selected == key else { return true }

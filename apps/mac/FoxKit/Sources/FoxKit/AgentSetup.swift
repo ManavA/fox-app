@@ -1,14 +1,17 @@
 import Foundation
 
 package struct SetupAgent: Decodable, Sendable, Identifiable {
-  package struct Auth: Decodable, Sendable { package let status: String }
+  package struct Auth: Decodable, Sendable {
+    package let status: String
+    package let canLogout: Bool?
+  }
   package struct Capabilities: Decodable, Sendable {
     package let canAuthenticate: Bool
     package let canInstall: Bool?
     package let documentationUrl: URL?
   }
   package let instanceId, driver: String
-  package let displayName, version, installedVersion: String?
+  package let displayName, version, installedVersion, vendor: String?
   package let enabled, installed: Bool
   package let auth: Auth
   package let setup: Capabilities?
@@ -38,9 +41,13 @@ package struct AgentSignIn: Decodable, Sendable {
   }
   package let phase: String
   package let flowId: String?
+  package let authorizationUrl, message: String?
   package let methods: [Method]?
   package let interaction: Interaction?
   package var running: Bool { ["starting", "waiting", "verifying"].contains(phase) }
+  /// Some agents name their page only in the state, not in the question.
+  package var page: String? { interaction?.url ?? authorizationUrl }
+  package static let idle = Self(phase: "idle", flowId: nil, authorizationUrl: nil, message: nil, methods: nil, interaction: nil)
 }
 
 package struct GitHubSetup: Decodable, Sendable {
@@ -153,6 +160,18 @@ extension RemoteServer {
       let providerCatalogsOnDemand = true
     }
     try await link.call("server.refreshProviders", Input(instanceId: instanceId))
+  }
+
+  /// Asks the agent itself who is signed in and what it offers. Needs no new login.
+  package func checkSetupAgentAccount(_ instanceId: String) async throws {
+    struct Input: Encodable {
+      let instanceId: String
+      let refreshModels = true
+      let fresh = true
+      let workspaceSnapshotsOnDemand = true
+      let providerCatalogsOnDemand = true
+    }
+    _ = try await link.response("server.refreshProviders", Input(instanceId: instanceId), timeout: .seconds(120))
   }
 
   private func updateSetupInstance(
@@ -279,6 +298,18 @@ extension RemoteServer {
     guard let name = Self.setupKeyName(driver), !value.isEmpty else {
       throw FoxClientError.invalidFrame
     }
+    try await setSetupKey(instanceId, driver: driver, name: name, value: value)
+  }
+
+  package func setupKeySaved(_ instanceId: String, name: String) async throws -> Bool {
+    struct Settings: Decodable, Sendable { let providerInstances: [String: [String: JSONValue]] }
+    let settings: Settings = try await read("server.getSettings", [String: String]())
+    guard case .array(let variables) = settings.providerInstances[instanceId]?["environment"] else { return false }
+    return variables.contains { if case .object(let fields) = $0 { fields["name"] == .string(name) } else { false } }
+  }
+
+  /// A nil value removes the key.
+  package func setSetupKey(_ instanceId: String, driver: String, name: String, value: String?) async throws {
     try await updateSetupInstance(instanceId, driver: driver) { instance in
       var variables: [JSONValue] = []
       if case .array(let current) = instance["environment"] {
@@ -289,8 +320,10 @@ extension RemoteServer {
           return name != key
         }
       }
-      variables.append(
-        .object(["name": .string(name), "value": .string(value), "sensitive": .bool(true)]))
+      if let value {
+        variables.append(
+          .object(["name": .string(name), "value": .string(value), "sensitive": .bool(true)]))
+      }
       instance["environment"] = .array(variables)
     }
   }
@@ -301,13 +334,14 @@ extension RemoteServer {
     }
   }
 
-  package func startAgentSignIn(_ id: String, method: String?) async throws -> AgentSignIn {
+  /// `here` is false when the browser of this Mac cannot reach the server's own address.
+  package func startAgentSignIn(_ id: String, method: String?, here: Bool = true) async throws -> AgentSignIn {
     struct Input: Encodable {
       let instanceId: String
       let methodId: String?
-      let callbackMode = "server"
+      let callbackMode: String
     }
-    return try await read("provider.auth.start", Input(instanceId: id, methodId: method))
+    return try await read("provider.auth.start", Input(instanceId: id, methodId: method, callbackMode: here ? "server" : "client"))
   }
 
   package func respondToAgentSignIn(
@@ -329,6 +363,16 @@ extension RemoteServer {
 
   package func cancelAgentSignIn(_ id: String, flow: String) async throws {
     try await link.call("provider.auth.cancel", ["instanceId": id, "flowId": flow])
+  }
+
+  package func signOutAgent(_ id: String) async throws {
+    // The server stops the chats first and then waits for the vendor.
+    _ = try await link.response("provider.auth.logout", ["instanceId": id], timeout: .seconds(120))
+  }
+
+  /// The server checks the key of DeepSeek Harness before it saves it.
+  package func saveDeepSeekKey(_ id: String, key: String) async throws {
+    try await link.call("server.saveDsh", ["instanceId": id, "key": key])
   }
 
   package func githubSetup() async throws -> GitHubSetup? {

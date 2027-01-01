@@ -1,38 +1,445 @@
 {
- "settings":{"providerInstances":{"codex":{"driver":"codex","usageAccess":"allowed","config":{"binaryPath":"codex"},"environment":[{"name":"HTTPS_PROXY","value":"http://proxy.example:8080"}]},"claude":{"driver":"claudeAgent","displayName":"Claude"}},
-  "autoUpdateProviders":false,"idleCompaction":"onReturn","foxdbForAgents":true,"claudeFoxDevEnabled":true,"nativeTerminalFoxTools":true,
-  "defaultRuntimeMode":"full-access","defaultModelSelection":{"instanceId":"codex","model":"gpt-5.4"},"sidebarAutoSettleAfterDays":7,"sidebarAutoSettleOnMerge":true,
-  "mcpServers":{"documentation":{"enabled":true,"transport":{"type":"http","url":"https://docs.example/mcp"}}},
-  "enableComputerControl":true,"enableAgentBrowserAccess":true,"enablePreviewTunnel":true,"branchNamingMode":"static","branchNamePrefix":"t3","newWorktreesStartFromOrigin":true,
-  "storageCleanup":{"worktreeOnDelete":true,"worktreeOnMerge":false,"worktreeAfterDays":30,"worktreeSettledAfterDays":null,"worktreeUnchanged":false,"worktreeKeepWhen":"uncommitted-changes","browserArtifactsAfterDays":14,"logsAfterDays":null},
-  "usageLimitSources":{"hub":{"kind":"cliproxy","label":"Team hub","url":"https://hub.example","managementKey":"","enabled":true}},"textGenerators":{"text-1":{"kind":"openaiCompatible","baseUrl":"http://localhost:11434/v1","apiKey":"","enabled":true}},
-  "secretProviders":{"team":{"kind":"one_password","label":"Trail team","config":{"account":"trail-team"}}},"workflowsEnabled":true,"threadGroupsEnabled":true},
- "config":{"environment":{"environmentId":"current","label":"Studio Mac","serverVersion":"2.0.0-beta.6"},
-  "providers":[
-   {"instanceId":"codex","driver":"codex","displayName":"Codex","installed":true,"enabled":true,"status":"ready","version":"0.180.0","checkedAt":"2026-12-30T10:00:00Z","auth":{"status":"authenticated","label":"ChatGPT Pro","email":"sam@example.com"},"models":[{"slug":"gpt-5.4","name":"GPT-5.4"},{"slug":"gpt-5.4-mini","name":"GPT-5.4 mini"}]},
-   {"instanceId":"claude","driver":"claudeAgent","displayName":"Claude","installed":true,"enabled":true,"status":"error","message":"The command stopped with exit code 1. Run claude doctor on this computer.","version":"2.1.358","auth":{"status":"unknown"},"models":[{"slug":"claude-sonnet","name":"Claude Sonnet"}]},
-   {"instanceId":"opencode","driver":"opencode","displayName":"OpenCode","installed":false,"enabled":true,"status":"warning","auth":{"status":"unknown"},"models":[],"setup":{"canInstall":true,"documentationUrl":"https://opencode.ai/docs"}},
-   {"instanceId":"cursor","driver":"cursor","displayName":"Cursor","installed":true,"enabled":false,"status":"disabled","auth":{"status":"unknown"},"models":[]}]},
- "fox.agents":[{"instanceId":"codex","foxdb":"fox","skills":"fox"},{"instanceId":"claude","foxdb":"own","skills":"own"}],
- "savedSkills.list":[{"name":"check-map-tiles","description":"Check the map tiles before a release.","instructions":"Open each zoom level.","projectId":"trail-map"}],
- "tools.list":{"mcpServers":[{"name":"documentation","definedBy":"settings","enabled":true,"summary":"https://docs.example/mcp"}],"skills":[]},
- "tools.agentMcpServers":[{"name":"work-tracker","sources":[{"agent":"Claude"}],"transport":{"type":"http","url":"https://tracker.example/mcp"}},{"name":"documentation","sources":[{"agent":"Codex"}],"transport":{"type":"http","url":"https://docs.example/mcp"}}],
- "skillLearning.view":{"mode":"ask","entries":[],"lessons":[{"id":"1","text":"Run the distance tests after a change to the route parser.","project":"trail-map","tested":false,"disabled":false,"on":false},{"id":"2","text":"Format field notes with two spaces.","project":"field-notes","tested":true,"on":true,"uses":{"given":6,"givenFailures":1,"heldOut":5,"heldOutFailures":3}}],"tests":{"allowed":false,"local":false,"runsPerWeek":5,"minutesPerRun":10,"usedThisWeek":0,"pastTasks":4,"madeUpTasks":2}},
- "decisionEngine.status":{"canManage":true,"runner":"stopped","hardware":{"platform":"apple-silicon","chip":"Apple M4 Max","memoryBytes":48000000000,"freeMemoryBytes":31000000000,"systemMemoryBytes":64000000000,"diskBytes":402000000000},
-  "settings":{"enabled":false,"modelId":null,"kinds":{"worker-question":"auto","lesson-relevance":"auto","check-focus":"off"}},"trials":[{"modelId":"small","kind":"worker-question","at":2,"enabledByTrial":true,"rules":{"right":14,"wrong":6},"model":{"right":18,"wrong":2,"modelCalls":20,"medianMs":80},"heldOut":{"rules":{"right":7,"wrong":3},"model":{"right":9,"wrong":1}}}],"recent":[{"kind":"worker-question","by":"model","confidence":0.92}],
-  "models":[{"entry":{"id":"small","name":"Qwen3.5 0.8B","ready":true,"license":"apache-2.0","files":[{"bytes":812000000}]},"fit":{"compatible":true,"rating":"fits"},"download":{"state":"installed"}},
-   {"entry":{"id":"qwen3.5-4b","name":"Qwen3.5 4B","ready":true,"license":"apache-2.0","files":[{"bytes":2700000000}]},"fit":{"compatible":true,"rating":"fits"},"download":{"state":"not-installed","totalBytes":2700000000}}]},
- "computerControl.status":{"platform":"darwin","availability":"ready","approved":true,"controller":{"app":"Maps","title":"Check the trail map"}},
- "pairing.subscribe":{"step":{"step":"idle"},"computers":[{"environmentId":"laptop","label":"Field laptop","os":"darwin","version":"2.0.0-beta.6","access":"workers","theirAccess":"memory","status":"on","sendsWork":true,"answersWork":false},{"environmentId":"build","label":"Build server","os":"linux","version":"2.0.0-beta.6","access":"memory","theirAccess":"memory","status":"off","sendsWork":false}]},
- "pairing.memory.subscribe":{"allProjects":false,"projects":[{"projectId":"trail-map","title":"trail-map","on":true,"heldBack":2},{"projectId":"field-notes","title":"field-notes","on":false}],"computers":[{"environmentId":"laptop","syncing":false,"lastSyncAt":"2026-12-30T10:00:00Z","offers":[]}]},
- "subscribeAuthAccess":{"type":"snapshot","payload":{"pairingLinks":[],"clientSessions":[
-  {"sessionId":"a","client":{"label":"Studio Mac","deviceType":"desktop","os":"macOS","browser":"Electron"},"issuedAt":"2026-12-28T09:00:00Z","lastConnectedAt":"2026-12-30T10:00:00Z","connected":true,"current":true},
-  {"sessionId":"b","client":{"label":"Chrome","deviceType":"desktop","os":"macOS","browser":"Chrome","ipAddress":"192.168.1.20"},"issuedAt":"2026-12-20T09:00:00Z","lastConnectedAt":"2026-12-29T10:00:00Z","connected":false,"current":false},
-  {"sessionId":"c","client":{"label":"Chrome","deviceType":"desktop","os":"Linux","browser":"Chrome","ipAddress":"192.168.1.31"},"issuedAt":"2026-12-21T09:00:00Z","lastConnectedAt":"2026-12-22T10:00:00Z","connected":false,"current":false}]}},
- "guestShare.list":{"shares":[{"threadId":"distance","shareId":"s1","title":"Fix the distance function","guestName":"Robin"}]},
- "orchestration.getArchivedShellSnapshot":{"threads":[{"id":"old","title":"Compare tile servers","projectId":"trail-map","archivedAt":"2026-12-28T10:00:00Z"},{"id":"older","title":"Sort notes by region","projectId":"field-notes","archivedAt":"2026-12-20T10:00:00Z"}]},
- "scheduledTasks.subscribe":{"tasks":[{"id":"nightly","title":"Nightly dependency check","prompt":"Update outdated dependencies.","projectId":"trail-map","enabled":true,"schedule":{"type":"fixed_time","timeOfDay":"02:00"},"workspaceStrategy":{"type":"root"},"modelSelection":{"instanceId":"codex","model":"gpt-5.4"},"runtimeMode":"full-access","interactionMode":"default","lastRunStatus":"succeeded","lastRunAt":"2026-12-30T02:00:00Z","nextRunAt":"2026-12-31T02:00:00Z"},{"id":"flaky","title":"Watch flaky tests","prompt":"Rerun the flaky suite.","projectId":"field-notes","enabled":false,"schedule":{"type":"interval","everyMs":21600000},"workspaceStrategy":{"type":"root"},"lastRunStatus":"failed","lastRunError":"The project checkout is missing."}]},
- "server.getStorageCleanupReport":{"counts":{"removed":4,"kept":2,"failed":0},"finishedAt":"2026-12-30T04:00:00Z"},
- "server.getResourceTelemetryHistory":{"retainedSampleCount":42,"topProcesses":[{"name":"Fox server","avgCpuPercent":0.7,"currentRssBytes":281604096},{"name":"codex","avgCpuPercent":0.3,"currentRssBytes":46137344}]},
- "voice.models":{"models":[{"id":"parakeet","name":"Parakeet Unified English 0.6B","state":"installed","size":697000000,"downloaded":697000000,"active":true,"supportsTranslation":false},{"id":"whisper","name":"Whisper Large v3 Turbo","state":"downloading","size":1600000000,"downloaded":400000000,"active":false,"supportsTranslation":true}]}
+  "settings": {
+    "providerInstances": {
+      "codex": {
+        "driver": "codex",
+        "usageAccess": "allowed",
+        "config": { "binaryPath": "codex" },
+        "environment": [{ "name": "HTTPS_PROXY", "value": "http://proxy.example:8080" }]
+      },
+      "claude": { "driver": "claudeAgent", "displayName": "Claude" },
+      "antigravity": {
+        "driver": "antigravity",
+        "config": { "authMethod": "agent-platform", "apiKey": "saved", "gcpProject": "trail-map" }
+      }
+    },
+    "autoUpdateProviders": false,
+    "idleCompaction": "onReturn",
+    "foxdbForAgents": true,
+    "claudeFoxDevEnabled": true,
+    "nativeTerminalFoxTools": true,
+    "defaultRuntimeMode": "full-access",
+    "defaultModelSelection": { "instanceId": "codex", "model": "gpt-5.4" },
+    "sidebarAutoSettleAfterDays": 7,
+    "sidebarAutoSettleOnMerge": true,
+    "mcpServers": {
+      "documentation": {
+        "enabled": true,
+        "transport": { "type": "http", "url": "https://docs.example/mcp" }
+      }
+    },
+    "enableComputerControl": true,
+    "enableAgentBrowserAccess": true,
+    "enablePreviewTunnel": true,
+    "branchNamingMode": "static",
+    "branchNamePrefix": "t3",
+    "newWorktreesStartFromOrigin": true,
+    "storageCleanup": {
+      "worktreeOnDelete": true,
+      "worktreeOnMerge": false,
+      "worktreeAfterDays": 30,
+      "worktreeSettledAfterDays": null,
+      "worktreeUnchanged": false,
+      "worktreeKeepWhen": "uncommitted-changes",
+      "browserArtifactsAfterDays": 14,
+      "logsAfterDays": null
+    },
+    "usageLimitSources": {
+      "hub": {
+        "kind": "cliproxy",
+        "label": "Team hub",
+        "url": "https://hub.example",
+        "managementKey": "",
+        "enabled": true
+      }
+    },
+    "textGenerators": {
+      "text-1": {
+        "kind": "openaiCompatible",
+        "baseUrl": "http://localhost:11434/v1",
+        "apiKey": "",
+        "enabled": true
+      }
+    },
+    "secretProviders": {
+      "team": {
+        "kind": "one_password",
+        "label": "Trail team",
+        "config": { "account": "trail-team" }
+      }
+    },
+    "workflowsEnabled": true,
+    "threadGroupsEnabled": true
+  },
+  "config": {
+    "environment": {
+      "environmentId": "current",
+      "label": "Studio Mac",
+      "serverVersion": "2.0.0-beta.6"
+    },
+    "providers": [
+      {
+        "instanceId": "codex",
+        "driver": "codex",
+        "displayName": "Codex",
+        "installed": true,
+        "enabled": true,
+        "status": "ready",
+        "version": "0.180.0",
+        "checkedAt": "2026-12-30T10:00:00Z",
+        "auth": { "status": "authenticated", "label": "ChatGPT Pro", "email": "sam@example.com" },
+        "models": [
+          { "slug": "gpt-5.4", "name": "GPT-5.4" },
+          { "slug": "gpt-5.4-mini", "name": "GPT-5.4 mini" }
+        ]
+      },
+      {
+        "instanceId": "claude",
+        "driver": "claudeAgent",
+        "displayName": "Claude",
+        "installed": true,
+        "enabled": true,
+        "status": "error",
+        "message": "The command stopped with exit code 1. Run claude doctor on this computer.",
+        "version": "2.1.358",
+        "auth": { "status": "unknown" },
+        "models": [{ "slug": "claude-sonnet", "name": "Claude Sonnet" }]
+      },
+      {
+        "instanceId": "opencode",
+        "driver": "opencode",
+        "displayName": "OpenCode",
+        "installed": false,
+        "enabled": true,
+        "status": "warning",
+        "auth": { "status": "unknown" },
+        "models": [],
+        "setup": { "canInstall": true, "documentationUrl": "https://opencode.ai/docs" }
+      },
+      {
+        "instanceId": "cursor",
+        "driver": "cursor",
+        "displayName": "Cursor",
+        "installed": true,
+        "enabled": false,
+        "status": "disabled",
+        "auth": { "status": "unknown" },
+        "models": []
+      },
+      {
+        "instanceId": "antigravity",
+        "driver": "antigravity",
+        "displayName": "Antigravity",
+        "installed": true,
+        "enabled": true,
+        "status": "ready",
+        "auth": { "status": "authenticated" },
+        "models": []
+      }
+    ]
+  },
+  "fox.agents": [
+    { "instanceId": "codex", "foxdb": "fox", "skills": "fox" },
+    { "instanceId": "claude", "foxdb": "own", "skills": "own" }
+  ],
+  "savedSkills.list": [
+    {
+      "name": "check-map-tiles",
+      "description": "Check the map tiles before a release.",
+      "instructions": "Open each zoom level.",
+      "projectId": "trail-map"
+    }
+  ],
+  "tools.list": {
+    "mcpServers": [
+      {
+        "name": "documentation",
+        "definedBy": "settings",
+        "enabled": true,
+        "summary": "https://docs.example/mcp"
+      }
+    ],
+    "skills": []
+  },
+  "tools.agentMcpServers": [
+    {
+      "name": "work-tracker",
+      "sources": [{ "agent": "Claude" }],
+      "transport": { "type": "http", "url": "https://tracker.example/mcp" }
+    },
+    {
+      "name": "documentation",
+      "sources": [{ "agent": "Codex" }],
+      "transport": { "type": "http", "url": "https://docs.example/mcp" }
+    }
+  ],
+  "skillLearning.view": {
+    "mode": "ask",
+    "entries": [],
+    "lessons": [
+      {
+        "id": "1",
+        "text": "Run the distance tests after a change to the route parser.",
+        "project": "trail-map",
+        "tested": false,
+        "disabled": false,
+        "on": false
+      },
+      {
+        "id": "2",
+        "text": "Format field notes with two spaces.",
+        "project": "field-notes",
+        "tested": true,
+        "on": true,
+        "uses": { "given": 6, "givenFailures": 1, "heldOut": 5, "heldOutFailures": 3 }
+      }
+    ],
+    "tests": {
+      "allowed": false,
+      "local": false,
+      "runsPerWeek": 5,
+      "minutesPerRun": 10,
+      "usedThisWeek": 0,
+      "pastTasks": 4,
+      "madeUpTasks": 2
+    }
+  },
+  "decisionEngine.status": {
+    "canManage": true,
+    "runner": "stopped",
+    "hardware": {
+      "platform": "apple-silicon",
+      "chip": "Apple M4 Max",
+      "memoryBytes": 48000000000,
+      "freeMemoryBytes": 31000000000,
+      "systemMemoryBytes": 64000000000,
+      "diskBytes": 402000000000
+    },
+    "settings": {
+      "enabled": false,
+      "modelId": null,
+      "kinds": { "worker-question": "auto", "lesson-relevance": "auto", "check-focus": "off" }
+    },
+    "trials": [
+      {
+        "modelId": "small",
+        "kind": "worker-question",
+        "at": 2,
+        "enabledByTrial": true,
+        "rules": { "right": 14, "wrong": 6 },
+        "model": { "right": 18, "wrong": 2, "modelCalls": 20, "medianMs": 80 },
+        "heldOut": { "rules": { "right": 7, "wrong": 3 }, "model": { "right": 9, "wrong": 1 } }
+      }
+    ],
+    "recent": [{ "kind": "worker-question", "by": "model", "confidence": 0.92 }],
+    "models": [
+      {
+        "entry": {
+          "id": "small",
+          "name": "Qwen3.5 0.8B",
+          "ready": true,
+          "license": "apache-2.0",
+          "files": [{ "bytes": 812000000 }]
+        },
+        "fit": { "compatible": true, "rating": "fits" },
+        "download": { "state": "installed" }
+      },
+      {
+        "entry": {
+          "id": "qwen3.5-4b",
+          "name": "Qwen3.5 4B",
+          "ready": true,
+          "license": "apache-2.0",
+          "files": [{ "bytes": 2700000000 }]
+        },
+        "fit": { "compatible": true, "rating": "fits" },
+        "download": { "state": "not-installed", "totalBytes": 2700000000 }
+      }
+    ]
+  },
+  "computerControl.status": {
+    "platform": "darwin",
+    "availability": "ready",
+    "approved": true,
+    "controller": { "app": "Maps", "title": "Check the trail map" }
+  },
+  "pairing.subscribe": {
+    "step": { "step": "idle" },
+    "computers": [
+      {
+        "environmentId": "laptop",
+        "label": "Field laptop",
+        "os": "darwin",
+        "version": "2.0.0-beta.6",
+        "access": "workers",
+        "theirAccess": "memory",
+        "status": "on",
+        "sendsWork": true,
+        "answersWork": false
+      },
+      {
+        "environmentId": "build",
+        "label": "Build server",
+        "os": "linux",
+        "version": "2.0.0-beta.6",
+        "access": "memory",
+        "theirAccess": "memory",
+        "status": "off",
+        "sendsWork": false
+      }
+    ]
+  },
+  "pairing.memory.subscribe": {
+    "allProjects": false,
+    "projects": [
+      { "projectId": "trail-map", "title": "trail-map", "on": true, "heldBack": 2 },
+      { "projectId": "field-notes", "title": "field-notes", "on": false }
+    ],
+    "computers": [
+      {
+        "environmentId": "laptop",
+        "syncing": false,
+        "lastSyncAt": "2026-12-30T10:00:00Z",
+        "offers": []
+      }
+    ]
+  },
+  "subscribeAuthAccess": {
+    "type": "snapshot",
+    "payload": {
+      "pairingLinks": [],
+      "clientSessions": [
+        {
+          "sessionId": "a",
+          "client": {
+            "label": "Studio Mac",
+            "deviceType": "desktop",
+            "os": "macOS",
+            "browser": "Electron"
+          },
+          "issuedAt": "2026-12-28T09:00:00Z",
+          "lastConnectedAt": "2026-12-30T10:00:00Z",
+          "connected": true,
+          "current": true
+        },
+        {
+          "sessionId": "b",
+          "client": {
+            "label": "Chrome",
+            "deviceType": "desktop",
+            "os": "macOS",
+            "browser": "Chrome",
+            "ipAddress": "192.168.1.20"
+          },
+          "issuedAt": "2026-12-20T09:00:00Z",
+          "lastConnectedAt": "2026-12-29T10:00:00Z",
+          "connected": false,
+          "current": false
+        },
+        {
+          "sessionId": "c",
+          "client": {
+            "label": "Chrome",
+            "deviceType": "desktop",
+            "os": "Linux",
+            "browser": "Chrome",
+            "ipAddress": "192.168.1.31"
+          },
+          "issuedAt": "2026-12-21T09:00:00Z",
+          "lastConnectedAt": "2026-12-22T10:00:00Z",
+          "connected": false,
+          "current": false
+        }
+      ]
+    }
+  },
+  "guestShare.list": {
+    "shares": [
+      {
+        "threadId": "distance",
+        "shareId": "s1",
+        "title": "Fix the distance function",
+        "guestName": "Robin"
+      }
+    ]
+  },
+  "orchestration.getArchivedShellSnapshot": {
+    "threads": [
+      {
+        "id": "old",
+        "title": "Compare tile servers",
+        "projectId": "trail-map",
+        "archivedAt": "2026-12-28T10:00:00Z"
+      },
+      {
+        "id": "older",
+        "title": "Sort notes by region",
+        "projectId": "field-notes",
+        "archivedAt": "2026-12-20T10:00:00Z"
+      }
+    ]
+  },
+  "scheduledTasks.subscribe": {
+    "tasks": [
+      {
+        "id": "nightly",
+        "title": "Nightly dependency check",
+        "prompt": "Update outdated dependencies.",
+        "projectId": "trail-map",
+        "enabled": true,
+        "schedule": { "type": "fixed_time", "timeOfDay": "02:00" },
+        "workspaceStrategy": { "type": "root" },
+        "modelSelection": { "instanceId": "codex", "model": "gpt-5.4" },
+        "runtimeMode": "full-access",
+        "interactionMode": "default",
+        "lastRunStatus": "succeeded",
+        "lastRunAt": "2026-12-30T02:00:00Z",
+        "nextRunAt": "2026-12-31T02:00:00Z"
+      },
+      {
+        "id": "flaky",
+        "title": "Watch flaky tests",
+        "prompt": "Rerun the flaky suite.",
+        "projectId": "field-notes",
+        "enabled": false,
+        "schedule": { "type": "interval", "everyMs": 21600000 },
+        "workspaceStrategy": { "type": "root" },
+        "lastRunStatus": "failed",
+        "lastRunError": "The project checkout is missing."
+      }
+    ]
+  },
+  "server.getStorageCleanupReport": {
+    "counts": { "removed": 4, "kept": 2, "failed": 0 },
+    "finishedAt": "2026-12-30T04:00:00Z"
+  },
+  "server.getResourceTelemetryHistory": {
+    "retainedSampleCount": 42,
+    "topProcesses": [
+      { "name": "Fox server", "avgCpuPercent": 0.7, "currentRssBytes": 281604096 },
+      { "name": "codex", "avgCpuPercent": 0.3, "currentRssBytes": 46137344 }
+    ]
+  },
+  "voice.models": {
+    "models": [
+      {
+        "id": "parakeet",
+        "name": "Parakeet Unified English 0.6B",
+        "state": "installed",
+        "size": 697000000,
+        "downloaded": 697000000,
+        "active": true,
+        "supportsTranslation": false
+      },
+      {
+        "id": "whisper",
+        "name": "Whisper Large v3 Turbo",
+        "state": "downloading",
+        "size": 1600000000,
+        "downloaded": 400000000,
+        "active": false,
+        "supportsTranslation": true
+      }
+    ]
+  }
 }

@@ -407,7 +407,7 @@ final class AppearanceThemeSearch: Surface, NSSearchFieldDelegate {
       description.textColor = style.muted
       card.put(description, 12, 48, 355, 30)
       if let source = entry.homepage, source.scheme == "https", source.user == nil, source.password == nil {
-        let link = style.button("", "arrow.up.right.square") { NSWorkspace.shared.open(source) }
+        let link = style.button("", "arrow.up.right.square") { Outside.open(source) }
         link.setAccessibilityLabel(NativeStrings.format("View source for %@", entry.title))
         card.put(link, 263, 8, 24, 25)
       }
