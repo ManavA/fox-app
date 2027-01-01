@@ -1,8 +1,19 @@
-// Logs every prompt it gets, and the tool servers of its newest session. "[work]" runs until the release file exists, "[approve]" and "[ask]" wait for the person.
+#!/usr/bin/env node
+// Logs each prompt and the tool servers of its newest session.
 import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
 import * as NodeReadline from "node:readline";
 
-const [logFile, releaseFile] = process.argv.slice(2);
+const command = process.argv[2];
+if (command !== "acp") {
+  const output = { "--version": "2.32.0", whoami: "{}", chat: '{"models":[]}' }[command];
+  if (output === undefined) process.exit(1);
+  process.stdout.write(`${output}\n`);
+  process.exit(0);
+}
+
+const logFile = NodePath.join(import.meta.dirname, "prompts");
+const releaseFile = NodePath.join(import.meta.dirname, "release");
 const send = (message) =>
   process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
 let sessions = 0;
@@ -22,6 +33,8 @@ NodeReadline.createInterface({ input: process.stdin }).on("line", (line) => {
     });
   } else if (method === "session/new") {
     reply({ sessionId: `${process.pid}-${++sessions}` });
+  } else if (method === "session/load") {
+    reply({});
   } else if (method === "session/prompt") {
     const text = params.prompt.map((block) => block.text ?? "").join("");
     const { sessionId } = params;

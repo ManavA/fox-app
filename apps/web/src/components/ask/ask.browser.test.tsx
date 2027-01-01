@@ -287,10 +287,7 @@ it.each([
 
   await ask(title);
   await expect.element(first()).toMatchTextContent(title);
-  const named = rows()
-    .elements()
-    .filter((row) => row.textContent.includes(title));
-  expect(named).toHaveLength(1);
+  await expect.element(rows().getByText(title, { exact: true })).toBeVisible();
 });
 
 it("asks before it runs a task that only the model understood", async () => {

@@ -59,12 +59,19 @@ it("searches memories and reads the board on the checkout's environment", async 
 });
 
 it("keeps the panel usable on a host without Fox", async () => {
-  read
-    .mockReset()
-    .mockImplementation(() => Atom.make(AsyncResult.fail(new FoxError({ reason: "missing" }))));
+  let available = false;
+  const memories = Atom.make(() =>
+    available
+      ? AsyncResult.success({ entries: [], nextCursor: null })
+      : AsyncResult.fail(new FoxError({ reason: "missing" })),
+  );
+  read.mockReset().mockReturnValue(memories);
   await using screen = await render(<FoxProjectPanel project={project} workspaceRoot="/demo" />);
   await screen.getByRole("button", { name: "Memory and handoffs" }).click();
-  await expect.element(page.getByText(/^FoxDB lets agents find code at once/)).toBeVisible();
+  await expect.element(page.getByText("FoxDB is not installed on this computer.")).toBeVisible();
+  available = true;
+  await page.getByRole("button", { name: "Check again" }).click();
+  await expect.element(page.getByText("No memories.", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Close" }).click();
   await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
 });

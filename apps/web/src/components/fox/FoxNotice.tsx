@@ -108,7 +108,11 @@ export function FoxProblem(props: FoxProblemProps) {
     case "missing":
       return (
         <FoxNotice>
-          <FoxdbInstallHelp environmentId={props.environmentId} onCheck={props.onRetry} />
+          <FoxdbInstallHelp
+            environmentId={props.environmentId}
+            onCheck={props.onRetry}
+            unavailable={gt`FoxDB is not installed on this computer.`}
+          />
         </FoxNotice>
       );
     case "too-old":

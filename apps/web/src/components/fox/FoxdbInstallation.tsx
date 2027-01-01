@@ -71,9 +71,11 @@ export const useMissingFoxdbFolder = (environmentId: EnvironmentId) => {
 export function FoxdbInstallHelp({
   environmentId,
   onCheck,
+  unavailable,
 }: {
   readonly environmentId: EnvironmentId;
   readonly onCheck?: (() => void) | undefined;
+  readonly unavailable?: string;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -98,11 +100,21 @@ export function FoxdbInstallHelp({
       else if (!isAtomCommandInterrupted(result)) {
         setRepairError(thrownErrorMessage(squashAtomCommandFailure(result), m));
       }
-    } finally {
-      setRepairing(false);
+    } catch (error) {
+      setRepairError(thrownErrorMessage(error, m) ?? gt`An error occurred.`);
     }
+    setRepairing(false);
   };
-  if (status === null) return null;
+  if (status === null) {
+    return unavailable === undefined ? null : (
+      <>
+        <p>{unavailable}</p>
+        <Button size="sm" variant="outline" onClick={check}>
+          {gt`Check again`}
+        </Button>
+      </>
+    );
+  }
   return (
     <>
       <FoxdbInstallText

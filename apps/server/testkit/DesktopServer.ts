@@ -127,6 +127,14 @@ export const connect = Effect.fn(function* (port: number) {
     ),
   );
   const client = yield* RpcClient.make(WsRpcGroup).pipe(Effect.provide(socket));
+  // Server startup can finish while the provider's installation check is still running.
+  yield* until(
+    "the scripted agent",
+    client["server.getConfig"]({}).pipe(
+      Effect.map(({ providers }) => providers.find(({ instanceId }) => instanceId === "scripted")),
+    ),
+    (provider) => provider?.installed === true && provider.enabled,
+  );
   return {
     client,
     send: (threadId: ThreadId, text: string) =>
@@ -174,17 +182,20 @@ export const makeHome = Effect.fn(function* (settings: object = {}) {
   const file = (...path: string[]) => NodePath.join(home, ...path);
   for (const folder of ["userdata", "runtime", "project"]) NodeFS.mkdirSync(file(folder));
   NodeFS.writeFileSync(file("prompts"), "");
+  // Use an adapter that supports Supervised mode. Generic ACP is Full access only.
+  const executable = file("scripted-agent.mjs");
+  NodeFS.copyFileSync(agent, executable);
+  NodeFS.chmodSync(executable, 0o700);
   NodeFS.writeFileSync(
     file("userdata", "settings.json"),
     JSON.stringify({
       ...settings,
       providerInstances: {
         scripted: {
-          driver: "acpRegistry",
+          driver: "kiro",
+          enabled: true,
           config: {
-            source: "local",
-            commandPath: process.execPath,
-            commandArgs: [agent, file("prompts"), file("release")],
+            binaryPath: executable,
           },
         },
       },
