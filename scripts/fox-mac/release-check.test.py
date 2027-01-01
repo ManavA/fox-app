@@ -96,7 +96,7 @@ class ReleaseCheckTest(unittest.TestCase):
         (self.resources / "app.asar").unlink()
         executable = self.info.parent / "MacOS/FoxMac"
         executable.write_bytes(bytes.fromhex("cffaedfe0c000001") + b"--permission-card permission-card-open "
-                               b"The + is below the list and opens a window for it.")
+                               b"Press Show again in Fox. It opens System Settings anew.")
         executable.chmod(0o755)
         info = plistlib.loads(self.info.read_bytes())
         info.update(CFBundleIdentifier="com.foxapp.desktop", CFBundleName="Fox",
