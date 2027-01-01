@@ -119,8 +119,8 @@
             html: dragged ? "" : element.outerHTML.slice(0, 2000) });
         };
         const key = event => { if (event.key === "Escape") { quiet(event); post("cancel"); } };
-        const events = [["mousemove", move], ["mousedown", down], ["mouseup", up], ["click", quiet], ["dblclick", quiet],
-          ["pointerdown", quiet], ["pointerup", quiet], ["keydown", key]];
+        const events = [["pointermove", move], ["pointerdown", down], ["pointerup", up], ["mousemove", quiet],
+          ["mousedown", quiet], ["mouseup", quiet], ["click", quiet], ["dblclick", quiet], ["keydown", key]];
         return {
           start() {
             if (on) return;

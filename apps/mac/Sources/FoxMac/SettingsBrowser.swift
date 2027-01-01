@@ -25,9 +25,24 @@ enum BrowserSearchEngine: String, Codable, CaseIterable {
 }
 
 extension Style {
+  /// An address of this computer or its network, which a search engine must never see.
+  static func nearbyAddress(_ text: String) -> URL? {
+    guard !text.contains(where: \.isWhitespace), let url = webAddress("http://" + text),
+      let host = url.host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]")) else { return nil }
+    let parts = host.split(separator: ".", omittingEmptySubsequences: false).map { UInt8($0) }
+    if parts.count == 4, let first = parts[0], let second = parts[1], parts[2] != nil, parts[3] != nil {
+      let near = [0, 10, 127].contains(first) || first == 192 && second == 168 || first == 169 && second == 254
+        || first == 172 && (16...31).contains(second)
+      return near ? url : nil
+    }
+    let named = host == "localhost" || host.hasSuffix(".localhost") || host.hasSuffix(".local") || host.contains(":")
+    return named || !host.contains(".") && url.port != nil ? url : nil
+  }
+
   func browserSearchURL(_ input: String) -> URL? {
     let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty, !text.contains("://"), !text.hasPrefix("file:") else { return nil }
+    if let address = Self.nearbyAddress(text) { return address }
     if text.contains("."), !text.contains(where: \.isWhitespace),
       let address = webAddress("https://" + text)
     {

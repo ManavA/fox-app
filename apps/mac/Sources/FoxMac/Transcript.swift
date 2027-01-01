@@ -246,6 +246,8 @@ final class Transcript: OverlayScroll {
   }()
   private var details = Set<String>()
   private var proofs = [String: TranscriptProof]()
+  /// The last answer of a run, which alone carries its result.
+  private var proofAnswers = [String: String]()
   private var openProofs = Set<String>()
   private var questionDrafts = [String: TranscriptQuestionDraft]()
   private var latestAnswerID: String?
@@ -429,6 +431,7 @@ final class Transcript: OverlayScroll {
         if row.isTranscriptWork { proof.record(row) }
         if row.isAnswer, !row.streaming, !row.text.isEmpty || !row.attachments.isEmpty {
           answer = row.createdAt
+          if let run = scope.run { proofAnswers[run] = row.id }
         }
       }
       if let run = scope.run {
@@ -894,6 +897,7 @@ final class Transcript: OverlayScroll {
     summaryRows.removeAll()
     groupSymbols.removeAll()
     proofs.removeAll()
+    proofAnswers.removeAll()
     indentedRows.removeAll()
     foldedRows.removeAll()
     groupRows.removeAll()
@@ -1266,7 +1270,7 @@ final class Transcript: OverlayScroll {
           row.remote = remote
           row.extraActions.removeAll()
           row.activityActions.removeAll()
-          row.proof = item.isAnswer ? item.runID.flatMap { proofs[$0] } : nil
+          row.proof = item.isAnswer ? item.runID.flatMap { proofAnswers[$0] == items[i].id ? proofs[$0] : nil } : nil
           row.proofOpened = openProofs.contains(id)
           row.toggleProof = { [weak self] in
             self?.openProofs.formSymmetricDifference([id])
