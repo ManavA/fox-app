@@ -305,11 +305,11 @@ export const makeCursorAuth = Effect.fn("makeCursorAuth")(function* (options: Cu
   );
 
   const requireFlow = Effect.fn("CursorAuth.requireFlow")(function* (
-    owner: string,
+    owner: string | null,
     id: string,
     name: string,
   ) {
-    if (!active || active.owner !== owner || active.id !== id) {
+    if (!active || (owner !== null && active.owner !== owner) || active.id !== id) {
       return yield* new ProviderSetupError({
         instanceId: options.instanceId,
         operation: name,
@@ -390,12 +390,13 @@ export const makeCursorAuth = Effect.fn("makeCursorAuth")(function* (options: Cu
           detail: "Finish signing in on the page that opened. No redirect URL is needed.",
         }),
       ),
-    cancel: (owner, id) =>
+    // Any client may end a sign-in, as with logout: its own client can be gone.
+    cancel: (_owner, id) =>
       Effect.uninterruptible(
         Effect.gen(function* () {
           const flow = yield* lock.withPermits(1)(
             Effect.gen(function* () {
-              const flow = yield* requireFlow(owner, id, "cancel");
+              const flow = yield* requireFlow(null, id, "cancel");
               active = undefined;
               operation = "stopping";
               yield* publish(flow, {
@@ -495,6 +496,7 @@ export const makeCursorAuth = Effect.fn("makeCursorAuth")(function* (options: Cu
             ...state,
             interaction: null,
             flowId: null,
+            ...(active ? { otherFlowId: active.id } : {}),
             authorizationUrl: null,
             expiresAt: null,
             message: active ? "Sign-in is in progress in another client." : current.state.message,

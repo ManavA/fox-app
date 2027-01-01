@@ -135,6 +135,8 @@ export const ProviderAuthState = Schema.Struct({
     "cancelled",
   ]),
   flowId: Schema.NullOr(SetupOperationId),
+  /** The running sign-in of another client. This one cannot answer it, only cancel it. */
+  otherFlowId: Schema.optionalKey(SetupOperationId),
   authorizationUrl: Schema.NullOr(SignInUrl),
   expiresAt: Schema.NullOr(IsoDateTime),
   message: Schema.NullOr(Schema.String),

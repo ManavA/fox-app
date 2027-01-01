@@ -128,6 +128,7 @@ function visibleSnapshot(snapshot: AuthSnapshot, ownerSessionId: string): Provid
   return {
     ...snapshot.state,
     flowId: null,
+    ...(busy && snapshot.state.flowId ? { otherFlowId: snapshot.state.flowId } : {}),
     authorizationUrl: null,
     interaction: null,
     expiresAt: null,
@@ -427,12 +428,16 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
     );
 
   const requireFlow = Effect.fn("AntigravityAuth.requireFlow")(function* (
-    ownerSessionId: string,
+    ownerSessionId: string | null,
     flowId: string,
     name: string,
   ) {
     const flow = activeFlow;
-    if (!flow || flow.id !== flowId || flow.ownerSessionId !== ownerSessionId) {
+    if (
+      !flow ||
+      flow.id !== flowId ||
+      (ownerSessionId !== null && flow.ownerSessionId !== ownerSessionId)
+    ) {
       return yield* setupError(name, "This sign-in is no longer active in this client.");
     }
     const now = yield* Clock.currentTimeMillis;
@@ -576,8 +581,9 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
         }),
       );
     }),
-    cancel: Effect.fn("AntigravityAuth.cancel")(function* (ownerSessionId, flowId) {
-      const flow = yield* lock.withPermits(1)(requireFlow(ownerSessionId, flowId, "cancel"));
+    // Any client may end a sign-in, as with logout: its own client can be gone.
+    cancel: Effect.fn("AntigravityAuth.cancel")(function* (_ownerSessionId, flowId) {
+      const flow = yield* lock.withPermits(1)(requireFlow(null, flowId, "cancel"));
       yield* stopFlow(flow, "cancelled", "Google sign-in was cancelled.");
       return flow.state;
     }),
