@@ -24,7 +24,7 @@ extension Conversation {
     let picker = DraftRacePicker(style: s, options: options,
       unavailable: workspace.facts(for: id).providers.filter { $0.enabled != false && (!$0.acceptsMessages || $0.status != "ready") },
       width: width, task: chats ? draft.text : nil, selected: initial,
-      openSettings: { [weak self] in
+      openSettings: workspace.setupWay(for: id) != nil ? nil : { [weak self] in
         self?.closeDraftFloatingMenu()
         self?.openAgentSettings?()
       }, dismiss: { [weak self] in self?.closeDraftFloatingMenu() },
@@ -75,7 +75,7 @@ struct DraftRacePicker: View {
   /// The task of a race in a chat that is already open. A new chat takes the message box.
   @State var task: String?
   @State var selected: [DraftRaceAgent]
-  let openSettings: () -> Void
+  let openSettings: (() -> Void)?
   let dismiss: () -> Void
   let save: (String?, [DraftRaceAgent]) -> Void
   let opened: [DraftRaceAgent]
@@ -173,7 +173,7 @@ struct DraftRacePicker: View {
           }
           .foregroundStyle(Color(nsColor: style.overlayMuted))
           Spacer()
-          Button(NativeStrings.text("Provider settings"), action: openSettings).buttonStyle(.plain)
+          if let openSettings { Button(NativeStrings.text("Provider settings"), action: openSettings).buttonStyle(.plain) }
         }
         .padding(.vertical, 4)
       }

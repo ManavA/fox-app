@@ -495,7 +495,7 @@ private let sides = [PaneDrop.left, .right, .top, .bottom]
   w.connected = true
   w.providers = [try agent("warning", "unauthenticated")]
   let signIn = try #require(w.workspaceLaunchMenu().item(withTitle: "Codex"))
-  #expect(signIn.badge?.stringValue == "Sign in" && signIn.dragSource == nil)
+  #expect(signIn.badge?.stringValue == (w.canSignIn("codex", for: "trail") ? "Sign in" : "Signed out") && signIn.dragSource == nil)
   w.providers = [try agent("error", "unknown")]
   let codex = try #require(w.workspaceLaunchMenu().item(withTitle: "Codex"))
   #expect(codex.badge == nil && codex.dragSource != nil)

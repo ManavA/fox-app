@@ -1,6 +1,30 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Set up agents with Fox on the computer that runs them.": { "localizations": {
+      "de": { "stringUnit": { "state": "translated", "value": "Richte Agenten mit Fox auf dem Computer ein, auf dem sie laufen." } },
+      "es": { "stringUnit": { "state": "translated", "value": "Configura los agentes con Fox en el ordenador donde se ejecutan." } },
+      "fr": { "stringUnit": { "state": "translated", "value": "Configurez les agents avec Fox sur l’ordinateur qui les exécute." } },
+      "ja": { "stringUnit": { "state": "translated", "value": "エージェントは、それを実行するコンピュータの Fox で設定してください。" } },
+      "ko": { "stringUnit": { "state": "translated", "value": "에이전트는 실행되는 컴퓨터의 Fox에서 설정하세요." } },
+      "pl": { "stringUnit": { "state": "translated", "value": "Skonfiguruj agentów w Fox na komputerze, na którym działają." } },
+      "pt-BR": { "stringUnit": { "state": "translated", "value": "Configure os agentes com o Fox no computador que os executa." } },
+      "ru": { "stringUnit": { "state": "translated", "value": "Настройте агентов в Fox на компьютере, где они работают." } },
+      "sv": { "stringUnit": { "state": "translated", "value": "Konfigurera agenter med Fox på datorn som kör dem." } },
+      "zh": { "stringUnit": { "state": "translated", "value": "请在运行代理的电脑上用 Fox 设置代理。" } }
+    } },
+    "This edition sets up Codex on this Mac. Other agents run on a connected computer.": { "localizations": {
+      "de": { "stringUnit": { "state": "translated", "value": "Diese Ausgabe richtet Codex auf diesem Mac ein. Andere Agenten laufen auf einem verbundenen Computer." } },
+      "es": { "stringUnit": { "state": "translated", "value": "Esta edición configura Codex en este Mac. Los demás agentes se ejecutan en un ordenador conectado." } },
+      "fr": { "stringUnit": { "state": "translated", "value": "Cette édition configure Codex sur ce Mac. Les autres agents s’exécutent sur un ordinateur connecté." } },
+      "ja": { "stringUnit": { "state": "translated", "value": "このエディションでは、この Mac に Codex を設定します。ほかのエージェントは接続したコンピュータで動作します。" } },
+      "ko": { "stringUnit": { "state": "translated", "value": "이 에디션은 이 Mac에 Codex를 설정합니다. 다른 에이전트는 연결된 컴퓨터에서 실행됩니다." } },
+      "pl": { "stringUnit": { "state": "translated", "value": "Ta edycja konfiguruje Codex na tym Macu. Inni agenci działają na połączonym komputerze." } },
+      "pt-BR": { "stringUnit": { "state": "translated", "value": "Esta edição configura o Codex neste Mac. Outros agentes são executados em um computador conectado." } },
+      "ru": { "stringUnit": { "state": "translated", "value": "Эта версия настраивает Codex на этом Mac. Другие агенты работают на подключённом компьютере." } },
+      "sv": { "stringUnit": { "state": "translated", "value": "Den här utgåvan konfigurerar Codex på den här Macen. Andra agenter körs på en ansluten dator." } },
+      "zh": { "stringUnit": { "state": "translated", "value": "此版本在这台 Mac 上设置 Codex。其他代理在已连接的电脑上运行。" } }
+    } },
     "Sign in with Fox on that computer, or choose another agent.": { "localizations": {
       "de": { "stringUnit": { "state": "translated", "value": "Melde ihn mit Fox auf jenem Computer an oder wähle einen anderen Agenten." } },
       "es": { "stringUnit": { "state": "translated", "value": "Inicia sesión con Fox en ese ordenador o elige otro agente." } },

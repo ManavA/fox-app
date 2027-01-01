@@ -600,7 +600,10 @@ final class Conversation: Surface, NSTextViewDelegate {
     stop.run = { [weak self] in self?.stopRun() }
     stop.contentTintColor = s.red
     stop.isHidden = true
-    chooseAgent.run = { [weak self] in self?.openAgentSettings?() }
+    chooseAgent.run = { [weak self] in
+      guard let self else { return }
+      if workspace?.setupWay(for: id) == nil { openAgentSettings?() } else { AgentSignInWindow.open("codex", from: self) }
+    }
     heroHeading.alignment = .center
     refresh()
     if draft.newChat == nil { Quiet.attach(self) { [weak self] in self.map { $0.isHero ? [] : [$0.draftFolder] } ?? [] } }
@@ -831,6 +834,8 @@ final class Conversation: Surface, NSTextViewDelegate {
     hint.isHidden = !draft.text.isEmpty
     chooseAgent.isHidden = !catalog.isEmpty || workspace?.awaitsAgents == true
     if !chooseAgent.isHidden {
+      chooseAgent.isEnabled = workspace?.canSignIn("codex", for: id) != false
+      chooseAgent.toolTip = workspace?.setupWay(for: id)
       chooseAgent.title = NativeStrings.text(isHero ? "Set up an agent" : "Choose agent")
       chooseAgent.attributedTitle = NSAttributedString(
         string: chooseAgent.title, attributes: [.font: s.font(-2, .medium),

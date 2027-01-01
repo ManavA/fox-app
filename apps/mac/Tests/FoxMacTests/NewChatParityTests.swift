@@ -277,7 +277,44 @@ extension NewChatParityTests {
     #expect(row.toolTip == "Sign in with Fox on that computer, or choose another agent.")
   }
 
+  @Test func withoutAnyAgentATextNamesTheWay() throws {
+    let (workspace, chat) = try draft()
+    workspace.connected = true
+    chat.online = true
+    var opened = 0
+    chat.openAgentSettings = { opened += 1 }
+    chat.configureModels([], nil)
+    chat.refresh()
+    let way = "Set up agents with Fox on the computer that runs them."
+    #expect(chat.notice.notice?.text == way && chat.notice.notice?.actions.isEmpty == true)
+    #expect(!chat.chooseAgent.isEnabled && chat.chooseAgent.toolTip == way)
+    chat.showModelMenu()
+    #expect(opened == 0 && chat.modelPicker().setupWay == way)
+  }
+
   #if FOX_STORE_ENGINE
+  @Test func withoutAnyAgentThisMacSetsUpCodex() throws {
+    let (app, chat) = try twoPlaces([trail], local: true)
+    defer { app.main.close() }
+    var shown = [String]()
+    let present = AgentSignInWindow.present
+    AgentSignInWindow.present = { chat, _ in shown.append(chat.id) }
+    defer { AgentSignInWindow.present = present }
+    chat.online = true
+    chat.openAgentSettings = { Issue.record("The first page cannot set up an agent.") }
+    chat.configureModels([], nil)
+    chat.refresh()
+    let way = "This edition sets up Codex on this Mac. Other agents run on a connected computer."
+    #expect(chat.notice.notice?.text == way && chat.modelPicker().setupWay == way)
+    #expect(chat.chooseAgent.isEnabled)
+    chat.chooseAgent.performClick(nil)
+    #expect(shown == [chat.id])
+    let claude = try JSONDecoder().decode([Provider].self, from: Data(#"[{"status":"warning","instanceId":"claudeAgent","driver":"claudeAgent","displayName":"Claude","enabled":true,"installed":true,"auth":{"status":"unauthenticated"},"models":[]}]"#.utf8))
+    chat.configureModels(claude, .init(instanceId: "claudeAgent", model: "opus"))
+    chat.refresh()
+    #expect(chat.notice.notice?.text == "Claude is signed out. " + way && chat.notice.notice?.actions.isEmpty == true)
+  }
+
   @Test(arguments: [(false, "Set up"), (true, "Sign in")])
   func codexOfThisMacIsSetUpInItsOwnPage(_ installed: Bool, _ title: String) throws {
     let (app, chat) = try twoPlaces([trail], local: true)

@@ -336,6 +336,9 @@ extension Conversation {
           }])
     }
     if let notice = programNotice() { return notice }
+    if draft.newChat != nil, catalog.isEmpty, workspace?.awaitsAgents != true, let way = workspace?.setupWay(for: id) {
+      return ChatNotice(kind: .signIn, text: way, symbol: "exclamationmark.circle")
+    }
     if let notice = setupNotice() ?? signInNotice() { return notice }
     guard let row else { return nil }
     if let limit = row.limit, noticeState.continuedRun != limit.runID { return limitNotice(limit, now: now) }
@@ -465,7 +468,7 @@ extension Conversation {
     let place = workspace?.markStyle(for: id)?.name
     let text = place.map { said("%1$@ is not set up on %2$@", agentName, $0) } ?? said("%1$@ is not set up", agentName)
     guard let provider, canSignIn(provider) else {
-      return ChatNotice(kind: .signIn, text: text + ". " + NativeStrings.text("Set it up with Fox on that computer, or choose another agent."),
+      return ChatNotice(kind: .signIn, text: text + ". " + (workspace?.setupWay(for: id, else: "Set it up with Fox on that computer, or choose another agent.") ?? ""),
         symbol: "exclamationmark.circle")
     }
     return ChatNotice(kind: .signIn, text: text, symbol: "exclamationmark.circle", actions: [.init(title: NativeStrings.text("Set up"), primary: true) { [weak self] in self?.signIn() }])
@@ -492,7 +495,7 @@ extension Conversation {
         self?.refreshNotice()
       })
     }
-    return ChatNotice(kind: .signIn, text: works ? text : text + ". " + NativeStrings.text(AgentSignInWindow.way),
+    return ChatNotice(kind: .signIn, text: works ? text : text + ". " + (workspace?.setupWay(for: id, else: AgentSignInWindow.way) ?? ""),
       symbol: "person.crop.circle.badge.exclamationmark", actions: actions)
   }
 
@@ -676,16 +679,33 @@ extension Conversation {
 
 /// Opens the sign-in page of one agent.
 extension Workspace {
-  /// The App Store edition can only sign in its own agent on this Mac; an agent of another computer is signed in there.
+  /// The App Store edition can only set up its own agent on this Mac; an agent of another computer is set up there.
   func canSignIn(_ agent: String, for id: String) -> Bool {
-    #if !FOX_STORE
-      true
-    #elseif FOX_STORE_ENGINE
-      agent == "codex" && owner?.root.destination?.local == true && ComputerID.computer(id) == nil
+    #if FOX_STORE
+      agent == "codex" && runsOwnAgent(id)
     #else
-      false
+      true
     #endif
   }
+
+  /// Names the way where this edition cannot set up every agent.
+  func setupWay(for id: String, else other: String = "Set up agents with Fox on the computer that runs them.") -> String? {
+    #if FOX_STORE
+      NativeStrings.text(runsOwnAgent(id) ? "This edition sets up Codex on this Mac. Other agents run on a connected computer." : other)
+    #else
+      nil
+    #endif
+  }
+
+  #if FOX_STORE
+    private func runsOwnAgent(_ id: String) -> Bool {
+      #if FOX_STORE_ENGINE
+        owner?.root.destination?.local == true && ComputerID.computer(id) == nil
+      #else
+        false
+      #endif
+    }
+  #endif
 }
 
 @MainActor enum AgentSignInWindow {
