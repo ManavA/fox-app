@@ -251,10 +251,10 @@ function describeNamedProjectFailure(
   return new ProjectCreateNewError({ reason: "failed", message: error.message });
 }
 
+const lacksIdentity = (stderr: string) =>
+  /identity unknown|tell me who you are|no (name|email) was given/i.test(stderr);
+
 function describeCommitFailure(stderr: string): string {
-  if (/identity unknown|tell me who you are|no (name|email) was given/i.test(stderr)) {
-    return "Git has no name or email on this computer. Set user.name and user.email, then commit.";
-  }
   const lines = stderr
     .split("\n")
     .map((line) => line.trim())
@@ -613,20 +613,22 @@ const make = Effect.gen(function* () {
       args: ["-c", "core.safecrlf=false", "add", "--force", "--", "README.md", "assets/icon.svg"],
       timeoutMs: 10_000,
     });
-    return yield* git
-      .execute({
+    const commit = (identity: ReadonlyArray<string>) =>
+      git.execute({
         operation: "ManagedProjectFolders.commit",
         cwd,
-        args: ["commit", "--message", "Initial commit"],
+        args: [...identity, "commit", "--message", "Initial commit"],
         allowNonZeroExit: true,
         timeoutMs: 30_000,
-      })
-      .pipe(
-        Effect.map((result) =>
-          result.exitCode === 0 ? undefined : describeCommitFailure(result.stderr),
-        ),
-        Effect.catch((error) => Effect.succeed(error.message)),
-      );
+      });
+    return yield* Effect.gen(function* () {
+      const first = yield* commit([]);
+      const result =
+        first.exitCode !== 0 && lacksIdentity(first.stderr)
+          ? yield* commit(["-c", "user.name=Fox", "-c", "user.email=fox@localhost"])
+          : first;
+      return result.exitCode === 0 ? undefined : describeCommitFailure(result.stderr);
+    }).pipe(Effect.catch((error) => Effect.succeed(error.message)));
   });
 
   const makeNamedProject: ManagedProjectFolders["Service"]["createNamedProject"] = Effect.fn(

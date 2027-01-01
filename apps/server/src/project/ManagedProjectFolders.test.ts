@@ -628,7 +628,7 @@ it.effect("makes a project of exactly this name in the chosen folder, or says wh
   ),
 );
 
-it.effect("keeps a named project and reports why when Git cannot commit", () =>
+it.effect("commits a new project as Fox when Git has no name or email", () =>
   withScratch(({ baseDir }) =>
     withGitEnv(
       {},
@@ -648,10 +648,26 @@ it.effect("keeps a named project and reports why when Git cannot commit", () =>
 
         const result = yield* folders.createNamedProject({ name: "No Identity" });
 
-        assert.include(result.commitError ?? "", "no name or email");
+        assert.isUndefined(result.commitError);
+        assert.equal(
+          yield* gitOutput(result.workspaceRoot, ["log", "--format=%s by %an"]),
+          "Initial commit by Fox",
+        );
+        assert.equal(yield* gitOutput(result.workspaceRoot, ["status", "--porcelain"]), "");
         assert.isTrue(Option.isSome(yield* projects.getById(result.projectId)));
-        assert.isTrue(yield* fileSystem.exists(path.join(result.workspaceRoot, "README.md")));
-        assert.isTrue(yield* fileSystem.exists(path.join(result.workspaceRoot, ".git")));
+
+        yield* fileSystem.writeFileString(
+          path.join(baseDir, "no-identity.gitconfig"),
+          `[user]\n\tname = A\n\temail = a@localhost\n[core]\n\thooksPath = ${baseDir}/hooks\n`,
+        );
+        const hook = path.join(baseDir, "hooks", "pre-commit");
+        yield* fileSystem.makeDirectory(path.dirname(hook));
+        yield* fileSystem.writeFileString(hook, "#!/bin/sh\necho 'The hook said no' >&2\nexit 1\n");
+        yield* fileSystem.chmod(hook, 0o755);
+        const refused = yield* folders.createNamedProject({ name: "Refused" });
+        assert.equal(refused.commitError, "The hook said no");
+        assert.isTrue(yield* fileSystem.exists(path.join(refused.workspaceRoot, "README.md")));
+        assert.isTrue(yield* fileSystem.exists(path.join(refused.workspaceRoot, ".git")));
       }),
     ),
   ),
