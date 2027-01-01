@@ -3,10 +3,13 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as DesktopComputerHost from "./DesktopComputerHost.ts";
 
-const setup = Effect.gen(function* () {
+const setup = Effect.fnUntraced(function* (
+  options: { readonly offNoted?: boolean; readonly answering?: Effect.Effect<void> } = {},
+) {
   const calls: Array<string> = [];
   let stop = () => {};
   let act: ((action: "pause" | "resume" | "stop") => void) | undefined;
@@ -44,13 +47,19 @@ const setup = Effect.gen(function* () {
     },
     superAgent: {
       read: Effect.succeed(true),
-      ask: Effect.as(
+      ask: Effect.andThen(
         Effect.sync(() => calls.push("ask super")),
-        false,
+        Effect.succeed(options.answering !== undefined),
       ),
       forget: Effect.sync(() => calls.push("forget super")),
+      ...(options.answering === undefined
+        ? {}
+        : { untilQuit: Effect.as(options.answering, false) }),
     },
-    noteSuperAgentOff: Effect.sync(() => calls.push("note off")),
+    superAgentOff: {
+      note: Effect.sync(() => calls.push("note off")),
+      noted: Effect.succeed(options.offNoted === true),
+    },
     helpWithPermission: ({ permission, help }) =>
       Effect.andThen(
         Effect.sync(() => calls.push(`${help} ${permission}`)),
@@ -79,7 +88,7 @@ const setup = Effect.gen(function* () {
 
 it.effect("reports the indicator only once it is on the screen, and passes Stop on", () =>
   Effect.gen(function* () {
-    const { host, calls, lines, pressStop } = yield* setup;
+    const { host, calls, lines, pressStop } = yield* setup();
     yield* host.handleCommandLine('{"type":"showIndicator","title":"Fix the menu"}');
     expect(calls).toEqual(["show Fix the menu"]);
     expect(lines).toEqual(['{"type":"indicatorShown"}\n']);
@@ -99,7 +108,7 @@ it.effect("reports the indicator only once it is on the screen, and passes Stop 
 
 it.effect("shows the recording sign until it is told to hide it, and passes its buttons on", () =>
   Effect.gen(function* () {
-    const { host, calls, lines, pressSign, breakDisplay } = yield* setup;
+    const { host, calls, lines, pressSign, breakDisplay } = yield* setup();
     yield* host.handleCommandLine('{"type":"showRecording"}');
     expect(lines).toEqual(['{"type":"recordingShown"}\n']);
     pressSign()?.("pause");
@@ -118,7 +127,7 @@ it.effect("shows the recording sign until it is told to hide it, and passes its 
 
 it.effect("does not claim an indicator that could not be shown", () =>
   Effect.gen(function* () {
-    const { host, calls, lines, breakDisplay } = yield* setup;
+    const { host, calls, lines, breakDisplay } = yield* setup();
     breakDisplay();
     yield* host.handleCommandLine('{"type":"showIndicator","title":"Fix the menu"}');
     expect(lines).toEqual([]);
@@ -128,7 +137,7 @@ it.effect("does not claim an indicator that could not be shown", () =>
 
 it.effect("hides the indicator when the server goes away", () =>
   Effect.gen(function* () {
-    const { host, calls, reading } = yield* setup;
+    const { host, calls, reading } = yield* setup();
     yield* host.handleCommandLine('{"type":"showIndicator","title":"Fix the menu"}');
     yield* Fiber.interrupt(reading);
     expect(calls.at(-1)).toBe("hide");
@@ -137,7 +146,7 @@ it.effect("hides the indicator when the server goes away", () =>
 
 it.effect("helps with a permission without holding up Stop, and ignores unknown lines", () =>
   Effect.gen(function* () {
-    const { host, calls } = yield* setup;
+    const { host, calls } = yield* setup();
     yield* host.handleCommandLine(
       '{"type":"helpWithPermission","permission":"accessibility","help":"ask"}',
     );
@@ -151,7 +160,7 @@ it.effect("helps with a permission without holding up Stop, and ignores unknown 
 
 it.effect("asks once, answers after the click, and still takes other commands meanwhile", () =>
   Effect.gen(function* () {
-    const { host, calls, lines, answer } = yield* setup;
+    const { host, calls, lines, answer } = yield* setup();
     yield* host.handleCommandLine('{"type":"checkApproval","ask":false}');
     yield* Effect.yieldNow;
     expect(lines).toEqual(['{"type":"approval","approved":false,"asked":false}\n']);
@@ -172,14 +181,14 @@ it.effect("asks once, answers after the click, and still takes other commands me
 
 it.effect("keeps Super agent mode's approval apart, and shows the mode in the indicator", () =>
   Effect.gen(function* () {
-    const { host, calls, lines } = yield* setup;
+    const { host, calls, lines } = yield* setup();
     yield* host.handleCommandLine('{"type":"checkSuperAgent","ask":false}');
-    yield* host.handleCommandLine('{"type":"checkSuperAgent","ask":true}');
+    yield* host.handleCommandLine('{"type":"checkSuperAgent","ask":true,"turn":3}');
     yield* Effect.yieldNow;
     yield* Effect.yieldNow;
     expect(lines).toEqual([
       '{"type":"superAgent","on":true,"asked":false}\n',
-      '{"type":"superAgent","on":false,"asked":true}\n',
+      '{"type":"superAgent","on":false,"asked":true,"turn":3}\n',
     ]);
     yield* host.handleCommandLine('{"type":"forgetSuperAgent"}');
     yield* host.handleCommandLine(
@@ -191,9 +200,35 @@ it.effect("keeps Super agent mode's approval apart, and shows the mode in the in
 
 it.effect("turns Super agent mode off without the server, and tells it when it hears", () =>
   Effect.gen(function* () {
-    const { host, calls, lines } = yield* setup;
+    const { host, calls, lines } = yield* setup();
     yield* host.turnOffSuperAgent;
-    expect(calls).toEqual(["note off", "forget super"]);
-    expect(lines).toEqual(['{"type":"superAgent","on":false,"asked":false}\n']);
+    expect(calls).toEqual(["forget super", "note off"]);
+    expect(lines).toEqual(['{"type":"superAgent","on":false,"asked":false,"off":true}\n']);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("says no more yes after a turn off, whenever the person agreed", () =>
+  Effect.gen(function* () {
+    for (const by of ["app", "server"] as const) {
+      const answering = yield* Deferred.make<void>();
+      const { host, lines } = yield* setup({ answering: Deferred.await(answering) });
+      yield* host.handleCommandLine('{"type":"checkSuperAgent","ask":true,"turn":0}');
+      // The yes is given, and its answer is still on the way.
+      yield* TestClock.adjust("1 second");
+      yield* by === "app"
+        ? host.turnOffSuperAgent
+        : host.handleCommandLine('{"type":"forgetSuperAgent"}');
+      yield* Deferred.succeed(answering, undefined);
+      yield* TestClock.adjust("1 second");
+      expect(lines).toContain('{"type":"superAgent","on":false,"asked":true,"turn":0}\n');
+      expect(lines.join("")).not.toContain('"on":true');
+    }
+  }).pipe(Effect.scoped),
+);
+
+it.effect("ends a kept yes at its start when the mode was turned off without this app", () =>
+  Effect.gen(function* () {
+    expect((yield* setup({ offNoted: true })).calls).toEqual(["forget super"]);
+    expect((yield* setup()).calls).toEqual([]);
   }).pipe(Effect.scoped),
 );

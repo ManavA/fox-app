@@ -151,7 +151,7 @@ export const make = Effect.fn("desktop.computerApproval.make")(function* <E>(
           text === undefined ||
           !(yield* canKeep) ||
           !(yield* worked(keep(text), "Could not keep the approval"));
-        return true;
+        return asked === turnOffs;
       }),
     );
   }).pipe(

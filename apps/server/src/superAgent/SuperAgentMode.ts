@@ -14,6 +14,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
@@ -99,27 +100,51 @@ export const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const offNote = `${(yield* ServerConfig).stateDir}/${OFF_NOTE}`;
   let turnedOff = yield* fileSystem.exists(offNote).pipe(Effect.orElseSucceed(() => false));
-  /** A turn off takes the question back, and a yes to it that comes later. */
-  let withdrawn = false;
+  /** Counts the turn offs. A yes counts only for the question that came after the last one. */
+  let turn = 0;
+  const saving = yield* Semaphore.make(1);
+  let answered = yield* Deferred.make<void>();
+  const wakeAskers = Effect.gen(function* () {
+    const before = answered;
+    answered = yield* Deferred.make<void>();
+    yield* Deferred.succeed(before, undefined);
+  });
+
+  const end = Effect.gen(function* () {
+    turn += 1;
+    turnedOff = true;
+    yield* SubscriptionRef.set(state, false);
+    yield* wakeAskers;
+    yield* fileSystem.writeFileString(offNote, "").pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Super agent mode may be on again after a restart", error),
+      ),
+      saving.withPermit,
+    );
+  });
 
   const accept = Effect.fnUntraced(function* (event: DesktopComputerEvent) {
     if (event.type !== "superAgent") return;
-    if (event.on && (event.asked ? withdrawn : turnedOff)) {
+    if (event.off) return yield* end;
+    if (event.asked && event.turn !== turn) return;
+    if (event.on && !event.asked && turnedOff) {
       yield* desktop.send({ type: "forgetSuperAgent" });
       return;
     }
+    const now = turn;
     if (event.on && event.asked) {
+      yield* fileSystem.remove(offNote, { force: true }).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("Super agent mode will be off after a restart", error),
+        ),
+        saving.withPermit,
+      );
+      if (now !== turn) return;
       turnedOff = false;
-      yield* fileSystem
-        .remove(offNote, { force: true })
-        .pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("Super agent mode will be off after a restart", error),
-          ),
-        );
     }
     untilQuit = event.untilQuit === true;
-    yield* SubscriptionRef.set(state, event.on);
+    yield* SubscriptionRef.update(state, () => event.on && now === turn);
+    if (event.asked) yield* wakeAskers;
   });
 
   if (availability === "ready") {
@@ -166,32 +191,14 @@ export const make = Effect.gen(function* () {
         });
       }
       if (availability === "ready" && !(yield* active)) {
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            const events = yield* PubSub.subscribe(desktop.events);
-            withdrawn = false;
-            yield* desktop.send({ type: "checkSuperAgent", ask: true });
-            while (true) {
-              const event = yield* PubSub.take(events);
-              if (event.type !== "superAgent" || !event.asked) continue;
-              return yield* accept(event);
-            }
-          }),
-        );
+        const answer = answered;
+        yield* desktop.send({ type: "checkSuperAgent", ask: true, turn });
+        yield* Deferred.await(answer);
       }
       return yield* status;
     }),
     turnOff: Effect.gen(function* () {
-      withdrawn = true;
-      yield* SubscriptionRef.set(state, false);
-      turnedOff = true;
-      yield* fileSystem
-        .writeFileString(offNote, "")
-        .pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("Super agent mode may be on again after a restart", error),
-          ),
-        );
+      yield* end;
       if (availability === "ready") yield* desktop.send({ type: "forgetSuperAgent" });
       return yield* status;
     }),

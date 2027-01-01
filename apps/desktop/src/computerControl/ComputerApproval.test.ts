@@ -296,7 +296,7 @@ it.effect("ends Super agent mode with Fox where the system cannot check who is t
 it.effect("a turn off takes back a question that is still open", () =>
   inFolder((folder) =>
     Effect.gen(function* () {
-      for (const during of ["question", "touch id"] as const) {
+      for (const during of ["question", "touch id", "save"] as const) {
         const keychain = makeKeychain();
         const yes = { click: true, keyring: "kwallet6", keychain };
         const open = yield* Deferred.make<void>();
@@ -317,7 +317,18 @@ it.effect("a turn off takes back a question that is still open", () =>
             },
             reason: Effect.succeed("turn it on"),
           },
-        ).pipe(Effect.provide(layer(folder, yes)));
+        ).pipe(
+          Effect.provide(
+            Layer.effect(
+              FileSystem.FileSystem,
+              Effect.map(FileSystem.FileSystem, (files) => ({
+                ...files,
+                writeFile: (...file: Parameters<typeof files.writeFile>) =>
+                  Effect.andThen(wait("save"), files.writeFile(...file)),
+              })),
+            ).pipe(Layer.provideMerge(layer(folder, yes))),
+          ),
+        );
         const asking = yield* Effect.forkChild(approval.ask, { startImmediately: true });
         yield* Deferred.await(open);
         const forgetting = yield* Effect.forkChild(approval.forget, { startImmediately: true });

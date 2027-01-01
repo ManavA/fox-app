@@ -169,6 +169,10 @@ export const DesktopComputerEvent = Schema.Union([
     on: Schema.Boolean,
     asked: Schema.Boolean,
     untilQuit: Schema.optionalKey(Schema.Boolean),
+    /** Repeats the command's `turn`. */
+    turn: Schema.optionalKey(Schema.Int),
+    /** The person turned it off in the app itself. */
+    off: Schema.optionalKey(Schema.Boolean),
   }),
 ]);
 export type DesktopComputerEvent = typeof DesktopComputerEvent.Type;
@@ -196,7 +200,12 @@ export const DesktopComputerCommand = Schema.Union([
   Schema.Struct({ type: Schema.Literal("checkApproval"), ask: Schema.Boolean }),
   Schema.Struct({ type: Schema.Literal("forgetApproval") }),
   /** Super agent mode has its own approval, because it allows much more. */
-  Schema.Struct({ type: Schema.Literal("checkSuperAgent"), ask: Schema.Boolean }),
+  Schema.Struct({
+    type: Schema.Literal("checkSuperAgent"),
+    ask: Schema.Boolean,
+    /** Counts the turn offs, so that an answer to a question from before one is known as such. */
+    turn: Schema.optionalKey(Schema.Int),
+  }),
   Schema.Struct({ type: Schema.Literal("forgetSuperAgent") }),
 ]);
 export type DesktopComputerCommand = typeof DesktopComputerCommand.Type;
