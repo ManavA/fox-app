@@ -382,6 +382,21 @@ extension Conversation {
     heroProject.setAccessibilityLabel(heroProject.title)
     let editable = !draft.sending && !draft.pendingLaunch
     heroProject.isEnabled = draft.newChat != nil && editable
+    heroProject.setAccessibilityRole(hasPickableDraftProject || hasDraftProject ? .popUpButton : .button)
+    let scratchShortcut = workspace.flatMap { workspace in
+      workspace.sharedKeybindings.flatMap { config in
+        KeyboardShortcutRows.resolved(config).last { rule in
+          rule.command == "chat.newWithoutProject" && rule.whenAst?.matches(workspace.keybindingContext) != false
+        }
+      }
+    }
+    let scratchTip = scratchShortcut.flatMap { rule in
+      rule.shortcut.binding.map { binding in
+        NativeStrings.text("New chat without a project") + " " + KeyboardShortcutRows.marks(binding.key, flags: binding.flags).joined()
+      }
+    }
+    scratchLink.toolTip = scratchTip
+    draftStart.scratch.toolTip = scratchTip
     heroHeading.isHidden = !empty
     heroProject.isHidden = triage != nil || !empty || (draft.newChat == nil && title == nil)
     let new = draft.newChat != nil

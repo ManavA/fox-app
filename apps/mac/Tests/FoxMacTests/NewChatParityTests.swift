@@ -56,6 +56,26 @@ import Testing
     #expect(chat.draftStart.frame.maxY <= chat.composer.frame.minY)
   }
 
+  @Test func theProjectPickerButtonAnnouncesItsOpenState() throws {
+    let (_, chat) = try draft()
+    #expect(chat.heroProject.accessibilityRole() == .popUpButton)
+    #expect(!chat.heroProject.isAccessibilityExpanded())
+    chat.heroProject.run?()
+    #expect(chat.draftFloatingMenu != nil)
+    #expect(chat.heroProject.isAccessibilityExpanded())
+    chat.closeDraftFloatingMenu(restoreFocus: false)
+    #expect(!chat.heroProject.isAccessibilityExpanded())
+  }
+
+  @Test func scratchLinkShowsTheCurrentNewScratchShortcut() throws {
+    let (workspace, chat) = try draft()
+    workspace.scratchRoot = "/sample/scratch"
+    workspace.sharedKeybindings = try JSONDecoder().decode(SettingsKeybindings.self, from: Data(#"{"keybindings":[]}"#.utf8))
+    chat.refresh()
+    #expect(!chat.scratchLink.isHidden)
+    #expect(chat.scratchLink.toolTip == NativeStrings.text("New chat without a project") + " ⌥⌘N")
+  }
+
   @Test func aNarrowWindowPutsTheProjectBelowTheHeadline() throws {
     let (_, chat) = try draft()
     chat.frame.size = NSSize(width: 560, height: 700)

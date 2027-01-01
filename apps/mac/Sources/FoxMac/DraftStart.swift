@@ -20,6 +20,7 @@ import FoxKit
     super.init(frame: .zero)
     for label in [heading, line] { label.alignment = .center }
     for button in [self.create, self.choose] { button.keyEquivalent = "" }
+    self.choose.setAccessibilityRole(.popUpButton)
     for view in [picture, heading, line, self.choose, self.create, self.open, self.scratch] { addSubview(view) }
   }
 
