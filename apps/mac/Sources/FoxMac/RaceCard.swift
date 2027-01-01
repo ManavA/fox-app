@@ -610,12 +610,12 @@ extension Conversation {
       self?.ask(NativeStrings.text("Keep the result of %@?", name),
         others == 0 ? "" : others == 1 ? NativeStrings.text("The other copy and its changes are deleted.")
           : NativeStrings.text("The other %@ copies and their changes are deleted.", String(others)),
-        choices: [("Keep", run)])
+        choices: [("Keep", run)], dangerous: others > 0)
     }
     card.askToStop = { [weak self] programs, run in
       self?.ask(NativeStrings.text("Stop these programs?"),
         programs.map { $0.name + ": " + $0.command }.joined(separator: "\n"),
-        choices: [("Stop and continue", run)])
+        choices: [("Stop and continue", run)], dangerous: true)
     }
     card.mergeByAgent = { [weak self] worker in
       guard let self else { return }
@@ -626,22 +626,23 @@ extension Conversation {
   }
 
   /// One question on a sheet. The first choice is the action that was asked for.
-  func ask(_ title: String, _ detail: String, choices: [(String, () -> Void)]) {
+  func ask(_ title: String, _ detail: String, choices: [(String, () -> Void)], dangerous: Bool = false) {
     guard let window else { return }
-    Self.question(s, title, detail, choices: choices).present(on: window)
+    Self.question(s, title, detail, choices: choices, dangerous: dangerous).present(on: window)
   }
 
-  static func question(_ s: Style, _ title: String, _ detail: String, choices: [(String, () -> Void)]) -> GeneralDialog {
+  static func question(_ s: Style, _ title: String, _ detail: String, choices: [(String, () -> Void)],
+    dangerous: Bool = false) -> GeneralDialog {
     let dialog = GeneralDialog(s, language: NativeStrings.choice)
     dialog.note(title, heading: true)
     if !detail.isEmpty { dialog.note(detail) }
     dialog.button("Cancel", footer: true) { [weak dialog] in dialog?.close() }.keyEquivalent = "\u{1b}"
     for (index, choice) in choices.enumerated().reversed() {
-      let button = dialog.button(choice.0, primary: index == 0, footer: true) { [weak dialog] in
+      let button = dialog.button(choice.0, primary: index == 0, destructive: dangerous && index == 0, footer: true) { [weak dialog] in
         dialog?.close()
         choice.1()
       }
-      if index == 0 { button.keyEquivalent = "\r" }
+      if index == 0, !dangerous { button.keyEquivalent = "\r" }
     }
     dialog.layout()
     return dialog
