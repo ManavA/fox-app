@@ -19,6 +19,30 @@ struct GeneralSettingsTests {
     return window
   }
 
+  @Test func oneListShowsWorkingChatsOnFreshAndResetProfiles() {
+    let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+    let settings = Settings(workspace)
+    let chat = Chat(id: "a", projectID: "p", title: "Draw map", status: .working, updatedAt: .now)
+    func working() -> [String] {
+      workspace.sidebar.settingsInboxSections([chat]).first { $0.title == "Working" }?.chats.map(\.id) ?? []
+    }
+    settings.change {
+      var list = $0.list
+      list.organize = .list
+      $0.sidebarView = list
+    }
+    #expect(working() == ["a"])
+    settings.change { $0.sidebarWorkingShelfEnabled = false }
+    #expect(working().isEmpty)
+    settings.restoreDeviceDefaults()
+    settings.change {
+      var list = $0.list
+      list.organize = .list
+      $0.sidebarView = list
+    }
+    #expect(working() == ["a"])
+  }
+
   @Test func generalDeviceControlsSaveAndRestore() throws {
     let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
     let settings = Settings(workspace)

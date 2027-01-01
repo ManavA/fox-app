@@ -496,7 +496,7 @@ extension NSColor {
     sidebarView = list
     sidebarAgentsByState = list.organize == .status
     sidebarGroupChatsByProject = list.organize == .project
-    sidebarWorkingShelfEnabled = p.sidebarWorkingShelfEnabled == true
+    sidebarWorkingShelfEnabled = p.sidebarWorkingShelfEnabled != false
     browserZoom = p.browserDefaultZoomFactor ?? 1
     browserAppearance = p.browserDefaultAppearance
     browserSearchEngine = p.browserSearchEngine ?? .duckduckgo

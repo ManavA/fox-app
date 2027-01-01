@@ -415,7 +415,7 @@ extension Settings {
       DeviceSetting("hostRequestNotificationsEnabled", "When a computer asks to join", \.hostRequestNotificationsEnabled, default: true),
       DeviceSetting("sidebarProjectGroupingMode", "Project Grouping", \.sidebarProjectGroupingMode, default: .repository),
       DeviceSetting("sidebarProjectSortOrder", "Project order", \.sidebarProjectSortOrder, default: .updated),
-      DeviceSetting("sidebarWorkingShelfEnabled", "Own section for working chats", \.sidebarWorkingShelfEnabled, default: false),
+      DeviceSetting("sidebarWorkingShelfEnabled", "Own section for working chats", \.sidebarWorkingShelfEnabled, default: true),
       DeviceSetting("confirmThreadUnpin", "Ask before unpinning", \.confirmThreadUnpin, default: false),
       DeviceSetting("confirmThreadArchive", "Ask before archiving", \.confirmThreadArchive, default: false),
       DeviceSetting("optionMeta", "Option as Meta", \.optionMeta, default: false),
