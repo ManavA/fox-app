@@ -1,6 +1,18 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Ready, free models": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Bereit, kostenlose Modelle"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Listo, modelos gratuitos"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Prêt, modèles gratuits"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "準備完了、無料モデル"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "준비됨, 무료 모델"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Gotowe, darmowe modele"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Pronto, modelos gratuitos"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Готово, бесплатные модели"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Klar, gratismodeller"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "就绪，免费模型"}}
+    }},
     "Preparing the sample…": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Das Beispiel wird vorbereitet…"}},
       "es": {"stringUnit": {"state": "translated", "value": "Preparando el ejemplo…"}},

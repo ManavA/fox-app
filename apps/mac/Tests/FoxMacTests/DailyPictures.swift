@@ -193,3 +193,30 @@ extension DailyPictures {
     }
   }
 }
+
+extension DailyPictures {
+  @Test func freeModels() async throws {
+    let providers = try JSONDecoder().decode([Provider].self, from: Data(#"[{"status":"ready","instanceId":"o","driver":"opencode","displayName":"OpenCode","models":[{"slug":"opencode/big","name":"Big Pickle Free"},{"slug":"opencode/one","name":"A model with quite a long name for this narrow list (Free)"},{"slug":"opencode/paid","name":"Paid model"}]}]"#.utf8))
+    for (mode, tone) in [(Mode.light, "light"), (.dark, "dark")] {
+      let content = Surface(frame: NSRect(x: 0, y: 0, width: 500, height: 520))
+      let window = NSWindow(contentRect: content.frame, styleMask: [.titled], backing: .buffered, defer: false)
+      window.isReleasedWhenClosed = false
+      defer { window.close() }
+      window.contentView = content
+      let anchor = NSButton(frame: NSRect(x: 380, y: 480, width: 96, height: 28))
+      content.addSubview(anchor)
+      var look = Preferences()
+      look.mode = mode
+      let style = Style(look)
+      let picker = ComposerModelPicker(baseCatalog: providers, style: style, online: true, favorites: [], recent: [],
+        selection: FoxModel(instanceId: "o", model: "opencode/big"), close: {}, choose: { _ in }, setUp: {},
+        saveFavorites: { _, _ in }, saveDefault: { _, _ in }, savedOptions: { _, _ in nil })
+      let panel = ModelPickerOverlay(anchor: anchor, content: content, style: style, picker: picker)
+      panel.show()
+      content.layoutSubtreeIfNeeded()
+      try await Task.sleep(for: .milliseconds(300))
+      try Self.save(content, "free-" + tone)
+      panel.close()
+    }
+  }
+}

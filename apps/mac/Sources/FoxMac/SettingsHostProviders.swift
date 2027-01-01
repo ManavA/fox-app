@@ -33,7 +33,16 @@ struct ProviderSummary {
     } else if status == "error" {
       (headline, detail) = ("Unavailable", message ?? "The provider failed its startup checks.")
     } else if signedIn { (headline, detail) = ("Signed in" + method, message) }
-    else { (headline, detail) = ("Available", message) }
+    else {
+      // With an account of its own, the list also has models that cost money.
+      let own = (value["models"]?.elements ?? []).filter { $0["isCustom"]?.bool != true }
+      let free = driver == "opencode" && !own.isEmpty && own.allSatisfy { model in
+        let name = model["name"]?.string ?? ""
+        return model["slug"]?.string?.hasPrefix("opencode/") == true && (Provider.Model.withoutFree(name) != name
+          || model["inputPrice"]?.number == 0 && model["outputPrice"]?.number == 0)
+      }
+      (headline, detail) = (free ? "Ready, free models" : "Available", message)
+    }
   }
 
   static let names = [

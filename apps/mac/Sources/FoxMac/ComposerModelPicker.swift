@@ -682,7 +682,11 @@ struct ModelPickerSection: Identifiable {
             Image(nsImage: entry.provider.icon(style)).resizable().scaledToFit().frame(width: 14, height: 14)
               .accessibilityHidden(true)
           }
-          Text(entry.model.name).lineLimit(1).layoutPriority(1)
+          Text(entry.model.rowName).lineLimit(1).layoutPriority(1)
+          if entry.model.isFree {
+            Text(NativeStrings.text("Free")).font(Font(style.font(-3))).foregroundStyle(quiet).fixedSize()
+              .padding(.horizontal, 5).padding(.vertical, 1).overlay(Capsule().stroke(quiet.opacity(0.5)))
+          }
           if entry.model.badge == "new" {
             Circle().fill(tint).frame(width: 4, height: 4).accessibilityLabel("New")
           }
@@ -705,8 +709,9 @@ struct ModelPickerSection: Identifiable {
       }
       .buttonStyle(.plain)
       .disabled(!entry.available || !online || !mayChoose)
-      .accessibilityLabel(entry.model.name)
-      .accessibilityValue([checkedModels == nil ? nil : (checked ? "Checked" : "Unchecked"), detail,
+      .accessibilityLabel(entry.model.rowName)
+      .accessibilityValue([checkedModels == nil ? nil : (checked ? "Checked" : "Unchecked"),
+        entry.model.isFree ? NativeStrings.text("Free") : nil, detail,
         entry.context.map { $0 + " token context" }].compactMap { $0 }.joined(separator: ", "))
       .accessibilityAddTraits(checked ? .isSelected : [])
       .help([entry.model.name, entry.provider.title, detail, entry.context.map { $0 + " token context" },
