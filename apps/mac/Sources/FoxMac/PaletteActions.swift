@@ -247,7 +247,7 @@ extension Workspace {
       }
     }
     if here.connected, commandChat != nil, hereServer is RemoteServer {
-      items += [
+      let searches = [
         Command(group, "Go to file", "p", icon: "doc.text.magnifyingglass",
           searchTerms: "open file file picker find file quick open") { [weak self] in
           self?.findProjectFile(fromCommands: true)
@@ -257,6 +257,11 @@ extension Workspace {
           [weak self] in self?.findProjectFile(contents: true, fromCommands: true)
         },
       ]
+      items += searches.map {
+        var item = $0
+        item.replacesPalette = true
+        return item
+      }
     }
     if here.connected, let add = menuAction("Add project", matching: "Add Project…", icon: "folder.badge.plus") {
       items.append(add)
@@ -297,6 +302,9 @@ extension Workspace {
         self?.changePaletteAppearance { $0.paneHeadersOnHover = $0.paneHeadersOnHover != true }
       })
     if let chat = commandChat {
+      if let cycle = menuAction("Change Chat Detail", matching: "Change Chat Detail", icon: "text.alignleft") {
+        items.append(cycle)
+      }
       for level in ChatDetail.allCases where level != p.detail(of: chat.id) {
         items.append(Command(group, NativeStrings.text("Show") + ": " + NativeStrings.text(level.title), icon: "text.alignleft",
           searchTerms: "chat detail amount output steps thinking brief normal everything") { [weak self] in self?.setChatDetail(level) })

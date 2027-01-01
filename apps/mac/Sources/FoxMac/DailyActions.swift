@@ -160,12 +160,22 @@ extension Workspace {
       return
     }
     overlay = false
+    let parent = fromCommands ? palette : nil
     palette?.removeFromSuperview()
     let view = Palette(s, [], contents ? "Search project contents…" : "Search files…")
     view.appearance = appearance
-    if fromCommands {
-      view.centered = true
-      view.returnToParent = { [weak self] in self?.showCommandPalette() }
+    if fromCommands { view.centered = true }
+    if let parent {
+      view.returnToParent = { [weak self, weak view] in
+        guard let self, let view, palette === view else { return }
+        view.searchTask?.cancel()
+        view.removeFromSuperview()
+        palette = parent
+        addSubview(parent)
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+        window?.makeFirstResponder(parent.field)
+      }
     }
     view.dismiss = { [weak self] in self?.hidePalette() }
     view.search = { [weak self, weak view] query in
