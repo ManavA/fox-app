@@ -27,9 +27,9 @@ package enum SourceControlSettingsValues {
 
   package static func patch(
     _ key: String, value: JSONValue?, projects: [String], in settings: [String: JSONValue],
-    inheritFields: [String] = []
+    inheritFields: [String] = [], with extra: [String: JSONValue] = [:]
   ) -> [String: JSONValue] {
-    guard !projects.isEmpty else { return [key: value ?? .null] }
+    guard !projects.isEmpty else { return [key: value ?? .null].merging(extra) { first, _ in first } }
     let entries = Set(projects).map { project in
       var entry = ProjectSettingsValues.overrides(project, in: settings)
       if key == "sourceControlWritingStyle", value != nil || !inheritFields.isEmpty {
@@ -45,6 +45,7 @@ package enum SourceControlSettingsValues {
       } else {
         entry[key] = value
       }
+      for (key, value) in extra { entry[key] = value == .null ? nil : value }
       return (project, entry.isEmpty ? JSONValue.null : .object(entry))
     }
     return ["projectSettingsOverrides": .object(Dictionary(uniqueKeysWithValues: entries))]

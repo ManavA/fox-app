@@ -108,11 +108,8 @@ extension Settings {
         : "Permissions for new chats in this project.",
       choices: (Self.permissionModes + [("Full access", "full-access")]).map { ($0.0, .string($0.1)) },
       default: .string(workspace.owner?.runsInTheAppSandbox == true ? "approval-required" : "full-access"))
-    scope.choice("defaultThreadEnvMode", "Where a chat works",
-      everywhere ? "For new chats. A project can have its own choice."
-        : "Where new chats in this project start.",
-      choices: [("Project folder", .string("local")), ("New folder copy", .string("worktree"))],
-      default: .string("local"))
+    scope.workPlace(everywhere ? "For new chats. A project can have its own choice."
+      : "Where new chats in this project start.")
     if everywhere { snoozeRows(host) }
     rows.section("Usage limits")
     let old = scope.values("autoResumeLimitedThreads", default: .bool(false)).first == .bool(true)

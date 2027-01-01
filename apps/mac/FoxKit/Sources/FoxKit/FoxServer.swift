@@ -335,17 +335,21 @@ public struct FirstMessage: Codable, Sendable, Equatable {
     let type: String
     let branch, baseRef, worktreePath: String?
     let startFromOrigin: Bool?
+    /// The copy starts from the present files of the project folder, uncommitted ones included.
+    let includeChanges: Bool?
     package let repositories: [Repository]?
     package struct Repository: Codable, Sendable, Equatable { let path: String }
 
     package init(worktree: Bool, branch: String?, worktreePath: String? = nil, startFromOrigin: Bool? = nil,
-      repositories: [String]? = nil
+      repositories: [String]? = nil,
+      includeChanges: Bool? = nil
     ) {
       type = worktreePath != nil ? "existing_worktree" : worktree ? "worktree" : "root"
       self.worktreePath = worktreePath
       self.branch = type == "worktree" ? nil : branch
       baseRef = type == "worktree" ? branch : nil
       self.startFromOrigin = type == "worktree" ? startFromOrigin : nil
+      self.includeChanges = type == "worktree" ? includeChanges : nil
       self.repositories = type == "worktree" ? repositories?.map { Repository(path: $0) } : nil
     }
   }

@@ -32,7 +32,7 @@ extension Settings {
 
   private func saveProjectSetting(_ key: String, targets: [ProjectSettingTarget],
     value: @escaping (ProjectSettingTarget, [String: JSONValue]) throws -> JSONValue?,
-    warning: String? = nil,
+    with extra: [String: JSONValue] = [:], warning: String? = nil,
     afterSave: ((ProjectSettingTarget, any ProjectSettingsHost) async throws -> Void)? = nil,
     completion: ((String?) -> Void)? = nil
   ) {
@@ -51,7 +51,8 @@ extension Settings {
       for target in connected {
         guard let host = target.environment.host else { continue }
         let current = try await host.projectSettingsRequest("server.getSettings", [:]).fields
-        let patch = try ProjectSettingsValues.patch(key, value: value(target, current), project: target.project?.id, in: current)
+        let patch = SourceControlSettingsValues.patch(key, value: try value(target, current),
+          projects: (target.project?.id).map { [ComputerID.local($0)] } ?? [], in: current, with: extra)
         let saved = try await host.projectSettingsRequest("server.updateSettings", ["patch": .object(patch)]).fields
         self.projectSettings.settings[target.environment.id] = saved
         if target.environment.id == self.workspace.owner?.destination?.environmentID ?? "current" {
@@ -153,10 +154,13 @@ extension Settings {
 
   private func settingReset(_ title: String, _ key: String, targets: [ProjectSettingTarget]) -> ActionButton? {
     let connected = connectedProjectSettingTargets(targets)
-    guard connected.contains(where: { projectSettingLayer(key, target: $0).source == "Project override" }),
+    let own = key == "defaultThreadEnvMode" && connected.contains { target in
+      target.project.map { ProjectSettingsValues.overrides($0.id, in: projectSettings.settings[target.environment.id] ?? [:])[WorkPlace.own] != nil } == true
+    }
+    guard own || connected.contains(where: { projectSettingLayer(key, target: $0).source == "Project override" }),
       projectSettingStatus(key, targets: targets) == nil else { return nil }
     return projectReset("Reset \(title) to default", enabled: !projectSettings.saving) { [weak self] in
-      self?.saveProjectSetting(key, targets: targets, value: { _, _ in nil })
+      self?.saveProjectSetting(key, targets: targets, value: { _, _ in nil }, with: own ? [WorkPlace.own: .null] : [:])
     }
   }
 
@@ -336,16 +340,16 @@ extension Settings {
     let workspaceKey = "defaultThreadEnvMode"
     let workspaceLock = projectSettingStatus(workspaceKey, targets: targets)
     let modes = Set((connected.isEmpty ? targets : connected).map { candidate in
-      ProjectSettingsValues.workspaceMode(for: candidate.project,
-        in: projectSettings.settings[candidate.environment.id] ?? [:],
-        file: projectFile(candidate))
+      let settings = projectSettings.settings[candidate.environment.id] ?? [:]
+      return WorkPlace(mode: ProjectSettingsValues.workspaceMode(for: candidate.project, in: settings, file: projectFile(candidate)),
+        ownCopy: ProjectSettingsValues.effective(WorkPlace.own, project: candidate.project?.id, in: settings))
     })
-    let mode = modes.count > 1 ? "Mixed" : modes.first == "worktree" ? "New folder copy" : "Project folder"
-    let workspacePicker = Choice("Default workspace", ["Project folder", "New folder copy"], mode) {
-      [weak self] value in
-      self?.saveProjectSetting(workspaceKey, targets: targets, value: { _, _ in
-        .string(value == "New folder copy" ? "worktree" : "local")
-      })
+    let places = WorkPlace.offered(connected.map { projectSettings.settings[$0.environment.id] ?? [:] })
+    let mode = modes.count > 1 ? "Mixed" : (modes.first ?? .folder).title
+    let workspacePicker = Choice("Default workspace", places.map(\.title), mode) { [weak self] value in
+      guard let place = places.first(where: { $0.title == value }) else { return }
+      self?.saveProjectSetting(workspaceKey, targets: targets, value: { _, _ in .string(place.mode) },
+        with: places.contains(.copyWhenTaken) ? place.fields : [:])
     }
     if connected.isEmpty { workspacePicker.shownTitle = "Unavailable" }
     else if modes.count > 1 { workspacePicker.shownTitle = "Mixed" }
@@ -609,7 +613,9 @@ final class ProjectInsetLabel: Surface {
 }
 
 extension Workspace {
-  func newProjectChatDefaults(_ project: Project?, on computer: String? = nil) -> (model: FoxModel?, worktree: Bool) {
+  func newProjectChatDefaults(_ project: Project?, on computer: String? = nil) -> (
+    model: FoxModel?, worktree: Bool, place: WorkPlace
+  ) {
     let place = facts(for: project?.id ?? ComputerID.any(computer))
     let projectDefaults = place.projectDefaults
     let entry = project.map { ProjectSettingsValues.overrides($0.id, in: projectDefaults) } ?? [:]
@@ -624,7 +630,13 @@ extension Workspace {
     let model = [selected?.decode(FoxModel.self), place.defaultModel(root.p)].compactMap { $0 }.first { candidate in
       models.contains { $0.provider.instanceId == candidate.instanceId && $0.model.slug == candidate.model }
     } ?? models.first.map { FoxModel(instanceId: $0.provider.instanceId, model: $0.model.slug) }
-    return (model, mode == "worktree")
+    let chosen = WorkPlace(mode: mode, ownCopy: entry[WorkPlace.own] ?? projectDefaults[WorkPlace.own])
+    let taken = chosen == .copyWhenTaken && place.workspaceCapabilities?.resultHome == true
+      && project.map { project in !isScratch(project) && shell.chats.contains {
+        $0.projectID == project.id && $0.worktreePath == nil && ($0.status == .working || $0.activeRunID != nil)
+      } } == true
+    let start: WorkPlace = chosen == .copyWhenTaken && !taken ? .folder : chosen
+    return (model, start != .folder, start)
   }
 
   func loadWorkspaceDefault(for draft: Draft, project: Project?) {
@@ -645,7 +657,7 @@ extension Workspace {
       } else if file != nil { projectFiles[project.id] = nil }
       guard let draft, draft.newChat?.projectID == project.id, !draft.worktreeManuallyChosen,
         !draft.sending, !draft.pendingLaunch else { return }
-      draft.newChat?.worktree = newProjectChatDefaults(project).worktree
+      draft.newChat?.start(newProjectChatDefaults(project).place)
       draft.visible?.refresh()
       owner?.scheduleSave()
     }

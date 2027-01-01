@@ -1,6 +1,18 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Project folder, or a copy when it is in use": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Projektordner, oder Worktree, wenn belegt"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Carpeta del proyecto, o worktree si está en uso"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Dossier du projet, ou worktree s’il est occupé"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "プロジェクトフォルダー (使用中ならワークツリー)"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "프로젝트 폴더, 사용 중이면 워크트리"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Folder projektu lub worktree, gdy jest zajęty"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Pasta do projeto, ou worktree se em uso"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Папка проекта или рабочее дерево, если занята"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Projektmapp, eller worktree när den används"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "项目文件夹，占用时用工作树"}}
+    }},
     "Copy %1$@ into this copy": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "%1$@ in diesen Worktree kopieren"}},
       "es": {"stringUnit": {"state": "translated", "value": "Copiar %1$@ a este worktree"}},
