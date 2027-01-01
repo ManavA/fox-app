@@ -14,6 +14,8 @@ import * as McpAppRequests from "../mcpApps/McpAppRequests.ts";
 import * as McpSignInNotices from "../mcp/McpSignInNotices.ts";
 import * as McpSignIn from "../mcpApps/McpSignIn.ts";
 import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
+import * as PlanRuns from "../commander/PlanRuns.ts";
+import * as PlanStore from "../commander/PlanStore.ts";
 import * as DecisionEngine from "../decisionEngine/DecisionEngine.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
@@ -322,6 +324,12 @@ const layerWorkflowsProvided = WorkflowRuntime.layer.pipe(
       layerThreadManagementProvided,
       ThreadIssueService.layer.pipe(Layer.provide(layerOrchestratorProvided)),
     ).pipe(Layer.provideMerge(layerProjectService)),
+  ),
+  Layer.provide(
+    PlanRuns.layer.pipe(
+      Layer.provideMerge(PlanStore.layer),
+      Layer.provide(Layer.mergeAll(GitVcsDriver.layer, ProcessRunner.layer, layerProjectService)),
+    ),
   ),
   // Layers memoize by reference, so these are the links Settings and agents use.
   Layer.provide(PeerMcpClient.layer.pipe(Layer.provideMerge(PeerLinks.layer))),

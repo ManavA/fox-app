@@ -32,6 +32,7 @@ See [Install Fox](./install.md#command-line) for installation. The desktop app b
 | `fox-app thread`   | Script chats on the host (`start`, `send`, `show`, `configure`, `settle`, `unsettle`, `list`; supports `--wait`, `--json`, `--worktree`, `--local`, `--provider`, `--model`, `--option`). See [Host scripts](./outside-agents.md#host-scripts-fox-app-thread). |
 | `fox-app project`  | Manage projects on the host (e.g. `fox-app project add <path> --track <folder>`).                                                                                                                                                                              |
 | `fox-app swarm`    | Start and follow groups of agents (`start`, `list`, `wait`, `send`, `read`, `stop`). See [Agent groups](./subagents.md#agent-groups).                                                                                                                          |
+| `fox-app plan`     | Draft, read and stop plans that carry a change into several projects (`draft`, `change`, `list`, `show`, `off`). See [Plans](./plans.md).                                                                                                                      |
 | `fox-app workflow` | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md).                                                                                         |
 
 ## Computers, auth, themes, and policy

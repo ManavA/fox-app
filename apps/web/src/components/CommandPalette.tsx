@@ -143,6 +143,7 @@ import {
   UserPlusIcon,
   WorkflowIcon,
   TargetIcon,
+  WaypointsIcon,
 } from "lucide-react";
 import { openGoalPanel } from "./goal/goalEvents";
 import { openThreadFind } from "./chat/threadFindStore";
@@ -198,6 +199,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 import { useScratchProject } from "../hooks/useScratchProject";
+import { useCommanderEnvironment, useOpenCommander } from "./commander/useCommanderChat";
 import { useStartTriage } from "../hooks/useStartTriage";
 import { pickTriageEnvironment } from "@t3tools/client-runtime/state/triage-target";
 import { useNewProject } from "../hooks/useNewProject";
@@ -617,6 +619,7 @@ function OpenCommandPaletteDialog(props: {
   const { scratchEnvironmentId, scratchWorkspaceRootFor, startScratchThread } = useScratchProject();
   const taughtTaskItems = useTaughtTaskItems();
   const startTriage = useStartTriage();
+  const openCommander = useOpenCommander();
   const lookupRepository = useAtomQueryRunner(sourceControlEnvironment.repository, {
     reportFailure: false,
   });
@@ -1039,6 +1042,7 @@ function OpenCommandPaletteDialog(props: {
     activeThread?.environmentId ?? activeDraftThread?.environmentId ?? null;
   const currentProjectId = activeThread?.projectId ?? activeDraftThread?.projectId ?? null;
   const scratchTargetEnvironmentId = scratchEnvironmentId(currentProjectEnvironmentId);
+  const commanderEnvironmentId = useCommanderEnvironment(currentProjectEnvironmentId);
   const supportsTriage = (environmentId: EnvironmentId | null) =>
     environments.find((environment) => environment.environmentId === environmentId)?.serverConfig
       ?.environment.capabilities.triage === true;
@@ -1912,6 +1916,18 @@ function OpenCommandPaletteDialog(props: {
       icon: <MessageSquareDashedIcon className={ITEM_ICON_CLASS} />,
       shortcutCommand: "chat.newWithoutProject",
       run: () => startScratchThread(scratchTargetEnvironmentId),
+    });
+  }
+
+  if (commanderEnvironmentId !== null) {
+    actionItems.push({
+      kind: "action",
+      value: "action:commander",
+      searchTerms: ["commander", "plan", "automatic", "branch", "several projects", "library"],
+      title: gt`Open Commander`,
+      description: gt`Plans that carry a change into your other projects`,
+      icon: <WaypointsIcon className={ITEM_ICON_CLASS} />,
+      run: () => openCommander(commanderEnvironmentId),
     });
   }
 

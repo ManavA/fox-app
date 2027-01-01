@@ -112,6 +112,8 @@ export class ServerConfig extends Context.Service<
     readonly startupPresentation: StartupPresentation;
     readonly desktopBootstrapToken: string | undefined;
     readonly desktopBootstrapSecret?: string | undefined;
+    /** Then whoever brought the desktop secret is no proof of the person. */
+    readonly startedByAgent?: boolean | undefined;
     readonly desktopReadinessSecret?: string | undefined;
     readonly desktopKeepWorking?: boolean | undefined;
     readonly shellEnvironmentPrepared?: boolean | undefined;

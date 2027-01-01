@@ -34,6 +34,9 @@ import {
   WorkspaceBreadcrumbText,
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { ThreadPlans } from "../commander/ThreadPlans";
+import { CommanderButton } from "../commander/CommanderButton";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { WatchPageButton } from "./WatchPageButton";
 import { useTurnOnWorkflows } from "./useTurnOnWorkflows";
 import { WorkflowsEmpty } from "./WorkflowsEmpty";
@@ -240,6 +243,20 @@ export function WorkflowsPage() {
     );
   };
 
+  // Beside the page's name there is no room for them.
+  const narrow = useMediaQuery("max-sm");
+  const actions =
+    environmentId === null || editing ? null : (
+      <>
+        <CommanderButton environmentId={environmentId} />
+        <WatchPageButton environmentId={environmentId} />
+        <Button size="sm" variant="outline" onClick={() => openDefinitions(null)}>
+          <FileCode2Icon />
+          <T context="workflow definition files">Definitions</T>
+        </Button>
+      </>
+    );
+
   return (
     <SidebarInset
       {...workspaceAreaProps("workflows", 1)}
@@ -361,23 +378,11 @@ export function WorkflowsPage() {
                 </Toggle>
               </ToggleGroup>
             )}
-            {environmentId === null || editing ? null : (
-              <WatchPageButton environmentId={environmentId} />
-            )}
-            {environmentId === null || editing ? null : (
-              <Button
-                size="sm"
-                variant="outline"
-                aria-label={gt({ context: "workflow definition files" })`Definitions`}
-                onClick={() => openDefinitions(null)}
-              >
-                <FileCode2Icon />
-                <span className="hidden sm:inline">
-                  <T context="workflow definition files">Definitions</T>
-                </span>
-              </Button>
-            )}
+            {narrow ? null : actions}
           </WorkspacePageHeader>
+          {narrow && actions !== null ? (
+            <div className="flex shrink-0 flex-wrap gap-2 px-2 pt-2">{actions}</div>
+          ) : null}
           {editing && fileEnvironmentId !== null ? (
             <Suspense
               fallback={
@@ -428,59 +433,74 @@ export function WorkflowsPage() {
               description={gt`Its workflows show again when it reconnects. Pick another computer to see its runs.`}
             />
           ) : turnedOff ? (
-            <WorkflowsEmpty
-              title={gt`Workflows are off`}
-              description={
-                offLockedBy === undefined ? (
-                  <T>
-                    Fox can watch a page or price, or run a job in steps, and ask you only when it
-                    needs you. You can turn this off in{" "}
-                    <Link to="/settings/labs" className="underline underline-offset-2">
-                      Settings → Labs
-                    </Link>
-                    .
-                  </T>
-                ) : (
-                  gt`${{ organization: offLockedBy }} keeps Workflows off on this computer.`
-                )
-              }
-              actions={
-                offId === null || offLockedBy !== undefined ? undefined : (
-                  <div className="flex flex-wrap justify-center gap-2">
-                    <Button size="sm" disabled={turningOn} onClick={() => turnOn()}>
-                      <T>Turn on Workflows</T>
-                    </Button>
-                    <WatchPageButton environmentId={offId} />
-                  </div>
-                )
-              }
-            />
+            <>
+              {offId === null ? null : (
+                <div className="shrink-0 px-4 pt-4 empty:hidden sm:px-6">
+                  <ThreadPlans environmentId={offId} />
+                </div>
+              )}
+              <WorkflowsEmpty
+                title={gt`Workflows are off`}
+                description={
+                  offLockedBy === undefined ? (
+                    <T>
+                      Fox can watch a page or price, or run a job in steps, and ask you only when it
+                      needs you. You can turn this off in{" "}
+                      <Link to="/settings/labs" className="underline underline-offset-2">
+                        Settings → Labs
+                      </Link>
+                      .
+                    </T>
+                  ) : (
+                    gt`${{ organization: offLockedBy }} keeps Workflows off on this computer.`
+                  )
+                }
+                actions={
+                  offId === null || offLockedBy !== undefined ? undefined : (
+                    <div className="flex flex-wrap justify-center gap-2">
+                      <Button size="sm" disabled={turningOn} onClick={() => turnOn()}>
+                        <T>Turn on Workflows</T>
+                      </Button>
+                      <CommanderButton environmentId={offId} />
+                      <WatchPageButton environmentId={offId} />
+                    </div>
+                  )
+                }
+              />
+            </>
           ) : environmentId === null ? (
             <WorkflowsEmpty
               title={gt`No computer connected`}
               description={gt`Connect a computer to see its workflow runs.`}
             />
           ) : (
-            <WorkflowInbox
-              key={environmentId}
-              environmentId={environmentId}
-              scope={queue ? "needs-you" : "all"}
-              selectedRunId={search.run ?? null}
-              runOpen={runOpen}
-              onOpenRunDetail={openRunDetail}
-              onCloseRunDetail={closeRunDetail}
-              onOpenRun={(runId) => go({ ...env, run: runId })}
-              shownTab={shownTab}
-              onOpenReference={openReference}
-              onCloseLinked={() => select({ ...env, ...stay, ...run })}
-              onOpenThread={(runId, thread) =>
-                togglePane(runId, {
-                  thread: thread.threadId,
-                  ...(thread.environmentId === null ? {} : { env: thread.environmentId }),
-                })
-              }
-              onOpenDefinitions={() => openDefinitions(null)}
-            />
+            <>
+              {runOpen ? null : (
+                <div className="shrink-0 px-4 pt-4 empty:hidden sm:px-6">
+                  <ThreadPlans environmentId={environmentId} askersOnly={queue} />
+                </div>
+              )}
+              <WorkflowInbox
+                key={environmentId}
+                environmentId={environmentId}
+                scope={queue ? "needs-you" : "all"}
+                selectedRunId={search.run ?? null}
+                runOpen={runOpen}
+                onOpenRunDetail={openRunDetail}
+                onCloseRunDetail={closeRunDetail}
+                onOpenRun={(runId) => go({ ...env, run: runId })}
+                shownTab={shownTab}
+                onOpenReference={openReference}
+                onCloseLinked={() => select({ ...env, ...stay, ...run })}
+                onOpenThread={(runId, thread) =>
+                  togglePane(runId, {
+                    thread: thread.threadId,
+                    ...(thread.environmentId === null ? {} : { env: thread.environmentId }),
+                  })
+                }
+                onOpenDefinitions={() => openDefinitions(null)}
+              />
+            </>
           )}
         </div>
       </div>

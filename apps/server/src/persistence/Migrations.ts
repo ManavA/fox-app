@@ -582,6 +582,8 @@ const migrationEntries = [
   [213, "PageChanges", () => import("./Migrations/213_PageChanges.ts")],
   [214, "PageStartPermissions", () => import("./Migrations/214_PageStartPermissions.ts")],
   [215, "FoxShownNotes", () => import("./Migrations/215_FoxShownNotes.ts")],
+  [216, "CommanderPlans", () => import("./Migrations/216_CommanderPlans.ts")],
+  [217, "CommanderRuns", () => import("./Migrations/217_CommanderRuns.ts")],
   [218, "ScheduledTaskHistory", () => import("./Migrations/218_ScheduledTaskHistory.ts")],
   [219, "ScheduledTaskCheckChoice", () => import("./Migrations/219_ScheduledTaskCheckChoice.ts")],
 ] as const;

@@ -32,6 +32,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import * as PlanRuns from "../commander/PlanRuns.ts";
+import * as PlanStore from "../commander/PlanStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { watchDirectoryPath } from "../watchDirectoryReplacements.ts";
@@ -80,6 +82,8 @@ export class WorkflowDefinitions extends Context.Service<
     readonly save: (name: string, source: string) => Effect.Effect<WorkflowDefinitionChangeResult>;
     /** Take a file away, unless runs still need what it defines. */
     readonly remove: (name: string) => Effect.Effect<WorkflowDefinitionChangeResult>;
+    /** Look again at what runs, for a built-in workflow that is needed from now on. */
+    readonly refresh: Effect.Effect<void>;
   }
 >()("t3/workflows/WorkflowRuntime/WorkflowDefinitions") {}
 
@@ -361,6 +365,8 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
   >,
   where: string,
   kept: Effect.Effect<boolean>,
+  /** Workflows of Fox itself, which are in no file. None until something needs them. */
+  builtIn: Effect.Effect<ReadonlyArray<WorkflowDefinition>> = Effect.succeed([]),
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -376,6 +382,7 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
   let ready = Deferred.makeUnsafe<Workflows.Workflows["Service"]>();
   let engineScope: Scope.Closeable | undefined;
   let running: ReadonlyArray<WorkflowDefinition> = [];
+  let own: ReadonlyArray<WorkflowDefinition> = [];
   let imported = false;
   /** Each file and its local imports as last looked at, so one that did not change is not loaded again. */
   const seen = new Map<string, { source: string; helpers: ReadonlyMap<string, HelperSource> }>();
@@ -510,6 +517,10 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
     if (definitions._tag === "Failure") {
       return { problem: loadProblem(definitions.failure, from, name), helpers } as const;
     }
+    if (definitions.success.some((definition) => definition.name === PlanRuns.ACROSS_PROJECTS)) {
+      const message = `The name ${PlanRuns.ACROSS_PROJECTS} belongs to the workflow behind Fox's plans.`;
+      return { problem: { message, file: name }, helpers } as const;
+    }
     // Alone and with no runs to keep, a file can only be wrong by defining a version twice.
     const twice = definitionProblems([{ name, definitions: definitions.success }], [])[0];
     return twice === undefined
@@ -517,10 +528,12 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
       : ({ problem: { ...twice.problem, file: name }, helpers } as const);
   });
   /** What would run with these files, in the folder's order. */
-  const gathered = (files: ReadonlyMap<string, ReadonlyArray<WorkflowDefinition>>) =>
-    [...files]
+  const gathered = (files: ReadonlyMap<string, ReadonlyArray<WorkflowDefinition>>) => [
+    ...(own.length === 0 ? [] : [{ name: "Fox", definitions: own }]),
+    ...[...files]
       .toSorted(([left], [right]) => left.localeCompare(right))
-      .map(([name, definitions]) => ({ name, definitions }));
+      .map(([name, definitions]) => ({ name, definitions })),
+  ];
 
   // Set once `reload` exists, which it schedules again; the indirection keeps its type inferred.
   let retryLater: Effect.Effect<void> = Effect.void;
@@ -543,7 +556,10 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
     const renamed =
       misnamed.map((problem) => problem.file).join("/") !==
       wasMisnamed.map((problem) => problem.file).join("/");
-    let changed = false;
+    const needed = yield* builtIn;
+    const grew = needed.length !== own.length;
+    own = needed;
+    let changed = grew;
     for (const problem of misnamed) {
       if (!wasMisnamed.some((known) => known.file === problem.file)) {
         yield* Effect.logWarning(
@@ -624,7 +640,7 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
     }
     const taking = [...pending.keys()].filter((name) => !held.has(name));
     // An engine that did not start is tried again, as the runs it tripped on may have ended.
-    if (taking.length === 0 && !unstarted) {
+    if (taking.length === 0 && !unstarted && !grew) {
       between = standing;
       yield* report;
       return true;
@@ -907,6 +923,7 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
         remove: Effect.fn("WorkflowDefinitions.remove")(function* (name) {
           return yield* lock.withPermits(1)(remove(name));
         }),
+        refresh: Effect.asVoid(lock.withPermits(1)(reload())),
       }),
     ),
   );
@@ -946,6 +963,7 @@ export const gate = Effect.fn("WorkflowRuntime.gate")(function* <E, R>(
     remove: Effect.fn("WorkflowDefinitions.remove")(function* () {
       return yield* Effect.succeed({ changed: false, problems: [off] });
     }),
+    refresh: Effect.void,
   });
   const offContext = Context.make(Workflows.Workflows, Workflows.off).pipe(
     Context.add(WorkflowDefinitions, offDefinitions),
@@ -1077,6 +1095,7 @@ export const gate = Effect.fn("WorkflowRuntime.gate")(function* <E, R>(
           remove: Effect.fn("WorkflowDefinitions.remove")(function* (name) {
             return yield* (yield* definitions).remove(name);
           }),
+          refresh: Effect.flatMap(definitions, (files) => files.refresh),
         }),
       ),
     ),
@@ -1096,6 +1115,8 @@ export const layer = Layer.effectContext(
     const pages = Layer.succeed(WorkflowPages.WorkflowPages, yield* WorkflowPages.WorkflowPages);
     const sql = yield* SqlClient.SqlClient;
     const settings = yield* ServerSettings.ServerSettingsService;
+    const planStore = yield* PlanStore.PlanStore;
+    const planRuns = yield* PlanRuns.PlanRuns;
     const where = Option.getOrElse(override, () => config.workflowsDir);
     const changes = yield* settings.subscribeChanges;
     const gated = yield* gate(
@@ -1115,6 +1136,13 @@ export const layer = Layer.effectContext(
         sql`SELECT 1 FROM workflow_runs LIMIT 1`.pipe(
           Effect.map((rows) => rows.length > 0),
           Effect.orElseSucceed(() => true),
+        ),
+        Effect.flatMap(planStore.any, (any) =>
+          any
+            ? Effect.promise(() => import("./acrossProjects.ts")).pipe(
+                Effect.map(({ acrossProjects }) => [acrossProjects(planRuns)]),
+              )
+            : Effect.succeed([]),
         ),
       ),
       where,

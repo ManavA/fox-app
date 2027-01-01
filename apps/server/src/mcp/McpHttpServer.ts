@@ -105,6 +105,8 @@ import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
 import * as AttachmentHandlers from "./toolkits/attachment/handlers.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
 import { WorkflowToolkit } from "./toolkits/workflow/tools.ts";
+import * as CommanderHandlers from "./toolkits/commander/handlers.ts";
+import { CommanderToolkit } from "./toolkits/commander/tools.ts";
 import * as WorkflowHandlers from "./toolkits/workflow/handlers.ts";
 import * as ThreadHandlers from "./toolkits/thread/handlers.ts";
 import * as ThreadMetadataMcpService from "./ThreadMetadataMcpService.ts";
@@ -1888,6 +1890,7 @@ export const layerOrchestratorWithSwarmAdmission = layerOrchestratorToolkit.pipe
 );
 export const layerThreadToolkit = servedToolkitRegistration(ThreadToolkit, ThreadHandlers.layer);
 const layerWorkflowToolkit = servedToolkitRegistration(WorkflowToolkit, WorkflowHandlers.layer);
+const layerCommanderToolkit = servedToolkitRegistration(CommanderToolkit, CommanderHandlers.layer);
 
 export const layerMessageToolkit = servedToolkitRegistration(MessageToolkit, MessageHandlers.layer);
 
@@ -2029,6 +2032,7 @@ export const layerTools = Layer.mergeAll(
   layerOrchestratorWithSwarmAdmission,
   layerThreadToolkit,
   layerWorkflowToolkit,
+  layerCommanderToolkit,
   layerAttachmentToolkit,
   layerProjectWithSwarmAdmission,
   layerFeedbackToolkit,

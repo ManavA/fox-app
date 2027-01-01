@@ -318,6 +318,7 @@ export const make = Effect.gen(function* () {
       deleteOldToolCalls: true,
       databaseStorage: true,
       goals: true,
+      plans: true,
       otlpEndpointCheck: true,
       textGeneratorUpdates: true,
       localTextGenerator: true,

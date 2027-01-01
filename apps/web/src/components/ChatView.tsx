@@ -242,6 +242,7 @@ import {
 import { BackgroundThreadContext } from "./chat/backgroundThread";
 import { ThreadRaces } from "./chat/ThreadRaces";
 import { ThreadGoal } from "./goal/ThreadGoal";
+import { ThreadPlans } from "./commander/ThreadPlans";
 import { useCopyStart } from "./home/useCopyStart";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { useLocation, useNavigate } from "@tanstack/react-router";
@@ -5236,6 +5237,13 @@ export default function ChatView(props: ChatViewProps) {
                         environmentId={activeThreadRef.environmentId}
                         threadId={activeThreadRef.threadId}
                         onOpenThread={onOpenRelatedThreadStable}
+                      />
+                    ) : null}
+                    {isServerThread && activeThreadRef !== null ? (
+                      <ThreadPlans
+                        key={`plans:${routeThreadKey}`}
+                        environmentId={activeThreadRef.environmentId}
+                        threadId={activeThreadRef.threadId}
                       />
                     ) : null}
                     <StepBarHost threadRef={activeThreadRef} />

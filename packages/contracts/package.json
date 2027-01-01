@@ -110,6 +110,7 @@
     "./usageLimitSourceId": "./src/usageLimitSourceId.ts",
     "./vcs": "./src/vcs.ts",
     "./goal": "./src/goal.ts",
+    "./commander": "./src/commander.ts",
     "./swarm": "./src/swarm.ts",
     "./workflow": "./src/workflow.ts",
     "./workspaceFolders": "./src/workspaceFolders.ts",

@@ -98,7 +98,12 @@ export const checkName = (check: GoalCheck) =>
 const oneSpace = (text: string) => text.replace(/\s+/gu, " ").trim();
 
 /** Runs one check as the person would in a terminal in `cwd`. */
-export const runCheck = Effect.fn("GoalChecks.run")(function* (cwd: string, check: GoalCheck) {
+export const runCheck = Effect.fn("GoalChecks.run")(function* (
+  cwd: string,
+  check: GoalCheck,
+  /** The only variables the command gets. Without them it gets the server's. */
+  environment?: Readonly<Record<string, string>>,
+) {
   const started = yield* Clock.currentTimeMillis;
   const result = (
     status: GoalCheckResult["status"],
@@ -147,7 +152,8 @@ export const runCheck = Effect.fn("GoalChecks.run")(function* (cwd: string, chec
       outputMode: "truncate",
       onStdoutChunk: keep,
       onStderrChunk: keep,
-      env: { ...process.env, CI: "1", FORCE_COLOR: "0", NO_COLOR: "1" },
+      env: { ...(environment ?? process.env), CI: "1", FORCE_COLOR: "0", NO_COLOR: "1" },
+      onlyEnv: environment !== undefined,
     })
     .pipe(Effect.result);
   const output = kept.replace(/\u001b\[[0-9;?]*[A-Za-z]/gu, "");
@@ -181,6 +187,7 @@ export const failureSignature = (results: ReadonlyArray<GoalCheckResult>) =>
           .replace(/\b\d+(?:[.,]\d+)?\s*(?:ms|s|m|min|seconds?|minutes?)\b/giu, "#")
           .replace(/\b\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?\b/gu, "#")
           .replace(/\b\d{4}-\d{2}-\d{2}T?\b/gu, "#")
+          .replace(/\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/giu, "#")
           .replace(/\b(?:0x)?[0-9a-f]{8,}\b/giu, "#")
           .replace(/\/tmp\/\S+/gu, "#")
           .replace(/(duration_ms|pid)\D{0,3}[\d.]+/giu, "$1 #")
@@ -191,7 +198,7 @@ export const failureSignature = (results: ReadonlyArray<GoalCheckResult>) =>
 const TEST_FILE =
   /(?:^|\/)(?:__tests__|__snapshots__|tests?|spec|e2e|fixtures)\/|(?:^|\/)(?:test_[^/]+|[^/]+[._-](?:test|tests|spec|e2e|snap))(?:\.[^/]+)*$|(?:^|\/)conftest\.py$/iu;
 const CHECK_SETTINGS =
-  /(?:^|\/)(?:(?:vitest|vite|jest|playwright|karma|cypress|babel|eslint)\.config\.[^/]+|\.(?:eslintrc|oxlintrc|mocharc)[^/]*|tsconfig[^/]*\.json|pytest\.ini|tox\.ini|setup\.cfg|Makefile|package\.json)$/u;
+  /(?:^|\/)(?:(?:vitest|vite|jest|playwright|karma|cypress|babel|eslint|prettier|ava|nyc)\.config\.[^/]+|(?:vitest|jest)\.(?:workspace|projects|setup)[^/]*|setup-?tests?\.[^/]+|\.(?:eslintrc|oxlintrc|mocharc|prettierrc|nycrc|c8rc|coveragerc|rspec)[^/]*|biome\.jsonc?|(?:turbo|nx|deno)\.jsonc?|bunfig\.toml|tsconfig[^/]*\.json|conftest\.py|pytest\.ini|mypy\.ini|ruff\.toml|noxfile\.py|tox\.ini|setup\.cfg|phpunit\.xml[^/]*|Makefile|package\.json)$/u;
 
 /**
  * Changed files that decide whether a check passes: tests, their settings, and named files. A new
