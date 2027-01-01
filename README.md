@@ -2,12 +2,12 @@
 
 # Fox
 
-Fox is a free, open source desktop app that runs **your own** Claude Code, Codex, DeepSeek, OpenCode and other agents side by side. It works with the accounts and subscriptions you already have. Your agents can split a big job as a swarm, and they share one code graph and memory, kept on your own computers.
+Fox is a free, open source desktop app that runs **your own** Claude Code, Codex, DeepSeek, OpenCode and other agents side by side. Each agent runs in its own app (its native harness), with its own tools, settings and sign-in, on the accounts and subscriptions you already have. Your agents can split a big job as a swarm, and they share one code graph and memory, kept on your own computers.
 
 Fox is in beta on Mac and Linux. [Help us test it or build it](#help-test-or-build-fox).
 
 - **Multi-agent.** Up to four panes in a tab, with agents and terminals next to each other. Zoom one while the others run. They keep working when you close the window, and **Needs you** lists the ones that wait for an answer.
-- **Your own agents.** Fox starts the Claude Code or Codex you have installed and uses the sign-in you already made. Most agents need no API key, and Fox adds no charge of its own.
+- **Your own agents, in their own harness.** Claude runs in Claude Code and GPT runs in Codex. Fox starts the copy you have installed and uses the sign-in you already made. Most agents need no API key, and Fox adds no charge of its own.
 - **Swarms.** A lead splits the job between 1 to 64 workers, each on its own branch and folder copy. Message one worker or the whole group, and see where branches overlap before you merge.
 - **Shared memory.** Every agent can look up callers in the code graph and the reasons behind earlier decisions.
 - **Self-improving.** With learning on, a failed check becomes a suggested rule for later chats. No agent gets it until you approve it. [How learning works](#recursive-learning-and-self-improvement)
