@@ -1,0 +1,127 @@
+import Foundation
+
+/// What an address of a computer is, nearest first.
+package enum RouteKind: Int, Sendable {
+  case here, lan, tailscale, vpn, other
+
+  package init(_ base: URL) {
+    let host = (base.host ?? "").lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]."))
+    let parts = host.split(separator: ".", omittingEmptySubsequences: false).compactMap { UInt8($0) }
+    if host == "localhost" || host == "::1" || parts.count == 4 && parts[0] == 127 { self = .here }
+    else if host.hasSuffix(".ts.net") || host.hasPrefix("fd7a:115c:a1e0:") { self = .tailscale }
+    else if parts.count == 4 {
+      switch (parts[0], parts[1]) {
+      case (100, 64...127): self = .vpn
+      case (10, _), (192, 168), (169, 254), (172, 16...31): self = .lan
+      default: self = .other
+      }
+    } else if host.contains(":") {
+      let first = host.split(separator: ":", omittingEmptySubsequences: false).first.flatMap { UInt16($0, radix: 16) } ?? 0
+      self = first & 0xfe00 == 0xfc00 || first & 0xffc0 == 0xfe80 ? .lan : .other
+    } else {
+      self = [".local", ".lan", ".home.arpa"].contains(where: host.hasSuffix) || !host.contains(".") ? .lan : .other
+    }
+  }
+
+  private var rank: Int { self == .vpn ? RouteKind.tailscale.rawValue : rawValue }
+
+  /// A new address goes before others of its kind. One that is saved already keeps its place.
+  package static func adding(_ base: URL, to routes: [URL]) -> [URL] {
+    if let index = routes.firstIndex(where: { same($0, base) }) {
+      var next = routes
+      next[index] = base
+      return next
+    }
+    let rank = RouteKind(base).rank
+    var next = routes
+    next.insert(base, at: routes.firstIndex { RouteKind($0).rank >= rank } ?? routes.count)
+    return next
+  }
+
+  package static func same(_ a: URL, _ b: URL) -> Bool {
+    func key(_ url: URL) -> String {
+      let scheme = url.scheme?.lowercased() ?? ""
+      return [scheme, url.host?.lowercased() ?? "", String(url.port ?? (scheme == "https" ? 443 : 80)),
+        url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))].joined(separator: "|")
+    }
+    return key(a) == key(b)
+  }
+}
+
+package struct RouteState: Equatable, Sendable {
+  package var active: URL?
+  package var refused = Set<URL>()
+  package init(active: URL? = nil, refused: Set<URL> = []) {
+    self.active = active
+    self.refused = refused
+  }
+}
+
+extension RemoteServer {
+  /// Uses the first of these addresses at which the computer answers.
+  package convenience init(routes bases: [URL], model: FoxModel, expectedEnvironmentID: String, store: any SessionStore) throws {
+    let routes = try bases.map { try Self.route($0, expectedEnvironmentID, store) }
+    guard let first = routes.first else { throw FoxClientError.invalidEndpoint }
+    self.init(link: Link(auth: first, model: model, routes: routes), expectedID: expectedEnvironmentID)
+  }
+
+  private static func route(_ base: URL, _ id: String, _ store: any SessionStore) throws -> SignIn {
+    SignIn(try Endpoint(base: base, credential: .stored), expectedID: id, store: store)
+  }
+
+  package func routeState() async -> RouteState { await link.link.routeState }
+
+  /// False when this connection has ended and a new one is needed.
+  package func changeRoutes(_ bases: [URL], renewed: URL? = nil, environmentID: String, store: any SessionStore) async throws -> Bool {
+    let fresh = try bases.map { try Self.route($0, environmentID, store) }
+    return await link.link.changeRoutes(fresh, renewed: renewed)
+  }
+
+  /// Pairs one more address of a computer that is known already. Another computer never sees the code of the link.
+  package static func pairRoute(_ link: URL, environmentID: String, store: any SessionStore) async throws -> URL {
+    let endpoint = try Endpoint(link: link)
+    let (socket, _) = try await SignIn(endpoint, expectedID: environmentID, store: store).open()
+    socket.cancel()
+    return endpoint.base
+  }
+}
+
+extension Link {
+  /// How long the preferred addresses may stay silent before another one that answers is used.
+  static let patience = Duration.milliseconds(1200)
+
+  func openFirstRoute() async throws -> (URLSessionWebSocketTask, ServerInfo) {
+    let routes = routes
+    return try await withThrowingTaskGroup(of: (Int, Bool).self) { group in
+      defer { group.cancelAll() }
+      for (index, route) in routes.enumerated() { group.addTask { (index, await route.answers()) } }
+      group.addTask {
+        try? await Task.sleep(for: Self.patience)
+        return (-1, true)
+      }
+      var answers = [Int: Bool](), tried = Set<Int>(), patient = true
+      func next() -> Int? {
+        for index in routes.indices where !tried.contains(index) {
+          if answers[index] == true { return index }
+          if answers[index] == nil, patient { return nil }
+        }
+        return nil
+      }
+      while answers.count < routes.count, let (answered, yes) = try await group.next() {
+        if answered < 0 { patient = false } else { answers[answered] = yes }
+        while let index = next() {
+          tried.insert(index)
+          let route = routes[index]
+          do {
+            let opened = try await route.open()
+            use(route)
+            return opened
+          } catch FoxClientError.needsPairing { refuse(route) }
+          catch FoxClientError.incompatibleServer(let version) { throw FoxClientError.incompatibleServer(version) }
+          catch { try Task.checkCancellation() }
+        }
+      }
+      throw routes.allSatisfy({ refused.contains($0.base) }) ? FoxClientError.needsPairing : .disconnected
+    }
+  }
+}

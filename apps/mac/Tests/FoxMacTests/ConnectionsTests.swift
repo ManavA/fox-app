@@ -423,6 +423,7 @@ extension JSONValue {
   override var attachedSheet: NSWindow? { held }
   override func beginSheet(_ sheet: NSWindow, completionHandler: ((NSApplication.ModalResponse) -> Void)? = nil) { held = sheet }
   override func endSheet(_ sheet: NSWindow) { held = nil }
+  override func endSheet(_ sheet: NSWindow, returnCode: NSApplication.ModalResponse) { held = nil }
 
   private func all(_ view: NSView?) -> [NSView] { view.map { [$0] + $0.subviews.flatMap(all) } ?? [] }
   var texts: [String] { all(held?.contentView).compactMap { ($0 as? NSTextField)?.stringValue } }

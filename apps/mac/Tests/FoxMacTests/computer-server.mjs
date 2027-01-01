@@ -203,8 +203,10 @@ const http = NodeHttp.createServer((incoming, response) => {
     });
     return;
   }
-  if (path === "/oauth/token")
+  if (path === "/oauth/token") {
+    log.push({ tag: "oauth.token", payload: {} });
     return reply(200, { access_token: "fixture", token_type: "DPoP", expires_in: 3600 });
+  }
   return reply(404, {});
 });
 const sockets = new WebSocketServer({ server: http });

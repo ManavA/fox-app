@@ -162,6 +162,7 @@ import FoxKit
   var pairedSessionStore: (any WorkspaceKeyStore)?
   var askPlain: @MainActor (URL, NSWindow, @escaping () -> Void) -> Void = PlainAddress.ask
   var pairedServers: [String: RemoteServer] = [:]
+  var routeStates: [String: RouteState] = [:]
   var pairedPermissions: [String: Set<String>] = [:]
   var disconnect: (() -> Void)?
   #if !FOX_STORE
@@ -632,6 +633,7 @@ import FoxKit
   func connection(_ state: ConnectionState) {
     let w = workspace
     let wasConnected = w.connected, wasKnown = w.connected && w.serverInfo != nil
+    if let remote = w.server as? RemoteServer, keepsRoutes(homeID) { followRoutes(of: homeID, remote) }
     if case .ready(let info) = state {
       workspace.serverInfo = info
       if let remote = w.server as? RemoteServer { followLines(of: remote, info, "") }

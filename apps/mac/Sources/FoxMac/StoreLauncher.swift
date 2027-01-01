@@ -255,7 +255,7 @@
           } else if let previous {
             base = previous.base
             server = try RemoteServer(
-              base: base, credential: .stored, model: model,
+              routes: Application.startRoutes(of: previous), model: model,
               expectedEnvironmentID: previous.environmentID, store: store)
           } else {
             return

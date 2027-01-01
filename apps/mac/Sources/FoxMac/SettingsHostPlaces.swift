@@ -178,7 +178,9 @@ extension Settings {
     }
     let version = environment?["serverVersion"]?.string.map { "Fox " + $0 }
     rows.item("Address", [target.address, version].compactMap { $0 }.joined(separator: " · "), controls: leave)
+    if app?.keepsRoutes(target.id) == true { routeRows(host, target.id, name: name) }
     if let pair { sharedWork(host, pair, name: name, removes: !mayLeave) }
+    if target.id == host.target?.id { relayRows(host, access(host, on: target).live?.paired ?? host.answer("pairing.subscribe")) }
   }
 
   private func pairedComputer(_ host: HostPage, _ pair: JSONValue) {

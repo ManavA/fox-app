@@ -104,6 +104,7 @@ extension WireDescriptor {
 
 actor SignIn {
   private let endpoint: Endpoint
+  nonisolated var base: URL { endpoint.base }
   private let session: URLSession
   private var grant: SessionGrant?
   private let store: (any SessionStore)?
@@ -340,6 +341,11 @@ actor SignIn {
     let identity: Session = try await fetch("api/auth/session", token: token)
     guard identity.authenticated else { throw FoxClientError.needsPairing }
     return (identity, try await fetch("api/auth/websocket-ticket/rpc", token: token))
+  }
+  /// Whether this computer answers here. Sends nothing but the question.
+  func answers() async -> Bool {
+    let descriptor: WireDescriptor? = try? await fetch(".well-known/t3/environment")
+    return descriptor.map { environment == nil || $0.environmentId == environment } == true
   }
   func open() async throws -> (URLSessionWebSocketTask, ServerInfo) {
     let descriptor: WireDescriptor = try await fetch(".well-known/t3/environment")

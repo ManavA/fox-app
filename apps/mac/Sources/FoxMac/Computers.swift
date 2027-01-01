@@ -39,6 +39,8 @@ struct ComputerRecord: Codable, Equatable {
   var customName: String?
   var paused: Bool?
   var importedDrafts: Bool?
+  /// Every address, preferred first. Nil while there is only the one it was paired with.
+  var routes: [URL]?
 }
 
 /// The messages of recently opened chats. They stay readable while their computer is away.
