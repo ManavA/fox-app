@@ -35,7 +35,7 @@ enum MenuEntry: ExpressibleByStringLiteral, Sendable {
       .sub("Changes", ["Changes", "-"] + ChangesScope.allCases.map { .command("Changes: " + $0.rawValue) }
         + ["-", "Unified Diff", "Side-by-Side Diff", "-", "Changes Actions…"]),
       "Files",
-      .sub("Pages", ["Paired computers", "Pull requests", "Issues", "Project Issues…", "Usage", "FoxDB"]), "-",
+      .sub("Pages", ["Paired computers", "Pull requests", "Issues", "Project Issues…", "Workflows", "Usage", "FoxDB"]), "-",
       "Larger Text", "Smaller Text", "Actual Size",
     ]),
     ("Chat", [

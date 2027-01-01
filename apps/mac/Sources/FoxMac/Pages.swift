@@ -565,7 +565,7 @@ class PageDetail: Surface {
   func appeared() {}
 }
 
-enum PageKind: CaseIterable { case pulls, issues }
+enum PageKind: CaseIterable { case pulls, issues, workflows }
 
 extension Workspace {
   var pageSources: [PageSource] {
@@ -607,6 +607,7 @@ extension Workspace {
     switch kind {
     case .pulls: return PullRequestsPage(s, workspace: self, sources: sources, cache: pageCache)
     case .issues: return IssuesPage(s, workspace: self, sources: sources, cache: pageCache)
+    case .workflows: return WorkflowsPage(s, workspace: self, sources: sources, cache: nil)
     }
   }
 
