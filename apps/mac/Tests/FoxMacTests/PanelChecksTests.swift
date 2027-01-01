@@ -190,6 +190,32 @@ import Testing
       "kind": .string("one_password"), "label": .string("Team"), "config": .object(["account": .string("team")])])])])
     await fixture.open(.secrets)
     #expect(fixture.texts.contains("Team") && fixture.texts.contains("1Password"))
-    #expect(fixture.views(NSButton.self).contains { $0.accessibilityLabel()?.contains("Remove") == true })
+    let window = SheetWindow(fixture.settings)
+    func press(_ title: String) throws {
+      try #require(fixture.views(ActionButton.self).first { $0.title == title }, "\(title)").performClick(nil)
+    }
+    func sent(_ count: Int) async throws -> JSONValue? {
+      for _ in 0..<300 {
+        if await fixture.host.requests("server.updateSettings").count >= count { break }
+        try await Task.sleep(for: .milliseconds(10))
+      }
+      let all = await fixture.host.requests("server.updateSettings")
+      #expect(all.count == count)
+      return all.last?["patch"]?["secretProviders"]
+    }
+    try press("Add provider")
+    let form = try #require(window.attachedSheet?.contentView)
+    for (name, words) in [("Name", "Home"), ("1Password account", "family")] {
+      try #require(pageViews(form).compactMap { $0 as? NSTextField }
+        .first { $0.isEditable && $0.accessibilityLabel() == name }).stringValue = words
+    }
+    try window.press("Save")
+    let added = try #require(try await sent(1)?.fields.values.first)
+    #expect(added["label"] == .string("Home") && added["kind"] == .string("one_password") && added["config"]?["account"] == .string("family"))
+    for _ in 0..<50 { await Task.yield() }
+    try await Task.sleep(for: .milliseconds(100))
+    try #require(fixture.views(ActionButton.self).first { $0.title == "Remove" && $0.isEnabled }).performClick(nil)
+    try window.press("Remove provider")
+    #expect(try await sent(2)?.fields.values.first == .null)
   }
 }

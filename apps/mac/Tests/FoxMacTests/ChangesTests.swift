@@ -1,6 +1,6 @@
 #if !FOX_STORE
   import AppKit
-  import FoxKit
+  @testable import FoxKit
   import Testing
 
   @testable import FoxMac
@@ -115,6 +115,37 @@
       handle.resize?(handle.ratio - 20 / handle.axisLength)
       workspace.layoutSubtreeIfNeeded()
       #expect(abs(panel.frame.width - old - 20) <= 1)
+    }
+  }
+
+  @MainActor @Test func stagedAndUnstagedShowTheirOwnFilesAndLines() async throws {
+    let fixture = try GitFixture()
+    defer { fixture.remove() }
+    for name in ["river.txt", "scale.txt"] { try fixture.write(name, "old\n") }
+    try fixture.git(["add", "."])
+    try fixture.git(["commit", "-qm", "Start"])
+    try fixture.write("river.txt", "ready\n")
+    try fixture.git(["add", "river.txt"])
+    try fixture.write("scale.txt", "later\n")
+    let index = LocalGitIndex(root: fixture.root, branch: "main", homeOverride: fixture.home)
+    let checkout = try JSONDecoder().decode(Checkout.self, from: Data("""
+      {"isRepo":true,"hasPrimaryRemote":false,"isDefaultRef":true,"refName":"main","hasUpstream":false,"hasWorkingTreeChanges":true,
+       "aheadCount":0,"behindCount":0,"workingTree":{"files":[{"path":"river.txt","insertions":1,"deletions":1},
+       {"path":"scale.txt","insertions":1,"deletions":1}]}}
+      """.utf8))
+    let stage = PanelStage()
+    stage.w.inspectChanges()
+    let panel = try #require(stage.inspector(.changes))
+    try await panelWait("No checkout") { panel.checkoutStatus != nil && !panel.busy }
+    for (scope, file, line) in [(ChangesScope.staged, "river.txt", "+ready"), (.unstaged, "scale.txt", "+later")] {
+      panel.setScope(scope)
+      try await panelWait("Still loading") { !panel.busy && panel.status.stringValue == "This scope requires access to the local Git index." }
+      panel.localIndex = index
+      panel.staged = try index.stagedPaths()
+      panel.unstagedPaths = try index.unstagedPaths()
+      panel.render(checkout)
+      #expect(panel.inlineDiff.files.map(\.path) == [file])
+      try await panelWait("No lines of \(file)") { panel.inlineDiff.patches[file]?.contains(line) == true }
     }
   }
 
