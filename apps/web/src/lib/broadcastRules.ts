@@ -17,10 +17,10 @@ export const broadcastRules = new RegExp(
     /[\w.+%-]{1,64}@[\w.-]+\.[a-z]{2,}/.source,
     `(?<![\\w.])(?<!\\bversion )(?<!/(?=\\d{1,3}\\.0\\.0\\.0\\b))(?:${octet}\\.){3}${octet}(?!\\w|\\.\\d)`,
     /(?<!\w)(?:[\da-f]{2}:){5}[\da-f]{2}(?!\w)/.source,
-    /(?<!\w)(?=[\da-f:]*\d)(?:(?:[\da-f]{1,4}:){7}[\da-f]{1,4}|(?=[\da-f:]*::)[\da-f]{0,4}(?::[\da-f]{0,4}){2,7})(?!\w)/
+    /(?<!\w)(?:(?:[\da-f]{1,4}:){7}[\da-f]{1,4}|(?=[\da-f:]*::)[\da-f]{0,4}(?::[\da-f]{0,4}){2,7})(?!\w)/
       .source,
     /\b(?:sk[-_]|gh[pousr]_|github_pat_|glpat-|xox[baprs]-|AIza|AKIA|npm_|hf_)[\w-]{8,}/.source,
-    /\bbearer\s+(?!tokens?\b|auth)[\w.+/%=~-]{6,}/.source,
+    /\bbearer\s+(?!tokens?\b)[\w.+/%=~-]{6,}/.source,
     `${secretName}["']?[ \\t]*(?::=|=>|[:=])[ \\t]*(?:"[^"\\n]+"|'[^'\\n]+'|${onlyTypes}(?=[^\\s"'\`<>]*\\w)[^\\s"'\`<>]+)`,
     /(?:US\$|[€£])\s?\d[\d,.\u00a0\u202f]*|\$\s?\d(?:[\d,.\u00a0\u202f]*\d|(?=(?:k|m|bn)\b|\s(?:million|billion|thousand|usd|per|an?)\b))/
       .source,

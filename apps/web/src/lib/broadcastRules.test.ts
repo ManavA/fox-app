@@ -89,6 +89,13 @@ describe("broadcast rules", () => {
     expect(found("ping ::1 and host/192.0.2.1:80")).toEqual(["::1", "192.0.2.1"]);
   });
 
+  it.each([
+    ["Connected to ::dead", "Connected to •••"],
+    ["Authorization: Bearer authExample123", "Authorization: •••"],
+  ])("hides private text in %s", (text, masked) => {
+    expect(maskBroadcastPlainText(text)).toBe(masked);
+  });
+
   it("replaces what it finds in plain text", () => {
     expect(maskBroadcastPlainText("Mail kim@example.org from 192.0.2.1")).toBe("Mail ••• from •••");
     expect(maskBroadcastPlainText("Nothing here")).toBe("Nothing here");
