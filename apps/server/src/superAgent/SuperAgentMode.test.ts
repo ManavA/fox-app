@@ -5,11 +5,13 @@ import type {
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import { ServerConfig } from "../config.ts";
 import * as DesktopComputerChannel from "../computerControl/DesktopComputerChannel.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SuperAgentMode from "./SuperAgentMode.ts";
@@ -21,6 +23,7 @@ const setup = Effect.fnUntraced(function* (
     readonly untilQuit?: true;
     readonly available?: boolean;
     readonly maxRuntimeMode?: "auto" | "full-access";
+    readonly files?: Set<string>;
   } = {},
 ) {
   const { kept = false, click = true, untilQuit, available = true, maxRuntimeMode } = options;
@@ -29,6 +32,7 @@ const setup = Effect.fnUntraced(function* (
   const base = yield* ServerSettings.ServerSettingsService.pipe(
     Effect.provide(ServerSettings.layerTest()),
   );
+  const files = options.files ?? new Set<string>();
   const mode = yield* SuperAgentMode.make.pipe(
     Effect.provide(
       Layer.mergeAll(
@@ -47,6 +51,12 @@ const setup = Effect.fnUntraced(function* (
               });
             }),
         }),
+        FileSystem.layerNoop({
+          exists: (path) => Effect.succeed(files.has(path)),
+          writeFileString: (path) => Effect.sync(() => void files.add(path)),
+          remove: (path) => Effect.sync(() => void files.delete(path)),
+        }),
+        Layer.succeed(ServerConfig, { stateDir: "/state" } as never),
         Layer.succeed(ServerSettings.ServerSettingsService, {
           ...base,
           ...(maxRuntimeMode === undefined
@@ -62,7 +72,7 @@ const setup = Effect.fnUntraced(function* (
       ),
     ),
   );
-  return { mode, events, sent };
+  return { mode, events, sent, files };
 });
 
 it.effect("is off until the person says yes, and off again at once", () =>
@@ -120,5 +130,65 @@ it.effect("does not hold agents up when the desktop app never answers", () =>
     const reading = yield* Effect.forkChild(mode.active, { startImmediately: true });
     yield* TestClock.adjust("5 seconds");
     expect(yield* Fiber.join(reading)).toBe(false);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("stays off after every restart when it was turned off without the desktop app", () =>
+  Effect.gen(function* () {
+    // A background server that the app only joined has no pipe to it.
+    const first = yield* setup({ available: false });
+    expect((yield* first.mode.turnOff).on).toBe(false);
+    for (let start = 0; start < 2; start++) {
+      const next = yield* setup({ kept: true, files: first.files });
+      expect(yield* next.mode.active).toBe(false);
+      expect(next.sent).toEqual([{ type: "forgetSuperAgent" }]);
+      // The app can find its kept yes later, when it has the key.
+      yield* PubSub.publish(next.events, { type: "superAgent", on: true, asked: false });
+      yield* Effect.yieldNow;
+      expect(yield* next.mode.active).toBe(false);
+    }
+    const again = yield* setup({ files: first.files });
+    expect((yield* again.mode.turnOn).on).toBe(true);
+    const last = yield* setup({ kept: true, files: first.files });
+    expect(yield* last.mode.active).toBe(true);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a turn off wins over a question that is still open", () =>
+  Effect.gen(function* () {
+    const { mode, events, sent } = yield* setup({ kept: "silent" });
+    yield* TestClock.adjust("5 seconds");
+    const asking = yield* Effect.forkChild(mode.turnOn, { startImmediately: true });
+    yield* mode.turnOff;
+    yield* PubSub.publish(events, { type: "superAgent", on: true, asked: true });
+    expect((yield* Fiber.join(asking)).on).toBe(false);
+    yield* Effect.yieldNow;
+    expect(yield* mode.active).toBe(false);
+    expect(sent.at(-1)).toEqual({ type: "forgetSuperAgent" });
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a yes counts when the page that asked is gone", () =>
+  Effect.gen(function* () {
+    const { mode, events } = yield* setup({ kept: "silent" });
+    yield* TestClock.adjust("5 seconds");
+    const asking = yield* Effect.forkChild(mode.turnOn, { startImmediately: true });
+    yield* Fiber.interrupt(asking);
+    yield* PubSub.publish(events, { type: "superAgent", on: true, asked: true });
+    yield* Effect.yieldNow;
+    expect(yield* mode.active).toBe(true);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("an off of the desktop app counts at once, and its later yes counts again", () =>
+  Effect.gen(function* () {
+    const { mode, events, files } = yield* setup({ kept: true });
+    expect(yield* mode.active).toBe(true);
+    files.add("/state/super-agent-off");
+    yield* PubSub.publish(events, { type: "superAgent", on: false, asked: false });
+    yield* Effect.yieldNow;
+    expect(yield* mode.active).toBe(false);
+    expect((yield* mode.turnOn).on).toBe(true);
+    expect(files.size).toBe(0);
   }).pipe(Effect.scoped),
 );
