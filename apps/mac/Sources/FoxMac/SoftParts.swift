@@ -16,7 +16,7 @@ extension Style {
     _ text: String, _ points: CGFloat, _ weight: NSFont.Weight = .regular, muted: Bool = false,
     wraps: Bool = false
   ) -> NSTextField {
-    let field = wraps ? NSTextField(wrappingLabelWithString: text) : NSTextField(labelWithString: text)
+    let field = wraps ? MaskingLabel(wrappingLabelWithString: text) : MaskingLabel(labelWithString: text)
     field.font = soft(points, weight)
     field.textColor = muted ? self.muted : self.text
     field.isSelectable = false

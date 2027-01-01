@@ -33,8 +33,8 @@ final class ScheduleOptions: Surface, NSTextFieldDelegate {
     asleep = choice("If the computer was asleep", Self.sleeps, sleeps)
     when = choice("Start the agent", Self.moments, task?["gateWhen"]?.string)
     tryButton = SoftButton(NativeStrings.text("Try the check now"), .second, style: style, height: 26) {}
-    result = NSTextField(wrappingLabelWithString: "")
-    hint = NSTextField(wrappingLabelWithString: NativeStrings.text("Runs before each scheduled run. The agent starts only if it exits 0."))
+    result = MaskingLabel(wrappingLabelWithString: "")
+    hint = MaskingLabel(wrappingLabelWithString: NativeStrings.text("Runs before each scheduled run. The agent starts only if it exits 0."))
     labels = ["If the computer was asleep", "Check before the run", "Start the agent"].map {
       style.label(NativeStrings.text($0), -1, style.muted, .medium)
     }
@@ -239,7 +239,7 @@ final class ScheduleHistoryList: Surface {
     rows = lines.map { line in
       let text = style.label(line.text, -1, line.failed ? style.red : style.text)
       let detail = line.detail.map { words in
-        let label = NSTextField(wrappingLabelWithString: words)
+        let label = MaskingLabel(wrappingLabelWithString: words)
         label.font = style.font(-2)
         label.textColor = style.muted
         return label

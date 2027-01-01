@@ -3,7 +3,14 @@
   import AVFoundation
   import UserNotifications
 
+  /// What can keep a switch of a person from counting.
+  struct PermissionTrouble: Equatable {
+    var managed = false
+    var otherCopy: String?
+  }
+
   @MainActor protocol FirstRunPermissionHelping: AnyObject {
+    func trouble() async -> PermissionTrouble
     func states() async -> [String: String]
     func allow(_ id: String, onward: Bool)
     func leave()
@@ -14,6 +21,7 @@
   }
 
   extension FirstRunPermissionHelping {
+    func trouble() async -> PermissionTrouble { PermissionTrouble() }
     func walk(_ plan: [String], from id: String?) {}
     func opensSettings(_ id: String, state: String?) -> Bool {
       ["accessibility", "screen-recording", "full-disk-access"].contains(id) || state == "Refused"
@@ -73,6 +81,9 @@
         let status = AVCaptureDevice.authorizationStatus(for: .audio)
         return (status == .authorized, status == .denied || status == .restricted)
       }
+      /// A profile of an organization forbids the microphone, so no switch of a person helps.
+      var microphoneManaged: () -> Bool = { AVCaptureDevice.authorizationStatus(for: .audio) == .restricted }
+      var trouble: () async -> PermissionTrouble = { PermissionTrouble() }
       var askNotifications: () async -> Void = {
         _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge])
       }
@@ -87,6 +98,7 @@
 
       static var live: Self {
         var system = Self()
+        system.trouble = { await PermissionTrouble.look() }
         system.firstCapture = { helper in
           let child = Process()
           child.executableURL = helper
@@ -200,16 +212,21 @@
       func label(_ answer: (granted: Bool, refused: Bool)) -> String { answer.refused ? "Refused" : label(answer.granted) }
       var states = [
         "accessibility": answers?.part == true ? "Some apps" : label(answers?.accessibility), "screen-recording": label(answers?.screen),
-        "full-disk-access": label(answers?.disk), "notifications": label(notifications), "microphone": label(microphone),
+        "full-disk-access": label(answers?.disk), "notifications": label(notifications),
+        "microphone": microphone.refused && system.microphoneManaged() ? "Managed" : label(microphone),
       ]
       if let missing, states[missing] == "Not granted" { states[missing] = "Not in the list" }
       return states
     }
 
+    func trouble() async -> PermissionTrouble { await system.trouble() }
+
     static func hint(_ row: Row, state: String?, waits: Bool, plus: Bool) -> String? {
       switch state {
       case "Some apps": "Fox may use only some apps"
       case "Not in the list": "Fox is not in the list yet"
+      case "Refused": "You said no before."
+      case "Managed": "An organization manages this Mac. Only your administrator can allow it."
       default:
         if !waits { nil } else if !plus || !row.usesList { "Waiting for you in System Settings" }
         else { row.id == "screen-recording" ? "Turn on the switch for Fox" : plusLine }
@@ -315,7 +332,7 @@
           [
             "id": row.id, "source": row.source, "name": row.name, "purpose": row.purpose,
             "symbol": row.symbol, "page": row.page, "granted": states[row.id] == "Granted",
-            "refused": states[row.id] == "Refused", "optional": row.id == "microphone",
+            "refused": ["Refused", "Managed"].contains(states[row.id]), "optional": row.id == "microphone",
             "listed": plus && row.id == "screen-recording", "text": plus ? Self.steps(row.id) : [:],
           ] as [String: Any]
         },
@@ -417,7 +434,7 @@
     /// The person can also turn the switch in System Settings, and macOS tells nobody.
     private func reread(_ id: String, for card: Card) async {
       let answer = id == "notifications" ? await system.notifications() : system.microphone()
-      let state = answer.refused ? "Refused" : answer.granted ? "Granted" : "Not granted"
+      let state = answer.refused ? id == "microphone" && system.microphoneManaged() ? "Managed" : "Refused" : answer.granted ? "Granted" : "Not granted"
       guard self.card === card, card.states[id] != state else { return }
       card.states[id] = state
       send(["type": "state", "id": id, "granted": answer.granted, "refused": answer.refused], to: card)
@@ -585,6 +602,35 @@
         try? JSONDecoder().decode(
           Answers.self, from: output.fileHandleForReading.readDataToEndOfFile())
       }.value
+    }
+  }
+
+  extension PermissionTrouble {
+    static func isManaged(_ enrollment: String) -> Bool { enrollment.contains(/(?m)^MDM enrollment:\s*Yes/) }
+
+    @MainActor static func look() async -> Self {
+      let app = Bundle.main.bundleURL.resolvingSymlinksInPath().path
+      let copies = Bundle.main.bundleIdentifier.map { NSWorkspace.shared.urlsForApplications(withBundleIdentifier: $0) } ?? []
+      let other = copies.map { $0.resolvingSymlinksInPath().path }.first { $0 != app && !$0.contains("/.") }
+      let enrollment = await Task.detached {
+        let profiles = Process(), output = Pipe()
+        profiles.executableURL = URL(filePath: "/usr/bin/profiles")
+        profiles.arguments = ["status", "-type", "enrollment"]
+        profiles.standardOutput = output
+        profiles.standardError = FileHandle.nullDevice
+        guard (try? profiles.run()) != nil else { return "" }
+        return String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+      }.value
+      return Self(managed: isManaged(enrollment), otherCopy: other)
+    }
+
+    /// What helps when Fox is missing in a list, or its switch does not count.
+    @MainActor func advice(plus: Bool) -> String {
+      if managed { return NativeStrings.text("An organization manages this Mac. If the switch is gray, only your administrator can allow Fox.") }
+      if let otherCopy {
+        return NativeStrings.format("The list may have another Fox, from %@. Select Fox in the list, press −, then add this Fox from Finder.", otherCopy)
+      }
+      return NativeStrings.text(plus ? "Press + below the list and choose Fox, or drag it there from Finder." : "Drag Fox from Finder into the list, then switch it on.")
     }
   }
 #endif

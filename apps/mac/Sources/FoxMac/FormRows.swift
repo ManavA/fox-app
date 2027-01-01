@@ -31,7 +31,7 @@ class FormRows: Surface {
 
   @discardableResult
   func note(_ text: String = "", when shown: @escaping () -> Bool = { true }) -> NSTextField {
-    let label = NSTextField(wrappingLabelWithString: text.isEmpty ? "" : NativeStrings.text(text))
+    let label = MaskingLabel(wrappingLabelWithString: text.isEmpty ? "" : NativeStrings.text(text))
     label.font = style.font(-2)
     label.textColor = style.muted
     label.isSelectable = false
@@ -54,10 +54,19 @@ class FormRows: Surface {
     inner.changed = { [weak self] in self?.refresh() }
   }
 
-  func field(_ title: String, value: String = "", hint: String = "", secure: Bool = false, name: String? = nil) -> NSTextField {
-    let input = secure ? NSSecureTextField(string: value) : LiteralTextField(string: value)
-    input.cell = secure ? SettingsSecretCell(textCell: value) : ProjectNameCell(textCell: value)
-    input.isEditable = true
+  func field(
+    _ title: String, value: String = "", hint: String = "", secure: Bool = false, name: String? = nil, sensitiveOutput: Bool = false
+  ) -> NSTextField {
+    let input: NSTextField
+    if sensitiveOutput {
+      let output = MaskingLabel(labelWithString: value)
+      output.masksEntireValue = true
+      input = output
+    } else {
+      input = secure ? NSSecureTextField(string: value) : LiteralTextField(string: value)
+      input.cell = secure ? SettingsSecretCell(textCell: value) : ProjectNameCell(textCell: value)
+    }
+    input.isEditable = !sensitiveOutput
     input.isSelectable = true
     input.isBezeled = false
     input.drawsBackground = false

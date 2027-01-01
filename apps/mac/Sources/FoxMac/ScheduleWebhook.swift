@@ -6,7 +6,7 @@ final class WebhookAddressRow: FormRows {
   private let task: String
   private let base: String?
   private let host: (any ProjectSettingsHost)?
-  private lazy var address = field("Webhook URL")
+  private lazy var address = field("Webhook URL", sensitiveOutput: true)
   private let copy: SoftButton, replace: SoftButton
   private let hint: NSTextField, problem: NSTextField
   var pasteboard = NSPasteboard.general
@@ -19,10 +19,9 @@ final class WebhookAddressRow: FormRows {
     self.host = host
     copy = SoftButton(NativeStrings.text("Copy"), .second, style: style, height: 26) {}
     replace = SoftButton(NativeStrings.text("Rotate"), .second, style: style, height: 26) {}
-    hint = NSTextField(wrappingLabelWithString: "")
-    problem = NSTextField(wrappingLabelWithString: "")
+    hint = MaskingLabel(wrappingLabelWithString: "")
+    problem = MaskingLabel(wrappingLabelWithString: "")
     super.init(style)
-    address.isEditable = false
     address.font = style.font(-1, mono: true)
     copy.setAccessibilityLabel(NativeStrings.text("Copy webhook URL"))
     replace.setAccessibilityLabel(NativeStrings.text("Rotate this webhook URL?").trimmingCharacters(in: CharacterSet(charactersIn: "?？¿ ")))
@@ -345,7 +344,7 @@ final class WebhookDeliveries: Surface {
   private let host: any ProjectSettingsHost
   private let style: Style
   private let scroll = OverlayScroll(), content = Surface()
-  private let text = NSTextView.scrollableTextView()
+  private let text = OverlayScroll.forText()
   let note: NSTextField
   private let refresh: SoftButton, leave: SoftButton
   private(set) var rows = [Row]()
@@ -358,7 +357,7 @@ final class WebhookDeliveries: Surface {
     self.task = task
     self.host = host
     self.style = style
-    note = NSTextField(wrappingLabelWithString: "")
+    note = MaskingLabel(wrappingLabelWithString: "")
     refresh = SoftButton(NativeStrings.text("Refresh"), .second, style: style, height: 26) {}
     leave = SoftButton(NativeStrings.text("Back"), .second, style: style, height: 26) {}
     super.init(frame: .zero)
@@ -401,7 +400,7 @@ final class WebhookDeliveries: Surface {
     case "rejected_signature": NativeStrings.text("Bad signature")
     case "disabled": NativeStrings.text("Task paused")
     case "rate_limited": NativeStrings.text("Rate limited")
-    case "expired": NativeStrings.text("Too old")
+    case "expired": NativeStrings.text("Request too old")
     case let other: other.replacingOccurrences(of: "_", with: " ")
     }
   }

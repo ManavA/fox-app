@@ -1,7 +1,7 @@
 import AppKit
 
 final class WorkspaceNotice: Surface {
-  let label = NSTextField(wrappingLabelWithString: "")
+  let label = MaskingLabel(wrappingLabelWithString: "")
   let close: ActionButton
   private var style: Style
   private var choices = [(title: String, run: () -> Void)]()

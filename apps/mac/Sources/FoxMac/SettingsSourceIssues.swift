@@ -215,5 +215,5 @@ extension Settings {
 final class SourceTrackerDraft {
   var fields: [String: NSTextField] = [:]
   let token = NSSecureTextField()
-  let status = NSTextField(labelWithString: "")
+  let status = MaskingLabel(labelWithString: "")
 }

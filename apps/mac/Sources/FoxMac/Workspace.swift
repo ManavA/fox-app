@@ -515,7 +515,7 @@ final class Workspace: Surface {
   let rail = SidebarSurface(), bar = TabScroll(), strip = TabStrip()
   let divider = DragHandle()
   var status: NSTextField
-  let plainMark = NSTextField(labelWithString: "")
+  let plainMark = MaskingLabel(labelWithString: "")
   var connectionLabel = "Connected"
   lazy var moreChrome: ActionButton = s.button("More actions", "ellipsis") { [weak self] in
     self?.showMoreChrome()
@@ -540,7 +540,7 @@ final class Workspace: Surface {
 
   var overflowActions = [(String, ActionButton)]()
   var settings, newTab: ActionButton
-  let environmentBadge = NSTextField(labelWithString: "")
+  let environmentBadge = MaskingLabel(labelWithString: "")
   let environmentArtwork = SidebarEnvironmentArtwork()
   var appearanceStage = "" { didSet { needsLayout = true } }
   var inspectorWidth: CGFloat {
@@ -657,6 +657,7 @@ final class Workspace: Surface {
     self.tabs = tabs
     self.live = live
     if live { NativeStrings.choice = p.language }
+    if live { ScreenMask.on = p.broadcastMode == true }
     let style = Style(p)
     s = style
     sidebar = SourceList(style)
@@ -1208,6 +1209,7 @@ final class Workspace: Surface {
   func apply(_ value: Preferences, refreshSettings: Bool = true, appearancePreview: Preferences? = nil) {
     updateLayoutPreferences(value)
     if live { NativeStrings.choice = value.language }
+    if live { ScreenMask.on = value.broadcastMode == true }
     s = Style(appearancePreview ?? value)
     configure()
     owner?.applyChromeAppearance(refreshSettings: refreshSettings)
@@ -1236,6 +1238,7 @@ final class Workspace: Surface {
     }
     parked = parked.filter { !($0.value.content is Conversation) }
     displayTab()
+    changed?()
   }
   private func updateLayoutPreferences(_ value: Preferences) {
     let changedLayout = p.showTabs != value.showTabs

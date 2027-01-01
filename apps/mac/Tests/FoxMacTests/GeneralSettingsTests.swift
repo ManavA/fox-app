@@ -30,6 +30,7 @@ struct GeneralSettingsTests {
       ("Confirm chat unpinning", "confirmThreadUnpin", true),
       ("Confirm chat archiving", "confirmThreadArchive", true),
       ("Confirm chat deletion", "confirmThreadDelete", false),
+      ("Hide private details", "broadcastMode", true),
       ("Own section for working chats", "sidebarWorkingShelfEnabled", false),
     ] {
       let toggle = try #require(controls(settings).compactMap { $0 as? SettingsSwitch }
@@ -157,7 +158,7 @@ extension GeneralSettingsTests {
         {"sidebarProjectGroupingMode":"repository_path","sidebarWorkingShelfEnabled":false,
         "hostRequestNotificationsEnabled":false,"usageLimitsShowUsed":true,
         "confirmQuit":"double-click","language":"fr","telemetryTier":"minimal",
-        "telemetryTierUpdatedAt":"2026-12-30T01:00:00Z"}
+        "telemetryTierUpdatedAt":"2026-12-30T01:00:00Z","broadcastMode":true}
         """,
     ])
     let preferences = handoff.preferences(Preferences())
@@ -169,6 +170,7 @@ extension GeneralSettingsTests {
     #expect(preferences.confirmQuit == .doublePress)
     #expect(preferences.language == "fr")
     #expect(preferences.telemetryTier == .minimal)
+    #expect(preferences.broadcastMode == true)
   }
 }
 #endif

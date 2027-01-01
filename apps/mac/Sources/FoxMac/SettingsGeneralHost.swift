@@ -170,6 +170,9 @@ extension Settings {
   func generalPrivacyRows(_ rows: SettingsRows) {
     rows.section("Privacy & telemetry")
     generalTelemetryRows(rows)
+    generalToggle(rows, "Hide private details",
+      "Hides emails, IP addresses, amounts, keys and passwords that Fox recognizes, also in notifications and window titles. Fox can miss some. Terminals, web pages, buttons, menus with their tooltips, single-line fields and earlier notifications still show everything. Sent and copied text stays unchanged.",
+      value: workspace.p.broadcastMode == true, key: \.broadcastMode, defaultValue: false)
 
     superAgentRow(rows)
   }

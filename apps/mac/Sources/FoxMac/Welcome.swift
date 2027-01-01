@@ -14,7 +14,7 @@ final class Welcome: Surface {
   }()
   static let introduction =
     "Work with coding agents, review changes and run terminals side by side."
-  let note = NSTextField(wrappingLabelWithString: Welcome.introduction)
+  let note = MaskingLabel(wrappingLabelWithString: Welcome.introduction)
   let local, pair, submit, back: ActionButton
   let heading: NSTextField
   private let canvas: NSColor
@@ -40,7 +40,7 @@ final class Welcome: Surface {
   var showProgress = false {
     didSet { needsLayout = true }
   }
-  let progress = NSTextField(labelWithString: NativeStrings.text("Starting Fox…"))
+  let progress = MaskingLabel(labelWithString: NativeStrings.text("Starting Fox…"))
   let logo = NSImageView()
   var pairing = false { didSet { needsLayout = true } }
   init(_ s: Style, iconFile: String? = nil) {
@@ -122,7 +122,11 @@ final class Welcome: Surface {
   private var updateWorker: Process?
   private var startingUpdate = false
   private var permissionRestart = false
+  private var move: AppMove.Ready?
+  private var moveEnded: ((Bool) -> Void)?
+  private var moved: AppMove.Ready?
   private var quitsEverything = false
+  private var sourceCleared = false
   private var crashNote: CrashNote?
   private var permissionRestartPipe: Pipe?
   private var handoffSettings: DesktopHandoff.Settings?
@@ -257,7 +261,10 @@ final class Welcome: Surface {
       }
     }
     // An upgraded local build commits after its first usable workspace.
-    if saved?.local == false { UpdateSwap.markStarted(CommandLine.arguments) }
+    if saved?.local == false {
+      UpdateSwap.markStarted(CommandLine.arguments)
+      startedWell()
+    }
     updater?.changed = { [weak self] in self?.app?.refreshUpdate() }
     updater?.install = { [weak self] stage, force in
       guard let self else { return false }
@@ -473,11 +480,18 @@ final class Welcome: Surface {
                 app?.workspace.report("Fox opened a different data folder than last time. It shows the chats and settings of this folder.")
               }
             }
-            controller.updateStarted = { UpdateSwap.markStarted(CommandLine.arguments) }
+            controller.updateStarted = { [weak self] in
+              UpdateSwap.markStarted(CommandLine.arguments)
+              self?.startedWell()
+            }
             welcome.starting = false
             if local {
               controller.localSetup = EngineSetup(controller, server: server, local: true)
               controller.localSetup?.hasComputerChannel = engine.allowsComputerControl
+              if Bundle.main.bundleURL.pathExtension == "app", AppMove.live?.needed != true {
+                controller.localSetup?.model.command = engine.command
+                engine.command?.refresh()
+              }
               controller.localSetup?.allowControlFromPage = { [weak self] yes in self?.engine.allowControlFromPage(yes) }
               controller.phoneNetworkURL = { [weak self] in
                 guard let self, let host = localHost else { return nil }
@@ -530,6 +544,13 @@ final class Welcome: Surface {
               controller.localSetup?.permissions.restart = { [weak self] in
                 self?.permissionRestart = true
                 // A server that goes on keeps what macOS allowed before, and this app cannot ask through it.
+                self?.quitsEverything = true
+                NSApp.terminate(nil)
+              }
+              controller.restartMoved = { [weak self] ready, ended in
+                self?.move = ready
+                self?.moveEnded = ended
+                self?.permissionRestart = true
                 self?.quitsEverything = true
                 NSApp.terminate(nil)
               }
@@ -720,7 +741,7 @@ final class Welcome: Surface {
   }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    FileEdit.quit(sender, app?.workspace.s ?? Style(Preferences())) { [weak self] in self?.quitReply(sender) ?? .terminateNow }
+    FileEdit.quit(sender, app?.workspace.s ?? Style(Preferences()), stayed: { [weak self] in self?.stayOpen() }) { [weak self] in self?.quitReply(sender) ?? .terminateNow }
   }
 
   private func quitReply(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -731,7 +752,10 @@ final class Welcome: Surface {
     quitsEverything = false
     switch QuitStep.next(app?.workspace.p.quitAction ?? .ask, mayStop: engine.mayStopHost, everything: everything,
       work: app?.quitWork ?? QuitWork(known: false)) {
-    case .leave: return .terminateNow
+    case .leave:
+      guard move != nil else { return .terminateNow }
+      finishMove(sender, restarts: false)
+      return .terminateLater
     case .keep:
       engine.detach()
       return .terminateNow
@@ -777,7 +801,7 @@ final class Welcome: Surface {
   /// A single "Quit and Stop Everything" is never remembered.
   private func rememberQuit(_ choice: QuitChoice, ticked: Bool, everything: Bool) {
     if choice == .cancel {
-      permissionRestart = false
+      stayOpen()
       app?.localSetup?.permissions.restartCancelled()
       return
     }
@@ -790,12 +814,46 @@ final class Welcome: Surface {
     Task {
       do {
         try await engine.stop()
-        sender.reply(toApplicationShouldTerminate: true)
+        if move != nil { finishMove(sender, restarts: true) } else { sender.reply(toApplicationShouldTerminate: true) }
       } catch {
         app?.front.workspace.report(error.localizedDescription)
         if app == nil { showEngineError(error.localizedDescription) }
+        stayOpen(failed: true)
         sender.reply(toApplicationShouldTerminate: false)
       }
+    }
+  }
+
+  /// The last step before Fox quits: its work has stopped, and nobody can cancel any more.
+  private func finishMove(_ sender: NSApplication, restarts: Bool) {
+    guard let move else { return sender.reply(toApplicationShouldTerminate: true) }
+    Task {
+      let done = await Task.detached { (try? move.finish()) != nil }.value
+      if done {
+        self.move = nil
+        moved = move
+      } else {
+        stayOpen(failed: true)
+        if restarts { restartEngine() }
+      }
+      sender.reply(toApplicationShouldTerminate: done)
+    }
+  }
+
+  private func stayOpen(failed: Bool = false) {
+    permissionRestart = false
+    guard let move else { return }
+    self.move = nil
+    Task.detached { move.discard() }
+    moveEnded?(failed)
+  }
+
+  private func startedWell() {
+    guard !sourceCleared, Bundle.main.bundleURL.pathExtension == "app" else { return }
+    sourceCleared = true
+    Task.detached(priority: .utility) {
+      AppMove.clearSource(CommandLine.arguments, bundle: Bundle.main.bundleURL)
+      AppMove.tidy(URL(filePath: "/Applications")) { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
     }
   }
 
@@ -835,7 +893,8 @@ final class Welcome: Surface {
       let pipe = Pipe()
       let restart = Process()
       restart.executableURL = URL(filePath: "/bin/sh")
-      restart.arguments = ["-c", "read -r ignored; exec /usr/bin/open -a \"$1\"", "fox-restart", Bundle.main.bundlePath]
+      restart.arguments = ["-c", "read -r ignored; app=$1; shift; exec /usr/bin/open -a \"$app\" --args \"$@\"", "fox-restart",
+        moved?.target.path ?? Bundle.main.bundlePath] + (moved?.move.startArguments ?? [])
       restart.standardInput = pipe
       if (try? restart.run()) != nil { permissionRestartPipe = pipe }
     }

@@ -1260,7 +1260,7 @@ final class MessageRow: Surface {
         if !body.isHidden { y += 6 }
         let surface = Surface()
         surface.paint(s.approvalCodeSurface, s.corner(6))
-        let code = NSTextField(wrappingLabelWithString: command)
+        let code = MaskingLabel(wrappingLabelWithString: command)
         code.attributedStringValue = s.highlight(command, language: "shell", inlineShell: true)
         code.isSelectable = true
         let width = max(1, w - 2 * inset - 16)

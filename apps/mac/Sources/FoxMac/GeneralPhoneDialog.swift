@@ -152,8 +152,8 @@ final class GeneralPhoneDialog {
     var y: CGFloat = 0
     for (index, instruction) in steps.enumerated() {
       let number = style.label(String(index + 1) + ".", -1, style.muted)
-      let copy = dialog.text(instruction) + (kind == "iPhone" && index == 3 ? token.map { " " + $0 } ?? "" : "")
-      let label = NSTextField(wrappingLabelWithString: copy)
+      let copy = dialog.text(instruction) + (kind == "iPhone" && index == 3 ? token.map { " " + (ScreenMask.on ? "••••••••" : $0) } ?? "" : "")
+      let label = MaskingLabel(wrappingLabelWithString: copy)
       label.font = style.font(-1)
       label.textColor = style.text
       label.isSelectable = kind == "iPhone" && index == 3
@@ -168,7 +168,7 @@ final class GeneralPhoneDialog {
       let qr = CIFilter.qrCodeGenerator()
       qr.message = Data((kind == "iPhone" ? base : link.url).absoluteString.utf8)
       qr.correctionLevel = "M"
-      if let output = qr.outputImage,
+      if !ScreenMask.on, let output = qr.outputImage,
         let source = output.cgImage ?? Self.qrRenderer.createCGImage(output, from: output.extent),
         let image = Self.upscaleCode(source)
       {
@@ -180,7 +180,7 @@ final class GeneralPhoneDialog {
         body.put(background, codeX, 0, codeWidth, codeWidth)
         codeY = codeWidth + 8
       }
-      let caption = NSTextField(wrappingLabelWithString: dialog.text("Works once, for five minutes."))
+      let caption = NSTextField(wrappingLabelWithString: dialog.text(ScreenMask.on ? PhoneSheet.hiddenCode : "Works once, for five minutes."))
       caption.font = style.font(-2.5)
       caption.textColor = style.muted
       caption.alignment = .center

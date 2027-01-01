@@ -41,7 +41,7 @@ import FoxKit
     s = style
     words = style.label("", -2)
     line = style.label("", -3, style.muted)
-    reason = NSTextField(wrappingLabelWithString: "")
+    reason = MaskingLabel(wrappingLabelWithString: "")
     arrow = style.button(NativeStrings.text("More ways to land the changes"), "chevron.down") {}
     super.init(frame: .zero)
     reason.isSelectable = true

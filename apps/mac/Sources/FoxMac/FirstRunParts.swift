@@ -103,6 +103,14 @@ import AppKit
   private let standard: String
   private let trailing: NSView
   private let check = NSImageView()
+  /// The button stays beside the check.
+  var goesOn = false {
+    didSet { if goesOn != oldValue { grant(granted, popping: false) } }
+  }
+  private lazy var atEdge = check.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4)
+  private lazy var besideButton = check.trailingAnchor.constraint(equalTo: trailing.leadingAnchor, constant: -8)
+  private lazy var wordsEnd = words.trailingAnchor.constraint(lessThanOrEqualTo: check.leadingAnchor, constant: -8)
+  private let words: NSStackView
   private let sign = WorkingSign()
   private(set) var granted = false
   var waits = false {
@@ -123,6 +131,7 @@ import AppKit
     self.trailing = trailing
     reason = style.softLabel(text, 11, muted: true, wraps: true)
     reason.maximumNumberOfLines = 2
+    words = NSStackView()
     super.init(frame: .zero)
     let title = style.softLabel(name, 13, .medium)
     sign.tint = style.accent
@@ -132,7 +141,8 @@ import AppKit
     let second = NSStackView(views: [sign, reason])
     second.spacing = 5
     second.alignment = .centerY
-    let words = NSStackView(views: [title, second])
+    words.addArrangedSubview(title)
+    words.addArrangedSubview(second)
     words.orientation = .vertical
     words.alignment = .leading
     words.spacing = 1
@@ -155,7 +165,7 @@ import AppKit
       words.leadingAnchor.constraint(equalTo: tile.trailingAnchor, constant: 12),
       words.trailingAnchor.constraint(lessThanOrEqualTo: trailing.leadingAnchor, constant: -12),
       trailing.trailingAnchor.constraint(equalTo: trailingAnchor),
-      check.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+      atEdge,
     ])
   }
 
@@ -164,7 +174,11 @@ import AppKit
   func grant(_ value: Bool, popping: Bool) {
     let fresh = value && !granted
     granted = value
-    trailing.isHidden = value
+    let stays = value && goesOn
+    trailing.isHidden = value && !goesOn
+    atEdge.isActive = !stays
+    besideButton.isActive = stays
+    wordsEnd.isActive = stays
     check.isHidden = !value
     if fresh && popping {
       FirstRunMotion.pop(check)
@@ -218,6 +232,15 @@ import AppKit
   private let style: Style
   private let tablet, phone: NSImage?
   static let height: CGFloat = 214
+  private lazy var fittedHeight = heightAnchor.constraint(equalToConstant: Self.height)
+  var height: CGFloat {
+    get { fittedHeight.constant }
+    set {
+      guard fittedHeight.constant != newValue else { return }
+      fittedHeight.constant = newValue
+      needsDisplay = true
+    }
+  }
 
   init(_ style: Style) {
     self.style = style
@@ -227,7 +250,7 @@ import AppKit
     tablet = picture("tablet")
     phone = picture("phone")
     super.init(frame: .zero)
-    heightAnchor.constraint(equalToConstant: Self.height).isActive = true
+    fittedHeight.isActive = true
     setAccessibilityElement(true)
     setAccessibilityRole(.image)
     setAccessibilityLabel(NativeStrings.text("Fox on a tablet and a phone"))
@@ -236,9 +259,14 @@ import AppKit
   required init?(coder: NSCoder) { fatalError() }
 
   override func draw(_ dirtyRect: NSRect) {
-    let x = floor(bounds.midX - 152)
-    device(tablet, in: NSRect(x: x, y: 4, width: 270, height: 205), bezel: 7, corner: 16)
-    device(phone, in: NSRect(x: x + 212, y: 26, width: 92, height: 188), bezel: 4, corner: 17)
+    let scale = min(bounds.width / 304, bounds.height / Self.height)
+    guard scale > 0 else { return }
+    let x = floor(bounds.midX - 152 * scale)
+    let y = floor((bounds.height - Self.height * scale) / 2)
+    device(tablet, in: NSRect(x: x, y: y + 4 * scale, width: 270 * scale, height: 205 * scale),
+      bezel: 7 * scale, corner: 16 * scale)
+    device(phone, in: NSRect(x: x + 212 * scale, y: y + 26 * scale, width: 92 * scale, height: 188 * scale),
+      bezel: 4 * scale, corner: 17 * scale)
   }
 
   private func device(_ image: NSImage?, in frame: NSRect, bezel: CGFloat, corner: CGFloat) {

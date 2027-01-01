@@ -16,10 +16,29 @@ extension RemoteServer: PhonePairingHost {
   }
 }
 
+/// Fox opens only on private networks. A public, shared or VPN address is a network too, but a closed one.
+enum PhoneNetwork: Equatable {
+  case none, closed, open
+
+  init(_ addresses: [String]?) {
+    guard let addresses, !addresses.isEmpty else { self = .none; return }
+    self = addresses.contains(where: Self.isPrivate) ? .open : .closed
+  }
+
+  static func isPrivate(_ address: String) -> Bool {
+    let fields = address.split(separator: ".", omittingEmptySubsequences: false)
+    let bytes = fields.compactMap { UInt8($0) }
+    guard fields.count == 4, bytes.count == 4 else { return false }
+    return bytes[0] == 10 || (bytes[0] == 172 && (16...31).contains(bytes[1]))
+      || (bytes[0] == 192 && bytes[1] == 168)
+  }
+}
+
 /// How a phone can reach the computer. A nil action means that this app cannot open that way.
 @MainActor
 struct PhoneRoutes {
   var local: () -> URL? = { nil }
+  var network: () -> PhoneNetwork = { .open }
   var openLocal: (() async throws -> Void)?
   var openTailscale: ((Int?) async throws -> Void)?
   /// A phone keeps the address of now.
@@ -87,6 +106,7 @@ final class PhoneSheet {
   var shownDevice: String? { device?.id }
   private var before: Set<String>?
   private var earlier: [PhoneDevices.Device] = []
+  private var network = PhoneNetwork.open
   private weak var countdown: NSTextField?
   private var tasks: [Task<Void, Never>] = []
   private static let renderer = CIContext(options: [.useSoftwareRenderer: true])
@@ -101,6 +121,7 @@ final class PhoneSheet {
     self.session = session
     self.alerts = alerts
     dialog = GeneralDialog(style, language: language, width: 440)
+    network = routes.network()
     self.route = route ?? (routes.local() == nil ? nil : .local)
   }
 
@@ -142,6 +163,10 @@ final class PhoneSheet {
         show(now)
       }
       return
+    }
+    if network != routes.network() {
+      network = routes.network()
+      render()
     }
     if before == nil, code == nil, let list = try? await host.phoneDevices() {
       before = Set(list.devices.map(\.id))
@@ -270,11 +295,11 @@ final class PhoneSheet {
     }
     dialog.note(session == nil ? "Use Fox on your phone" : "Open on another device", heading: true)
     if session == nil { for device in earlier.prefix(3) { dialog.add(PhoneMark(device, style: style), height: 36) } }
-    if base != nil { dialog.note(session == nil ? "Scan this with the Fox app or the camera." : "Scan this with the camera of the other device.") }
+    if base != nil, !ScreenMask.on { dialog.note(session == nil ? "Scan this with the Fox app or the camera." : "Scan this with the camera of the other device.") }
     if permissions.contains("access:write") {
       if session != nil { access() }
       way()
-      if base != nil { picture() } else { missing() }
+      if base == nil { missing() } else if ScreenMask.on { dialog.note(Self.hiddenCode) } else { picture() }
     } else {
       dialog.note("This connection may not add devices. Open this page on the computer that runs Fox.")
     }
@@ -314,6 +339,7 @@ final class PhoneSheet {
   }
 
   private static let side: CGFloat = 196
+  static let hiddenCode = "The code is hidden. Turn off “Hide private details” in Settings to scan it."
 
   private func picture() {
     let row = Surface(), side = Self.side, edge = side + 24
@@ -342,6 +368,11 @@ final class PhoneSheet {
     switch (route, address?.state) {
     case (nil, _): dialog.note("Loading…")
     case (.local, _):
+      guard network == .open else {
+        dialog.note(network == .none ? "This Mac is on no network that a phone can join. Connect it to Wi-Fi, or choose From anywhere."
+          : "Fox opens only on private networks, and this Mac is on a public one or a VPN. Turn off the VPN, join a private Wi-Fi, or choose From anywhere.")
+        return
+      }
       guard let open = routes.openLocal else {
         dialog.note("Fox opens on this network only from the computer that runs it. Choose From anywhere, or open this page there.")
         return
@@ -488,7 +519,8 @@ extension Workspace {
     #if FOX_STORE
       return PhoneRoutes(local: { outside })
     #else
-      return PhoneRoutes(local: { [weak app] in app?.phoneNetworkURL?() ?? outside },
+      let here = app?.allowPhoneNetwork != nil
+      return PhoneRoutes(local: { [weak app] in app?.phoneNetworkURL?() ?? outside }, network: { here ? PhoneNetwork(Engine.networkAddresses()) : .open },
         openLocal: app?.allowPhoneNetwork, openTailscale: app?.allowPhoneTailscale, paired: { [weak app] _ in app?.phonePaired?() })
     #endif
   }

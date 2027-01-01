@@ -552,6 +552,7 @@ extension Settings {
           host.button("Open", for: "welcome page") { [weak app] in app?.showFirstRun() },
         ])
       }
+      shellCommandRow(host)
     #endif
     if let app = workspace.owner?.root {
       rows.item("Walkthrough", "The first steps and what else Fox can do.", controls: [
@@ -578,6 +579,37 @@ extension Settings {
       host.button("View licenses", for: "open source software") { [weak self] in self?.select(.licenses) },
     ])
   }
+
+  #if !FOX_STORE
+    private func shellCommandRow(_ host: HostPage) {
+      guard let command = shellCommand else { return }
+      let place = command.place, name = "fox-app"
+      let words = switch place {
+      case .absent: NativeStrings.text("Use fox-app from any terminal.")
+      case .ready: NativeStrings.format("Installed at %@. Open a new terminal to use it.", ShellCommand.shownPath)
+      case .offPath where command.startup == nil:
+        NativeStrings.format("Installed at %@, which is not on your PATH yet. Add its folder to your PATH to run fox-app.", ShellCommand.shownPath)
+      case .offPath: NativeStrings.format("Installed at %@, which is not on your PATH yet.", ShellCommand.shownPath)
+      case .other(let path): NativeStrings.format("Another fox-app at %@ runs first in a new terminal. Remove it to use the one of Fox.", path)
+      }
+      func act(_ title: String, _ failure: String, enabled: Bool = true, _ run: @escaping () throws -> Void) -> ActionButton {
+        host.button(title, for: name, enabled: enabled) { [weak self] in
+          do {
+            try run()
+            self?.commandProblem = nil
+          } catch { self?.commandProblem = NativeStrings.text(failure) + ". " + error.localizedDescription }
+          self?.redrawHostPage()
+        }
+      }
+      var controls = [NSView]()
+      if place == .offPath, command.startup != nil {
+        controls.append(act("Add to PATH", "Could not add fox-app to PATH") { try command.addToPath() })
+      }
+      controls.append(command.installed ? act("Remove", "Could not remove fox-app") { try command.remove() }
+        : act("Install", "Could not install fox-app", enabled: place == .absent) { try command.install() })
+      host.rows.item("fox-app command", words, controls: controls, status: commandProblem)
+    }
+  #endif
 
   func licensesPage(_ host: HostPage) {
     guard let entries = hostState.licenses else {
@@ -1318,8 +1350,8 @@ extension Settings {
       for row in EnginePermissions.rows() {
         let state = answers[row.id]
         let granted = state == "Granted"
-        host.rows.item(row.name, row.purpose, controls: state == nil || granted || setup == nil ? [] : [
-          host.button(state == "Not in the list" ? "Show again" : "Allow", for: row.name) { setup?.permissions.walk([row.id]) },
+        host.rows.item(row.name, row.purpose, controls: state == nil || granted || state == "Managed" || setup == nil ? [] : [
+          host.button(state == "Not in the list" ? "Show again" : state == "Refused" ? "Open System Settings" : "Allow", for: row.name) { setup?.permissions.walk([row.id]) },
         ], status: granted ? nil : state == "Unknown" ? "Could not check" : state == "Refused" ? state
           : EnginePermissions.hint(row, state: state, waits: false, plus: false), liveStatus: granted ? allowedMark() : nil)
       }

@@ -181,7 +181,7 @@ extension Preferences {
     guard case .questions(let list) = row.detail, list.count == 1, let question = list.first, !question.multiple,
       (2...4).contains(question.choices.count) else { return [] }
     let choices = question.choices.enumerated().map { index, choice in
-      UNNotificationAction(identifier: "choice-\(index)", title: choice.label, options: .authenticationRequired)
+      UNNotificationAction(identifier: "choice-\(index)", title: ScreenMask.plain(choice.label), options: .authenticationRequired)
     }
     guard question.allowsText else { return choices }
     return choices + [UNTextInputNotificationAction(identifier: "reply", title: NativeStrings.text("Reply"),
@@ -339,7 +339,7 @@ extension Preferences {
     let content = UNMutableNotificationContent()
     content.title = clientName
     content.body = text
-    return (try? await center.add(.init(identifier: Self.connectionPrefix + UUID().uuidString, content: content, trigger: nil))) != nil
+    return (try? await center.add(.init(identifier: Self.connectionPrefix + UUID().uuidString, content: Self.masked(content), trigger: nil))) != nil
   }
 
   func connectionsChanged() {
@@ -376,7 +376,7 @@ extension Preferences {
       let sound = workspace.p.alertSound ?? "Default"
       if mode == .sound && !["Glass", "Pop"].contains(sound) { content.sound = .default }
       do {
-        try await center.add(.init(identifier: id, content: content, trigger: nil))
+        try await center.add(.init(identifier: id, content: Self.masked(content), trigger: nil))
         guard pending[id] != nil, frontChat != chat.id else { remove(id); return }
         if mode == .sound, ["Glass", "Pop"].contains(sound), await center.notificationSettings().soundSetting == .enabled {
           NSSound(named: NSSound.Name(sound))?.play()
@@ -434,7 +434,7 @@ extension Preferences {
   }
 
   private func presentation(_ id: String) -> UNNotificationPresentationOptions {
-    if id.hasPrefix(Self.connectionPrefix) { return [.banner, .list] }
+    if id.hasPrefix(Self.connectionPrefix) || id.hasPrefix(Self.testPrefix) { return [.banner, .list] }
     guard let notice = pending[id], notice.chat.id != frontChat else { return [] }
     return [.banner, .list, .sound]
   }
@@ -447,7 +447,30 @@ extension Preferences {
     await respond(id, action, text: (response as? UNTextInputNotificationResponse)?.userText)
   }
 
+  static let testPrefix = "fox-test-"
+
+  static func masked(_ content: UNMutableNotificationContent) -> UNMutableNotificationContent {
+    content.title = ScreenMask.plain(content.title)
+    content.subtitle = ScreenMask.plain(content.subtitle)
+    content.body = ScreenMask.plain(content.body)
+    return content
+  }
+
+  static func testContent() -> UNNotificationContent {
+    let content = UNMutableNotificationContent()
+    content.title = NativeStrings.text("Notifications work")
+    content.body = NativeStrings.text("Fox tells you here when an agent is done or needs you.")
+    return content
+  }
+
+  /// Whether macOS took it. Only the person can say whether it was seen.
+  func postTest() async -> Bool {
+    guard let center else { return false }
+    return (try? await center.add(UNNotificationRequest(identifier: Self.testPrefix + UUID().uuidString, content: Self.testContent(), trigger: nil))) != nil
+  }
+
   func respond(_ id: String, _ action: String, text: String? = nil) async {
+    if id.hasPrefix(Self.testPrefix) { return }
     if id.hasPrefix(Self.connectionPrefix) {
       app?.openSettings(.computers)
       return

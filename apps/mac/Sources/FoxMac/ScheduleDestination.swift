@@ -251,8 +251,8 @@ final class ScheduleDestination: FormRows {
     let send = saved.send
     delivery = Choice(NativeStrings.text("Delivery"), Self.deliveries.map(\.0), Self.deliveries.first { $0.1 == send }?.0 ?? Self.deliveries[0].0) { _ in }
     chat = FormPicker("Destination chat", style: style)
-    detail = NSTextField(wrappingLabelWithString: "")
-    deliveryDetail = NSTextField(wrappingLabelWithString: "")
+    detail = MaskingLabel(wrappingLabelWithString: "")
+    deliveryDetail = MaskingLabel(wrappingLabelWithString: "")
     super.init(style)
     row("Destination", mode)
     row(nil, chat) { [weak self] in self?.oneChat == true }

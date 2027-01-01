@@ -247,7 +247,7 @@ final class TranscriptTurnPreview: Surface {
     self.style = style
     prompt = style.label("", -1, style.text, .semibold)
     prompt.lineBreakMode = .byTruncatingTail
-    answer = NSTextField(wrappingLabelWithString: "")
+    answer = MaskingLabel(wrappingLabelWithString: "")
     answer.font = style.font(-2)
     answer.textColor = style.muted
     answer.maximumNumberOfLines = 3

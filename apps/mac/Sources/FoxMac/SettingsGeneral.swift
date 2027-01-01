@@ -489,7 +489,7 @@ extension Settings {
     return workspace.s.resetButton(label, action)
   }
 
-  private func generalToggle(
+  func generalToggle(
     _ rows: SettingsRows, _ label: String, _ help: String, value: Bool,
     key: WritableKeyPath<Preferences, Bool?>, defaultValue: Bool? = nil, accessibility: String? = nil
   ) {

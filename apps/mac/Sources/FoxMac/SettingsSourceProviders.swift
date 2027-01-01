@@ -246,7 +246,7 @@ extension Settings {
       inputs = [("token", "Token", "A git.cafe token, used before CAFE_TOKEN and the cafe login, so GitCafe works without the CLI signed in.", nil)]
     }
     for input in inputs {
-      let status = NSTextField(wrappingLabelWithString: "")
+      let status = MaskingLabel(wrappingLabelWithString: "")
       status.textColor = workspace.s.muted
       status.font = workspace.s.font(-2)
       if let placeholder = input.placeholder {

@@ -36,6 +36,15 @@ final class Settings: Surface, NSSearchFieldDelegate {
   }
   var generalShortcutStatus: String?
   let generalHostAPI: (any GeneralHostAPI)?
+  #if !FOX_STORE
+    /// The fox-app command of this Mac. Nil on another computer, and while Fox has to move first.
+    var shellCommand: ShellCommand? {
+      get { givenCommand ?? workspace.owner?.root.localSetup?.model.command }
+      set { givenCommand = newValue }
+    }
+    private var givenCommand: ShellCommand?
+    var commandProblem: String?
+  #endif
   var generalHost = GeneralHostState()
   var generalPhoneWrite: Task<Void, Never>?
   var generalTelemetryWrite: Task<Void, Never>?

@@ -185,6 +185,9 @@ import FoxKit
     var backgroundServiceRunning: (() -> Bool)?
     var mayStopHost: (() -> Bool)?
     var quitEverything: (() -> Void)?
+    #if !FOX_STORE
+      var restartMoved: ((AppMove.Ready, @escaping (Bool) -> Void) -> Void)?
+    #endif
     var shellArrived: (() -> Void)?
     var crashNote: CrashNote?
     private var hasTerminalList = false
@@ -336,13 +339,12 @@ import FoxKit
       guard let self else { return }
       scheduleSave()
       let title = workspace.selected.map(workspace.paneTitle) ?? clientName
-      if workspace.p.screenReaderWindowTitle == true, let status = workspace.current?.windowTitleStatus {
-        main.title = status + " · " + title
-      } else {
-        main.title = title
-      }
+      main.title = Self.windowTitle(title, status: workspace.p.screenReaderWindowTitle == true ? workspace.current?.windowTitleStatus : nil)
     }
     applyChromeAppearance()
+  }
+  static func windowTitle(_ title: String, status: String?) -> String {
+    [status, ScreenMask.plain(title)].compactMap { $0 }.joined(separator: " · ")
   }
   private var watchingAppearance = false
   private var shelfFilled = false
