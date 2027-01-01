@@ -272,7 +272,7 @@ extension Conversation {
         guard workspace?.focused === self else { return }
         workspace?.cycleTab(1)
       }
-    case "composer.effort": showModelMenu()
+    case "composer.effort": showModelMenu(focusThinking: true)
     case "composer.increaseEffort": changeKeyboardEffort(1)
     case "composer.decreaseEffort": changeKeyboardEffort(-1)
     case "composer.dictation":

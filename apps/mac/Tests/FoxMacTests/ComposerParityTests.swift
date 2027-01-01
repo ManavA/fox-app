@@ -1605,3 +1605,19 @@ extension DraftServerProbe: DraftWorktreeSettingsReader {
   #expect(image.accessibilityHelp() == warning)
   #expect(file.accessibilityHelp() != warning)
 }
+
+@Test @MainActor func eachStashRowOffersItsOwnDeleteAction() throws {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  workspace.newChat("trail")
+  let chat = try #require(workspace.focused)
+  let first = StashedPrompt(text: "Read the map", files: [], fresh: false)
+  let second = StashedPrompt(text: "Review the notes", files: [], fresh: false)
+  workspace.composerStash = [first, second]
+  let menu = chat.stashMenu()
+  let index = try #require(menu.items.firstIndex { $0.title == first.title })
+  let delete = try #require(menu.item(at: index + 1) as? ChatMenuItem)
+  #expect(delete.isAlternate)
+  #expect(delete.keyEquivalentModifierMask == [.option])
+  if delete.isAlternate { delete.invokeChatAction() }
+  #expect(workspace.composerStash.map(\.id) == [second.id])
+}

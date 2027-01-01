@@ -337,6 +337,10 @@ extension Conversation {
       let reason = stashRestoreBlock(item)
       menu.chatAction(item.title, enabled: canRestoreStash && reason == nil) { [weak self] in self?.restoreStash(item.id) }
       if let detail = reason ?? item.detail { menu.items.last?.subtitle(detail) }
+      menu.chatAction(NativeStrings.text("Delete") + " · " + item.title) { [weak self] in self?.deleteStash(item.id) }
+      menu.items.last?.isAlternate = true
+      menu.items.last?.keyEquivalentModifierMask = .option
+      menu.items.last?.image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)
     }
     guard !items.isEmpty else { return menu }
     menu.addItem(.separator())

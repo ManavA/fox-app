@@ -346,6 +346,9 @@ final class Conversation: Surface, NSTextViewDelegate {
   lazy var composerOverflow = s.button("Composer actions", "ellipsis") { [weak self] in
     self?.showComposerTools()
   }
+  lazy var terminalThinking = s.button(NativeStrings.text("Thinking"), "brain") { [weak self] in
+    self?.showModelMenu(focusThinking: true)
+  }
   lazy var stashButton = s.button("") { [weak self] in self?.takeFromStash() }
   lazy var awayNotice = AwayNotice(s) { [weak self] in
     guard let self, let app = workspace?.owner?.root else { return }
@@ -1695,6 +1698,14 @@ final class Conversation: Surface, NSTextViewDelegate {
         composer.put(permission, modelRight - slot, y, slot, actionHeight)
         modelRight -= slot + 6
       }
+    }
+    let visibleThinking = s.terminal && currentModel?.canChooseThinking(online: online, prompt: draft.text) == true
+      && modelRight - Measures.composerModelLeadingClearance > 54
+    terminalThinking.isHidden = !visibleThinking
+    terminalThinking.isEnabled = modelControl.isEnabled
+    if visibleThinking {
+      composer.put(terminalThinking, modelRight - actionHeight, y, actionHeight, actionHeight)
+      modelRight -= actionHeight + 4
     }
     let modelSpace = max(0, modelRight - Measures.composerModelLeadingClearance)
     if choice === modelControl { updateModelButton(available: modelSpace) }
