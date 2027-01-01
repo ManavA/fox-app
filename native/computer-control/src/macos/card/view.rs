@@ -12,8 +12,8 @@ use objc2_app_kit::{
     NSAccessibility, NSBackingStoreType, NSBezelStyle, NSButton, NSCellImagePosition, NSColor,
     NSCursor, NSDragOperation, NSDraggingContext, NSDraggingItem, NSDraggingSession,
     NSDraggingSource, NSEvent, NSFont, NSImage, NSImageView, NSLayoutAttribute, NSPanel,
-    NSStackView, NSTextField, NSUserInterfaceLayoutOrientation, NSView, NSWindowButton,
-    NSWindowCollectionBehavior, NSWindowStyleMask, NSWindowTitleVisibility,
+    NSStackView, NSTextAlignment, NSTextField, NSUserInterfaceLayoutOrientation, NSView,
+    NSWindowButton, NSWindowCollectionBehavior, NSWindowStyleMask, NSWindowTitleVisibility,
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSEdgeInsets, NSPoint, NSRect, NSString, NSURL};
@@ -293,10 +293,12 @@ impl RowView {
 
         let name = button(main, &row.name, handler, sel!(page:), index);
         name.setBordered(false);
+        name.setAlignment(NSTextAlignment::Left);
         name.setFont(Some(&NSFont::boldSystemFontOfSize(13.0)));
         name.setImage(symbol("arrow.up.right").as_deref());
         name.setImagePosition(NSCellImagePosition::ImageTrailing);
         let purpose = label(main, &row.purpose, 11.0, false);
+        purpose.setAlignment(NSTextAlignment::Left);
         purpose.setTextColor(Some(&NSColor::secondaryLabelColor()));
         let words = stack(
             main,
@@ -315,7 +317,7 @@ impl RowView {
         wide(&grant, BUTTON);
         let granted = label(main, &format!("✓ {}", text.granted), 12.0, true);
         granted.setTextColor(Some(&NSColor::systemGreenColor()));
-        granted.setAlignment(objc2_app_kit::NSTextAlignment::Center);
+        granted.setAlignment(NSTextAlignment::Center);
         wide(&granted, BUTTON);
 
         let line = stack(
