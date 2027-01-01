@@ -208,22 +208,68 @@
   }
 
   extension Workspace {
-    func forward(_ port: UInt16, from remote: RemoteServer) {
-      Task { [weak self] in
-        guard let self, here.connected, (try? await remote.previewTunnelAllowed()) == true else {
-          self?.report("The preview tunnel is unavailable on this computer.")
-          return
-        }
-        hereForwards?.start(port, server: remote) { [weak self] message in self?.report(message) }
-      }
+    struct ForwardingTarget {
+      let chat: String
+      let server: RemoteServer
+      let forwards: PalettePortForwards
     }
 
-    /// The servers that run on the other computer, so that one of them is forwarded with a click.
-    func watchPaletteServers(_ view: Palette) {
-      guard live, here.destination?.local == false, let chat = contextChat?.id, facts(for: chat).connected,
-        let reader = server(for: chat) as? any TerminalDetailReader else { return }
-      view.serverTask = Task { [weak view] in
-        do { for try await list in reader.terminalDiscoveredServers(chat: chat) { view?.servers = list } } catch {}
+    var forwardingTarget: ForwardingTarget? {
+      guard let chat = selected?.chatID else { return nil }
+      let facts = facts(for: chat)
+      guard facts.connected, facts.permissions.contains("terminal:operate"),
+        let host = facts.destination?.base.host,
+        !["localhost", "127.0.0.1", "::1", "[::1]"].contains(host)
+      else { return nil }
+      if ComputerID.computer(chat) != nil {
+        guard let computer = computer(for: chat), let remote = computer.server else { return nil }
+        return .init(chat: chat, server: remote, forwards: computer.forwards)
+      }
+      guard let remote = server as? RemoteServer, let forwards = owner?.root.paletteForwards else { return nil }
+      return .init(chat: chat, server: remote, forwards: forwards)
+    }
+
+    func forwardedPortsLevel() -> Palette.Level {
+      let prompt = "Search forwarded ports…"
+      guard let view = palette, let target = forwardingTarget else { return .init(prompt: prompt, commands: []) }
+      view.serverTask?.cancel()
+      view.servers = []
+      if live {
+        view.serverTask = Task { [weak view] in
+          do {
+            for try await list in target.server.terminalDiscoveredServers(chat: target.chat) {
+              guard !Task.isCancelled else { return }
+              view?.servers = list
+            }
+          } catch {}
+        }
+      }
+      let entries = { [weak self, weak view] in
+        target.forwards.level(servers: view?.servers ?? [], forward: { [weak self] port in
+          self?.forward(port, to: target)
+        }) { [weak self] in
+          self?.prompt("Forward a port", "Enter a loopback port on the connected computer.", submit: "Forward") { [weak self] input in
+            guard let port = UInt16(input), port > 0 else {
+              self?.report("Enter a port from 1 to 65535.", in: target.chat)
+              return
+            }
+            self?.forward(port, to: target)
+          }
+        }.commands
+      }
+      return .init(prompt: prompt, commands: [], liveCommands: entries)
+    }
+
+    private func forward(_ port: UInt16, to target: ForwardingTarget) {
+      Task { [weak self] in
+        guard (try? await target.server.previewTunnelAllowed()) == true else {
+          self?.report("The preview tunnel is unavailable on this computer.", in: target.chat)
+          return
+        }
+        guard self != nil else { return }
+        target.forwards.start(port, server: target.server) { [weak self] message in
+          self?.report(message, in: target.chat)
+        }
       }
     }
   }

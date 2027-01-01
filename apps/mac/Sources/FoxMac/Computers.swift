@@ -155,16 +155,23 @@ extension Workspace {
   }
 
   /// The chat that decides which computer the toolbar, menus and panels act on.
-  var hereID: String? {
-    selected?.chatID ?? leaves.lazy.compactMap(\.chatID).first ?? inspector?.chat
-  }
+  var hereID: String? { selected?.chatID }
   var here: ComputerFacts { facts(for: hereID) }
 
   func server(for id: String?) -> any FoxServer { computer(for: id)?.server ?? server }
   var hereServer: any FoxServer { server(for: hereID) }
 
+  func commandServer(for id: String) -> (any FoxServer)? {
+    guard ComputerID.computer(id) != nil else { return server }
+    return computer(for: id)?.server
+  }
+
+
   #if !FOX_STORE
-    var hereForwards: PalettePortForwards? { computer(for: hereID)?.forwards ?? owner?.root.paletteForwards }
+    func forwards(for id: String?) -> PalettePortForwards? {
+      if ComputerID.computer(id) != nil { return computer(for: id)?.forwards }
+      return owner?.root.paletteForwards
+    }
   #endif
 
   func setProviders(_ list: [Provider], for id: String?) {

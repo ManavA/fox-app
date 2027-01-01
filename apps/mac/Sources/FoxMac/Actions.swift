@@ -22,9 +22,8 @@ extension NSView {
 }
 
 extension Workspace {
-  func dispatch(_ command: FoxCommand, then: (() -> Void)? = nil) {
-    guard here.connected else { return }
-    let chat = noticeChat
+  func dispatch(_ command: FoxCommand, for chat: String, then: (() -> Void)? = nil) {
+    guard facts(for: chat).connected, let server = commandServer(for: chat) else { return }
     report("", in: chat)
     Task {
       do {
@@ -40,25 +39,33 @@ extension Workspace {
 
   func addProjectFolder() {
     guard here.connected else { return }
-    if let remote = hereServer as? RemoteServer, live {
+    let target = hereID
+    let server = hereServer
+    if let remote = server as? RemoteServer, live {
       Task { [weak self] in
         let preferences = try? await remote.hostPreferences()
-        guard let self, (hereServer as? RemoteServer) === remote else { return }
+        guard let self else { return }
         let base = preferences?.addProjectBaseDirectory ?? ""
         let start = base.isEmpty ? "~/" : base
         #if !FOX_STORE
-          if let setup = owner?.root.localSetup { setup.openProject(startingAt: start); return }
+          if let setup = owner?.root.localSetup, setup.server === remote {
+            setup.openProject(startingAt: start)
+            return
+          }
         #endif
         let suffix = start.hasSuffix("/") || start.hasSuffix("\\") ? "" : start.contains("\\") ? "\\" : "/"
-        browseServerFolders(remote, initial: start + suffix)
+        browseServerFolders(remote, initial: start + suffix, on: ComputerID.computer(target))
       }
       return
     }
     #if !FOX_STORE
-      if let setup = owner?.root.localSetup { setup.openProject(); return }
+      if let remote = server as? RemoteServer, let setup = owner?.root.localSetup, setup.server === remote {
+        setup.openProject()
+        return
+      }
     #endif
-    if let remote = hereServer as? any ServerFolderReader {
-      browseServerFolders(remote)
+    if let remote = server as? any ServerFolderReader {
+      browseServerFolders(remote, on: ComputerID.computer(target))
       return
     }
     prompt("Add Project", "Enter an existing folder on the connected server.", "~/", submit: "Add")
@@ -67,7 +74,7 @@ extension Workspace {
       Task {
         do {
           let path = value.hasSuffix("/") ? String(value.dropLast()) : value
-          let entries = try await hereServer.folders(path)
+          let entries = try await server.folders(path)
           guard
             let folder = entries.first(where: {
               $0.fullPath == path
@@ -78,14 +85,13 @@ extension Workspace {
             return
           }
           let id = UUID().uuidString
-          dispatch(.newProject(id: id, title: folder.name, path: folder.fullPath)) {
-            self.openAddedProject(id)
-          }
+          try await server.send(.newProject(id: id, title: folder.name, path: folder.fullPath))
+          openAddedProject(ComputerID.join(ComputerID.computer(target), id))
         } catch { report(error.localizedDescription) }
       }
     }
   }
-  func browseServerFolders(_ remote: any ServerFolderReader, initial: String = "~/",
+  func browseServerFolders(_ remote: any ServerFolderReader, initial: String = "~/", on computer: String? = nil,
     register: ((String) -> Void)? = nil, choiceTitle: String = "Add",
     allowCreation: Bool = false, relativeTo: String? = nil
   ) {
@@ -141,7 +147,7 @@ extension Workspace {
                 register(target.path)
                 return
               }
-              openFolder(target.path, named: target.name, on: ComputerID.computer(hereID), createRoot: target.creates)
+              openFolder(target.path, named: target.name, on: computer, createRoot: target.creates, using: remote as? any FoxServer)
             })
           }
           if insideDirectory {
@@ -149,14 +155,14 @@ extension Workspace {
             if let last = parts.last, parts.count > 1 || separator == "/" {
               let up = String(parent.dropLast(last.count))
               actions.append(Command("Folder", "Enclosing Folder") { [weak self] in
-                self?.browseServerFolders(remote, initial: up, register: register, choiceTitle: choiceTitle,
+                self?.browseServerFolders(remote, initial: up, on: computer, register: register, choiceTitle: choiceTitle,
                   allowCreation: allowCreation, relativeTo: relativeTo)
               })
             }
           }
           actions += DraftProjectDialog.shown(result.entries, for: targetQuery).map { folder in
             Command("Folder", folder.name + separator) { [weak self] in
-              self?.browseServerFolders(remote, initial: folder.fullPath + separator, register: register, choiceTitle: choiceTitle,
+              self?.browseServerFolders(remote, initial: folder.fullPath + separator, on: computer, register: register, choiceTitle: choiceTitle,
                   allowCreation: allowCreation, relativeTo: relativeTo)
             }
           }
@@ -175,14 +181,14 @@ extension Workspace {
   }
 
   func archive(_ chat: Chat) {
-    dispatch(.archive(chat.id)) { [weak self] in self?.archived.append(chat.id) }
+    dispatch(.archive(chat.id), for: chat.id) { [weak self] in self?.archived.append(chat.id) }
   }
   func restoreLast() {
     guard let id = archived.last else {
       report("No chats archived in this session.")
       return
     }
-    dispatch(.unarchive(id)) { [weak self] in
+    dispatch(.unarchive(id), for: id) { [weak self] in
       self?.archived.removeAll { $0 == id }
       self?.open(id)
     }
@@ -248,9 +254,10 @@ extension RemoteServer: GroupStopper {}
 
 extension Workspace {
   func stopTeam(_ team: [Chat], via server: any FoxServer) async {
+    guard let target = team.first?.id else { return }
     let active = team.filter { $0.status == .working || $0.needsYou }
-    let ids = Set(team.map { ComputerID.local($0.id) }), here = noticeChat
-    report(active.count == 1 ? NativeStrings.text("Stopping 1 agent…") : said("Stopping %1$@ agents…", String(active.count)), in: here)
+    let ids = Set(team.map { ComputerID.local($0.id) })
+    report(active.count == 1 ? NativeStrings.text("Stopping 1 agent…") : said("Stopping %1$@ agents…", String(active.count)), in: target)
     var failed = [String](), covered = Set<String>()
     if let server = server as? any GroupStopper {
       do {
@@ -265,20 +272,21 @@ extension Workspace {
       do { try await server.send(.stop(chat.id)) } catch { failed.append(chat.title) }
     }
     report(failed.isEmpty ? said("%1$@ stopped", String(active.count))
-      : said("Could not stop %1$@", Set(failed).sorted().joined(separator: ", ")), in: here)
+      : said("Could not stop %1$@", Set(failed).sorted().joined(separator: ", ")), in: target)
   }
 
   func stopGroup(_ id: String) {
     let team = shell.team(id)
-    guard here.connected, let window, let lead = team.first else {
+    guard let window, let lead = team.first, mayOperate(lead.id),
+      let server = commandServer(for: lead.id) else {
       report("Select an agent group first.")
       return
     }
     GeneralDialog.ask(s, title: said("Stop “%1$@” and its workers?", lead.title),
       message: team.dropFirst().map(\.title).joined(separator: "\n"), symbol: "stop.fill", hue: .red,
       buttons: [("Cancel", .cancel), ("Stop All", .danger)]) { [weak self] pressed in
-      guard let self, pressed == 1, here.connected else { return }
-      Task { await self.stopTeam(team, via: self.server(for: lead.id)) }
+      guard let self, pressed == 1 else { return }
+      Task { await self.stopTeam(team, via: server) }
     }.present(on: window)
   }
 }

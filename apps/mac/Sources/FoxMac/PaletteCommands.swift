@@ -47,8 +47,15 @@ extension Workspace {
       else { return nil }
       let state = app.menuState(title)
       guard state.enabled else { return nil }
+      var run = command.run
+      // Opening the palette takes focus from the message row.
+      if title == "Copy Message", let chat = focused, let copy = chat.transcript.copyFocusedRowAction {
+        run = { [weak self, weak chat] in
+          if let chat, self?.focused === chat { copy() } else { command.run() }
+        }
+      }
       return Command("Actions", state.title ?? title, command.key, command.flags, icon: Self.paletteIcon(command.group),
-        searchTerms: [title, command.group, Self.paletteWords[title] ?? ""].joined(separator: " "), checked: state.checked == true, command.run)
+        searchTerms: [title, command.group, Self.paletteWords[title] ?? ""].joined(separator: " "), checked: state.checked == true, run)
     }.map(Self.withMenuNames)
   }
 

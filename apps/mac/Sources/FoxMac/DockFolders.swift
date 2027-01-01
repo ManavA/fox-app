@@ -8,11 +8,12 @@ extension Workspace {
     openFolder(folder.path, named: folder.lastPathComponent, on: nil)
   }
 
-  func openFolder(_ path: String, named name: String, on computer: String?, createRoot: Bool? = nil) {
-    guard facts(for: ComputerID.any(computer)).connected else { return }
+  func openFolder(_ path: String, named name: String, on computer: String?, createRoot: Bool? = nil,
+    using captured: (any FoxServer)? = nil) {
+    let target = ComputerID.any(computer)
+    guard facts(for: target).connected, let server = captured ?? commandServer(for: target) else { return }
     runSidebarRequest { [self] in
-      openAddedProject(try await addProject(at: path, named: name, on: computer, createRoot: createRoot,
-        server: server(for: ComputerID.any(computer))))
+      openAddedProject(try await addProject(at: path, named: name, on: computer, createRoot: createRoot, server: server))
     }
   }
 }

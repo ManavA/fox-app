@@ -1016,10 +1016,13 @@ final class Conversation: Surface, NSTextViewDelegate {
       beginQueueEdit(queued)
     }
   }
+  var queuedSteer: (run: String, target: String)? {
+    guard online, let target = activeRunID, let run = queuedComposerItems.first?.runID else { return nil }
+    return (run, target)
+  }
+
   func steerQueue() {
-    guard online, let target = activeRunID,
-      let run = queuedComposerItems.first?.runID
-    else { return }
+    guard let (run, target) = queuedSteer else { return }
     Task {
       do {
         try await server.send(.steerQueued(id, runID: run, targetRunID: target))

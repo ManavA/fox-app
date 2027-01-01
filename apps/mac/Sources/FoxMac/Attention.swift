@@ -237,6 +237,7 @@ extension Preferences {
 
   @objc func refresh() {
     guard let app else { stop(); return }
+    for window in [app] + app.children { window.workspace.updateAlertTimer() }
     let workspace = app.workspace
     let reachable = Set(workspace.places.map { $0.id ?? "" }.filter { id in
       !workspace.isStale(ComputerID.any(id.isEmpty ? nil : id))
@@ -249,7 +250,6 @@ extension Preferences {
     let muted = Set(chats.filter { workspace.isTabMuted(.chat($0.id)) }.map(\.id))
     let waiting = workspace.sidebar.attentionChats.filter { $0.id != front && current[$0.id] != nil }
     setWaiting(waiting, showPanel: workspace.p.attentionPanelEnabled != false)
-    if NSApp.isActive { for window in [app] + app.children { window.workspace.startAlertTimer() } }
     if alertsPanel?.isVisible == true { alertsPanel?.refresh() }
     for (id, notice) in pending where reachable.contains(ComputerID.computer(notice.chat.id) ?? "") {
       let row = current[notice.chat.id]

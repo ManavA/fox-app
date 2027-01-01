@@ -82,7 +82,7 @@ extension Workspace {
     guard !id.isEmpty, shell.chats.contains(where: { $0.id == id }) else { return }
     unreadSubmitted.remove(id)
     readResults[id] = shell.chats.first { $0.id == id }?.resultAt
-    dispatch(.markRead(id, false))
+    dispatch(.markRead(id, false), for: id)
   }
 
   @discardableResult
@@ -146,7 +146,8 @@ extension Workspace {
 
 extension Workspace {
   func findProjectFile(contents: Bool = false, fromCommands: Bool = false) {
-    guard let chat = contextChat?.id, let remote = hereServer as? RemoteServer, here.connected else {
+    guard let chat = commandChat?.id, facts(for: chat).connected,
+      let remote = commandServer(for: chat) as? RemoteServer else {
       report("Connect and open a chat first.")
       return
     }
@@ -203,7 +204,6 @@ extension Workspace {
   }
 
   private func previewProjectFile(_ path: String, chat: String, line: Int? = nil) {
-    guard contextChat?.id == chat else { return }
-    inspectFiles(path: path, line: line)
+    inspectFiles(path: path, line: line, chat: chat)
   }
 }

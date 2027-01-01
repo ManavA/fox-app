@@ -36,12 +36,14 @@ final class HelpView: Surface, NSTableViewDataSource, NSTableViewDelegate, NSSea
   private let list = OverlayScroll()
   private lazy var reader = OverlayScroll.forText(text)
   private let edge = Surface()
+  private let languageNote = NSTextField(labelWithString: "")
   private let empty: NSTextField
   private var style: Style
   private(set) var rows = [Row]()
   private(set) var page: HelpGuide.Page?
   private var visited = [String]()
   private var choosing = false
+  private var sidebarWidth: CGFloat { min(250, floor(bounds.width * 0.36)) }
 
   init(_ style: Style, guide: HelpGuide) {
     self.style = style
@@ -53,6 +55,7 @@ final class HelpView: Surface, NSTableViewDataSource, NSTableViewDelegate, NSSea
     field.delegate = self
     table.addTableColumn(NSTableColumn(identifier: .init("page")))
     table.headerView = nil
+    table.columnAutoresizingStyle = .noColumnAutoresizing
     table.backgroundColor = .clear
     table.style = .plain
     table.intercellSpacing = .zero
@@ -68,7 +71,7 @@ final class HelpView: Surface, NSTableViewDataSource, NSTableViewDelegate, NSSea
     text.delegate = self
     reader.drawsBackground = false
     empty.alignment = .center
-    [list, field, edge, reader, empty].forEach(addSubview)
+    [list, field, edge, reader, empty, languageNote].forEach(addSubview)
     apply(style)
     find("")
     open("README")
@@ -83,6 +86,10 @@ final class HelpView: Surface, NSTableViewDataSource, NSTableViewDelegate, NSSea
     empty.textColor = style.muted
     empty.font = style.font(-1)
     field.font = style.font(-1)
+    languageNote.stringValue = NativeStrings.text("The guide is in English.")
+    languageNote.isHidden = NativeStrings.resolvedLanguage == "en"
+    languageNote.font = style.font(-1)
+    languageNote.textColor = style.muted
     table.reloadData()
     show()
     mark()
@@ -262,7 +269,7 @@ final class HelpView: Surface, NSTableViewDataSource, NSTableViewDelegate, NSSea
   func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { HelpRow(style) }
 
   func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-    let view = Surface(), width = tableColumn?.width ?? tableView.bounds.width, height = style.size + 6
+    let view = Surface(), width = sidebarWidth, height = style.size + 6
     switch rows[row] {
     case .part(let name):
       let label = style.label(name, -2, style.muted, .semibold)
@@ -270,6 +277,10 @@ final class HelpView: Surface, NSTableViewDataSource, NSTableViewDelegate, NSSea
       view.setAccessibilityLabel(name)
     case .page(let match):
       let label = style.label(match.page.title, -1)
+      label.usesSingleLineMode = true
+      label.lineBreakMode = .byTruncatingTail
+      label.cell?.isScrollable = false
+      label.cell?.truncatesLastVisibleLine = true
       label.toolTip = match.page.title
       view.put(label, 12, 4, width - 20, height)
       if let line = match.line { view.put(style.label(line, -2, style.muted), 12, 4 + height, width - 20, height) }
@@ -288,7 +299,7 @@ final class HelpView: Surface, NSTableViewDataSource, NSTableViewDelegate, NSSea
 
   override func layout() {
     super.layout()
-    let side = min(250, floor(bounds.width * 0.36))
+    let side = sidebarWidth
     put(field, 10, 12, side - 20, 28)
     put(list, 0, 50, side, bounds.height - 50)
     if let column = table.tableColumns.first, column.width != side {
@@ -297,9 +308,12 @@ final class HelpView: Surface, NSTableViewDataSource, NSTableViewDelegate, NSSea
       mark()
     }
     put(edge, side, 0, 1, bounds.height)
-    put(reader, side + 1, 0, bounds.width - side - 1, bounds.height)
     let width = bounds.width - side - 1
-    text.textContainerInset.width = max(24, (width - 720) / 2)
+    let inset = max(24, (width - 720) / 2)
+    let top: CGFloat = languageNote.isHidden ? 0 : 20
+    put(languageNote, side + 1 + inset, 15, max(0, width - inset - 8), 20)
+    put(reader, side + 1, top, width, bounds.height - top)
+    text.textContainerInset.width = inset
     put(empty, 8, 66, side - 16, 40)
   }
 }

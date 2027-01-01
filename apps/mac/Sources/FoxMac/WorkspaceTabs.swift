@@ -864,7 +864,7 @@ extension Workspace {
     return tabs.ids.filter { $0 != id }
   }
 
-  func canPerform(_ action: TabAction, on id: String) -> Bool {
+  func canPerform(_ action: TabAction, on id: String, pane: Pane? = nil) -> Bool {
     guard let index = tabs.ids.firstIndex(of: id) else { return false }
     switch action {
     case .close: return true
@@ -872,7 +872,7 @@ extension Workspace {
     case .detach: return owner != nil
     case .moveLeft: return index > 0
     case .closeRight, .moveRight: return index < tabs.ids.count - 1
-    case .unread, .mute: return tabSubject(id)?.chatID != nil
+    case .unread, .mute: return (pane ?? tabSubject(id))?.chatID != nil
     case .closeUnused:
       return terminalTab(id) != nil && allowsWorkspaceOperation("terminal:read")
     case .rename:
@@ -892,8 +892,8 @@ extension Workspace {
     changed?()
   }
 
-  func perform(_ action: TabAction, on id: String) {
-    guard canPerform(action, on: id), let index = tabs.ids.firstIndex(of: id) else { return }
+  func perform(_ action: TabAction, on id: String, pane: Pane? = nil) {
+    guard canPerform(action, on: id, pane: pane), let index = tabs.ids.firstIndex(of: id) else { return }
     switch action {
     case .close: closeTab(endingTerminal: id)
     case .closeOthers:
@@ -908,7 +908,7 @@ extension Workspace {
       changed?()
     case .detach: owner?.detach(id, nil)
     case .rename:
-      guard let pane = renamedPane(id) else { return }
+      guard let pane = pane ?? renamedPane(id) else { return }
       if !bar.isHidden, tabCells[id]?.isHidden == false {
         tabCells[id]?.editName(s, initial: paneTitle(pane)) { [weak self] name in self?.renameTab(id, pane: pane, to: name) }
       } else {
@@ -919,7 +919,7 @@ extension Workspace {
         field.begin()
       }
     case .unread:
-      guard let pane = tabSubject(id) else { return }
+      guard let pane = pane ?? tabSubject(id) else { return }
       tabs.unreadTabs.insert(id)
       tabs.markedUnread.insert(pane)
       tabs.unreadTabSubjects[id] = pane
@@ -927,7 +927,7 @@ extension Workspace {
       rebuildStrip()
       changed?()
     case .mute:
-      guard let pane = tabSubject(id) else { return }
+      guard let pane = pane ?? tabSubject(id) else { return }
       toggleTabMute(pane)
     case .closeUnused: Task { await closeUnusedWorkspaceTabs() }
 
@@ -1153,8 +1153,11 @@ extension Workspace {
     return TerminalRef(chatID: chat, terminalID: terminal)
   }
 
-  func allowsWorkspaceOperation(_ scope: String) -> Bool {
-    here.connected && (!live || here.permissions.contains(scope))
+  func allowsWorkspaceOperation(_ scope: String) -> Bool { allowsWorkspaceOperation(scope, for: hereID) }
+
+  func allowsWorkspaceOperation(_ scope: String, for chat: String?) -> Bool {
+    let facts = facts(for: chat)
+    return facts.connected && (!live || facts.permissions.contains(scope))
   }
 
   func offersWorkspaceOperation(_ scope: String) -> Bool {
@@ -1222,13 +1225,13 @@ extension Workspace {
       rebuildStrip()
       changed?()
     case .chat(let chat):
-      if !title.isEmpty, allowsWorkspaceOperation("orchestration:operate") {
-        dispatch(.rename(chat, title: title))
+      if !title.isEmpty, allowsWorkspaceOperation("orchestration:operate", for: chat) {
+        dispatch(.rename(chat, title: title), for: chat)
       }
     case .terminal(let chat, let terminal):
-      guard allowsWorkspaceOperation("terminal:operate") else { return }
+      guard allowsWorkspaceOperation("terminal:operate", for: chat) else { return }
       let name = String(title.prefix(64)).trimmingCharacters(in: .whitespacesAndNewlines)
-      dispatch(.renameTerminal(.init(chatID: chat, terminalID: terminal), name: name.isEmpty ? nil : name))
+      dispatch(.renameTerminal(.init(chatID: chat, terminalID: terminal), name: name.isEmpty ? nil : name), for: chat)
     default: break
     }
   }

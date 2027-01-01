@@ -35,7 +35,7 @@ extension Workspace {
       motion.begin()
       defer { motion.end() }
       overlayInspector = panel
-      addSubview(panel)
+      addSubview(panel, positioned: .below, relativeTo: shade)
       needsLayout = true
       return panel
     }

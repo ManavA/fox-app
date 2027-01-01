@@ -43,7 +43,12 @@ extension Workspace {
   }
 
   func doomedFolder(_ chat: Chat) async -> DoomedFolder? {
-    guard mayOwnFolderCopy(chat), let path = chat.worktreePath, let keeper = folderCopyKeeper(for: chat),
+    guard mayOwnFolderCopy(chat), let keeper = folderCopyKeeper(for: chat) else { return nil }
+    return await doomedFolder(chat, using: keeper)
+  }
+
+  private func doomedFolder(_ chat: Chat, using keeper: any FolderCopyKeeper) async -> DoomedFolder? {
+    guard let path = chat.worktreePath,
       let project = shell.projects.first(where: { $0.id == chat.projectID }) else { return nil }
     let sides = Set(shell.chats.filter { $0.sideChatParentID == chat.id }.map(\.id))
     guard let chats = try? await keeper.chatsInFolder(path), chats.allSatisfy({ $0 == chat.id || sides.contains($0) }),
@@ -54,64 +59,60 @@ extension Workspace {
   }
 
   func askToDeleteFolderCopy(_ chat: Chat, on window: NSWindow) {
-    folderCopyQuestion(chat).dialog.present(on: window)
+    guard let server = commandServer(for: chat.id), let keeper = folderCopyKeeper(for: chat) else { return }
+    GeneralDialog.confirmation(s, title: said("Delete “%1$@”?", chat.title), message: Self.deleteWords(1),
+      action: "Delete", destructive: true) { [weak self, weak window] in
+      Task { [weak self, weak window] in
+        guard let self, let window else { return }
+        guard let folder = await doomedFolder(chat, using: keeper) else {
+          deleteSidebarChats([chat], using: [chat.id: server])
+          return
+        }
+        folderCopyQuestion(folder) { [weak self] remove in
+          if remove {
+            self?.deleteChat(chat, with: folder, using: server, keeper: keeper)
+          } else {
+            self?.deleteSidebarChats([chat], using: [chat.id: server])
+          }
+        }.present(on: window)
+      }
+    }.present(on: window)
   }
 
-  /// The question at once, and the task that fills in what would be lost.
-  func folderCopyQuestion(_ chat: Chat) -> (dialog: GeneralDialog, answer: Task<Void, Never>) {
-    let dialog = GeneralDialog(s)
-    dialog.note(NativeStrings.text("Delete “{name}”?").replacing("{name}", with: chat.title), heading: true)
-    dialog.note(Self.deleteWords(1))
-    let line = dialog.note("Looking at its folder copy…\n ")
-    line.setAccessibilityIdentifier("folder-copy")
-    dialog.button("Cancel", footer: true) { [weak dialog] in dialog?.close() }.keyEquivalent = "\u{1b}"
-    let keep = dialog.button("Keep the folder", footer: true) { [weak self, weak dialog] in
-      dialog?.close()
-      self?.deleteSidebarChats([chat])
+  func folderCopyQuestion(_ folder: DoomedFolder, answer: @escaping (Bool) -> Void) -> GeneralDialog {
+    let canKeep = !folder.automatic || folder.unsaved > 0
+    var buttons: [(String, GeneralDialog.Kind)] = [("Cancel", .cancel)]
+    if canKeep { buttons.append(("Keep the folder", .plain)) }
+    buttons.append(("Delete", .danger))
+    return GeneralDialog.ask(s, title: "Delete the folder copy too", message: folder.text,
+      symbol: "trash", hue: .red, width: min(420, max(360, bounds.width)), buttons: buttons) { selected in
+      if selected == buttons.count - 1 { answer(true) }
+      else if selected == 1, canKeep { answer(false) }
     }
-    var doomed: DoomedFolder?
-    let delete = dialog.button("Delete", destructive: true, footer: true) { [weak self, weak dialog] in
-      dialog?.close()
-      if let doomed { self?.deleteChat(chat, with: doomed) } else { self?.deleteSidebarChats([chat]) }
-    }
-    keep.isEnabled = false
-    delete.isEnabled = false
-    dialog.layout()
-    let answer = Task { [weak self, weak dialog] in
-      let found = await self?.doomedFolder(chat)
-      guard let dialog else { return }
-      doomed = found
-      line.stringValue = found?.text ?? NativeStrings.text("Its folder copy stays.")
-      delete.isEnabled = true
-      keep.isEnabled = found.map { !$0.automatic || $0.unsaved > 0 } ?? false
-      if keep.isEnabled, found?.unsaved ?? 0 > 0 {
-        keep.keyEquivalent = "\r"
-        dialog.panel.makeFirstResponder(keep)
-      }
-      dialog.layout()
-    }
-    return (dialog, answer)
   }
 
   @discardableResult func deleteChat(_ chat: Chat, with folder: DoomedFolder) -> Task<Void, Never> {
-    let server = server(for: chat.id)
-    let keeper = folderCopyKeeper(for: chat)
+    deleteChat(chat, with: folder, using: server(for: chat.id), keeper: folderCopyKeeper(for: chat))
+  }
+
+  @discardableResult private func deleteChat(_ chat: Chat, with folder: DoomedFolder,
+    using server: any FoxServer, keeper: (any FolderCopyKeeper)?) -> Task<Void, Never> {
     return Task { [weak self] in
       do { try await server.send(.delete(chat.id)) } catch {
-        self?.report(error.localizedDescription)
+        self?.report(error.localizedDescription, in: chat.id)
         return
       }
       guard let keeper else { return }
       do {
         // Another chat can have joined while the question was open.
         guard try await keeper.chatsInFolder(folder.path).allSatisfy({ $0 == chat.id }) else {
-          self?.report(NativeStrings.text("Another chat uses the folder copy, so it stays."))
+          self?.report(NativeStrings.text("Another chat uses the folder copy, so it stays."), in: chat.id)
           return
         }
         try await keeper.removeFolderCopy(folder.path, of: folder.project)
       } catch {
         if folder.automatic, folder.unsaved == 0 { return }
-        self?.report(NativeStrings.text("The chat is deleted. Its folder copy stays.") + " " + error.localizedDescription)
+        self?.report(NativeStrings.text("The chat is deleted. Its folder copy stays.") + " " + error.localizedDescription, in: chat.id)
       }
     }
   }

@@ -29,13 +29,26 @@ import Testing
       w.layoutSubtreeIfNeeded()
       try shot(w, folder, "window-\(name)")
 
-      w.showAlert(.init(id: "1", chat: "x", title: "Fix the ridge path", text: "Wants to run: make check"))
+      if name == "small" {
+        w.toggleSidebar()
+        w.layoutSubtreeIfNeeded()
+        try shot(w, folder, "sidebar-small")
+        w.handleEscape()
+        w.layoutSubtreeIfNeeded()
+      }
+
+      let chats = Array(w.shell.chats.prefix(2))
+      let first = try #require(chats.first), last = try #require(chats.last)
+      w.showAlert(.init(id: "1", chat: first.id, title: first.title, text: "Wants to run: make check"))
       w.layoutSubtreeIfNeeded()
       try shot(w, folder, "alert-\(name)")
-      w.showAlert(.init(id: "2", chat: "y", title: "Write the notes", text: "The run finished."))
+      w.showAlert(.init(id: "2", chat: last.id, title: last.title, text: "The run finished."))
       w.layoutSubtreeIfNeeded()
       try shot(w, folder, "alerts-\(name)")
-      w.dropAlerts()
+      w.alertActions.first?.run()
+      w.layoutSubtreeIfNeeded()
+      try shot(w, folder, "alert-picker-\(name)")
+      w.hidePalette()
 
       w.showPalette()
       let view = try #require(w.palette)
@@ -46,11 +59,13 @@ import Testing
         view.layoutSubtreeIfNeeded()
         try shot(w, folder, "search-\(phrase)-\(name)")
       }
-      if let themes = w.commandPaletteActions().first(where: { $0.title == "Change theme" })?.next?().commands {
-        view.showResults(themes)
-        w.layoutSubtreeIfNeeded()
-        try shot(w, folder, "themes-\(name)")
-      }
+      view.field.stringValue = "Change theme"
+      view.search?(view.field.stringValue)
+      let themes = try #require(view.choices.firstIndex { $0.title == "Change theme" })
+      view.select(themes)
+      view.performSelection()
+      w.layoutSubtreeIfNeeded()
+      try shot(w, folder, "themes-\(name)")
       w.hidePalette()
 
       let help = HelpView(w.s, guide: .shared)
@@ -73,6 +88,12 @@ import Testing
       content.appearance = w.s.appearance
       content.layoutSubtreeIfNeeded()
       try shot(content, folder, "question-\(name)")
+      let copy = w.folderCopyQuestion(.init(path: "/copy/trail", project: "/sample/trail", branch: "ridge",
+        unsaved: 2, automatic: false)) { _ in }
+      let copyContent = try #require(copy.panel.contentView)
+      copyContent.appearance = w.s.appearance
+      copyContent.layoutSubtreeIfNeeded()
+      try shot(copyContent, folder, "folder-question-\(name)")
     }
   }
 

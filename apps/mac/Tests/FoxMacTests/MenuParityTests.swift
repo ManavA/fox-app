@@ -6,8 +6,8 @@ import UserNotifications
 
 /// One test for each promise of the menus, the search panel, the alerts and the window.
 @MainActor @Suite(.serialized) struct MenuParityTests {
-  private func stage(_ server: (any FoxServer)? = nil, chats: [Chat]? = nil) -> (app: Application, w: Workspace) {
-    let app = Application(server: server ?? FixtureServer(sample: true), live: false), w = app.workspace
+  private func stage(_ server: (any FoxServer)? = nil, chats: [Chat]? = nil, window: NSWindow? = nil) -> (app: Application, w: Workspace) {
+    let app = Application(server: server ?? FixtureServer(sample: true), live: false, window: window), w = app.workspace
     w.frame = NSRect(x: 0, y: 0, width: 1200, height: 760)
     w.connected = true
     w.permissions = ["terminal:operate", "orchestration:operate", "orchestration:read"]
@@ -317,12 +317,17 @@ import UserNotifications
     #expect(w.p.fontSizeInterface == nil && w.s.size == CGFloat(w.p.size))
   }
 
-  @Test func aSplitClosesFromTheMenu() {
+  @Test func aSplitClosesFromTheMenu() throws {
     let (app, w) = stage()
+    let pane = try #require(try menus(app)["Pane"])
+    let item = try #require(pane.item(withTitle: NativeStrings.text("Close Split")))
+    let action = try #require(item.action)
+    #expect(!app.validateMenuItem(item))
     w.showPanel(.chat("b"))
-    #expect(w.leaves.count == 2 && app.menuState("Close Split").enabled)
-    w.performCommand("Close Split")
-    #expect(w.leaves.count == 1)
+    w.focus(.chat("b"))
+    #expect(w.leaves == [.chat("a"), .chat("b")] && app.validateMenuItem(item))
+    #expect(NSApp.sendAction(action, to: item.target, from: item))
+    #expect(w.leaves == [.chat("a")] && !app.validateMenuItem(item))
   }
 
   // MARK: Window
@@ -343,15 +348,22 @@ import UserNotifications
   }
 
   @Test func theListLiesOverTheSidePanelInANarrowWindow() throws {
-    let (_, w) = stage()
+    let (_, w) = stage(WorkspacePictureServer())
+    var prefs = w.p
+    prefs.showTabs = false
+    w.apply(prefs)
     w.frame.size = NSSize(width: 480, height: 600)
-    _ = w.inspector("Changes", chatID: "a")
+    w.layoutSubtreeIfNeeded()
+    #expect(w.compact)
+    let panel = try #require(w.inspector("Changes", chatID: "a"))
     w.toggleSidebar()
     w.layoutSubtreeIfNeeded()
     let order = w.subviews
-    let list = try #require(order.firstIndex { $0 === w.rail }), shade = try #require(order.firstIndex { $0 === w.shade })
-    #expect(list > shade && !w.rail.isHidden)
-    if let panel = w.inspector, let place = order.firstIndex(where: { $0 === panel || panel.isDescendant(of: $0) }) { #expect(place < shade) }
+    let panelIndex = try #require(order.firstIndex { $0 === panel })
+    let shadeIndex = try #require(order.firstIndex { $0 === w.shade })
+    let listIndex = try #require(order.firstIndex { $0 === w.rail })
+    #expect(w.overlay && !panel.isHidden && !w.shade.isHidden && !w.rail.isHidden)
+    #expect(panelIndex < shadeIndex && shadeIndex < listIndex)
   }
 
   @Test func theSidePanelKeepsItsWidthPerChatOrForAll() {
@@ -414,14 +426,21 @@ import UserNotifications
     let server = AnswerServer(["b": [Answers.approval("one")]])
     var waiting = chat("b", .needsYou)
     waiting.requestID = "one"
-    let (app, w) = stage(server, chats: [chat("a"), waiting])
+    let window = MenuNoticeWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 760),
+      styleMask: [.titled], backing: .buffered, defer: false)
+    let (app, w) = stage(server, chats: [chat("a"), waiting], window: window)
     let attention = Attention()
     attention.app = app
     attention.pending["n"] = .init(chat: waiting, kind: .request, request: "one")
     await attention.respond("n", "allow")
     guard case .approve("b", "one", .accept, nil) = await server.sent.last else { Issue.record("\(await server.sent)"); return }
-    attention.open("b")
-    #expect(w.current?.id == "b")
+    #expect(w.current?.id == "a")
+    attention.pending["body"] = .init(chat: waiting, kind: .request, request: "one")
+    let presentations = window.presentations
+    await attention.respond("body", UNNotificationDefaultActionIdentifier)
+    #expect(w.current?.id == "b" && window.presentations == presentations + 1)
+    #expect(attention.pending["body"] == nil && !window.isVisible)
+    #expect(await server.sent.count == 1)
   }
 
   @Test func theChatInFrontMakesNoAlert() async throws {
@@ -452,4 +471,12 @@ import UserNotifications
       #expect(words[3].contains("2.1") && words[7] == "No connection")
     }
   #endif
+}
+
+private final class MenuNoticeWindow: NSWindow {
+  private(set) var presentations = 0
+
+  override func makeKeyAndOrderFront(_ sender: Any?) {
+    presentations += 1
+  }
 }

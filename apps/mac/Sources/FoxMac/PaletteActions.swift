@@ -30,12 +30,14 @@ extension Workspace {
       self?.here.permissions.contains("orchestration:operate") == true && self?.shortcutLabel(for: item) != nil
     }
     view.changeShortcut = { [weak self] item, key in await self?.changePaletteShortcut(item, key: key) ?? (nil, nil) }
+    view.paneChanged = { [weak self, weak view] in
+      guard let self, let view else { return }
+      let actions = commandPaletteActions().map(Self.withMenuNames)
+      view.replaceCommands(actions, more: paletteCommands(beside: actions))
+    }
     palette = view
     view.more = paletteCommands(beside: actions)
     view.showResults(paletteHome(actions))
-    #if !FOX_STORE
-      watchPaletteServers(view)
-    #endif
     addSubview(view)
     needsLayout = true
     window?.makeFirstResponder(view.field)
@@ -44,7 +46,7 @@ extension Workspace {
   static var recentPaletteCommands = [String]()
 
   func paletteHome(_ actions: [Command]) -> [Command] {
-    let current = contextChat?.id
+    let current = commandChat?.id
     let waiting = Array(sidebar.attentionChats.filter { $0.id != current }.prefix(3))
     let shown = Set(waiting.map(\.id))
     let chats = waiting.map { chat in
@@ -109,7 +111,8 @@ extension Workspace {
   func commandPaletteActions() -> [Command] {
     let group = "Actions"
     let projects = orderedSettingsProjects
-    let active = projects.first { $0.id == contextChat?.projectID } ?? projects.first
+    let project = commandChat.flatMap { chat in projects.first { $0.id == chat.projectID } }
+    let active = project ?? projects.first { ComputerID.computer($0.id) == ComputerID.computer(hereID) }
     func menuAction(_ title: String, matching name: String, icon: String) -> Command? {
       commands.first { $0.title == name }.map {
         Command(group, title, $0.key, $0.flags, icon: icon, $0.run)
@@ -168,16 +171,14 @@ extension Workspace {
       items.append(Command(group, "Clone repository…", icon: "arrow.down.to.line") { [weak self] in
         self?.showProjectPanel(step: .repository)
       })
-      if let chat = contextChat, !chat.id.isEmpty {
+      if let chat = commandChat, !chat.id.isEmpty, facts(for: chat.id).canOperate {
         items.append(Command(group, "Share with guest", icon: "person.badge.plus") { [weak self] in
           self?.sharePaletteChat(chat, via: remote)
         })
-        if here.permissions.contains("orchestration:operate") {
-          items.append(Command(group, "Restart agent session", icon: "arrow.counterclockwise",
-            searchTerms: "restart reset reload agent session skills plugins mcp") { [weak self] in
-            self?.restartPaletteAgent(chat, server: remote, project: active)
-          })
-        }
+        items.append(Command(group, "Restart agent session", icon: "arrow.counterclockwise",
+          searchTerms: "restart reset reload agent session skills plugins mcp") { [weak self] in
+          self?.restartPaletteAgent(chat, server: remote, project: project)
+        })
       }
       if let active, here.permissions.contains("orchestration:operate") {
         let pinned = active.pinnedAt != nil
@@ -190,8 +191,8 @@ extension Workspace {
         })
       }
     }
-    if let conversation = focused ?? primary {
-      items += palettePromptLinkActions(conversation, project: active)
+    if let conversation = focused {
+      items += palettePromptLinkActions(conversation, project: focused?.draftProject ?? project)
       items += conversation.teamCommands(group)
     }
     if let browser = focusedBrowser {
@@ -209,7 +210,7 @@ extension Workspace {
         return Palette.Level(prompt: "Search terminals…", commands: items)
       }))
     }
-    if here.connected, contextChat != nil, hereServer is RemoteServer {
+    if here.connected, commandChat != nil, hereServer is RemoteServer {
       items += [
         Command(group, "Go to file", "p", icon: "doc.text.magnifyingglass",
           searchTerms: "open file file picker find file quick open") { [weak self] in
@@ -225,22 +226,10 @@ extension Workspace {
       items.append(add)
     }
     #if !FOX_STORE
-      if here.connected, let remote = hereServer as? RemoteServer, here.permissions.contains("terminal:operate"),
-        let host = here.destination?.base.host,
-        !["localhost", "127.0.0.1", "::1", "[::1]"].contains(host)
-      {
+      if forwardingTarget != nil {
         items.append(Command(group, "Forwarded ports", icon: "point.2.connected.trianglepath.dotted",
           searchTerms: "port forwarding tunnel localhost", next: { [weak self] in
-            self?.hereForwards?.level(servers: self?.palette?.servers ?? [], forward: { [weak self] port in self?.forward(port, from: remote) }) {
-              self?.prompt("Forward a port", "Enter a loopback port on the connected computer.",
-                submit: "Forward") { [weak self] input in
-                guard let port = UInt16(input), port > 0 else {
-                  self?.report("Enter a port from 1 to 65535.")
-                  return
-                }
-                self?.forward(port, from: remote)
-              }
-            } ?? Palette.Level(prompt: "Forwarded ports", commands: [])
+            self?.forwardedPortsLevel() ?? Palette.Level(prompt: "Search forwarded ports…", commands: [])
           }))
       }
       if here.connected, hereServer is RemoteServer {
@@ -267,7 +256,7 @@ extension Workspace {
       icon: "rectangle.topthird.inset.filled", searchTerms: "pane header title bar hover") { [weak self] in
         self?.changePaletteAppearance { $0.paneHeadersOnHover = $0.paneHeadersOnHover != true }
       })
-    if let chat = contextChat {
+    if let chat = commandChat {
       for level in ChatDetail.allCases where level != p.detail(of: chat.id) {
         items.append(Command(group, NativeStrings.text("Show") + ": " + NativeStrings.text(level.title), icon: "text.alignleft",
           searchTerms: "chat detail amount output steps thinking brief normal everything") { [weak self] in self?.setChatDetail(level) })
@@ -289,7 +278,7 @@ extension Workspace {
       })
     }
     #if !FOX_STORE
-      if let app = owner?.root, app.localSetup != nil {
+      if let app = owner?.root, let setup = app.localSetup, (hereServer as? RemoteServer) === setup.server {
         items.append(Command(group, "Open setup", icon: "list.bullet",
           subtitle: "Look, agents, permissions, projects and phone, step by step",
           searchTerms: "set up welcome tour guide onboarding first run getting started import"
@@ -313,19 +302,19 @@ extension Workspace {
       })
     }
     #if !FOX_STORE
-      if let active, contextChat != nil, let app = owner?.root {
+      if let project, let app = owner?.root {
         items.append(Command(group, "Project settings", icon: "folder.badge.gearshape") { [weak app] in
-          app?.openSettings(.projects, project: active.id)
+          app?.openSettings(.projects, project: project.id)
         })
       }
-      if let chat = contextChat, shell.chats.contains(where: { $0.parentID == chat.id }) {
+      if let chat = commandChat, shell.chats.contains(where: { $0.parentID == chat.id }) {
         items.append(Command(group, "Show helpers", icon: "person.2", searchTerms: "subagents workers agents group") { [weak self] in
           self?.showSubagents(of: chat.id)
         })
       }
     #endif
     let visits = owner?.root.recentPaletteChats ?? [:]
-    let activeID = contextChat?.id
+    let activeID = commandChat?.id
     let recent = shell.chats.filter { $0.id != activeID }.sorted {
       max($0.updatedAt, visits[$0.id] ?? .distantPast) > max($1.updatedAt, visits[$1.id] ?? .distantPast)
     }
@@ -422,7 +411,7 @@ extension Workspace {
           slot == .system || (slot == .light ? $0.light != nil : $0.dark != nil)
         }.map { look in
           let chosen = slot == .system ? self?.p.look == look : self?.p.theme(for: slot) == look
-          return Command(look.group, look.label, icon: "paintpalette", subtitle: chosen ? "Current" : "", checked: chosen,
+          return Command(ThemePicker.groupTitle(look.group), look.label, icon: "paintpalette", subtitle: chosen ? "Current" : "", checked: chosen,
             image: look.swatch(dark: slot == .dark || slot == .system && self?.s.dark == true)) { [weak self] in
             self?.changePaletteAppearance { $0.chooseTheme(look, for: slot) }
           }
@@ -606,7 +595,7 @@ extension Workspace {
     Task { [weak self] in
       guard let self else { return }
       do {
-        let id = try await create()
+        let id = ComputerID.join(remote.markedComputer, ComputerID.local(try await create()))
         if !shell.projects.contains(where: { $0.id == id }) {
           var stream = remote.shell().makeAsyncIterator()
           guard let state = try await stream.next(),
@@ -645,8 +634,8 @@ extension Workspace {
           let url = try await remote.createGuestLink(for: chat.id)
           NSPasteboard.general.clearContents()
           NSPasteboard.general.setString(url.absoluteString, forType: .string)
-          self?.report("Guest link copied.")
-        } catch { self?.report(error.localizedDescription) }
+          self?.report("Guest link copied.", in: chat.id)
+        } catch { self?.report(error.localizedDescription, in: chat.id) }
       }
     }.present(on: window)
   }

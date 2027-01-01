@@ -11,8 +11,8 @@ extension Workspace {
       Task { [weak self] in
         do {
           try await server.restartPaletteSession(for: chat.id, provider: chat.model?.instanceId, path: project?.path)
-          self?.report("Your next message will restart the agent.")
-        } catch { self?.report(error.localizedDescription) }
+          self?.report("Your next message will restart the agent.", in: chat.id)
+        } catch { self?.report(error.localizedDescription, in: chat.id) }
       }
     }.present(on: window)
   }
@@ -23,8 +23,8 @@ extension Workspace {
     var actions = [
       Command("Actions", "Copy prompt link", icon: "link") { [weak self] in self?.copyPaletteLink(link) },
     ]
-    let model = conversation.draft.selection ?? contextChat?.model
-    let driver = here.providers.first { $0.instanceId == model?.instanceId }?.driver
+    let model = conversation.draft.selection ?? commandChat?.model
+    let driver = facts(for: conversation.id).providers.first { $0.instanceId == model?.instanceId }?.driver
     if let key = project?.repositoryKey,
       let link = Self.palettePromptLink(text, repositoryKey: key, provider: driver, model: model?.model)
     {

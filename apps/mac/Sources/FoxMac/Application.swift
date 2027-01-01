@@ -95,7 +95,7 @@ import FoxKit
   func showFirstRun(progress: FirstRunProgress? = nil) {
     pendingFirstRun = nil
     if firstRun != nil { main.makeKeyAndOrderFront(nil); return }
-    let state = progress ?? FirstRunProgress(.standard)
+    let state = progress ?? FirstRunProgress(workspaceDefaults)
     if progress == nil, !state.isPaused { state.project = nil; state.move(to: .welcome) }
     state.move(to: state.step)
     tour.makeRoom()
@@ -181,6 +181,11 @@ import FoxKit
       let made = EngineSetup(self, server: server, local: false)
       setups[ObjectIdentifier(server)] = made
       return made
+    }
+    var commandControlSetup: EngineSetup? {
+      guard workspace.here.canOperate, let server = workspace.commandServer(for: workspace.hereID ?? "") as? RemoteServer
+      else { return nil }
+      return root.setup(for: server)
     }
     var backgroundServiceRunning: (() -> Bool)?
     var mayStopHost: (() -> Bool)?
@@ -903,6 +908,7 @@ import FoxKit
       add("View", "Sidebar: " + filter.rawValue) { _, workspace in workspace.sidebar.filter = filter }
     }
     add("View", "Issues") { _, w in w.openPage(.issues) }
+    add("View", "Enter Full Screen", "f", [.command, .control]) { app, _ in app.main.toggleFullScreen(nil) }
     add("View", "Needs you") { _, w in w.showSidebarAttention() }
     add("View", "Commander") { _, w in w.openPage(.commander) }
     add("View", "Workflows") { _, w in w.openPage(.workflows) }
@@ -939,15 +945,18 @@ import FoxKit
     add("File", "Connect to Server…") { a, _ in a.disconnect?() }
     add("File", "Add Computer…") { _, w in w.addComputer() }
     add("File", "Connections…") { a, _ in a.root.openSettings(.computers) }
-    add("File", "Connect a Phone…") { _, w in w.openOnDevice() }
+    add("File", "Connect a Phone…") { _, w in w.openOnDevice(computer: ComputerID.computer(w.hereID)) }
     if ConnectJoinNotices.configuration() != nil {
       add("File", "Fox Connect…") { app, _ in app.root.connectJoinNotices.showAccount() }
     }
     add("File", "Sign Out") { a, w in
-      guard let server = w.server as? RemoteServer else { return }
+      let target = w.hereID ?? ""
+      guard let server = w.commandServer(for: target) as? RemoteServer else { return }
+      let peer = ComputerID.computer(target)
       Task {
         do {
           try await server.signOut()
+          if let peer { a.root.pauseComputer(peer); return }
           #if FOX_STORE
             a.root.signedOut?()
           #else
@@ -958,9 +967,9 @@ import FoxKit
       }
     }
     #if !FOX_STORE
-      add("Chat", "Allow Computer Control…") { a, _ in a.root.localSetup?.allowComputerControl() }
-      add("Chat", "Turn Off Computer Control") { a, _ in a.root.localSetup?.disableComputerControl() }
-      add("Chat", "Stop Computer Control") { a, _ in a.root.localSetup?.stopComputerControl() }
+      add("Chat", "Allow Computer Control…") { a, _ in a.commandControlSetup?.allowComputerControl() }
+      add("Chat", "Turn Off Computer Control") { a, _ in a.commandControlSetup?.disableComputerControl() }
+      add("Chat", "Stop Computer Control") { a, _ in a.commandControlSetup?.stopComputerControl() }
     #endif
     add("File", "Quick Entry…") { a, _ in
       a.root.quick.app = a.root
@@ -1144,7 +1153,7 @@ import FoxKit
     add("Chat", "Show stash") { _, w in w.focused?.showStash() }
     add("Chat", "Attach Files…", "o") { _, w in w.focused?.pick() }
     add("Chat", "Open in program", "o", [.control, .command]) { _, w in
-      if let chat = w.contextChat { w.toggleProgram(of: chat.id) }
+      if let chat = w.commandChat { w.toggleProgram(of: chat.id) }
     }
     add("Chat", "Remove Attachments") { _, w in w.focused?.clearFiles() }
     #if !FOX_STORE
@@ -1230,7 +1239,7 @@ import FoxKit
     }
     for action: TabAction in [.rename, .unread, .mute, .closeOthers, .closeRight, .closeUnused] {
       add("Tab", action.title) { _, w in
-        if let id = w.tabs.active { w.perform(action, on: id) }
+        if let id = w.tabs.active { w.perform(action, on: id, pane: w.selected) }
       }
     }
     for surface in WorkspaceSplitSurface.allCases {

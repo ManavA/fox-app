@@ -237,7 +237,7 @@ final class Workspace: Surface {
   }
 
   func setChatDetail(_ level: ChatDetail) {
-    guard let chat = contextChat?.id else { return }
+    guard let chat = commandChat?.id else { return }
     let app = owner?.root
     var spaces = [self]
     for space in [app?.workspace].compactMap({ $0 }) + (app?.children.map(\.workspace) ?? []) where !spaces.contains(where: { $0 === space }) {
@@ -1943,7 +1943,10 @@ final class Workspace: Surface {
     return super.hitTest(point)
   }
   func hidePalette() {
-    if let palette { Motion.leave(palette, scaling: true) }
+    if let palette {
+      palette.serverTask?.cancel()
+      Motion.leave(palette, scaling: true)
+    }
     palette = nil
     focus(selected)
   }
@@ -2310,6 +2313,7 @@ final class Workspace: Surface {
     notice.place(warning, in: NSRect(x: sw, y: top, width: page != nil || inspectorFillsCanvas ? room : room - panelWidth, height: h - top),
       low: page != nil)
     if noticeArrives { Motion.fadeIn(notice) }
+    updateAlertTimer()
     layoutPanes()
     placeFloatingUndo()
     refreshArchivedLines()

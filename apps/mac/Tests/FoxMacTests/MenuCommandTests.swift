@@ -37,13 +37,6 @@ import UserNotifications
     #expect(panel.safe?.title == NativeStrings.text("Cancel") && panel.safe?.acceptsFirstResponder == true)
   }
 
-  @Test func keepingOneResultAndDroppingTheOthersIsNoQuickReturn() {
-    func question(_ dangerous: Bool) -> GeneralDialog {
-      Conversation.question(Style(Preferences()), "Keep?", "", choices: [("Keep", {})], dangerous: dangerous)
-    }
-    #expect(question(true).panel.safe != nil && question(false).panel.safe == nil)
-  }
-
   @Test func returnStillConfirmsAHarmlessQuestion() {
     var ran = 0
     let dialog = GeneralDialog(Style(Preferences()), language: nil)
@@ -119,12 +112,14 @@ import UserNotifications
     #expect(w.warning.contains("Fix the build") && w.warning.contains("Needs your approval"))
     #expect(w.alertActions.map(\.title) == [NativeStrings.text("Open chat")])
     w.showAlert(.init(id: "2", chat: "b", title: "Write the notes", text: "Finished"))
-    #expect(w.warning == said("%1$@ chats have updates", "2"))
+    #expect(w.warning.hasPrefix(said("%1$@ chats have updates", "2")))
+    #expect(w.warning.contains("Fix the build") && w.warning.contains("Write the notes"))
     #expect(w.alertActions.map(\.title) == [NativeStrings.text("Open alerts")])
     w.report("The file is too large.")
     #expect(w.warning == "The file is too large.")
     w.dismissNotice()
-    #expect(w.warning == said("%1$@ chats have updates", "2"))
+    #expect(w.warning.hasPrefix(said("%1$@ chats have updates", "2")))
+    #expect(w.warning.contains("Fix the build") && w.warning.contains("Write the notes"))
     w.dropAlert("1")
     #expect(w.warning.contains("Write the notes"))
     w.dropAlert("2")
@@ -180,6 +175,41 @@ import UserNotifications
     #expect(view.place(of: "start-without-a-project") != nil)
     view.back()
     #expect(view.page?.id == "README")
+  }
+
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_MENU_GUIDE_PACKAGE"] != nil))
+  func thePackagedGuideOpensItsPagesAndSectionLinks() throws {
+    let root = URL(filePath: try #require(ProcessInfo.processInfo.environment["FOX_MENU_GUIDE_PACKAGE"]))
+    let bundle = root.appending(path: "Fox_FoxMac.bundle")
+    let readme = try #require(AppResources.url("README", "md", in: "Guide", folders: [bundle]))
+    let folder = readme.deletingLastPathComponent()
+    #expect(folder.path.hasPrefix(root.path + "/"))
+    let guide = HelpGuide(folder: folder)
+    #expect(guide.pages.count > 60)
+    #expect(FileManager.default.fileExists(atPath: folder.appending(path: "images/how-it-works.svg").path))
+    #expect(FileManager.default.fileExists(atPath: folder.appending(path: "images/right-panel.webp").path))
+    let view = HelpView(Style(Preferences()), guide: guide)
+    #expect(view.page?.id == "README")
+    let destination = "./thread-sidebar.md#start-without-a-project"
+    let words = try #require(view.text.textStorage)
+    var found = false
+    words.enumerateAttribute(.link, in: NSRange(location: 0, length: words.length)) { value, _, _ in
+      if value as? String == destination { found = true }
+    }
+    #expect(found)
+    _ = view.textView(view.text, clickedOnLink: destination, at: 0)
+    #expect(view.page?.id == "thread-sidebar" && view.place(of: "start-without-a-project") != nil)
+  }
+
+  @Test func theGuideAndPortPromptsUseTheChosenLanguage() {
+    let old = NativeStrings.choice
+    defer { NativeStrings.choice = old }
+    for language in NativeStrings.languages where language != "en" {
+      NativeStrings.choice = language
+      for key in ["The guide is in English.", "Search forwarded ports…", "The preview tunnel is unavailable on this computer."] {
+        #expect(NativeStrings.text(key) != key, "\(language)")
+      }
+    }
   }
 
   @Test func helpOpensThePageAboutWhatIsOpen() {

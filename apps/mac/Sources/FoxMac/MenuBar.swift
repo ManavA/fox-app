@@ -40,7 +40,7 @@ enum MenuEntry: ExpressibleByStringLiteral, Sendable {
       "Needs you",
       .sub("Pages", ["Pull requests", "Issues", "Commander", "Project Issues…", "Workflows", "Usage", "FoxDB"]), "-",
       "Larger Text", "Smaller Text", "Actual Size", "-",
-      .system("Enter Full Screen", "toggleFullScreen:", "f", [.command, .control]),
+      "Enter Full Screen",
     ]),
     ("Chat", [
       "Stop", "Stop everything", "Continue everything that I stopped", "Next Chat Needing Attention", "-",
@@ -244,6 +244,8 @@ extension Application: NSMenuItemValidation {
     case "Confirm Terminal Close": return .init(checked: w.confirmsTerminalClose)
     case "Confirm Terminal Paste": return .init(checked: w.confirmsTerminalPaste)
     case "Reopen tabs and panes at launch": return .init(checked: root.workspace.p.restore)
+    case "Enter Full Screen":
+      return .init(title: NativeStrings.text(main.styleMask.contains(.fullScreen) ? "Exit Full Screen" : title))
     case "Toggle Sidebar":
       let shown = w.compact ? w.overlay : w.tabs.sidebar
       return .init(title: NativeStrings.text(shown ? "Hide Sidebar" : "Show Sidebar"))
@@ -262,7 +264,7 @@ extension Application: NSMenuItemValidation {
       return .init(enabled: w.sidebar.attentionChats.contains { $0.id != w.current?.id })
     case "Attach Files…", "Choose Model", "Choose Thinking", "Chat Outline":
       return .init(enabled: chat != nil)
-    case "Copy Message": return .init(enabled: chat?.transcript.lastAnswer != nil)
+    case "Copy Message": return .init(enabled: chat?.transcript.copyMessageAction != nil)
     case "First Message", "Latest Message", "Previous message", "Next message":
       return .init(enabled: chat != nil && chat?.program == nil)
     case "Open in program":
@@ -283,8 +285,10 @@ extension Application: NSMenuItemValidation {
     case "Queue Message", "Send", "Steer Message":
       let ready = chat.map { !$0.draft.text.isEmpty || !$0.draft.files.isEmpty } == true
       return .init(enabled: w.palette == nil || ready && (title == "Send" || chat?.working == true))
-    case "Edit Queued Message…", "Steer Queued Message":
+    case "Edit Queued Message…":
       return .init(enabled: w.palette == nil || chat?.queuedComposerItems.isEmpty == false)
+    case "Steer Queued Message":
+      return .init(enabled: chat?.queuedSteer != nil)
     case "Open Worker Request": return .init(enabled: chat?.workerApprovals.current != nil)
     case "Resume Chat": return .init(enabled: chat?.canResume == true)
     case "Previous Prompt", "Next Prompt", "Show Suggestions", "Change Chat Detail": return .init(enabled: chat != nil && chat?.program == nil)

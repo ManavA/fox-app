@@ -56,7 +56,7 @@ extension Workspace {
     guard let ref = pane.terminalRef, allowsWorkspaceOperation("terminal:operate") else { return }
     let name = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(64))
       .trimmingCharacters(in: .whitespacesAndNewlines)
-    dispatch(.renameTerminal(ref, name: name.isEmpty ? nil : name))
+    dispatch(.renameTerminal(ref, name: name.isEmpty ? nil : name), for: ref.chatID)
   }
 
   func showTerminalProgramInTitle(_ pane: Pane) -> Bool {

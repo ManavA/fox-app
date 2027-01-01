@@ -70,14 +70,13 @@ extension Workspace {
   }
 
   func saveName(_ chat: Chat, _ name: String) {
-    let notice = noticeChat
-    let server = server(for: chat.id)
-    report("", in: notice)
+    guard mayOperate(chat.id), let server = commandServer(for: chat.id) else { return }
+    report("", in: chat.id)
     Task { [weak self] in
       do {
         try await server.send(.rename(chat.id, title: name))
         try? await Task.sleep(for: .seconds(5))
-      } catch { self?.report(error.localizedDescription, in: notice) }
+      } catch { self?.report(error.localizedDescription, in: chat.id) }
       guard let self, sidebar.pendingNames[chat.id]?.new == name else { return }
       sidebar.pendingNames[chat.id] = nil
       sidebar.update(shell, sidebar.active)

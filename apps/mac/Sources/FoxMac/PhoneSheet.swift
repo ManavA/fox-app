@@ -436,12 +436,13 @@ final class PhoneSheet {
 
 extension Workspace {
   /// Shows the phone sheet, for the whole computer or for one chat or terminal of it. `chat` is an id of this window.
-  func openOnDevice(chat: String? = nil, terminal: String? = nil, over other: NSWindow? = nil) {
+  func openOnDevice(chat: String? = nil, terminal: String? = nil, computer: String? = nil, over other: NSWindow? = nil) {
     guard let window = other ?? window, window.attachedSheet == nil, phoneSheet == nil else { return }
     let app = owner?.root
     let split = ComputerID.split(chat ?? "")
-    let peer = app?.computers.first { $0.id == split.computer }
-    guard let host = (peer?.server ?? server) as? any PhonePairingHost else { return }
+    let target = chat ?? ComputerID.any(computer)
+    let peer = self.computer(for: target)
+    guard let host = commandServer(for: target) as? any PhonePairingHost else { return }
     let environment = split.computer ?? app?.homeID ?? ""
     let session = chat.map { _ in PhoneSession(environmentID: environment, threadID: split.id, terminalID: terminal) }
     presentPhone(host, permissions: peer?.facts.permissions ?? permissions, routes: phoneRoutes(peer), session: session, on: window)

@@ -4,12 +4,12 @@ import UniformTypeIdentifiers
 
 extension Workspace {
   func inspectFiles(path: String? = nil, line: Int? = nil, chat: String? = nil) {
-    let target = restoringInspector?.chatID ?? chat ?? contextChat?.id ?? draftWithProject?.id
+    let target = restoringInspector?.chatID ?? chat ?? commandChat?.id ?? draftWithProject?.id
     if restoringInspector == nil, inspector?.chat == target, let files = inspector?.files {
       files.reload(path: path, line: line)
       return
     }
-    guard let remote = server(for: target) as? any ProjectFilesReader, let panel = inspector("Files", chatID: chat) else { return }
+    guard let remote = server(for: target) as? any ProjectFilesReader, let panel = inspector("Files", chatID: target) else { return }
     let files = ProjectFilesView(remote, chat: panel.chat, style: s,
       local: facts(for: target).destination?.local == true, writer: fileWriter(remote, chat: target))
     files.favorite = p.favoriteDraftEditor

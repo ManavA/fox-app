@@ -676,11 +676,12 @@ extension Workspace {
   }
 
   func projectActionsForWorkspace(_ project: Project) -> [JSONValue] {
-    ProjectSettingsValues.scripts(for: project, in: projectDefaults)
+    ProjectSettingsValues.scripts(for: project, in: facts(for: project.id).projectDefaults)
   }
 
   func runProjectShortcut(_ command: String) -> Bool {
-    guard command.hasPrefix("script."), command.hasSuffix(".run"), let project = chromeProject,
+    guard command.hasPrefix("script."), command.hasSuffix(".run"),
+      let chat = commandChat, let project = shell.projects.first(where: { $0.id == chat.projectID }),
       let action = projectActionsForWorkspace(project).first(where: {
         $0.fields["id"]?.string == String(command.dropFirst(7).dropLast(4))
       })
@@ -690,8 +691,8 @@ extension Workspace {
   }
 
   func runProjectAction(_ action: JSONValue) {
-    guard connected, permissions.contains("terminal:operate"), let chat = contextChat,
-      let host = server as? any ProjectSettingsHost,
+    guard let chat = commandChat, facts(for: chat.id).connected, facts(for: chat.id).permissions.contains("terminal:operate"),
+      let server = commandServer(for: chat.id), let host = server as? any ProjectSettingsHost,
       let project = shell.projects.first(where: { $0.id == chat.projectID }),
       let command = action.fields["command"]?.string, !command.isEmpty
     else { return }
@@ -704,13 +705,13 @@ extension Workspace {
         var environment: [String: JSONValue] = ["T3CODE_PROJECT_ROOT": .string(project.path)]
         if cwd != project.path { environment["T3CODE_WORKTREE_PATH"] = .string(cwd) }
         _ = try await host.projectSettingsRequest("terminal.open", [
-          "threadId": .string(chat.id), "terminalId": .string(ref.terminalID), "cwd": .string(cwd),
+          "threadId": .string(ComputerID.local(chat.id)), "terminalId": .string(ref.terminalID), "cwd": .string(cwd),
           "cols": .number(Double(size.cols)), "rows": .number(Double(size.rows)),
           "stopOnSettle": action.fields["stopOnSettle"] ?? .bool(false), "env": .object(environment),
         ])
         let terminal = server.terminal(ref, size: size)
         try await terminal.write(Data((" " + command.replacingOccurrences(of: "\r?\n", with: "\r", options: .regularExpression) + "\r").utf8))
-        guard contextChat?.id == chat.id else { return }
+        guard selected?.chatID == chat.id else { return }
         let pane = Pane.terminal(chat.id, ref.terminalID)
         if leaves.count < Layout.limit { showPanel(pane) }
         else { tabs.insert(.pane(pane)); displayTab(); focus(pane) }
@@ -720,7 +721,7 @@ extension Workspace {
           browser.loadPage()
         }
       } catch {
-        report("Failed to run action: " + error.localizedDescription)
+        report("Failed to run action: " + error.localizedDescription, in: chat.id)
       }
     }
   }

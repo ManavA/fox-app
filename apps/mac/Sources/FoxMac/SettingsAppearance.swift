@@ -443,35 +443,7 @@ extension Settings {
       let more = rows.action("More", for: group.name) {}
       more.run = { [weak self, weak more] in
         guard let self, let more else { return }
-        let menu = NSMenu()
-        menu.appearance = style.appearance
-        for variant in group.variants {
-          let actions = group.variants.count == 1 ? menu : NSMenu()
-          if actions !== menu {
-            let item = NSMenuItem(title: variant.name, action: nil, keyEquivalent: "")
-            menu.addItem(item)
-            menu.setSubmenu(actions, for: item)
-          }
-          for (mode, label) in [(Mode.light, "Use for light"), (.dark, "Use for dark")] {
-            actions.chatAction(label, enabled: mode == .light ? variant.light != nil : variant.dark != nil) {
-              [weak self] in self?.change { $0.chooseTheme(variant.look, for: mode) }
-            }
-          }
-          actions.addItem(.separator())
-          if !group.published {
-            actions.chatAction("Edit") { [weak self] in self?.editNativeTheme(variant) }
-            actions.chatAction("Download") { [weak self] in self?.downloadNativeTheme(variant) }
-          }
-          actions.chatAction("Duplicate") { [weak self] in
-            self?.editNativeTheme(CustomTheme(id: "native-" + UUID().uuidString.lowercased(),
-              name: variant.name + " copy", light: variant.light, dark: variant.dark, css: variant.css), creating: true)
-          }
-        }
-        if !group.published {
-          menu.addItem(.separator())
-          menu.chatAction("Remove") { [weak self] in self?.removeNativeThemes(group) }
-        }
-        menu.popUp(positioning: nil, at: .zero, in: more)
+        nativeThemeActions(group).popUp(positioning: nil, at: .zero, in: more)
       }
       let swatch = group.swatch(style: style, activeLight: light, activeDark: dark)
       rows.item(group.name, activity, image: swatch, controls: [use, more], multilineTitle: true,
@@ -539,6 +511,38 @@ extension Settings {
   private func showThemeMessage(_ text: String) {
     guard let window else { return }
     GeneralDialog.ask(workspace.s, title: text, symbol: "paintpalette", buttons: [("OK", .primary)]) { _ in }.present(on: window)
+  }
+
+  func nativeThemeActions(_ group: AppearanceLibraryGroup) -> NSMenu {
+    let menu = NSMenu()
+    menu.appearance = workspace.s.appearance
+    for variant in group.variants {
+      let actions = group.variants.count == 1 ? menu : NSMenu()
+      if actions !== menu {
+        let item = NSMenuItem(title: variant.name, action: nil, keyEquivalent: "")
+        menu.addItem(item)
+        menu.setSubmenu(actions, for: item)
+      }
+      for (mode, label) in [(Mode.light, "Use for light"), (.dark, "Use for dark")] {
+        actions.chatAction(label, enabled: mode == .light ? variant.light != nil : variant.dark != nil) {
+          [weak self] in self?.change { $0.chooseTheme(variant.look, for: mode) }
+        }
+      }
+      actions.addItem(.separator())
+      if !group.published {
+        actions.chatAction("Edit") { [weak self] in self?.editNativeTheme(variant) }
+        actions.chatAction("Download") { [weak self] in self?.downloadNativeTheme(variant) }
+      }
+      actions.chatAction("Duplicate") { [weak self] in
+        self?.editNativeTheme(CustomTheme(id: "native-" + UUID().uuidString.lowercased(),
+          name: variant.name + " copy", light: variant.light, dark: variant.dark, css: variant.css), creating: true)
+      }
+    }
+    if !group.published {
+      menu.addItem(.separator())
+      menu.chatAction("Remove") { [weak self] in self?.removeNativeThemes(group) }
+    }
+    return menu
   }
 
   private func removeNativeThemes(_ group: AppearanceLibraryGroup) {

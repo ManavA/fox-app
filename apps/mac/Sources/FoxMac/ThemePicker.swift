@@ -1,6 +1,11 @@
 import AppKit
 
 final class ThemePicker: NSPopUpButton {
+  static func groupTitle(_ group: String) -> String {
+    ["fox": "Fox", "t3-code": "T3 Code", "classics": "Classics", "vivid": "Vivid",
+      "terminal": "Terminal", "accessible": "Accessible"][group] ?? group
+  }
+
   private let choose: (Look) -> Void
 
   init(_ preferences: Preferences, choose: @escaping (Look) -> Void) {
@@ -11,15 +16,11 @@ final class ThemePicker: NSPopUpButton {
     action = #selector(change)
     menu?.autoenablesItems = false
 
-    let groups = [
-      "fox": "Fox", "t3-code": "T3 Code", "classics": "Classics", "vivid": "Vivid",
-      "terminal": "Terminal", "accessible": "Accessible",
-    ]
     var group: String?
     for look in Look.allCases {
       if group != look.group {
         if group != nil { menu?.addItem(.separator()) }
-        let heading = NSMenuItem(title: groups[look.group] ?? look.group, action: nil, keyEquivalent: "")
+        let heading = NSMenuItem(title: NativeStrings.text(Self.groupTitle(look.group)), action: nil, keyEquivalent: "")
         heading.isEnabled = false
         menu?.addItem(heading)
         group = look.group

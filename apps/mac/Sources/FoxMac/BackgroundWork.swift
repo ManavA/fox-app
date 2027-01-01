@@ -190,8 +190,8 @@ extension Workspace {
     backgroundPopover?.close()
     for item in items {
       switch item.kind {
-      case .chat(let id): dispatch(.stop(id))
-      case .terminal(let ref): dispatch(.closeTerminal(ref))
+      case .chat(let id): dispatch(.stop(id), for: id)
+      case .terminal(let ref): dispatch(.closeTerminal(ref), for: ref.chatID)
       }
     }
   }

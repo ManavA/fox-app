@@ -3,16 +3,17 @@ import AppKit
 /// A dangerous question is never answered by a quick Return: the key presses the safe button.
 final class DialogPanel: NSPanel {
   weak var safe: ActionButton?
+  var protectsReturn = false
 
   private func answers(_ event: NSEvent) -> Bool {
-    guard let safe, safe.isEnabled, [36, 76].contains(event.keyCode),
+    guard protectsReturn, [36, 76].contains(event.keyCode),
       event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]) else { return false }
-    if !event.isARepeat { safe.performClick(nil) }
+    if !event.isARepeat, let safe, safe.isEnabled { safe.performClick(nil) }
     return true
   }
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
-    super.performKeyEquivalent(with: event) || answers(event)
+    answers(event) || super.performKeyEquivalent(with: event)
   }
 
   override func keyDown(with event: NSEvent) {
@@ -83,6 +84,9 @@ final class GeneralDialog {
 
   func clear() {
     options.removeAll()
+    safe = nil
+    panel.safe = nil
+    panel.protectsReturn = false
     for container in [stack, footer] {
       for child in container.arrangedSubviews {
         container.removeArrangedSubview(child)
@@ -209,7 +213,10 @@ final class GeneralDialog {
       button.keyEquivalent = "\u{1b}"
       safe = button
     }
-    if destructive { button.keyEquivalent = "" }
+    if destructive {
+      button.keyEquivalent = ""
+      panel.protectsReturn = true
+    }
     if inFooter {
       footer.addArrangedSubview(button)
       button.heightAnchor.constraint(equalToConstant: SoftButton.height).isActive = true
@@ -220,8 +227,8 @@ final class GeneralDialog {
   }
 
   private func guardDanger() {
-    let buttons = footer.arrangedSubviews.compactMap { $0 as? ActionButton }
-    guard let safe, buttons.contains(where: { $0 is DangerButton }), !buttons.contains(where: { $0.keyEquivalent == "\r" }) else {
+    panel.protectsReturn = (footer.arrangedSubviews + stack.arrangedSubviews).contains { $0 is DangerButton }
+    guard let safe, panel.protectsReturn else {
       panel.safe = nil
       return
     }
