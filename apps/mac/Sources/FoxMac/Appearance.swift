@@ -758,6 +758,7 @@ class ActionButton: NSButton {
 
   private var chromeFocus: NSColor?
   var steadyInk = false
+  var masksTitle = false
 
   private func drawSteady() {
     let ink = contentTintColor ?? .labelColor
@@ -811,7 +812,10 @@ class ActionButton: NSButton {
     NSGraphicsContext.withoutFontSmoothing {
       if let settingsGlyph { drawSettingsTitle(beside: settingsGlyph) }
       else if steadyInk { drawSteady() }
-      else { super.draw(dirtyRect) }
+      else if masksTitle, let words = ScreenMask.attributed(attributedTitle), let cell = cell?.copy() as? NSButtonCell {
+        cell.attributedTitle = words
+        cell.draw(withFrame: bounds, in: self)
+      } else { super.draw(dirtyRect) }
     }
     guard let chromeFocus, let window, window.isKeyWindow, window.firstResponder === self else { return }
     let width = Measures.focusWidth

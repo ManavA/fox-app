@@ -250,6 +250,12 @@ extension Workspace {
       local: remoteReader == nil && facts(for: chat).destination?.local == true, contentsOnly: true,
       writer: remoteReader == nil ? fileWriter(reader, chat: chat) : nil)
     files.favorite = p.favoriteDraftEditor
+    if remoteReader == nil, let show = filePageOpener(chat: chat) {
+      files.showInBrowser = { [weak panel, weak window] path in
+        if let panel { window?.endSheet(panel) }
+        show(path)
+      }
+    }
     scene.put(files, 0, 0, 860, 526)
     files.autoresizingMask = [.width, .height]
     let close = s.button("Done") { [weak panel, weak window] in

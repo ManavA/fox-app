@@ -7,6 +7,9 @@ import AppKit
       _ = tips
       guard on != oldValue else { return }
       hints.allObjects.forEach { $0.coverHint() }
+      for case let window as NSWindow in titles.keyEnumerator().allObjects {
+        if let title = titles.object(forKey: window) { window.title = plain(title as String) }
+      }
       for window in NSApp?.windows ?? [] { window.contentView.map(redraw) }
     }
   }
@@ -47,6 +50,13 @@ import AppKit
     let plain = NSMutableString(string: text)
     for range in ranges(in: text).reversed() { plain.replaceCharacters(in: range, with: "•••") }
     return plain as String
+  }
+
+  private static let titles = NSMapTable<NSWindow, NSString>.weakToStrongObjects()
+
+  static func title(_ title: String, in window: NSWindow) {
+    titles.setObject(title as NSString, forKey: window)
+    window.title = plain(title)
   }
 
   fileprivate static let hints = NSHashTable<NSView>.weakObjects()

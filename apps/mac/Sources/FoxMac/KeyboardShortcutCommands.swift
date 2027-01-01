@@ -91,7 +91,7 @@ extension Workspace {
     case "threadPanel.toggle": togglePinnedChatPane()
     case "preview.toggle": toggleChatPreview()
     case "preview.find": guard let focusedBrowser else { return false }; focusedBrowser.showFind()
-    case "preview.refresh": guard let focusedBrowser else { return false }; focusedBrowser.reload.run?()
+    case "preview.refresh": guard let focusedBrowser else { return false }; focusedBrowser.refresh()
     case "preview.focusUrl": guard let focusedBrowser else { return false }; window?.makeFirstResponder(focusedBrowser.address)
     case "preview.zoomIn": guard let focusedBrowser else { return false }; focusedBrowser.zoomPage(1)
     case "preview.zoomOut": guard let focusedBrowser else { return false }; focusedBrowser.zoomPage(-1)

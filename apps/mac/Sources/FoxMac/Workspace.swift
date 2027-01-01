@@ -375,6 +375,9 @@ final class Workspace: Surface {
   var terminalDocks = [Pane: TerminalDock]()
   var zoomedTerminalTab: String?
   var browserPreviews = [String: Pane]()
+  lazy var browserHistory = BrowserHistory.kept(live: live)
+  var pagePopups = [NSWindow]()
+  var opensFile: Task<Void, Never>?
   var terminalCloseConfirmation: ((TerminalClosePrompt, @escaping (Bool) -> Void) -> Void)?
   lazy var shade = s.button("Dismiss sidebar") { [weak self] in self?.toggleSidebar() }
   var overlay = false

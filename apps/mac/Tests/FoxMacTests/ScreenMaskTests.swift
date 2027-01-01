@@ -186,6 +186,24 @@ import UserNotifications
     #expect(field.toolTip == address)
   }
 
+  @Test func recentBrowserTitlesAreCoveredWithoutChangingWhatOpens() throws {
+    let title = "Report for help@example.org"
+    let visit = BrowserVisit(url: "https://example.invalid/report", title: title, at: .now)
+    var opened = false
+    let row = BrowserRecents.Row(visit, Style(Preferences()), open: { opened = true }, remove: {})
+    row.frame = NSRect(x: 0, y: 0, width: 450, height: 32)
+    row.layoutSubtreeIfNeeded()
+    ScreenMask.on = false
+    let withoutMask = try covered(row.open)
+    try masked(true) {
+      let withMask = try covered(row.open)
+      #expect(withMask > withoutMask + 500)
+      #expect(row.open.accessibilityLabel() == title + ", example.invalid/report")
+      row.open.performClick(nil)
+      #expect(opened)
+    }
+  }
+
   @Test func selectedTextOfALabelStaysCovered() throws {
     let style = Style(Preferences())
     let label = style.label(secret, 0, .black)

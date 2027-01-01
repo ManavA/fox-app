@@ -13,11 +13,22 @@ extension Workspace {
     let files = ProjectFilesView(remote, chat: panel.chat, style: s,
       local: facts(for: target).destination?.local == true, writer: fileWriter(remote, chat: target))
     files.favorite = p.favoriteDraftEditor
+    files.showInBrowser = filePageOpener(chat: panel.chat)
     panel.files = files
     panel.addSubview(files)
     panel.status.isHidden = true
     panel.reloadAction = { [weak files] in files?.reload() }
     if !panel.waitsForConnection() { files.reload(path: path, line: line) }
+  }
+
+  /// `nil` where Fox has no browser pane.
+  func filePageOpener(chat: String) -> ((String) -> Void)? {
+    #if FOX_STORE
+      return nil
+    #else
+      guard !live || allowsWorkspaceOperation("preview:operate") else { return nil }
+      return { [weak self] path in self?.openFileInBrowser(path, chat: chat) }
+    #endif
   }
 
   /// `nil` where this computer lets the person only read.
@@ -102,6 +113,9 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
   let image = NSImageView()
   private let status: NSTextField
   private let open: ActionButton
+  let globe: ActionButton
+  /// Shows a page, PDF or drawing in the browser pane.
+  var showInBrowser: ((String) -> Void)? { didSet { needsLayout = true } }
   let keep, take: ActionButton
 
   init(_ remote: any ProjectFilesReader, chat: String, style: Style, local: Bool, contentsOnly: Bool = false,
@@ -115,6 +129,7 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
     self.contentsOnly = contentsOnly
     status = style.label("", -2, style.muted)
     open = style.button(EditorChoice.title(nil, local: local)) {}
+    globe = style.button(NativeStrings.text("Show in Browser"), "globe") {}
     keep = style.button(NativeStrings.text("Keep mine")) {}
     take = style.button(NativeStrings.text("Use the new one")) {}
     back = style.button(NativeStrings.text("Files"), "chevron.left") {}
@@ -161,9 +176,12 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
     image.imageScaling = .scaleProportionallyUpOrDown
     open.run = { [weak self] in self?.openFile() }
     open.isEnabled = false
+    globe.run = { [weak self] in
+      if let self, let selectedPath { showInBrowser?(selectedPath) }
+    }
     back.imagePosition = .imageLeading
     back.run = { [weak self] in self?.leaveFile() }
-    subviews = [search, back, listing, detail, image, viewer, status, open, keep, take]
+    subviews = [search, back, listing, detail, image, viewer, status, open, globe, keep, take]
     image.isHidden = true
     viewer.isHidden = true
     apply(style)
@@ -179,7 +197,7 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
     back.contentTintColor = style.text
     tree.backgroundColor = style.panel
     status.textColor = style.muted
-    [open, keep, take].forEach { $0.contentTintColor = style.text }
+    [open, globe, keep, take].forEach { $0.contentTintColor = style.text }
     source.backgroundColor = style.canvas
     tree.reloadData()
     if edit != nil { source.use(style); colour() } else if let displayedSource { showSource(displayedSource.text, language: displayedSource.language) }
@@ -302,6 +320,10 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
     case "sh", "zsh", "bash", "fish": "terminal"
     default: ending.isEmpty ? "doc" : "chevron.left.forwardslash.chevron.right"
     }
+  }
+
+  static func isPage(_ path: String?) -> Bool {
+    ["html", "htm", "pdf", "svg"].contains(((path ?? "") as NSString).pathExtension.lowercased())
   }
 
   private func lookAtRow() {
@@ -651,6 +673,8 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
     put(viewer, split + 4, top + 3, max(0, w - split - 15), h - top - 42)
     let asks = !keep.isHidden
     open.isHidden = asks || alone && !reading
+    globe.isHidden = open.isHidden || showInBrowser == nil || !Self.isPage(selectedPath)
+    let side: CGFloat = globe.isHidden ? 0 : 30
     let keepWidth = ceil(keep.intrinsicContentSize.width) + 12
     let takeWidth = take.isHidden ? 0 : ceil(take.intrinsicContentSize.width) + 12
     let answers = keepWidth + takeWidth + (take.isHidden ? 0 : 6)
@@ -659,10 +683,11 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
     put(detail, split, top, max(0, w - split - 7), h - top - foot)
     put(image, split + 4, top + 3, max(0, w - split - 15), h - top - 42)
     let openWidth = ceil(open.intrinsicContentSize.width) + 12
-    let actionWidth = stacks ? 0 : asks ? answers : openWidth
+    let actionWidth = stacks ? 0 : asks ? answers : openWidth + side
     let tall = ceil(status.intrinsicContentSize.height)
     put(status, 12, h - foot + 5 + floor((24 - tall) / 2), w - actionWidth - 28, tall)
     put(open, w - openWidth - 5, h - 31, openWidth, 24)
+    put(globe, w - openWidth - 33, h - 31, 26, 24)
     put(take, w - takeWidth - 5, h - 31, takeWidth, 24)
     put(keep, w - answers - 5, h - 31, keepWidth, 24)
   }

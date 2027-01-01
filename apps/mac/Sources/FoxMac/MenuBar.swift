@@ -60,7 +60,7 @@ enum MenuEntry: ExpressibleByStringLiteral, Sendable {
       "Next Pane", "Previous Pane", "Zoom Pane", "Equalize Pane Sizes", "-",
       .sub("Move Pane", ["Move Pane to Left", "Move Pane to Right", "Move Pane to Top", "Move Pane to Bottom", "-",
         "Swap with Next Pane", "-", "Move Pane to New Tab", "Move Pane to New Window"]),
-      .sub("Browser", ["Focus Web Address", "Reload Preview", "Back in Browser", "Forward in Browser"]),
+      .sub("Browser", ["Focus Web Address", "Reload Preview", "Reload Without Cache", "Back in Browser", "Forward in Browser"]),
     ]),
     ("Terminal", [
       "New Terminal Tab", "Quick Terminal", "Toggle Terminal", "-",
@@ -223,6 +223,7 @@ extension Application: NSMenuItemValidation {
   }
 
   func menuState(_ title: String) -> MenuState {
+    if let enabled = popupBrowser?.offers(title) { return .init(enabled: enabled) }
     var state = ownMenuState(title)
     if let command = workspace.commands.first(where: { $0.title == title }), !mayRun(command.group, title) { state.enabled = false }
     return state
@@ -268,7 +269,7 @@ extension Application: NSMenuItemValidation {
     case "Reopen Closed Tab": return .init(enabled: !w.tabs.recentlyClosed.isEmpty)
     case "Rename Terminal…", "Clear Screen", "Terminal Copy Mode": return .init(enabled: w.terminal != nil)
     case "Focus Web Address", "Reload Preview": return .init(enabled: w.leaves.contains(where: \.isBrowser))
-    case "Back in Browser", "Forward in Browser": return .init(enabled: w.focusedBrowser != nil)
+    case "Reload Without Cache", "Back in Browser", "Forward in Browser": return .init(enabled: w.focusedBrowser != nil)
     case "Next Pane", "Previous Pane", "Swap with Next Pane", "Equalize Pane Sizes":
       return .init(enabled: w.leaves.count > 1)
     default: break

@@ -80,7 +80,7 @@
             continue
           }
           if let state, state.count == 3 { keptPlace = CGPoint(x: state[1], y: state[2]) }
-          page.reload()
+          loadAgain()
           return
         }
       }
@@ -100,8 +100,8 @@
       var result = tabs.pageAddresses.filter { known.contains($0.key) }
       for pane in known {
         guard let browser = (panes[pane] ?? parked[pane])?.content as? Browser, let url = browser.wanted else { continue }
-        let tunnel = here.destination?.local == false && url.isOfThisComputer
-        result[pane] = tunnel ? nil : url.absoluteString
+        let tunnel = (browser.foreign || here.destination?.local == false) && url.isOfThisComputer
+        result[pane] = tunnel || webAddress(url.absoluteString) == nil || url.path.hasPrefix(Browser.filePages) ? nil : url.absoluteString
       }
       return result
     }

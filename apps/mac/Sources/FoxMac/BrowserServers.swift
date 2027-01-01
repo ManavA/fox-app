@@ -52,7 +52,7 @@ final class BrowserServers: Surface {
 
 extension Browser {
   var hostWorkspace: Workspace? {
-    sequence(first: self as NSView, next: \.superview).lazy.compactMap { $0 as? PaneView }.first?.workspace
+    sequence(first: self as NSView, next: \.superview).lazy.compactMap { $0 as? PaneView }.first?.workspace ?? home
   }
 
   private var untouched: Bool {
@@ -103,13 +103,26 @@ extension Browser {
   }
 
   func placeServers(from top: CGFloat, to bottom: CGFloat) {
-    let shown = page == nil && !servers.rows.isEmpty
-    servers.isHidden = !shown
-    guard shown else { return }
-    let width = min(320, bounds.width - 24)
-    let height = CGFloat(servers.rows.count) * BrowserServers.rowHeight
-    let y = max(top + 36, floor((top + bottom - height) / 2))
-    put(empty, 10, y - 30, bounds.width - 20, 24)
-    put(servers, floor((bounds.width - width) / 2), y, width, height)
+    let listed = servers.rows.count, room = bottom - top - 24
+    let list = CGFloat(listed) * BrowserServers.rowHeight
+    let width = min(listed > 0 ? 320 : 420, bounds.width - 24), x = floor((bounds.width - width) / 2)
+    showRecents(Int((room - list - 46 - BrowserRecents.heading) / BrowserRecents.rowHeight))
+    servers.isHidden = page != nil || listed == 0 || !tryAgain.isHidden
+    guard page == nil, tryAgain.isHidden, listed > 0 || !recents.isHidden else { return }
+    let past = recents.isHidden ? 0 : recents.height + 16
+    let words = max(24, ceil(empty.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: bounds.width - 20, height: 400)).height ?? 24))
+    let height = past + list + (past > 0 ? words + 6 : 0)
+    var y = max(top + (past > 0 ? 12 : 36), floor((top + bottom - height) / 2))
+    if past > 0 {
+      put(recents, x, y, width, recents.height)
+      y += past + words + 6
+    }
+    if past > 0 {
+      empty.alignment = .left
+      put(empty, x + 2, y - words - 6, width - 4, words)
+    } else {
+      put(empty, 10, y - words - 6, bounds.width - 20, words)
+    }
+    if listed > 0 { put(servers, x, y, width, list) }
   }
 }

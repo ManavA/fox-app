@@ -825,9 +825,15 @@ import FoxKit
     }
     window.present(over: main)
   }
+  /// A window that a page opened takes the browser keys while it has the keyboard.
+  var popupBrowser: Browser? { (Self.popup() as? PagePopup)?.contentView as? Browser }
+  static func keyPopup() -> NSWindow? { NSApp.keyWindow }
+  static var popup: @MainActor () -> NSWindow? = keyPopup
+
   @objc func command(_ item: NSMenuItem) {
     guard workspace.commands.indices.contains(item.tag) else { return }
     let command = workspace.commands[item.tag]
+    if let browser = popupBrowser, browser.runs(command.title) { return }
     if let event = NSApp.currentEvent, event.type == .keyDown,
       workspace.sharedKeybindings != nil, KeyboardShortcutRows.resolved(workspace.sharedKeybindings).contains(where: {
         workspace.keybindingCommand($0.command) == command.title
@@ -1279,8 +1285,9 @@ import FoxKit
         }
       }
       add("Pane", "Reload Preview", "r") { _, w in
-        if let key = w.selected { (w.panes[key]?.content as? Browser)?.page?.reload() }
+        w.focusedBrowser?.refresh()
       }
+      add("Pane", "Reload Without Cache", "r", [.command, .shift]) { _, w in w.focusedBrowser?.refresh(fresh: true) }
       add("Pane", "Back in Browser", "[") { _, w in w.focusedBrowser?.back.performClick(nil) }
       add("Pane", "Forward in Browser", "]") { _, w in w.focusedBrowser?.forward.performClick(nil) }
 

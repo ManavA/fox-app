@@ -46,12 +46,10 @@
   }
 
   @MainActor
-  final class PreviewObserver: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+  final class PreviewObserver: PageNavigator, WKScriptMessageHandler {
     static let name = "foxPreviewConsole"
-    weak var browser: Browser?
 
     func configure(_ settings: WKWebViewConfiguration) {
-      settings.websiteDataStore = .nonPersistent()
       settings.userContentController.add(self, name: Self.name)
       settings.userContentController.addUserScript(
         WKUserScript(
@@ -85,42 +83,21 @@
       browser.recordConsole(text, from: frame, page: current)
     }
 
-    func webView(
-      _ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
-      decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
-    ) {
-      if action.targetFrame?.isMainFrame == false {
-        decisionHandler(.allow)
-        return
-      }
-      let allowed = action.request.url.flatMap(PreviewConsole.origin) != nil
-      if allowed, action.targetFrame == nil {
-        decisionHandler(.cancel)
-        webView.load(action.request)
-        return
-      }
-      decisionHandler(allowed ? .allow : .cancel)
-    }
-
-    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+    override func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
       browser?.picker.stop()
       browser?.clearConsole()
+      super.webView(webView, didStartProvisionalNavigation: navigation)
     }
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-      if let url = webView.url {
-        browser?.address.stringValue = url.absoluteString
-        browser?.wanted = url
-      }
+    override func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
       browser?.serverWatch?.cancel()
       browser?.returnToPlace()
       browser?.previewError(nil)
-      browser?.titleChanged?()
-      browser?.needsLayout = true
+      super.webView(webView, didFinish: navigation)
     }
     func webView(
       _ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error
     ) {
-      if (error as NSError).code != NSURLErrorCancelled {
+      if (error as NSError).code != NSURLErrorCancelled, !Self.becameDownload(error) {
         browser?.previewError("Could not load this page.")
       }
     }
@@ -128,12 +105,14 @@
       _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
       withError error: any Error
     ) {
-      if (error as NSError).code != NSURLErrorCancelled {
+      if (error as NSError).code != NSURLErrorCancelled, !Self.becameDownload(error) {
         let url = (error as NSError).userInfo[NSURLErrorFailingURLErrorKey] as? URL ?? webView.url
         browser?.unanswered(url, off: (error as NSError).code == NSURLErrorCannotConnectToHost)
       }
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+      browser?.endDialogs()
+      browser?.sound.reset()
       browser?.previewError("Preview closed unexpectedly. Reload to try again.")
     }
   }

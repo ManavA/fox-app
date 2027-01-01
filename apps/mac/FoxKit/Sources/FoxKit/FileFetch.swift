@@ -7,6 +7,8 @@ package struct FileFetchProgress: Sendable {
 }
 
 extension ProjectFilesReader {
+  package func filePage(_ path: String, chat: String) async throws -> String { throw FoxClientError.disconnected }
+
   package func fetchFile(_ path: String, cwd: String, chat: String, to file: URL,
     progress: @escaping @Sendable (FileFetchProgress) -> Void) async throws
   {
@@ -15,6 +17,20 @@ extension ProjectFilesReader {
 }
 
 extension RemoteServer {
+  /// The server does not know a new chat before its first message, only its folder.
+  package func pageResource(_ path: String, chat: String) async -> [String: String] {
+    if let folder = draftFolders.withLock({ $0[chat] }), await link.directory(chat) == nil {
+      return ["_tag": "draft-workspace-file", "cwd": folder, "path": path]
+    }
+    return ["_tag": "workspace-file", "threadId": chat, "path": path]
+  }
+
+  package func filePage(_ path: String, chat: String) async throws -> String {
+    struct Asset: Decodable, Sendable { let relativeUrl: String }
+    let asset: Asset = try await read("assets.createUrl", ["resource": pageResource(path, chat: chat)])
+    return asset.relativeUrl
+  }
+
   /// Writes a file of the chat's folder to this computer. Ending the task ends the transfer.
   package func fetchFile(_ path: String, cwd: String, chat: String, to file: URL,
     progress: @escaping @Sendable (FileFetchProgress) -> Void) async throws

@@ -193,6 +193,9 @@ extension Workspace {
       items.append(Command(group, "Find on page", "f", icon: "magnifyingglass") { [weak browser] in
         browser?.showFind()
       })
+      items += browser.pageActions.filter { $0.enabled && $0.title != "Reload Without Cache" }.map {
+        Command(group, $0.title, icon: $0.symbol, searchTerms: "browser web page cookies cache screenshot", $0.run)
+      }
     } else if focused != nil, terminal == nil {
       items.append(Command(group, "Find in current chat", "f", icon: "magnifyingglass") {
         [weak self] in self?.commands.first { $0.title == "Find…" }?.run()
