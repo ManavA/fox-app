@@ -17,7 +17,7 @@ function Count({ revision }: { revision: string }) {
   return <output>{useChangesFileCount({ thread, cwd, workspaceRevision: revision })}</output>;
 }
 
-it("uses the current Changes preview when a commit leaves no net changes", async () => {
+it("keeps the number while it counts again, then uses the current Changes preview", async () => {
   const result = (files: string[]) =>
     AsyncResult.success({
       cwd,
@@ -30,7 +30,7 @@ it("uses the current Changes preview when a commit leaves no net changes", async
       workingTree: { files: [] },
     } as never),
   );
-  const current = Atom.make(result(["first.ts", "second.ts"]));
+  const current = Atom.make<AsyncResult.AsyncResult<never>>(result(["first.ts", "second.ts"]));
   const preview = Atom.make((get) => get(current));
   const statusQuery = vi.spyOn(vcsEnvironment, "status").mockReturnValue(status as never);
   const previewQuery = vi.spyOn(reviewEnvironment, "diffPreview").mockReturnValue(preview as never);
@@ -53,7 +53,9 @@ it("uses the current Changes preview when a commit leaves no net changes", async
     environmentId,
     input: { cwd, ignoreWhitespace: true, metadataOnly: true, sourceKind: "branch-range" },
   });
-  await act(() => registry.set(current, result([])));
+  await act(() => registry.set(current, AsyncResult.initial(true)));
   await screen.rerender(view("after"));
+  await expect.element(screen.getByRole("status")).toHaveTextContent("2");
+  await act(() => registry.set(current, result([])));
   await expect.element(screen.getByRole("status")).toHaveTextContent("0");
 });

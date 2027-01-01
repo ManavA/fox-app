@@ -1,5 +1,6 @@
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   branchChangesStatusRevision,
   workingTreeStatusRevision,
@@ -8,6 +9,7 @@ import {
   threadChangedRepositories,
   threadGitRepositories,
 } from "@t3tools/client-runtime/state/thread-repositories";
+import { useState } from "react";
 import { useQuietThreadProjection, useThreadCheckpointSummaries } from "../../state/entities";
 import { filesystemEnvironment } from "../../state/filesystem";
 import { useClientSettings } from "../../hooks/useSettings";
@@ -131,9 +133,16 @@ export function useChangesFileCount({
         )
       : null,
   );
-  if (showsChat) return chatChanges.data?.files.length ?? 0;
-  return (
-    preview.data?.sources.find((source) => source.kind === (commitSha ? "commit" : scope))?.files
-      ?.length ?? 0
-  );
+  const counted = showsChat ? chatChanges : preview;
+  const count = showsChat
+    ? chatChanges.data?.files.length
+    : preview.data?.sources.find((source) => source.kind === (commitSha ? "commit" : scope))?.files
+        ?.length;
+  const subject = `${scopedThreadKey(thread)} ${selection.kind} ${repositoryCwd ?? ""}`;
+  const [last, setLast] = useState({ subject, count: 0 });
+  if (count !== undefined && (last.subject !== subject || last.count !== count)) {
+    setLast({ subject, count });
+  }
+  // Each step of a run starts a new count, which would blink the button away.
+  return count ?? (counted.isPending && last.subject === subject ? last.count : 0);
 }
