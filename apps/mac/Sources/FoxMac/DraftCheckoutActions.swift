@@ -76,7 +76,7 @@ extension Conversation {
       }
       hosts.items.last?.image = NSImage(systemSymbolName: current ? "desktopcomputer" : "network", accessibilityDescription: nil)
       hosts.items.last?.state = current ? .on : .off
-      if locked { hosts.items.last?.toolTip = "Connect to this computer to run a chat there." }
+      if locked { hosts.items.last?.toolTip = NativeStrings.text("Connect to this computer to run a chat there.") }
       if !current && !locked {
         addTo.chatAction(machine.label) { [weak self] in self?.runDraftOn(machine, addProject: true) }
         addTo.items.last?.image = NSImage(systemSymbolName: "desktopcomputer", accessibilityDescription: nil)
@@ -114,7 +114,7 @@ extension Conversation {
     let root = owner.root
     let project = draftProject
     let id = machine.environmentId
-    showDraftFailure(.notice("Connecting to " + machine.label + "…"))
+    showDraftFailure(.notice(said("Connecting to %1$@…", machine.label)))
     Task {
       do {
         let target = id == root.homeID ? nil : id
@@ -127,7 +127,7 @@ extension Conversation {
                 parts.query == nil, parts.fragment == nil else { return false }
               return Destination.allows(parts)
             }) else {
-            throw FoxClientError.rejected("Add this computer before running a chat there.")
+            throw FoxClientError.rejected(NativeStrings.text("Add this computer before running a chat there."))
           }
           let linked = try RemoteServer(base: base, credential: .pairing(credential),
             model: draft.selection ?? FoxModel(instanceId: "codex", model: ""),
@@ -145,7 +145,7 @@ extension Conversation {
           moveComposer(to: target, matching: nil)
           if let moved = workspace.focused { workspace.chooseDraftFolder(moved) }
         } else {
-          showDraftFailure(.notice("Add this project to " + machine.label + " before running it there."))
+          showDraftFailure(.notice(said("Add this project to %1$@ before running it there.", machine.label)))
           return
         }
         draft.visible?.showDraftFailure(nil)
@@ -156,7 +156,7 @@ extension Conversation {
   func moveComposer(to computer: String?, matching project: Project?, exact: Bool = false) {
     guard !draft.sending, !draft.pendingLaunch, !switchingDraftBranch else { return }
     guard !draft.text.contains("read it inside commands and never print it)") else {
-      showDraftFailure(.notice("Remove host-specific secret references before moving the draft."))
+      showDraftFailure(.notice(NativeStrings.text("Remove host-specific secret references before moving the draft.")))
       return
     }
     guard let workspace, var choices = draft.newChat else { return }
@@ -231,7 +231,7 @@ extension Conversation {
     }
     if !importable.isEmpty {
       if !configured.isEmpty { scripts.addItem(.separator()) }
-      let label = scripts.addItem(withTitle: "From t3.json", action: nil, keyEquivalent: "")
+      let label = scripts.addItem(withTitle: NativeStrings.text("From t3.json"), action: nil, keyEquivalent: "")
       label.isEnabled = false
       for script in importable {
         scripts.chatAction(script.name, enabled: canEdit) { [weak self] in

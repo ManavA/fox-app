@@ -176,6 +176,7 @@ public struct Provider: Decodable, Sendable {
   public var auth: Auth?
   public var installed: Bool?
   public var enabled: Bool?
+  package var message: String?
   package var availability: String?
   package var unavailableReason: String?
   package var modelsRetained: Bool?

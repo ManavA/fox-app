@@ -447,13 +447,34 @@ extension Conversation {
   }
 
   /// The chosen agent of a new chat has no program on its computer.
-  var lacksAgent: Bool { draft.newChat != nil && provider?.installed == false && provider?.enabled != false }
+  var lacksAgent: Bool { draft.newChat != nil && provider?.installed == false && provider?.enabled != false && !isAgentPending }
+
+  /// Until its first check ends, the computer calls an agent missing and says so only in its message.
+  private var isAgentPending: Bool {
+    guard provider?.status == "warning", let message = provider?.message else { return false }
+    return message.contains("has not been checked") || message.hasPrefix("Checking ")
+  }
+
+  /// The App Store edition can only sign in its own agent on this Mac; an agent of another computer is set up there.
+  private var setsUpAgents: Bool {
+    #if !FOX_STORE
+      true
+    #elseif FOX_STORE_ENGINE
+      provider?.instanceId == "codex" && workspace?.owner?.root.destination?.local == true && ComputerID.computer(id) == nil
+    #else
+      false
+    #endif
+  }
 
   private func setupNotice() -> ChatNotice? {
     guard lacksAgent else { return nil }
     let place = workspace?.markStyle(for: id)?.name
-    return ChatNotice(kind: .signIn, text: place.map { said("%1$@ is not set up on %2$@", agentName, $0) } ?? said("%1$@ is not set up", agentName),
-      symbol: "exclamationmark.circle", actions: [.init(title: NativeStrings.text("Set up"), primary: true) { [weak self] in self?.signIn() }])
+    let text = place.map { said("%1$@ is not set up on %2$@", agentName, $0) } ?? said("%1$@ is not set up", agentName)
+    guard setsUpAgents else {
+      return ChatNotice(kind: .signIn, text: text + ". " + NativeStrings.text("Set it up with Fox on that computer, or choose another agent."),
+        symbol: "exclamationmark.circle")
+    }
+    return ChatNotice(kind: .signIn, text: text, symbol: "exclamationmark.circle", actions: [.init(title: NativeStrings.text("Set up"), primary: true) { [weak self] in self?.signIn() }])
   }
 
   private func signInNotice() -> ChatNotice? {
@@ -689,7 +710,8 @@ extension Conversation {
       }
     #endif
     #if FOX_STORE_ENGINE
-      if agent == "codex", let window = chat.window, chat.workspace?.owner?.root.destination?.local == true {
+      if agent == "codex", let window = chat.window, chat.workspace?.owner?.root.destination?.local == true,
+        ComputerID.computer(chat.id) == nil {
         StoreSignIn.present(chat.s, server: chat.server as? RemoteServer, on: window)
         return
       }

@@ -171,7 +171,7 @@ struct SavedWorkspace: Codable {
     #endif
     pins = w.sidebar.pins
     recentDraftFolders = w.recentDraftFolders
-    pinnedDraftMachines = w.pinnedDraftMachines
+    pinnedDraftMachines = w.ownPinnedDraftMachines
     composerStash = w.owner?.parent == nil ? w.composerStash : nil
     awayLastActive = w.awayLastActive
     tabs = w.tabs
@@ -215,7 +215,7 @@ struct SavedWorkspace: Codable {
     #endif
     w.sidebar.pins = pins ?? []
     w.recentDraftFolders = recentDraftFolders ?? []
-    w.pinnedDraftMachines = pinnedDraftMachines ?? []
+    w.ownPinnedDraftMachines = pinnedDraftMachines ?? []
     if w.owner?.parent == nil {
       w.composerStash = composerStash ?? []
     } else if let composerStash {

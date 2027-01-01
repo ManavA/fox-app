@@ -58,7 +58,12 @@ final class Workspace: Surface {
   var pendingDraftLink: URL?
   var draftMachines = [ComposerMachine]()
   var loadingDraftMachines = false
-  var pinnedDraftMachines = Set<String>()
+  var ownPinnedDraftMachines = Set<String>()
+  /// The same set in every window.
+  var pinnedDraftMachines: Set<String> {
+    get { (owner?.root.workspace ?? self).ownPinnedDraftMachines }
+    set { (owner?.root.workspace ?? self).ownPinnedDraftMachines = newValue }
+  }
   var restoredTabs = false
   var drafts = [String: Draft]()
   var composerStash: [StashedPrompt] {

@@ -162,6 +162,15 @@ extension NewChatParityTests {
     #expect(app.workspace.pinnedDraftMachines.isEmpty)
   }
 
+  @Test func everyWindowHasTheSamePinnedComputers() throws {
+    let (app, chat) = try twoPlaces([trail])
+    let child = app.spawn(SavedWorkspace(app.workspace), nil)
+    try press(chat.draftMachineMenu()?.item(withTitle: "Pinned computers")?.submenu?.item(withTitle: "Desk"))
+    #expect(!app.workspace.pinnedDraftMachines.isEmpty && child.workspace.pinnedDraftMachines == app.workspace.pinnedDraftMachines)
+    child.workspace.pinnedDraftMachines = []
+    #expect(app.workspace.pinnedDraftMachines.isEmpty)
+  }
+
   @Test func theProjectGoesToAnotherComputer() async throws {
     let (app, chat) = try twoPlaces([], server: remote())
     let add = try #require(chat.draftMachineMenu()?.item(withTitle: "Add project to another computer…")?.submenu)
@@ -195,6 +204,54 @@ extension NewChatParityTests {
     #expect(other.items.map(\.isEnabled) == [false, true, true])
   }
 
+  private func agent(_ installed: Bool, _ more: String = "") throws -> [Provider] {
+    try JSONDecoder().decode([Provider].self, from: Data("""
+      [{"status":"warning","instanceId":"codex","driver":"codex","displayName":"Codex","enabled":true,"installed":\(installed),"auth":{"status":"\(more.isEmpty ? "unauthenticated" : "unknown")"},"models":[]\(more)}]
+      """.utf8))
+  }
+
+  @Test func anAgentThatWasInstalledAsksForTheSignIn() throws {
+    let (workspace, chat) = try draft()
+    workspace.connected = true
+    chat.online = true
+    let choice = FoxModel(instanceId: "codex", model: "gpt-5.4")
+    chat.configureModels(try agent(false), choice)
+    #expect(chat.notice.notice?.text.hasPrefix("Codex is not set up") == true)
+    chat.configureModels(try agent(true), choice)
+    #expect(chat.notice.notice?.text == "Codex is signed out")
+  }
+
+  @Test(arguments: ["Codex provider status has not been checked in this session yet.", "Checking Codex availability."])
+  func anAgentThatIsStillCheckedIsNotCalledMissing(_ message: String) throws {
+    let (workspace, chat) = try draft()
+    workspace.connected = true
+    chat.online = true
+    chat.configureModels(try agent(false, #","message":"\#(message)""#), .init(instanceId: "codex", model: "gpt-5.4"))
+    chat.replaceComposerPrompt("Draw the legend.")
+    chat.refresh()
+    #expect(chat.notice.notice == nil && !chat.send.isEnabled)
+  }
+
+  @Test func everyEntryOfTheFolderMenuFollowsTheLanguage() {
+    NativeStrings.choice = "de"
+    defer { NativeStrings.choice = nil }
+    for words in ["Run", "From t3.json", "Connect to this computer to run a chat there.", "Add this project to %1$@ before running it there.",
+      "Connecting to %1$@…", "Add this computer before running a chat there.", "Remove host-specific secret references before moving the draft."] {
+      #expect(NativeStrings.text(words) != words, "\(words)")
+    }
+  }
+
+  #if FOX_STORE
+  @Test func aMissingAgentOfAnotherComputerNamesTheWay() throws {
+    let (workspace, chat) = try draft()
+    workspace.connected = true
+    chat.online = true
+    chat.configureModels(try agent(false), .init(instanceId: "codex", model: "gpt-5.4"))
+    chat.refresh()
+    #expect(chat.notice.notice?.text == "Codex is not set up. Set it up with Fox on that computer, or choose another agent.")
+    #expect(chat.notice.notice?.actions.isEmpty == true && !chat.send.isEnabled)
+  }
+  #else
   @Test func aMissingAgentHasAButtonToItsSetup() throws {
     let (workspace, chat) = try draft()
     workspace.connected = true
@@ -228,4 +285,5 @@ extension NewChatParityTests {
     chat.chooseAgent.performClick(nil)
     #expect(opened == 3)
   }
+  #endif
 }
