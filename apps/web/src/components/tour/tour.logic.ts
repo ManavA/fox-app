@@ -1,26 +1,9 @@
-/** The steps of the walk, in order. "more" is the last card, with links and no step. */
-export const TOUR_STEPS = [
-  "ask",
-  "detail",
-  "changes",
-  "beside",
-  "two",
-  "memory",
-  "find",
-  "more",
-] as const;
+/** The steps of the short walk, in order. "more" is the last card, with links and no step. */
+export const TOUR_STEPS = ["ask", "changes", "find", "more"] as const;
 export type TourStep = (typeof TOUR_STEPS)[number];
 
 /** Something the person did, seen in the app itself. */
-export type TourFact =
-  | "sent"
-  | "detail-changed"
-  | "changes-shown"
-  | "undone"
-  | "restored"
-  | "terminal-shown"
-  | "note-saved"
-  | "search-opened";
+export type TourFact = "sent" | "changes-shown" | "search-opened";
 
 export interface TourPlace {
   readonly step: TourStep;
@@ -30,11 +13,7 @@ export interface TourPlace {
 
 const FACTS: Record<TourStep, ReadonlyArray<TourFact>> = {
   ask: ["sent"],
-  detail: ["detail-changed"],
-  changes: ["changes-shown", "undone", "restored"],
-  beside: ["terminal-shown"],
-  two: ["sent"],
-  memory: ["note-saved", "sent"],
+  changes: ["changes-shown"],
   find: ["search-opened"],
   more: [],
 };
@@ -44,22 +23,9 @@ const GOES_ON_BY_ITSELF: ReadonlyArray<TourStep> = ["ask", "find"];
 export const isStepDone = ({ step, part }: TourPlace) =>
   FACTS[step].length > 0 && part >= FACTS[step].length;
 
-/** Changes need Git. The Classic layout has no panes, and a narrow window shows only one at a time. */
-export const tourSteps = ({
-  hasGit,
-  hasPanes,
-  hasRoom,
-  hasTwoAgents,
-  hasNotes,
-}: Record<"hasGit" | "hasPanes" | "hasRoom" | "hasTwoAgents" | "hasNotes", boolean>) =>
-  TOUR_STEPS.filter(
-    (step) =>
-      step !== "more" &&
-      (step !== "changes" || (hasGit && hasPanes)) &&
-      (step !== "beside" || (hasPanes && hasRoom)) &&
-      (step !== "two" || hasTwoAgents) &&
-      (step !== "memory" || hasNotes),
-  );
+/** Changes need Git, and the Classic layout has no button for them. */
+export const tourSteps = ({ hasGit, hasPanes }: Record<"hasGit" | "hasPanes", boolean>) =>
+  TOUR_STEPS.filter((step) => step !== "more" && (step !== "changes" || (hasGit && hasPanes)));
 
 export function nextStep(step: TourStep, steps: ReadonlyArray<TourStep>): TourPlace {
   return { step: steps[steps.indexOf(step) + 1] ?? "more", part: 0 };

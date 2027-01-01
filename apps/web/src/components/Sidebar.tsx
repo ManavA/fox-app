@@ -186,7 +186,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { revealInFileExplorerLabelForOs } from "./preview/fileExplorerLabel";
 import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
-import { readTour } from "./tour/tourStore";
+import { readSample } from "./tour/tourStore";
 import { useSampleTour } from "./tour/useSampleTour";
 import { registerAdvanceToNextThread } from "../advanceToNextThread";
 import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAndAdvance";
@@ -2084,7 +2084,7 @@ export default function Sidebar({
       if (!api) return;
       const members = group.memberProjects.filter(({ archivedAt }) => archivedAt == null);
       const canOpenTerminal = readEnvironmentScope(group.environmentId, AuthTerminalOperateScope);
-      const tour = readTour();
+      const tour = readSample();
       const sample = members.find(
         ({ id, environmentId }) => id === tour?.projectId && environmentId === tour.environmentId,
       );

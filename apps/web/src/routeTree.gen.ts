@@ -21,6 +21,7 @@ import { Route as ChatIndexRouteImport } from './routes/_chat.index'
 import { Route as SetupComputerRouteImport } from './routes/setup.computer'
 import { Route as ProjectsProjectKeyRouteImport } from './routes/projects.$projectKey'
 import { Route as ChatWorkflowsRouteImport } from './routes/_chat.workflows'
+import { Route as ChatWalkthroughRouteImport } from './routes/_chat.walkthrough'
 import { Route as ChatUsageRouteImport } from './routes/_chat.usage'
 import { Route as ChatSettingsRouteImport } from './routes/_chat.settings'
 import { Route as ChatScheduledTasksRouteImport } from './routes/_chat.scheduled-tasks'
@@ -123,6 +124,11 @@ const ProjectsProjectKeyRoute = ProjectsProjectKeyRouteImport.update({
 const ChatWorkflowsRoute = ChatWorkflowsRouteImport.update({
   id: '/workflows',
   path: '/workflows',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatWalkthroughRoute = ChatWalkthroughRouteImport.update({
+  id: '/walkthrough',
+  path: '/walkthrough',
   getParentRoute: () => ChatRoute,
 } as any)
 const ChatUsageRoute = ChatUsageRouteImport.update({
@@ -374,6 +380,7 @@ export interface FileRoutesByFullPath {
   '/scheduled-tasks': typeof ChatScheduledTasksRoute
   '/settings': typeof ChatSettingsRouteWithChildren
   '/usage': typeof ChatUsageRoute
+  '/walkthrough': typeof ChatWalkthroughRoute
   '/workflows': typeof ChatWorkflowsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/setup/computer': typeof SetupComputerRoute
@@ -430,6 +437,7 @@ export interface FileRoutesByTo {
   '/scheduled-tasks': typeof ChatScheduledTasksRoute
   '/settings': typeof ChatSettingsRouteWithChildren
   '/usage': typeof ChatUsageRoute
+  '/walkthrough': typeof ChatWalkthroughRoute
   '/workflows': typeof ChatWorkflowsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/setup/computer': typeof SetupComputerRoute
@@ -489,6 +497,7 @@ export interface FileRoutesById {
   '/_chat/scheduled-tasks': typeof ChatScheduledTasksRoute
   '/_chat/settings': typeof ChatSettingsRouteWithChildren
   '/_chat/usage': typeof ChatUsageRoute
+  '/_chat/walkthrough': typeof ChatWalkthroughRoute
   '/_chat/workflows': typeof ChatWorkflowsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/setup/computer': typeof SetupComputerRoute
@@ -549,6 +558,7 @@ export interface FileRouteTypes {
     | '/scheduled-tasks'
     | '/settings'
     | '/usage'
+    | '/walkthrough'
     | '/workflows'
     | '/projects/$projectKey'
     | '/setup/computer'
@@ -605,6 +615,7 @@ export interface FileRouteTypes {
     | '/scheduled-tasks'
     | '/settings'
     | '/usage'
+    | '/walkthrough'
     | '/workflows'
     | '/projects/$projectKey'
     | '/setup/computer'
@@ -663,6 +674,7 @@ export interface FileRouteTypes {
     | '/_chat/scheduled-tasks'
     | '/_chat/settings'
     | '/_chat/usage'
+    | '/_chat/walkthrough'
     | '/_chat/workflows'
     | '/projects/$projectKey'
     | '/setup/computer'
@@ -803,6 +815,13 @@ declare module '@tanstack/react-router' {
       path: '/workflows'
       fullPath: '/workflows'
       preLoaderRoute: typeof ChatWorkflowsRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/walkthrough': {
+      id: '/_chat/walkthrough'
+      path: '/walkthrough'
+      fullPath: '/walkthrough'
+      preLoaderRoute: typeof ChatWalkthroughRouteImport
       parentRoute: typeof ChatRoute
     }
     '/_chat/usage': {
@@ -1199,6 +1218,7 @@ interface ChatRouteChildren {
   ChatScheduledTasksRoute: typeof ChatScheduledTasksRoute
   ChatSettingsRoute: typeof ChatSettingsRouteWithChildren
   ChatUsageRoute: typeof ChatUsageRoute
+  ChatWalkthroughRoute: typeof ChatWalkthroughRoute
   ChatWorkflowsRoute: typeof ChatWorkflowsRoute
   ChatIndexRoute: typeof ChatIndexRoute
   ChatEnvironmentIdThreadIdRoute: typeof ChatEnvironmentIdThreadIdRoute
@@ -1215,6 +1235,7 @@ const ChatRouteChildren: ChatRouteChildren = {
   ChatScheduledTasksRoute: ChatScheduledTasksRoute,
   ChatSettingsRoute: ChatSettingsRouteWithChildren,
   ChatUsageRoute: ChatUsageRoute,
+  ChatWalkthroughRoute: ChatWalkthroughRoute,
   ChatWorkflowsRoute: ChatWorkflowsRoute,
   ChatIndexRoute: ChatIndexRoute,
   ChatEnvironmentIdThreadIdRoute: ChatEnvironmentIdThreadIdRoute,

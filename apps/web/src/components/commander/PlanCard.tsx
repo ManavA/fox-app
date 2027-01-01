@@ -85,6 +85,8 @@ export function PlanCard({
     <section
       aria-label={gt`Plan`}
       data-plan-view={view}
+      data-plan-id={plan.planId}
+      data-tour="plan"
       className="mx-auto w-full max-w-(--chat-content-max-width) px-1 pb-2 text-xs text-muted-foreground"
     >
       <button
@@ -158,6 +160,7 @@ export function PlanCard({
                     <>
                       {planNeedsApproval(plan) || plan.state !== "on" ? (
                         <Button
+                          data-tour="plan-on"
                           size="sm"
                           disabled={busy || !workflows}
                           onClick={() => onAction("turn-on")}
@@ -166,6 +169,7 @@ export function PlanCard({
                         </Button>
                       ) : null}
                       <Button
+                        data-tour="plan-try"
                         size="sm"
                         variant="outline"
                         disabled={busy || !workflows || going}
@@ -182,6 +186,7 @@ export function PlanCard({
                   )}
                   {plan.state === "on" || going ? (
                     <Button
+                      data-tour="plan-on"
                       size="sm"
                       variant="outline"
                       disabled={busy}

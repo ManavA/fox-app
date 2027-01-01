@@ -10,7 +10,7 @@ import {
 import { readThreadShells } from "../../state/entities";
 import { nextStep, placeAfter, type TourFact, type TourPlace, TOUR_STEPS } from "./tour.logic";
 
-const TOUR_KEY = "fox:sample-tour:v1";
+const TOUR_KEY = "fox:sample-tour:v2";
 const OFFER_KEY = "fox:sample-tour-offered:v1";
 
 const Tour = Schema.NullOr(
@@ -34,8 +34,25 @@ const Tour = Schema.NullOr(
 );
 export type Tour = NonNullable<typeof Tour.Type>;
 
+/** The first walk was longer. Where it is now, its steps are gone. */
+const OLD_TOUR_KEY = "fox:sample-tour:v1";
+const OldTour = Schema.NullOr(
+  Schema.Struct({ environmentId: EnvironmentId, projectId: ProjectId }),
+);
+
 /** The sample is being made or opened, so no page may offer another start. */
 export const usePreparingSample = create(() => false);
+
+/** The sample project of this device, from this walk or from the longer one before it. */
+export const readSample = () => readTour() ?? readLocalStorageValue(OLD_TOUR_KEY, null, OldTour);
+export const useSample = () => {
+  const [old] = useLocalStorage(OLD_TOUR_KEY, null, OldTour);
+  return useTour() ?? old;
+};
+export const forgetSample = () => {
+  saveTour(null);
+  writeLocalStorageValue(OLD_TOUR_KEY, null, null, OldTour, { keepRejected: true });
+};
 
 export const useTour = () => useLocalStorage(TOUR_KEY, null, Tour)[0];
 export const readTour = () => readLocalStorageValue(TOUR_KEY, null, Tour);
@@ -64,7 +81,7 @@ export function tellTour(fact: TourFact) {
 }
 
 export const askFirst = () => change((tour) => goTo(tour, { step: "ask", part: 0 }));
-export const skipTourStep = () => change((tour) => goTo(tour, nextStep(tour.step, tour.steps)));
+export const nextTourStep = () => change((tour) => goTo(tour, nextStep(tour.step, tour.steps)));
 export const closeTour = () => change((tour) => ({ ...tour, isOpen: false }));
 export const openTour = () => change((tour) => ({ ...tour, isOpen: true }));
 export const rememberTourDraft = (draft: string | null) => change((tour) => ({ ...tour, draft }));

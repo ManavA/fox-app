@@ -57,7 +57,12 @@ export function MemoryPage() {
       title={gt`Memory`}
       actions={
         list.data !== null && target ? (
-          <Button size="sm" variant="outline" onClick={() => askToRemember(target, "")}>
+          <Button
+            data-tour="new-note"
+            size="sm"
+            variant="outline"
+            onClick={() => askToRemember(target, "")}
+          >
             <PlusIcon />
             <T>New note</T>
           </Button>

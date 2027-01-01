@@ -1,0 +1,161 @@
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { useRouter } from "@tanstack/react-router";
+import { useGT, useMessages } from "gt-react";
+
+import { waitForProject } from "../../state/entities";
+import { usePrimaryEnvironmentId } from "../../state/environments";
+import { samplePlan, sampleProblem } from "../../state/sample";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { buildThreadRouteParams } from "../../threadRoutes";
+import { searchableSettingPlace } from "../settings/settingsSearch";
+import { toastManager } from "../ui/toast";
+import { type Feature, type FeaturePlace, featureOf } from "./features";
+import { chatsOf, closeTour, useTour } from "./tourStore";
+import { useExampleWords } from "./useExampleWords";
+import { useSampleTour } from "./useSampleTour";
+import { changeShown, finishFeature, type Shown, showFeature } from "./walkthroughStore";
+
+const needsSample = ({ place }: Feature["steps"][number]) =>
+  ["chat", "answer", "message", "plan"].includes(place.kind);
+
+/** The chats of the sample in which somebody asked something, newest first. */
+export const answeredChats = (shown: Pick<Shown, "environmentId" | "projectId">) =>
+  shown.environmentId === null || shown.projectId === null
+    ? []
+    : chatsOf({ environmentId: shown.environmentId, projectId: shown.projectId })
+        .filter(({ latestUserMessageAt }) => latestUserMessageAt !== null)
+        .toSorted((a, b) => b.latestUserMessageAt!.localeCompare(a.latestUserMessageAt!));
+
+export function useWalkthroughActions() {
+  const gt = useGT();
+  const m = useMessages();
+  const router = useRouter();
+  const environmentId = usePrimaryEnvironmentId();
+  const words = useExampleWords();
+  const { make, openMessage } = useSampleTour();
+  const runPlan = useAtomCommand(samplePlan, { reportFailure: false });
+  const tourChat = useTour()?.chat;
+
+  /** Makes the sample plan, or changes the prices of its first project. */
+  const askForPlan = async (shown: Shown, change: boolean) => {
+    if (shown.environmentId === null) return null;
+    const result = await runPlan({
+      environmentId: shown.environmentId,
+      input: {
+        title: gt`Bring new prices into the shop`,
+        task: gt`Copy the new prices file into the shop and change the calls so that the shop works with it.`,
+        exampleWords: words,
+        ...(change ? { change: true } : {}),
+      },
+    });
+    if (result._tag === "Success") return result.value.planId;
+    toastManager.add({
+      type: "error",
+      title: gt`The sample plan could not be made`,
+      description: m(sampleProblem(squashAtomCommandFailure(result))),
+    });
+    return null;
+  };
+
+  const openDraft = async (shown: Shown, run: "fix" | "note") => {
+    if (shown.environmentId === null || shown.projectId === null) return;
+    const { environmentId, projectId } = shown;
+    const draft = await openMessage(
+      { environmentId, projectId, example: true, draft: shown.draft },
+      run,
+      words[run],
+    );
+    changeShown({ draft });
+  };
+
+  /** Opens the page on which a step is shown. */
+  const goTo = async (shown: Shown, place: FeaturePlace) => {
+    switch (place.kind) {
+      case "setting": {
+        const { to, hash } = searchableSettingPlace(place.id);
+        await router.navigate({ to, hash });
+        return;
+      }
+      case "page":
+        await router.navigate({ to: place.to });
+        return;
+      case "plan": {
+        const planId = shown.planId ?? (await askForPlan(shown, false));
+        changeShown({ planId });
+        await router.navigate({
+          to: "/workflows",
+          search: shown.environmentId === null ? {} : { env: shown.environmentId },
+        });
+        return;
+      }
+      case "message":
+        return openDraft(shown, place.run === "note" ? "note" : "fix");
+      case "chat":
+      case "answer": {
+        if (shown.environmentId === null) return;
+        const chats = answeredChats(shown);
+        const chat = chats.find(({ id }) => id === tourChat) ?? chats[0];
+        if (chat === undefined) return openDraft(shown, "fix");
+        await router.navigate({
+          to: "/$environmentId/$threadId",
+          params: buildThreadRouteParams(scopeThreadRef(shown.environmentId, chat.id)),
+        });
+      }
+    }
+  };
+
+  const open = async (feature: Feature) => {
+    closeTour();
+    let shown: Shown = {
+      id: feature.id,
+      step: 0,
+      environmentId,
+      projectId: null,
+      chats: [],
+      draft: null,
+      planId: null,
+    };
+    if (environmentId !== null && feature.steps.some(needsSample)) {
+      const sample = await make(environmentId, { example: true });
+      if (typeof sample === "string") {
+        toastManager.add({ type: "error", title: gt`Sample project`, description: sample });
+        return;
+      }
+      const { projectId } = sample;
+      await waitForProject(scopeProjectRef(environmentId, projectId));
+      shown = {
+        ...shown,
+        projectId,
+        chats: chatsOf({ environmentId, projectId }).map(({ id }) => id),
+      };
+    }
+    showFeature(shown);
+    await goTo(shown, feature.steps[0].place);
+  };
+
+  const backToList = () => router.navigate({ to: "/walkthrough" });
+  const leave = () => {
+    showFeature(null);
+    return backToList();
+  };
+  const next = async (shown: Shown) => {
+    const step = featureOf(shown.id)?.steps[shown.step + 1];
+    if (step === undefined) {
+      finishFeature(shown.id);
+      return backToList();
+    }
+    const following = { ...shown, step: shown.step + 1, draft: null };
+    changeShown(following);
+    await goTo(following, step.place);
+  };
+
+  return {
+    open,
+    goTo,
+    next,
+    leave,
+    openDraft,
+    changePrices: (shown: Shown) => askForPlan(shown, true),
+  };
+}

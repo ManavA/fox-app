@@ -3,14 +3,12 @@ import type { ServerConfig } from "@t3tools/contracts/server";
 import { useRouter } from "@tanstack/react-router";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { AuthAccessWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   EXAMPLE_AGENT_INSTANCE_ID,
   type ExampleRun,
   type SampleProject,
 } from "@t3tools/contracts/sampleProject";
-import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useMessages } from "gt-react";
 
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
@@ -19,8 +17,6 @@ import { getClientSettings } from "../../hooks/useSettings";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { waitForProject } from "../../state/entities";
-import { memoryList } from "../../state/memory";
-import { readEnvironmentScope } from "../../state/session";
 import { sampleCreate, sampleProblem, sampleRemove } from "../../state/sample";
 import { resolveDefaultProviderModelSelection } from "../../providerInstances";
 import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
@@ -30,13 +26,16 @@ import { groupWelcomeAgents } from "../../onboarding/welcomePage.logic";
 import { useExampleWords } from "./useExampleWords";
 import { tourSteps } from "./tour.logic";
 import { askForNewProject } from "../newProject/newProjectStore";
+import { showFeature } from "./walkthroughStore";
 import { toastManager } from "../ui/toast";
 import {
   chatsOf,
   closeTour,
+  forgetSample,
   markTourOffered,
   openTour,
   rememberTourDraft,
+  readSample,
   readTour,
   saveTour,
   type Tour,
@@ -74,23 +73,6 @@ const waitForExample = (environmentId: EnvironmentId) =>
     timeoutMs: 20_000,
   });
 
-/** Notes need FoxDB on that computer, and a person who may change them. */
-const canSaveNotes = async (environmentId: EnvironmentId) => {
-  const config = appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId));
-  if (
-    config?.environment.capabilities.memoryNotes !== true ||
-    !readEnvironmentScope(environmentId, AuthAccessWriteScope)
-  ) {
-    return false;
-  }
-  return waitForAtomValue({
-    registry: appAtomRegistry,
-    atom: memoryList({ environmentId, input: {} }),
-    predicate: AsyncResult.isSuccess,
-    timeoutMs: 5_000,
-  });
-};
-
 /** Tells the page behind that the sample is on its way. */
 const whilePreparing =
   <Args extends unknown[], Result>(run: (...args: Args) => Promise<Result>) =>
@@ -113,7 +95,11 @@ export function useSampleTour() {
   const remove = useAtomCommand(sampleRemove, { reportFailure: false });
 
   /** Opens the new chat of this part again, or a new one with the message ready to send. */
-  const openMessage = async (tour: Tour, run: ExampleRun, prompt: string) => {
+  const openMessage = async (
+    tour: Pick<Tour, "environmentId" | "projectId" | "example" | "draft">,
+    run: ExampleRun,
+    prompt: string,
+  ) => {
     if (tour.draft !== null) {
       const draftId = DraftId.make(tour.draft);
       const { getComposerDraft, getDraftSession } = useComposerDraftStore.getState();
@@ -182,9 +168,6 @@ export function useSampleTour() {
         steps: tourSteps({
           hasGit,
           hasPanes: getClientSettings().windowLayout === "tabs",
-          hasRoom: window.innerWidth >= 1024,
-          hasTwoAgents: !playsExample && readyAgents >= 2,
-          hasNotes: await canSaveNotes(environmentId),
         }),
         example: playsExample,
         step: "ask",
@@ -195,6 +178,7 @@ export function useSampleTour() {
         isOpen: true,
       };
       markTourOffered();
+      showFeature(null);
       saveTour({ ...tour, draft: await askAgent(tour) });
     },
   );
@@ -209,13 +193,14 @@ export function useSampleTour() {
       const sample = await make(environmentId, { example: tour.example });
       if (typeof sample === "string") return showProblem(gt`Sample project`, sample);
       if (sample.projectId === tour.projectId) {
+        showFeature(null);
         openTour();
         if (tour.step === "ask") rememberTourDraft(await askAgent(tour));
         return;
       }
       return begin(environmentId, sample);
     }
-    const again = tour?.environmentId === environmentId;
+    const again = readSample()?.environmentId === environmentId;
     if (
       again &&
       !(await requestConfirmDialog(
@@ -251,7 +236,8 @@ export function useSampleTour() {
       );
       return false;
     }
-    saveTour(null);
+    forgetSample();
+    showFeature(null);
     const { projectId, keptFolder } = result.value;
     if (projectId !== null) {
       useComposerDraftStore

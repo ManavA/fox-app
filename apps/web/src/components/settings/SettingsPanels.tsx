@@ -18,6 +18,7 @@ import { PhoneAlertsSettings } from "./PhoneAlertsSettings";
 import { TelemetrySettings } from "./TelemetrySettings";
 import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
+import { SampleActions } from "../tour/SampleActions";
 import { SuperAgentSettings } from "../superAgent/SuperAgent";
 import {
   DEFAULT_RESIZE_IMAGE_ATTACHMENTS,
@@ -3127,6 +3128,11 @@ export function AboutSettingsPanel() {
             }
           />
         )}
+        <SettingsRow
+          {...setting("walkthrough")}
+          description={gt`Fox on a sample project, in about one minute. Then one card for each part.`}
+          control={<SampleActions />}
+        />
       </SettingsSection>
 
       <SettingsSection id="legal" title={gt`Legal`}>

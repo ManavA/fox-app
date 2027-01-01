@@ -57,7 +57,7 @@ export default function HelpPage({
               }}
             />
           </InputGroup>
-          <SampleActions />
+          <SampleActions canRemove />
           <ul className="min-h-0 flex-1 overflow-y-auto" aria-label={gt`Help pages`}>
             {rows.map(({ page: entry, line }, index) => (
               <li key={entry.id}>

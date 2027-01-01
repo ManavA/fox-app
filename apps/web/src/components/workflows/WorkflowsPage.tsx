@@ -433,34 +433,41 @@ export function WorkflowsPage() {
               description={gt`Its workflows show again when it reconnects. Pick another computer to see its runs.`}
             />
           ) : turnedOff ? (
-            <WorkflowsEmpty
-              title={gt`Workflows are off`}
-              description={
-                offLockedBy === undefined ? (
-                  <T>
-                    Fox can watch a page or price, or run a job in steps, and ask you only when it
-                    needs you. You can turn this off in{" "}
-                    <Link to="/settings/labs" className="underline underline-offset-2">
-                      Settings → Labs
-                    </Link>
-                    .
-                  </T>
-                ) : (
-                  gt`${{ organization: offLockedBy }} keeps Workflows off on this computer.`
-                )
-              }
-              actions={
-                offId === null || offLockedBy !== undefined ? undefined : (
-                  <div className="flex flex-wrap justify-center gap-2">
-                    <Button size="sm" disabled={turningOn} onClick={() => turnOn()}>
-                      <T>Turn on Workflows</T>
-                    </Button>
-                    <CommanderButton environmentId={offId} />
-                    <WatchPageButton environmentId={offId} />
-                  </div>
-                )
-              }
-            />
+            <>
+              {offId === null ? null : (
+                <div className="shrink-0 px-4 pt-4 empty:hidden sm:px-6">
+                  <ThreadPlans environmentId={offId} />
+                </div>
+              )}
+              <WorkflowsEmpty
+                title={gt`Workflows are off`}
+                description={
+                  offLockedBy === undefined ? (
+                    <T>
+                      Fox can watch a page or price, or run a job in steps, and ask you only when it
+                      needs you. You can turn this off in{" "}
+                      <Link to="/settings/labs" className="underline underline-offset-2">
+                        Settings → Labs
+                      </Link>
+                      .
+                    </T>
+                  ) : (
+                    gt`${{ organization: offLockedBy }} keeps Workflows off on this computer.`
+                  )
+                }
+                actions={
+                  offId === null || offLockedBy !== undefined ? undefined : (
+                    <div className="flex flex-wrap justify-center gap-2">
+                      <Button size="sm" disabled={turningOn} onClick={() => turnOn()}>
+                        <T>Turn on Workflows</T>
+                      </Button>
+                      <CommanderButton environmentId={offId} />
+                      <WatchPageButton environmentId={offId} />
+                    </div>
+                  )
+                }
+              />
+            </>
           ) : environmentId === null ? (
             <WorkflowsEmpty
               title={gt`No computer connected`}

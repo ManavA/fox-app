@@ -7,6 +7,7 @@ import {
   FlagIcon,
   FootprintsIcon,
   GitCompareIcon,
+  LayoutGridIcon,
   Trash2Icon,
   ZapIcon,
 } from "lucide-react";
@@ -18,7 +19,7 @@ import { usePrimaryEnvironmentId } from "../state/environments";
 import { useMemoryOffered } from "../state/memory";
 import { readRaceChooser } from "./chat/raceChooser";
 import { useSampleOffered } from "../state/sample";
-import { useTour } from "./tour/tourStore";
+import { useSample } from "./tour/tourStore";
 import { useSampleTour } from "./tour/useSampleTour";
 import { useOpenHelp } from "./help/useHelpItems";
 import { ITEM_ICON_CLASS, type CommandPaletteActionItem } from "./CommandPalette.logic";
@@ -36,7 +37,7 @@ export function useCommandPaletteEverydayItems(
   const memoryOffered = useMemoryOffered(primaryEnvironmentId);
   const sampleOffered = useSampleOffered(primaryEnvironmentId);
   const { start, removeSample } = useSampleTour();
-  const sampleEnvironmentId = useTour()?.environmentId;
+  const sampleEnvironmentId = useSample()?.environmentId;
   const chooseRace = readRaceChooser();
   const items: CommandPaletteActionItem[] = [
     {
@@ -60,13 +61,24 @@ export function useCommandPaletteEverydayItems(
       },
     },
   ];
+  items.push({
+    kind: "action",
+    value: "action:features",
+    searchTerms: ["walkthrough", "features", "what can fox do", "discover", "learn fox"],
+    title: gt`See what else Fox can do`,
+    description: gt`One card for each part, shown in the app`,
+    icon: <LayoutGridIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/walkthrough" });
+    },
+  });
   if (primaryEnvironmentId !== null && sampleOffered) {
     items.push({
       kind: "action",
       value: "action:sample",
       searchTerms: ["sample project", "tour", "walkthrough", "example", "tutorial"],
-      title: gt`Try the sample project`,
-      description: gt`A tour of Fox, about four minutes`,
+      title: gt`Show the walkthrough`,
+      description: gt`On a sample project, about one minute`,
       icon: <FootprintsIcon className={ITEM_ICON_CLASS} />,
       run: async () => afterClose(() => void start(primaryEnvironmentId)),
     });

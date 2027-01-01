@@ -28,6 +28,11 @@ export const sampleRemove = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: WS_METHODS.sampleRemove,
 });
 
+export const samplePlan = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:sample:plan",
+  tag: WS_METHODS.samplePlan,
+});
+
 export const useSampleOffered = (environmentId: EnvironmentId | null) =>
   useAtomValue(
     serverEnvironment.configValueAtom(environmentId),

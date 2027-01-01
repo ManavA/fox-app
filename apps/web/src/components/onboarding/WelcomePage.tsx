@@ -19,7 +19,7 @@ import {
   welcomeImportSelectionKey,
 } from "../../onboarding/welcomeState";
 import { useSampleOffered } from "../../state/sample";
-import { markTourOffered, useTour } from "../tour/tourStore";
+import { markTourOffered, useSample } from "../tour/tourStore";
 import { useSampleTour } from "../tour/useSampleTour";
 import { SampleFolder } from "./steps/SampleFolder";
 import type { SampleProject } from "@t3tools/contracts/sampleProject";
@@ -93,7 +93,7 @@ export function WelcomePage({
       ? null
       : "agents";
   const { chosen: permission } = usePermissionChoice(environmentId);
-  const wasSampleTried = useTour() !== null;
+  const wasSampleTried = useSample() !== null;
   const ghostty = useGhosttyLook(onlyStep === null);
   const [storedStep, storeStep] = useLocalStorage(
     setupStepKey(environmentId),

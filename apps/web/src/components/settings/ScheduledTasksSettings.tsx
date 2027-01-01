@@ -554,6 +554,7 @@ function ScheduledTasksList(target: {
         variant="plain"
         headerAction={
           <Button
+            data-tour="new-task"
             size="xs"
             variant="ghost-muted"
             disabled={!creationEnvironment}

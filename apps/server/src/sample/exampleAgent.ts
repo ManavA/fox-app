@@ -103,7 +103,7 @@ export function runExampleAgent(words: ExampleWords | null): void {
       case "initialize":
         return {
           protocolVersion: 1,
-          agentCapabilities: { loadSession: true, mcpCapabilities: { http: true } },
+          agentCapabilities: { loadSession: true },
           authMethods: [],
           agentInfo: { name: "fox-example", version: "1" },
         };

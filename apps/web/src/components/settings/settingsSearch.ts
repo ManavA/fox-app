@@ -1518,6 +1518,12 @@ const SETTINGS_ROWS = [
     ],
   },
   {
+    id: "walkthrough",
+    title: msg("Walkthrough"),
+    to: "/settings/about",
+    searchTerms: [msg("tour sample example features learn tutorial what can Fox do")],
+  },
+  {
     id: "privacy-policy",
     title: msg("Usage data guide"),
     to: "/settings/about",
@@ -2417,6 +2423,7 @@ const SETTINGS_SUBSECTIONS = {
       "cli-command",
       "mobile-app",
       "welcome-page",
+      "walkthrough",
     ],
   },
 } satisfies Record<string, { title: string | Msg; rows: SettingsSearchItemId[] }>;
@@ -2580,6 +2587,12 @@ export function isSettingsSearchScopeAvailable(
       );
   }
 }
+
+/** The page and the row of a setting. */
+export const searchableSettingPlace = (id: SettingsSearchItemId) => {
+  const { to, targetId } = SEARCH_ITEMS_BY_ID.get(id)!;
+  return { to, hash: targetId ?? id };
+};
 
 function searchableSetting(id: SettingsSearchItemId): {
   readonly id: string;
