@@ -84,20 +84,25 @@ export const make = Effect.gen(function* () {
   const { managedPolicy } = yield* ServerSettings.ServerSettingsService;
   const maxRuntimeMode = managedPolicy?.limits?.maxRuntimeMode;
   const managed = maxRuntimeMode !== undefined && maxRuntimeMode !== "full-access";
-  const availability = !desktop.available
-    ? ("no-desktop-app" as const)
-    : managed
-      ? ("managed" as const)
-      : ("ready" as const);
+  // The desktop app can close while its server works on.
+  const availabilityNow = () =>
+    !desktop.available
+      ? ("no-desktop-app" as const)
+      : managed
+        ? ("managed" as const)
+        : ("ready" as const);
   const state = yield* SubscriptionRef.make(false);
   const known = yield* Deferred.make<void>();
   let untilQuit = false;
 
-  if (availability === "ready") {
+  if (availabilityNow() === "ready") {
     const events = yield* PubSub.subscribe(desktop.events);
     yield* Effect.gen(function* () {
       while (true) {
         const event: DesktopComputerEvent = yield* PubSub.take(events);
+        if (event.type === "stop" && untilQuit && !desktop.available) {
+          yield* SubscriptionRef.set(state, false);
+        }
         if (event.type !== "superAgent") continue;
         untilQuit = event.untilQuit === true;
         yield* SubscriptionRef.set(state, event.on);
@@ -115,7 +120,7 @@ export const make = Effect.gen(function* () {
 
   const active = Effect.andThen(Deferred.await(known), SubscriptionRef.get(state));
   const status = Effect.map(active, (on): SuperAgentStatus => ({
-    availability,
+    availability: availabilityNow(),
     on,
     ...(untilQuit ? { untilQuit } : {}),
   }));
@@ -127,12 +132,12 @@ export const make = Effect.gen(function* () {
       Effect.as(Deferred.await(known), Stream.changes(SubscriptionRef.changes(state))),
     ),
     turnOn: Effect.gen(function* () {
-      if (availability === "managed") {
+      if (managed && desktop.available) {
         return yield* new SuperAgentError({
           message: `${managedPolicy?.organization ?? "Your organization"} does not allow Full access, so Super agent mode is not available.`,
         });
       }
-      if (availability === "ready" && !(yield* active)) {
+      if (availabilityNow() === "ready" && !(yield* active)) {
         yield* Effect.scoped(
           Effect.gen(function* () {
             const events = yield* PubSub.subscribe(desktop.events);
@@ -151,7 +156,7 @@ export const make = Effect.gen(function* () {
     }),
     turnOff: Effect.gen(function* () {
       yield* SubscriptionRef.set(state, false);
-      if (availability === "ready") yield* desktop.send({ type: "forgetSuperAgent" });
+      if (availabilityNow() === "ready") yield* desktop.send({ type: "forgetSuperAgent" });
       return yield* status;
     }),
   } satisfies SuperAgentModeShape;

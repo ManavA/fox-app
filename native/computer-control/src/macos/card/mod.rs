@@ -123,6 +123,15 @@ fn end(event: &str, done: bool) -> ! {
     std::process::exit(0);
 }
 
+fn finish(close_settings: bool) -> ! {
+    if close_settings {
+        for app in settings_apps() {
+            app.terminate();
+        }
+    }
+    end("end", true);
+}
+
 /// AppKit counts from the bottom of the first display.
 fn flip(main: MainThreadMarker, y: f64) -> f64 {
     let first = NSScreen::screens(main).firstObject();
@@ -221,14 +230,8 @@ impl Card {
             None => return,
             Some(Do::OpenPage(id)) => (id.to_owned(), true),
             Some(Do::AskSystem(id)) => (id.to_owned(), false),
-            Some(Do::End { close_settings }) => {
-                if close_settings {
-                    for app in settings_apps() {
-                        app.terminate();
-                    }
-                }
-                end("end", true);
-            }
+            Some(Do::End { close_settings }) => finish(close_settings),
+            Some(Do::GiveUp) => end("end", false),
         };
         if let Event::Grant(id) = event {
             emit(&json!({ "event": "focus", "id": id }));
@@ -257,6 +260,11 @@ impl Card {
             match message {
                 In::Gone => std::process::exit(0),
                 In::Message(Message::Start { id }) => self.event(Event::Grant(&id)),
+                In::Message(Message::Finish) => {
+                    if let Do::End { close_settings } = self.flow.finish() {
+                        finish(close_settings);
+                    }
+                }
                 In::Message(Message::Focus { id }) => self.flow.focus(Some(id)),
                 In::Message(Message::State {
                     id,
@@ -688,11 +696,16 @@ pub fn run(main: MainThreadMarker) {
     let image = picture(&setup);
     let view = View::new(main, &handler, &setup, &image);
     let version = NSProcessInfo::processInfo().operatingSystemVersion();
+    let needs_picker = (version.majorVersion, version.minorVersion) >= (27, 3);
+    let mut flow = setup.flow();
+    if needs_picker {
+        flow.starts_with_plus();
+    }
     let start = setup.start.clone();
     let now = Instant::now();
     let mut card = Card {
         main,
-        flow: setup.flow(),
+        flow,
         setup,
         opened: now,
         view,
@@ -707,7 +720,7 @@ pub fn run(main: MainThreadMarker) {
         search_until: now + SEARCH,
         seen: None,
         target: None,
-        needs_picker: (version.majorVersion, version.minorVersion) >= (27, 3),
+        needs_picker,
         displays: displays(main),
         displays_settle: now,
         side: None,

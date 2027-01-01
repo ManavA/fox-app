@@ -29,11 +29,14 @@ const setup = Effect.fnUntraced(function* (
   const base = yield* ServerSettings.ServerSettingsService.pipe(
     Effect.provide(ServerSettings.layerTest()),
   );
+  const channel = { available };
   const mode = yield* SuperAgentMode.make.pipe(
     Effect.provide(
       Layer.mergeAll(
         Layer.succeed(DesktopComputerChannel.DesktopComputerChannel, {
-          available,
+          get available() {
+            return channel.available;
+          },
           events,
           send: (command) =>
             Effect.gen(function* () {
@@ -62,7 +65,11 @@ const setup = Effect.fnUntraced(function* (
       ),
     ),
   );
-  return { mode, events, sent };
+  const quit = Effect.suspend(() => {
+    channel.available = false;
+    return PubSub.publish(events, { type: "stop" });
+  });
+  return { mode, events, sent, quit };
 });
 
 it.effect("is off until the person says yes, and off again at once", () =>
@@ -98,6 +105,19 @@ it.effect("says when it ends with the desktop app", () =>
   Effect.gen(function* () {
     const { mode } = yield* setup({ untilQuit: true });
     expect(yield* mode.turnOn).toEqual({ availability: "ready", on: true, untilQuit: true });
+  }).pipe(Effect.scoped),
+);
+
+it.effect("ends with the desktop app only when the yes could not be kept", () =>
+  Effect.gen(function* () {
+    for (const untilQuit of [true, undefined] as const) {
+      const { mode, quit } = yield* setup(untilQuit ? { untilQuit } : {});
+      yield* mode.turnOn;
+      yield* quit;
+      yield* Effect.yieldNow;
+      expect(yield* mode.active).toBe(untilQuit === undefined);
+      expect((yield* mode.status).availability).toBe("no-desktop-app");
+    }
   }).pipe(Effect.scoped),
 );
 

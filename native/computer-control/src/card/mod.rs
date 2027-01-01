@@ -108,6 +108,8 @@ pub enum Message {
     Focus {
         id: String,
     },
+    /// Nothing is left to do.
+    Finish,
 }
 
 impl Setup {
@@ -130,6 +132,9 @@ impl Setup {
                 .collect(),
         );
         flow.focus(self.focus.clone());
+        if self.compact {
+            flow.ends_with_settings();
+        }
         flow
     }
 }

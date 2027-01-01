@@ -5,6 +5,8 @@ use std::time::Duration;
 const SHOW_LAST: Duration = Duration::from_millis(700);
 /// By then a person has typed a password and found the switch.
 const OFFER_RESTART: Duration = Duration::from_secs(25);
+/// System Settings may be gone for a moment while it changes its page.
+const SETTINGS_GONE: Duration = Duration::from_millis(1_500);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Way {
@@ -65,6 +67,8 @@ pub enum Do<'a> {
     End {
         close_settings: bool,
     },
+    /// The person closed System Settings, and this card has no buttons to open it again.
+    GiveUp,
 }
 
 /// The one highlighted line.
@@ -107,6 +111,12 @@ pub struct Flow {
     moved: bool,
     all_since: Option<Duration>,
     ended: bool,
+    /// Its lists take no icons, so the way begins with + before System Settings is open.
+    plus_first: bool,
+    /// The card ends when the person closes the page that it opened.
+    needs_settings: bool,
+    page_seen: bool,
+    settings_gone: Option<Duration>,
 }
 
 impl Flow {
@@ -124,6 +134,26 @@ impl Flow {
             moved: false,
             all_since: None,
             ended: false,
+            plus_first: false,
+            needs_settings: false,
+            page_seen: false,
+            settings_gone: None,
+        }
+    }
+
+    pub fn starts_with_plus(&mut self) {
+        self.plus_first = true;
+    }
+
+    pub fn ends_with_settings(&mut self) {
+        self.needs_settings = true;
+    }
+
+    /// The desktop app knows that nothing is left to do.
+    pub fn finish(&mut self) -> Do<'_> {
+        self.ended = true;
+        Do::End {
+            close_settings: self.opened_settings && self.settings,
         }
     }
 
@@ -160,6 +190,8 @@ impl Flow {
                 self.focus = None;
                 self.active = Some(index);
                 self.dropped = None;
+                self.page_seen = false;
+                self.settings_gone = None;
                 // A person who asks for the next page wants the card there.
                 self.moved = false;
                 let row = &self.rows[index];
@@ -188,6 +220,12 @@ impl Flow {
             }
             Event::Settings { open, covered } => {
                 self.settings = open;
+                self.page_seen |= open && self.active.is_some();
+                self.settings_gone = if open || !self.page_seen {
+                    None
+                } else {
+                    self.settings_gone.or(Some(now))
+                };
                 self.covered = covered;
             }
             Event::Picker(picker) => self.picker = picker,
@@ -203,6 +241,17 @@ impl Flow {
             }
             Event::MovedByPerson => self.moved = true,
             Event::Tick => {
+                if self.needs_settings
+                    && !self.ended
+                    && !self.dragging
+                    && self.open().is_some()
+                    && self
+                        .settings_gone
+                        .is_some_and(|since| now.saturating_sub(since) >= SETTINGS_GONE)
+                {
+                    self.ended = true;
+                    return Some(Do::GiveUp);
+                }
                 if !self.ended
                     && self
                         .all_since
@@ -230,6 +279,9 @@ impl Flow {
             Some(_) if self.dropped.is_some() && self.picker == Picker::Open => Some(Line::Add),
             Some(_) if self.dropped.is_some() => Some(Line::Confirm),
             Some(_) if self.settings && self.picker == Picker::Closed => Some(Line::Plus),
+            _ if self.plus_first && self.picker != Picker::Open => {
+                list_left.then_some(Line::Plus)
+            }
             _ => list_left.then_some(Line::Drag),
         };
         // Settings may be open behind other windows from before; it matters only after a Grant.
@@ -479,6 +531,55 @@ mod tests {
         assert_eq!(line(Event::Picker(Picker::Open)), Some(Line::Drag));
         assert_eq!(line(Event::Dropped { taken: true }), Some(Line::Add));
         assert_eq!(line(Event::Picker(Picker::Closed)), Some(Line::Confirm));
+    }
+
+    #[test]
+    fn says_plus_from_the_start_where_the_list_takes_no_icons() {
+        let mut card = two();
+        card.starts_with_plus();
+        assert_eq!(card.look(ms(0)).line, Some(Line::Plus));
+        card.on(ms(0), Event::Grant("screen"));
+        assert_eq!(card.look(ms(0)).line, Some(Line::Plus));
+        card.on(ms(1), BESIDE);
+        card.on(ms(2), Event::Picker(Picker::Open));
+        assert_eq!(card.look(ms(2)).line, Some(Line::Drag));
+    }
+
+    #[test]
+    fn a_card_without_buttons_ends_when_the_person_closes_settings() {
+        let closed = Event::Settings {
+            open: false,
+            covered: false,
+        };
+        for compact in [true, false] {
+            let mut card = two();
+            if compact {
+                card.ends_with_settings();
+            }
+            card.on(ms(0), Event::Grant("accessibility"));
+            card.on(ms(10), closed);
+            assert_eq!(card.on(ms(9_000), Event::Tick), None);
+            card.on(ms(9_100), BESIDE);
+            card.on(ms(9_200), closed);
+            assert_eq!(card.on(ms(9_900), Event::Tick), None);
+            card.on(ms(10_000), BESIDE);
+            card.on(ms(11_000), closed);
+            card.on(ms(11_900), closed);
+            let end = card.on(ms(12_600), Event::Tick);
+            assert_eq!(end, compact.then_some(Do::GiveUp));
+            assert_eq!(card.on(ms(20_000), Event::Tick), None);
+        }
+    }
+
+    #[test]
+    fn finishing_closes_only_the_settings_it_opened() {
+        let mut card = two();
+        card.on(ms(0), Event::Grant("screen"));
+        card.on(ms(1), BESIDE);
+        let closes = Do::End {
+            close_settings: true,
+        };
+        assert_eq!(card.finish(), closes);
     }
 
     #[test]
