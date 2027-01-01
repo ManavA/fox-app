@@ -1,6 +1,12 @@
 import AppKit
 import FoxKit
 
+extension ChatMessage {
+  var queuedForUpdate: Bool { queue?.waitsForUpdate == true && queue?.held != true }
+
+  var queuedStartTitle: String { queuedForUpdate ? "Run now, update later" : "Send now" }
+}
+
 final class ComposerQueue: Surface {
   weak var chat: Conversation?
   private(set) var summary = ""
@@ -151,9 +157,12 @@ final class ComposerQueue: Surface {
     let s = chat.s
     let line = QueueRow()
     let text = item.promptText.split(whereSeparator: \.isNewline).joined(separator: " ")
-    let label = s.label(editing ? "Editing in the composer" : text.isEmpty ? NativeStrings.text("Queued attachment") : text, -2,
+    let message = editing ? NativeStrings.text("Editing in the composer")
+      : text.isEmpty ? NativeStrings.text("Queued attachment") : text
+    let update = !editing && item.queuedForUpdate ? NativeStrings.text("Runs after the update") : nil
+    let label = s.label([update, message].compactMap { $0 }.joined(separator: " · "), -2,
       editing ? s.muted : s.boxInk)
-    label.toolTip = item.promptText
+    label.toolTip = [item.promptText, update].compactMap { $0 }.joined(separator: "\n")
     line.label = label
     line.icon = NSImageView(image: s.symbol("text.append", size: Measures.compactSymbol) ?? NSImage())
     line.icon?.contentTintColor = s.muted
@@ -177,9 +186,10 @@ final class ComposerQueue: Surface {
       line.files = note
       spoken += ", " + ScreenMask.plain(names)
     }
+    if let update { spoken += ", " + update }
     line.setAccessibilityLabel(spoken)
     func control(_ title: String, _ symbol: String, _ action: @escaping () -> Void) -> (NSView, CGFloat) {
-      let button = s.button(title, symbol, action)
+      let button = s.button(NativeStrings.text(title), symbol, action)
       button.isEnabled = chat.mayReply && chat.online && !chat.draft.sending
       if let reason = chat.replyBlock { button.toolTip = reason }
       button.setInteraction(hover: s.hover, pressed: s.pressed)
@@ -189,7 +199,7 @@ final class ComposerQueue: Surface {
       line.trailing = [control("Cancel queued edit", "xmark") { [weak chat] in chat?.cancelQueueEdit(preserveChanges: true) }]
     } else {
       line.trailing = [
-        control("Send now", "arrow.up") { [weak chat] in chat?.changeQueuedRun(run, action: .start) },
+        control(item.queuedStartTitle, "arrow.up") { [weak chat] in chat?.changeQueuedRun(run, action: .start) },
         control("Edit queued message", "pencil") { [weak chat] in chat?.beginQueueEdit(item) },
         control("Remove queued message", "trash") { [weak chat] in chat?.changeQueuedRun(run, action: .remove) },
       ]

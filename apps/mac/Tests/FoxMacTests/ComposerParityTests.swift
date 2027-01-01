@@ -1512,3 +1512,59 @@ extension DraftServerProbe: DraftWorktreeSettingsReader {
   #expect(!chat.runComposerKeyboardCommand("composer.mode"))
   #expect(!opened)
 }
+
+@Test @MainActor func queuedComposerNamesTheChoiceToRunBeforeUpdating() throws {
+  let preferences = Preferences()
+  let chat = Conversation("chat", Draft(preferences), preferences, FixtureServer(), live: false)
+  let longPrompt = String(repeating: "Review every folder. ", count: 25)
+  var waiting = ChatMessage.outgoing(id: "one", text: longPrompt, attachments: [])
+  waiting.runID = "run-one"
+  waiting.state = .queued
+  waiting.queue = QueuedTurn(waitsForUpdate: true)
+  var ready = ChatMessage.outgoing(id: "two", text: "Open the index", attachments: [])
+  ready.runID = "run-two"
+  ready.state = .queued
+  let runBeforeUpdating = NativeStrings.text("Run now, update later")
+  let sendNow = NativeStrings.text("Send now")
+  #expect(chat.queueControlMenu(for: waiting).items.first?.title == runBeforeUpdating)
+  #expect(chat.queueControlMenu(for: ready).items.first?.title == sendNow)
+  chat.queuedComposerItems = [waiting, ready]
+  chat.queueList.update()
+  chat.taskProgressLine.show(nil, queue: chat.queueList)
+  chat.taskProgressLine.reveal()
+  chat.queueList.update()
+  let labels = chat.queueList.subviews.compactMap { $0 as? QueueRow }.compactMap {
+    ($0.trailing.first?.0 as? ActionButton)?.accessibilityLabel()
+  }
+  #expect(labels == [runBeforeUpdating, sendNow])
+  let firstRow = try #require(chat.queueList.subviews.compactMap { $0 as? QueueRow }.first)
+  let waitingStatus = NativeStrings.text("Runs after the update")
+  #expect(firstRow.label?.stringValue.hasPrefix(waitingStatus) == true)
+  waiting.queue?.held = true
+  #expect(chat.queueControlMenu(for: waiting).items.first?.title == sendNow)
+}
+
+@Test @MainActor func compactOfferHonorsTheReportedCacheLifetime() throws {
+  let preferences = Preferences()
+  let chat = Conversation("chat", Draft(preferences), preferences, FixtureServer(), live: false)
+  let provider = try JSONDecoder().decode(Provider.self, from: Data("""
+    {"status":"ready","instanceId":"claude","driver":"claudeAgent","models":[{"slug":"sonnet","name":"Sonnet"}]}
+    """.utf8))
+  chat.configureModels([provider], FoxModel(instanceId: "claude", model: "sonnet"))
+  chat.contextUsage = try JSONDecoder().decode(ComposerContextUsage.self, from: Data("""
+    {"usedTokens":238000,"promptCacheTtlMs":300000}
+    """.utf8))
+  chat.contextUsage?.updatedAt = Date().addingTimeInterval(-600)
+  #expect(chat.compactOffer == 238000)
+  chat.contextUsage?.updatedAt = Date().addingTimeInterval(-60)
+  #expect(chat.compactOffer == nil)
+  chat.contextUsage = ComposerContextUsage(usedTokens: 238000, updatedAt: Date().addingTimeInterval(-600))
+  #expect(chat.compactOffer == nil)
+  chat.contextUsage?.updatedAt = Date().addingTimeInterval(-4800)
+  #expect(chat.compactOffer == 238000)
+  chat.contextUsage = try JSONDecoder().decode(ComposerContextUsage.self, from: Data("""
+    {"usedTokens":238000,"providerInstanceId":"retired"}
+    """.utf8))
+  chat.contextUsage?.updatedAt = Date().addingTimeInterval(-4800)
+  #expect(chat.compactOffer == nil)
+}

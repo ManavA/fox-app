@@ -192,9 +192,10 @@ extension Conversation {
   /// A long Claude history is no longer cached after about an hour, so each token counts in full again.
   var compactOffer: Int? {
     guard !isHero, draft.newChat == nil, !working, !draft.freshContext, !draft.keepFullHistory, draft.queueEdit == nil,
-      !composerRequest.questionActive, !draft.text.hasPrefix("/"), provider?.driver == "claudeAgent",
-      let usage = contextUsage, usage.usedTokens >= 200_000, let last = usage.updatedAt,
-      Date.now.timeIntervalSince(last) > 70 * 60 else { return nil }
+      !composerRequest.questionActive, !draft.text.hasPrefix("/"), let provider, provider.driver == "claudeAgent",
+      let usage = contextUsage, usage.providerInstanceId == nil || usage.providerInstanceId == provider.instanceId,
+      usage.usedTokens >= 200_000, let last = usage.updatedAt,
+      Date.now.timeIntervalSince(last) >= usage.promptCacheLifetime else { return nil }
     return usage.usedTokens
   }
 
@@ -482,7 +483,7 @@ extension Conversation {
     let menu = NSMenu()
     menu.appearance = appearance
     guard let run = item.runID else { return menu }
-    chatWriteAction(in: menu, "Send now", enabled: online) { [weak self] in self?.changeQueuedRun(run, action: .start) }
+    chatWriteAction(in: menu, item.queuedStartTitle, enabled: online) { [weak self] in self?.changeQueuedRun(run, action: .start) }
     chatWriteAction(in: menu, "Edit queued message", enabled: online) { [weak self] in self?.beginQueueEdit(item) }
     chatWriteAction(in: menu, "Remove queued message", enabled: online) { [weak self] in self?.changeQueuedRun(run, action: .remove) }
     guard queuedComposerItems.count > 1, let index = queuedComposerItems.firstIndex(where: { $0.runID == run }) else { return menu }

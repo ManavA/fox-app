@@ -52192,6 +52192,48 @@
         "zh": { "stringUnit": { "state": "translated", "value": "从未运行" } }
       }
     },
+    "Send now": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Jetzt senden" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Enviar ahora" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Envoyer maintenant" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "今すぐ送信" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "지금 보내기" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Wyślij teraz" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Enviar agora" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Отправить сейчас" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Skicka nu" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "立即发送" } }
+      }
+    },
+    "Run now, update later": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Jetzt ausführen, später aktualisieren" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Ejecutar ahora, actualizar después" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Exécuter maintenant, mettre à jour plus tard" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "今すぐ実行し、アップデートは後で" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "지금 실행하고 나중에 업데이트" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Uruchom teraz, zaktualizuj później" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Rodar agora, atualizar depois" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Запустить сейчас, обновить позже" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Kör nu, uppdatera senare" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "立即运行，稍后更新" } }
+      }
+    },
+    "Runs after the update": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Läuft nach dem Update" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Se ejecuta después de la actualización" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "S’exécute après la mise à jour" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "アップデート後に実行されます" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "업데이트 후 실행됩니다" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Uruchomi się po aktualizacji" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Roda depois da atualização" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Запустится после обновления" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Körs efter uppdateringen" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "更新后运行" } }
+      }
+    },
     "Run now": {
       "localizations": {
         "de": { "stringUnit": { "state": "translated", "value": "Jetzt starten" } },
