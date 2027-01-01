@@ -40,15 +40,12 @@
       let next = try await shell.next(), next.chats.first?.status == .done
     else { throw CheckFailure("Approval and split: \(workspace.leaves.count) panes") }
     try checkInterface(app)
-    #if FOX_STORE_ENGINE
-      try await checkStoreEngine()
-    #endif
     print("Hidden sample, workers, Changes, FoxDB, approval and split passed")
   }
 
   #if FOX_STORE_ENGINE
     /// Starts the packaged engine inside the sandbox and talks to it as the window does.
-    @MainActor private func checkStoreEngine() async throws {
+    @MainActor func checkStoreEngine() async throws {
       let access = FolderAccess.shared
       access.restore()
       let engine = Engine()

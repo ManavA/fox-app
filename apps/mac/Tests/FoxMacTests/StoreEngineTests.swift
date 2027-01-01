@@ -86,4 +86,34 @@
     #expect(path.firstIndex(of: "/Library/Developer/CommandLineTools/usr/bin")! < path.firstIndex(of: "/usr/bin")!)
     #expect(!Engine.outlivesTheApp)
   }
+
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_STORE_ENGINE_PICTURES"] != nil))
+  @MainActor func storeEnginePictures() throws {
+    let folder = URL(filePath: try #require(ProcessInfo.processInfo.environment["FOX_STORE_ENGINE_PICTURES"]))
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    func picture(_ name: String, _ view: NSView) throws {
+      view.frame = NSRect(x: 0, y: 0, width: 680, height: 640)
+      view.layoutSubtreeIfNeeded()
+      let image = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+      view.cacheDisplay(in: view.bounds, to: image)
+      try #require(image.representation(using: .png, properties: [:])).write(to: folder.appending(path: name + ".png"))
+    }
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 680, height: 640), styleMask: .borderless,
+      backing: .buffered, defer: false)
+    try picture("first", StoreWelcome())
+    let here = Destination(base: URL(string: "http://127.0.0.1:1")!, environmentID: "here", local: true)
+    let app = Application(server: FixtureServer(sample: true), live: false, window: window, destination: here)
+    let page = FirstRunPage(app, progress: FirstRunProgress(try defaults()), step: .agents)
+    #expect(page.steps == [.look, .agents, .done])
+    try picture("agents", page)
+    let card = try #require(descendants(page).compactMap { $0 as? StoreSignIn }.first)
+    card.found("unauthenticated")
+    try picture("agents-signed-out", page)
+    card.found("authenticated")
+    try picture("agents-ready", page)
+  }
+
+  @MainActor private func descendants(_ view: NSView) -> [NSView] {
+    view.subviews + view.subviews.flatMap(descendants)
+  }
 #endif

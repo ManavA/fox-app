@@ -2,40 +2,148 @@
   "sourceLanguage": "en",
   "strings": {
     "Use Fox on this Mac": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Fox auf diesem Mac verwenden"}}
+      "de": {"stringUnit": {"state": "translated", "value": "Fox auf diesem Mac verwenden"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Usar Fox en este Mac"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Utiliser Fox sur ce Mac"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "このMacでFoxを使う"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "이 Mac에서 Fox 사용"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Używaj Fox na tym Macu"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Usar o Fox neste Mac"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Использовать Fox на этом Mac"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Använd Fox på den här datorn"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "在这台 Mac 上使用 Fox"}}
     } },
     "Fox stopped several times. Try again.": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Fox wurde mehrmals beendet. Versuche es erneut."}}
+      "de": {"stringUnit": {"state": "translated", "value": "Fox wurde mehrmals beendet. Versuche es erneut."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Fox se ha detenido varias veces. Inténtalo de nuevo."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Fox s’est arrêté plusieurs fois. Réessayez."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "Foxが何度か停止しました。もう一度お試しください。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "Fox가 여러 번 중지되었습니다. 다시 시도하세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Fox zatrzymał się kilka razy. Spróbuj ponownie."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "O Fox parou várias vezes. Tente novamente."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Fox несколько раз остановился. Повторите попытку."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Fox stannade flera gånger. Försök igen."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "Fox 已多次停止。请重试。"}}
     } },
     "Fox couldn’t open its local session. Try again.": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Fox konnte seine lokale Sitzung nicht öffnen. Versuche es erneut."}}
+      "de": {"stringUnit": {"state": "translated", "value": "Fox konnte seine lokale Sitzung nicht öffnen. Versuche es erneut."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Fox no pudo abrir su sesión local. Inténtalo de nuevo."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Fox n’a pas pu ouvrir sa session locale. Réessayez."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "Foxのローカルセッションを開けませんでした。もう一度お試しください。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "Fox가 로컬 세션을 열지 못했습니다. 다시 시도하세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Fox nie mógł otworzyć sesji lokalnej. Spróbuj ponownie."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "O Fox não conseguiu abrir a sessão local. Tente novamente."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Fox не удалось открыть локальный сеанс. Повторите попытку."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Fox kunde inte öppna sin lokala session. Försök igen."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "Fox 无法打开本地会话。请重试。"}}
     } },
     "Choose the folder that holds your projects. Fox and its agents can read and change files only in folders you choose.": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Wähle den Ordner mit deinen Projekten. Fox und seine Agenten können nur in Ordnern lesen und ändern, die du auswählst."}}
+      "de": {"stringUnit": {"state": "translated", "value": "Wähle den Ordner mit deinen Projekten. Fox und seine Agenten können nur in Ordnern lesen und ändern, die du auswählst."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Elige la carpeta de tus proyectos. Fox y sus agentes solo pueden leer y cambiar archivos en las carpetas que elijas."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Choisissez le dossier de vos projets. Fox et ses agents ne peuvent lire et modifier que les dossiers que vous choisissez."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "プロジェクトのフォルダを選んでください。Foxとエージェントは、選んだフォルダのファイルだけを読み書きできます。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "프로젝트 폴더를 선택하세요. Fox와 에이전트는 선택한 폴더의 파일만 읽고 변경할 수 있습니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Wybierz folder ze swoimi projektami. Fox i jego agenci mogą czytać i zmieniać pliki tylko w wybranych folderach."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Escolha a pasta dos seus projetos. O Fox e seus agentes só podem ler e alterar arquivos nas pastas escolhidas."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Выберите папку с проектами. Fox и его агенты могут читать и изменять файлы только в выбранных папках."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Välj mappen med dina projekt. Fox och dess agenter kan bara läsa och ändra filer i mappar du väljer."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "请选择存放项目的文件夹。Fox 及其代理只能读取和更改你所选文件夹中的文件。"}}
     } },
     "Sign in with ChatGPT": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Mit ChatGPT anmelden"}}
+      "de": {"stringUnit": {"state": "translated", "value": "Mit ChatGPT anmelden"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Iniciar sesión con ChatGPT"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Se connecter avec ChatGPT"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "ChatGPTでサインイン"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "ChatGPT로 로그인"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Zaloguj się przez ChatGPT"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Entrar com o ChatGPT"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Войти через ChatGPT"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Logga in med ChatGPT"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "使用 ChatGPT 登录"}}
     } },
     "Open the page again": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Seite erneut öffnen"}}
+      "de": {"stringUnit": {"state": "translated", "value": "Seite erneut öffnen"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Abrir la página de nuevo"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Rouvrir la page"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "ページをもう一度開く"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "페이지 다시 열기"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Otwórz stronę ponownie"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Abrir a página novamente"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Открыть страницу снова"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Öppna sidan igen"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "重新打开页面"}}
     } },
     "Finish the sign-in in your browser, then come back to Fox.": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Schließe die Anmeldung im Browser ab und kehre dann zu Fox zurück."}}
+      "de": {"stringUnit": {"state": "translated", "value": "Schließe die Anmeldung im Browser ab und kehre dann zu Fox zurück."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Termina el inicio de sesión en el navegador y vuelve a Fox."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Terminez la connexion dans votre navigateur, puis revenez à Fox."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "ブラウザでサインインを完了し、Foxに戻ってください。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "브라우저에서 로그인을 마친 후 Fox로 돌아오세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Dokończ logowanie w przeglądarce i wróć do Fox."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Conclua o login no navegador e volte ao Fox."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Завершите вход в браузере и вернитесь в Fox."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Slutför inloggningen i webbläsaren och gå tillbaka till Fox."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "请在浏览器中完成登录，然后返回 Fox。"}}
     } },
     "The sign-in did not finish. Try again.": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Die Anmeldung wurde nicht abgeschlossen. Versuche es erneut."}}
+      "de": {"stringUnit": {"state": "translated", "value": "Die Anmeldung wurde nicht abgeschlossen. Versuche es erneut."}},
+      "es": {"stringUnit": {"state": "translated", "value": "El inicio de sesión no terminó. Inténtalo de nuevo."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "La connexion n’a pas abouti. Réessayez."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "サインインが完了しませんでした。もう一度お試しください。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "로그인이 완료되지 않았습니다. 다시 시도하세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Logowanie nie zostało ukończone. Spróbuj ponownie."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "O login não foi concluído. Tente novamente."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Вход не завершён. Повторите попытку."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Inloggningen slutfördes inte. Försök igen."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "登录未完成。请重试。"}}
     } },
     "Codex comes with this edition of Fox. Use the ChatGPT account you already have.": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Codex ist in dieser Ausgabe von Fox enthalten. Verwende dein vorhandenes ChatGPT-Konto."}}
+      "de": {"stringUnit": {"state": "translated", "value": "Codex ist in dieser Ausgabe von Fox enthalten. Verwende dein vorhandenes ChatGPT-Konto."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Codex viene con esta edición de Fox. Usa la cuenta de ChatGPT que ya tienes."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Codex est inclus dans cette édition de Fox. Utilisez votre compte ChatGPT existant."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "この版のFoxにはCodexが含まれています。お持ちのChatGPTアカウントを使えます。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "이 Fox 에디션에는 Codex가 포함되어 있습니다. 기존 ChatGPT 계정을 사용하세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Codex jest częścią tej wersji Fox. Użyj swojego konta ChatGPT."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "O Codex vem com esta edição do Fox. Use a conta do ChatGPT que você já tem."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Codex входит в эту версию Fox. Используйте свой аккаунт ChatGPT."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Codex ingår i den här utgåvan av Fox. Använd det ChatGPT-konto du redan har."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "此版本的 Fox 自带 Codex。使用你现有的 ChatGPT 账户即可。"}}
     } },
     "Codex asks before each step, because it cannot limit itself in the App Store edition.": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Codex fragt vor jedem Schritt, weil es sich in der App-Store-Ausgabe nicht selbst einschränken kann."}}
+      "de": {"stringUnit": {"state": "translated", "value": "Codex fragt vor jedem Schritt, weil es sich in der App-Store-Ausgabe nicht selbst einschränken kann."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Codex pregunta antes de cada paso, porque no puede limitarse en la edición de la App Store."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Codex demande avant chaque étape, car il ne peut pas se limiter lui-même dans l’édition App Store."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "App Store版ではCodexが自身を制限できないため、各手順の前に確認します。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "App Store 에디션에서는 Codex가 스스로를 제한할 수 없어 각 단계 전에 묻습니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Codex pyta przed każdym krokiem, bo w wersji z App Store nie może sam się ograniczać."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "O Codex pergunta antes de cada etapa, pois não pode se limitar na edição da App Store."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Codex спрашивает перед каждым шагом, так как в версии из App Store не может ограничивать себя сам."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Codex frågar före varje steg, eftersom det inte kan begränsa sig självt i App Store-utgåvan."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "在 App Store 版本中，Codex 无法自我限制，因此每一步之前都会询问。"}}
     } },
     "On this Mac": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Auf diesem Mac"}}
+      "de": {"stringUnit": {"state": "translated", "value": "Auf diesem Mac"}},
+      "es": {"stringUnit": {"state": "translated", "value": "En este Mac"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Sur ce Mac"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "このMacでは"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "이 Mac에서"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Na tym Macu"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Neste Mac"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "На этом Mac"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "På den här datorn"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "在这台 Mac 上"}}
     } },
     "This edition runs Codex in the folders you choose. Apple does not let it open terminals, control other apps, run other agents or work in the background after you quit. Connect to another computer with Fox for these.": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Diese Ausgabe führt Codex in den Ordnern aus, die du auswählst. Apple erlaubt ihr nicht, Terminals zu öffnen, andere Apps zu steuern, andere Agenten auszuführen oder nach dem Beenden weiterzuarbeiten. Verbinde dich dafür mit einem anderen Computer mit Fox."}}
+      "de": {"stringUnit": {"state": "translated", "value": "Diese Ausgabe führt Codex in den Ordnern aus, die du auswählst. Apple erlaubt ihr nicht, Terminals zu öffnen, andere Apps zu steuern, andere Agenten auszuführen oder nach dem Beenden weiterzuarbeiten. Verbinde dich dafür mit einem anderen Computer mit Fox."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Esta edición ejecuta Codex en las carpetas que elijas. Apple no le permite abrir terminales, controlar otras apps, ejecutar otros agentes ni trabajar en segundo plano al salir. Para eso, conéctate a otro ordenador con Fox."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Cette édition exécute Codex dans les dossiers que vous choisissez. Apple ne lui permet pas d’ouvrir des terminaux, de contrôler d’autres apps, d’exécuter d’autres agents ni de continuer en arrière-plan. Pour cela, connectez-vous à un autre ordinateur avec Fox."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "この版は、選んだフォルダでCodexを実行します。Appleの制限により、ターミナル、ほかのアプリの操作、ほかのエージェント、終了後のバックグラウンド動作は使えません。これらには、Foxのある別のコンピュータに接続してください。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "이 에디션은 선택한 폴더에서 Codex를 실행합니다. Apple은 터미널 열기, 다른 앱 제어, 다른 에이전트 실행, 종료 후 백그라운드 작업을 허용하지 않습니다. 필요하면 Fox가 있는 다른 컴퓨터에 연결하세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Ta wersja uruchamia Codex w wybranych folderach. Apple nie pozwala jej otwierać terminali, sterować innymi aplikacjami, uruchamiać innych agentów ani działać w tle po zamknięciu. W tym celu połącz się z innym komputerem z Fox."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Esta edição executa o Codex nas pastas escolhidas. A Apple não permite que ela abra terminais, controle outros apps, execute outros agentes ou trabalhe em segundo plano após sair. Para isso, conecte-se a outro computador com o Fox."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Эта версия запускает Codex в выбранных папках. Apple не разрешает ей открывать терминалы, управлять другими приложениями, запускать других агентов и работать в фоне после выхода. Для этого подключитесь к другому компьютеру с Fox."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Den här utgåvan kör Codex i mapparna du väljer. Apple låter den inte öppna terminaler, styra andra appar, köra andra agenter eller arbeta i bakgrunden när du har avslutat. Anslut till en annan dator med Fox för detta."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "此版本在你选择的文件夹中运行 Codex。Apple 不允许它打开终端、控制其他应用、运行其他代理或在退出后继续在后台工作。如需这些功能，请连接另一台装有 Fox 的电脑。"}}
     } },
     "What went wrong?": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Was ist schiefgegangen?"}},
