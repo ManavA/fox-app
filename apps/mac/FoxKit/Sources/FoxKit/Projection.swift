@@ -388,7 +388,7 @@ extension WireThread {
       activeOrderKey: activeOrderKey, settledAt: settledAt.map(date),
       unsettledAt: unsettledAt.map(date), worktreePath: worktreePath, limit: limit, handoff: handoff,
       guestMessages: pendingGuestMessageCount.flatMap { $0 > 0 ? $0 : nil }, need: need,
-      todoProgress: state == .working ? todoProgress : nil)
+      todoProgress: state == .working ? todoProgress : nil, workflowRun: workflowRun)
   }
 }
 extension WireProject {

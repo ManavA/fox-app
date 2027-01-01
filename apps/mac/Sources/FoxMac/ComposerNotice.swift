@@ -418,7 +418,7 @@ extension Conversation {
   private func planNotice() -> ChatNotice? {
     guard let list = planList else { return nil }
     // A plan that waits for a yes comes first, and the others are in the menu.
-    let plans = list.plans.filter(\.needsApproval) + list.plans.filter { !$0.needsApproval }
+    let plans = list.plans.filter(\.needsApproval) + list.plans.filter { !$0.needsApproval && !$0.going }
     guard let first = plans.first else { return nil }
     func words(_ plan: Plan) -> String { plan.body.title + ": " + PlanWords.view(plan.view(workflows: list.workflows)) }
     let open = { [weak self] (plan: Plan) in
@@ -437,12 +437,16 @@ extension Conversation {
     guard draft.newChat == nil, place.serverInfo?.plans == true, let host = server as? any PlansHost else { return }
     planTask = Task { [weak self, id] in
       do {
-        for try await list in host.plans(of: id) {
+        for try await list in host.plans(of: ComputerID.local(id)) {
           guard !Task.isCancelled, let self else { return }
           planList = list
           refreshNotice()
         }
       } catch {}
+      if !Task.isCancelled {
+        self?.planList = nil
+        self?.refreshNotice()
+      }
     }
   }
 

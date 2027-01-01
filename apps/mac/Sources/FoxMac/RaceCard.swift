@@ -366,8 +366,12 @@ extension NativeStrings {
 
   var folded: Bool { board.kept != nil }
   var showsProgress: Bool { !board.finished }
-  private var showsRows: Bool { !folded && (!showsProgress || expanded) }
-  private var summaryHeight: CGFloat { showsProgress ? 26 : 0 }
+  var inProgressLine = false {
+    didSet { if oldValue != inProgressLine { refresh() } }
+  }
+  var workerStates: [WorkerState] { board.rows.map(\.state) }
+  private var showsRows: Bool { !folded && (!showsProgress || expanded || inProgressLine) }
+  private var summaryHeight: CGFloat { showsProgress && !inProgressLine ? 26 : 0 }
   private var showsFoot: Bool { folded || board.undone || problem != nil }
   var height: CGFloat { summaryHeight + (showsRows ? CGFloat(board.rows.count) * AgentRow.height : 0) + (showsFoot ? Self.footHeight : 0) }
 
@@ -383,17 +387,9 @@ extension NativeStrings {
 
   private func refresh() {
     let shown = showsRows ? board.rows : []
-    summary.isHidden = !showsProgress
-    if showsProgress {
-      let current = board.rows.filter { $0.state == .working || $0.state == .needsYou }
-      let queued = board.rows.filter { $0.state == .waiting }
-      let finished = board.rows.count - current.count - queued.count
-      let title = current.isEmpty ? group.title : current.map(\.title).joined(separator: ", ")
-      let digits = IntegerFormatStyle<Int>.number.locale(NativeStrings.locale)
-      let count = NativeStrings.format("%1$@ of %2$@",
-        finished.formatted(digits), board.rows.count.formatted(digits))
-      let next = queued.count == 1 ? queued.first.map { NativeStrings.text("Next") + " · " + $0.title } : nil
-      let line = [count + " " + NativeStrings.text("Done"), next, title].compactMap { $0 }.joined(separator: " · ")
+    summary.isHidden = summaryHeight == 0
+    if !summary.isHidden {
+      let line = Self.progressWords(workerStates)
       summary.image = s.symbol(expanded ? "chevron.down" : "chevron.right", size: 11)
       summary.title = line
       summary.setAccessibilityLabel(line)
@@ -429,6 +425,27 @@ extension NativeStrings {
     refreshFoot()
     needsLayout = true
     runClock()
+  }
+
+  static func progressWords(_ states: [WorkerState]) -> String {
+    let working = states.filter { $0 == .working }.count
+    let waiting = states.filter { $0 == .waiting }.count
+    let needsYou = states.filter { $0 == .needsYou }.count
+    let digits = IntegerFormatStyle<Int>.number.locale(NativeStrings.locale)
+    var parts = [String]()
+    if working > 0 {
+      parts.append(working == 1 ? NativeStrings.text("1 agent works")
+        : NativeStrings.format("%1$@ agents work", working.formatted(digits)))
+    }
+    if waiting > 0 {
+      parts.append(waiting == 1 ? NativeStrings.text(working == 0 ? "1 agent waits" : "1 waits")
+        : NativeStrings.format("%1$@ wait", waiting.formatted(digits)))
+    }
+    if needsYou > 0 {
+      parts.append(needsYou == 1 ? NativeStrings.text("1 needs you")
+        : NativeStrings.format("%1$@ need you", needsYou.formatted(digits)))
+    }
+    return parts.joined(separator: ", ")
   }
 
   private func refreshFoot() {
@@ -555,7 +572,7 @@ extension NativeStrings {
   override func layout() {
     super.layout()
     let yStart = summaryHeight
-    if showsProgress { put(summary, 8, 0, max(0, bounds.width - 16), yStart) }
+    if !summary.isHidden { put(summary, 8, 0, max(0, bounds.width - 16), yStart) }
     var y = yStart
     if showsRows {
       for item in board.rows {
@@ -604,13 +621,15 @@ extension Conversation {
     guard let remote = server as? RemoteServer else { return }
     raceTask = Task { [weak self, id] in
       do {
-        for try await groups in remote.watchGroups(of: id, racesOnly: false) {
+        for try await groups in remote.watchGroups(of: ComputerID.local(id), racesOnly: false) {
           guard !Task.isCancelled, let self else { return }
           showRaces(groups.swarms.filter { group in
             group.race != nil || group.workers.contains { WorkerState($0.state).active }
           })
         }
       } catch {}
+      guard !Task.isCancelled, let self else { return }
+      showRaces(transcript.raceCards.values.filter { !$0.showsProgress }.map(\.group))
     }
   }
 

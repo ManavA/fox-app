@@ -1,5 +1,9 @@
 import Foundation
 
+package struct WorkflowOrigin: Codable, Equatable, Sendable {
+  package let environmentId, runId, workflow, step: String
+}
+
 package struct WorkflowRun: Codable, Equatable, Sendable {
   package struct Subject: Codable, Equatable, Sendable {
     package let kind, key, title: String
@@ -18,6 +22,7 @@ package struct WorkflowRun: Codable, Equatable, Sendable {
   package let tags: [String]?
   package let subject: Subject?
   package let progress: Progress?
+  package let plannedSteps: [String]?
   package let startedAt, updatedAt: String
   package let endedAt: String?
 }

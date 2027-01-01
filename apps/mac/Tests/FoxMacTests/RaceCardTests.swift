@@ -65,7 +65,7 @@ import Testing
   @Test func anActiveRaceStartsWithOneLineAboveTheWorkerRows() throws {
     let card = try RaceFixture.card("running")
     #expect(card.height < AgentRow.height)
-    #expect(card.subviews.compactMap { $0 as? NSButton }.contains { $0.title.contains("0 of 3") })
+    #expect(card.subviews.compactMap { $0 as? NSButton }.contains { $0.title == "2 agents work, 1 waits" })
   }
 
   @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_PROGRESS_PICTURES"] != nil))
@@ -73,6 +73,7 @@ import Testing
     NSApplication.shared.setActivationPolicy(.prohibited)
     let path = try #require(ProcessInfo.processInfo.environment["FOX_PROGRESS_PICTURES"])
     let folder = URL(filePath: path)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let group = try RaceFixture.group("running")
     for (theme, mode) in [("light", Mode.light), ("dark", Mode.dark)] {
       for width in [CGFloat(620), 360] {
@@ -217,7 +218,10 @@ import Testing
     let without = chat.transcript.sheet.subviews.compactMap { $0 as? MessageRow }.map(\.frame.height).reduce(0, +)
     chat.showRaces([try RaceFixture.group("running")])
     chat.layoutSubtreeIfNeeded()
-    let card = try #require(lookViews(chat).compactMap { $0 as? RaceCard }.first)
+    #expect(lookViews(chat).allSatisfy { !($0 is RaceCard) })
+    chat.taskProgressLine.toggle()
+    chat.layoutSubtreeIfNeeded()
+    let card = try #require(lookViews(chat.taskProgressLine).compactMap { $0 as? RaceCard }.first)
     #expect(lookViews(chat.transcript).allSatisfy { !($0 is RaceCard) })
     let rows = chat.transcript.sheet.subviews.compactMap { $0 as? MessageRow }.sorted { $0.frame.minY < $1.frame.minY }
     #expect(rows.map(\.frame.height).reduce(0, +) == without)

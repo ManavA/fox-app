@@ -3,11 +3,11 @@ import FoxKit
 
 final class ComposerQueue: Surface {
   weak var chat: Conversation?
-  private var expanded = false
+  private(set) var summary = ""
+  private(set) var nextPrompt: String?
+  private(set) var count = 0
   private var showAll = false
-  private weak var disclosure: ActionButton?
   private var shown = 0
-  private let rule = Surface()
   private var state: State?
 
   private struct State: Equatable {
@@ -32,15 +32,14 @@ final class ComposerQueue: Surface {
     var items = chat.queuedComposerItems
     let edit = chat.draft.queueEdit
     if items.isEmpty && edit == nil {
-      expanded = false
       showAll = false
     }
-    let open = expanded || edit != nil
+    let open = chat.taskProgressLine.expanded
+    if !open && edit == nil { showAll = false }
     let next = State(items: items, edit: edit, expanded: open, showAll: showAll, online: chat.online, sending: chat.draft.sending,
       changing: chat.draft.changesQueue, joins: chat.queueJoins)
     guard next != state else { return }
     state = next
-    let disclosureFocused = disclosure != nil && window?.firstResponder === disclosure
     if let edit, !items.contains(where: { $0.runID == edit.run }) {
       var item = ChatMessage.outgoing(id: edit.run, text: edit.text, attachments: [])
       item.runID = edit.run
@@ -48,8 +47,12 @@ final class ComposerQueue: Surface {
       items.insert(item, at: 0)
     }
     var rows = [QueueRow]()
-    if !items.isEmpty { rows.append(summary(chat.queuedComposerItems, open: open, editing: edit != nil)) }
-    if open {
+    count = items.count
+    nextPrompt = Self.nextPrompt(items, online: chat.online)
+    summary = items.isEmpty ? "" : summaryText(items)
+    if !open, let edit, let index = items.firstIndex(where: { $0.runID == edit.run }) {
+      rows.append(row(items[index], position: index + 1, of: items.count, editing: true))
+    } else if open {
       if let bar = bar(chat.queuedComposerItems, editing: edit != nil) { rows.append(bar) }
       let limited = !showAll && edit == nil && items.count > 3 ? Array(items.prefix(2)) : items
       rows += limited.enumerated().map { row($1, position: $0 + 1, of: items.count, editing: $1.runID == edit?.run) }
@@ -72,9 +75,7 @@ final class ComposerQueue: Surface {
     }
     shown = rows.count
     isHidden = rows.isEmpty
-    rule.paint(s.composerLine)
-    subviews = rows + [rule]
-    if disclosureFocused, let disclosure { window?.makeFirstResponder(disclosure) }
+    subviews = rows
     needsLayout = true
   }
 
@@ -84,46 +85,22 @@ final class ComposerQueue: Surface {
     chat.moveQueued(from, to: min(last, max(0, from + Int((distance / Measures.composerQueueRow).rounded()))))
   }
 
-  private func summary(_ items: [ChatMessage], open: Bool, editing: Bool) -> QueueRow {
-    guard let chat else { return QueueRow() }
-    let s = chat.s
-    let line = QueueRow()
+  private func summaryText(_ items: [ChatMessage]) -> String {
     let count = NativeStrings.format("%1$@ queued", items.count.formatted(.number.locale(NativeStrings.locale)))
-    var text = count
-    if !open {
-      if let held = items.first(where: { $0.queue?.held == true })?.queue {
-        text += " · " + Self.pause(held.heldReason)
-      } else if chat.online, !items.contains(where: { $0.queue?.waitsForUpdate == true }),
-        let next = items.first, let position = next.queue?.position,
-        next.queue?.automatic == false, items.dropFirst().allSatisfy({
-          $0.queue?.automatic == false && ($0.queue?.position ?? position) > position
-        })
-      {
-        let prompt = next.promptText.split(whereSeparator: \.isNewline).joined(separator: " ")
-        text += " · " + NativeStrings.format("Next: %1$@", prompt.isEmpty ? NativeStrings.text("Queued attachment") : prompt)
-      }
-    }
-    line.label = s.label(text, -2, s.muted)
-    line.label?.toolTip = text
-    line.icon = NSImageView(image: s.symbol("text.append", size: Measures.compactSymbol) ?? NSImage())
-    line.icon?.contentTintColor = s.muted
-    if !editing {
-      let title = NativeStrings.text(open ? "Hide queued messages" : "Show queued messages")
-      let button = s.button(title, open ? "chevron.down" : "chevron.right") { [weak self] in
-        guard let self else { return }
-        expanded.toggle()
-        if !expanded { showAll = false }
-        self.chat?.refresh()
-      }
-      button.setAccessibilityExpanded(open)
-      button.setInteraction(hover: s.hover, pressed: s.pressed)
-      line.trailing = [(button, 24)]
-      disclosure = button
-    } else {
-      disclosure = nil
-    }
-    line.build()
-    return line
+    let held = items.first(where: { $0.queue?.held == true })?.queue
+    let detail = held.map { Self.pause($0.heldReason) } ?? nextPrompt
+    return [count, detail].compactMap { $0 }.joined(separator: " · ")
+  }
+
+  private static func nextPrompt(_ items: [ChatMessage], online: Bool) -> String? {
+    guard online, !items.contains(where: { $0.queue?.held == true || $0.queue?.waitsForUpdate == true }),
+      let next = items.first, let position = next.queue?.position,
+      next.queue?.automatic == false, items.dropFirst().allSatisfy({
+        $0.queue?.automatic == false && ($0.queue?.position ?? position) > position
+      })
+    else { return nil }
+    let prompt = next.promptText.split(whereSeparator: \.isNewline).joined(separator: " ")
+    return NativeStrings.format("Next: %1$@", prompt.isEmpty ? NativeStrings.text("Queued attachment") : prompt)
   }
 
   private static func pause(_ reason: String?) -> String {
@@ -217,8 +194,6 @@ final class ComposerQueue: Surface {
     for (index, row) in subviews.compactMap({ $0 as? QueueRow }).enumerated() {
       put(row, 0, 2 + CGFloat(index) * Measures.composerQueueRow, bounds.width, Measures.composerQueueRow)
     }
-    put(rule, Measures.composerTextInset, bounds.height - 1, bounds.width - 2 * Measures.composerTextInset,
-      Measures.hairline(in: window))
   }
 }
 

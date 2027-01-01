@@ -471,8 +471,7 @@ import Testing
     defer { box.window.close() }
     box.chat.acceptChatUpdate(.snapshot(LookFixture.queued()))
     box.settle()
-    try #require(lookViews(box.chat.queueList).compactMap { $0 as? ActionButton }
-      .first { $0.accessibilityLabel() == "Show queued messages" }).performClick(nil)
+    try #require(box.chat.taskProgressLine.subviews.compactMap { $0 as? ActionButton }.first).performClick(nil)
     box.settle()
     let row = try #require(lookViews(box.chat.queueList).compactMap { $0 as? QueueRow }.first { $0.quiet })
     #expect(!row.showsTools && row.trailing.allSatisfy { $0.0.alphaValue == 0 })

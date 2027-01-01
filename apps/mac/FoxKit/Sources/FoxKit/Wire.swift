@@ -220,6 +220,7 @@ struct WireThread: Codable, Sendable {
   let latestRunStopRequested: Bool?
   let lastError: String?
   let todoProgress: SidebarTaskProgress?
+  let workflowRun: WorkflowOrigin?
 }
 
 struct WireSnapshot: Codable, Sendable {

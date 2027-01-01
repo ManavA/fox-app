@@ -60,16 +60,18 @@ import Testing
     lookViews(chat.queueList).compactMap { $0 as? ActionButton }.first { $0.title == title || $0.accessibilityLabel() == title }
   }
 
-  @Test func theQueueShowsItsNextMessageUntilOpened() throws {
+  @Test func theProgressLineShowsTheNextQueuedMessage() throws {
     let (app, _, chat) = try stage([row("b", 6_000_000), row("a", 4_000_000)])
     defer { app.main.close() }
-    #expect(lines(chat).compactMap { $0.label?.stringValue } == ["2 queued · Next: Message a"])
+    #expect(chat.queueList.summary == "2 queued · Next: Message a")
+    #expect(lines(chat).isEmpty)
     #expect(button(chat, "Send now") == nil)
-    try #require(button(chat, "Show queued messages")).performClick(nil)
+    try #require(chat.taskProgressLine.subviews.compactMap { $0 as? ActionButton }.first).performClick(nil)
     #expect(lines(chat).filter(\.quiet).compactMap { $0.label?.stringValue } == ["Message a", "Message b"])
     #expect(button(chat, "Send now") != nil)
-    try #require(button(chat, "Hide queued messages")).performClick(nil)
-    #expect(lines(chat).compactMap { $0.label?.stringValue } == ["2 queued · Next: Message a"])
+    try showQueue(chat)
+    #expect(chat.queueList.summary == "2 queued · Next: Message a")
+    #expect(lines(chat).isEmpty)
   }
   @Test func theQueueDoesNotPredictAnUnconfirmedStart() throws {
     let cases: [([String: Any], String)] = [
@@ -86,7 +88,7 @@ import Testing
       let run = fields.merging(["id": "ra", "userMessageId": "a"]) { $1 }
       let rows = try snapshot([run], [["id": "a", "runId": "ra", "text": "Check the map"]])
       chat.acceptChatUpdate(.snapshot(rows))
-      #expect(lines(chat).compactMap { $0.label?.stringValue } == [expected])
+      #expect(chat.queueList.summary == expected)
     }
     let mixed = try snapshot(
       [["id": "ra", "userMessageId": "a", "queuePosition": 2_000_000],
@@ -99,38 +101,38 @@ import Testing
       [["id": "b", "runId": "rb", "text": "Task done", "delegatedCompletion": ["x": 1]]]
     )
     chat.acceptChatUpdate(.snapshot(automatic))
-    #expect(lines(chat).compactMap { $0.label?.stringValue } == ["1 queued"])
+    #expect(chat.queueList.summary == "1 queued")
     chat.acceptChatUpdate(.snapshot(mixed))
-    #expect(lines(chat).compactMap { $0.label?.stringValue } == ["2 queued"])
+    #expect(chat.queueList.summary == "2 queued")
     chat.acceptChatUpdate(.snapshot([row("a", 4_000_000)]))
     chat.online = false
     chat.refresh()
-    #expect(lines(chat).compactMap { $0.label?.stringValue } == ["1 queued"])
+    #expect(chat.queueList.summary == "1 queued")
   }
 
   private func showQueue(_ chat: Conversation) throws {
-    try #require(button(chat, "Show queued messages")).performClick(nil)
+    try #require(chat.taskProgressLine.subviews.compactMap { $0 as? ActionButton }.first).performClick(nil)
     chat.layoutSubtreeIfNeeded()
   }
 
   @Test func aPausedQueueSaysWhyAndGoesOn() async throws {
     let (app, server, chat) = try stage([row("b", 2), row("a", 1, held: "stopped")])
     defer { app.main.close() }
-    #expect(lines(chat).first?.label?.stringValue == "2 queued · Paused because you stopped the agent")
+    #expect(chat.queueList.summary == "2 queued · Paused because you stopped the agent")
     try showQueue(chat)
-    #expect(lines(chat).dropFirst().compactMap { $0.label?.stringValue }
+    #expect(lines(chat).compactMap { $0.label?.stringValue }
       == ["Paused because you stopped the agent", "Message a", "Message b"])
     try #require(button(chat, "Resume")).performClick(nil)
     try await soon("resumed") { await server.sent.contains { if case .resumeQueue("a") = $0 { true } else { false } } }
     let words = ["failed", "limit", "restarted", "provider_off", "folder_missing", "background_work", "later kind"].map { reason in
       chat.acceptChatUpdate(.snapshot([row("a", 1, held: reason)]))
-      return lines(chat).dropFirst().first?.label?.stringValue ?? ""
+      return lines(chat).first?.label?.stringValue ?? ""
     }
     #expect(words == ["Paused because the last turn failed", "Paused because the usage limit is reached", "Paused because Fox restarted",
       "Paused because this agent is turned off", "Paused because the folder copy is not ready",
       "Paused because the agent still has work in the background", "Paused"])
     chat.acceptChatUpdate(.snapshot([row("a", 1)]))
-    #expect(lines(chat).count == 2 && button(chat, "Resume") == nil)
+    #expect(lines(chat).count == 1 && button(chat, "Resume") == nil)
   }
 
   @Test(arguments: [true, false]) func allWaitingMessagesGoAsOne(_ busy: Bool) async throws {
@@ -211,6 +213,19 @@ import Testing
     chat.queueList.drop(run: "rb", by: 3)
     try await Task.sleep(for: .milliseconds(60))
     #expect(await moves(server).count == 3)
+  }
+
+  @Test func anEditCanBeCanceledAfterClosingProgress() throws {
+    let (app, _, chat) = try stage([row("a", 1), row("b", 2)])
+    defer { app.main.close() }
+    try showQueue(chat)
+    chat.beginQueueEdit(row("a", 1))
+    try showQueue(chat)
+    #expect(!chat.taskProgressLine.expanded)
+    #expect(!chat.queueList.isDescendant(of: chat.taskProgressLine))
+    #expect(lines(chat).count == 1)
+    try #require(button(chat, "Cancel queued edit")).performClick(nil)
+    #expect(chat.draft.queueEdit == nil)
   }
 
   @Test func anEditSaysWithWhatItBegan() async throws {
