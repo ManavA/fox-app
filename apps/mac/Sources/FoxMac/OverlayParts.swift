@@ -54,6 +54,7 @@ extension Style {
   }
   var overlayEdge: NSColor { text.withAlphaComponent(dark ? 0.13 : 0.1) }
   var overlayMuted: NSColor { muted.readable(on: [overlaySurface]) }
+  var overlayHover: NSColor { overlaySurface.mixed(toward: text, amount: 0.07) }
   var overlayChosen: NSColor {
     guard dark, let hsb = accent.usingColorSpace(.sRGB), hsb.saturationComponent > 0.15 else { return accent }
     let fill = NSColor(hue: hsb.hueComponent, saturation: max(0.56, hsb.saturationComponent),

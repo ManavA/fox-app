@@ -368,6 +368,17 @@ extension NSColor {
       .first { color in surfaces.allSatisfy { color.contrast(with: $0) >= 1.19 } } ?? self
   }
 
+  /// The color itself, or the first step toward `active`, that shows on each surface and stays weaker than `active`.
+  func hovering(on surfaces: [NSColor], below active: NSColor) -> NSColor {
+    let steps = stride(from: 0, to: 1, by: 0.02).lazy.map { surfaces[0].mixed(toward: active, amount: $0) }
+    return ([self] + steps).first { color in
+      surfaces.allSatisfy {
+        let strength = color.contrast(with: $0)
+        return strength >= 1.08 && active.contrast(with: $0) / strength >= 1.08
+      }
+    } ?? self
+  }
+
   func readable(on backgrounds: [NSColor], minimum: CGFloat = 4.5) -> NSColor {
     func score(_ tint: NSColor) -> CGFloat {
       backgrounds.map { tint.contrast(with: $0) }.min() ?? 21
@@ -499,9 +510,10 @@ extension NSColor {
     raised = terminalLook ? panel : NSColor(rgb: colors.raised)
     message = terminalLook ? terminalCanvas.mixed(toward: terminalForeground, amount: 0.12) : NSColor(rgb: colors.message)
     let ink = terminalLook ? terminalForeground : NSColor(rgb: colors.text)
-    hover = terminalLook ? panel : NSColor(rgb: colors.hover)
-    let selection = terminalLook ? terminalCanvas.mixed(toward: terminalForeground, amount: 0.12)
-      : NSColor(rgb: colors.active).apart(from: [sidebar, canvas, dark && look == .oled ? panel : sidebar], toward: ink)
+    titlebarSurface = dark && look == .oled ? panel : sidebar
+    let selection = (terminalLook ? terminalCanvas.mixed(toward: terminalForeground, amount: 0.12) : NSColor(rgb: colors.active))
+      .apart(from: [sidebar, canvas, titlebarSurface], toward: ink)
+    hover = (terminalLook ? panel : NSColor(rgb: colors.hover)).hovering(on: [sidebar, titlebarSurface], below: selection)
     pressed = selection
     sidebarSelected = selection
     activeTab = selection
@@ -511,7 +523,6 @@ extension NSColor {
       ? 1 : p.glassOpacity == nil ? 1 : glassOpacity
     composerSurface = composerBase.withAlphaComponent(composerOpacity)
     let composerBackdrop = canvas.mixed(toward: composerBase, amount: composerOpacity)
-    titlebarSurface = dark && look == .oled ? panel : sidebar
     stepSurface = canvas.mixed(toward: ink, amount: 0.05)
     let backgrounds = [canvas, sidebar, panel, raised, message, hover, pressed, activeTab, composerBackdrop, titlebarSurface, stepSurface]
     let contrast = !offscreen && NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast

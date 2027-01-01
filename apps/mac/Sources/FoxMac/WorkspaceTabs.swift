@@ -273,7 +273,7 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
     let background = s.chromeFill(selected: active, hovering: false)
     paint(background, s.corner(6), edge)
     button.interaction = { [weak self] hover, pressed in
-      self?.paint(pressed ? s.pressed : hover ? s.hover : background, s.corner(6), edge)
+      self?.paint(s.chromeFill(selected: active, hovering: hover, pressing: pressed), s.corner(6), edge)
     }
     let shown = total > 1 ? panes.prefix(4) : []
     while paneMarks.count > shown.count { paneMarks.removeLast().removeFromSuperview() }

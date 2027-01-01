@@ -141,7 +141,7 @@ final class AlertsList: Surface {
     connections.alignment = .left
     connections.font = style.font(-2)
     connections.contentTintColor = style.overlayMuted
-    connections.setInteraction(hover: style.hover, pressed: style.pressed)
+    connections.setInteraction(hover: style.overlayHover, pressed: style.pressed)
     setAccessibilityRole(.list)
     setAccessibilityLabel(NativeStrings.text("Alerts"))
     card.changed = { [weak self] in self?.arrange() }

@@ -928,7 +928,7 @@ final class WorkspaceMenuView: Surface {
           guard let self, let row, let place = rows.firstIndex(where: { $0.button === row }) else { return }
           if hover { move(to: place) } else if index == place { move(to: nil) }
         }
-      } else { row.setInteraction(hover: style.hover, pressed: style.pressed) }
+      } else { row.setInteraction(hover: style.overlayHover, pressed: style.pressed) }
       let activeTerminal = rowActions != nil && item.state == .on
       let label = style.label(item.title, rowActions == nil ? -1 : -3,
         rowActions == nil ? (item.isEnabled ? style.text : style.overlayMuted) : (activeTerminal ? style.text : style.overlayMuted),
