@@ -9320,7 +9320,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           (row) => row?.todoProgress ?? null,
         );
       });
-      const overview = readControlOverview({}, { includeWorkflows: false }).pipe(
+      const overview = readControlOverview(
+        {},
+        { includeWorkflows: false, threadVisible: (thread) => thread.id === threadId },
+      ).pipe(
         Effect.provide(
           Layer.merge(
             // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- The overview reads the real projection through these two methods.
