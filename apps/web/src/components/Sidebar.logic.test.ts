@@ -1134,10 +1134,16 @@ describe("projectsWithoutChats", () => {
     memberProjectRefs: [{ environmentId, projectId: ProjectId.make(id) }],
     ...rest,
   });
-  const chat = (id: string, archivedAt: string | null) => ({
+  const chat = (id: string, archivedAt: string | null, lineage = {}) => ({
     environmentId,
     projectId: ProjectId.make(id),
     archivedAt,
+    lineage: {
+      rootThreadId: ThreadId.make(id),
+      parentThreadId: null,
+      relationshipToParent: null,
+      ...lineage,
+    },
   });
   const groups = [
     group("old", "2026-01-01T00:00:00.000Z"),
@@ -1155,6 +1161,13 @@ describe("projectsWithoutChats", () => {
   it("leaves with the first chat and returns when the last one is archived", () => {
     expect(ids(groups, [chat("new", null)], () => 0)).toEqual(["old"]);
     expect(ids(groups, [chat("new", "2026-01-05T00:00:00.000Z")], () => 0)).toEqual(["new", "old"]);
+  });
+
+  it("keeps a project whose only chats are steps of a workflow, which no list shows", () => {
+    expect(ids(groups, [chat("new", null, { workflowStep: true })], () => 0)).toEqual([
+      "new",
+      "old",
+    ]);
   });
 
   it("counts done chats that are not loaded", () => {

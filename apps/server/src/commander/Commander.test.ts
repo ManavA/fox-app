@@ -19,6 +19,7 @@ import {
   person,
   statuses,
 } from "../../testkit/CommanderFixtures.ts";
+import { gitIn } from "../../testkit/RunStepFixtures.ts";
 import * as WorkflowRuntime from "../workflows/WorkflowRuntime.ts";
 import * as Workflows from "../workflows/Workflows.ts";
 import { ACROSS_PROJECTS } from "./PlanRuns.ts";
@@ -133,7 +134,10 @@ describe("a plan's yes", () => {
 
 it.live("a plan names its agent, and what it cannot work with is said at once", () =>
   Effect.gen(function* () {
-    const machine = yield* makeCommanderMachine({ library: oneLibrary, apps: { shop: app() } });
+    const machine = yield* makeCommanderMachine({
+      library: oneLibrary,
+      apps: { shop: app(), billing: app() },
+    });
     yield* Effect.gen(function* () {
       const commander = yield* Commander.Commander;
       const { body } = machine;
@@ -143,6 +147,7 @@ it.live("a plan names its agent, and what it cannot work with is said at once", 
         { ...body, agent: { ...body.agent, model: "gone" } },
         { ...body, agent: { ...body.agent, instanceId: "automatic" as never } },
         { ...body, apps: [...body.apps, ...body.apps] },
+        { ...body, apps: body.apps.map((one) => ({ ...one, name: "App" })) },
         { ...body, apps: [{ ...body.apps[0]!, project: library }] },
       ];
       for (const wrong of refused) {
@@ -246,12 +251,12 @@ it.live("the same failure twice in a row pauses the plan, and the daily limit ho
       yield* commander.lookAtAll();
       assert.lengthOf((yield* commander.get(planId)).runs, 2);
 
-      machine.scripts.set("shop", nothingToDo);
       yield* commander.act({ planId, version: 1, action: "turn-on" }, person, label);
       for (const change of ["four", "five"]) {
         commitFiles(machine.library, change, { "notes.md": change });
         yield* commander.lookAtAll();
         yield* newestRun(planId);
+        assert.strictEqual((yield* commander.get(planId)).state, "on");
       }
       const plan = yield* commander.get(planId);
       assert.lengthOf(plan.runs, 3);
@@ -289,6 +294,43 @@ it.live("a restart while a check runs starts the check again in a new copy", () 
       yield* commander.lookAtAll();
       assert.deepStrictEqual(statuses(yield* newestRun(planId)), { shop: "passed-tests-changed" });
       assert.lengthOf(machine.started, 1);
+    }).pipe(Effect.provide(machine.server()));
+  }),
+);
+
+it.live("a plan on pushed commits waits for the push and moves no branch of the person", () =>
+  Effect.gen(function* () {
+    const machine = yield* makeCommanderMachine({ library: oneLibrary, apps: { shop: app() } });
+    const origin = NodePath.join(machine.home, "origin.git");
+    gitIn(machine.home, "clone", "--quiet", "--bare", machine.library, origin);
+    yield* Effect.gen(function* () {
+      const commander = yield* Commander.Commander;
+      const when = { ...machine.body.when, commits: "pushed" as const };
+      const body = { ...machine.body, when };
+      const noOrigin = yield* Effect.flip(commander.draft({ threadId: null, body }));
+      assert.include(noOrigin.detail, "no remote named origin");
+      gitIn(machine.library, "remote", "add", "origin", origin);
+      const { planId } = yield* commander.draft({ threadId: null, body });
+      yield* commander.act({ planId, version: 1, action: "turn-on" }, person, label);
+
+      const pushed = commitFiles(machine.library, "Change", { "notes.md": "New" });
+      yield* commander.lookAtAll();
+      assert.deepStrictEqual((yield* commander.get(planId)).runs, []);
+      gitIn(machine.library, "push", "--quiet", origin, "main");
+      const refs = () =>
+        gitIn(machine.library, "for-each-ref", "--format=%(refname) %(objectname)")
+          .split("\n")
+          .filter((ref) => !ref.startsWith("refs/fox/"));
+      const before = refs();
+      yield* commander.lookAtAll();
+      assert.strictEqual((yield* newestRun(planId)).to, pushed);
+      assert.deepStrictEqual(refs(), before);
+
+      NodeFS.renameSync(origin, `${origin}-away`);
+      yield* commander.lookAtAll();
+      yield* commander.lookAtAll();
+      const { look } = yield* commander.get(planId);
+      assert.deepStrictEqual(look, { problem: "unreachable", misses: 2, held: false });
     }).pipe(Effect.provide(machine.server()));
   }),
 );

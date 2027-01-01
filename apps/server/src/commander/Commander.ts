@@ -120,6 +120,10 @@ const make = Effect.gen(function* () {
     if (new Set(named).size !== named.length) {
       return yield* failed("invalid", "A project is in the plan twice.");
     }
+    // The steps of a run carry these names.
+    if (new Set(body.apps.map(({ name }) => name)).size !== named.length) {
+      return yield* failed("invalid", "Two projects in the plan have the same name.");
+    }
     if (named.includes(body.when.project)) {
       return yield* failed(
         "invalid",
@@ -184,16 +188,15 @@ const make = Effect.gen(function* () {
   /** One look at a branch: a comparison of two commits, without a model. */
   const look = Effect.fn("Commander.look")(function* (plan: Running) {
     const at = yield* DateTime.now;
-    const nextAt = DateTime.formatIso(DateTime.addDuration(at, LOOK_EVERY));
-    const looked = (found: Partial<PlanLook>) =>
-      store.looked(plan.planId, {
-        at: DateTime.formatIso(at),
-        nextAt,
-        problem: null,
-        misses: 0,
-        held: false,
-        ...found,
-      });
+    const looked = (found: Partial<PlanLook>) => {
+      const look = { problem: null, misses: 0, held: false, ...found };
+      // Most looks find nothing new, and then nobody has to hear of them.
+      return plan.look?.problem === look.problem &&
+        plan.look.misses === look.misses &&
+        plan.look.held === look.held
+        ? Effect.void
+        : store.looked(plan.planId, look);
+    };
     const head = yield* git.headOf(plan.body.when).pipe(Effect.result);
     if (head._tag === "Failure") {
       return yield* looked({

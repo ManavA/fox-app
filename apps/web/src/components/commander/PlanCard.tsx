@@ -73,7 +73,7 @@ export function PlanCard({
 }) {
   const gt = useGT();
   const labels = usePlanLabels();
-  const view = planView(plan);
+  const view = planView(plan, workflows);
   const run = plan.runs[0];
   const [open, setOpen] = useState(view === "draft");
   const panelId = useId();

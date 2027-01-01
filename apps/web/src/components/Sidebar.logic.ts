@@ -26,6 +26,7 @@ import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
+import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import type { SidebarProjectSortOrder, SidebarThreadSortOrder } from "@t3tools/contracts/settings";
 import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
@@ -1222,12 +1223,16 @@ export function projectsWithoutChats<
   },
 >(
   groups: readonly TGroup[],
-  threads: ReadonlyArray<Pick<SidebarThreadSummary, "environmentId" | "projectId" | "archivedAt">>,
+  threads: ReadonlyArray<
+    Pick<SidebarThreadSummary, "environmentId" | "projectId" | "archivedAt" | "lineage">
+  >,
   older: (environmentId: EnvironmentId, projectId: ProjectId) => number,
 ): TGroup[] {
   const withChats = new Set(
     threads.flatMap((thread) =>
-      thread.archivedAt === null ? [`${thread.environmentId}:${thread.projectId}`] : [],
+      thread.archivedAt === null && isListedThreadLineage(thread.lineage)
+        ? [`${thread.environmentId}:${thread.projectId}`]
+        : [],
     ),
   );
   return groups

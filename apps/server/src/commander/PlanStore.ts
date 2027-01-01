@@ -438,10 +438,11 @@ const make = Effect.gen(function* () {
         ),
       ),
     /** What the run before this one of the same version failed on. */
-    failureBefore: (row: { readonly run_id: string; readonly plan_id: string; version: number }) =>
+    /** Looks back only to the newest yes: turning a plan on again gives it two new tries. */
+    failureBefore: (row: { readonly run_id: string; readonly approval_id: number }) =>
       sql<{ failure: string | null }>`
         SELECT failure FROM commander_runs
-        WHERE plan_id = ${row.plan_id} AND version = ${row.version} AND kind = 'run'
+        WHERE approval_id = ${row.approval_id}
           AND position < (SELECT position FROM commander_runs WHERE run_id = ${row.run_id})
         ORDER BY position DESC LIMIT 1
       `.pipe(

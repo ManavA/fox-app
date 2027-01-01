@@ -24,7 +24,7 @@ You need Workflows for this. The card offers to turn them on.
 | Nothing to change, checks passed                        | The agent changed nothing, and the checks pass on the project as it is                  |
 | Not checked                                             | A check could not start or took too long                                                |
 | Not finished                                            | The agent stopped, needs you, or left no usable commit                                  |
-| Folder not reachable                                    | The project folder was away. Fox does this project later, without a new commit          |
+| Folder not reachable                                    | The project folder was away. While the plan is on, Fox does it later by itself          |
 
 **Open chat** shows the agent's work in that project. Add the result there.
 

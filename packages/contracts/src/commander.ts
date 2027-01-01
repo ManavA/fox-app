@@ -117,8 +117,6 @@ export const PlanState = Schema.Literals(["draft", "on", "paused", "off"]);
 export type PlanState = typeof PlanState.Type;
 
 export const PlanLook = Schema.Struct({
-  at: Schema.String,
-  nextAt: Schema.NullOr(Schema.String),
   problem: Schema.NullOr(Schema.Literals(["unreachable", "no-branch", "git"])),
   /** Looks in a row that found no answer. */
   misses: Schema.Int,

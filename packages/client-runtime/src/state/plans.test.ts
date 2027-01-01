@@ -27,13 +27,14 @@ const run = (kind: PlanRun["kind"], state: PlanRun["state"]): PlanRun => ({
   endedAt: null,
   apps: [],
 });
-const look = { at: "", nextAt: null, problem: null, misses: 0, held: false };
+const look = { problem: null, misses: 0, held: false };
 
 it("shows what a plan does now before what it is set to", () => {
   expect(planView(plan({ runs: [run("try", "queued")], state: "draft" }))).toBe("trying");
   expect(planView(plan({ runs: [run("run", "running")] }))).toBe("running");
   expect(planView(plan({ runs: [run("run", "ended")] }))).toBe("on");
   expect(planView(plan({ state: "paused" }))).toBe("paused");
+  expect(planView(plan({}), false)).toBe("blocked");
 });
 
 it("tells of a branch that cannot be read from the second miss on, and only while on", () => {

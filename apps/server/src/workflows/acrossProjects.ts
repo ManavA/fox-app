@@ -35,12 +35,12 @@ export const acrossProjects = (plans: PlanRunsService): WorkflowDefinition =>
         plan.apps,
         Effect.fnUntraced(function* (app) {
           const { start } = yield* step(
-            `before ${app.project}`,
+            `before ${app.name}`,
             { returns: Prepared },
             plans.prepare(payload.run, app.project),
           );
           if (start === null) return;
-          const done = yield* agent.try(`work ${app.project}`, {
+          const done = yield* agent.try(`work ${app.name}`, {
             project: app.project,
             title: `${plan.title}: ${app.name}`,
             brief: start.brief,
@@ -56,7 +56,7 @@ export const acrossProjects = (plans: PlanRunsService): WorkflowDefinition =>
             reason: done.outcome === "failed" ? done.reason : null,
           };
           yield* step(
-            `check ${app.project}`,
+            `check ${app.name}`,
             { returns: Schema.Void },
             plans.settle(payload.run, app.project, end),
           );

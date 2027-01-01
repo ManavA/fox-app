@@ -24,7 +24,7 @@ export function usePlanLabels() {
     unchanged: gt`Nothing to change, checks passed`,
     "not-checked": gt`Not checked`,
     "not-finished": gt`Not finished`,
-    unreachable: gt`Folder not reachable, Fox tries again`,
+    unreachable: gt`Folder not reachable`,
   } satisfies Record<PlanAppStatus, string>;
   const problems = {
     "agent-failed": gt`The agent stopped early.`,
