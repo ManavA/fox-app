@@ -138,6 +138,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   databaseStorage: Schema.optionalKey(Schema.Boolean),
   /** Keeps goals and checks them itself; hide "Until it is done" where absent. */
   goals: Schema.optionalKey(Schema.Boolean),
+  /** Keeps plans that run across projects; hide them where absent. */
+  plans: Schema.optionalKey(Schema.Boolean),
   otlpEndpointCheck: Schema.optionalKey(Schema.Boolean),
   /** Settings patches take `{ update }` text generator entries; older servers reject them. */
   textGeneratorUpdates: Schema.optionalKey(Schema.Boolean),

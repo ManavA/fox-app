@@ -713,6 +713,7 @@ import {
   SwarmSendResult,
   SwarmTask,
 } from "./swarm.ts";
+import { Plan, PlanAction, PlanError, PlanList, PlanSubscribe } from "./commander.ts";
 import { Goal, GoalAction, GoalError, GoalList, GoalProposal, GoalStart } from "./goal.ts";
 import {
   HomeAddInput,
@@ -754,6 +755,8 @@ export const WS_METHODS = {
   goalStart: "goal.start",
   goalAction: "goal.action",
   goalSubscribe: "goal.subscribe",
+  planAction: "plan.action",
+  planSubscribe: "plan.subscribe",
   runStepsSubscribe: "runSteps.subscribe",
   runStepsDiff: "runSteps.diff",
   runStepsFile: "runSteps.file",
@@ -3490,6 +3493,18 @@ const SwarmTarget = {
   swarmId: Schema.optionalKey(TrimmedNonEmptyString),
   workerId: Schema.optionalKey(TrimmedNonEmptyString),
 };
+const PlanRpcError = Schema.Union([PlanError, EnvironmentAuthorizationError]);
+const WsPlanActionRpc = Rpc.make(WS_METHODS.planAction, {
+  payload: PlanAction,
+  success: Schema.NullOr(Plan),
+  error: PlanRpcError,
+});
+const WsPlanSubscribeRpc = Rpc.make(WS_METHODS.planSubscribe, {
+  payload: PlanSubscribe,
+  success: PlanList,
+  error: PlanRpcError,
+  stream: true,
+});
 const GoalRpcError = Schema.Union([GoalError, EnvironmentAuthorizationError]);
 const WsGoalProposeRpc = Rpc.make(WS_METHODS.goalPropose, {
   payload: Schema.Struct({ projectId: ProjectId, threadId: Schema.optionalKey(ThreadId) }),
@@ -4286,6 +4301,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsGoalStartRpc,
   WsGoalActionRpc,
   WsGoalSubscribeRpc,
+  WsPlanActionRpc,
+  WsPlanSubscribeRpc,
   WsHomeStatusRpc,
   WsHomeAddRpc,
   WsHomeUndoRpc,

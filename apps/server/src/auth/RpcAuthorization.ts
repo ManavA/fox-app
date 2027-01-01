@@ -88,6 +88,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.foxAgents]: AuthTerminalOperateScope,
   [WS_METHODS.goalPropose]: AuthOrchestrationReadScope,
   [WS_METHODS.goalSubscribe]: AuthOrchestrationReadScope,
+  [WS_METHODS.planSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.homeStatus]: AuthFilesystemReadScope,
   [WS_METHODS.homeFolder]: AuthFilesystemReadScope,
   [WS_METHODS.homeChatChanges]: AuthFilesystemReadScope,
@@ -437,7 +438,11 @@ const requiredScopesForRpcCall = (
     return [AuthOrchestrationOperateScope, AuthSourceControlWriteScope];
   }
   // Its checks are commands that Fox runs.
-  if (method === WS_METHODS.goalStart || method === WS_METHODS.goalAction) {
+  if (
+    method === WS_METHODS.goalStart ||
+    method === WS_METHODS.goalAction ||
+    method === WS_METHODS.planAction
+  ) {
     return [AuthOrchestrationOperateScope, AuthTerminalOperateScope];
   }
   if (method === WS_METHODS.runStepsBranch) {

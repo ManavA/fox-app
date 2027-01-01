@@ -163,6 +163,7 @@ import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequ
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import type { McpInvocationScope } from "./mcp/McpInvocationContext.ts";
 import * as CollisionGuard from "./fox/CollisionGuardService.ts";
+import * as Commander from "./commander/Commander.ts";
 import * as Goals from "./goals/Goals.ts";
 import * as RunStepsRpc from "./runSteps/wsRpc.ts";
 import * as HomeRpc from "./home/wsRpc.ts";
@@ -1558,6 +1559,30 @@ const layerGoalWsRpc = GoalWsRpcGroup.toLayer(
     });
   }),
 );
+const PLAN_WS_RPC_TAGS = [WS_METHODS.planAction, WS_METHODS.planSubscribe] as const;
+const PlanWsRpcGroup = pickServerWsRpcGroup(PLAN_WS_RPC_TAGS);
+export const layerPlanWsRpc = (session: EnvironmentAuth.AuthenticatedSession) =>
+  PlanWsRpcGroup.toLayer(
+    Effect.gen(function* () {
+      const commander = yield* Commander.Commander;
+      const auth = yield* EnvironmentAuth.EnvironmentAuth;
+      const label = auth.listClientSessions(session.sessionId).pipe(
+        Effect.map((sessions) =>
+          EnvironmentAuth.clientSessionLabel(
+            sessions.find(({ sessionId }) => sessionId === session.sessionId)?.client,
+          ),
+        ),
+        Effect.orElseSucceed(() => "Fox"),
+      );
+      return PlanWsRpcGroup.of({
+        [WS_METHODS.planAction]: (action) => commander.act(action, session, label),
+        [WS_METHODS.planSubscribe]: ({ threadId }) =>
+          commander
+            .watch(threadId, EnvironmentAuth.mayApprovePlans(session))
+            .pipe(Stream.changesWith((previous, next) => sameJsonValue(previous, next))),
+      });
+    }),
+  );
 export const RunStepsWsRpcGroup = pickServerWsRpcGroup(RunStepsRpc.RUN_STEPS_WS_RPC_TAGS);
 
 export const HomeWsRpcGroup = pickServerWsRpcGroup(HomeRpc.HOME_WS_RPC_TAGS);
@@ -1575,6 +1600,7 @@ const EXTRACTED_WS_RPC_TAGS = new Set<string>([
   ...TERMINAL_WS_RPC_TAGS,
   ...DECISION_WS_RPC_TAGS,
   ...GOAL_WS_RPC_TAGS,
+  ...PLAN_WS_RPC_TAGS,
   ...TAUGHT_TASKS_WS_RPC_TAGS,
   ...SKILL_TEXT_WS_RPC_TAGS,
 ]);
@@ -1591,6 +1617,7 @@ type ExtractedWsRpcTag =
   | (typeof TERMINAL_WS_RPC_TAGS)[number]
   | (typeof DECISION_WS_RPC_TAGS)[number]
   | (typeof GOAL_WS_RPC_TAGS)[number]
+  | (typeof PLAN_WS_RPC_TAGS)[number]
   | (typeof TAUGHT_TASKS_WS_RPC_TAGS)[number]
   | (typeof SKILL_TEXT_WS_RPC_TAGS)[number];
 type RemainingWsRpc = Exclude<ServerWsRpc, { readonly _tag: ExtractedWsRpcTag }>;
@@ -3966,6 +3993,7 @@ const layerWsRpc = (
     layerAuthAccessWsRpc(currentSession.sessionId),
     layerDecisionWsRpc(currentSession),
     layerGoalWsRpc,
+    layerPlanWsRpc(currentSession),
     layerTaughtTasksWsRpc(currentSession),
     layerSkillTextWsRpc(currentSession.scopes),
     RunStepsWsRpcGroup.toLayer(
@@ -6144,6 +6172,7 @@ export const layer = Layer.unwrap(
     const environmentId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
     const swarms = yield* Swarms.Swarms;
     const goals = yield* Goals.Goals;
+    const commander = yield* Commander.Commander;
     const resultHome = yield* ResultHome.ResultHome;
     const reviewOrder = yield* ReviewOrder.ReviewOrder;
     const linkedWork = yield* LinkedWork;
@@ -6204,6 +6233,7 @@ export const layer = Layer.unwrap(
                   Layer.succeed(SqlClient.SqlClient, sql),
                   Layer.succeed(Swarms.Swarms, swarms),
                   Layer.succeed(Goals.Goals, goals),
+                  Layer.succeed(Commander.Commander, commander),
                   Layer.succeed(ResultHome.ResultHome, resultHome),
                   Layer.succeed(ReviewOrder.ReviewOrder, reviewOrder),
                   Layer.succeed(LinkedWork, linkedWork),

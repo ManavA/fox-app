@@ -129,6 +129,8 @@ import * as TerminalManager from "./terminal/Manager.ts";
 import * as McpHttpServer from "./mcp/McpHttpServer.ts";
 import * as PeerForwarding from "./peer/PeerForwarding.ts";
 import * as RemoteDelegation from "./peer/RemoteDelegation.ts";
+import * as Commander from "./commander/Commander.ts";
+import * as PlanStore from "./commander/PlanStore.ts";
 import * as Goals from "./goals/Goals.ts";
 import * as Swarms from "./swarm/Swarms.ts";
 import * as LaunchNotices from "./mcp/LaunchNotices.ts";
@@ -1273,6 +1275,9 @@ const layerMakeRoutes = Layer.mergeAll(
       PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
       Layer.mergeAll(
         Goals.layer.pipe(Layer.provide(ProcessRunner.layer)),
+        Commander.layerLooks.pipe(
+          Layer.provideMerge(Commander.layer.pipe(Layer.provide(PlanStore.layer))),
+        ),
         RunStepsRpc.layerServices.pipe(Layer.provideMerge(RunStepRecorder.layer)),
         ReviewOrder.layer.pipe(Layer.provide(FoxWorkspace.layer)),
       ).pipe(
