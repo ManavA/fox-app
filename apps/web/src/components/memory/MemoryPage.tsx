@@ -70,7 +70,7 @@ export function MemoryPage() {
       }
     >
       <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 p-4 sm:p-6">
+        <div data-tour="notes" className="mx-auto flex w-full max-w-3xl flex-col gap-3 p-4 sm:p-6">
           {environmentId !== null && offered ? (
             <Notes
               environmentId={environmentId}

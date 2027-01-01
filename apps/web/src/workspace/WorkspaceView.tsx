@@ -1839,6 +1839,7 @@ export function WorkspaceView({
                           ) : null}
                           <button
                             type="button"
+                            data-tour={phone && sheetPane === pane ? "pane-back" : undefined}
                             onClick={() =>
                               phone && sheetPane === pane ? closeSplit() : void closePane()
                             }

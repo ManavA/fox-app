@@ -594,7 +594,7 @@ export function UsagePage() {
           <UsageAccessDialog prompts={deniedPrompts} onOpenChange={setAsksAgain} />
         ) : null}
         <ScrollArea className="min-h-0 flex-1" observeContent>
-          <WorkspacePageContainer width="wide">
+          <WorkspacePageContainer data-tour="usage" width="wide">
             {foxChatsOf === null ? null : (
               <div className="flex flex-wrap items-center gap-2 pb-4">
                 <ToggleGroup

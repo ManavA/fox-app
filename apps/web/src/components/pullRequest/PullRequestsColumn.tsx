@@ -279,7 +279,9 @@ export function PullRequestsColumn({
             <div ref={markerRef} aria-hidden className="-mt-3 h-px w-full" />
           </div>
 
-          {listBody}
+          <div data-tour="pull-requests" className="min-w-0">
+            {listBody}
+          </div>
         </WorkspacePageContainer>
       </div>
     </div>

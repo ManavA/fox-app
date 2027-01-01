@@ -133,6 +133,7 @@ export function WorkspaceChatPane({
         <button
           type="button"
           aria-label={back ? undefined : gt`Close ${{ title }}`}
+          data-tour={back ? "pane-back" : undefined}
           onClick={onClose}
           data-calm-reveal=""
           className="grid min-h-7 min-w-7 shrink-0 place-items-center rounded-sm text-muted-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11 pointer-coarse:min-w-11"

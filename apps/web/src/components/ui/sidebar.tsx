@@ -416,7 +416,7 @@ function Sidebar({
             </SheetHeader>
             <div
               className={cn(
-                "flex h-[calc(100%-var(--tour-bar,0px))] w-full flex-col pb-safe pt-safe",
+                "flex h-full w-full flex-col pb-safe pt-safe",
                 side === "left" ? "pl-safe" : "pr-safe",
               )}
               {...props}
@@ -454,7 +454,7 @@ function Sidebar({
         />
         <div
           className={cn(
-            "fixed inset-y-0 z-10 hidden h-[calc(100svh-var(--tour-bar,0px))] w-(--sidebar-width) md:flex",
+            "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) md:flex",
             side === "left"
               ? "left-0 group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)]"
               : "right-0 group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)]",
@@ -494,6 +494,7 @@ function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<t
         className,
       )}
       data-sidebar="trigger"
+      data-tour="side-menu"
       data-slot="sidebar-trigger"
       aria-pressed={isOpen}
       onClick={(event) => {

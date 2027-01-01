@@ -32,6 +32,7 @@ export function RunStepsButton({
       render={
         <Button
           type="button"
+          data-tour="steps"
           size="xs"
           variant="ghost"
           aria-pressed={pressed}

@@ -105,6 +105,7 @@ export function PlanCard({
         type="button"
         aria-expanded={open}
         aria-controls={panelId}
+        data-tour="plan-head"
         onClick={() => setOpen(!open)}
         className="flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-1 text-start hover:bg-muted pointer-coarse:min-h-11"
       >
@@ -176,7 +177,11 @@ export function PlanCard({
                     <span>
                       <T>Plans need Workflows, which are off.</T>
                     </span>
-                    <InlineButton disabled={busy} onClick={onTurnOnWorkflows}>
+                    <InlineButton
+                      data-tour="plan-workflows"
+                      disabled={busy}
+                      onClick={onTurnOnWorkflows}
+                    >
                       <T>Turn on Workflows</T>
                     </InlineButton>
                   </p>
@@ -419,7 +424,7 @@ function PlanRunResults({
     run.state === "ended" &&
     results.every(({ status }) => status === "unchanged");
   return (
-    <div className="space-y-2">
+    <div data-tour="plan-result" className="space-y-2">
       <h3 className="font-medium text-foreground">
         {run.kind === "try"
           ? gt({ context: "heading, results of a trial run" })`Trial`

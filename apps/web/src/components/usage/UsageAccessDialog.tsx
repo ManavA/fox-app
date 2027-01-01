@@ -188,29 +188,31 @@ export function UsageAccessQuestion({
   return (
     <section
       aria-labelledby="usage-access-title"
-      className="mx-auto flex min-h-[min(34rem,70vh)] w-full max-w-sm flex-col justify-center gap-5"
+      className="mx-auto flex min-h-[min(34rem,70vh)] w-full max-w-sm flex-col justify-center"
     >
-      <div className="flex flex-col gap-1">
-        <h2 id="usage-access-title" className="text-xl leading-snug font-semibold">
-          <UsageAccessTitle />
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          <UsageAccessIntro />
-        </p>
-      </div>
-      <UsageAccessRows
-        prompts={prompts}
-        declined={choices.declined}
-        disabled={choices.saving}
-        onToggle={choices.toggle}
-      />
-      <div className="flex flex-wrap justify-end gap-2">
-        {onOnlyFox ? (
-          <Button variant="ghost" className="me-auto" onClick={onOnlyFox}>
-            <T>Only chats in Fox</T>
-          </Button>
-        ) : null}
-        <UsageAccessActions choices={choices} />
+      <div data-tour="usage-ask" className="flex flex-col gap-5">
+        <div className="flex flex-col gap-1">
+          <h2 id="usage-access-title" className="text-xl leading-snug font-semibold">
+            <UsageAccessTitle />
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            <UsageAccessIntro />
+          </p>
+        </div>
+        <UsageAccessRows
+          prompts={prompts}
+          declined={choices.declined}
+          disabled={choices.saving}
+          onToggle={choices.toggle}
+        />
+        <div className="flex flex-wrap justify-end gap-2">
+          {onOnlyFox ? (
+            <Button variant="ghost" className="me-auto" onClick={onOnlyFox}>
+              <T>Only chats in Fox</T>
+            </Button>
+          ) : null}
+          <UsageAccessActions choices={choices} />
+        </div>
       </div>
     </section>
   );
