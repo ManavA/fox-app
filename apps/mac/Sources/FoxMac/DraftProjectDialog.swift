@@ -24,8 +24,8 @@ struct DraftProjectDialogActions {
   var activeProjectPath: String?
   var makeFolder: ((_ name: String, _ parent: String?, _ initializeGit: Bool) async throws -> (Project, String?))?
   var lastFolderPlace: String?
+  var folderSettings: (() async throws -> (root: String?, supported: Bool))?
   var folderOnly = false
-  var addDroppedFolders: (() -> Void)?
 }
 
 final class DraftProjectDialog: Surface, NSTextFieldDelegate {
@@ -80,6 +80,7 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
   private let status: NSTextField
   private var back: ActionButton!
   private var root: String?
+  private var folderSupported: Bool?
   private var folderParent: String?
   private var folderName = ""
   private var startsGit = true
@@ -113,6 +114,7 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
     self.machines = machines
     self.away = away
     self.root = root
+    folderSupported = actions.folderSettings == nil ? true : nil
     status = NSTextField(wrappingLabelWithString: "")
     super.init(frame: .zero)
     appearance = style.appearance
@@ -165,6 +167,7 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
     browsing?.cancel()
     selectedMachine = index
     actions = machines[index].actions
+    folderSupported = actions.folderSettings == nil ? true : nil
     root = nil
     folderParent = nil
     found = nil
@@ -204,16 +207,21 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
         rebuildRows()
       })
     }
-    guard root == nil else { return nil }
+    let settings = actions.folderSettings
+    guard root == nil || settings != nil else { return nil }
     let load = actions.root
     let task = Task { [weak self] in
       do {
-        let root = try await load()
+        let result: (root: String?, supported: Bool)
+        if let settings { result = try await settings() }
+        else { result = (try await load(), true) }
         guard let self, !Task.isCancelled else { return }
-        self.root = root
+        root = result.root
+        folderSupported = result.supported
       } catch {
         guard let self, !Task.isCancelled else { return }
-        if step == .newProject { self.error = error.localizedDescription }
+        if (error as? FoxClientError) == .unknownRequest { folderSupported = false }
+        else if step == .newProject { self.error = error.localizedDescription }
       }
       if let self, !busy { rebuildRows() }
     }
@@ -375,6 +383,9 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
       default: text("Adding project…")
       }
     } else if let error { error }
+    else if step == .newProject, actions.makeFolder != nil, folderSupported == false {
+      text("Update Fox on %@ to create a folder.", selectedComputerName)
+    }
     else if step == .folderPlace || (step == .start && inputKind == .folder), let listError { listError }
     else if choices.isEmpty { text(step == .start && inputKind == .folder && listed == nil ? "Loading folders…" : "No matches") }
     else { "" }
@@ -460,12 +471,6 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
   }
 
   private func folderRows() {
-    if let addDroppedFolders = actions.addDroppedFolders {
-      addRow(text("Add dropped folders"), icon: "folder.badge.plus") { [weak self] in
-        self?.dismiss?()
-        addDroppedFolders()
-      }
-    }
     guard let listed, listed.query == resolvedCloneDestination(input) else { return }
     if let target = listed.target {
       addRow(text(target.creates ? "Create “%@”" : "Add “%@”", target.name), detail: Self.shortPath(target.path),
@@ -622,8 +627,16 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
     awayRows()
   }
 
+  private var selectedComputerName: String {
+    machines.indices.contains(selectedMachine) ? machines[selectedMachine].label : text("This Mac")
+  }
+
   private func newProjectRows() {
     if actions.makeFolder != nil {
+      guard folderSupported == true else {
+        addRow(text("Create"), icon: "folder.badge.plus", enabled: false) {}
+        return
+      }
       let parent = newFolderPlace
       let path = parent.map { input.isEmpty ? $0 : ProjectFolder.path(in: $0, named: input) } ?? ""
       if machines.indices.contains(selectedMachine) { section(machines[selectedMachine].label) }
@@ -919,8 +932,10 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
       }
     case .newProject, .destination:
       let make = actions.makeFolder
-      let parent = newFolderPlace
+      let chosenPlace = folderParent ?? actions.lastFolderPlace
+      let parent = chosenPlace ?? root
       if step == .newProject {
+        guard make == nil || folderSupported == true else { return nil }
         guard (make == nil ? root : parent) != nil else { return nil }
         if make != nil, !ProjectFolder.validName(value) {
           error = text("Choose a different folder name.")
@@ -944,8 +959,8 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
           let result: (Project, String?)
           if case .destination(let url) = step, let destination {
             result = (try await actions.clone(url, destination, self), nil)
-          } else if let make, let parent {
-            result = try await make(value, parent == root ? nil : parent, initializeGit)
+          } else if let make {
+            result = try await make(value, chosenPlace, initializeGit)
           } else {
             result = try await actions.create(value)
           }
@@ -961,9 +976,8 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
           dismiss?()
         } catch {
           if step == .newProject, make != nil, let parent {
-            let computer = machines.indices.contains(selectedMachine) ? machines[selectedMachine].label : text("This Mac")
             self.error = ProjectFolder.message(for: error, path: ProjectFolder.path(in: parent, named: value),
-              computer: computer, translate: NativeStrings.text)
+              computer: selectedComputerName, translate: NativeStrings.text)
           } else { self.error = Self.reason(error) }
         }
         busy = false
@@ -983,7 +997,7 @@ extension Conversation {
 extension Workspace {
   func showProjectPanel(for chat: Conversation? = nil, step: DraftProjectDialog.Step = .start,
     input: String? = nil, place requested: Place? = nil, in container: NSView? = nil,
-    addDroppedFolders: (() -> Void)? = nil, failed: ((String) -> Void)? = nil, picked: ((Project) -> Void)? = nil
+    failed: ((String) -> Void)? = nil, picked: ((Project) -> Void)? = nil
   ) {
     let host = container ?? self
     let own = requested?.id ?? chat.map { ComputerID.computer($0.id) } ?? ComputerID.computer(hereID)
@@ -993,7 +1007,6 @@ extension Workspace {
       guard place.facts.connected, place.facts.permissions.contains("orchestration:operate"),
         let remote = server(for: ComputerID.any(place.id)) as? RemoteServer else { return nil }
       var actions = projectActions(place, remote: remote, chat: chat, host: host)
-      actions.addDroppedFolders = addDroppedFolders
       if let picked {
         actions.folderOnly = true
         actions.pick = { [weak self] project, notice in
@@ -1054,12 +1067,12 @@ extension Workspace {
     }
   }
 
-  func registerFolder(_ path: String, on computer: String?, server: any FoxServer,
+  func registerFolder(_ path: String, named title: String? = nil, on computer: String?, server: any FoxServer,
     createRoot: Bool = true
   ) async throws -> Project {
     if let known = try await listedProject(at: path, on: computer) { return known }
     let id = ComputerID.join(computer, UUID().uuidString)
-    let name = path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? path
+    let name = title ?? path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? path
     let project: Project
     if let remote = server as? RemoteServer {
       project = try await remote.registerDraftProject(id, title: name, path: path, createRoot: createRoot)
@@ -1181,10 +1194,9 @@ extension Workspace {
       canClone: canWriteSourceControl,
       activeProjectPath: own ? chat?.draftProject?.path ?? chat?.draft.newChat?.folder : nil,
       makeFolder: { name, parent, initializeGit in
-        _ = try await remote.projectFolderRoot()
         let result = try await remote.createProjectFolder(name, in: parent, initializeGit: initializeGit)
         if let parent = ProjectFolder.parent(of: result.project.path) { ProjectFolder.remember(parent, on: computerKey) }
         return (result.project, result.commitError)
-      }, lastFolderPlace: last)
+      }, lastFolderPlace: last, folderSettings: { try await remote.projectFolderSettings() })
   }
 }

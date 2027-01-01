@@ -800,7 +800,7 @@ final class Welcome: Surface {
   }
 
   func application(_ application: NSApplication, open urls: [URL]) {
-    openFolders(urls.filter { $0.isFileURL && $0.hasDirectoryPath })
+    openFolders(urls.filter { $0.isFileURL && FileDrop.isFolder($0) })
     for url in urls where Workspace.readsLink(url) {
       if let workspace = app?.workspace, workspace.hasShell { workspace.openLink(url) }
       else if let workspace = app?.workspace { workspace.pendingDraftLink = url }
@@ -811,17 +811,7 @@ final class Welcome: Surface {
   /// A folder dropped on the Dock icon. It waits until the window has its projects.
   private func openFolders(_ folders: [URL]) {
     guard !folders.isEmpty else { return }
-    guard let app, app.workspace.hasShell, app.workspace.connected else { pendingFolders += folders; return }
-    main.makeKeyAndOrderFront(nil)
-    guard app.destination?.local == true else {
-      app.workspace.report(NativeStrings.text("This window works on another computer. Add the folder there."))
-      return
-    }
-    if let computer = app.workspace.localComputer {
-      app.workspace.showDroppedProjectFolders(folders, on: computer, inChat: false)
-    } else {
-      for folder in folders { app.workspace.addFolder(folder) }
-    }
+    if app?.handleDockFolders(folders) != true { pendingFolders += folders }
   }
 
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool

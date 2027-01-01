@@ -48,9 +48,16 @@ signing=(CODE_SIGNING_ALLOWED=NO)
 if [[ ${FOX_STORE_EXPORT:-0} == 1 ]]; then
   signing=(DEVELOPMENT_TEAM="${FOX_TEAM_ID:?Set FOX_TEAM_ID for automatic signing}" -allowProvisioningUpdates)
 fi
+info_plist="$scripts/Store-Info.plist"
+if [[ ${FOX_STORE_ENGINE:-0} == 1 ]]; then
+  info_plist="$(cd "$scratch" && pwd)/Store-Info.plist"
+  cp "$scripts/Store-Info.plist" "$info_plist"
+  plutil -insert CFBundleDocumentTypes -json \
+    '[{"CFBundleTypeName":"Folder","CFBundleTypeRole":"Viewer","LSHandlerRank":"None","LSItemContentTypes":["public.folder"]}]' "$info_plist"
+fi
 xcodebuild archive -project "$scripts/Store.xcodeproj" -scheme FoxApp -configuration Release \
   -destination 'generic/platform=macOS' -derivedDataPath "$scratch/DerivedData" \
-  -archivePath "$scratch/Fox.xcarchive" PRODUCT_BUNDLE_IDENTIFIER="$bundle_id" \
+  -archivePath "$scratch/Fox.xcarchive" PRODUCT_BUNDLE_IDENTIFIER="$bundle_id" INFOPLIST_FILE="$info_plist" \
   MARKETING_VERSION="$1" CURRENT_PROJECT_VERSION="$2" FOX_PRODUCT="$out/Fox" FOX_PRODUCTS="$products" \
   FOX_CONNECT_PUBLISHABLE_KEY="${T3CODE_CLERK_PUBLISHABLE_KEY:-}" \
   FOX_CONNECT_OAUTH_CLIENT_ID="${T3CODE_CLERK_CLI_OAUTH_CLIENT_ID:-}" \

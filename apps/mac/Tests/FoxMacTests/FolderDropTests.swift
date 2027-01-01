@@ -95,3 +95,88 @@ private func folder(_ name: String) throws -> URL {
   w.layoutSubtreeIfNeeded()
   #expect(drop.hold([url], at: middle) == .copy)
 }
+
+@MainActor private func liveDropApplication(_ defaults: UserDefaults) -> Application {
+  let app = Application(server: FixtureServer(), destination: Destination(
+    base: URL(filePath: "/"), environmentID: "local-drop", local: true), defaults: defaults)
+  #if FOX_STORE_ENGINE
+    app.folderAccess = FolderAccess(defaults, ports: .init(save: { Data($0.path.utf8) }))
+  #endif
+  app.workspace.permissions = ["orchestration:operate"]
+  app.workspace.update(.init())
+  app.workspace.layoutSubtreeIfNeeded()
+  return app
+}
+
+@Test @MainActor func aLiveSidebarFolderDropAddsOneProjectWithoutAProjectPanel() async throws {
+  let suite = "fox-drop-\(UUID().uuidString)"
+  let defaults = try #require(UserDefaults(suiteName: suite))
+  let app = liveDropApplication(defaults)
+  defer { app.saveTask?.cancel(); defaults.removePersistentDomain(forName: suite) }
+  let w = app.workspace
+  let drop = try #require(w.sidebarDrop)
+  let url = try folder("glacier")
+  defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+
+  #expect(drop.drop([url], at: NSPoint(x: 60, y: 300)))
+  #expect(w.projectPanel == nil)
+  for _ in 0..<100 where w.focused?.draft.newChat?.projectID == nil {
+    try await Task.sleep(for: .milliseconds(10))
+  }
+  var updates = w.server.shell().makeAsyncIterator()
+  let shell = try #require(try await updates.next())
+  #expect(shell.projects.filter { $0.path == url.path }.map(\.name) == ["glacier"])
+  let selected = try #require(w.focused?.draft.newChat?.projectID)
+  #expect(selected == shell.projects.first { $0.path == url.path }?.id)
+  #if FOX_STORE_ENGINE
+    #expect(app.folderAccess.folders == [url])
+  #endif
+}
+
+@Test @MainActor func aLiveEmptyCanvasDropAddsAllFoldersAndOpensTheLast() async throws {
+  let suite = "fox-drop-\(UUID().uuidString)"
+  let defaults = try #require(UserDefaults(suiteName: suite))
+  let app = liveDropApplication(defaults)
+  defer { app.saveTask?.cancel(); defaults.removePersistentDomain(forName: suite) }
+  let w = app.workspace
+  let drop = try #require(w.pageDrop)
+  #expect(w.leaves.isEmpty)
+  let first = try folder("glacier")
+  defer { try? FileManager.default.removeItem(at: first.deletingLastPathComponent()) }
+  let last = try folder(#"tundra\maps"#)
+  defer { try? FileManager.default.removeItem(at: last.deletingLastPathComponent()) }
+
+  #expect(drop.drop([first, last], at: NSPoint(x: w.canvas.bounds.midX, y: w.canvas.bounds.midY)))
+  #expect(w.projectPanel == nil)
+  for _ in 0..<100 where w.focused?.draft.newChat?.projectID == nil {
+    try await Task.sleep(for: .milliseconds(10))
+  }
+  var updates = w.server.shell().makeAsyncIterator()
+  let shell = try #require(try await updates.next())
+  #expect(shell.projects.filter { [first.path, last.path].contains($0.path) }.map(\.name).sorted() == ["glacier", #"tundra\maps"#])
+  let selected = try #require(w.focused?.draft.newChat?.projectID)
+  #expect(selected == shell.projects.first { $0.path == last.path }?.id)
+  #if FOX_STORE_ENGINE
+    #expect(app.folderAccess.folders == [first, last])
+  #endif
+}
+
+#if !FOX_STORE || FOX_STORE_ENGINE
+  @Test @MainActor func aFolderIsRefusedWhenTheDockWorkspaceGoesStale() throws {
+    let suite = "fox-dock-drop-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    let app = liveDropApplication(defaults)
+    defer { app.saveTask?.cancel(); defaults.removePersistentDomain(forName: suite) }
+    var stale = app.workspace.shell
+    stale.markStale()
+    app.homeShell = stale
+    app.workspace.update(stale)
+    let launcher = Launcher()
+    launcher.app = app
+    let url = try folder("glacier")
+    defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+
+    launcher.application(NSApplication.shared, open: [url])
+    #expect(app.workspace.chatNotices[app.workspace.noticeChat] == NativeStrings.text("This computer is not connected"))
+  }
+#endif

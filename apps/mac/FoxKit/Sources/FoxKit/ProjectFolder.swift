@@ -2,13 +2,14 @@ import Foundation
 
 package enum ProjectFolder {
   package static func validName(_ name: String) -> Bool {
-    let invalid = CharacterSet(charactersIn: "/\\:*?\"<>|").union(.controlCharacters)
+    let invalid = CharacterSet(charactersIn: "/\\:*?\"<>|")
     let stem = name.split(separator: ".", omittingEmptySubsequences: false).first.map(String.init) ?? ""
     let device = stem.range(of: "^(?i:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *$",
       options: .regularExpression) != nil
     return !name.isEmpty && name.utf8.count <= 255 && name.utf16.count <= 200
       && !name.hasSuffix(".") && name.last?.isWhitespace == false && !device && name.lowercased() != ".git"
       && name.rangeOfCharacter(from: invalid) == nil
+      && !name.unicodeScalars.contains { $0.properties.generalCategory == .control }
   }
 
   package static func path(in parent: String, named name: String) -> String {
