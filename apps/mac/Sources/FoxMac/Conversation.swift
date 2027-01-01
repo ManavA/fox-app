@@ -861,7 +861,7 @@ final class Conversation: Surface, NSTextViewDelegate {
         || (canLaunchDraft && currentModel != nil && draftManagedPermissionDenial(draftPermissionIndex) == nil))
       && (draft.pendingLaunch || !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         || !draft.files.isEmpty || draft.loadingFiles > 0)
-    if isMovedAway { send.isEnabled = false }
+    if isMovedAway || lacksAgent && !draft.pendingLaunch { send.isEnabled = false }
     if draft.newChat != nil, isSignedOut, online, !draft.sending, !draft.pendingLaunch, draft.loadingFiles == 0,
       !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { send.isEnabled = true }
     let approval = composerRequest.canDecline

@@ -334,7 +334,7 @@ extension Conversation {
           }])
     }
     if let notice = programNotice() { return notice }
-    if let notice = signInNotice() { return notice }
+    if let notice = setupNotice() ?? signInNotice() { return notice }
     guard let row else { return nil }
     if let limit = row.limit, noticeState.continuedRun != limit.runID { return limitNotice(limit, now: now) }
     if let move = row.handoff, noticeState.stoppedMove != move.handoffId { return handoffNotice(move) }
@@ -444,6 +444,16 @@ extension Conversation {
         }
       } catch {}
     }
+  }
+
+  /// The chosen agent of a new chat has no program on its computer.
+  var lacksAgent: Bool { draft.newChat != nil && provider?.installed == false && provider?.enabled != false }
+
+  private func setupNotice() -> ChatNotice? {
+    guard lacksAgent else { return nil }
+    let place = workspace?.markStyle(for: id)?.name
+    return ChatNotice(kind: .signIn, text: place.map { said("%1$@ is not set up on %2$@", agentName, $0) } ?? said("%1$@ is not set up", agentName),
+      symbol: "exclamationmark.circle", actions: [.init(title: NativeStrings.text("Set up"), primary: true) { [weak self] in self?.signIn() }])
   }
 
   private func signInNotice() -> ChatNotice? {

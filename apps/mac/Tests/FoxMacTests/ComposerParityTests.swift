@@ -335,9 +335,10 @@ import Testing
   #expect(active.mark.isHidden)
 }
 
-@MainActor private func twoComputers(_ projects: [Project], _ others: [Project], chats: [Chat] = []) throws -> Application {
+@MainActor func twoComputers(_ projects: [Project], _ others: [Project], chats: [Chat] = [],
+  server: (any FoxServer)? = nil) throws -> Application {
   let destination = Destination(base: try #require(URL(string: "https://home.example")), environmentID: "home", local: false)
-  let app = Application(server: FixtureServer(), live: false, destination: destination,
+  let app = Application(server: server ?? FixtureServer(), live: false, destination: destination,
     defaults: try #require(UserDefaults(suiteName: "FoxTwoComputers." + UUID().uuidString)))
   let peer = Computer(Destination(base: try #require(URL(string: "https://desk.example")), environmentID: "desk", local: false),
     name: "Desk")

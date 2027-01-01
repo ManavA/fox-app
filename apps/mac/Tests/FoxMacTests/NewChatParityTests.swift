@@ -1,0 +1,224 @@
+import AppKit
+import Testing
+
+@testable import FoxKit
+@testable import FoxMac
+
+@Suite(.serialized) @MainActor struct NewChatParityTests {
+  private let trail = Project(id: "trail-map", name: "trail-map", path: "/sample/trail-map", repositoryKey: "example.com/sample/trail-map")
+
+  private func remote() throws -> RemoteServer {
+    try RemoteServer(base: #require(URL(string: "https://example.invalid")), credential: .stored,
+      model: .init(instanceId: "codex", model: "gpt-5.4"), expectedEnvironmentID: "home")
+  }
+
+  private func draft(_ server: (any FoxServer)? = nil, projects: [Project]? = nil, project: String? = "trail-map",
+    size: NSSize = NSSize(width: 1440, height: 900)) throws -> (Workspace, Conversation) {
+    let workspace = Workspace(server ?? FixtureServer(), Preferences(), Tabs(), live: false)
+    workspace.update(.init(projects: projects ?? [trail]))
+    workspace.frame.size = size
+    workspace.newChat(project)
+    workspace.layoutSubtreeIfNeeded()
+    let chat = try #require(workspace.focused)
+    chat.layout()
+    return (workspace, chat)
+  }
+
+  private func shown(_ view: NSView) -> [String] {
+    pageViews(view).filter { !$0.isHiddenOrHasHiddenAncestor }.compactMap {
+      ($0 as? NSTextField)?.stringValue ?? ($0 as? NSButton)?.title
+    }
+  }
+
+  private func press(_ item: NSMenuItem?) throws { try #require(item as? ChatMenuItem).invokeChatAction() }
+
+  @Test func theDraftNamesItsProjectInTheHeadline() throws {
+    let (_, chat) = try draft()
+    #expect(chat.heroHeading.stringValue == "What should we build in" && chat.heroProject.title == "trail-map?")
+    #expect(!chat.heroHeading.isHidden && !chat.heroProject.isHidden)
+    #expect(chat.heroProject.frame.minX > chat.heroHeading.frame.minX && chat.heroProject.frame.minY == chat.heroHeading.frame.minY)
+  }
+
+  @Test func aDraftWithoutAProjectAsksForOne() throws {
+    let (_, chat) = try draft(projects: [], project: nil)
+    #expect(chat.heroHeading.isHidden && !chat.draftStart.isHidden)
+    #expect(!shown(chat.draftStart).filter { !$0.isEmpty }.isEmpty)
+    #expect(!chat.send.isEnabled)
+  }
+
+  @Test func aNarrowWindowPutsTheProjectBelowTheHeadline() throws {
+    let (_, chat) = try draft()
+    chat.frame.size = NSSize(width: 560, height: 700)
+    chat.layout()
+    #expect(chat.heroHeading.stringValue == "What should we build?" && chat.heroProject.title == "trail-map")
+    #expect(chat.heroProject.frame.minY >= chat.heroHeading.frame.maxY - 1)
+    #expect(chat.bounds.contains(chat.heroProject.frame))
+  }
+
+  @Test func aLowWindowKeepsTheHeadlineAboveTheMessage() throws {
+    let (_, chat) = try draft()
+    chat.frame.size = NSSize(width: 900, height: 320)
+    chat.layout()
+    #expect(chat.heroHeading.frame.minY >= 0 && chat.heroHeading.frame.maxY <= chat.composer.frame.minY)
+    #expect(chat.composer.frame.maxY <= chat.bounds.height)
+  }
+
+  @Test func theBranchMenuSaysThatItLoadsAndMarksEachBranch() throws {
+    let (_, chat) = try draft()
+    chat.draftBranches = .loading
+    let waiting = chat.makeDraftBranchPicker()
+    _ = waiting.view
+    #expect(shown(waiting.view).contains("Loading branches…") && waiting.visibleTitles.isEmpty)
+    chat.draftBranchName = "main"
+    waiting.update(current: "main", state: .ready([
+      .init(name: "main", current: true, worktreePath: "/sample/trail-map"),
+      .init(name: "legend", current: false, worktreePath: "/sample/copies/legend"),
+      .init(name: "upstream/scale", current: false, worktreePath: nil, isRemote: true, remoteName: "upstream"),
+    ]))
+    #expect(waiting.visibleTitles == ["main", "legend", "upstream/scale"])
+    let words = shown(waiting.view)
+    #expect(words.contains("now") && words.filter { $0 == "folder copy" }.count == 1)
+    #expect(!words.contains("Loading branches…"))
+  }
+
+  @Test func theDraftSaysThatAFolderCopyComesWithTheMessage() throws {
+    let (_, chat) = try draft()
+    #expect(chat.checkoutExplanation.isHidden)
+    try press(chat.draftCheckoutMenu().item(withTitle: "New folder copy"))
+    #expect(!chat.checkoutExplanation.isHidden && chat.checkoutExplanation.stringValue == "Fox creates a folder copy when you send.")
+    try press(chat.draftCheckoutMenu().item(withTitle: "Project folder"))
+    #expect(chat.checkoutExplanation.isHidden)
+  }
+
+  #if !FOX_STORE
+  @Test func theEmptyWindowOffersTheImport() throws {
+    let app = Application(server: FixtureServer(), live: false)
+    app.main.setContentSize(NSSize(width: 1100, height: 700))
+    let workspace = app.workspace
+    workspace.update(.init(projects: []))
+    for id in workspace.tabs.ids { workspace.close(id) }
+    workspace.layoutSubtreeIfNeeded()
+    let button = try #require(pageViews(workspace).compactMap { $0 as? NSButton }.first { $0.title == "Import" && !$0.isHiddenOrHasHiddenAncestor })
+    #expect(button.isEnabled && button.accessibilityLabel()?.isEmpty == false)
+  }
+  #endif
+}
+
+extension NewChatParityTests {
+  private func twoPlaces(_ others: [Project], server: (any FoxServer)? = nil) throws -> (Application, Conversation) {
+    let app = try twoComputers([trail], others, server: server)
+    app.workspace.newChat(trail.id)
+    let chat = try #require(app.workspace.focused)
+    chat.replaceComposerPrompt("Draw the legend.")
+    return (app, chat)
+  }
+
+  @Test func theMenuOfComputersIsNamedRunOn() throws {
+    let (app, chat) = try twoPlaces([trail])
+    chat.refresh()
+    #expect(!chat.draftMachineButton.isHidden && chat.draftMachineButton.accessibilityLabel()?.hasPrefix("Run on") == true)
+    let menu = try #require(chat.draftMachineMenu())
+    #expect(menu.items.first?.title == "Run on" && menu.items.first?.isEnabled == false)
+    #expect(menu.item(withTitle: "Desk")?.state == .off)
+    #expect(app.workspace.draftComputers(for: chat.id).count == 2)
+  }
+
+  @Test func autoBalanceTakesTheFreeComputerThatHasTheProject() throws {
+    let (app, chat) = try twoPlaces([trail])
+    app.homeShell = ShellState(projects: [trail], chats: [.init(id: "busy", projectID: trail.id, title: "Busy", status: .working, updatedAt: .now)])
+    app.mergeComputers()
+    let row = try #require(chat.draftMachineMenu()?.item(withTitle: "Auto balance"))
+    #expect(row.isEnabled && row.image != nil)
+    try press(row)
+    #expect(app.workspace.focused?.id == ComputerID.join("desk", chat.id) && app.workspace.focused?.draft.text == "Draw the legend.")
+    let (_, alone) = try twoPlaces([])
+    #expect(alone.draftMachineMenu()?.item(withTitle: "Auto balance") == nil)
+  }
+
+  @Test func aPinnedComputerStandsFirstAndStaysPinned() throws {
+    let (app, chat) = try twoPlaces([trail])
+    func names(_ menu: NSMenu?) -> [String] { (menu?.items ?? []).filter { $0.submenu == nil }.map { $0.isSeparatorItem ? "-" : $0.title } }
+    let before = try #require(chat.draftMachineMenu())
+    let pins = try #require(before.item(withTitle: "Pinned computers")?.submenu)
+    #expect(pins.items.map(\.title).contains("Desk") && pins.items.allSatisfy { $0.state == .off })
+    let last = try #require(pins.items.map(\.title).last)
+    var saved = 0
+    app.workspace.changed = { saved += 1 }
+    try press(pins.items.last)
+    #expect(saved == 1 && app.workspace.pinnedDraftMachines.count == 1)
+    let after = try #require(chat.draftMachineMenu())
+    let order = names(after)
+    let first = try #require(order.firstIndex(of: last))
+    #expect(order[first + 1] == "-" && order.filter { $0 == last }.count == 1)
+    #expect(after.item(withTitle: "Pinned computers")?.submenu?.item(withTitle: last)?.state == .on)
+    try press(after.item(withTitle: "Pinned computers")?.submenu?.item(withTitle: last))
+    #expect(app.workspace.pinnedDraftMachines.isEmpty)
+  }
+
+  @Test func theProjectGoesToAnotherComputer() async throws {
+    let (app, chat) = try twoPlaces([], server: remote())
+    let add = try #require(chat.draftMachineMenu()?.item(withTitle: "Add project to another computer…")?.submenu)
+    #expect(add.items.map(\.title) == ["Desk"])
+    try press(add.items.first)
+    let moved = ComputerID.join("desk", chat.id)
+    for _ in 0..<200 where app.workspace.focused?.id != moved { try await Task.sleep(for: .milliseconds(5)) }
+    let now = try #require(app.workspace.focused)
+    #expect(now.id == moved && now.draftProject == nil && now.draft.text == "Draw the legend.")
+  }
+
+  @Test func theFolderMenuOpensEditorsAndRunsScripts() throws {
+    let (workspace, chat) = try draft(try remote())
+    workspace.permissions = ["terminal:operate"]
+    chat.projectTools = try JSONDecoder().decode(ComposerProjectTools.self, from: Data("""
+      {"availableEditors":["vscode","zed"],"settings":{"defaultProjectScripts":[
+        {"id":"test","name":"Test","command":"npm test","icon":"test","runOnWorktreeCreate":false}]}}
+      """.utf8))
+    let menu = chat.draftFolderMenu()
+    let editors = try #require(menu.item(withTitle: "Open In")?.submenu)
+    #expect(editors.items.first { $0.title == "Visual Studio Code" }?.isEnabled == true && editors.item(withTitle: "Zed")?.keyEquivalent == "")
+    try press(editors.item(withTitle: "Favorite editor")?.submenu?.item(withTitle: "Zed"))
+    let zed = try #require(chat.draftFolderMenu().item(withTitle: "Open In")?.submenu?.item(withTitle: "Zed"))
+    #expect(zed.state == .on && zed.keyEquivalent == "o" && zed.keyEquivalentModifierMask == [.command, .option])
+    let scripts = try #require(menu.item(withTitle: "Project scripts")?.submenu)
+    let rows = try #require(scripts.item(withTitle: "Test")?.submenu)
+    #expect(rows.items.map(\.title) == ["Run", "Edit…", "Delete…"] && rows.items.map(\.isEnabled) == [true, false, false])
+    #expect(scripts.item(withTitle: "Add script…")?.isEnabled == false)
+    workspace.permissions = ["settings:write", "orchestration:operate"]
+    let other = try #require(chat.draftFolderMenu().item(withTitle: "Project scripts")?.submenu?.item(withTitle: "Test")?.submenu)
+    #expect(other.items.map(\.isEnabled) == [false, true, true])
+  }
+
+  @Test func aMissingAgentHasAButtonToItsSetup() throws {
+    let (workspace, chat) = try draft()
+    workspace.connected = true
+    func agent(_ installed: Bool, _ auth: String) throws {
+      workspace.providers = try JSONDecoder().decode([Provider].self, from: Data("""
+        [{"status":"error","instanceId":"codex","driver":"codex","displayName":"Codex","enabled":true,"installed":\(installed),
+          "auth":{"status":"\(auth)"},"models":[{"slug":"gpt-5.4","name":"GPT-5.4"}]}]
+        """.utf8))
+    }
+    try agent(false, "unknown")
+    chat.online = true
+    chat.configureModels(workspace.providers, .init(instanceId: "codex", model: "gpt-5.4"))
+    chat.replaceComposerPrompt("Draw the legend.")
+    var opened = 0
+    chat.openAgentSettings = { opened += 1 }
+    chat.refresh()
+    #expect(chat.notice.notice?.text == "Codex is not set up" && !chat.send.isEnabled)
+    let setup = try #require(chat.notice.notice?.actions.first)
+    #expect(setup.title == "Set up")
+    setup.run()
+    #expect(opened == 1 && chat.draft.text == "Draw the legend.")
+    try agent(true, "unauthenticated")
+    chat.configureModels(workspace.providers, chat.draft.selection)
+    chat.refresh()
+    #expect(chat.notice.notice?.text == "Codex is signed out" && chat.notice.notice?.actions.first?.title == "Sign in")
+    chat.notice.notice?.actions.first?.run()
+    #expect(opened == 2)
+    workspace.providers = []
+    chat.configureModels([], chat.draft.selection)
+    #expect(!chat.chooseAgent.isHidden && chat.chooseAgent.title == "Set up an agent")
+    chat.chooseAgent.performClick(nil)
+    #expect(opened == 3)
+  }
+}

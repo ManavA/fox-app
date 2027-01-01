@@ -436,6 +436,7 @@ extension Conversation {
     draftMachineButton.isHidden = !new || isScratchChat || (workspace?.draftComputers(for: id).count ?? 0) < 2
     draftMachineButton.isEnabled = editable && online && !switchingDraftBranch
     draftMachineButton.title = place.name ?? NativeStrings.text("Run on")
+    draftMachineButton.setAccessibilityLabel(NativeStrings.text("Run on") + (place.name.map { ": " + $0 } ?? ""))
     updateDraftRepositoryControls()
     if new {
       checkout.image = checkout.title == NativeStrings.text("New folder copy") ? s.symbol("folder.badge.plus", size: 12)
