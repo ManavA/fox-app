@@ -28,7 +28,7 @@ const http = NodeHttp.createServer((request, response) => {
 const sockets = new WebSocketServer({ server: http });
 const calls = [];
 sockets.on("connection", (connection) => {
-  let auth;
+  const followers = new Set();
   let flow = 0;
   let stopping = false;
   let method;
@@ -47,7 +47,7 @@ sockets.on("connection", (connection) => {
   const send = (message) => connection.send(JSON.stringify(message));
   const publish = (next) => {
     state = { ...state, ...next };
-    if (auth !== undefined) send({ _tag: "Chunk", requestId: auth, values: [state] });
+    for (const requestId of followers) send({ _tag: "Chunk", requestId, values: [state] });
   };
   const exit = (id, value) =>
     send({ _tag: "Exit", requestId: id, exit: { _tag: "Success", value } });
@@ -145,8 +145,9 @@ sockets.on("connection", (connection) => {
   };
 
   connection.on("message", (data) => {
-    const { _tag, id, tag, payload } = JSON.parse(data);
+    const { _tag, id, requestId, tag, payload } = JSON.parse(data);
     if (_tag === "Ping") return send({ _tag: "Pong" });
+    if (_tag === "Interrupt") return followers.delete(requestId);
     if (_tag !== "Request") return;
     if (tag === "fixture.calls") return exit(id, calls);
     if (tag === "fixture.finish") {
@@ -176,7 +177,7 @@ sockets.on("connection", (connection) => {
     if (payload?.instanceId === "codex" && codex(id, tag, payload)) return;
     switch (tag) {
       case "provider.auth.subscribe":
-        auth = id;
+        followers.add(id);
         return publish({});
       case "provider.auth.start": {
         if (stopping) return refuse(id, "Antigravity setup is already in progress.");
