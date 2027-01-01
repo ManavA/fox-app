@@ -179,6 +179,7 @@ import AppKit
         avoid.append(convert(view.bounds, from: view))
       }
     }
+    if [.planTry, .planOn].contains(step.place), let plan = tour.planTarget(.plan) { avoid.append(convert(plan.bounds, from: plan)) }
     panel.frame = NSRect(origin: Self.spot(size, in: bounds.insetBy(dx: 12, dy: 12), avoid: avoid, near: mark), size: size)
   }
 

@@ -97,6 +97,8 @@ actor TourPlanServer: FoxServer, ProjectSettingsHost, PlansHost {
     try await soon("Try once is marked") { ticked(tour)?.ringFrame != nil }
     #expect(tour.guide?.words.contains("“Try once”") == true)
     #expect(tour.target(.planTry)?.accessibilityLabel() == "Try once")
+    let guide = try #require(ticked(tour)), body = try #require(tour.planTarget(.plan))
+    #expect(!guide.panelFrame.intersects(guide.convert(body.bounds, from: body)))
     tour.next()
     _ = ticked(tour)
     #expect(tour.guide?.words.contains("“Turn on”") == true && tour.target(.planOn)?.accessibilityLabel() == "Turn on")

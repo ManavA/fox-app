@@ -572,7 +572,7 @@ final class Workspace: Surface {
   var usageSheet: UsageSheet?
   var peek: ChatPeek?
   lazy var pageBack = {
-    let back = SidebarAction("Back", "arrow.left", s) { [weak self] in self?.closePage() }
+    let back = SidebarAction(NativeStrings.text("Back"), "arrow.left", s) { [weak self] in self?.closePage() }
     back.trailingInset = 6
     return back
   }()

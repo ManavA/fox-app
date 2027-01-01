@@ -162,3 +162,34 @@ extension DailyPictures {
     }
   }
 }
+
+extension DailyPictures {
+  @Test func smallParts() async throws {
+    NativeStrings.choice = Self.language
+    defer { NativeStrings.choice = nil }
+    for (mode, tone, width) in [(Mode.light, "light", 1100.0), (.dark, "dark", 1100), (.light, "small", 700)] {
+      var look = Preferences()
+      look.mode = mode
+      look.language = Self.language
+      let box = try MessageBox(look, width: width, height: 560)
+      defer { box.window.close() }
+      box.row { $0.worktreePath = "/sample/copy" }
+      box.chat.acceptCopyQuestion(try JSONDecoder().decode(CopyQuestion.self, from: Data(#"{"copyOffer":[{"path":".env.local","bytes":20},{"path":"local.conf","bytes":4}],"leftOutFiles":[]}"#.utf8)))
+      box.workspace.layoutSubtreeIfNeeded()
+      try Self.save(box.workspace, "copy-" + tone)
+      let app = try Self.stage(mode, NSSize(width: width, height: 420), AnswerServer())
+      guard width > 800 else { continue }
+      let chats = ["New map", "Repair the legend", "Write the notes"].map { Chat(id: $0, projectID: "p", title: $0, status: .working, updatedAt: .now) }
+      let question = app.workspace.bulkQuestion(stop: true, chats)
+      let dialog = GeneralDialog.ask(app.workspace.s, title: question.title, message: question.names, symbol: "stop.fill", hue: .red,
+        buttons: [("Cancel", .cancel), ("Stop", .danger)]) { _ in }
+      dialog.layout()
+      let view = try #require(dialog.panel.contentView)
+      view.layoutSubtreeIfNeeded()
+      try Self.save(view, "stop-" + tone)
+      let fixture = try SettingsPagesFixture(look, settings: ["secondChatOwnCopy": .bool(true)])
+      await fixture.open(.threads)
+      try Self.save(fixture.settings, "place-" + tone)
+    }
+  }
+}
