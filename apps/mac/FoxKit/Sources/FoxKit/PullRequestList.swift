@@ -108,12 +108,14 @@ package struct PullRequestFilters: Equatable, Sendable {
   }
 
   package func accepts(_ entry: PullRequestEntry, viewer: String?) -> Bool {
-    let held = Set(entry.labels.map { Self.key($0.name) })
     if let draft, entry.isDraft != (draft == "only") { return false }
     if let review, review == "none" ? entry.reviewDecision != nil : entry.reviewDecision != review { return false }
     if let checks, let state = entry.checksState, state != checks { return false }
-    guard labels.allSatisfy({ $0.contains { held.contains(Self.key($0)) } }),
-      !excluded.contains(where: { held.contains(Self.key($0)) }) else { return false }
+    if !labels.isEmpty || !excluded.isEmpty {
+      let held = Set(entry.labels.map { Self.key($0.name) })
+      guard labels.allSatisfy({ $0.contains { held.contains(Self.key($0)) } }),
+        !excluded.contains(where: { held.contains(Self.key($0)) }) else { return false }
+    }
     guard let author else { return !authorsConflict }
     let login = ["me", "@me"].contains(author.lowercased()) ? viewer ?? author : author
     return entry.author?.login.lowercased() == login.lowercased()
@@ -308,13 +310,14 @@ extension PullRequestListPreferences {
         ?? listing.viewers[entry.host])?.lowercased()
     }
     func authored(_ entry: PullRequestEntry) -> Bool {
-      viewer(entry) != nil && entry.author?.login.lowercased() == viewer(entry)
+      guard let login = viewer(entry) else { return false }
+      return entry.author?.login.lowercased() == login
     }
     let shown = listing.entries.filter { entry in
       guard state == "all" || entry.state == state, projectId == nil || entry.projectId == projectId,
         host == nil || entry.host == host,
         environmentId == nil || (ComputerID.computer(entry.projectId) ?? "") == environmentId,
-        filters.accepts(entry, viewer: viewer(entry)) else { return false }
+        filters.accepts(entry, viewer: filters.author == nil ? nil : viewer(entry)) else { return false }
       if involvement == "reviewing", !entry.viewerReviewRequested { return false }
       if involvement == "authored", !authored(entry) { return false }
       if terms.isEmpty || hosted.contains(entry.host) { return true }
@@ -332,30 +335,27 @@ extension PullRequestListPreferences {
   }
 
   private func order(_ entries: [PullRequestEntry], role: String) -> [PullRequestEntry] {
-    let rows = entries.map { (entry: $0, updated: PageText.date($0.updatedAt) ?? .distantPast,
-      created: PageText.date($0.createdAt) ?? .distantPast) }
-    typealias Row = (entry: PullRequestEntry, updated: Date, created: Date)
-    let ranked: (Row, Row) -> Bool
     switch sort ?? "ready" {
     case "ready" where searchText.isEmpty:
-      ranked = { a, b in
-        let left = (a.entry.readiness, a.entry.size > 0 ? 0 : 1, a.entry.size)
-        let right = (b.entry.readiness, b.entry.size > 0 ? 0 : 1, b.entry.size)
-        return left == right ? a.updated > b.updated : left < right
-      }
+      return order(entries, by: {
+        ($0.readiness, $0.size > 0 ? 0 : 1, $0.size, -(PageText.date($0.updatedAt) ?? .distantPast).timeIntervalSinceReferenceDate)
+      }, before: <)
     case "blocked" where role == "authored" && searchText.isEmpty:
-      ranked = { a, b in
-        a.entry.priority == b.entry.priority ? a.updated > b.updated : a.entry.priority < b.entry.priority
-      }
-    case "newest": ranked = { $0.created > $1.created }
-    case "oldest": ranked = { $0.created < $1.created }
-    case "largest": ranked = { $0.entry.size > $1.entry.size }
-    case "smallest":
-      ranked = { a, b in
-        (a.entry.size > 0) == (b.entry.size > 0) ? a.entry.size < b.entry.size : a.entry.size > 0
-      }
-    default: ranked = { $0.updated > $1.updated }
+      return order(entries, by: {
+        ($0.priority, -(PageText.date($0.updatedAt) ?? .distantPast).timeIntervalSinceReferenceDate)
+      }, before: <)
+    case "newest": return order(entries, by: { PageText.date($0.createdAt) ?? .distantPast }, before: >)
+    case "oldest": return order(entries, by: { PageText.date($0.createdAt) ?? .distantPast }, before: <)
+    case "largest": return order(entries, by: { $0.size }, before: >)
+    case "smallest": return order(entries, by: { ($0.size > 0 ? 0 : 1, $0.size) }, before: <)
+    default: return order(entries, by: { PageText.date($0.updatedAt) ?? .distantPast }, before: >)
     }
-    return rows.sorted(by: ranked).map(\.entry)
+  }
+
+  private func order<Key>(_ entries: [PullRequestEntry], by key: (PullRequestEntry) -> Key, before: (Key, Key) -> Bool)
+    -> [PullRequestEntry]
+  {
+    let keys = entries.map(key)
+    return entries.indices.sorted { before(keys[$0], keys[$1]) }.map { entries[$0] }
   }
 }

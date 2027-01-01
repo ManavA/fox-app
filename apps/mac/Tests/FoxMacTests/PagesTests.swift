@@ -339,6 +339,27 @@ actor SamplePages: PagesHost {
     #expect(cache.load("list") == ["one"])
   }
 
+  @Test func anUnsentPullRequestCommentComesBackAfterReopening() async throws {
+    let stage = try await PageStage()
+    defer { stage.end() }
+    let source = PageSource(id: nil, name: "Studio", host: stage.host)
+    func open(_ key: String) -> PullRequestView {
+      let page = PullRequestsPage(stage.w.s, workspace: stage.w, sources: { [source] }, cache: stage.cache)
+      return PullRequestView(page, key, [:], nil, stage.host)
+    }
+    do {
+      let view = open("sample/trail-map#3000")
+      let editor = view.editor("comment", "Leave a comment", action: "Comment") { _ in }
+      editor.text.string = "Still checking the map.\nPlease keep the legend."
+      editor.textDidChange(Notification(name: NSText.didChangeNotification, object: editor.text))
+    }
+    let reopened = open("sample/trail-map#3000")
+    let editor = reopened.editor("comment", "Leave a comment", action: "Comment") { _ in }
+    #expect(editor.text.string == "Still checking the map.\nPlease keep the legend.")
+    let other = open("sample/trail-map#2999")
+    #expect(other.editor("comment", "Leave a comment", action: "Comment") { _ in }.text.string.isEmpty)
+  }
+
   @Test func twoThousandRequestsShowFromTheStoreAtOnce() async throws {
     let stage = try await PageStage(SamplePages(pulls: 2_000)); defer { stage.end() }
     stage.cache.save(try JSONDecoder().decode(PullRequestListing.self, from: JSONSerialization.data(withJSONObject: SamplePages.pulls(2_000))), as: "pulls")

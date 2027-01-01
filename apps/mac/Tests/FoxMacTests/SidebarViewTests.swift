@@ -283,13 +283,15 @@ extension Workspace {
 @Test func computerGroupingDefaultsAndPersistsAnOverride() throws {
   var view = SidebarView()
   #expect(!view.groupsComputers(known: 0))
-  #expect(view.groupsComputers(known: 1))
+  #expect(!view.groupsComputers(known: 1))
   #expect(view.groupsComputers(known: 2))
   view.groupsByComputer = false
   view.computerOrder = ["peer", ""]
   let read = try JSONDecoder().decode(SidebarView.self, from: JSONEncoder().encode(view))
   #expect(!read.groupsComputers(known: 2))
   #expect(read.computerOrder == ["peer", ""])
+  view.groupsByComputer = true
+  #expect(view.groupsComputers(known: 1))
   let old = try JSONDecoder().decode(SidebarView.self, from: Data(#"{"oneLine":true}"#.utf8))
   #expect(old.oneLine && old.groupsComputers(known: 2))
 }
@@ -340,7 +342,7 @@ extension Workspace {
     for _ in 0..<10 { w.updateSidebar() }
     let mean = warm.duration(to: clock.now) / 10
     #expect(shown(w).count == chats.count)
-    #expect(w.sidebar.entries.compactMap(\.computer?.id).count == count)
+    #expect(w.sidebar.entries.compactMap(\.computer?.id).count == (count > 1 ? count : 0))
     print("Sidebar computers=\(count) chats=\(chats.count) first=\(first) mean=\(mean)")
   }
 }
@@ -406,7 +408,7 @@ extension Workspace {
   var computers = [SidebarComputerRow(id: "", name: "Home", connected: true)]
   w.sidebar.computerRows = { computers }
   w.updateSidebar()
-  #expect(w.sidebar.entries.compactMap(\.computer?.id) == [""])
+  #expect(w.sidebar.entries.compactMap(\.computer?.id).isEmpty)
   computers.append(.init(id: "peer", name: "Peer", connected: false, lastSeen: .now.addingTimeInterval(-3600)))
   w.sidebar.isReachable = { ComputerID.computer($0) == nil }
   var reconnected: [String] = []
@@ -511,6 +513,7 @@ extension Workspace {
   preferences.broadcastMode = true
   w.apply(preferences)
   w.update(.init(chats: [sideChat("42", "Sample chat")]))
+  w.changeList { $0.groupsByComputer = true }
   #expect(w.sidebar.entries.compactMap(\.computer?.name) == ["Computer 1"])
   #expect(w.sidebar.environmentName == nil)
 }

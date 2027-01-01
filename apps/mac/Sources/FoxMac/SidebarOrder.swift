@@ -37,7 +37,7 @@ struct SidebarView: Codable, Equatable, Sendable {
   var groupsByComputer: Bool?
   var computerOrder: [String]?
 
-  func groupsComputers(known: Int) -> Bool { groupsByComputer ?? (known > 0) }
+  func groupsComputers(known: Int) -> Bool { groupsByComputer ?? (known > 1) }
 
   init() {}
   init(from decoder: any Decoder) throws {

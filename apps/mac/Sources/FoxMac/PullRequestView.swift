@@ -204,6 +204,8 @@ final class PullRequestView: PageDetail {
   }
 
   private var drafts = [String: String]()
+  private var commentDrafts: PageCache? { page.workspace?.pageDrafts ?? page.cache }
+  private var commentDraftName: String { cacheName + "-comment" }
   /// The view that took this place after a change of the theme.
   private weak var successor: PullRequestView?
   private var latest: PullRequestView { successor?.latest ?? self }
@@ -333,13 +335,20 @@ final class PullRequestView: PageDetail {
     allowsEmpty: Bool = false, _ perform: @escaping (String) async throws -> Void) -> PageEditor
   {
     if let held = state.editors[name] { return held }
-    let made = PageEditor(s, placeholder, value: drafts[name] ?? value, action: action, cancel: !cancel ? nil : { [weak self] in
+    let stored: String? = name == "comment" ? commentDrafts?.load(commentDraftName) : nil
+    let made = PageEditor(s, placeholder, value: stored ?? drafts[name] ?? value, action: action, cancel: !cancel ? nil : { [weak self] in
       self?.state.editing = nil
       self?.state.editors[name] = nil
       self?.drafts[name] = nil
       self?.rebuild()
     }, allowsEmpty: allowsEmpty, perform: perform)
     made.lines = lines
+    if name == "comment" {
+      made.changed = { [weak self] words in
+        guard let self else { return }
+        commentDrafts?.save(words, as: commentDraftName)
+      }
+    }
     state.editors[name] = made
     return made
   }
