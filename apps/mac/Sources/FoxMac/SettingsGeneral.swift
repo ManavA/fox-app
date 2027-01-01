@@ -151,7 +151,7 @@ extension Settings {
     setup.isEnabled = workspace.connected
     rows.item(
       "Phone",
-      "A message on your phone when an agent finishes, fails or needs you, also with Fox closed on the phone. This needs no app on the phone. To work from it, use the iPhone app. The computer must be on.",
+      "A message on your phone when an agent finishes, fails or needs you, also with Fox closed on the phone. It works in the browser of the phone, and there is also an app for iPhone. The computer must be on.",
       icon: "iphone", controls: [setup])
     if !phones.isEmpty {
       let phonesList = SettingsRows(workspace.s, general: true, embedded: true)

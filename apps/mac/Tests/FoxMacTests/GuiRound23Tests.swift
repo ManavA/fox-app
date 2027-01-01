@@ -165,4 +165,20 @@ private func command(_ id: String, _ text: String, _ exit: Int) -> ChatMessage {
         <= browser.empty.frame.height)
     }
   #endif
+
+  @Test func theServerHearsThatAPersonIsAtFox() throws {
+    var here = (visible: true, active: true, idle: 3.0), sent = [ClientActivity]()
+    let report = ActivityReport(state: { here }) { sent.append($0) }
+    report.start()
+    defer { report.stop() }
+    report.report()
+    here = (true, false, 500)
+    NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: nil)
+    #expect(sent.map(\.focused) == [true, false] && sent.map(\.recentlyInteracted) == [true, false])
+    #expect(sent.map(\.appState) == ["active", "inactive"])
+    let wire = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(sent[0]))
+    #expect(wire["clientKind"]?.string == "desktop-renderer" && wire["ttlMs"]?.number == 120_000)
+    #expect(wire["scopes"]?.elements.first?["type"]?.string == "provider-status")
+    #expect(wire["observedAt"]?.string?.hasSuffix("Z") == true)
+  }
 }

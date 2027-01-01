@@ -461,6 +461,7 @@ import FoxKit
     }
     if !placed { placeWindow() }
     installMenus()
+    if workspace.live, parent == nil { activityReport.start() }
     if let server = workspace.server as? RemoteServer, workspace.live {
       providersTask = followProviders(of: server)
       keybindingsTask = Task { [weak self] in
@@ -591,6 +592,12 @@ import FoxKit
       }
     }
   }
+  lazy var activityReport = ActivityReport { [weak self] activity in
+    guard let self else { return }
+    let servers = (workspace.connected ? [workspace.server as? RemoteServer].compactMap { $0 } : [])
+      + computers.filter(\.facts.connected).compactMap(\.raw)
+    Task { for server in servers { try? await server.report(activity) } }
+  }
   var machine = "Server"
   func connection(_ state: ConnectionState) {
     let w = workspace
@@ -643,6 +650,7 @@ import FoxKit
       w.needsLayout = true
       w.reportConnection("")
       refreshProviders()
+      if parent == nil, w.live { activityReport.report() }
     } else {
       w.connected = false
       #if !FOX_STORE

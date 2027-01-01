@@ -423,10 +423,12 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       if agentSection, name == "Done" { return "New results" }
       return shelf && name == "Settled" ? "Done" : name
     }
-    var accessibilityName: String {
+    @MainActor var accessibilityName: String {
       guard let count = hiddenProjectChats ?? count, count > 0 else { return title }
-      let things = name == "Projects" && agentSection ? ["project", "projects"] : ["chat", "chats"]
-      return "\(title), \(count) \(things[count == 1 ? 0 : 1])"
+      if name == "Projects" && agentSection {
+        return NativeStrings.text(title) + ", " + NativeStrings.counted(count, one: "1 project", many: "{count} projects")
+      }
+      return "\(title), \(count) \(count == 1 ? "chat" : "chats")"
     }
   }
   enum Filter: String, CaseIterable {
