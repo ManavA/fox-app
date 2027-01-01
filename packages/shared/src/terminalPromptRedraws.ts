@@ -4,6 +4,7 @@ const REDRAW_START = /\r(?:\r|\u001b\[[\d;]*[AmJK])*\u001b\[\d*[JK](?:\r|\u001b\
 const TYPED_LINE =
   /(\u001b\]133;B[^\u0007\u001b]*(?:\u0007|\u001b\\))([^]*?)(?=\u001b\]133;([ABCDP])([^\u0007\u001b]*))/gu;
 const ROW_END = / \r(?=\u001b\[K|[^\u0000-\u001f])/gu;
+const MODE_SWITCH = /\u001b(?:\[\?[\d;]*[hl]|[=>])/gu;
 const ENTER = /(?:\u001b\[\?[\d;]*[hl])*\r*\n(?:\u001b\[\?[\d;]*[hl])*$/u;
 const CURSOR_MOVE = /\r|\u001b\[[\d;]*[ABCDGHf]/u;
 /** The shell integration cuts longer commands. */
@@ -42,6 +43,7 @@ function reportedLine(fields: string): string | null {
 /**
  * Keeps only the last drawing of each prompt. When the width changes, the shell moves up by the
  * rows its prompt had at that width and clears. At another width those moves reach older output.
+ * What a program switched on or off in between stays.
  */
 function withoutPromptRedraws(history: string): string {
   let kept = "";
@@ -58,7 +60,7 @@ function withoutPromptRedraws(history: string): string {
       const start = REDRAW_START.exec(drawn)?.[0];
       // Fewer moves up than line feeds: something else was printed since, such as a job report.
       if (start !== undefined && drawn.split("\n").length - 1 <= rowsUp(start)) {
-        kept += history.slice(from, prompt);
+        kept += history.slice(from, prompt) + (drawn.match(MODE_SWITCH)?.join("") ?? "");
         from = mark.index;
       }
     }

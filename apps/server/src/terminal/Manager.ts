@@ -988,7 +988,10 @@ function enqueueProcessEvent(
 }
 
 /** Moves output that no one has read yet into the history, for a server that stops now. */
-function takePendingOutput(session: TerminalSessionState): void {
+function takePendingOutput(
+  session: TerminalSessionState,
+  taken: (end: number | undefined) => void,
+): void {
   const events = session.pendingProcessEvents.slice(session.pendingProcessEventIndex);
   session.pendingProcessEvents = [];
   session.pendingProcessEventIndex = 0;
@@ -1000,6 +1003,7 @@ function takePendingOutput(session: TerminalSessionState): void {
     );
     session.pendingHistoryControlSequence = sanitized.pendingControlSequence;
     session.history.append(sanitized.visibleText);
+    taken(event.end);
   }
 }
 
@@ -5425,7 +5429,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         session: TerminalSessionState,
       ) {
         cleanupProcessHandles(session);
-        takePendingOutput(session);
+        takePendingOutput(session, (end) => markHistory(session, end));
         finishOutput(session.history);
         if (readNativeTerminalId(session.terminalId)) {
           yield* persistHistory(session.threadId, session.terminalId, session.history);

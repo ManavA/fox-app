@@ -511,6 +511,26 @@ it.layer(services, { excludeTestServices: true })("terminals in the terminal hos
     }),
   );
 
+  it.effect("do not repeat output that came just before the server stopped", () =>
+    Effect.gen(function* () {
+      const { input, shell, start } = yield* makeLastingHost;
+      const before = yield* start();
+      yield* before.manager.open(input);
+      yield* before.emit("one\r\n");
+      // A slow reader holds what comes after the output it got.
+      yield* before.manager.subscribe(({ type }) =>
+        type === "output" ? Effect.never : Effect.void,
+      );
+      yield* before.emit("two\r\n");
+      shell.receive("three\r\n");
+      yield* before.stop;
+      const after = yield* start();
+      expect(yield* after.history).toBe("one\r\ntwo\r\nthree\r\n");
+      yield* after.manager.close(input);
+      yield* after.stop;
+    }),
+  );
+
   it.effect("lose and repeat nothing after a crash in the middle of a save", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
