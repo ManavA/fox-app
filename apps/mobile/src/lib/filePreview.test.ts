@@ -202,6 +202,10 @@ vi.mock("../state/atom-registry", () => ({ appAtomRegistry: {} }));
 vi.mock("../state/orchestration", () => ({
   orchestrationEnvironment: { swarm: { subscribe: () => null } },
 }));
+vi.mock("../state/savedPrompts", () => ({
+  offersSavedPrompts: () => false,
+  saveAsPrompt: vi.fn(),
+}));
 vi.mock("../state/threads", () => ({ environmentThreadShells: {}, threadEnvironment: {} }));
 vi.mock("../features/threads/useThreadChipIcons", () => ({ useThreadChipIcons: () => new Map() }));
 vi.mock("../state/entities", () => ({
