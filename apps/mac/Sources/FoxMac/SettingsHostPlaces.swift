@@ -227,7 +227,9 @@ extension Settings {
     rows.section(name)
     let version = host.config["environment"]?["serverVersion"]?.string
     rows.item("Version", [version, host.target?.address].compactMap { $0 }.joined(separator: " · "))
+    hostState.polls = true
     if let phone = phoneServer(host) {
+      phoneMarks(rows, PhoneDevices(access: snapshot))
       rows.item("Phone or tablet", "Scan a code to use Fox in the browser of your phone.", controls: [
         host.button("Pair a phone or tablet", for: name, enabled: editable) { [weak self] in self?.pairPhone(phone) },
       ])
@@ -264,6 +266,15 @@ extension Settings {
           }
         },
       ])
+    }
+  }
+
+  func phoneMarks(_ rows: SettingsRows, _ list: PhoneDevices) {
+    for phone in list.devices.filter(workspace.isPhone).sorted(by: { $0.added > $1.added }).prefix(3) {
+      let check = PhoneMark.check(workspace.s)
+      check.setAccessibilityElement(true)
+      check.setAccessibilityLabel(NativeStrings.text(phone.phoneState))
+      rows.item(phone.phoneState, phone.name ?? "", controls: [check])
     }
   }
 
@@ -444,6 +455,8 @@ extension Settings {
       }
     #endif
     if let phone = phoneServer(host) {
+      hostState.polls = true
+      phoneMarks(rows, PhoneDevices(access: host.answer("subscribeAuthAccess")?["payload"]))
       rows.item("Mobile app", "Connect to your server from your phone or tablet.", controls: [
         host.button("Pair a phone or tablet", for: "Fox", enabled: host.can("access:write")) { [weak self] in self?.pairPhone(phone) },
       ])
@@ -1174,7 +1187,8 @@ struct SettingsClientRow {
         NativeStrings.format("Added %@", settingsMoment($0))
       }
       let address = client?["ipAddress"]?.string
-      let label = client?["label"]?.string ?? (os.map { $0 + (kind == "mobile" ? " phone" : "") } ?? "Client")
+      let device = PhoneDevices.Device(session)
+      let label = device.flatMap { $0.name == nil && $0.kind == .phone ? NativeStrings.text("Phone") : nil } ?? client?["label"]?.string ?? (os.map { $0 + (kind == "mobile" ? " phone" : "") } ?? "Client")
       return (session["sessionId"]?.string ?? "", label, [current ? NativeStrings.text("This device") : nil, system.isEmpty ? nil : system,
         address, used, signed].compactMap { $0 }.joined(separator: " · "), current)
     }.map { Self(id: $0.0, name: $0.1, detail: $0.2, current: $0.3) }
