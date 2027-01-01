@@ -356,7 +356,8 @@ private actor TerminalLaunchFixture: FoxServer, ProjectReader, TerminalProjectGi
   workspace.terminals = try JSONDecoder().decode([TerminalInfo].self, from: Data("""
     [{"threadId":"distance","terminalId":"term-1","cwd":"/sample/trail-map","label":"Terminal 1","status":"running"}]
     """.utf8))
-  workspace.requestPaneClose(first)
+  let host = try #require(workspace.panes[first])
+  host.close.performClick(nil)
   #expect(!workspace.leaves.contains(first))
   #expect(!workspace.isWorkspaceSplitOpen(.terminal))
   #expect(workspace.terminalCloseOffer?.count == 1)
@@ -366,7 +367,12 @@ private actor TerminalLaunchFixture: FoxServer, ProjectReader, TerminalProjectGi
   workspace.finishTerminalClose(undo: true)
   #expect(workspace.leaves.contains(first))
   #expect(await server.closed.isEmpty)
-  workspace.requestPaneClose(first)
+  workspace.layout()
+  let list = try #require(workspace.terminalDocks[first]).sessionMenu()
+  let row = try #require(list.items.compactMap { $0.representedObject as? WorkspaceMenuRowActions }.first)
+  let closeFromList = try #require(row.close as? ChatMenuItem)
+  closeFromList.invokeChatAction()
+  #expect(!workspace.leaves.contains(first) && workspace.terminalCloseOffer?.count == 1)
   workspace.finishTerminalClose()
   var events = server.closeRequests.stream.makeAsyncIterator()
   #expect(await events.next() == first.terminalRef)
@@ -510,14 +516,23 @@ private actor TerminalLaunchFixture: FoxServer, ProjectReader, TerminalProjectGi
   let chat = Pane.chat("distance")
   let normal = try #require(workspace.panes[chat]).frame
   let layout = workspace.tabs.layout
-  workspace.toggleZoom(first)
+  let host = try #require(workspace.panes[first])
+  host.zoom.performClick(nil)
   workspace.layout()
   #expect(workspace.panes[chat]?.isHidden == true && workspace.panes[second]?.isHidden == true)
   #expect(workspace.panes[first]?.frame == workspace.canvas.bounds)
   #expect(workspace.tabs.layout == layout)
-  workspace.toggleZoom(first)
+  let doubleClick = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: .zero,
+    modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 2, pressure: 1))
+  host.header.mouseDown(with: doubleClick)
   workspace.layout()
   #expect(workspace.panes[second]?.isHidden == false && workspace.panes[chat]?.frame == normal)
+  let menuZoom = try #require(workspace.paneMenu(first).item(withTitle: "Zoom pane") as? ChatMenuItem)
+  menuZoom.invokeChatAction()
+  #expect(workspace.effectiveZoom == first)
+  let terminal = try #require(host.content as? TerminalView)
+  #expect(terminal.prefixAction?("z") == true)
+  #expect(workspace.effectiveZoom == nil && workspace.tabs.layout == layout)
 }
 
 @Test @MainActor func exitedShellWithDraftKeepsItsPaneAndHistory() throws {

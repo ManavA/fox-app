@@ -117,7 +117,15 @@ private func visible(_ view: NSView) -> Bool {
   chat.acceptChatUpdate(.snapshot([.init(id: "prompt", role: .user, text: "alpha--beta",
     createdAt: .now)]))
   workspace.layoutSubtreeIfNeeded()
-  chat.showFind()
+  workspace.showCommandPalette()
+  let palette = try #require(workspace.palette)
+  palette.field.stringValue = "Find in current chat"
+  palette.search?(palette.field.stringValue)
+  let find = try #require(palette.choices.firstIndex { $0.title == "Find in current chat" })
+  #expect(!chat.finding)
+  palette.select(find)
+  palette.performSelection()
+  #expect(chat.finding)
   workspace.focus(workspace.selected)
   let editor = try #require(chat.findBar.field.currentEditor() as? NSTextView)
   #expect(!editor.isAutomaticTextReplacementEnabled)

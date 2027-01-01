@@ -160,10 +160,11 @@ struct SettingsPaletteParityTests {
 #endif
 
 extension SettingsPaletteParityTests {
-  @Test func nestedPaletteDispatchAndBack() {
+  @Test func nestedPaletteDispatchAndBack() throws {
     var didRun = false
     var didDismiss = false
     let palette = Palette(Style(Preferences(), offscreen: true), [
+      Command("Actions", "New chat"),
       Command("Actions", "New chat in...", next: {
         Palette.Level(prompt: "Search projects…", commands: [
           Command("Projects", "Example") { didRun = true },
@@ -172,12 +173,23 @@ extension SettingsPaletteParityTests {
       Command("Actions", "Open settings"),
     ], "Search commands")
     palette.dismiss = { didDismiss = true }
-    #expect(palette.choices.map(\.title) == ["New chat in...", "Open settings"])
-    palette.performSelection()
-    #expect(palette.field.placeholderString == "Search projects…")
-    #expect(!didDismiss)
-    palette.escape()
-    #expect(palette.choices.map(\.title) == ["New chat in...", "Open settings"])
+    palette.field.stringValue = "chat"
+    palette.filter()
+    let selected = try #require(palette.choices.firstIndex { $0.title == "New chat in..." })
+    #expect(selected > 0)
+    palette.select(selected)
+    let back = try #require(allViews(palette).compactMap { $0 as? ActionButton }
+      .first { $0.accessibilityLabel() == "Back" })
+    for goBack in [{ back.performClick(nil) }, { palette.escape() }] {
+      palette.performSelection()
+      #expect(palette.field.placeholderString == "Search projects…")
+      #expect(palette.field.stringValue.isEmpty)
+      #expect(!didDismiss)
+      goBack()
+      #expect(palette.field.stringValue == "chat")
+      #expect(palette.table.selectedRow == selected)
+      #expect(palette.choices.map(\.title) == ["New chat", "New chat in..."])
+    }
     palette.performSelection()
     palette.performSelection()
     #expect(didRun)

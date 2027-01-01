@@ -398,6 +398,14 @@ private final class ShownWindow: NSWindow {
   #expect(w.isWorkspaceSplitOpen(.files) && w.selected?.dockSurface == .files)
   try entry(.terminal).run()
   #expect(w.isWorkspaceSplitOpen(.terminal))
+  let other = Chat(id: "beside", projectID: "trail", title: "Another chat", status: .idle, updatedAt: .now)
+  w.update(.init(projects: w.shell.projects, chats: w.shell.chats + [other]))
+  w.focus(.chat("a"))
+  let beside = try #require(w.commandPaletteActions().first { $0.title == "Open beside..." }?.next?())
+  let otherChat = try #require(beside.commands.first { $0.group == "Chats" && $0.title == other.title })
+  let tab = w.tabs.active
+  otherChat.run()
+  #expect(w.tabs.active == tab && w.leaves.contains(.chat("a")) && w.leaves.contains(.chat(other.id)))
 }
 
 @Test @MainActor func theDatabasePaneHasOneNameEverywhere() throws {

@@ -898,7 +898,7 @@ func messageCopyFitsTheReservedFooter(_ role: ChatMessage.Role) throws {
   #expect(page.appearance?.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
 }
 
-@Test @MainActor func emptyWorkspaceShowsProjectActionsBeforeOpeningDraft() {
+@Test @MainActor func emptyWorkspaceShowsProjectActionsBeforeOpeningDraft() throws {
   let app = Application(server: FixtureServer(), live: false)
   let workspace = app.workspace
   workspace.update(ShellState())
@@ -908,8 +908,15 @@ func messageCopyFitsTheReservedFooter(_ role: ChatMessage.Role) throws {
   workspace.layoutSubtreeIfNeeded()
   let controls = allViews(workspace.canvas).compactMap { $0 as? ActionButton }
   #expect(controls.contains { $0.title == "Add project" && !$0.isHiddenOrHasHiddenAncestor })
-  #expect(controls.contains { $0.title == "Chat without a project" && !$0.isHiddenOrHasHiddenAncestor })
+  let heading = try #require(allViews(workspace.canvas).compactMap { $0 as? NSTextField }
+    .first { $0.stringValue == "Add a project" && !$0.isHiddenOrHasHiddenAncestor })
+  let headingFrame = workspace.canvas.convert(heading.bounds, from: heading)
+  #expect(heading.alignment == .center && abs(headingFrame.midX - workspace.canvas.bounds.midX) <= 1)
+  let scratch = try #require(controls.first { $0.title == "Chat without a project" && !$0.isHiddenOrHasHiddenAncestor })
   #expect(workspace.primary == nil)
+  scratch.performClick(nil)
+  let draft = try #require(workspace.focused)
+  #expect(draft.draft.newChat != nil && draft.offersScratch)
 }
 
 @Test @MainActor func firstRunOffersClassicAsASeparatePersistentTheme() throws {
