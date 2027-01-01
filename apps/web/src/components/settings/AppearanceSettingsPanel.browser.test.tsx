@@ -1,5 +1,6 @@
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { readGhosttyLook } from "@t3tools/shared/terminalLook";
+import { APP_THEMES } from "@t3tools/shared/themeCollection";
 import { expect, it } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
@@ -104,6 +105,17 @@ it("filters themes, changes only the requested appearance, and resets theme and 
     __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
     setTheme(previous.theme);
     setAppearanceMode(previous.appearanceMode);
+  }
+});
+
+it("finds every bundled theme by its name", async () => {
+  await using _screen = await render(<AppearanceFixture />);
+  const search = page.getByRole("searchbox", { name: "Search themes" });
+  const picker = page.getByRole("radiogroup", { name: "Theme", exact: true });
+  for (const { label } of APP_THEMES) {
+    await search.fill(label.toLowerCase());
+    await expect.element(picker.getByRole("radio", { name: label, exact: true })).toBeVisible();
+    expect(picker.getByRole("radio").elements().length, label).toBeLessThan(APP_THEMES.length);
   }
 });
 
