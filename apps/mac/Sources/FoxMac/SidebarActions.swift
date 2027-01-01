@@ -144,6 +144,7 @@ extension Workspace {
   var sidebarActionChats: [Chat] {
     let selection = sidebar.selectedChats
     if window?.firstResponder === sidebar.table, !selection.isEmpty { return selection }
+    if owner?.cover != nil { return [] }
     return contextChat.map { [$0] } ?? []
   }
 

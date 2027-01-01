@@ -811,7 +811,7 @@ import FoxKit
       }
       items.append(
         Command(group, title, key, flags) { [weak self] in
-          guard let self else { return }
+          guard let self, mayRun(group, title) else { return }
           action(self, self.workspace)
         })
     }
@@ -959,6 +959,8 @@ import FoxKit
       if NSApp.currentEvent?.isKeyRepeat == true { return }
       if let key = NSApp.keyWindow, key !== a.main {
         key.performClose(nil)
+      } else if a.main.contentView !== w {
+        if let page = a.root.tour.page { page.pressedClose() } else { a.main.close() }
       } else if w.palette != nil {
         w.hidePalette()
       } else if w.overlay {

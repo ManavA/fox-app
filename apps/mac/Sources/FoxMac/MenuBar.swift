@@ -220,6 +220,12 @@ extension Application: NSMenuItemValidation {
   }
 
   func menuState(_ title: String) -> MenuState {
+    var state = ownMenuState(title)
+    if let command = workspace.commands.first(where: { $0.title == title }), !mayRun(command.group, title) { state.enabled = false }
+    return state
+  }
+
+  private func ownMenuState(_ title: String) -> MenuState {
     let w = workspace, chat = w.focused
     let chats = w.sidebarActionChats
     func snoozed(_ chat: Chat) -> Bool { chat.isAsleep }

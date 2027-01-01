@@ -87,7 +87,7 @@ import AppKit
     if content.isList { scroll.contentView.scroll(to: NSPoint(x: 0, y: place)) }
   }
 
-  private func pressedClose() {
+  func pressedClose() {
     switch content {
     case .ask, .changes: tour.skip()
     case .last: tour.finish()
