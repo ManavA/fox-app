@@ -149,7 +149,8 @@ it("marks only what came with the update, and what the person has seen", async (
   finishFeature("memory");
   await using _app = await open("/walkthrough");
   const item = (id: string) => document.querySelector(`[data-feature="${id}"]`);
-  await vi.waitFor(() => expect(item("commander")?.textContent).toContain("New"));
+  await vi.waitFor(() => expect(item("outside-agents")?.textContent).toContain("New"));
+  expect(item("commander")?.textContent).not.toContain("New");
   expect(item("memory")?.querySelector('[aria-label="Seen"]')).not.toBeNull();
   expect(item("race")?.textContent).not.toContain("New");
 });
