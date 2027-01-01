@@ -210,6 +210,7 @@ function makeScheduledTaskDepsLayer(options: ScheduledTaskDepsOptions = {}) {
         layerConfig,
         layerProjectService,
         layerWorkspacePaths,
+        layerServerSettings,
         layerGit,
         layerGitWorkflow,
         layerNode,
