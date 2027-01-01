@@ -52192,6 +52192,48 @@
         "zh": { "stringUnit": { "state": "translated", "value": "从未运行" } }
       }
     },
+    "Submitting message": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Nachricht wird gesendet" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Enviando el mensaje" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Envoi du message" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "メッセージを送信しています" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "메시지 제출 중" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Przesyłanie wiadomości" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Enviando a mensagem" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Отправка сообщения" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Skickar meddelande" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "正在发送消息" } }
+      }
+    },
+    "Preparing folder copy": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Worktree wird vorbereitet" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Preparando el worktree" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Préparation du worktree" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ワークツリーを準備しています" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "워크트리 준비 중" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Przygotowywanie worktree" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Preparando o worktree" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Подготовка рабочего дерева" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Förbereder worktree" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "正在准备工作树" } }
+      }
+    },
+    "Sending when ready": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Wird gesendet, sobald bereit" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Se enviará cuando esté listo" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Envoi dès que prêt" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "準備ができたら送信" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "준비되면 전송" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Wysyłanie, gdy gotowe" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Enviando quando estiver pronto" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Отправка по готовности" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Skickar när det är klart" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "就绪后发送" } }
+      }
+    },
     "Retry upload": {
       "localizations": {
         "de": { "stringUnit": { "state": "translated", "value": "Upload wiederholen" } },

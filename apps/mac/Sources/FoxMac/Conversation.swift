@@ -322,8 +322,8 @@ final class Conversation: Surface, NSTextViewDelegate {
   let attach, send, stop: ActionButton
   lazy var draftSendArrow = NSImageView()
   lazy var draftSendSpinner = WorkingSign()
-  private var draftSendBusy: Bool {
-    draft.newChat != nil && (draft.sending || draft.sendHeld || draft.heldAttachmentSend != nil)
+  private var sendBusy: Bool {
+    draft.sending || draft.sendHeld || draft.heldAttachmentSend != nil
   }
   private lazy var draftSendImage: NSImage = {
     let image = NSImage(size: NSSize(width: 14, height: 14), flipped: false) { _ in
@@ -1024,18 +1024,18 @@ final class Conversation: Surface, NSTextViewDelegate {
     sendingStatus.stringValue = online ? status ?? "" : ""
     if escapeArmed, hint.isHidden, runStatus.isHidden { sendingStatus.stringValue = NativeStrings.text("Esc again to stop") }
     sendingStatus.isHidden = sendingStatus.stringValue.isEmpty
-    let draftSendStatus = draftSendBusy
-      ? (draft.sendHeld || draft.heldAttachmentSend != nil ? "Sending when ready" : "Submitting message") : nil
     let action = draft.pendingLaunch ? "Retry first message"
       : draft.queueEdit != nil ? "Update queued message" : sendQueues ? "Queue message" : working ? "Steer message"
       : draft.newChat != nil ? "Send message" : "Submit message"
-    let label = draftSendStatus ?? status ?? (approval ? "Decline and send" : action)
+    let label = status ?? (approval ? "Decline and send" : action)
     send.setAccessibilityLabel(label)
     let explains = working && label == action && draft.queueEdit == nil && !draft.pendingLaunch
-    send.toolTip = draft.pendingLaunch ? draftRetry.toolTip : !explains ? label
+    send.toolTip = draft.pendingLaunch && !sendBusy ? draftRetry.toolTip : !explains ? label
       : followUpBehavior == .steer ? "Click to steer, \u{2318}-click to queue" : "Click to queue, \u{2318}-click to steer"
-    if draft.newChat == nil { send.image = s.symbol(sendQueues && !approval ? "text.append" : "arrow.up", size: 15)?
-      .withSymbolConfiguration(.init(pointSize: 15, weight: .semibold)) }
+    if draft.newChat == nil {
+      send.image = sendBusy ? nil : s.symbol(sendQueues && !approval ? "text.append" : "arrow.up", size: 15)?
+        .withSymbolConfiguration(.init(pointSize: 15, weight: .semibold))
+    }
     #if !FOX_STORE
       chatActions.isHidden = true
     #endif
@@ -1051,7 +1051,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   private func paintSend(hovering: Bool, pressing: Bool) {
     let arrow = s.symbol("arrow.up", size: 15)?
       .withSymbolConfiguration(.init(pointSize: 15, weight: .semibold))
-    let busy = draftSendBusy && !send.isHidden
+    let busy = sendBusy && !send.isHidden
     draftSendSpinner.isHidden = !busy
     draftSendSpinner.tint = s.muted
     draftSendArrow.isHidden = draft.newChat == nil || send.isEnabled || send.isHidden || busy
@@ -1066,7 +1066,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       draftSendArrow.contentTintColor = s.muted.readable(on: [fill], minimum: s.dark ? 4.8 : 4.5)
       return
     }
-    if !working, send.image == nil { send.image = arrow }
+    if !working, !busy, send.image == nil { send.image = arrow }
     let disabledFill = s.composerSurface.mixed(toward: s.text, amount: 0.12)
     let fill = !send.isEnabled ? disabledFill
       : pressing ? s.accent : hovering ? s.sendHover : s.accent
@@ -1712,8 +1712,8 @@ final class Conversation: Surface, NSTextViewDelegate {
       y - 2, Measures.sendSize, Measures.sendSize)
     if draft.newChat != nil {
       composer.put(draftSendArrow, send.frame.midX - 7, send.frame.midY - 7, 14, 14)
-      composer.put(draftSendSpinner, send.frame.midX - 8, send.frame.midY - 8, 16, 16)
     }
+    composer.put(draftSendSpinner, send.frame.midX - 8, send.frame.midY - 8, 16, 16)
     composer.put(sendOptions, w - 34, y, 25, actionHeight)
     composer.put(resumeButton, w - Measures.composerResumeWidth - Measures.composerActionInset, y,
       Measures.composerResumeWidth, actionHeight)

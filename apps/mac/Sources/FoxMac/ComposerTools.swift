@@ -81,7 +81,7 @@ extension Conversation {
     if !mayReply { return .readOnly }
     if stoppingRun { return .stopping }
     if draft.sendHeld || draft.heldAttachmentSend != nil { return .waiting }
-    if draft.sending && draft.newChat?.worktree == true && draft.newChat?.worktreePath == nil { return .preparingWorktree }
+    if draft.sending && draft.newChat?.preparesNewWorktree == true { return .preparingWorktree }
     if draft.sending { return .sending }
     return nil
   }

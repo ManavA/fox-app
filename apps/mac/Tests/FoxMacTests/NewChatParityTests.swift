@@ -134,6 +134,40 @@ import Testing
     #expect(!words.contains("Loading branches…"))
   }
 
+  @Test func checkoutMenuIdentifiesCurrentFolderAndLocksNewCopiesWhileSending() throws {
+    let (_, chat) = try draft()
+    chat.draftBranchName = "map-legend"
+    let menu = chat.draftCheckoutMenu()
+    let folder = try #require(menu.item(withTitle: "Project folder"))
+    let copy = try #require(menu.item(withTitle: "New folder copy"))
+    #expect(folder.image != nil && copy.image != nil)
+    if #available(macOS 14.4, *) { #expect(folder.subtitle == "map-legend") }
+    chat.draft.sending = true
+    chat.refresh()
+    #expect(chat.draftCheckoutMenu().item(withTitle: "New folder copy")?.isEnabled == false)
+  }
+
+  @Test func sendControlShowsFolderPreparationAndExistingChatSubmission() throws {
+    let (_, draft) = try draft()
+    draft.draft.newChat?.worktree = true
+    draft.draft.sending = true
+    draft.refresh()
+    draft.layout()
+    #expect(draft.send.accessibilityLabel() == NativeStrings.text("Preparing folder copy"))
+    #expect(draft.send.toolTip == NativeStrings.text("Preparing folder copy"))
+
+    let preferences = Preferences()
+    let chat = Conversation("chat", Draft(preferences), preferences, FixtureServer(), live: false)
+    chat.frame.size = NSSize(width: 900, height: 600)
+    chat.replaceComposerPrompt("Update the notes.")
+    chat.draft.sending = true
+    chat.refresh()
+    chat.layout()
+    #expect(chat.send.accessibilityLabel() == NativeStrings.text("Submitting message"))
+    #expect(!chat.send.isHidden && chat.send.image == nil)
+    #expect(!chat.draftSendSpinner.isHidden && chat.draftSendSpinner.superview === chat.composer)
+  }
+
   @Test func theDraftSaysThatAFolderCopyComesWithTheMessage() throws {
     let (_, chat) = try draft()
     #expect(chat.checkoutExplanation.isHidden)
