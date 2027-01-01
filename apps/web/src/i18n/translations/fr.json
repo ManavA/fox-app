@@ -12732,7 +12732,6 @@
   "8536c096408c9e01": "Modifier",
   "7323d4816baaeadb": "Un dossier portant ce nom existe déjà ici.",
   "d9b97af45f4735f3": "Utilisez une lettre ou un chiffre dans le nom, sans barre oblique.",
-  "e66353e3dd4f3057": "Fox ne peut pas écrire dans ce dossier.",
   "4468937317a03804": "Git n’est pas installé sur cet ordinateur.",
   "d21025523fd8fe84": "Le projet n’a pas pu être créé.",
   "d8865a052fc68f70": [["count", "plural", { "one": ["Contrôles de l’appareil utilisés ", ["count"], " fois"], "other": ["Contrôles de l’appareil utilisés ", ["count"], " fois"] }]],
@@ -16065,5 +16064,15 @@
   "6a0f6f840964ee65": ["Réglages : ", ["name"]],
   "f0783478f2650c05": "Rechercher partout",
   "10de62a81746e626": "Rechercher partout",
-  "8255fc321086e525": "Actions et réglages"
+  "8255fc321086e525": "Actions et réglages",
+  "b746ff89419e03ef": "Nouveau dossier",
+  "719640513fa57905": ["Fox ne peut pas créer de dossiers dans ", ["folder"], " sur ", ["computer"], "."],
+  "38f008afa171d43f": [["computer"], " est hors ligne."],
+  "05794150e12239fb": "Configurer Git",
+  "ff5cb9c81c92c931": "Le disque de cet ordinateur est plein.",
+  "cdc1b015653e531a": ["Fox ne peut pas écrire dans ", ["folder"], " sur ", ["computer"], "."],
+  "a22d5ee0a502acac": "Choisissez un autre nom de dossier.",
+  "457c071d3ea26595": "Créer un dépôt privé",
+  "f5d48c035d4c2fc2": "Créer un dossier pour un nouveau projet",
+  "052cfecdebf6081d": "Nouveau dossier"
 }

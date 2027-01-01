@@ -1,4 +1,5 @@
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProjectCreateNewError } from "@t3tools/contracts/project";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
@@ -18,14 +19,14 @@ vi.mock("~/state/environments", async (importOriginal) => ({
   usePrimaryEnvironmentId: () => null,
 }));
 
-const computer = (id: string, label: string, newProjectsRoot: string) =>
+const computer = (id: string, label: string, newProjectsRoot: string, modern = false) =>
   ({
     environmentId: EnvironmentId.make(id),
     label,
     connection: { phase: "connected" },
     serverConfig: {
       newProjectsRoot,
-      environment: { capabilities: {} },
+      environment: { capabilities: { projectFolderCreation: modern } },
       settings: { addProjectBaseDirectory: "" },
     },
   }) as unknown as EnvironmentPresentation;
@@ -40,6 +41,7 @@ it("closes once the project is made, but never the form of another chat", async 
   vi.mocked(useNewProject).mockReturnValue((() => made.promise) as never);
   const form = (
     <NewProjectForm
+      draftRequest
       preferredEnvironmentId={null}
       onCreated={async () => undefined}
       onBack={() => undefined}
@@ -85,4 +87,60 @@ it("names the computer of the folder and makes the project there", async () => {
     expect.any(Function),
     expect.any(Function),
   );
+});
+
+it("creates a literal folder without Git when Git is turned off", async () => {
+  vi.mocked(useEnvironments).mockReturnValue({
+    environments: [computer("desk", "Desk", "/desk/projects", true)],
+  } as unknown as ReturnType<typeof useEnvironments>);
+  const create = vi.fn(async () => false);
+  vi.mocked(useNewProject).mockReturnValue(create as never);
+  await using screen = await render(
+    <NewProjectForm
+      preferredEnvironmentId={EnvironmentId.make("desk")}
+      onCreated={async () => undefined}
+      onBack={() => undefined}
+    />,
+  );
+  await screen.getByRole("textbox", { name: "Project name" }).fill("Café notes");
+  await screen.getByRole("checkbox", { name: "Set up Git" }).click();
+  await screen.getByRole("button", { name: "Create" }).click();
+  expect(create).toHaveBeenCalledWith(
+    { environmentId: "desk", name: "Café notes", publishTo: null, initializeGit: false },
+    expect.any(Function),
+    expect.any(Function),
+  );
+});
+
+it("shows the folder and computer when a folder cannot be created", async () => {
+  const id = EnvironmentId.make("desk");
+  vi.mocked(useEnvironments).mockReturnValue({
+    environments: [computer(id, "Desk", "/desk/projects", true)],
+  } as unknown as ReturnType<typeof useEnvironments>);
+  vi.mocked(useNewProject).mockReturnValue(async (_input, _open, onError) => {
+    onError?.(
+      new ProjectCreateNewError({
+        reason: "no-permission",
+        message: "Permission denied",
+        folder: "/desk/projects/Notes",
+      }),
+    );
+    return false;
+  });
+  await using screen = await render(
+    <NewProjectForm
+      preferredEnvironmentId={id}
+      onlyEnvironment
+      initialName="Notes"
+      onCreated={async () => undefined}
+      onBack={() => undefined}
+    />,
+  );
+  await screen.getByRole("button", { name: "Create" }).click();
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("Fox cannot write to /desk/projects/Notes on Desk.");
+  await expect
+    .element(screen.getByRole("textbox", { name: "Project name" }))
+    .not.toHaveAttribute("aria-invalid", "true");
 });

@@ -12825,7 +12825,6 @@
   "8536c096408c9e01": "Ändern",
   "7323d4816baaeadb": "Hier gibt es schon einen Ordner mit diesem Namen.",
   "d9b97af45f4735f3": "Der Name braucht einen Buchstaben oder eine Zahl und darf keinen Schrägstrich enthalten.",
-  "e66353e3dd4f3057": "Fox darf in diesen Ordner nicht schreiben.",
   "4468937317a03804": "Git ist auf diesem Computer nicht installiert.",
   "d21025523fd8fe84": "Das Projekt konnte nicht erstellt werden.",
   "d8865a052fc68f70": [["count", "plural", { "one": ["Gerätesteuerung ", ["count"], "-mal verwendet"], "other": ["Gerätesteuerung ", ["count"], "-mal verwendet"] }]],
@@ -16190,5 +16189,15 @@
   "6a0f6f840964ee65": ["Einstellungen: ", ["name"]],
   "f0783478f2650c05": "Überall suchen",
   "10de62a81746e626": "Überall suchen",
-  "8255fc321086e525": "Aktionen und Einstellungen"
+  "8255fc321086e525": "Aktionen und Einstellungen",
+  "b746ff89419e03ef": "Neuer Ordner",
+  "719640513fa57905": ["Fox kann in ", ["folder"], " auf ", ["computer"], " keine Ordner erstellen."],
+  "38f008afa171d43f": [["computer"], " ist offline."],
+  "05794150e12239fb": "Git einrichten",
+  "ff5cb9c81c92c931": "Der Datenträger dieses Computers ist voll.",
+  "cdc1b015653e531a": ["Fox kann auf ", ["computer"], " nicht in ", ["folder"], " schreiben."],
+  "a22d5ee0a502acac": "Wähle einen anderen Ordnernamen.",
+  "457c071d3ea26595": "Privates Repository erstellen",
+  "f5d48c035d4c2fc2": "Einen Ordner für ein neues Projekt erstellen",
+  "052cfecdebf6081d": "Neuer Ordner"
 }

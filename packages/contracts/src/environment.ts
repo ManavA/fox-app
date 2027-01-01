@@ -303,6 +303,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   samplePlan: Schema.optionalKey(Schema.Boolean),
   /** `projects.createNew` takes `parentPath` and `exactName`. */
   newProjectPlace: Schema.optionalKey(Schema.Boolean),
+  projectFolderCreation: Schema.optionalKey(Schema.Boolean),
   /** Server saves and runs scheduled task `gateScript`; older servers ignore it. */
   scheduledTaskGateScripts: Schema.optionalKey(Schema.Boolean),
   /** Server saves `whenAsleep` for scheduled tasks and answers `scheduledTasks.history`. */

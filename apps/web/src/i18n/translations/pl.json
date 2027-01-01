@@ -13502,7 +13502,6 @@
   "8536c096408c9e01": "Zmień",
   "7323d4816baaeadb": "Folder o tej nazwie już tu jest.",
   "d9b97af45f4735f3": "Użyj w nazwie litery lub cyfry, bez ukośnika.",
-  "e66353e3dd4f3057": "Fox nie może zapisywać w tym folderze.",
   "4468937317a03804": "Git nie jest zainstalowany na tym komputerze.",
   "d21025523fd8fe84": "Nie udało się utworzyć projektu.",
   "d8865a052fc68f70": [["count", "plural", { "few": ["Użyto sterowania urządzeniem ", ["count"], " razy"], "many": ["Użyto sterowania urządzeniem ", ["count"], " razy"], "one": ["Użyto sterowania urządzeniem ", ["count"], " raz"], "other": ["Użyto sterowania urządzeniem ", ["count"], " razy"] }]],
@@ -16948,5 +16947,15 @@
   "6a0f6f840964ee65": ["Ustawienia: ", ["name"]],
   "f0783478f2650c05": "Szukaj wszędzie",
   "10de62a81746e626": "Szukaj wszędzie",
-  "8255fc321086e525": "Działania i ustawienia"
+  "8255fc321086e525": "Działania i ustawienia",
+  "b746ff89419e03ef": "Nowy folder",
+  "719640513fa57905": ["Fox nie może tworzyć folderów w ", ["folder"], " na komputerze ", ["computer"], "."],
+  "38f008afa171d43f": ["Komputer ", ["computer"], " jest offline."],
+  "05794150e12239fb": "Skonfiguruj Git",
+  "ff5cb9c81c92c931": "Na dysku tego komputera nie ma wolnego miejsca.",
+  "cdc1b015653e531a": ["Fox nie może zapisywać w ", ["folder"], " na komputerze ", ["computer"], "."],
+  "a22d5ee0a502acac": "Wybierz inną nazwę folderu.",
+  "457c071d3ea26595": "Utwórz prywatne repozytorium",
+  "f5d48c035d4c2fc2": "Utwórz folder dla nowego projektu",
+  "052cfecdebf6081d": "Nowy folder"
 }

@@ -1,6 +1,6 @@
 import { sourceHighlightLanguage } from "@t3tools/client-runtime/highlighting-extensions";
 import { toolCallDiff } from "../../lib/toolCallDiff";
-import { StepDiff } from "./DiffFence";
+import { StepDiff } from "./DiffFence.tsx";
 import { stepDiffLines } from "./diffFence";
 import { T, Var, useGT, useMessages } from "gt-react";
 import { systemNoticeLabel } from "@t3tools/client-runtime/contract-labels";

@@ -22,6 +22,7 @@ import { CommandPaletteContent } from "../CommandPaletteContent";
 import { useEnvironmentLookups, useSortedProjectGroups } from "../CommandPaletteLookups";
 import { buildNewThreadInProjectItems } from "../CommandPaletteProjectItems";
 import { CommandPaletteResults } from "../CommandPaletteResults";
+import { NewProjectButton } from "../newProject/NewProjectButton";
 import { isProjectPinShortcut } from "../ProjectPinButton";
 import { CommandDialog, CommandDialogPopup } from "../ui/command";
 import { toastManager } from "../ui/toast";
@@ -138,9 +139,18 @@ export function ThreadProjectPicker(props: {
           autoHighlight="always"
           footerActionLabel={gt`Move`}
           footerTrailing={
-            <span className="text-muted-foreground text-xs">
-              <T>Files don't move</T>
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="text-muted-foreground text-xs">
+                <T>Files don't move</T>
+              </span>
+              <NewProjectButton
+                environmentId={thread.environmentId}
+                onCreated={({ projectId }) => {
+                  props.onClose();
+                  void moveTo(projectId);
+                }}
+              />
+            </div>
           }
           inputProps={{
             dir: "ltr",

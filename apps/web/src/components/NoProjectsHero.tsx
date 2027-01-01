@@ -52,6 +52,7 @@ export function NoProjectsHero() {
                 {isNaming ? (
                   <div className="mt-6">
                     <NewProjectForm
+                      draftRequest
                       preferredEnvironmentId={primaryEnvironmentId}
                       onCreated={async (ref) => {
                         await openProjectDraft(ref);

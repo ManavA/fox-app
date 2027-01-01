@@ -204,6 +204,8 @@ import { useBotHosts, useBots, useOpenBotChat } from "./bots/useBots";
 import { useCommanderEnvironment, useOpenCommander } from "./commander/useCommanderChat";
 import { useStartTriage } from "../hooks/useStartTriage";
 import { pickTriageEnvironment } from "@t3tools/client-runtime/state/triage-target";
+import { NewProjectForm } from "./newProject/NewProjectForm";
+import { supportsProjectFolders } from "./newProject/newProjectPlace";
 import { useNewProject } from "../hooks/useNewProject";
 import { useHelpItems } from "./help/useHelpItems";
 import { useSetEnvironmentPinned } from "../hooks/useEnvironmentPin";
@@ -249,6 +251,7 @@ import {
   hasUnrepresentableProjectPathWhitespace,
   isUnsupportedWindowsProjectPath,
   resolveProjectPathForDispatch,
+  getBrowseParentPath,
 } from "@t3tools/client-runtime/state/projects";
 import { resolvePastedPath } from "@t3tools/shared/path";
 import {
@@ -748,6 +751,9 @@ function OpenCommandPaletteDialog(props: {
   const [newProjectFlow, setNewProjectFlow] = useState<{
     readonly environmentId: EnvironmentId;
     readonly sourcesEnvironmentId: EnvironmentId | null;
+    readonly usesSharedForm: boolean;
+    readonly initialName?: string;
+    readonly initialParentPath?: string | null;
   } | null>(null);
   const [newProjectPublishes, setNewProjectPublishes] = useState(false);
   const [newProjectPublishKind, setNewProjectPublishKind] =
@@ -809,6 +815,7 @@ function OpenCommandPaletteDialog(props: {
         : useComposerDraftStore.getState().getDraftSession(addProjectDraftId)?.group;
     return group ? handleNewThread(projectRef, { group }) : handleNewThread(projectRef);
   };
+  const sharedProjectOpen = useRef<ReturnType<typeof captureProjectOpen> | null>(null);
   const openSyncedProject = async (
     projectRef: ScopedProjectRef,
     project: EnvironmentProject | null,
@@ -1381,6 +1388,11 @@ function OpenCommandPaletteDialog(props: {
     environments.find((environment) => environment.environmentId === environmentId)?.serverConfig
       ?.newProjectsRoot ?? null;
 
+  const offersProjectFolders = (environmentId: EnvironmentId | null) =>
+    supportsProjectFolders(
+      environments.find((environment) => environment.environmentId === environmentId)?.serverConfig,
+    );
+
   const offeredProvidersFor = (environmentId: EnvironmentId | null) =>
     environments.find((environment) => environment.environmentId === environmentId)?.serverConfig
       ?.settings.offeredSourceControlProviders;
@@ -1388,10 +1400,21 @@ function OpenCommandPaletteDialog(props: {
   const startNewProject = (
     environmentId: EnvironmentId,
     sourcesEnvironmentId: EnvironmentId | null,
+    initialFolderPath?: string,
   ): void => {
     setAddProjectEnvironmentId(environmentId);
     setAddProjectCloneFlow(null);
-    setNewProjectFlow({ environmentId, sourcesEnvironmentId });
+    setNewProjectFlow({
+      environmentId,
+      sourcesEnvironmentId,
+      usesSharedForm: offersProjectFolders(environmentId),
+      ...(initialFolderPath === undefined
+        ? {}
+        : {
+            initialName: inferProjectTitleFromPath(initialFolderPath),
+            initialParentPath: getBrowseParentPath(initialFolderPath.replace(/[\\/]+$/, "")),
+          }),
+    });
     setNewProjectPublishes(false);
     setNewProjectPublishKind(null);
     pushPaletteView({
@@ -1444,8 +1467,10 @@ function OpenCommandPaletteDialog(props: {
         kind: "action",
         value: `action:add-project:${environmentId}:new`,
         searchTerms: ["new project", "create", "empty", "repository", "git init"],
-        title: gt`New project`,
-        description: gt`Start a new Git repository from a name`,
+        title: offersProjectFolders(environmentId) ? gt`New folder` : gt`New project`,
+        description: offersProjectFolders(environmentId)
+          ? gt`Create a folder for a new project`
+          : gt`Start a new Git repository from a name`,
         icon: <FolderGit2Icon className={ITEM_ICON_CLASS} />,
         keepOpen: true,
         run: async () => {
@@ -3155,7 +3180,7 @@ function OpenCommandPaletteDialog(props: {
         projectId,
         title: inferProjectTitleFromPath(cwd),
         workspaceRoot: cwd,
-        createWorkspaceRootIfMissing: true,
+        createWorkspaceRootIfMissing: !offersProjectFolders(input.environmentId),
         defaultModelSelection: null,
       },
     });
@@ -3653,7 +3678,11 @@ function OpenCommandPaletteDialog(props: {
     startAddProjectSourceSelection(environmentId);
   };
   const switchNewProjectEnvironment = (environmentId: EnvironmentId) => {
-    setNewProjectFlow((flow) => (flow === null ? flow : { ...flow, environmentId }));
+    setNewProjectFlow((flow) =>
+      flow === null
+        ? flow
+        : { ...flow, environmentId, usesSharedForm: offersProjectFolders(environmentId) },
+    );
     setAddProjectEnvironmentId(environmentId);
   };
   const selectedNewProjectEnvironment =
@@ -3851,7 +3880,13 @@ function OpenCommandPaletteDialog(props: {
       : null;
   const submitTypedFolder = () => {
     if (typedMatch !== null) void browseTo(typedMatch.name);
-    else void submitBrowseFolder(resolvedAddProjectPath);
+    else if (
+      willCreateProjectPath &&
+      browseEnvironmentId &&
+      offersProjectFolders(browseEnvironmentId)
+    ) {
+      startNewProject(browseEnvironmentId, null, resolvedAddProjectPath);
+    } else void submitBrowseFolder(resolvedAddProjectPath);
   };
   const useMetaForMod = isMacPlatform(navigator.platform);
   const submitModifierLabel = useMetaForMod ? "\u2318" : "Ctrl";
@@ -3865,7 +3900,9 @@ function OpenCommandPaletteDialog(props: {
             ? gt`Create & Clone`
             : gt`Clone`
           : willCreateProjectPath
-            ? gt`Create & Add`
+            ? offersProjectFolders(browseEnvironmentId)
+              ? gt`New folder`
+              : gt`Create & Add`
             : gt`Add`;
   const addShortcutLabel = hasHighlightedBrowseItem ? `${submitModifierLabel} Enter` : "Enter";
   const hasHighlightedNewProjectItem = useStore(
@@ -4395,6 +4432,69 @@ function OpenCommandPaletteDialog(props: {
     </span>
   ) : null;
 
+  if (newProjectFlow?.usesSharedForm) {
+    const closeProjectView = captureProjectViewClose();
+    return (
+      <div className="space-y-3 px-4 py-4">
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            aria-label={gt`Back`}
+            onClick={popView}
+          >
+            <ArrowLeftIcon />
+          </Button>
+          <h2 className="text-sm font-medium">
+            <T>New folder</T>
+          </h2>
+        </div>
+        <NewProjectForm
+          preferredEnvironmentId={newProjectFlow.environmentId}
+          onlyEnvironment
+          initialName={newProjectFlow.initialName ?? ""}
+          {...(newProjectFlow.initialParentPath
+            ? { initialParentPath: newProjectFlow.initialParentPath }
+            : {})}
+          publishTo={newProjectPublishes ? newProjectPublishTarget : null}
+          onBack={popView}
+          onCreate={() => {
+            const opening = captureProjectOpen();
+            sharedProjectOpen.current = opening;
+            return opening;
+          }}
+          onCreated={async (ref, project) => {
+            const opening = sharedProjectOpen.current;
+            if (opening) await openSyncedProject(ref, project, opening);
+          }}
+          onMade={closeProjectView}
+          options={
+            newProjectPublishTarget ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-2 text-sm">
+                  <Checkbox
+                    checked={newProjectPublishes}
+                    onCheckedChange={setNewProjectPublishes}
+                  />
+                  <T>Create private repository</T>
+                </label>
+                {newProjectPublishTargets.length > 1 ? (
+                  <NewProjectPublishHostPicker
+                    disabled={false}
+                    targets={newProjectPublishTargets}
+                    value={newProjectPublishTarget.definition.kind}
+                    onValueChange={setNewProjectPublishKind}
+                  />
+                ) : null}
+              </div>
+            ) : null
+          }
+        />
+      </div>
+    );
+  }
+
   return (
     <CommandPaletteContent
       key={`${viewStack.length}-${browseGeneration}-${isBrowsing}-${newProjectFlow ? "new-project" : (addProjectCloneFlow?.step ?? "none")}`}
@@ -4472,11 +4572,16 @@ function OpenCommandPaletteDialog(props: {
       canSubmitBrowsePath &&
       workspaceFolder === null &&
       browseAccessError === null &&
-      !isBrowsePending ? (
+      !isBrowsePending &&
+      (typedMatch === null || !offersProjectFolders(browseEnvironmentId)) ? (
         <LocalFolderSummary
           path={resolvedAddProjectPath}
           creates={typedMatch !== null || willCreateProjectPath}
-          onAdd={() => void submitBrowseFolder(resolvedAddProjectPath)}
+          onAdd={
+            offersProjectFolders(browseEnvironmentId)
+              ? submitTypedFolder
+              : () => void submitBrowseFolder(resolvedAddProjectPath)
+          }
         />
       ) : null}
       {addProjectCloneFlow?.step === "confirm" ? (

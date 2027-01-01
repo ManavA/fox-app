@@ -12341,7 +12341,6 @@
   "8536c096408c9e01": "Change",
   "7323d4816baaeadb": "A folder with this name is already here.",
   "d9b97af45f4735f3": "Use a letter or a number in the name, and no slash.",
-  "e66353e3dd4f3057": "Fox may not write in this folder.",
   "4468937317a03804": "Git is not installed on this computer.",
   "d21025523fd8fe84": "The project could not be made.",
   "d8865a052fc68f70": [["count", "plural", { "one": ["Used device controls ", ["count"], " time"], "other": ["Used device controls ", ["count"], " times"] }]],
@@ -15405,5 +15404,15 @@
   "6a0f6f840964ee65": ["Settings: ", ["name"]],
   "f0783478f2650c05": "Search everywhere",
   "10de62a81746e626": "Search everywhere",
-  "8255fc321086e525": "Actions and settings"
+  "8255fc321086e525": "Actions and settings",
+  "b746ff89419e03ef": "New folder",
+  "719640513fa57905": ["Fox cannot create folders in ", ["folder"], " on ", ["computer"], "."],
+  "38f008afa171d43f": [["computer"], " is offline."],
+  "05794150e12239fb": "Set up Git",
+  "ff5cb9c81c92c931": "This computer’s disk is full.",
+  "cdc1b015653e531a": ["Fox cannot write to ", ["folder"], " on ", ["computer"], "."],
+  "a22d5ee0a502acac": "Choose a different folder name.",
+  "457c071d3ea26595": "Create private repository",
+  "f5d48c035d4c2fc2": "Create a folder for a new project",
+  "052cfecdebf6081d": "New folder"
 }

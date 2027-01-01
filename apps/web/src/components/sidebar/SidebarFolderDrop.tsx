@@ -1,3 +1,5 @@
+import { useAtomValue } from "@effect/atom-react";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import {
   DESKTOP_APP_ACTIVATION_PROTOCOL_VERSION,
   DesktopAppActivationPlatform,
@@ -7,10 +9,17 @@ import { FolderPlusIcon } from "lucide-react";
 import { useGT } from "gt-react";
 import { useState, type DragEvent, type ReactNode } from "react";
 
+import { openCommandPalette } from "../../commandPaletteBus";
+import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
 import { useOpenLocalWorkspace } from "../../hooks/useOpenLocalWorkspace";
 import { randomUUID } from "../../lib/utils";
+import { useEnvironment } from "../../state/environments";
+import { localEnvironmentIdAtom } from "../../state/primaryEnvironment";
+import { useEnvironmentScope } from "../../state/session";
 import { resolveLocalFilePath } from "../chat/folderDrop";
 import { splitTransferredFiles } from "../chat/workspaceFileDrop";
+import { NewProjectDialog } from "../newProject/NewProjectButton";
+import { supportsProjectFolders } from "../newProject/newProjectPlace";
 import { setFileDragActive } from "../Sidebar.logic";
 import { toastManager } from "../ui/toast";
 import { stackedThreadToast } from "../ui/toastHelpers";
@@ -34,6 +43,11 @@ function isFileDrag(event: DragEvent) {
 export function SidebarFolderDrop(props: { children: ReactNode }) {
   const gt = useGT();
   const [isActive, setIsActive] = useState(false);
+  const [newFolderParent, setNewFolderParent] = useState<string | null>(null);
+  const environmentId = useAtomValue(localEnvironmentIdAtom);
+  const environment = useEnvironment(environmentId);
+  const canCreate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const openThread = useNewThreadHandler();
   const openLocalWorkspace = useOpenLocalWorkspace();
   const bridge = window.desktopBridge;
   const setActive = (active: boolean) => setFileDragActive(setIsActive, active);
@@ -45,6 +59,10 @@ export function SidebarFolderDrop(props: { children: ReactNode }) {
           type: "info",
           title: gt`Dropping folders needs the desktop app`,
           description: gt`Browsers do not share folder paths. Use Add project to choose a folder.`,
+          actionProps: {
+            children: gt`Add project`,
+            onClick: () => openCommandPalette({ open: "add-project" }),
+          },
         }),
       );
       return;
@@ -73,7 +91,26 @@ export function SidebarFolderDrop(props: { children: ReactNode }) {
               workspaceRoot,
               platform,
             });
-      if (response?.ok) continue;
+      if (response?.ok) {
+        if (
+          folders.length === 1 &&
+          workspaceRoot !== null &&
+          canCreate &&
+          supportsProjectFolders(environment?.serverConfig)
+        ) {
+          toastManager.add(
+            stackedThreadToast({
+              type: "success",
+              title: gt`Added ${{ name: folder.name }}`,
+              actionProps: {
+                children: gt`New folder`,
+                onClick: () => setNewFolderParent(workspaceRoot),
+              },
+            }),
+          );
+        }
+        continue;
+      }
       toastManager.add(
         stackedThreadToast({
           type: "error",
@@ -124,6 +161,19 @@ export function SidebarFolderDrop(props: { children: ReactNode }) {
       }}
     >
       {props.children}
+      {newFolderParent !== null && environmentId !== null ? (
+        <NewProjectDialog
+          environmentId={environmentId}
+          initialParentPath={newFolderParent}
+          open
+          onOpenChange={(open) => {
+            if (!open) setNewFolderParent(null);
+          }}
+          onCreated={async (ref) => {
+            await openThread(ref);
+          }}
+        />
+      ) : null}
       {isActive ? (
         <div
           aria-hidden
