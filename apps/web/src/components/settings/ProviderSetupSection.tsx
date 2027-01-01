@@ -11,7 +11,6 @@ import {
   providerRuntimeState,
   vendorInstallerNote,
 } from "@t3tools/client-runtime/provider-install";
-import { canManageProviderAccount } from "@t3tools/client-runtime/provider-instance-settings";
 import { isProviderSignInActive } from "@t3tools/client-runtime/provider-sign-in";
 import { isProviderCheckPending } from "@t3tools/client-runtime/state/provider-instance-display";
 import { providerVersionState } from "@t3tools/client-runtime/provider-update";
@@ -99,18 +98,17 @@ export function ProviderSetupSection(
   return (
     <Fragment key={`${props.environmentId}:${props.instanceId}`}>
       <ProviderInstallationRow {...props} provider={props.provider} />
-      {props.keyRow ??
-        (canManageProviderAccount(props.provider) || props.provider.auth.status !== "unknown" ? (
-          <ProviderAuthenticationSection
-            environmentId={props.environmentId}
-            environmentLabel={props.environmentLabel}
-            instanceId={props.instanceId}
-            provider={props.provider}
-            readOnly={false}
-            justInstalled={installPhase === "succeeded"}
-            signInKey={props.signInKey}
-          />
-        ) : null)}
+      {props.keyRow ?? (
+        <ProviderAuthenticationSection
+          environmentId={props.environmentId}
+          environmentLabel={props.environmentLabel}
+          instanceId={props.instanceId}
+          provider={props.provider}
+          readOnly={false}
+          justInstalled={installPhase === "succeeded"}
+          signInKey={props.signInKey}
+        />
+      )}
     </Fragment>
   );
 }

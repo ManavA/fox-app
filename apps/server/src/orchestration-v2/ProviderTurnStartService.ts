@@ -1688,10 +1688,11 @@ export const layer: Layer.Layer<
       const resolvedPolicy = sharedPolicy ?? (yield* resolvePolicy);
       if (resolvedPolicy._tag === "Failure") {
         const error = resolvedPolicy.failure;
-        if (error._tag !== "RuntimePolicyAboveCeilingError") return yield* error;
+        if (error._tag === "RuntimePolicyResolveError") return yield* error;
+        const aboveCeiling = error._tag === "RuntimePolicyAboveCeilingError";
         yield* settleStartFailure({
-          signal: "runtime-mode-above-ceiling",
-          title: "Chat mode is above the policy limit",
+          signal: aboveCeiling ? "runtime-mode-above-ceiling" : "runtime-mode-unsupported",
+          title: aboveCeiling ? "Chat mode is above the policy limit" : "Chat mode is unavailable",
           error,
           message: error.message,
         });

@@ -37,7 +37,7 @@ export const runtimeModeConfig: Record<
   },
   "full-access": {
     label: msg("Full access"),
-    description: msg("Never asks."),
+    description: msg("Runs commands and edits files without asking"),
     // An open lock reads like a closed one at small sizes; a crossed shield does not.
     icon: ShieldOffIcon,
   },
@@ -58,16 +58,17 @@ export function resolveCompatibleRuntimeMode(
   supportedRuntimeModes: ReadonlyArray<RuntimeMode> | undefined,
 ) {
   const modes =
-    supportedRuntimeModes && supportedRuntimeModes.length > 0
-      ? runtimeModeOptions.filter((mode) => supportedRuntimeModes.includes(mode))
-      : runtimeModeOptions;
-  return { modes, mode: modes.includes(runtimeMode) ? runtimeMode : (modes[0] ?? runtimeMode) };
+    supportedRuntimeModes === undefined
+      ? runtimeModeOptions
+      : runtimeModeOptions.filter((mode) => supportedRuntimeModes.includes(mode));
+  const mode =
+    !modes.includes(runtimeMode) && modes.includes("approval-required")
+      ? "approval-required"
+      : runtimeMode;
+  return { modes, mode };
 }
 
-/**
- * The modes a draft's send can run in. A multi-model send gives every thread the draft's mode
- * and only that thread's provider narrows it, so the composer offers what any of them supports.
- */
+/** The permission modes every agent in a draft can run. */
 export function draftSupportedRuntimeModes(
   activeProviderModes: ReadonlyArray<RuntimeMode> | undefined,
   multipleModelSelections: ReadonlyArray<{ readonly instanceId: string }> | null,
@@ -77,16 +78,17 @@ export function draftSupportedRuntimeModes(
   }>,
 ) {
   if (multipleModelSelections === null || multipleModelSelections.length === 0) {
-    return activeProviderModes;
+    return activeProviderModes?.length === 0 ? undefined : activeProviderModes;
   }
-  const supported = multipleModelSelections.map(
-    (selection) =>
-      providers.find((provider) => provider.instanceId === selection.instanceId)
-        ?.supportedRuntimeModes ?? [],
-  );
-  // A provider that reports no modes supports them all.
-  if (supported.some((modes) => modes.length === 0)) return undefined;
-  return runtimeModeOptions.filter((mode) => supported.some((modes) => modes.includes(mode)));
+  const supported = multipleModelSelections.flatMap((selection) => {
+    const modes = providers.find(
+      (provider) => provider.instanceId === selection.instanceId,
+    )?.supportedRuntimeModes;
+    return modes && modes.length > 0 ? [modes] : [];
+  });
+  return supported.length === 0
+    ? undefined
+    : runtimeModeOptions.filter((mode) => supported.every((modes) => modes.includes(mode)));
 }
 
 /**
@@ -148,11 +150,18 @@ export function resolveRuntimeModeOptions(
   resolve: MessageResolver = mSource,
   limits?: ReadonlyArray<ProviderRuntimeModeLimit>,
 ) {
-  return modes.map((mode) => {
+  return runtimeModeOptions.map((mode) => {
     const option = resolveRuntimeModeOption(mode, resolve);
     const disabledReason =
       runtimeModeDenial(managedPolicy, mode, resolve) ??
-      providerRuntimeModeLimitMessage(limits, mode, resolve);
+      providerRuntimeModeLimitMessage(limits, mode, resolve) ??
+      (modes.includes(mode)
+        ? undefined
+        : resolve(
+            mode === "approval-required"
+              ? msg("This agent cannot ask for approval. Choose another agent to use Supervised.")
+              : msg("This agent cannot use this mode. Choose a different mode."),
+          ));
     return disabledReason === undefined ? option : { ...option, disabledReason };
   });
 }

@@ -53,7 +53,9 @@ it("names every permission, reaches them with arrow keys, and picks with Enter",
     .element(supervised)
     .toHaveAccessibleDescription("Asks before each command and change.");
 
-  await expect.element(page.getByText("Never asks.")).toBeVisible();
+  await expect
+    .element(page.getByText("Runs commands and edits files without asking"))
+    .toBeVisible();
   await userEvent.keyboard("{ArrowDown}");
   await expect
     .element(page.getByRole("menuitemradio", { name: "Auto-accept edits" }))
@@ -91,7 +93,10 @@ it("opens permissions directly from the context strip and applies a supported mo
     .toHaveAttribute("aria-checked", "true");
   await expect
     .element(page.getByRole("menuitemradio", { name: "Auto", exact: true }))
-    .not.toBeInTheDocument();
+    .toHaveAttribute("aria-disabled", "true");
+  await expect
+    .element(page.getByRole("menuitemradio", { name: "Auto", exact: true }))
+    .toHaveAccessibleDescription("This agent cannot use this mode. Choose a different mode.");
   await userEvent.click(page.getByRole("menuitemradio", { name: "Supervised" }));
   const trigger = screen.getByRole("button", { name: "Permissions: Supervised" });
   await expect.element(trigger).toBeVisible();

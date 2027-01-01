@@ -297,7 +297,7 @@ describe("Antigravity setup", () => {
     expect(screen.occurrences("Signed in")).toBe(1);
   });
 
-  it("shows how to switch an API-key account without exposing sign-out", async () => {
+  it("shows how to switch an API-key account and disables account actions", async () => {
     resetSetup();
     setup.auth = authState({ phase: "idle", authorizationUrl: null });
     await using screen = await renderSetup({
@@ -308,7 +308,24 @@ describe("Antigravity setup", () => {
       },
     });
     expect(screen.occurrences("Remove or replace the API key to switch accounts.")).toBe(1);
-    expect(screen.button("Sign out")).toBeNull();
-    expect(screen.button("Switch account")).toBeNull();
+    expect(screen.button("Sign out")?.disabled).toBe(true);
+    expect(screen.button("Switch account")?.disabled).toBe(true);
   });
+});
+
+it("keeps sign-in visible when the agent manages accounts outside Fox", async () => {
+  await using screen = await render(
+    section({
+      provider: {
+        ...provider,
+        auth: { status: "unknown" },
+        setup: { canAuthenticate: false, canInstall: true },
+      },
+    }),
+  );
+  await expect.element(screen.getByRole("button", { name: "Sign in" })).toBeDisabled();
+  await expect
+    .element(screen.getByText("If Antigravity needs an account, sign in outside Fox."))
+    .toBeVisible();
+  expect(setup.startAuth).not.toHaveBeenCalled();
 });

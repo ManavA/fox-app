@@ -15465,5 +15465,7 @@
   "73b82d29e48fd2d1": "Open dashboard",
   "066217798e6896ad": "Agent",
   "2a0d922f648c73b8": "Open dashboard",
-  "7b1e9f9b85613b07": "Could not open dashboard"
+  "7b1e9f9b85613b07": "Could not open dashboard",
+  "c3d2de2d49f50d3c": "This agent cannot ask for approval. Choose another agent to use Supervised.",
+  "ace936a1d4f598a6": "This agent cannot use this mode. Choose a different mode."
 }

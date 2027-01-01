@@ -16250,5 +16250,7 @@
   "73b82d29e48fd2d1": "Übersicht öffnen",
   "066217798e6896ad": "Agent",
   "2a0d922f648c73b8": "Übersicht öffnen",
-  "7b1e9f9b85613b07": "Übersicht konnte nicht geöffnet werden"
+  "7b1e9f9b85613b07": "Übersicht konnte nicht geöffnet werden",
+  "c3d2de2d49f50d3c": "Dieser Agent kann nicht um Erlaubnis fragen. Wähle für den beaufsichtigten Modus einen anderen Agenten.",
+  "ace936a1d4f598a6": "Dieser Agent unterstützt diesen Modus nicht. Wähle einen anderen Modus."
 }

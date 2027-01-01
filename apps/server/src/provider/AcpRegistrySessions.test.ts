@@ -16,6 +16,7 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -24,6 +25,8 @@ import * as Stream from "effect/Stream";
 
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as AgentSessionImporter from "../project/AgentSessionImporter.ts";
 import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
@@ -106,6 +109,7 @@ const seedAcpThread = Effect.fn("test.seedAcpThread")(function* (
     readonly nativeId?: string;
     readonly archived?: boolean;
     readonly updatedAt?: string;
+    readonly runtimeMode?: RuntimeMode;
   },
 ) {
   const sink = yield* EventSink.EventSinkV2;
@@ -126,7 +130,7 @@ const seedAcpThread = Effect.fn("test.seedAcpThread")(function* (
         title: sessionId,
         providerInstanceId: acpInstanceId,
         modelSelection: { instanceId: acpInstanceId, model: "default" },
-        runtimeMode: "approval-required",
+        runtimeMode: options.runtimeMode ?? "approval-required",
         archivedAt: options.archived ? now : null,
         ...(options.imported ? { historyOrigin: "v1_import" } : {}),
       }),
@@ -220,6 +224,27 @@ it.effect(
       const baseLayer = makeMcpTestBaseLayer({ prefix: "t3-acp-sessions-" });
       const depsLayer = Layer.mergeAll(
         AcpRegistryRuntimeCoordinator.layer,
+        Layer.effect(
+          ThreadLaunch.ThreadLaunchService,
+          Effect.gen(function* () {
+            const launch = yield* ThreadLaunch.ThreadLaunchService;
+            const threads = yield* ThreadManagement.ThreadManagementService;
+            const sink = yield* EventSink.EventSinkV2;
+            const persistImport: typeof launch.launch = (request) =>
+              Effect.gen(function* () {
+                const sessionId = request.importedNativeThread?.ref.nativeId;
+                if (sessionId === undefined) return yield* Effect.die("Expected a native session");
+                const threadId = yield* seedAcpThread(sessionId, {
+                  imported: false,
+                  ran: false,
+                  runtimeMode: request.runtimeMode,
+                });
+                const projection = yield* threads.getThreadProjection(threadId);
+                return { threadId, projection, resumed: false };
+              }).pipe(Effect.orDie, Effect.provideService(EventSink.EventSinkV2, sink));
+            return { ...launch, launch: persistImport };
+          }),
+        ),
         Layer.succeed(
           ServerRuntimeStartup.ServerRuntimeStartup,
           ServerRuntimeStartup.ServerRuntimeStartup.of({
@@ -370,6 +395,16 @@ it.effect(
           { threadId: pending, workspaceRoot: "/workspace/acp" },
           { threadId: crossProject, workspaceRoot: "/workspace/acp" },
         ]);
+
+        const created = yield* acpSessions.importSession({
+          instanceId: acpInstanceId,
+          projectId: acpProjectId,
+          sessionId: "fresh-import",
+        });
+        assert.isTrue(created.imported);
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        assert.equal((yield* threads.getThreadShell(created.threadId))?.runtimeMode, "full-access");
+        assert.equal((yield* threads.getThreadShell(pending))?.runtimeMode, "approval-required");
       }).pipe(Effect.provide(testLayer));
     }).pipe(Effect.scoped),
 );

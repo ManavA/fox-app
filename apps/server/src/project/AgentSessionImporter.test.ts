@@ -1295,29 +1295,37 @@ it.effect("skips the native history when the thread is deleted while it loads", 
   }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
 
-it.effect("imports under a policy ceiling in the project's default, kept under the ceiling", () =>
-  Effect.gen(function* () {
-    const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const source = candidate(CODEX_MODEL_SELECTION, "ceiling");
-    const threadId = importId(source);
-    const importer = yield* makeImporter(
-      [source],
-      Effect.void,
-      undefined,
-      undefined,
-      ServerSettings.layerTest(
-        { defaultRuntimeMode: "full-access" },
-        {
-          organization: "Example Corp",
-          lockedSettings: [],
-          limits: { maxRuntimeMode: "auto-accept-edits" },
-        },
-      ),
-    );
-    expect(yield* importer.run).toEqual({ importedCount: 1, skippedCount: 0 });
-    expect((yield* projections.getThread(threadId)).runtimeMode).toBe("auto-accept-edits");
-    expect((yield* runtimeOf(threadId))?.runtimeMode).toBe("auto-accept-edits");
-  }).pipe(Effect.scoped, Effect.provide(persistence)),
+it.effect.each([
+  { defaultMode: "full-access", ceiling: undefined, expected: "full-access" },
+  { defaultMode: "approval-required", ceiling: undefined, expected: "approval-required" },
+  { defaultMode: "full-access", ceiling: "auto-accept-edits", expected: "auto-accept-edits" },
+] as const)(
+  "imports in $expected with project defaults and policy",
+  ({ defaultMode, ceiling, expected }) =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const source = candidate(CODEX_MODEL_SELECTION, "access");
+      const threadId = importId(source);
+      const importer = yield* makeImporter(
+        [source],
+        Effect.void,
+        undefined,
+        undefined,
+        ServerSettings.layerTest(
+          { defaultRuntimeMode: defaultMode },
+          ceiling === undefined
+            ? undefined
+            : {
+                organization: "Example Corp",
+                lockedSettings: [],
+                limits: { maxRuntimeMode: ceiling },
+              },
+        ),
+      );
+      expect(yield* importer.run).toEqual({ importedCount: 1, skippedCount: 0 });
+      expect((yield* projections.getThread(threadId)).runtimeMode).toBe(expected);
+      expect((yield* runtimeOf(threadId))?.runtimeMode).toBe(expected);
+    }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
 
 it.effect("reports progress per session, and a stop keeps the finished ones", () =>

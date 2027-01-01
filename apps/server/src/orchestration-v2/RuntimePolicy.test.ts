@@ -74,8 +74,10 @@ function makeThread(input: {
 }
 
 const grokInstanceId = ProviderInstanceId.make("grok");
+const fullAccessOnlyInstanceId = ProviderInstanceId.make("full-access-only");
 const antigravityInstanceId = ProviderInstanceId.make("antigravity");
 const supportedRuntimeModesByInstance = new Map<ProviderInstanceId, ReadonlyArray<RuntimeMode>>([
+  [fullAccessOnlyInstanceId, ["full-access"]],
   [grokInstanceId, ["approval-required", "auto", "full-access"]],
   [antigravityInstanceId, ["approval-required", "auto-accept-edits", "full-access"]],
 ]);
@@ -343,6 +345,20 @@ it.effect("a Bot runs with its own permission and role, also under Super agent m
 });
 
 it.layer(layerTest)("RuntimePolicyV2", (it) => {
+  it.effect("refuses Supervised if the agent cannot ask for approval", () =>
+    Effect.gen(function* () {
+      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const now = yield* DateTime.now;
+      const result = yield* policy
+        .resolve({
+          thread: makeThread({ now, worktreePath: null, runtimeMode: "approval-required" }),
+          modelSelection: { instanceId: fullAccessOnlyInstanceId, model: "test-model" },
+        })
+        .pipe(Effect.result);
+      assert.equal(result._tag, "Failure");
+    }),
+  );
+
   it.effect("runs a mode the provider does not offer in Supervised", () =>
     Effect.gen(function* () {
       const policy = yield* RuntimePolicy.RuntimePolicyV2;

@@ -9,7 +9,11 @@ import { CursorSettings as CursorSettingsSchema } from "../settings.ts";
 import { createModelCapabilities } from "@t3tools/shared/model";
 import { COMPACT_SLASH_COMMAND } from "@t3tools/provider-core/server/snapshotProbe";
 
-import { buildCursorCapabilitiesFromSdkModel, checkCursorProviderStatus } from "./status.ts";
+import {
+  buildCursorCapabilitiesFromSdkModel,
+  buildInitialCursorProviderSnapshot,
+  checkCursorProviderStatus,
+} from "./status.ts";
 import * as CursorSdkCatalog from "./CursorSdkCatalog.ts";
 import { loadCursorSdk } from "./sdk.ts";
 
@@ -312,3 +316,10 @@ describe("checkCursorProviderStatus", () => {
     }),
   );
 });
+
+it.effect("does not advertise Supervised when the SDK cannot ask the user", () =>
+  Effect.gen(function* () {
+    const snapshot = yield* buildInitialCursorProviderSnapshot(baseCursorSettings);
+    expect(snapshot.supportedRuntimeModes).toEqual(["auto", "full-access"]);
+  }),
+);

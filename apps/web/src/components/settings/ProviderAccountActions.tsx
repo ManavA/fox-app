@@ -31,11 +31,14 @@ export function ProviderAccountActions({
   const [action, setAction] = useState<"switch" | "signOut" | null>(null);
   return (
     <div className="flex flex-wrap gap-2">
-      {canSwitch ? (
-        <Button size="sm" variant="outline" disabled={disabled} onClick={() => setAction("switch")}>
-          <T>Switch account</T>
-        </Button>
-      ) : null}
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={disabled || !canSwitch}
+        onClick={() => setAction("switch")}
+      >
+        <T>Switch account</T>
+      </Button>
       <Button size="sm" variant="outline" disabled={disabled} onClick={() => setAction("signOut")}>
         <T>Sign out</T>
       </Button>

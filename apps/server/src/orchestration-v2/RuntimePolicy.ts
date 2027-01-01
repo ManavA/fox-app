@@ -55,9 +55,21 @@ export class RuntimePolicyAboveCeilingError extends Schema.TaggedError<RuntimePo
 
 export const isRuntimePolicyAboveCeilingError = Schema.is(RuntimePolicyAboveCeilingError);
 
+export class RuntimePolicyUnsupportedModeError extends Schema.TaggedError<RuntimePolicyUnsupportedModeError>()(
+  "RuntimePolicyUnsupportedModeError",
+  { runtimeMode: RuntimeMode },
+) {
+  override get message(): string {
+    return this.runtimeMode === "approval-required"
+      ? "This agent cannot ask for approval. Choose another agent to use Supervised."
+      : "This agent cannot use this mode. Choose a different mode.";
+  }
+}
+
 export const RuntimePolicyV2Error = Schema.Union([
   RuntimePolicyResolveError,
   RuntimePolicyAboveCeilingError,
+  RuntimePolicyUnsupportedModeError,
 ]);
 export type RuntimePolicyV2Error = typeof RuntimePolicyV2Error.Type;
 
@@ -84,12 +96,15 @@ export class RuntimePolicyV2 extends Context.Service<RuntimePolicyV2, RuntimePol
 export function providerRuntimeMode(
   runtimeMode: RuntimeMode,
   supportedRuntimeModes: ReadonlyArray<RuntimeMode> | undefined,
-): RuntimeMode {
-  return supportedRuntimeModes === undefined ||
+): RuntimeMode | undefined {
+  if (
+    supportedRuntimeModes === undefined ||
     supportedRuntimeModes.length === 0 ||
     supportedRuntimeModes.includes(runtimeMode)
-    ? runtimeMode
-    : "approval-required";
+  ) {
+    return runtimeMode;
+  }
+  return supportedRuntimeModes.includes("approval-required") ? "approval-required" : undefined;
 }
 
 const refuseAboveCeiling = (
@@ -187,8 +202,12 @@ export const layerFromProjectStore: Layer.Layer<
           ));
         const bot = yield* bots.of(input.thread);
         const { runtimeMode } = yield* SuperAgentMode.effective(superAgent, bots, input.thread);
+        const effectiveMode = providerRuntimeMode(runtimeMode, supportedRuntimeModes);
+        if (effectiveMode === undefined) {
+          return yield* new RuntimePolicyUnsupportedModeError({ runtimeMode });
+        }
         const policy = {
-          runtimeMode: providerRuntimeMode(runtimeMode, supportedRuntimeModes),
+          runtimeMode: effectiveMode,
           interactionMode: input.thread.interactionMode,
           cwd,
           ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),

@@ -20,7 +20,7 @@ import { useManagedPolicy } from "../../state/managedPolicy";
 import { providersIgnoringCheckedAtAtom } from "../../state/server";
 import { NewProjectButton } from "../newProject/NewProjectButton";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
-import { resolveCompatibleRuntimeMode, resolveRuntimeModeOptions } from "../chat/runtimeModeConfig";
+import { resolveRuntimeModeOptions, runtimeModeOptions } from "../chat/runtimeModeConfig";
 import { TraitsPicker } from "../chat/TraitsPicker";
 import { SETTINGS_PICKER_TRIGGER_CLASSNAME } from "../settings/settingsLayout";
 import { Input } from "../ui/input";
@@ -164,8 +164,9 @@ export function BotFields({
   const entries = providerInstanceEntriesFor(providers, settings, profile.projectId);
   const { agent } = profile;
   const entry = entries.find(({ instanceId }) => instanceId === agent.instanceId);
+  const supportedModes = entry?.snapshot.supportedRuntimeModes;
   const modes = resolveRuntimeModeOptions(
-    resolveCompatibleRuntimeMode(profile.mode, entry?.snapshot.supportedRuntimeModes).modes,
+    supportedModes?.length ? supportedModes : runtimeModeOptions,
     policy,
     m,
   );

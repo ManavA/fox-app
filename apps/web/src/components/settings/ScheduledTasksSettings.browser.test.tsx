@@ -10,6 +10,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId, ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { ScheduledTask, ScheduledTaskHistoryEntry } from "@t3tools/contracts/scheduledTask";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { DEFAULT_UNIFIED_SETTINGS, type UnifiedSettings } from "@t3tools/contracts/settings";
@@ -222,7 +223,7 @@ vi.mock(import("../../hooks/useSettings"), async (original) => ({
   useEnvironmentSettings: (() => state.settings) as never,
 }));
 
-function setupEffortTask() {
+function setupEffortTask(supportedRuntimeModes?: RuntimeMode[]) {
   setup();
   const selection = {
     ...task.modelSelection,
@@ -233,6 +234,7 @@ function setupEffortTask() {
   state.providers = Atom.make<ReadonlyArray<ServerProvider>>([
     {
       instanceId: selection.instanceId,
+      ...(supportedRuntimeModes === undefined ? {} : { supportedRuntimeModes }),
       driver: ProviderDriverKind.make("codex"),
       enabled: true,
       installed: true,
@@ -302,6 +304,23 @@ describe("ScheduledTasksSettings", () => {
         input: { id: task.id },
       }),
     );
+  });
+
+  it("does not create a task in Supervised when the agent cannot ask", async () => {
+    setupEffortTask(["full-access"]);
+    state.settings = { ...state.settings, defaultRuntimeMode: "approval-required" };
+    await using screen = await render(<ScheduledTasksSettings />);
+    await screen.getByRole("button", { name: "New task" }).click();
+    await fillTitleAndPrompt();
+    await expect.element(page.getByRole("button", { name: "Create task" })).toBeDisabled();
+    await expect
+      .element(
+        page.getByText(
+          "This agent cannot ask for approval. Choose another agent to use Supervised.",
+        ),
+      )
+      .toBeVisible();
+    expect(state.upsert).not.toHaveBeenCalled();
   });
 
   it("keeps model options when the same model is reselected on a new task", async () => {

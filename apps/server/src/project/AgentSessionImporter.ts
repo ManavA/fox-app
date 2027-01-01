@@ -27,7 +27,6 @@ import type {
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   DEFAULT_PROVIDER_INTERACTION_MODE,
-  DEFAULT_RUNTIME_MODE,
   isRuntimeModeAbove,
   type RuntimeMode,
 } from "@t3tools/contracts/providerPolicy";
@@ -510,12 +509,7 @@ const make = Effect.gen(function* () {
     ) {
       return yield* new AgentSessionImportProjectChangedError({ projectId: input.projectId });
     }
-    // Imports run in full access, except under a policy ceiling: then in the project's default,
-    // which the policy keeps under it, so imported threads never sit above the ceiling.
-    const runtimeMode =
-      ceiling === undefined
-        ? DEFAULT_RUNTIME_MODE
-        : withinCeiling((yield* readProjectSettings(project)).defaultRuntimeMode);
+    const runtimeMode = withinCeiling((yield* readProjectSettings(project)).defaultRuntimeMode);
     const runtimeRows = yield* runtimes
       .list()
       .pipe(

@@ -2,14 +2,17 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { TerminalSessionLookupError } from "@t3tools/contracts/terminal";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as AgentSessionImporter from "../project/AgentSessionImporter.ts";
 import * as AcpRegistrySessions from "../provider/AcpRegistrySessions.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as TerminalManager from "./Manager.ts";
 import { makeAdoptNativeSession } from "./adoptNativeSession.ts";
 
@@ -21,7 +24,12 @@ const input = {
   terminalId: "native-claude-a23c32d7-a8a0-40f2-b453-bfb5c615335d",
 };
 
-function fixture(selection?: ModelSelection, failFirst = true, fullAccess = false) {
+function fixture(
+  selection?: ModelSelection,
+  failFirst = true,
+  recordedMode?: RuntimeMode,
+  defaultRuntimeMode?: RuntimeMode,
+) {
   let owner: ThreadId | null = null;
   let reads = 0;
   let retired = false;
@@ -60,7 +68,7 @@ function fixture(selection?: ModelSelection, failFirst = true, fullAccess = fals
       ]),
     } as unknown as ProviderRegistry.ProviderRegistry["Service"]),
     Effect.provideService(AcpRegistrySessions.AcpRegistrySessions, {
-      project: () => Effect.succeed({ workspaceRoot: "/workspace" }),
+      project: () => Effect.succeed({ id: input.projectId, workspaceRoot: "/workspace" }),
       findOwner: () => Effect.sync(() => owner),
     } as unknown as AcpRegistrySessions.AcpRegistrySessions["Service"]),
     Effect.provideService(ThreadLaunch.ThreadLaunchService, {
@@ -77,7 +85,9 @@ function fixture(selection?: ModelSelection, failFirst = true, fullAccess = fals
     }),
     Effect.provideService(AgentSessionImporter.NativeHistoryImporter, {
       readRecordedSession: () =>
-        Effect.succeed(fullAccess ? { entries: [], runtimeMode: "full-access" } : null),
+        Effect.succeed(
+          recordedMode === undefined ? null : { entries: [], runtimeMode: recordedMode },
+        ),
       importNativeHistory: () =>
         Effect.suspend(() =>
           ++reads === 1 && failFirst
@@ -85,7 +95,12 @@ function fixture(selection?: ModelSelection, failFirst = true, fullAccess = fals
             : Effect.succeed(1),
         ),
     } as unknown as AgentSessionImporter.NativeHistoryImporter["Service"]),
-    Effect.provide(NodeServices.layer),
+    Effect.provide(
+      Layer.merge(
+        ServerSettings.layerTest(defaultRuntimeMode === undefined ? {} : { defaultRuntimeMode }),
+        NodeServices.layer,
+      ),
+    ),
   );
   return { adopt, retired: () => retired, reads: () => reads, launched: () => launched };
 }
@@ -112,11 +127,15 @@ it.effect("adopts the model and effort used in the terminal", () =>
   }),
 );
 
-it.effect.each([true, false])("adopts a native launch with full access %s", (fullAccess) =>
+it.effect.each([
+  { recordedMode: undefined, defaultMode: undefined, expected: "full-access" },
+  { recordedMode: "approval-required", defaultMode: undefined, expected: "approval-required" },
+  { recordedMode: undefined, defaultMode: "auto-accept-edits", expected: "auto-accept-edits" },
+] as const)("adopts a native launch with $expected", ({ recordedMode, defaultMode, expected }) =>
   Effect.gen(function* () {
-    const h = fixture(undefined, false, fullAccess);
+    const h = fixture(undefined, false, recordedMode, defaultMode);
     const adopt = yield* h.adopt;
     yield* adopt(input);
-    assert.equal(h.launched()?.runtimeMode, fullAccess ? "full-access" : "approval-required");
+    assert.equal(h.launched()?.runtimeMode, expected);
   }),
 );
