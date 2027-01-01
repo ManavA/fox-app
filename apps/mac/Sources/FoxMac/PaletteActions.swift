@@ -147,7 +147,7 @@ extension Workspace {
         closeOtherPanes()
       })
     }
-    if selected != nil, leaves.count > 1 || here.permissions.contains("terminal:operate") {
+    if selected != nil, leaves.count > 1 || paletteSplitSurface != nil {
       items.append(Command(group, "Split down", icon: "rectangle.split.1x2") { [weak self] in
         self?.splitPaletteWorkspaceDown()
       })
@@ -189,15 +189,23 @@ extension Workspace {
       items.append(Command(group, "Clone repository…", icon: "arrow.down.to.line") { [weak self] in
         self?.showProjectPanel(step: .repository)
       })
-      if let active, here.permissions.contains("orchestration:operate") {
-        let pinned = active.pinnedAt != nil
-        items.append(Command(group, pinned ? "Unpin project" : "Pin project",
-          icon: pinned ? "pin.slash" : "pin", subtitle: active.name) { [weak self] in
-          Task { [weak self] in
-            do { try await remote.updatePaletteProject(active.id, pinned: !pinned) }
-            catch { self?.report(error.localizedDescription) }
-          }
-        })
+      if let active, !isScratch(active) {
+        let groupMembers = projectPickerGroups.first { $0.contains { $0.id == active.id } }?.map(\.project) ?? [active]
+        let writable = groupMembers.filter { mayOperate($0.id) && commandServer(for: $0.id) is RemoteServer }
+        let pinned = groupMembers.contains { $0.pinnedAt != nil }
+        if !writable.isEmpty {
+          items.append(Command(group, pinned ? "Unpin project" : "Pin project",
+            icon: pinned ? "pin.slash" : "pin", subtitle: active.name) { [weak self] in
+            Task { [weak self] in
+              guard let self else { return }
+              for member in writable {
+                guard mayOperate(member.id), let server = commandServer(for: member.id) as? RemoteServer else { continue }
+                do { try await server.updatePaletteProject(ComputerID.local(member.id), pinned: !pinned) }
+                catch { report(error.localizedDescription) }
+              }
+            }
+          })
+        }
       }
     }
     if let conversation = focused {
@@ -334,9 +342,12 @@ extension Workspace {
       })
     }
     #if !FOX_STORE
-      if let project, let app = owner?.root {
-        items.append(Command(group, "Project settings", icon: "folder.badge.gearshape") { [weak app] in
-          app?.openSettings(.projects, project: project.id)
+      let available = projects.filter { $0.archivedAt == nil && !isScratch($0) }
+      let settingsProject = [project, active].compactMap { $0 }
+        .first { candidate in available.contains { $0.id == candidate.id } } ?? available.first
+      if let settingsProject, let app = owner?.root {
+        items.append(Command(group, "Project settings", icon: "folder.badge.gearshape", subtitle: settingsProject.name) { [weak app] in
+          app?.openSettings(.projects, project: settingsProject.id)
         })
       }
       if let chat = commandChat,
@@ -374,14 +385,27 @@ extension Workspace {
     return Palette.Level(prompt: "Choose what to open beside", commands: panes + chats)
   }
 
+  private var paletteSplitSurface: WorkspaceSplitSurface? {
+    if here.permissions.contains("terminal:operate") { return .terminal }
+    guard usesWorkspaceTabs else { return nil }
+    return workspaceSplitSurfaces.first { $0 != .terminal && $0 != .linked && canPresentWorkspaceSurface($0) }
+  }
+
   private func splitPaletteWorkspaceDown() {
     guard let id = tabs.active else { return }
+    if leaves.count == 1, let surface = paletteSplitSurface {
+      if surface == .terminal {
+        addTerminal(down: true)
+        return
+      }
+      openWorkspaceSurface(surface)
+    }
     if case .split(let divider, _, let ratio, let top, let bottom) = tabs.layout {
       tabs.replace(id, with: .split(divider, true, ratio, top, bottom))
       zoomed = nil
       displayTab()
       focus(selected)
-    } else { addTerminal(down: true) }
+    }
   }
 
   func rememberRecentPaletteChat(_ id: String) {

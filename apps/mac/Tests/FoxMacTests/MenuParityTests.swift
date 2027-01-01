@@ -32,6 +32,32 @@ import UserNotifications
 
   private func all(_ menu: NSMenu) -> [NSMenuItem] { menu.items.flatMap { [$0] + ($0.submenu.map(all) ?? []) } }
 
+  #if !FOX_STORE
+    @Test func projectSettingsIsFoundFromAChatWithoutAProject() {
+      let projectless = Chat(id: "a", projectID: "", title: "Notes", status: .done, updatedAt: .now)
+      let (app, workspace) = stage(chats: [projectless])
+      defer { app.main.close() }
+      #expect(row(workspace, "Project settings") != nil)
+    }
+
+    @Test(.enabled(if: ComputerServer.node != nil)) func pinProjectPinsTheGroupedFolders() async throws {
+      let site = try await ComputerServer("studio", "Studio")
+      defer { site.stop() }
+      let server = try site.client()
+      try await ready(server)
+      let (app, workspace) = stage(server)
+      defer { app.main.close() }
+      var peerFolder = Project(id: "copy", name: "trail copy", path: "/sample/copy")
+      peerFolder.repositoryKey = workspace.shell.projects.first?.repositoryKey
+      workspace.update(.init(projects: workspace.shell.projects + [peerFolder], chats: [chat("a")]))
+      try #require(row(workspace, "Pin project")).run()
+      try await soon("both folders are pinned") {
+        let writes = try await site.requests().filter { $0["type"] as? String == "project.update" }
+        return Set(writes.filter { $0["pinned"] as? Bool == true }.compactMap { $0["projectId"] as? String }) == ["p", "copy"]
+      }
+    }
+  #endif
+
   // MARK: Search panel
 
   @Test func arrowsMoveTheChoiceAndTheFooterShowsTheKeys() throws {
