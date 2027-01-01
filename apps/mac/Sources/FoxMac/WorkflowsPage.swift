@@ -442,7 +442,8 @@ final class WorkflowRunView: PageDetail {
     guard let url = reference.url else { return }
     if reference.kind == "pullRequest", PullRequestQuery.pullRequestURL(url) != nil, let workspace = page.workspace {
       workspace.openPage(.pulls)
-      if (workspace.page as? PullRequestsPage)?.submitted(url) == true { return }
+      let project = reference.address[field: "projectId"]?.phrase.map { id in source.id.map { ComputerID.join($0, id) } ?? id }
+      if (workspace.page as? PullRequestsPage)?.open(url, project: project) == true { return }
     }
     openWeb(url)
   }

@@ -161,6 +161,25 @@ actor SampleWorkflows: WorkflowHost {
     #expect(editor(view)?.text.string == "Wait for the notes.")
   }
 
+  @Test func aTouchedPullRequestOpensOnTheComputerOfItsRun() async throws {
+    let stage = try await PageStage(); defer { stage.end() }
+    let w = stage.w, pages = SamplePages(), host = SampleWorkflows()
+    w.pages[.pulls] = PullRequestsPage(w.s, workspace: w, sources: { [PageSource(id: nil, name: "Studio", host: stage.host), PageSource(id: "lab", name: "Lab", host: pages)] }, cache: nil)
+    let page = WorkflowsPage(w.s, workspace: w, sources: { [PageSource(id: "lab", name: "Lab", host: host)] }, cache: nil)
+    w.openPage(.pulls)
+    let pulls = try #require(w.page as? PullRequestsPage)
+    try await settle { pulls.listing != nil && !pulls.busy }
+    w.pages[.workflows] = page
+    w.openPage(.workflows)
+    try await settle { page.list != nil }
+    page.open("run:release")
+    let view = try #require(page.details.last?.view as? WorkflowRunView)
+    try await settle { view.detail != nil }
+    try #require(pageButton(view, "Draw the legend · merged")).invoke()
+    let opened = try #require((w.page as? PullRequestsPage)?.details.last?.view as? PullRequestView)
+    #expect(opened.ref["projectId"] == .string(ComputerID.join("lab", "trail-map")))
+  }
+
   @Test func theListFollowsTheRunsAndComesBackAfterALoss() async throws {
     let stage = try await Self.stage(); defer { stage.base.end() }
     await stage.host.change([SampleWorkflows.run("release", "release", "Release 2.4", "completed", started: 30, updated: 0, ended: 0)],
