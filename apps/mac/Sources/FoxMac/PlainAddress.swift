@@ -21,6 +21,15 @@ enum PlainAddress {
     defaults.set((defaults.stringArray(forKey: key) ?? []) + [name], forKey: key)
   }
 
+  /// The first of these addresses that Fox may use without a question.
+  static func usable(_ bases: [URL], in defaults: UserDefaults) -> URL? {
+    bases.first { base in
+      guard let parts = URLComponents(url: base, resolvingAgainstBaseURL: false), parts.query == nil, parts.fragment == nil
+      else { return false }
+      return Destination.allows(parts) && accepted(base, in: defaults)
+    }
+  }
+
   @MainActor static func ask(_ base: URL, _ window: NSWindow, _ connect: @escaping () -> Void) {
     guard window.attachedSheet == nil else { return }
     GeneralDialog.consent(window.dialogStyle, title: said("Connect to %1$@?", base.host ?? ""),

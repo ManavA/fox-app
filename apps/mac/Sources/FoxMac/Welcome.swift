@@ -104,6 +104,9 @@ final class Welcome: Surface {
   let main: NSWindow
   let welcome = Welcome(Style(Preferences()))
   let store: PatientKeys
+  lazy var ask: (URL, @escaping () -> Void) -> Void = { [weak self] base, allow in
+    if let self { PlainAddress.ask(base, main, allow) }
+  }
   private var noteBeforeKeychain: String?
   private var waitsForKeychain = false
   var app: Application?
@@ -343,8 +346,21 @@ final class Welcome: Surface {
     welcome.layoutSubtreeIfNeeded()
     main.makeFirstResponder(welcome.field)
   }
+  private func plainBase(previous: Destination?, link: URL?) -> URL? {
+    let base = link.map { try? Destination.origin($0) } ?? previous.flatMap { Application.startRoutes(of: $0).first }
+    return base.flatMap { PlainAddress.accepted($0, in: .standard) ? nil : $0 }
+  }
+
   func connect(local: Bool, previous: Destination? = nil, link: URL? = nil, delay: Int = 0,
     replacing: Bool = false) {
+    if !local, let base = plainBase(previous: previous, link: link) {
+      if link == nil { showWelcome() }
+      ask(base) { [weak self] in
+        PlainAddress.accept(base, in: .standard)
+        self?.connect(local: false, previous: previous, link: link)
+      }
+      return
+    }
     task?.cancel()
     self.replacing = replacing
     welcome.showLog = false

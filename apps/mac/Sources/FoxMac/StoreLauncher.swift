@@ -3,15 +3,15 @@
   import FoxKit
 
   @MainActor final class Launcher: NSObject, NSApplicationDelegate {
-    let main = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 680, height: 640),
-      styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
-    )
+    let main: NSWindow
     let welcome = StoreWelcome()
     let store: PatientKeys
     private let defaults: UserDefaults
 
-    init(store: any WorkspaceKeyStore = NativeKeychain(), defaults: UserDefaults = .standard) {
+    init(store: any WorkspaceKeyStore = NativeKeychain(), defaults: UserDefaults = .standard, window: NSWindow? = nil) {
+      main = window ?? NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 680, height: 640),
+        styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
       self.store = PatientKeys(store)
       self.defaults = defaults
       super.init()
@@ -224,7 +224,7 @@
       return previous
     }
 
-    private func connect(local: Bool = false, previous: Destination? = nil, link: URL? = nil, delay: Int = 0) {
+    func connect(local: Bool = false, previous: Destination? = nil, link: URL? = nil, delay: Int = 0) {
       task?.cancel()
       #if FOX_STORE_ENGINE
         if local { welcome.showStarting() }

@@ -29,6 +29,12 @@ func routeLink(_ address: String, code: String) throws -> URL {
 }
 
 extension Settings {
+  static var announceRoute: (Settings, String) -> Void = { settings, words in
+    NSAccessibility.post(element: settings, notification: .announcementRequested, userInfo: [
+      .announcement: words, .priority: NSAccessibilityPriorityLevel.high.rawValue,
+    ])
+  }
+
   /// A search result inside the details of a computer opens them.
   func openDetailsForSearch(_ host: HostPage) {
     guard let targetRow, let app = workspace.owner?.root else { return }
@@ -104,10 +110,7 @@ extension Settings {
       NativeStrings.choice = workspace.p.language
       defer { NativeStrings.choice = previous }
       if focused, let next = button(base) ?? routes.dropFirst(place + 1).first.flatMap(button) { window?.makeFirstResponder(next) }
-      NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [
-        .announcement: NativeStrings.format("%1$@ is now route %2$d.", RouteKind.name(base), place + 1),
-        .priority: NSAccessibilityPriorityLevel.high.rawValue,
-      ])
+      Self.announceRoute(self, NativeStrings.format("%1$@ is now route %2$d.", RouteKind.name(base), place + 1))
     }
   }
 
