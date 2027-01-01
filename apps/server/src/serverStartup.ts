@@ -44,7 +44,7 @@ const layerServer = Layer.unwrap(
       { concurrency: 2 },
     );
     // After fixPath, which rewrites PATH, and before any service copies it.
-    yield* installSessionCommands(config.stateDir).pipe(
+    yield* installSessionCommands(config.stateDir, config.baseDir).pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("Could not set up the commands for Fox's terminals.", cause),
       ),
