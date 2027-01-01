@@ -152,7 +152,8 @@ final class SettingsForm {
   var problemText: String { problem.stringValue }
   var showsProblem: Bool {
     guard let scroll = problem.enclosingScrollView, let content = scroll.documentView else { return false }
-    return scroll.documentVisibleRect.contains(problem.convert(problem.bounds, to: content))
+    let line = problem.convert(problem.bounds, to: content), view = scroll.documentVisibleRect
+    return line.minY >= view.minY && line.maxY <= view.maxY
   }
   var verbTitle: String {
     get { done?.title ?? "" }
