@@ -25,7 +25,7 @@ enum MenuEntry: ExpressibleByStringLiteral, Sendable {
 
   static let bar: [(title: String, entries: [MenuEntry])] = [
     ("File", [
-      "New Chat…", "New Tab", "Add Project…", "Quick Entry…", "-",
+      "New Chat…", "New Tab", "New Window", "Add Project…", "Quick Entry…", "-",
       "Find File…", "Open in Favorite Editor", "Open Prompt Link…", "Recovered Drafts…", "-",
       .sub("Computers", ["Computers…", "Add Computer…", "Connect to Server…", "Fox Connect…", "-", "Sign Out"]), "-",
       "Reopen Closed Tab", "Close Tab", "Close", "Close Window",

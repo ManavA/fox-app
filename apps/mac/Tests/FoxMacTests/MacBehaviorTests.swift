@@ -41,7 +41,7 @@ import Testing
     box.invoke()
     ask.buttons[1].invoke()
     #expect(answers == ["keep false", "stop true"])
-    #expect(QuitAction.keep.remembered(ticked: false) == .keep)
+    #expect(QuitAction.keep.remembered(ticked: false) == nil && QuitAction.keep.remembered(ticked: true) == .keep)
     #expect(QuitAction.stop.remembered(ticked: false) == nil && QuitAction.stop.remembered(ticked: true) == .stop)
     let stop = try parts(stopping: true)
     #expect(stop.words.contains("Stop 3 agents and 1 terminal and quit?"))

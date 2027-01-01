@@ -174,6 +174,9 @@ struct SavedWorkspace: Codable {
     composerStash = w.owner?.parent == nil ? w.composerStash : nil
     awayLastActive = w.awayLastActive
     tabs = w.tabs
+    #if !FOX_STORE
+      tabs.pageAddresses = w.openPageAddresses()
+    #endif
     if !w.p.restore {
       for id in tabs.ids {
         var tree = tabs.layouts[id]

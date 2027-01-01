@@ -810,6 +810,11 @@ final class Transcript: OverlayScroll {
   }()
   private let jumpStrip = Surface()
   let edgeFade = EdgeFade()
+  let topFade = {
+    let fade = EdgeFade()
+    fade.falling = true
+    return fade
+  }()
   private var findSpace: CGFloat {
     guard let conversation, conversation.finding else { return 0 }
     return Surface.findSize(in: conversation.bounds.width).height + 2 * Measures.findInset
@@ -1137,6 +1142,10 @@ final class Transcript: OverlayScroll {
     edgeFade.color = style.canvas
     let edgeY = height - (jumpStrip.isHidden ? 0 : size + 2 * Measures.jumpGap) - Measures.edgeFade
     put(edgeFade, edge - 4, isFlipped ? max(0, edgeY) : 0, column + 8, Measures.edgeFade)
+    let above = min(Measures.topFade, max(0, contentView.bounds.minY))
+    topFade.isHidden = above == 0
+    topFade.color = style.canvas
+    put(topFade, edge - 4, isFlipped ? 0 : height - above, column + 8, above)
     if beside {
       let y = isFlipped ? max(0, height - size - Measures.jumpMargin) : Measures.jumpMargin
       put(jumpToEnd, lane.maxX + Measures.jumpGap, y, size, size)
@@ -1487,6 +1496,7 @@ final class Transcript: OverlayScroll {
 }
 
 final class EdgeFade: NSView {
+  var falling = false
   var color = NSColor.clear { didSet { if color != oldValue { needsDisplay = true } } }
   override var isFlipped: Bool { true }
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -1494,7 +1504,8 @@ final class EdgeFade: NSView {
     // A system gradient adds noise that differs with each drawing, so the same frame never looks the same twice.
     let step = convertFromBacking(NSSize(width: 1, height: 1)).height
     for y in stride(from: 0, to: bounds.maxY, by: step) {
-      color.withAlphaComponent(color.alphaComponent * (y + step / 2) / bounds.maxY).setFill()
+      let part = (y + step / 2) / bounds.maxY
+      color.withAlphaComponent(color.alphaComponent * (falling ? 1 - part : part)).setFill()
       NSRect(x: 0, y: y, width: bounds.width, height: step).fill(using: .sourceOver)
     }
   }

@@ -48,6 +48,22 @@ extension RemoteServer: ProjectReader {
     if let known = await link.directory(id) { return known }
     return draftFolders.withLock { $0[id] }
   }
+  /// After a start the chat list can come later than the terminals. The folder is known only with it.
+  package func loadedDirectory(_ id: String, limit: Duration = .seconds(15)) async -> String? {
+    await withTaskGroup(of: Void.self) { group in
+      group.addTask { [self] in
+        do {
+          for try await list in shell() {
+            if await directory(id) != nil || !list.stale { return }
+          }
+        } catch {}
+      }
+      group.addTask { try? await Task.sleep(for: limit) }
+      await group.next()
+      group.cancelAll()
+    }
+    return await directory(id)
+  }
   package func threadWorktree(_ id: String) async -> String? { await link.threadWorktree(id) }
   package func checkout(_ cwd: String) async throws -> Checkout {
     try await read("vcs.refreshStatus", ["cwd": cwd])

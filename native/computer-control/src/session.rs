@@ -544,9 +544,18 @@ impl<B: Backend> Session<B> {
                 .collect::<Vec<_>>();
             return Ok(json!({ "screen_text": list.join("\n") }));
         }
-        let target = self.target(input.window.as_deref(), input.app.as_deref())?;
+        let named = input.window.is_some() || input.app.is_some();
+        let (target, left_out) = if named {
+            let target = self.target(input.window.as_deref(), input.app.as_deref())?;
+            (target, None)
+        } else {
+            self.open_target()?
+        };
         self.current = Some(target.clone());
         let mut out = json!({});
+        if let Some(left_out) = left_out {
+            out["left_out"] = json!(left_out);
+        }
         match &target {
             Target::Screen(index) => {
                 if input.find.is_some() || input.inside.is_some() {
@@ -1216,6 +1225,30 @@ impl<B: Backend> Session<B> {
         )
         .map(|window| Target::Window(window.key.clone()))
         .ok_or_else(|| fail("not_found", "No window is open."))
+    }
+
+    /// The window a look without a name means, and what it passed over because only the user may use it.
+    fn open_target(&mut self) -> Result<(Target, Option<String>)> {
+        let target = self.target(None, None)?;
+        let Target::Window(key) = &target else {
+            return Ok((target, None));
+        };
+        let front = self.window(key)?;
+        if refuse::check(&front.app, &self.own).is_ok() {
+            return Ok((target, None));
+        }
+        let left_out = format!(
+            "\"{}\" is left out, because only the user may use it. Other apps work: name one in `app`, or start it with an open step of computer_act.",
+            front.app.name
+        );
+        let windows = self.backend.windows()?;
+        let open = windows
+            .iter()
+            .filter(|window| refuse::check(&window.app, &self.own).is_ok());
+        match pick(open) {
+            Some(window) => Ok((Target::Window(window.key.clone()), Some(left_out))),
+            None => Err(fail("not_found", left_out)),
+        }
     }
 
     fn read(&mut self, window: &Window) -> Result<Compact<B::Handle>> {

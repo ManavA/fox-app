@@ -276,7 +276,7 @@ extension Inspector {
     inlineDiff.setPatch(patch)
     inlineDiff.rawPatch = inlineDiff.files.isEmpty ? patch : ""
     status.stringValue = patch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-      ? "No net changes in this selection." : "No patch available for this selection."
+      ? "No changes" : "No patch available for this selection."
     needsLayout = true
   }
 
@@ -300,7 +300,7 @@ extension Inspector {
         }
       }
       inlineDiff.rawPatch = inlineDiff.files.isEmpty ? turnPatch.diff : ""
-      status.stringValue = "No net changes in this selection."
+      status.stringValue = "No changes"
     }
     updateChangesStats()
     needsLayout = true

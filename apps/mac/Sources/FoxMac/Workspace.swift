@@ -1324,8 +1324,12 @@ final class Workspace: Surface {
       missingOlderTabs.removeAll()
     }
     let moved = initial ? [] : movedWork(in: state)
+    let formerChats = shell.chats
     shell = state
     moved.forEach { changesMoved(in: $0) }
+    #if !FOX_STORE
+      if !initial { refreshLocalPages(after: formerChats) }
+    #endif
     askForInterruptedWork()
     defer {
       peek?.refresh()

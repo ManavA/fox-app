@@ -18,8 +18,8 @@ struct SourceControlPageTests {
     let rows = try #require(settings.subviews.compactMap { $0 as? SettingsRows }.first)
     settings.layoutSubtreeIfNeeded()
     let ordered = ["Repositories", "Keep projects up to date", "Remove agent credits when merging", "Default merge method",
-      "Version Control", "Git", "Jujutsu", "Source control providers", "GitHub", "Cursor Origin", "GitLab", "GitCafe",
-      "TanStack Source", "Forgejo / Gitea", "Bitbucket", "Bitbucket Data Center", "Azure DevOps", "Issue trackers",
+      "Version Control", "Git", "Source control providers", "GitHub", "Bitbucket", "Bitbucket Data Center",
+      "Azure DevOps", "More services", "Issue trackers",
       "Linear", "Jira", "Commits & pull requests", "Commit and pull request writing", "Review guides (beta)", "Advanced"]
     let offsets = ordered.compactMap { rows.scrollOffset(for: $0) }
     #expect(offsets.count == ordered.count)
@@ -262,6 +262,8 @@ extension SourceControlPageTests {
     scan.invoke()
     await settings.hostTask?.value
     #expect(await fixture.host.requests("server.discoverSourceControl").count == 2)
+    let host = try #require(settings.projectTargets.first?.id)
+    settings.toggleSourceDisclosure(host + ":more-services", rows: try #require(settings.subviews.compactMap { $0 as? SettingsRows }.first))
     let offer = try #require(control(settings, named: "Offer GitLab", as: SettingsSwitch.self))
     #expect(offer.isEnabled && offer.state == .off)
     offer.state = .on

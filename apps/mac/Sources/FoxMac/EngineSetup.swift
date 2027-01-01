@@ -334,6 +334,7 @@
         let states = await permissions.states()
         let missing = walk.plan.filter { states[$0] != "Granted" }
         if let first = missing.first(where: { $0 == walk.focus }) ?? missing.first { permissions.walk(missing, from: first) }
+        else { permissions.closeSettings() }
       }
     }
 
