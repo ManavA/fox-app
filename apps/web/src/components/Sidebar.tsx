@@ -306,7 +306,11 @@ import { stackedThreadToast, toastManager } from "./ui/toast";
 import { titleRegenerationToast } from "./threadTitleRegenerationToast";
 import { copyThreadReference } from "../lib/copyThreadReference";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
-import { blockConfirmationShortcut, isInsideKeybindingCapture } from "../shortcuts/dispatcher";
+import {
+  blockConfirmationShortcut,
+  blockMediaDialogNavigation,
+  isInsideKeybindingCapture,
+} from "../shortcuts/dispatcher";
 import { Button } from "./ui/button";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
@@ -4187,7 +4191,7 @@ export default function Sidebar({
       const traversalDirection = capture ? threadTraversalDirectionFromCommand(command) : null;
       const jumpIndex = capture ? null : threadJumpIndexFromCommand(command ?? "");
       if (traversalDirection === null && jumpIndex === null) return;
-      if (blockConfirmationShortcut(event)) return;
+      if (blockMediaDialogNavigation(event) || blockConfirmationShortcut(event)) return;
       if (traversalDirection !== null) {
         navigateToRowKey(
           resolveAdjacentThreadId({

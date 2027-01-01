@@ -173,7 +173,12 @@ import {
   selectThreadStartCheckpointInFullHistory,
   selectThreadStartCheckpointInPagedHistory,
 } from "./chat/threadSelections";
-import { useChatShortcuts, type ChatShortcutHandler } from "./chat/useChatShortcuts";
+import {
+  isSideChatShortcutTarget,
+  useChatShortcuts,
+  type ChatShortcutHandler,
+} from "./chat/useChatShortcuts";
+import { ESCAPE_LAYER_SELECTOR } from "./chat/composerFocusRedirect";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspaceAtom } from "../state/threadWorkspace";
 import { MissingWorkspaceWarning } from "./chat/ThreadWorkspaceDialog";
@@ -238,6 +243,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
 import { ThreadRaces } from "./chat/ThreadRaces";
@@ -318,9 +324,17 @@ import { BranchToolbar, type BranchToolbarHandle } from "./BranchToolbar";
 import { ComposerContextPermissions } from "./ComposerContextPermissions";
 import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";
 import { isEditableFocused } from "../lib/editableFocus";
-import { backgroundVoiceInput, hasPresentedActiveVoiceInput } from "../speech/voiceInputSession";
+import {
+  backgroundVoiceInput,
+  hasPresentedActiveVoiceInput,
+  subscribeVoiceInputSessions,
+} from "../speech/voiceInputSession";
 import { DEFAULT_RESOLVED_KEYBINDINGS, isMacPlatform } from "@t3tools/shared/keybindings";
-import { effectiveShortcutsForCommand, shortcutLabelForCommand } from "../keybindings";
+import {
+  effectiveShortcutsForCommand,
+  formatShortcutLabel,
+  shortcutLabelForCommand,
+} from "../keybindings";
 import { cn } from "~/lib/utils";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 import { toastManager } from "./ui/toast";
@@ -3682,6 +3696,42 @@ export default function ChatView(props: ChatViewProps) {
     : EMPTY_PROVIDER_SKILLS;
   const threadFindEnabled = isServerThread && serverConfig?.threadFind === true;
   const isThreadFindActive = useThreadFindOpen(activeThreadRef, threadFindEnabled);
+  const dictationOwnsEscape = () =>
+    composerRef.current?.isVoiceInputActive() ||
+    hasPresentedActiveVoiceInput() ||
+    backgroundVoiceInput() !== null;
+  const showStopShortcut = canInterruptRunningThread && !backgroundThread && !embedded;
+  const subscribeToStopShortcut = (onChange: () => void) => {
+    if (!showStopShortcut) return () => {};
+    ownerDocument.addEventListener("focusin", onChange);
+    ownerDocument.addEventListener("focusout", onChange);
+    const unsubscribeDraft = useComposerDraftStore.subscribe(onChange);
+    const unsubscribeVoice = subscribeVoiceInputSessions(onChange);
+    return () => {
+      ownerDocument.removeEventListener("focusin", onChange);
+      ownerDocument.removeEventListener("focusout", onChange);
+      unsubscribeDraft();
+      unsubscribeVoice();
+    };
+  };
+  const stopShortcutLabel = useSyncExternalStore(subscribeToStopShortcut, () => {
+    if (
+      !showStopShortcut ||
+      isCommandPaletteOpen(view) ||
+      isSideChatShortcutTarget(ownerDocument.activeElement)
+    )
+      return null;
+    const context = getShortcutContext();
+    const escapeBlocked =
+      dictationOwnsEscape() ||
+      isThreadFindActive ||
+      context.modelPickerOpen ||
+      ownerDocument.querySelector(ESCAPE_LAYER_SELECTOR) !== null;
+    const shortcut = effectiveShortcutsForCommand(keybindings, "thread.stop", { context }).find(
+      (binding) => binding.key !== "escape" || !escapeBlocked,
+    );
+    return shortcut ? formatShortcutLabel(shortcut) : null;
+  });
   const openThreadFindStable = useStableCallback((threadRef: ScopedThreadRef) => {
     if (threadFindEnabled && scopedThreadKey(threadRef) === activeThreadKey) {
       openThreadFind(activeThreadKey);
@@ -3782,14 +3832,7 @@ export default function ChatView(props: ChatViewProps) {
       "thread.stop": ({ event }) => {
         if (!canInterruptRunningThread) return false;
         // Leave Escape to dictation while it runs.
-        if (
-          event.key === "Escape" &&
-          (composerRef.current?.isVoiceInputActive() ||
-            hasPresentedActiveVoiceInput() ||
-            backgroundVoiceInput())
-        ) {
-          return false;
-        }
+        if (event.key === "Escape" && dictationOwnsEscape()) return false;
         if (!event.repeat && composerRef.current?.requestStop() !== true) void onInterruptStable();
       },
     },
@@ -4348,12 +4391,7 @@ export default function ChatView(props: ChatViewProps) {
                       ? gt`Waiting for an agent`
                       : gt`Waiting for ${{ name: awaitedAgentTitle }}`
                     : awaitedWorkTitle(pendingBackgroundTasks, messages))),
-          stopShortcut:
-            canInterruptRunningThread && !backgroundThread
-              ? shortcutLabelForCommand(keybindings, "thread.stop", {
-                  context: { composerEmpty: true, turnRunning: true },
-                })
-              : null,
+          stopShortcut: stopShortcutLabel,
         }
       : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronizes panel content with the workspace pane the user selected
@@ -5466,6 +5504,7 @@ export default function ChatView(props: ChatViewProps) {
                                 permissionsShownInStrip={
                                   showComposerContextStrip && !isServerThread
                                 }
+                                stopShortcutLabel={stopShortcutLabel}
                                 promptRef={promptRef}
                                 composerImagesRef={composerImagesRef}
                                 composerFilesRef={composerFilesRef}

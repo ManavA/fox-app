@@ -642,6 +642,7 @@ export interface ChatComposerProps {
   /** The new-thread strip names the permissions, so the controls row hides its chip. */
   permissionsShownInStrip: boolean;
 
+  stopShortcutLabel: string | null;
   promptRef: React.RefObject<string>;
   composerImagesRef: React.RefObject<ComposerImageAttachment[]>;
   composerFilesRef: React.RefObject<ComposerFileAttachment[]>;
@@ -851,6 +852,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     pullRequestRepository,
     threadPullRequests,
     onComposerOverlayHeightChange,
+    stopShortcutLabel,
     promptRef,
     composerRef,
     composerImagesRef,
@@ -1631,6 +1633,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const pasteAsTextShortcutUntilRef = useRef(0);
   const composerFormRef = useRef<HTMLFormElement>(null);
   const composerAttachInputRef = useRef<HTMLInputElement>(null);
+  const filePickerTargetRef = useRef<string | null>(null);
+  const openComposerFilePicker = () => {
+    const input = composerAttachInputRef.current;
+    if (!input) return;
+    filePickerTargetRef.current = attachmentTargetKeyRef.current;
+    input.click();
+  };
   const composerSurfaceRef = useRef<HTMLDivElement>(null);
   const providerInputRejectedRef = useRef(false);
   const composerSelectLockRef = useRef(false);
@@ -3006,7 +3015,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         setComposerHighlightedItemId(null);
         switch (item.command) {
           case "attach":
-            composerAttachInputRef.current?.click();
+            openComposerFilePicker();
             break;
           case "attach-folder":
             void pickComposerFolder();
@@ -5554,7 +5563,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerAttachButton =
     showComposerAttachAction && !speechInput.freezesEditor ? (
       <ComposerAttachButton
-        onOpenPicker={() => composerAttachInputRef.current?.click()}
+        onOpenPicker={openComposerFilePicker}
         onPickFolder={canPickLocalFolder ? pickComposerFolderStable : undefined}
         onAddSecret={
           canStorePastedSecrets && !requiresSelections ? () => openAddSecret() : undefined
@@ -5575,11 +5584,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       },
     },
   );
-  const stopShortcutLabel = backgroundThread
-    ? null
-    : shortcutLabelForCommand(keybindings, "thread.stop", {
-        context: { composerEmpty: true, turnRunning: true },
-      });
   const composerForm = (
     <form
       ref={composerFormRef}
@@ -5692,7 +5696,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       {showComposerAttachAction && !speechInput.freezesEditor ? (
         <ComposerAttachInput
           ref={composerAttachInputRef}
-          onPickFiles={addComposerAttachmentsAndFocus}
+          onPickFiles={(files) => {
+            const target = filePickerTargetRef.current;
+            filePickerTargetRef.current = null;
+            if (target !== attachmentTargetKeyRef.current) return;
+            addComposerAttachmentsAndFocus(files);
+          }}
         />
       ) : null}
       <div className="relative">

@@ -808,6 +808,8 @@ it("a file picked after the phone composer collapses still attaches", async () =
   expect(input).not.toBeNull();
 
   // Opening the native picker blurs the editor, which collapses the phone composer.
+  input!.addEventListener("click", (event) => event.preventDefault(), { once: true });
+  await page.getByRole("button", { name: "Attach files" }).click();
   (editor.element() as HTMLElement).blur();
   await expect.element(page.getByRole("button", { name: "Attach files" })).not.toBeInTheDocument();
   const files = new DataTransfer();
@@ -1149,6 +1151,58 @@ it("Escape in the empty composer shows Stop as Stopping, like a click", async ()
   await expect
     .element(page.getByRole("button", { name: "Stopping" }), { timeout: 2_000 })
     .toBeDisabled();
+});
+
+it("shows the Stop shortcut only where Escape can interrupt the run", async () => {
+  const history = threadWithHistory("stop-shortcut-focus", 1);
+  const thread = {
+    ...history,
+    runs: [{ ...history.runs[0]!, status: "running" as const, completedAt: null }],
+  };
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    cloudVoiceTranscription: true,
+  });
+  chooseAudioDestination({ kind: "cloud", provider: "openai", environmentId: ENVIRONMENT_ID });
+  using _destination = { [Symbol.dispose]: () => chooseAudioDestination(null) };
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const editor = page.getByTestId("composer-editor");
+  const activity = page.getByTestId("chat-live-activity");
+  const showsEscapeHint = () =>
+    /\bEsc\b[^]*\bto stop\b/i.test(activity.element().textContent ?? "");
+  await expect.element(activity).toBeVisible();
+  await expect.poll(showsEscapeHint).toBe(true);
+  await editor.click();
+  await insertText("Keep this draft");
+  await expect.element(editor).toHaveTextContent("Keep this draft");
+  await expect.element(editor).toHaveFocus();
+  await expect.poll(showsEscapeHint).toBe(false);
+  await userEvent.keyboard("{Escape}");
+  expect(dispatchedCommands()).not.toContainEqual(
+    expect.objectContaining({ type: expect.stringMatching(/^(thread\.stop|run\.interrupt)$/) }),
+  );
+
+  (editor.element() as HTMLElement).blur();
+  await expect.poll(showsEscapeHint).toBe(true);
+  await page.getByRole("button", { name: "Start voice input" }).click();
+  await expect.element(page.getByRole("button", { name: "Stop voice input" })).toBeVisible();
+  (editor.element() as HTMLElement).blur();
+  await expect.poll(showsEscapeHint).toBe(false);
+  await userEvent.keyboard("{Escape}");
+  const startVoice = page.getByRole("button", { name: "Start voice input" });
+  await expect.element(startVoice).toBeVisible();
+  await expect
+    .poll(() => {
+      (startVoice.element() as HTMLElement).focus();
+      return showsEscapeHint();
+    })
+    .toBe(true);
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({ type: expect.stringMatching(/^(thread\.stop|run\.interrupt)$/) }),
+    ),
+  );
 });
 
 it("/side sends the draft's attachments and context, and keeps them when it does not start", async () => {
@@ -1884,6 +1938,8 @@ it.each([
     const input = document.querySelector<HTMLInputElement>(
       'form[data-chat-composer-form] input[type="file"]',
     );
+    input!.addEventListener("click", (event) => event.preventDefault(), { once: true });
+    await page.getByRole("button", { name: "Attach files" }).click();
     const files = new DataTransfer();
     files.items.add(new File(["step 1 took 9s\n"], "build.log", { type: "text/plain" }));
     input!.files = files.files;
@@ -1901,12 +1957,10 @@ it.each([
   expect(readComposerDraftPrompt(threadRef)).toContain("Summarise the slowest steps");
 });
 
-// regression: #66795 leaving before the transcript kept a dictated answer from being sent
-it("sends a dictated answer after the user leaves its thread, but not after they change question", async () => {
-  await page.viewport(1400, 900);
-  const history = threadWithHistory("dictated-answer", 1);
+function threadWithTwoQuestions(id: string) {
+  const history = threadWithHistory(id, 1);
   const at = history.runs[0]!.requestedAt;
-  const requestId = RuntimeRequestId.make("dictated-answer-request");
+  const requestId = RuntimeRequestId.make(`${id}-request`);
   const question = (id: string) => ({
     id,
     header: id,
@@ -1914,12 +1968,12 @@ it("sends a dictated answer after the user leaves its thread, but not after they
     options: [{ label: "Default", description: "Keep it" }],
     multiSelect: false,
   });
-  const asking = {
+  return {
     ...history,
     items: [
       ...history.items,
       {
-        id: TurnItemId.make("dictated-answer-question"),
+        id: TurnItemId.make(`${id}-question`),
         threadId: history.id,
         runId: null,
         nodeId: null,
@@ -1941,7 +1995,7 @@ it("sends a dictated answer after the user leaves its thread, but not after they
     runtimeRequests: [
       {
         id: requestId,
-        nodeId: NodeId.make("dictated-answer-node"),
+        nodeId: NodeId.make(`${id}-node`),
         providerTurnId: null,
         nativeRequestRef: null,
         kind: "user_input" as const,
@@ -1952,6 +2006,56 @@ it("sends a dictated answer after the user leaves its thread, but not after they
       },
     ],
   };
+}
+
+it("keeps picker files out of a different answer", async () => {
+  const thread = threadWithTwoQuestions("attachment-picker-question");
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  using _uploads = acceptAttachmentUploads();
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText("Which name?").first()).toBeVisible();
+
+  const picker = page
+    .getByTestId("composer-editor")
+    .element()
+    .closest("form")!
+    .querySelector<HTMLInputElement>('input[type="file"]')!;
+  const openPicker = vi.fn((event: Event) => event.preventDefault());
+  picker.addEventListener("click", openPicker);
+  const pickFile = (name: string) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([name], name, { type: "text/plain" }));
+    picker.files = transfer.files;
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  const attach = async () => {
+    const previousCount = openPicker.mock.calls.length;
+    await page.getByRole("button", { name: /^Attach/ }).click();
+    if (openPicker.mock.calls.length === previousCount) {
+      await page.getByRole("menuitem", { name: "Files…" }).click();
+    }
+    expect(openPicker).toHaveBeenCalledTimes(previousCount + 1);
+  };
+
+  await attach();
+  await page.getByText("Default", { exact: true }).last().click();
+  await expect.element(page.getByText("Which color?").first()).toBeVisible();
+  pickFile("belongs-to-name.txt");
+
+  await attach();
+  pickFile("belongs-to-color.txt");
+  await expect
+    .element(page.getByRole("button", { name: "Remove belongs-to-color.txt" }))
+    .toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Remove belongs-to-name.txt" }))
+    .not.toBeInTheDocument();
+});
+
+// regression: #66795 leaving before the transcript kept a dictated answer from being sent
+it("sends a dictated answer after the user leaves its thread, but not after they change question", async () => {
+  await page.viewport(1400, 900);
+  const asking = threadWithTwoQuestions("dictated-answer");
   const other = threadWithHistory("dictated-answer-other", 1);
   using _environment = installFakeEnvironment([asking, other], {
     acceptCommands: true,
@@ -3711,6 +3815,43 @@ it("keeps workspace tabs in the project and closes and reopens them without chan
   await page.getByRole("button", { name: "Reopen tab" }).click();
   await expect.element(secondTab).toHaveAttribute("aria-selected", "true");
   expect(dispatchedCommands().filter((command) => command.type !== "thread.visit")).toEqual([]);
+});
+
+it("keeps the workspace chat selected while an image preview owns the keyboard", async () => {
+  const first = threadWithHistory("media-shortcut-first", 1);
+  const second = threadWithHistory("media-shortcut-second", 1);
+  using _environment = installFakeEnvironment([first, second], { acceptCommands: true });
+  using _uploads = acceptAttachmentUploads();
+  await using app = await openTabsApp(`/${ENVIRONMENT_ID}/${first.id}`);
+  const firstTab = page.getByRole("tab", { name: first.title });
+  const secondTab = page.getByRole("tab", { name: second.title });
+  await expect.element(firstTab).toHaveAttribute("aria-selected", "true");
+  await app.router.navigate({ to: `/${ENVIRONMENT_ID}/${second.id}` });
+  await expect.element(secondTab).toHaveAttribute("aria-selected", "true");
+  await firstTab.click();
+
+  const editor = page.getByTestId("composer-editor");
+  await editor.click();
+  const clipboardData = new DataTransfer();
+  clipboardData.items.add(new File([PNG], "preview.png", { type: "image/png" }));
+  editor.element().dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true }));
+  await page.getByRole("button", { name: "Preview preview.png" }).click();
+  const closePreview = page.getByRole("button", { name: "Close image preview" });
+  await expect.element(closePreview).toBeVisible();
+
+  const nextChat = () =>
+    userEvent.keyboard(
+      /Mac/.test(navigator.platform)
+        ? "{Meta>}{Shift>}]{/Shift}{/Meta}"
+        : "{Control>}{Shift>}]{/Shift}{/Control}",
+    );
+  await nextChat();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(closePreview).not.toBeInTheDocument();
+  await expect.element(firstTab).toHaveAttribute("aria-selected", "true");
+
+  await nextChat();
+  await expect.element(secondTab).toHaveAttribute("aria-selected", "true");
 });
 
 it("reuses an open sidebar chat tab and closes the last tab without ending its chat", async () => {

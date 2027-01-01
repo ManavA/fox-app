@@ -322,6 +322,7 @@ export class VoiceInputSession {
       },
       onStateChange: (state) => {
         if (this.disposed) return;
+        const wasActive = voiceInputBlocksSubmission(this.snapshot.state);
         const recordingStartedAt =
           state.phase !== "recording" ? null : (this.snapshot.recordingStartedAt ?? Date.now());
         this.publish({
@@ -330,7 +331,7 @@ export class VoiceInputSession {
           recordingStartedAt,
           sendPending: voiceInputBlocksSubmission(state) && this.pendingSubmission !== null,
         });
-        if (this.target?.attachRecording) {
+        if (this.target?.attachRecording || wasActive !== voiceInputBlocksSubmission(state)) {
           for (const listener of registryListeners) listener();
         }
         if (state.phase !== "recording" && state.phase !== "transcribing")
@@ -527,7 +528,7 @@ function retainVoiceInputSession(key: SessionKey): () => void {
   };
 }
 
-function subscribeRegistry(listener: () => void): () => void {
+export function subscribeVoiceInputSessions(listener: () => void): () => void {
   registryListeners.add(listener);
   return () => registryListeners.delete(listener);
 }
@@ -554,7 +555,7 @@ export function useRetainedVoiceInputSession(input: {
   readonly cloudModel?: CloudSpeechModelId | undefined;
 }) {
   const [rawAudio] = useRawAudioChoice();
-  const recording = useSyncExternalStore(subscribeRegistry, activeRecording);
+  const recording = useSyncExternalStore(subscribeVoiceInputSessions, activeRecording);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- retain raw capture independently of changes to the transcription destination
   useEffect(() => (recording ? retainVoiceInputSession(recording.key) : undefined), [recording]);
   const { cloudProvider, cloudModel } = input;
@@ -566,7 +567,7 @@ export function useRetainedVoiceInputSession(input: {
     if (!ready || typeof navigator === "undefined") return;
     return retainVoiceInputSession({ prepared, grantId, cloudProvider, cloudModel });
   }, [ready, prepared, grantId, cloudProvider, cloudModel]);
-  const destinationSession = useSyncExternalStore(subscribeRegistry, () =>
+  const destinationSession = useSyncExternalStore(subscribeVoiceInputSessions, () =>
     ready ? findSession({ prepared, grantId, cloudProvider, cloudModel }) : null,
   );
   return { session: recording ?? destinationSession, destinationSession };

@@ -72,6 +72,14 @@ export function blockConfirmationShortcut(event: KeyboardEvent): boolean {
   return true;
 }
 
+export function blockMediaDialogNavigation(event: KeyboardEvent): boolean {
+  if (!eventDocument(event).querySelector('[data-slot="media-dialog-popup"][data-open]')) {
+    return false;
+  }
+  event.preventDefault();
+  return true;
+}
+
 export function isInsideKeybindingCapture(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest("[data-keybinding-capture]") !== null;
 }
