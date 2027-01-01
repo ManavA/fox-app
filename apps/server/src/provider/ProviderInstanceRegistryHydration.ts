@@ -21,6 +21,7 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
+import { inAppSandbox } from "../appSandbox.ts";
 import * as ManagedProviders from "../policy/managedProviders.ts";
 import * as Settings from "../serverSettings.ts";
 import * as SecretResolver from "../secrets/SecretResolver.ts";
@@ -205,7 +206,14 @@ export const layer: Layer.Layer<
       drivers: BUILT_IN_DRIVERS,
       configMap: initialConfigMap,
       blockedReason: (driver) =>
-        ManagedProviders.disallowedDriverReason(serverSettings.managedPolicy, driver),
+        ManagedProviders.disallowedDriverReason(serverSettings.managedPolicy, driver) ??
+        (inAppSandbox(hostEnvironment) && driver !== "codex"
+          ? {
+              reason:
+                "This edition of Fox can run Codex. Connect another computer to use this agent.",
+              limitedByAppEdition: true,
+            }
+          : undefined),
     }).pipe(
       Layer.provide(ProviderOrchestrationAdapterInfrastructure.layer),
       Layer.provide(AcpRegistrySupport.layerFromHost),

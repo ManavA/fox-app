@@ -36,7 +36,7 @@ func settingsGigabytes(_ bytes: Double) -> String {
 extension Settings {
   func hostQueries(_ target: SourceTarget) -> [HostQuery] {
     switch page {
-    case .agents: [HostQuery("fox.agents"), HostQuery("savedSkills.list")]
+    case .agents: [HostQuery("fox.agents"), HostQuery("foxdb.status"), HostQuery("savedSkills.list")]
     case .tools: [HostQuery("tools.list"), HostQuery("tools.agentMcpServers"), HostQuery("foxdb.status"), HostQuery("mcpGateway.servers")]
       + target.shell.projects.filter { !ownTools(of: $0, hostState.configs[target.id]?.settings ?? [:]).isEmpty }
         .map { HostQuery("mcpGateway.servers", ["projectId": .string($0.id)]) }

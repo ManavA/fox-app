@@ -73,7 +73,7 @@ struct RowCase: Sendable, CustomTestStringConvertible {
     .init(.threads, "Show answers", .pick("Wait for the full response"), #"{"responseStreamingMode":"turn"}"#),
     .init(.agents, "Update agent programs by themselves", .press, #"{"autoUpdateProviders":true}"#),
     .init(.agents, "Shorten long idle chats", .pick("Never"), #"{"idleCompaction":"off"}"#),
-    .init(.agents, "fox-db for every agent", .press, #"{"foxdbForAgents":false}"#),
+    .init(.agents, "Use FoxDB", .press, #"{"foxdbForAgents":false}"#),
     .init(.agents, "Fox skills", .press, #"{"claudeFoxDevEnabled":false}"#),
     .init(.agents, "Fox tools in native tabs", .press, #"{"nativeTerminalFoxTools":false}"#),
     .init(.maintenance, "Look for agent updates", .press, #"{"enableProviderUpdateChecks":false}"#),

@@ -59,7 +59,8 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
       Effect.map(({ client }) => client),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       Effect.mapError((cause) =>
-        isSpawnError(cause)
+        isSpawnError(cause) &&
+        options.launch.environment?.T3CODE_BUNDLED_CODEX_PATH !== options.launch.binaryPath
           ? failure(operation, "Codex is not installed. Install Codex, then sign in.", cause)
           : failure(operation, "Could not start Codex. Try again.", cause),
       ),

@@ -1,4 +1,4 @@
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import { FoxdbDiagnosticRows } from "./FoxdbDiagnostics";
 
@@ -25,4 +25,26 @@ it("shows the detected version, distinct index states, and fixes", async () => {
       screen.getByText("Use a FoxDB MCP tool from this folder copy to index it.", { exact: true }),
     )
     .toBeVisible();
+});
+
+it("explains the current project index and lets the user try a question", async () => {
+  const onAsk = vi.fn();
+  await using screen = await render(
+    <FoxdbDiagnosticRows
+      onAsk={onAsk}
+      diagnostics={{
+        version: { state: "ok", path: "/bin/fox", version: "0.5.0" },
+        daemon: "running",
+        projectIndex: "indexed",
+        worktreeIndex: null,
+        claudeMcp: "automatic",
+        codexMcp: "automatic",
+        foxDev: "enabled",
+        codexFoxDev: "installed",
+      }}
+    />,
+  );
+  await expect.element(screen.getByText(/This project’s code is indexed/)).toBeVisible();
+  await screen.getByRole("button", { name: "Where does this project start?" }).click();
+  expect(onAsk).toHaveBeenCalledWith("Where does this project start?");
 });

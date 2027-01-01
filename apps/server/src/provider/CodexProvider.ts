@@ -1318,12 +1318,15 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
         version,
         status: "error",
         auth: { status: "unknown" },
-        message: installed
-          ? `Codex app-server provider probe failed: ${error.message}.`
-          : `Could not start Codex CLI (\`${codexSettings.binaryPath}\`). Check Settings → Providers → Codex → Command.` +
-            (codexSettings.binaryPath === "codex"
-              ? " Installing ChatGPT or Codex desktop may not add codex to PATH."
-              : " Make sure the configured executable exists and can be run."),
+        message:
+          resolvedEnvironment.T3CODE_BUNDLED_CODEX_PATH === codexSettings.binaryPath
+            ? `Fox could not check its bundled Codex: ${error.message}`
+            : installed
+              ? `Codex app-server provider probe failed: ${error.message}.`
+              : `Could not start Codex CLI (\`${codexSettings.binaryPath}\`). Check Settings → Providers → Codex → Command.` +
+                (codexSettings.binaryPath === "codex"
+                  ? " Installing ChatGPT or Codex desktop may not add codex to PATH."
+                  : " Make sure the configured executable exists and can be run."),
       },
     });
   }

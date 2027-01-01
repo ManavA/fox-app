@@ -26,6 +26,7 @@ import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderL
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as ServerConfig from "../../config.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
+import { inAppSandbox } from "../../appSandbox.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import { makeLazyProviderAdapter } from "@t3tools/provider-core/server/lazyAdapter";
 import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
@@ -52,6 +53,7 @@ import {
   watchDirectoryReplacements,
 } from "../../watchDirectoryReplacements.ts";
 import { makeManagedServerProvider } from "@t3tools/provider-core/server/managedProvider";
+import { resolveProviderExecutable } from "../providerExecutable.ts";
 import * as ModelCatalog from "@t3tools/provider-core/server/ModelCatalog";
 import { applyCodexModelCatalog } from "../codexModelCatalog.ts";
 import type { ProviderDriver, ProviderInstance } from "@t3tools/provider-core/server/driver";
@@ -211,8 +213,13 @@ export const CodexDriver: ProviderDriver<
     accentColor,
     environment,
     enabled,
-    config,
+    config: configured,
   }) {
+    const hostEnv = yield* HostProcess.Environment;
+    const bundlePath = inAppSandbox(hostEnv) ? hostEnv.T3CODE_BUNDLED_CODEX_PATH : undefined;
+    const config = bundlePath
+      ? { ...configured, binaryPath: bundlePath, setupMode: "existing" as const }
+      : configured;
     if (config.setupMode === "managed")
       return yield* makeManagedCodexProvider({
         instanceId,
@@ -234,7 +241,7 @@ export const CodexDriver: ProviderDriver<
     const modelCatalog = yield* ModelCatalog.ModelCatalog;
     const currentCatalog = modelCatalog.current(DRIVER_KIND);
     const instanceEnv = yield* withVendorCliInstallPath(
-      yield* mergeProviderInstanceEnvironment(environment, yield* HostProcess.Environment),
+      yield* mergeProviderInstanceEnvironment(environment, hostEnv),
     );
     const environmentHome = instanceEnv.CODEX_HOME;
     const homeConfig =
@@ -254,10 +261,16 @@ export const CodexDriver: ProviderDriver<
     });
     const stampIdentity: typeof stampInstance = (draft) => ({
       ...stampInstance(draft),
+      ...(bundlePath === undefined
+        ? {}
+        : {
+            executable: { path: bundlePath, source: "bundled" as const },
+            ...(draft.enabled ? { installed: true } : {}),
+          }),
       // The vendor installer puts `codex` on PATH, so it cannot fill a custom binary path.
       setup: {
         canAuthenticate: true,
-        canInstall: ["", "codex"].includes(config.binaryPath.trim()),
+        canInstall: bundlePath === undefined && ["", "codex"].includes(config.binaryPath.trim()),
       },
     });
     yield* materializeCodexShadowHome(homeLayout).pipe(
@@ -356,6 +369,18 @@ export const CodexDriver: ProviderDriver<
       codexSettings: effectiveConfig,
       environment: processEnv,
     }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+    const providerExecutable =
+      bundlePath !== undefined
+        ? Effect.undefined
+        : resolveProviderExecutable({
+            command: effectiveConfig.binaryPath,
+            defaultCommand: "codex",
+            env: processEnv,
+            bundledPath: hostEnv.T3CODE_BUNDLED_CODEX_PATH,
+          }).pipe(
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+          );
     const snapshotSettings = yield* makeProviderSnapshotSettingsSource(effectiveConfig);
     const snapshot = yield* makeManagedServerProvider<ProviderSnapshotSettings<CodexSettings>>({
       resolveMaintenance,
@@ -390,6 +415,12 @@ export const CodexDriver: ProviderDriver<
           ),
           Effect.provideService(HttpClient.HttpClient, httpClient),
           Effect.provideService(ProviderLatestVersions.ProviderLatestVersions, latestVersions),
+          Effect.zipWith(
+            providerExecutable,
+            (enrichedSnapshot, executable) =>
+              executable ? { ...enrichedSnapshot, executable } : enrichedSnapshot,
+            { concurrent: true },
+          ),
           Effect.flatMap((enrichedSnapshot) => publishSnapshot(enrichedSnapshot)),
         ),
     }).pipe(

@@ -13,6 +13,11 @@ package struct SetupAgent: Decodable, Sendable, Identifiable {
   package let instanceId, driver: String
   package let displayName, version, installedVersion, vendor: String?
   package let enabled, installed: Bool
+  package let status, message: String?
+  package struct Executable: Decodable, Sendable {
+    package let path, source: String
+  }
+  package let executable: Executable?
   package let auth: Auth
   package let setup: Capabilities?
   package struct VersionAdvisory: Decodable, Sendable {

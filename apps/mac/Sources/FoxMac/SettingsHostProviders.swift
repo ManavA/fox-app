@@ -4,6 +4,8 @@ import FoxKit
 struct ProviderSummary {
   let id, driver, name, headline: String
   let detail, version: String?
+  let executablePath, origin: String?
+  let bundled: Bool
   let installed, enabled, signedIn, ready, canInstall: Bool
   let docs: URL?
 
@@ -21,12 +23,19 @@ struct ProviderSummary {
     canInstall = value["setup"]?["canInstall"]?.bool == true
     docs = value["setup"]?["documentationUrl"]?.string.flatMap(URL.init)
     version = (value["installedVersion"]?.string ?? value["version"]?.string).map { $0.hasPrefix("v") ? $0 : "v" + $0 }
+    let executable = value["executable"]
+    executablePath = executable?["path"]?.string
+    let comesWithFox = executable?["source"]?.string == "bundled"
+    bundled = comesWithFox
+    origin = executablePath == nil ? nil : comesWithFox ? "Comes with Fox" : "From this computer"
     let message = value["message"]?.string
     let method = auth?["label"]?.string.map { " · " + $0 } ?? ""
-    if !enabled { (headline, detail) = ("Off", message ?? "Turn this provider on to use it in new chats.") }
-    else if value["availability"]?.string == "unavailable" {
+    if value["availability"]?.string == "unavailable" {
       (headline, detail) = ("Unavailable", value["unavailableReason"]?.string ?? message ?? "The provider failed its startup checks.")
-    } else if status == "disabled" { (headline, detail) = ("Not checked yet", nil) }
+    } else if !enabled { (headline, detail) = ("Off", message ?? "Turn this provider on to use it in new chats.") }
+    else if status == "disabled" { (headline, detail) = ("Not checked yet", nil) }
+    else if bundled && status == "warning" && version == nil { (headline, detail) = ("Checking…", nil) }
+    else if bundled && !installed { (headline, detail) = ("Unavailable", message ?? "Fox could not start this program.") }
     else if !installed { (headline, detail) = ("Not installed", message ?? "This provider's command-line tool wasn't found.") }
     else if old { (headline, detail) = ("Too old", "Update it to use it in new chats.") }
     else if login == "unauthenticated" { (headline, detail) = ("Not signed in" + method, message) }
@@ -45,6 +54,17 @@ struct ProviderSummary {
       }
       (headline, detail) = (free ? "Ready, free models" : "Available", message)
     }
+  }
+
+  static func isNewer(_ candidate: String, than installed: String?) -> Bool {
+    func parts(_ version: String) -> [Int]? {
+      let core = version.hasPrefix("v") ? version.dropFirst() : version[...]
+      let fields = core.split(separator: ".", omittingEmptySubsequences: false)
+      let values = fields.compactMap { Int($0) }
+      return fields.count == 3 && values.count == 3 ? values : nil
+    }
+    guard let current = installed.flatMap(parts), let latest = parts(candidate) else { return false }
+    return current.lexicographicallyPrecedes(latest)
   }
 
   static let names = [
@@ -221,12 +241,57 @@ extension Settings {
     let instance = host.settings["providerInstances"]?[provider.id]?.fields ?? [:]
     let config = instance["config"]?.fields ?? [:]
     let (id, driver) = (provider.id, provider.driver)
+    let store = host.isThisMac && workspace.owner?.runsInTheAppSandbox == true
     rows.section(provider.name)
-    rows.item(NativeStrings.parts(provider.headline), [provider.version, provider.detail.map(NativeStrings.text)].compactMap { $0 }.joined(separator: " · "),
+    if value["limitedByAppEdition"]?.bool == true || (store && driver != "codex") {
+      rows.item(store ? "Unavailable on this Mac" : "Unavailable", "This edition of Fox can run Codex. Connect another computer to use this agent.", controls: [
+        host.button("Connect to another computer", for: provider.name) { [weak self] in self?.select(.computers) },
+      ])
+      return
+    }
+    rows.item(NativeStrings.parts(provider.headline), [provider.version, provider.origin.map(NativeStrings.text), provider.detail.map(NativeStrings.text)].compactMap { $0 }.joined(separator: " · "),
       image: workspace.s.providerIcon(driver: driver, name: provider.name),
       controls: [SettingsSwitch(NativeStrings.format("Enable %@", provider.name), on: provider.enabled, enabled: editable) { [weak self] on in
         self?.change(host, id, driver: driver) { $0["enabled"] = .bool(on) }
       }])
+    if let path = provider.executablePath {
+      rows.item("Program in use", path)
+    }
+    if !store, let alternatives = value["executable"]?["alternatives"]?.elements {
+      for alternative in alternatives {
+        guard let path = alternative["path"]?.string else { continue }
+        let version = alternative["version"]?.string
+        let title = version.map { NativeStrings.format(ProviderSummary.isNewer($0, than: provider.version)
+          ? "Newer version %@" : "Version %@", $0) } ?? NativeStrings.text("Another installation")
+        rows.item(title, path, controls: [
+          host.button("Use this program", for: provider.name, enabled: editable) { [weak self] in
+            self?.change(host, id, driver: driver) { instance in
+              var config = instance["config"]?.fields ?? [:]
+              config["binaryPath"] = .string(path)
+              instance["config"] = .object(config)
+            }
+          },
+        ])
+      }
+    }
+    if provider.bundled && provider.headline == "Unavailable" {
+      rows.item("Check the bundled Codex again", controls: [
+        host.button("Try again", for: provider.name, enabled: host.target?.host != nil) {
+          host.call("server.refreshProviders", ["instanceId": .string(id), "fresh": .bool(true)])
+        },
+      ])
+    }
+    if store {
+      #if FOX_STORE_ENGINE
+        if let server = host.target?.server as? RemoteServer {
+          rows.item("Account", controls: [host.button("Connect your agents", for: provider.name) { [weak self] in
+            guard let self, let window else { return }
+            StoreSignIn.present(workspace.s, server: server, on: window)
+          }])
+        }
+      #endif
+      return
+    }
     var next: [NSView] = []
     var checking: String?
     if let docs = provider.docs {
@@ -515,9 +580,32 @@ extension Settings {
   private func foxAgentRows(_ host: HostPage) {
     let rows = host.rows
     let editable = host.can()
+    let foxEnabled = host.settings["foxdbForAgents"]?.bool
+    rows.section("FoxDB")
+    host.toggle("Use FoxDB", "FoxDB searches indexed project files and saved decisions. Ask your agent as usual.",
+      on: foxEnabled == true, enabled: editable && foxEnabled != nil) { host.patch(["foxdbForAgents": .bool($0)]) }
+    let foxStatus = host.answer("foxdb.status")
+    let foxSelection = foxStatus?["selection"]
+    let repairable = foxSelection?["repairable"]?.bool == true
+    let answer = host.answer("fox.agents")
+    let agents = answer?.elements ?? answer?["agents"]?.elements ?? []
+    let toolFailed = agents.contains { ["missing", "broken"].contains($0["foxdb"]?.string ?? "") }
+    if repairable && (foxStatus?["fox"]?.bool != true || foxStatus?["foxd"]?.bool != true
+      || foxStatus?["version"]?["state"]?.string != "ok" || toolFailed) {
+      rows.item("FoxDB unavailable", "Fox could not start its bundled FoxDB.", controls: [
+        host.button("Repair", for: "FoxDB", enabled: host.can("providers:manage")) { host.call("foxdb.update") },
+      ])
+    }
+    if foxEnabled == true, let conversation = workspace.primary,
+      (ComputerID.computer(conversation.id) ?? workspace.owner?.destination?.environmentID ?? "current") == host.target?.id {
+      let example = "Where is project setup handled?"
+      rows.item("Try a question", controls: [host.button(example, for: "FoxDB") { [weak self, weak conversation] in
+        self?.window?.close()
+        conversation?.insertPrompt(NativeStrings.text(example))
+      }])
+    }
     rows.section("Fox in your agents")
     for (key, title, detail) in [
-      ("foxdbForAgents", "fox-db for every agent", "The code index and shared notes, in each new session."),
       ("claudeFoxDevEnabled", "Fox skills", "Ways of working for planning, building and checking."),
       ("nativeTerminalFoxTools", "Fox tools in native tabs", "Agents that you start in a terminal tab get them too."),
     ] {
@@ -525,10 +613,10 @@ extension Settings {
         host.patch([key: .bool($0)])
       }
     }
-    let answer = host.answer("fox.agents")
     let providers = (host.config["providers"]?.elements ?? []).map(ProviderSummary.init)
     let foxdb = ["fox": "FoxDB on", "hints": "FoxDB context only", "settings": "FoxDB from Fox settings", "own": "Own FoxDB",
-      "off": "FoxDB off", "missing": "FoxDB missing", "broken": "FoxDB unavailable", "away": "FoxDB folder missing",
+      "off": "FoxDB off", "missing": repairable ? "FoxDB unavailable" : "FoxDB missing",
+      "broken": "FoxDB unavailable", "away": "FoxDB folder missing",
       "external": "Own OpenCode server"]
     let skills = ["fox": "Fox skills on", "own": "Own Fox skills", "off": "Fox skills off", "other-pack": "Fox skills off",
       "unsupported": "Fox skills unavailable"]
@@ -540,7 +628,7 @@ extension Settings {
       next[id] = value
       host.patch(["foxSkillsByAgent": .object(next)])
     }
-    for agent in answer?.elements ?? answer?["agents"]?.elements ?? [] {
+    for agent in agents {
       let id = agent["instanceId"]?.string ?? ""
       let name = providers.first { $0.id == id }?.name ?? ProviderSummary.names[id] ?? id
       let state = agent["skills"]?.string ?? ""

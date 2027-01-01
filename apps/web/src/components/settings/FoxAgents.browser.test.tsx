@@ -32,6 +32,36 @@ it("shows what each agent gets", async () => {
   await expect.element(screen.getByRole("combobox")).not.toBeInTheDocument();
 });
 
+it("names the executable each agent uses", async () => {
+  await using screen = await render(
+    <FoxAgentLines
+      canChange={false}
+      onChooseSkills={() => {}}
+      agents={[
+        {
+          instanceId: id("codex"),
+          name: "Codex",
+          version: "0.180.0",
+          executable: { path: "/app/Resources/codex", source: "bundled" },
+          foxdb: "fox",
+          skills: "fox",
+        },
+        {
+          instanceId: id("claudeAgent"),
+          name: "Claude",
+          version: "2.1.0",
+          executable: { path: "/usr/local/bin/claude", source: "local" },
+          foxdb: "fox",
+          skills: "fox",
+        },
+      ]}
+    />,
+  );
+  await expect.element(screen.getByText("Comes with Fox")).toBeVisible();
+  await expect.element(screen.getByText("From this computer")).toBeVisible();
+  await expect.element(screen.getByText("0.180.0")).toBeVisible();
+});
+
 it("lets the person choose between Fox skills and another pack", async () => {
   const choose = vi.fn();
   const claude = { instanceId: id("claudeAgent"), name: "Claude", foxdb: "fox" as const };

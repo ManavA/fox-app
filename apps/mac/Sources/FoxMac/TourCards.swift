@@ -56,9 +56,10 @@ extension Tour {
         .init("Choose here what every new chat may do. Each chat can still have its own choice.", .setting(.threads, "Permissions")),
       ]),
     .init(id: "memory", group: .know, symbol: "tray.full", hue: .purple, title: "Shared memory",
-      text: "Save a note once. Later chats can read it, whichever agent answers.",
-      needs: "For your own work: FoxDB, which setup installs with one button.", offer: .memory, steps: [
+      text: "FoxDB searches indexed project files and saved decisions. Ask your agent as usual.",
+      offer: .memory, steps: [
         .init("Read what earlier chats decided. Every agent in this project can use it.", .memory),
+        .init("Try a question", .setting(.agents, "Use FoxDB")),
       ]),
     .init(id: "skills", group: .know, symbol: "wand.and.stars", hue: .pink, title: "Skills",
       text: "Short instructions that agents follow for a kind of work, such as a review.", offer: .skills, steps: [

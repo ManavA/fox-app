@@ -4,10 +4,11 @@
 
   /// Signs in the Codex that comes with the App Store edition.
   @MainActor final class StoreSignIn: NSStackView {
-    enum Status: Equatable { case checking, signedOut, waiting(String?), ready, failed(String) }
+    enum Status: Equatable { case checking, signedOut, waiting(String?), ready, unavailable(String), failed(String) }
 
     private let style: Style
     private weak var server: RemoteServer?
+    private let program: NSTextField
     private let state: NSTextField
     private let detail: NSTextField
     private lazy var button = SoftButton(NativeStrings.text("Sign in with ChatGPT"), .primary, style: style) { [weak self] in self?.press() }
@@ -22,6 +23,7 @@
     init(_ style: Style, server: RemoteServer?) {
       self.style = style
       self.server = server
+      program = style.softLabel("Codex", 13, .medium)
       state = style.softLabel("", 12, .medium, muted: true)
       detail = style.softLabel("", 12, muted: true, wraps: true)
       super.init(frame: .zero)
@@ -31,7 +33,7 @@
       edgeInsets = NSEdgeInsets(top: 12, left: 0, bottom: 12, right: 0)
       let space = Surface()
       space.setContentHuggingPriority(.init(1), for: .horizontal)
-      let row = NSStackView(views: [style.softLabel("Codex", 13, .medium), space, state, button])
+      let row = NSStackView(views: [program, space, state, button])
       row.spacing = 12
       for view in [row, detail] {
         addArrangedSubview(view)
@@ -48,10 +50,22 @@
         do {
           for try await agents in server.setupAgents() {
             guard let codex = agents.first(where: { $0.id == "codex" }) else { continue }
-            self?.found(codex.auth.status)
+            self?.found(codex)
           }
         } catch { if !Task.isCancelled { self?.status = .failed(error.localizedDescription) } }
       }
+    }
+
+    func found(_ agent: SetupAgent) {
+      program.stringValue = (agent.installedVersion ?? agent.version).map { "Codex " + $0 } ?? "Codex"
+      if agent.auth.status == "unknown" {
+        if agent.status == "error" {
+          status = .unavailable(agent.message ?? NativeStrings.text("Fox could not start its bundled Codex."))
+        }
+        return
+      }
+      if case .unavailable = status { status = .checking }
+      found(agent.auth.status)
     }
 
     func found(_ auth: String) {
@@ -76,6 +90,15 @@
     private func press() {
       if case .waiting = status, let page { open(page); return }
       guard let server else { return }
+      if case .unavailable = status {
+        status = .checking
+        flow?.cancel()
+        flow = Task { [weak self] in
+          do { try await server.refreshSetupAgent("codex") }
+          catch { if !Task.isCancelled { self?.status = .unavailable(error.localizedDescription) } }
+        }
+        return
+      }
       page = nil
       status = .waiting(nil)
       flow?.cancel()
@@ -98,9 +121,10 @@
       case .ready:
         state.stringValue = NativeStrings.text("Ready")
         detail.stringValue = hasGit ? Self.limits : Self.limits + "\n\n" + NativeStrings.text(Self.noGit)
-      case .failed(let reason): (state.stringValue, detail.stringValue) = ("", reason)
+      case .unavailable(let reason), .failed(let reason): (state.stringValue, detail.stringValue) = ("", reason)
       }
       if case .waiting = status { button.title = NativeStrings.text("Open the page again") }
+      else if case .unavailable = status { button.title = NativeStrings.text("Try again") }
       else { button.title = NativeStrings.text("Sign in with ChatGPT") }
       changed?(status == .ready)
     }

@@ -11,6 +11,7 @@ export interface UnavailableProviderSnapshotInput {
   readonly displayName?: string | undefined;
   readonly accentColor?: string | undefined;
   readonly reason: string;
+  readonly limitedByAppEdition?: boolean;
   readonly checkedAt?: string;
 }
 
@@ -48,5 +49,6 @@ export const buildUnavailableProviderSnapshot = Effect.fn(
         : input.driverKind,
     availability: "unavailable",
     unavailableReason: input.reason,
+    ...(input.limitedByAppEdition ? { limitedByAppEdition: true } : {}),
   };
 });

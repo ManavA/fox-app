@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { usageAccessReadsSentence } from "@t3tools/client-runtime/state/usage-access";
 import {
   readInstanceCustomModels,
@@ -92,6 +93,7 @@ import {
 import {
   type ProjectOverrideControl,
   ProviderEnableControl,
+  ProviderExecutableDetails,
   providerInstanceView,
   ProviderTitleIcon,
   ProviderUpdateButton,
@@ -222,6 +224,7 @@ export function ProviderInstanceDetail({
   onRemove,
   programActions,
   onRunUpdate,
+  onRetry,
   onAcceptUrlAuth,
   onHiddenModelsChange,
   onFavoriteModelsChange,
@@ -264,6 +267,7 @@ export function ProviderInstanceDetail({
   readonly programActions: ReadonlyArray<ProviderMenuAction>;
   /** Undefined where this session can't change the provider. */
   readonly onRunUpdate: ((targetVersion: string | undefined) => void) | undefined;
+  readonly onRetry: () => void;
   readonly onAcceptUrlAuth: ((action: AcpRegistryUrlAuthAction) => void) | undefined;
   readonly onHiddenModelsChange: (
     next: ReadonlyArray<string>,
@@ -291,7 +295,13 @@ export function ProviderInstanceDetail({
       : provider.setup?.canInstall === true);
   const showsProblem =
     (tone === "warning" || tone === "danger") && !fixedByAccountRow && !isReinstall && !progress;
-  const missing = showsProblem ? missingProviderProgram(provider, instance.config, m) : null;
+  const bundled = provider?.executable?.source === "bundled";
+  const unavailable = provider?.availability === "unavailable";
+  const outsideEdition = provider?.limitedByAppEdition === true;
+  const missing =
+    showsProblem && !bundled && !unavailable
+      ? missingProviderProgram(provider, instance.config, m)
+      : null;
   const problemDetail = missing?.detail ?? summary.detail;
   const urlAuthAction = provider?.auth.action;
   const email = provider?.auth.email?.trim();
@@ -494,7 +504,7 @@ export function ProviderInstanceDetail({
             environmentId={environmentId}
             instance={instance}
             projectOverride={projectOverride}
-            readOnly={readOnly}
+            readOnly={readOnly || outsideEdition}
             onUpdate={onUpdate}
           />
         </div>
@@ -532,7 +542,19 @@ export function ProviderInstanceDetail({
           </Alert>
         ) : null}
 
-        {urlAuthAction && onAcceptUrlAuth ? (
+        {outsideEdition ? (
+          <Alert variant="info">
+            <InfoIcon />
+            <AlertDescription>
+              {gt`Use another computer with Fox to run this agent.`}
+            </AlertDescription>
+            <AlertAction>
+              <Button render={<Link to="/settings/connections" />} size="xs" variant="outline">
+                {gt`Connect a computer`}
+              </Button>
+            </AlertAction>
+          </Alert>
+        ) : urlAuthAction && onAcceptUrlAuth ? (
           <Alert variant="warning">
             <LogInIcon />
             <AlertTitle>
@@ -582,7 +604,13 @@ export function ProviderInstanceDetail({
                 ) : null}
               </AlertDescription>
             ) : null}
-            {missing && !readOnly ? (
+            {bundled ? (
+              <AlertAction>
+                <Button size="xs" variant="outline" onClick={onRetry}>
+                  {gt`Try again`}
+                </Button>
+              </AlertAction>
+            ) : missing && !readOnly ? (
               <AlertAction>
                 <Button
                   size="xs"
@@ -652,6 +680,27 @@ export function ProviderInstanceDetail({
           </Alert>
         ) : null}
       </div>
+
+      {provider?.executable ? (
+        <ProviderExecutableDetails
+          executable={provider.executable}
+          version={versionLabel ?? null}
+          onChoose={
+            !readOnly && canWriteSettings && !instanceLocks?.configKeys.has("binaryPath")
+              ? (binaryPath) => {
+                  const config = instance.config;
+                  void onUpdate(
+                    withProviderConfig(instance, {
+                      ...(config !== null && typeof config === "object" ? config : {}),
+                      ...(instance.driver === "codex" ? { setupMode: "existing" } : {}),
+                      binaryPath,
+                    }),
+                  );
+                }
+              : undefined
+          }
+        />
+      ) : null}
 
       <SettingsSection
         title={gt`Account`}

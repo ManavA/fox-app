@@ -78,6 +78,9 @@ export function getProviderSummary(provider: ServerProvider | undefined, resolve
       ),
     };
   }
+  if (provider.limitedByAppEdition) {
+    return { headline: resolve(msg("Unavailable in this edition")), detail: null };
+  }
   if (provider.enabled && !isProviderAvailable(provider)) {
     return {
       headline: resolve(msg({ context: "provider status" })`Unavailable`),
@@ -106,6 +109,13 @@ export function getProviderSummary(provider: ServerProvider | undefined, resolve
     };
   }
   if (!provider.installed) {
+    if (provider.executable?.source === "bundled") {
+      return {
+        headline: resolve(msg("Could not start")),
+        detail:
+          provider.message ?? resolve(msg("The program that comes with Fox could not start.")),
+      };
+    }
     return {
       headline: resolve(msg("Not installed")),
       detail: provider.message ?? resolve(msg("This provider's command-line tool wasn't found.")),

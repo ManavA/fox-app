@@ -2443,6 +2443,8 @@ export type FoxdbVersion = typeof FoxdbVersion.Type;
 
 /** Which foxdb a server with a bundled copy runs. */
 export const FoxdbSelection = Schema.Struct({
+  /** Update can repair this copy without replacing other installations. */
+  repairable: Schema.optionalKey(Schema.Boolean),
   /** `none`: the bundled copy could not be set up. */
   source: Schema.Literals(["bundled", "installed", "none"]),
   store: Schema.Literals(["shared", "separate"]),
@@ -2511,7 +2513,7 @@ export class FoxdbUpdateError extends Schema.TaggedError<FoxdbUpdateError>()("Fo
 
 const WsFoxdbUpdateRpc = Rpc.make(WS_METHODS.foxdbUpdate, {
   payload: Schema.Struct({}),
-  success: Schema.Struct({ backup: Schema.String }),
+  success: Schema.Struct({ backup: Schema.optionalKey(Schema.String) }),
   error: Schema.Union([FoxdbUpdateError, EnvironmentAuthorizationError]),
 });
 
