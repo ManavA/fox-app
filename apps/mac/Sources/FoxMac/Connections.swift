@@ -253,7 +253,8 @@ extension ConnectedDevice {
 
 extension Workspace {
   func offerNoticeActions() {
-    notice.offer(!connectionNotice.isEmpty ? connectionActions : deviceNote.isEmpty ? [] : [
+    updateAlertTimer()
+    notice.offer(!connectionNotice.isEmpty ? connectionActions : showsAlert ? alertActions : deviceNote.isEmpty ? [] : [
       (NativeStrings.text("Connections"), { [weak self] in
         self?.showDeviceNote("")
         self?.owner?.root.openSettings(.computers)

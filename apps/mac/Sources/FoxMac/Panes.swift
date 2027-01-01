@@ -651,6 +651,10 @@ extension Workspace {
     guard case .chat(let id) = tabs.active.flatMap(tabSubject) else { return nil }
     return shell.chats.first { $0.id == id }
   }
+  var commandChat: Chat? {
+    guard let id = selected?.chatID else { return nil }
+    return shell.chats.first { $0.id == id }
+  }
   var contextChat: Chat? {
     current
       ?? leaves.lazy.compactMap { leaf in
@@ -686,6 +690,8 @@ extension Workspace {
       needsLayout = true
       updateSidebar()
       rebuildStrip()
+      palette?.paneChanged?()
+      if !alerts.isEmpty { offerNoticeActions() }
       changed?()
     }
     if markRead, case .chat(let chat) = pane, live && facts(for: chat).connected,
@@ -719,10 +725,6 @@ extension Workspace {
     else { return }
     readResults[id] = result
     if chat.unread { sendRead(id) }
-  }
-  func cycle(_ step: Int) {
-    guard let target = selected, let i = leaves.firstIndex(of: target) else { return }
-    focus(leaves[(i + step + leaves.count) % leaves.count])
   }
   var effectiveZoom: Pane? {
     zoomed ?? (zoomedTerminalTab != nil && zoomedTerminalTab == tabs.active ? selected : nil)
@@ -771,9 +773,8 @@ extension Workspace {
       }
       return
     }
-    guard allowsWorkspaceOperation("terminal:operate"),
-      let folder = workspaceLaunchProject,
-      let chat = (focused ?? primary)?.id ?? contextChat?.id
+    guard let chat = selected?.chatID, allowsWorkspaceOperation("terminal:operate", for: chat),
+      let folder = workspaceLaunchProject, let server = commandServer(for: chat)
     else { return }
     let openInTab = tab
     let ref =
@@ -802,7 +803,7 @@ extension Workspace {
       openingTerminals.insert(ref)
       if usesWorkspaceTabs {
         mount()
-        Task { await openMounted(ref, chat: chat, folder: folder) }
+        Task { await openMounted(ref, chat: chat, folder: folder, using: server) }
         return
       }
       Task {
@@ -834,11 +835,12 @@ extension Workspace {
       mount()
     }
   }
-  func openMounted(_ ref: TerminalRef, chat: String, folder: Project) async {
+  func openMounted(_ ref: TerminalRef, chat: String, folder: Project, using captured: (any FoxServer)? = nil) async {
+    guard let server = captured ?? commandServer(for: chat) else { return }
     let draft = drafts[chat]?.newChat
     let known = draft.map { $0.worktreePath ?? folder.path }
     let path: String
-    if let known { path = known } else { path = await (hereServer as? RemoteServer)?.loadedDirectory(chat) ?? folder.path }
+    if let known { path = known } else { path = await (server as? RemoteServer)?.loadedDirectory(chat) ?? folder.path }
     var failure: TerminalLaunchFailure?
     do {
       try await server.send(.openTerminal(ref, cwd: path, size: .init(cols: 90, rows: 28),
@@ -847,7 +849,7 @@ extension Workspace {
       failure = .init(message: error.localizedDescription, directory: path, worktree: draft?.worktreePath,
         model: nil, projectRoot: folder.path)
     }
-    finishOpening(ref, .terminal(chat, ref.terminalID), failure: failure)
+    finishOpening(ref, .terminal(chat, ref.terminalID), failure: failure, using: server)
   }
 
   @discardableResult
@@ -1013,7 +1015,7 @@ extension Workspace {
       close(tab)
     }
     drawerPanes = drawerPanes.filter { $0.value != pane }
-    if allowsWorkspaceOperation("terminal:operate") { dispatch(.closeTerminal(ref)) }
+    if allowsWorkspaceOperation("terminal:operate") { dispatch(.closeTerminal(ref), for: ref.chatID) }
   }
 
   func makePane(_ key: Pane) -> PaneView {

@@ -39,7 +39,8 @@ enum MenuEntry: ExpressibleByStringLiteral, Sendable {
       "Files",
       "Needs you",
       .sub("Pages", ["Pull requests", "Issues", "Commander", "Project Issues…", "Workflows", "Usage", "FoxDB"]), "-",
-      "Larger Text", "Smaller Text", "Actual Size",
+      "Larger Text", "Smaller Text", "Actual Size", "-",
+      "Enter Full Screen",
     ]),
     ("Chat", [
       "Stop", "Stop everything", "Continue everything that I stopped", "Next Chat Needing Attention", "-",
@@ -70,11 +71,11 @@ enum MenuEntry: ExpressibleByStringLiteral, Sendable {
     ]),
     ("Window", [
       .system("Minimize", "performMiniaturize:", "m"), .system("Zoom", "performZoom:"),
-      .system("Enter Full Screen", "toggleFullScreen:", "f", [.command, .control]), "-",
-      "Reopen tabs and panes at launch", "-", .system("Bring All to Front", "arrangeInFront:"),
+      "-", "Reopen tabs and panes at launch", "-", .system("Bring All to Front", "arrangeInFront:"),
     ]),
     ("Help", [
-      "Keyboard shortcuts", "Set Up Fox…", "Show the walkthrough", "See what else Fox can do", "-",
+      "Fox Help", "Keyboard shortcuts", "-", "Set Up Fox…", "Show the walkthrough", "See what else Fox can do", "-",
+      "Check for Updates…",
       "Source Control & Issues Settings…", "Access Settings…", "Diagnostics…", "Privacy Policy…",
     ]),
   ]
@@ -181,6 +182,13 @@ extension Application {
       if title == "Window" { NSApp.windowsMenu = menu }
       if title == "Help" { NSApp.helpMenu = menu }
     }
+    if let edit = home["Edit"] {
+      let plain = NSMenuItem(title: NativeStrings.text("Paste as Text"), action: NSSelectorFromString("pasteAsPlainText:"), keyEquivalent: "v")
+      plain.keyEquivalentModifierMask = [.command, .shift]
+      plain.isHidden = true
+      plain.allowsKeyEquivalentWhenHidden = true
+      edit.addItem(plain)
+    }
     for (title, index) in rows where !placed.contains(title) && !workspace.commands[index].key.isEmpty {
       let item = item(index)
       item.isHidden = true
@@ -240,6 +248,8 @@ extension Application: NSMenuItemValidation {
     case "Confirm Terminal Close": return .init(checked: w.confirmsTerminalClose)
     case "Confirm Terminal Paste": return .init(checked: w.confirmsTerminalPaste)
     case "Reopen tabs and panes at launch": return .init(checked: root.workspace.p.restore)
+    case "Enter Full Screen":
+      return .init(title: NativeStrings.text(main.styleMask.contains(.fullScreen) ? "Exit Full Screen" : title))
     case "Toggle Sidebar":
       let shown = w.compact ? w.overlay : w.tabs.sidebar
       return .init(title: NativeStrings.text(shown ? "Hide Sidebar" : "Show Sidebar"))
@@ -256,8 +266,9 @@ extension Application: NSMenuItemValidation {
     case "Stop": return .init(enabled: chat?.working == true)
     case "Next Chat Needing Attention":
       return .init(enabled: w.sidebar.attentionChats.contains { $0.id != w.current?.id })
-    case "Attach Files…", "Choose Model", "Choose Thinking", "Chat Outline", "Copy Message":
+    case "Attach Files…", "Choose Model", "Choose Thinking", "Chat Outline":
       return .init(enabled: chat != nil)
+    case "Copy Message": return .init(enabled: chat?.transcript.copyMessageAction != nil)
     case "First Message", "Latest Message", "Previous message", "Next message":
       return .init(enabled: chat != nil && chat?.program == nil)
     case "Open in program":
@@ -270,10 +281,30 @@ extension Application: NSMenuItemValidation {
     case "Remove from Group", "Rename Group…", "Dissolve Group":
       return .init(enabled: chats.contains { $0.namedGroup != nil })
     case "Reopen Closed Tab": return .init(enabled: !w.tabs.recentlyClosed.isEmpty)
-    case "Rename Terminal…", "Clear Screen", "Terminal Copy Mode": return .init(enabled: w.terminal != nil)
+    case "Rename Terminal…", "Clear Screen", "Clear History", "Terminal Copy Mode":
+      return .init(enabled: w.commandTerminal != nil || title == "Clear History" && w.palette == nil)
+    case "Clear Terminal Search": return .init(enabled: w.selected.flatMap { w.panes[$0]?.finding } == true)
+    case "Open Inspected File in Editor": return .init(enabled: w.inspector != nil)
+    case "Remove Attachments": return .init(enabled: chat?.draft.files.isEmpty == false)
+    case "Queue Message", "Send", "Steer Message":
+      let ready = chat.map { !$0.draft.text.isEmpty || !$0.draft.files.isEmpty } == true
+      return .init(enabled: w.palette == nil || ready && (title == "Send" || chat?.working == true))
+    case "Edit Queued Message…":
+      return .init(enabled: w.palette == nil || chat?.queuedComposerItems.isEmpty == false)
+    case "Steer Queued Message":
+      return .init(enabled: chat?.queuedSteer != nil)
+    case "Open Worker Request": return .init(enabled: chat?.workerApprovals.current != nil)
+    case "Resume Chat": return .init(enabled: chat?.canResume == true)
+    case "Previous Prompt", "Next Prompt", "Show Suggestions", "Change Chat Detail": return .init(enabled: chat != nil && chat?.program == nil)
+    case "Close Split": return .init(enabled: w.leaves.count > 1)
+    case "Undo Pane Move": return .init(enabled: w.canUndoMove)
+    case "Widen Sidebar", "Narrow Sidebar": return .init(enabled: !w.compact && w.tabs.sidebar)
+    case "Stop Agent Group…": return .init(enabled: w.selected?.chatID.map { w.shell.team($0).count > 1 } == true)
+    case "Restore Last Archived Chat": return .init(enabled: !w.archived.isEmpty)
     case "Focus Web Address", "Reload Preview": return .init(enabled: w.leaves.contains(where: \.isBrowser))
     case "Reload Without Cache", "Back in Browser", "Forward in Browser": return .init(enabled: w.focusedBrowser != nil)
-    case "Next Pane", "Previous Pane", "Swap with Next Pane", "Equalize Pane Sizes":
+    case "Next Pane", "Previous Pane": return .init(enabled: w.areas.count > 1)
+    case "Swap with Next Pane", "Equalize Pane Sizes":
       return .init(enabled: w.leaves.count > 1)
     default: break
     }
@@ -284,7 +315,7 @@ extension Application: NSMenuItemValidation {
     }
     #if !FOX_STORE
       if title == "Check for Updates…" {
-        guard let updater = root.workspace.updater else { return .init(enabled: false) }
+        guard let updater = root.workspace.updater else { return .init() }
         switch updater.state {
         case .downloading, .checking, .installing: return .init(title: updater.text)
         case .ready: return .init(title: NativeStrings.text("Restart to Update…"))

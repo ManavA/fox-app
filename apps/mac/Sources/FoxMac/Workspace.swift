@@ -242,7 +242,7 @@ final class Workspace: Surface {
   }
 
   func setChatDetail(_ level: ChatDetail) {
-    guard let chat = contextChat?.id else { return }
+    guard let chat = commandChat?.id else { return }
     let app = owner?.root
     var spaces = [self]
     for space in [app?.workspace].compactMap({ $0 }) + (app?.children.map(\.workspace) ?? []) where !spaces.contains(where: { $0 === space }) {
@@ -502,9 +502,12 @@ final class Workspace: Surface {
   var connectionActions = [(title: String, run: () -> Void)]()
   var deviceNote = ""
   var deviceNoteTimer: Task<Void, Never>?
+  var alerts = [WindowAlert]()
+  var alertTimer: Task<Void, Never>?
   lazy var connectionsButton = s.button("Connections", "laptopcomputer.and.iphone") { [weak self] in self?.showConnections() }
   let connectionsDot = Surface()
   var chatNotices = [String: String]()
+  var noticeTimes = [String: Date]()
   var noticeTimers = [String: Task<Void, Never>]()
   var noticeLifetime = Duration.seconds(8)
   var sidebar: SourceList
@@ -1912,49 +1915,11 @@ final class Workspace: Surface {
     closeMenusForSearch()
     overlay = false
     palette?.removeFromSuperview()
-    var options = shell.chats.filter { !panes || !leaves.contains(.chat($0.id)) }.map { chat in
-      Command("Chat", chat.title) { [weak self] in
-        if panes { self?.showPanel(.chat(chat.id)) } else { self?.open(chat.id) }
-      }
+    let offered = ["Changes", "FoxDB", "Split with Terminal", "Split with Browser", "Codex Terminal", "Claude Code Terminal"]
+    let chats = shell.chats.filter { !leaves.contains(.chat($0.id)) }.map { chat in
+      Command("Chat", chat.title) { [weak self] in self?.showPanel(.chat(chat.id)) }
     }
-    if panes {
-      options =
-        commands.filter {
-          [
-            "Changes", "FoxDB", "Split with Terminal", "Split with Browser", "Codex Terminal",
-            "Claude Code Terminal",
-          ]
-          .contains($0.title)
-        }
-        + options
-    } else {
-      options.append(Command("Chat", "New chat") { [weak self] in self?.newChat() })
-      options += shell.projects.filter { $0.archivedAt == nil }.map { project in
-        Command("Project", "New chat in " + project.name) { [weak self] in self?.newChat(project.id)
-        }
-      }
-      if !rail.isHidden {
-        options += shell.projects.filter { $0.archivedAt == nil }.map { project in
-          let verb = sidebar.opened.contains(project.id) ? "Collapse " : "Expand "
-          return Command("Sidebar", verb + project.name) { [weak self] in
-            self?.sidebar.toggleProject(project.id)
-          }
-        }
-      }
-      options += terminals.map { info in
-        Command("Terminal", "Resume " + info.label) { [weak self] in
-          self?.resumeWorkspaceTerminal(chat: info.threadId, terminal: info.terminalId)
-        }
-      }
-      #if !FOX_STORE
-        options += WorkLibrary.Page.allCases.map { page in
-          Command("Chats", page.rawValue) { [weak self] in self?.openWorkLibrary(page) }
-        }
-      #endif
-      options += commands
-    }
-    let v = Palette(
-      s, options, panes ? "Choose a split pane" : "Search chats, projects and commands")
+    let v = Palette(s, commands.filter { offered.contains($0.title) } + chats, "Choose a split pane")
     palette = v
     v.dismiss = { [weak self] in self?.hidePalette() }
     addSubview(v)
@@ -1991,7 +1956,10 @@ final class Workspace: Surface {
     return super.hitTest(point)
   }
   func hidePalette() {
-    if let palette { Motion.leave(palette, scaling: true) }
+    if let palette {
+      palette.serverTask?.cancel()
+      Motion.leave(palette, scaling: true)
+    }
     palette = nil
     focus(selected)
   }
@@ -2358,8 +2326,10 @@ final class Workspace: Surface {
     canvas.isHidden = inspectorFillsCanvas
     let noticeArrives = notice.isHidden && !warning.isEmpty
     if warning.isEmpty { Motion.vanish(notice) }
-    notice.place(warning, in: NSRect(x: sw, y: top, width: inspectorFillsCanvas ? room : room - panelWidth, height: h - top))
+    notice.place(warning, in: NSRect(x: sw, y: top, width: page != nil || inspectorFillsCanvas ? room : room - panelWidth, height: h - top),
+      low: page != nil)
     if noticeArrives { Motion.fadeIn(notice) }
+    updateAlertTimer()
     layoutPanes()
     placeFloatingUndo()
     refreshArchivedLines()
@@ -2439,7 +2409,7 @@ final class Workspace: Surface {
     if let page {
       page.leading = sw > 0 ? 20 : nav
       put(page, sw, 0, room, h)
-      let kept: [NSView] = [page, shade, rail, divider, toggle] + [palette, usageSheet].compactMap { $0 }
+      let kept: [NSView] = [page, notice, shade, rail, divider, toggle] + [palette, usageSheet].compactMap { $0 }
       pageCovers = subviews.filter { view in !view.isHidden && !kept.contains { $0 === view } }
       pageCovers.forEach { $0.isHidden = true }
     }

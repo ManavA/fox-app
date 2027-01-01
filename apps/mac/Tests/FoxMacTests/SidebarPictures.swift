@@ -176,9 +176,9 @@ import WebKit
         copy.worktreePath = "/work/copies/due-dates"
         for unsaved in [0, 4] {
           w.folderCopies = PictureCopies(files: unsaved)
-          let question = w.folderCopyQuestion(copy)
-          await question.answer.value
-          try await shot("delete\(unsaved)", try #require(question.dialog.panel.contentView))
+          let folder = await w.doomedFolder(copy)
+          let question = w.folderCopyQuestion(try #require(folder)) { _ in }
+          try await shot("delete\(unsaved)", try #require(question.panel.contentView))
         }
         #if !FOX_STORE
           w.readyUpdate = false

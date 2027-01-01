@@ -10,6 +10,11 @@ for file in Localizable.xcstrings ToolWords.json ProjectArtwork/Lucide.json Proj
 done
 mkdir -p "$target"
 ditto "$source" "$target"
+guide=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../docs/user" && pwd)
+rm -rf "$target/Guide"
+mkdir -p "$target/Guide/images"
+cp "$guide"/*.md "$target/Guide/"
+cp "$guide"/images/* "$target/Guide/images/"
 cat >"$target/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

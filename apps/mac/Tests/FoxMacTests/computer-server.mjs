@@ -122,6 +122,14 @@ const config = () => ({
 const log = [];
 const connections = new Set();
 const watchers = new Set();
+const portWatchers = new Set();
+let ports = [];
+let holdPreview = false;
+let previewAnswer;
+const previewConfig = () => ({
+  ...config(),
+  settings: { ...config().settings, enablePreviewTunnel: true },
+});
 let devices = null;
 const device = (id, name) => ({
   sessionId: id,
@@ -161,6 +169,22 @@ const http = NodeHttp.createServer((incoming, response) => {
     return reply(200, {});
   }
   if (path === "/test/log") return reply(200, log);
+  if (path.startsWith("/test/ports/")) {
+    const port = Number(path.split("/").pop());
+    ports = port ? [{ port, url: `http://localhost:${port}/`, processName: label, agent: { threadId: "chat-1" } }] : [];
+    for (const { chunk, id } of portWatchers) chunk(id, { servers: ports });
+    return reply(200, {});
+  }
+  if (path === "/test/hold-preview") {
+    holdPreview = true;
+    return reply(200, {});
+  }
+  if (path === "/test/allow-preview") {
+    holdPreview = false;
+    previewAnswer?.();
+    previewAnswer = undefined;
+    return reply(200, {});
+  }
   if (path === "/test/unindexed") {
     index = "missing";
     return reply(200, {});
@@ -306,7 +330,13 @@ sockets.on("connection", (connection) => {
       case "subscribeServerConfig":
         return chunk(id, { type: "snapshot", config: config() });
       case "server.getConfig":
-        return exit(id, config());
+        if (!holdPreview) return exit(id, config());
+        log.push({ tag: "preview-check", payload: {} });
+        previewAnswer = () => exit(id, previewConfig());
+        return;
+      case "subscribeDiscoveredLocalServers":
+        watch(portWatchers, { chunk, id });
+        return chunk(id, { servers: ports });
       case "server.getSettings":
         return exit(id, config().settings);
       case "subscribeTerminalMetadata":
@@ -378,6 +408,15 @@ sockets.on("connection", (connection) => {
               snippet: `${row.title} on ${label}`,
               messageId: "message-1",
             })),
+        });
+      case "computerControl.turnOn":
+        return exit(id, { approved: true });
+      case "server.updateSettings":
+      case "computerControl.stop":
+        return exit(id, {});
+      case "projects.searchContents":
+        return exit(id, {
+          matches: payload.query === "ridge" ? [{ path: "studio.md", lineNumber: 3, lineContent: "A ridge line." }] : [],
         });
       case "projects.searchEntries":
       case "projects.listEntries":

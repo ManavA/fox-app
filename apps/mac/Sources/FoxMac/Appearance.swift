@@ -696,6 +696,8 @@ extension NSColor {
 }
 class ActionButton: NSButton {
   var handlesFirstClick = false
+  var takesFocus = false
+  override var acceptsFirstResponder: Bool { super.acceptsFirstResponder || takesFocus && isEnabled }
   override var canBecomeKeyView: Bool { super.canBecomeKeyView || takesSettingsFocus }
   var squareCorners = false
 

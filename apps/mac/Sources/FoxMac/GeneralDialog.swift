@@ -1,8 +1,29 @@
 import AppKit
 
+/// A dangerous question is never answered by a quick Return: the key presses the safe button.
+final class DialogPanel: NSPanel {
+  weak var safe: ActionButton?
+  var protectsReturn = false
+
+  private func answers(_ event: NSEvent) -> Bool {
+    guard protectsReturn, [36, 76].contains(event.keyCode),
+      event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]) else { return false }
+    if !event.isARepeat, let safe, safe.isEnabled { safe.performClick(nil) }
+    return true
+  }
+
+  override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    answers(event) || super.performKeyEquivalent(with: event)
+  }
+
+  override func keyDown(with event: NSEvent) {
+    if !answers(event) { super.keyDown(with: event) }
+  }
+}
+
 @MainActor
 final class GeneralDialog {
-  let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 520, height: 240),
+  let panel = DialogPanel(contentRect: NSRect(x: 0, y: 0, width: 520, height: 240),
     styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
   private let style: Style
   private let language: String?
@@ -24,6 +45,7 @@ final class GeneralDialog {
   private var leading: CGFloat { tile == nil ? 24 : 88 }
   var contentWidth: CGFloat { width - leading - 28 }
   private var options: [NSButton] = []
+  private weak var safe: ActionButton?
   private(set) var answers: [ActionButton] = []
   private var ended: (() -> Void)?
   private var width: CGFloat { panel.contentView?.bounds.width ?? 520 }
@@ -62,6 +84,9 @@ final class GeneralDialog {
 
   func clear() {
     options.removeAll()
+    safe = nil
+    panel.safe = nil
+    panel.protectsReturn = false
     for container in [stack, footer] {
       for child in container.arrangedSubviews {
         container.removeArrangedSubview(child)
@@ -184,7 +209,14 @@ final class GeneralDialog {
     let localized = text(title)
     let button = destructive ? DangerButton(localized, filled: primary, style: style, action: action)
       : SoftButton(localized, primary ? .primary : .second, style: style, action: action)
-    if inFooter, !primary, !destructive, ["Cancel", "Close", "Done"].contains(title) { button.keyEquivalent = "\u{1b}" }
+    if inFooter, !primary, !destructive, ["Cancel", "Close", "Done"].contains(title) {
+      button.keyEquivalent = "\u{1b}"
+      safe = button
+    }
+    if destructive {
+      button.keyEquivalent = ""
+      panel.protectsReturn = true
+    }
     if inFooter {
       footer.addArrangedSubview(button)
       button.heightAnchor.constraint(equalToConstant: SoftButton.height).isActive = true
@@ -194,7 +226,20 @@ final class GeneralDialog {
     return button
   }
 
+  private func guardDanger() {
+    panel.protectsReturn = (footer.arrangedSubviews + stack.arrangedSubviews).contains { $0 is DangerButton }
+    guard let safe, panel.protectsReturn else {
+      panel.safe = nil
+      return
+    }
+    guard panel.safe !== safe else { return }
+    safe.takesFocus = true
+    panel.safe = safe
+    panel.initialFirstResponder = safe
+  }
+
   func layout() {
+    guardDanger()
     let above = placed ? max(0, stack.bounds.height - scroll.documentVisibleRect.maxY) : 0
     placed = true
     let bodyHeight = stack.fittingSize.height
@@ -281,8 +326,10 @@ extension GeneralDialog {
         pressed = index
         dialog?.close()
       }
-      if item.kind == .cancel { button.keyEquivalent = "\u{1b}" }
-      if item.kind == .danger { button.keyEquivalent = "" }
+      if item.kind == .cancel {
+        button.keyEquivalent = "\u{1b}"
+        dialog.safe = button
+      }
       return button
     }
     dialog.layout()

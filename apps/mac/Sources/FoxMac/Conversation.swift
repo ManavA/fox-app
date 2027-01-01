@@ -1024,10 +1024,15 @@ final class Conversation: Surface, NSTextViewDelegate {
       beginQueueEdit(queued)
     }
   }
-  func steerQueue() {
+  var queuedSteer: (run: String, target: String)? {
     guard mayReply, online, let target = activeRunID,
-      let run = transcript.items.first(where: { $0.state == .queued && $0.role == .user })?.runID
-    else { return }
+      let run = (queuedComposerItems.first ?? transcript.items.first { $0.state == .queued && $0.role == .user })?.runID
+    else { return nil }
+    return (run, target)
+  }
+
+  func steerQueue() {
+    guard let (run, target) = queuedSteer else { return }
     Task {
       do {
         try await server.send(.steerQueued(id, runID: run, targetRunID: target))

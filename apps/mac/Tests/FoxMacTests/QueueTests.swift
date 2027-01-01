@@ -152,6 +152,19 @@ import Testing
     #expect(await moves(server).count == 3)
   }
 
+  @Test func theMenuEditsAndSteersTheQueue() async throws {
+    let (app, server, chat) = try stage([row("a", 1)])
+    defer { app.main.close() }
+    app.workspace.performCommand("Edit Queued Message…")
+    #expect(chat.draft.queueEdit != nil)
+    chat.activeRunID = "now"
+    app.workspace.performCommand("Steer Queued Message")
+    try await soon("steered") { await server.sent.contains { if case .steerQueued("a", "ra", "now") = $0 { true } else { false } } }
+    let before = await server.sent.count
+    app.workspace.performCommand("Steer Queued Message or Zoom Terminal")
+    try await soon("steered by the key for both") { await server.sent.count == before + 1 }
+  }
+
   @Test func anEditSaysWithWhatItBegan() async throws {
     let (app, server, chat) = try stage([row("a", 1)])
     defer { app.main.close() }

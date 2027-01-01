@@ -352,7 +352,8 @@ private actor GroupServer: GroupStopper {
       action: "Delete", destructive: true) { done += 1 }
     let buttons = pageViews(try #require(dialog.panel.contentView)).compactMap { $0 as? ActionButton }
     #expect(buttons.map(\.title) == ["Cancel", "Delete"])
-    #expect(buttons.map(\.keyEquivalent) == ["\u{1b}", "\r"])
+    #expect(buttons.map(\.keyEquivalent) == ["\u{1b}", ""])
+    #expect(dialog.panel.safe === buttons[0])
     buttons[1].invoke()
     #expect(done == 1)
     var name: String?

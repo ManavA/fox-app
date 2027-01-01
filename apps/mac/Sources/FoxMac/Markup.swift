@@ -798,7 +798,7 @@ final class MessageRow: Surface {
   private var hovering = false
   private weak var restingDetails: NSView?
   private lazy var quiet = Quiet.attach(self) { [weak self] in [self?.restingDetails].compactMap { $0 } }
-  private var clipboard: (() -> Void)?
+  private(set) var copyMessageAction: (() -> Void)?
   var searchQuery = ""
   var selectedOccurrence: Int?
   var searchOffset = 0
@@ -851,7 +851,7 @@ final class MessageRow: Surface {
     }
   }
 
-  func copyMessage() { clipboard?() }
+  func copyMessage() { copyMessageAction?() }
 
   override func updateTrackingAreas() {
     super.updateTrackingAreas()
@@ -883,7 +883,7 @@ final class MessageRow: Surface {
     clock?.cancel()
     clock = nil
     matchLocation = nil
-    clipboard = nil
+    copyMessageAction = nil
     body.menu = nil
     box.menu = nil
     messageActions.forEach { $0.removeFromSuperview() }
@@ -1505,12 +1505,11 @@ final class MessageRow: Surface {
     put(box, x, topGap, w, y)
     if (user || item.role == .assistant), item.proposedPlan != true, !thinking,
       !item.text.isEmpty || !item.attachments.isEmpty {
-      clipboard = {
-        let board = NSPasteboard.general
-        board.clearContents()
+      let write = clipboardWriter
+      copyMessageAction = {
         var content = item
         if user { content.text = item.promptText }
-        board.writeObjects([s.messageClipboard(content)])
+        _ = write(s.messageClipboard(content))
       }
       var actions: [(String, String, () -> Void)] = [
         (user ? "Copy prompt" : "Copy answer", "doc.on.doc", { [weak self] in self?.copyMessage() })

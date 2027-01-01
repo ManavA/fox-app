@@ -151,10 +151,8 @@ extension Workspace {
   }
 
   var sidebarActionChats: [Chat] {
-    let selection = sidebar.selectedChats
-    if window?.firstResponder === sidebar.table, !selection.isEmpty { return selection }
-    if owner?.cover != nil { return [] }
-    return contextChat.map { [$0] } ?? []
+    guard owner?.cover == nil else { return [] }
+    return commandChat.map { [$0] } ?? []
   }
 
   func moveProject(_ source: String, before destination: String) {
@@ -169,11 +167,12 @@ extension Workspace {
     changed?()
   }
 
-  func setSidebarGroup(_ chats: [Chat], group: NamedChatGroup?) {
-    guard let remote = server as? RemoteServer else { return }
+  func setSidebarGroup(_ chats: [Chat], group: NamedChatGroup?, using captured: [String: any FoxServer]? = nil) {
+    let servers = captured ?? sidebarServers(for: chats)
     Task {
       do {
         for chat in chats {
+          guard let remote = servers[chat.id] as? RemoteServer else { continue }
           let group = group.map {
             NamedChatGroup(id: ComputerID.join(ComputerID.computer(chat.id), ComputerID.local($0.id)), name: $0.name, icon: $0.icon)
           }
@@ -201,6 +200,7 @@ extension Workspace {
       if hasSeveralComputers { report((facts(for: offline.id).name ?? "This computer") + " is not connected.") }
       return
     }
+    let servers = sidebarServers(for: chats)
     switch action {
     case "New chat in group": newChat(chats.first?.projectID, group: group)
     case "Archive":
@@ -212,7 +212,8 @@ extension Workspace {
           defer { self.presentSidebarUndo(.archived, targets: targets, operations: operations) }
           let moveOn = self.wayOn(from: chats)
           for chat in chats {
-            try await self.server.send(.archive(chat.id))
+            guard let server = servers[chat.id] else { continue }
+            try await server.send(.archive(chat.id))
             self.archived.append(chat.id)
             targets.insert(chat.id)
             let left = moveOn(chat.id)
@@ -234,7 +235,9 @@ extension Workspace {
     case "Mark as Read", "Mark read":
       Task {
         do {
-          for chat in chats { try await server.send(.markRead(chat.id, true)) }
+          for chat in chats {
+            if let server = servers[chat.id] { try await server.send(.markRead(chat.id, true)) }
+          }
         } catch { report(error.localizedDescription) }
       }
     case "New Group…", "New group…", "Rename Group…", "Rename group…":
@@ -244,21 +247,21 @@ extension Workspace {
         let clean = name.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }
         let title = String(String.UnicodeScalarView(clean).prefix(80))
         guard !title.isEmpty else { return }
-        setSidebarGroup(chats, group: .init(id: group?.id ?? UUID().uuidString, name: title, icon: group?.icon))
+        setSidebarGroup(chats, group: .init(id: group?.id ?? UUID().uuidString, name: title, icon: group?.icon), using: servers)
       }
     case "Add to Group…", "Add to group…", "Move to group…":
       let groups = Dictionary(shell.chats.compactMap(\.namedGroup).map { ($0.id, $0) },
         uniquingKeysWith: { first, _ in first })
       let actions = groups.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         .map { group in
-          Command("Group", group.name) { [weak self] in self?.setSidebarGroup(chats, group: group) }
+          Command("Group", group.name) { [weak self] in self?.setSidebarGroup(chats, group: group, using: servers) }
         }
       let create = Command("Group", "New Group…") { [weak self] in
         self?.performSidebarAction("New Group…", chats: chats)
       }
       showSidebarChoices([create] + actions, title: "Add to Group")
     case "Dissolve Group", "Dissolve group", "Remove from Group", "Remove from group":
-      setSidebarGroup(chats, group: nil)
+      setSidebarGroup(chats, group: nil, using: servers)
     case "Snooze…", "Snooze":
       let presetActions = sidebar.snoozeChoices().map { preset in
         Command("Snooze", preset.label) { [weak self] in
@@ -277,27 +280,29 @@ extension Workspace {
     case "Custom…":
       showCustomSidebarSnooze(chats)
     case "Regenerate title":
-      guard let remote = server as? RemoteServer else { return }
-      let ids = chats.map(\.id).filter { sidebarRegenerating.insert($0).inserted }
+      let targets = chats.compactMap { chat -> (String, RemoteServer)? in
+        guard let remote = servers[chat.id] as? RemoteServer, sidebarRegenerating.insert(chat.id).inserted else { return nil }
+        return (chat.id, remote)
+      }
       runSidebarRequest {
-        defer { self.sidebarRegenerating.subtract(ids) }
-        for id in ids { try await remote.regenerateSidebarTitle(id) }
+        defer { self.sidebarRegenerating.subtract(targets.map { $0.0 }) }
+        for (id, remote) in targets { try await remote.regenerateSidebarTitle(id) }
       }
     case "Move to project…":
-      guard let remote = server as? RemoteServer else { return }
+      guard let remote = servers[chats[0].id] as? RemoteServer else { return }
       moveChatToProject(chats[0], via: remote)
     case "Turn into project":
-      guard let remote = server as? RemoteServer else { return }
+      guard let remote = servers[chats[0].id] as? RemoteServer else { return }
       runSidebarRequest {
         try await remote.adoptSidebarChat(chats[0].id)
         self.report("Project created")
       }
     case "Continue on another computer…":
-      guard let remote = server as? RemoteServer else { return }
+      guard let remote = servers[chats[0].id] as? RemoteServer else { return }
       continueSidebarChat(chats[0], via: remote)
     case "Open in program", "Continue in Fox view": toggleProgram(of: chats[0].id)
     case "Save as skill…":
-      guard let remote = server as? RemoteServer else { return }
+      guard let remote = servers[chats[0].id] as? RemoteServer else { return }
       saveChatAsSidebarSkill(chats[0], via: remote)
     case "Delete", "Delete…":
       if let window, chats.count == 1, mayOwnFolderCopy(chats[0]) {
@@ -305,13 +310,13 @@ extension Workspace {
         return
       }
       if p.confirmThreadDelete == false {
-        deleteSidebarChats(chats)
+        deleteSidebarChats(chats, using: servers)
         return
       }
       guard let window else { return }
       let title = chats.count == 1 ? said("Delete “%1$@”?", chats[0].title) : said("Delete %1$@ chats?", String(chats.count))
       GeneralDialog.confirmation(s, title: title, message: Self.deleteWords(chats.count),
-        action: "Delete", destructive: true) { [weak self] in self?.deleteSidebarChats(chats) }
+        action: "Delete", destructive: true) { [weak self] in self?.deleteSidebarChats(chats, using: servers) }
         .present(on: window)
     default: break
     }
@@ -379,11 +384,17 @@ extension Workspace {
     NativeStrings.counted(count, one: "This deletes the chat for good.", many: "This deletes {count} chats for good.")
   }
 
-  func deleteSidebarChats(_ chats: [Chat]) {
+  private func sidebarServers(for chats: [Chat]) -> [String: any FoxServer] {
+    chats.reduce(into: [:]) { $0[$1.id] = commandServer(for: $1.id) }
+  }
+
+  func deleteSidebarChats(_ chats: [Chat], using servers: [String: any FoxServer]) {
     Task {
-      do {
-        for chat in chats { try await server.send(.delete(chat.id)) }
-      } catch { report(error.localizedDescription) }
+      for chat in chats {
+        guard let server = servers[chat.id] else { continue }
+        do { try await server.send(.delete(chat.id)) }
+        catch { report(error.localizedDescription, in: chat.id); return }
+      }
     }
   }
 

@@ -72,10 +72,14 @@ enum WorkspaceSplitSurface: String, CaseIterable, Codable {
 }
 
 extension Workspace {
-  var workspaceLaunchProject: Project? {
-    let draftProject = selected?.chatID.flatMap { drafts[$0]?.newChat?.projectID }
-    return chromeProject ?? shell.projects.first { $0.id == draftProject }
-      ?? shell.projects.first { !isScratch($0) }
+  var workspaceLaunchProject: Project? { workspaceLaunchProject(for: hereID) }
+
+  private func workspaceLaunchProject(for chat: String?) -> Project? {
+    let draftProject = chat.flatMap { (drafts[$0] ?? owner?.root.workspace.drafts[$0])?.newChat?.projectID }
+    let project = draftProject ?? shell.chats.first { $0.id == chat }?.projectID
+    let computer = ComputerID.computer(chat)
+    return shell.projects.first { $0.id == project }
+      ?? shell.projects.first { ComputerID.computer($0.id) == computer && !isScratch($0) }
   }
 
   func terminalLaunchSelection(_ agent: NativeAgent, project: Project) -> (Provider?, FoxModel?) {
@@ -259,8 +263,8 @@ extension Workspace {
   }
 
   func withWorkspaceProjectRef(_ done: @escaping () -> Void) {
-    guard let project = workspaceLaunchProject, let remote = hereServer as? RemoteServer,
-      allowsWorkspaceOperation("source-control:write")
+    guard let project = workspaceLaunchProject, let remote = commandServer(for: project.id) as? RemoteServer,
+      allowsWorkspaceOperation("source-control:write", for: project.id)
     else { done(); return }
     Task { [weak self] in
       let ref = try? await remote.checkout(project.path).refName
@@ -274,8 +278,9 @@ extension Workspace {
   func launchWorkspaceTerminal(_ project: Project, kind: String, agent: NativeAgent?,
     model: FoxModel?, worktreeFrom: String? = nil
   ) -> Task<Void, Never>? {
-    guard allowsWorkspaceOperation("terminal:operate") else { return nil }
-    let id = UUID().uuidString.lowercased()
+    guard allowsWorkspaceOperation("terminal:operate", for: project.id),
+      let server = commandServer(for: project.id) else { return nil }
+    let id = ComputerID.join(ComputerID.computer(project.id), UUID().uuidString.lowercased())
     let ref = agent.map { TerminalRef(chatID: id, agent: $0) }
       ?? TerminalRef(chatID: id, terminalID: "term-1")
     let pane = Pane.terminal(id, ref.terminalID)
@@ -291,7 +296,7 @@ extension Workspace {
     zoomed = nil
     displayTab()
     focus(pane)
-    let remote = hereServer as? any FolderCopyHost
+    let remote = server as? any FolderCopyHost
     return Task {
       var worktree: String?
       var failure: TerminalLaunchFailure?
@@ -306,14 +311,14 @@ extension Workspace {
           worktree: worktree, model: model, projectRoot: project.path,
           worktreeFrom: worktree == nil ? worktreeFrom : nil)
       }
-      finishOpening(ref, pane, failure: failure)
+      finishOpening(ref, pane, failure: failure, using: server)
     }
   }
 
   private func makeWorktree(for draft: Draft?, id: String, project: String, from source: String,
     on remote: any FolderCopyHost
   ) async throws -> String {
-    let name = "terminal/\(id)"
+    let name = "terminal/\(ComputerID.local(id))"
     let path = try await remote.createWorktree(project, source, newRef: name)
     draft?.newChat?.branch = name
     draft?.newChat?.worktree = true
@@ -322,11 +327,11 @@ extension Workspace {
   }
 
   /// The pane was there from the first moment. It gets its terminal, or the reason why there is none.
-  func finishOpening(_ ref: TerminalRef, _ pane: Pane, failure: TerminalLaunchFailure?) {
+  func finishOpening(_ ref: TerminalRef, _ pane: Pane, failure: TerminalLaunchFailure?, using server: any FoxServer) {
     openingTerminals.remove(ref)
     let holders = [self] + (owner.map { [$0.root.workspace] + $0.root.children.map(\.workspace) } ?? [])
     guard let holder = holders.first(where: { $0.tabs.presentedTerminal(pane) }) else {
-      if failure == nil { dispatch(.closeTerminal(ref)) }
+      if failure == nil { Task { try? await server.send(.closeTerminal(ref)) } }
       return
     }
     holder.openingTerminals.remove(ref)
@@ -338,8 +343,8 @@ extension Workspace {
 
   /// The server forgot this shell. A new one starts in the pane, below the saved text.
   func reopenLostShell(_ pane: Pane) -> Bool {
-    guard here.connected, allowsWorkspaceOperation("terminal:operate"), let ref = pane.terminalRef, ref.agent == nil,
-      tabs.containing(pane) != nil
+    guard let ref = pane.terminalRef, ref.agent == nil, allowsWorkspaceOperation("terminal:operate", for: ref.chatID),
+      let server = commandServer(for: ref.chatID), tabs.containing(pane) != nil
     else { return false }
     let project = (drafts[ref.chatID] ?? owner?.root.workspace.drafts[ref.chatID])?.newChat?.projectID
       ?? shell.chats.first { $0.id == ref.chatID }?.projectID
@@ -350,7 +355,7 @@ extension Workspace {
     openingTerminals.insert(ref)
     discardTerminalView(pane)
     displayTab()
-    Task { await openMounted(ref, chat: ref.chatID, folder: folder) }
+    Task { await openMounted(ref, chat: ref.chatID, folder: folder, using: server) }
     return true
   }
 
@@ -381,13 +386,14 @@ extension Workspace {
 
   @discardableResult
   func retryTerminalLaunch(_ pane: Pane) -> Task<Void, Never>? {
-    guard allowsWorkspaceOperation("terminal:operate"), let failure = tabs.terminalLaunchFailures[pane],
-      let ref = pane.terminalRef, let tab = tabs.active
+    guard let failure = tabs.terminalLaunchFailures[pane], let ref = pane.terminalRef,
+      allowsWorkspaceOperation("terminal:operate", for: ref.chatID),
+      let server = commandServer(for: ref.chatID), let tab = tabs.active
     else { return nil }
     return Task {
       do {
         var worktree = failure.worktree
-        if worktree == nil, let source = failure.worktreeFrom, let remote = hereServer as? any FolderCopyHost {
+        if worktree == nil, let source = failure.worktreeFrom, let remote = server as? any FolderCopyHost {
           worktree = try await makeWorktree(for: drafts[ref.chatID], id: ref.chatID, project: failure.directory,
             from: source, on: remote)
           tabs.terminalLaunchFailures[pane] = .init(message: failure.message, directory: worktree ?? failure.directory,
@@ -422,12 +428,12 @@ extension Workspace {
   @discardableResult
   func splitWorkspaceTerminal(source: Pane? = nil, split: Bool = true, down: Bool? = nil) -> Task<Void, Never>? {
     let empty = emptyStandaloneTerminal
+    let selectedChat = selected?.chatID
     let target = empty == nil ? (source ?? selected.flatMap { $0.terminalRef == nil ? nil : $0 }
-      ?? leaves.first { $0.terminalRef != nil }) : nil
-    let chatID = target?.chatID ?? empty?.chatID ?? contextChat?.id ?? primary?.id
-    guard allowsWorkspaceOperation("terminal:operate"), let tab = tabs.active, let current = tabs.layout,
-      !openingTerminals.contains(where: { $0.chatID == chatID }),
-      let chat = chatID,
+      ?? leaves.first { $0.terminalRef?.chatID == selectedChat && $0.terminalRef != nil }) : nil
+    guard let chat = target?.chatID ?? empty?.chatID ?? selectedChat,
+      allowsWorkspaceOperation("terminal:operate", for: chat), let server = commandServer(for: chat),
+      let tab = tabs.active, let current = tabs.layout, !openingTerminals.contains(where: { $0.chatID == chat }),
       let anchor = target ?? empty ?? current.leaves.first(where: { $0 == .chat(chat) })
     else { return nil }
     let group = target.flatMap { current.terminalGroup(containing: $0) }
@@ -437,7 +443,7 @@ extension Workspace {
     let sourceInfo = terminals.first { $0.ref == target?.terminalRef }
     let knownWorktree = sourceInfo?.worktreePath ?? draft?.worktreePath
     let emptyDirectory = tabs.emptyTerminalDirectories[tab]
-    let projectPath = terminalProjectRoot(chat)
+    let projectPath = terminalProjectRoot(chat) ?? workspaceLaunchProject(for: chat)?.path
     let grid = (panes[anchor]?.content as? TerminalView)?.terminalSize
     let stack = down ?? (primary != nil && (grid?.cols ?? 160) < 160 && (grid?.rows ?? 0) >= 12)
     let ref = nextShell(in: chat)
@@ -469,16 +475,16 @@ extension Workspace {
     displayTab()
     focus(pane)
     return Task {
-      let remoteWorktree = await (hereServer as? RemoteServer)?.threadWorktree(chat)
+      let remoteWorktree = await (server as? RemoteServer)?.threadWorktree(chat)
       let worktree = knownWorktree ?? remoteWorktree
       let directory: String?
       if let known = sourceInfo?.cwd ?? worktree ?? emptyDirectory { directory = known }
-      else if draft != nil { directory = projectPath ?? workspaceLaunchProject?.path }
-      else if let remote = hereServer as? RemoteServer { directory = await remote.loadedDirectory(chat) ?? projectPath }
+      else if draft != nil { directory = projectPath }
+      else if let remote = server as? RemoteServer { directory = await remote.loadedDirectory(chat) ?? projectPath }
       else { directory = projectPath }
       var failure: TerminalLaunchFailure?
       do {
-        guard allowsWorkspaceOperation("terminal:operate"), let directory else {
+        guard let directory else {
           throw FoxClientError.rejected("Folder unavailable.")
         }
         try await server.send(.openTerminal(ref, cwd: directory, size: .init(cols: 90, rows: 28),
@@ -489,7 +495,7 @@ extension Workspace {
       }
       openingTerminals.remove(ref)
       guard tabs.presentedTerminal(pane) else {
-        if failure == nil { dispatch(.closeTerminal(ref)) }
+        if failure == nil { Task { try? await server.send(.closeTerminal(ref)) } }
         return
       }
       tabs.terminalLaunchFailures[pane] = failure

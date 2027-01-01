@@ -13,6 +13,7 @@ extension Application {
   func mayRun(_ group: String, _ title: String) -> Bool {
     if workspace.chatCommandBlock(title) != nil { return false }
     if Self.sending.contains(title), let key = NSApp.keyWindow, key !== main { return false }
+    if workspace.usageSheet != nil, ["Next Pane", "Previous Pane"].contains(title) { return false }
     if root.firstRun != nil, ["Show the walkthrough", "See what else Fox can do"].contains(title) { return false }
     switch cover {
     case nil: return true
@@ -22,7 +23,7 @@ extension Application {
       case "Chat": return Self.chatCommandsOnPages.contains(title)
       case "Tab": return title.hasPrefix("Select Tab ") || ["Next Tab", "Previous Tab"].contains(title)
       case "Pane": return ["Quick Terminal", "New Terminal Tab", "Codex Terminal", "Claude Code Terminal",
-        "Confirm Terminal Close", "Confirm Terminal Paste"].contains(title)
+        "Confirm Terminal Close", "Confirm Terminal Paste", "Next Pane", "Previous Pane"].contains(title)
       case "Terminal": return false
       default: return !["Find Next", "Find Previous"].contains(title)
       }
@@ -32,7 +33,7 @@ extension Application {
   private static let sending: Set<String> = ["Send", "Queue Message", "Steer Message", "Steer Queued Message",
     "Steer Queued Message or Zoom Terminal"]
   private static let ofTheApp: Set<String> = ["Settings…", "Check for Updates…", "Close Tab", "Close", "Close Window",
-    "Larger Text", "Smaller Text", "Actual Size", "Reopen tabs and panes at launch", "Connect to Server…", "Sign Out",
+    "Larger Text", "Smaller Text", "Actual Size", "Enter Full Screen", "Reopen tabs and panes at launch", "Connect to Server…", "Sign Out",
     "Source Control & Issues Settings…", "Access Settings…", "Diagnostics…", "Privacy Policy…",
     "Turn Off Computer Control", "Stop Computer Control"]
   /// These lead to another chat, or act on the chats that are chosen in the sidebar.

@@ -27,8 +27,9 @@ extension Workspace {
       return runProjectShortcut(id)
     }
     if let action = Self.keyboardTabActions[id], let tab = tabs.active {
-      guard canPerform(action, on: tab) else { return false }
-      perform(action, on: tab)
+      let pane = selected
+      guard canPerform(action, on: tab, pane: pane) else { return false }
+      perform(action, on: tab, pane: pane)
       return true
     }
     switch id {
@@ -66,28 +67,28 @@ extension Workspace {
     case "thread.nextTurn": chat?.transcript.stepTurn(1)
     case "thread.previousTurn": chat?.transcript.stepTurn(-1)
     case "pullRequest.copyNumber":
-      guard let number = contextChat?.sidebarPullRequests?.first?.number else { return false }
+      guard let number = commandChat?.sidebarPullRequests?.first?.number else { return false }
       SourceList.copy(String(number))
     case "thread.copyReference":
       if let browser = focusedBrowser, !browser.address.stringValue.isEmpty { SourceList.copy(browser.address.stringValue) }
-      else if let contextChat { performSidebarAction("Copy link", chats: [contextChat]) }
+      else if let commandChat { performSidebarAction("Copy link", chats: [commandChat]) }
       else { return false }
     case "thread.pin":
-      guard let contextChat else { return false }
-      sidebar.togglePin(contextChat)
+      guard let commandChat else { return false }
+      sidebar.togglePin(commandChat)
     case "thread.toggleRead":
-      guard let contextChat else { return false }
-      if contextChat.unread { performSidebarAction("Mark as Read", chats: [contextChat]) }
-      else { markUnread(contextChat.id) }
+      guard let commandChat else { return false }
+      if commandChat.unread { performSidebarAction("Mark as Read", chats: [commandChat]) }
+      else { markUnread(commandChat.id) }
     case "thread.popout":
       guard let tab = tabs.active else { return false }
       owner?.detach(tab, selected)
     case "thread.regenerateTitle":
-      guard let contextChat else { return false }
-      performSidebarAction("Regenerate title", chats: [contextChat])
+      guard let commandChat else { return false }
+      performSidebarAction("Regenerate title", chats: [commandChat])
     case "thread.saveAsSkill":
-      guard let contextChat else { return false }
-      performSidebarAction("Save as skill…", chats: [contextChat])
+      guard let commandChat else { return false }
+      performSidebarAction("Save as skill…", chats: [commandChat])
     case "thread.undo":
       guard sidebarUndo != nil, sidebarUndoBlock == nil else { return false }
       Task { await undoSidebarAction() }
@@ -150,7 +151,7 @@ extension Workspace {
   private func cycleKeyboardChats(_ direction: Int) {
     let rows = sidebar.entries.compactMap(\.chat)
     guard !rows.isEmpty else { return }
-    let index = rows.firstIndex { $0.id == current?.id } ?? (direction > 0 ? -1 : 0)
+    let index = rows.firstIndex { $0.id == commandChat?.id } ?? (direction > 0 ? -1 : 0)
     open(rows[(index + direction + rows.count) % rows.count].id)
   }
 

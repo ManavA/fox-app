@@ -267,7 +267,7 @@
     }
 
     func allowComputerControl() {
-      guard hasComputerChannel else {
+      if !hasComputerChannel, controller?.localSetup === self {
         controller?.workspace.report(
           "To enable computer control, quit Fox, choose Stop everything, then reopen Fox.")
         return

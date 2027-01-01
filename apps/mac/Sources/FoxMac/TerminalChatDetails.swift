@@ -234,7 +234,7 @@ final class TerminalChatDetails: NSScrollView {
         let menu = NSMenu()
         menu.chatAction("Open in browser", enabled: row.isEnabled) { [weak self] in self?.openServer(server, external: true) }
         #if !FOX_STORE
-          if let forwards = workspace.hereForwards {
+          if let forwards = workspace.forwards(for: chat.id) {
             let forwarding = forwards.localPort(for: server.port) != nil
             menu.chatAction(forwarding ? "Stop forwarding localhost:\(server.port)"
               : "Forward localhost:\(server.port) to this computer", enabled: row.isEnabled) { [weak self] in
@@ -385,20 +385,23 @@ final class TerminalChatDetails: NSScrollView {
   }
 
   private func openServer(_ server: TerminalDiscoveredServer, external: Bool = false, forwardOnly: Bool = false) {
-    workspace?.openTerminalWebLink(server.url, external: external, forwardOnly: forwardOnly, port: server.port)
+    guard let chat = chat?.id else { return }
+    workspace?.openTerminalWebLink(server.url, external: external, forwardOnly: forwardOnly, port: server.port, chat: chat)
   }
 }
 
 extension Workspace {
-  func openTerminalWebLink(_ url: URL, external: Bool, forwardOnly: Bool = false, port: UInt16? = nil) {
+  func openTerminalWebLink(_ url: URL, external: Bool, forwardOnly: Bool = false, port: UInt16? = nil, chat: String? = nil) {
     guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
+    let target = chat ?? hereID
+    let facts = facts(for: target)
+    let mayPreview = facts.connected && (!live || facts.permissions.contains("preview:operate"))
     let terminalLink = port == nil
     let canPreview: Bool
     #if FOX_STORE
       canPreview = false
     #else
-      canPreview = allowsWorkspaceOperation("preview:operate")
-        && (here.destination?.local != false || here.workspaceCapabilities?.serverBrowser == true)
+      canPreview = mayPreview && (facts.destination?.local != false || facts.workspaceCapabilities?.serverBrowser == true)
     #endif
     if terminalLink, !canPreview || external {
       Outside.open(url)
@@ -408,7 +411,7 @@ extension Workspace {
       guard let workspace else { return }
       guard !forwardOnly else { return }
       #if !FOX_STORE
-        if !external, (terminalLink ? canPreview : workspace.allowsWorkspaceOperation("preview:operate")),
+        if !external, (terminalLink ? canPreview : mayPreview),
           let browser = workspace.showBrowser()
         {
           browser.address.stringValue = url.absoluteString
@@ -423,9 +426,9 @@ extension Workspace {
       if !forwardOnly { open(url) }
       return
     }
-    if here.destination?.local != false && !forwardOnly { open(url); return }
+    if facts.destination?.local != false && !forwardOnly { open(url); return }
     #if !FOX_STORE
-      if let remote = hereServer as? RemoteServer, let forwards = hereForwards,
+      if let target, let remote = commandServer(for: target) as? RemoteServer, let forwards = forwards(for: target),
         let port = port ?? UInt16(exactly: url.port ?? (url.scheme == "https" ? 443 : 80)), port != 0
       {
         let useLocal: @MainActor @Sendable (UInt16) -> Void = { local in
@@ -439,12 +442,12 @@ extension Workspace {
           guard let workspace else { return }
           guard (try? await remote.previewTunnelAllowed()) == true else {
             if terminalLink { Outside.open(url) }
-            else { workspace.report("The preview tunnel is unavailable on this computer.") }
+            else { workspace.report("The preview tunnel is unavailable on this computer.", in: target) }
             return
           }
           forwards.start(port, server: remote, ready: useLocal) { [weak workspace] message in
             if terminalLink { Outside.open(url) }
-            else { workspace?.report(message) }
+            else { workspace?.report(message, in: target) }
           }
         }
         return
