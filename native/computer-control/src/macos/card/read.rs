@@ -1,8 +1,6 @@
 //! What macOS allows Fox now. A running process keeps old answers, so each reading is a new one.
-use super::super::{CGPreflightScreenCaptureAccess, trusted};
+use super::super::{CGPreflightScreenCaptureAccess, trusted, trusted_for_all};
 use super::In;
-use objc2_application_services::AXIsProcessTrustedWithOptions;
-use objc2_core_foundation::{CFDictionary, CFString};
 use serde::{Deserialize, Serialize};
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::fs::File;
@@ -33,30 +31,6 @@ pub struct Answers {
 /// gone in macOS 27.
 fn may_read_disk() -> bool {
     File::open("/Library/Application Support/com.apple.TCC/TCC.db").is_ok()
-}
-
-/// From macOS 27.3 `AXIsProcessTrusted` also says yes when only some apps are allowed. Without the
-/// option that asks, this shows nothing.
-fn trusted_for_all() -> bool {
-    const RTLD_DEFAULT: *mut c_void = -2_isize as *mut c_void;
-    let text = |name: &CStr| {
-        // SAFETY: both names are constants that point to a string which lives as long as the program.
-        unsafe {
-            dlsym(RTLD_DEFAULT, name.as_ptr())
-                .cast::<*const CFString>()
-                .as_ref()
-                .and_then(|text| text.as_ref())
-        }
-    };
-    let (Some(target), Some(all)) = (
-        text(c"kAXTrustedCheckOptionTargetBundleIdentifier"),
-        text(c"kAXTrustedCheckTargetAllApplications"),
-    ) else {
-        return trusted();
-    };
-    let options = CFDictionary::from_slices(&[target], &[all]);
-    // SAFETY: the option takes a string.
-    unsafe { AXIsProcessTrustedWithOptions(Some(options.as_opaque())) }
 }
 
 unsafe extern "C" {

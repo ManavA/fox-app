@@ -5,6 +5,7 @@ mod card;
 mod keyboard;
 pub mod signer;
 pub mod text;
+mod trust;
 mod watch;
 
 use crate::backend::{
@@ -46,6 +47,7 @@ use std::process::Command;
 use std::ptr::NonNull;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
+use trust::trusted_for_all;
 
 /// Seconds between two looks at a field that the person types into while Fox records.
 const TICK: f64 = 0.25;
@@ -796,11 +798,7 @@ impl Backend for Mac {
 
     fn permissions(&mut self) -> Vec<PermissionState> {
         vec![
-            PermissionState {
-                id: Permission::Accessibility,
-                granted: trusted(),
-                detail: None,
-            },
+            trust::state(trusted_for_all(), trusted()),
             PermissionState {
                 id: Permission::ScreenRecording,
                 granted: CGPreflightScreenCaptureAccess() || new_process_may_record(),

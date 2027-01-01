@@ -5,7 +5,7 @@ use std::time::Duration;
 const SHOW_LAST: Duration = Duration::from_millis(700);
 /// By then a person has typed a password and found the switch.
 const OFFER_RESTART: Duration = Duration::from_secs(25);
-/// macOS lets the person read and confirm several points first.
+/// With nothing done on the page. macOS lets the person read and confirm several points.
 const MISSING: Duration = Duration::from_secs(90);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,6 +36,10 @@ pub struct Row {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event<'a> {
     Grant(&'a str),
+    /// The person agreed that System Settings may quit for this.
+    Anew(&'a str),
+    /// The person does something in System Settings, or macOS asks them something.
+    Active,
     Read {
         id: &'a str,
         granted: bool,
@@ -120,7 +124,7 @@ pub struct Flow {
     opened_settings: bool,
     dragging: bool,
     dropped: Option<Duration>,
-    /// The page opened, or the icon went into its list.
+    /// The page opened, or something happened on it.
     waits: Option<Duration>,
     moved: bool,
     all_since: Option<Duration>,
@@ -175,11 +179,19 @@ impl Flow {
         self.open().or_else(|| self.next())
     }
 
-    /// The row whose page is open for long without a grant.
+    /// The row whose page is open for long with nothing done and no grant. Only the lists that
+    /// take no icons need this: an older one shows the app after the drop.
     pub fn missing(&self, now: Duration) -> Option<&str> {
-        let since = self.waits?;
+        let since = self
+            .waits
+            .filter(|_| self.plus_first && self.picker != Picker::Open)?;
         self.open()
-            .filter(|row| row.way == Way::List && !row.part && now.saturating_sub(since) >= MISSING)
+            .filter(|row| {
+                row.way == Way::List
+                    && !row.part
+                    && !row.listed
+                    && now.saturating_sub(since) >= MISSING
+            })
             .map(|row| row.id.as_str())
     }
 
@@ -191,12 +203,12 @@ impl Flow {
 
     pub fn on(&mut self, now: Duration, event: Event) -> Option<Do<'_>> {
         match event {
-            Event::Grant(id) => {
+            Event::Grant(id) | Event::Anew(id) => {
+                let anew = matches!(event, Event::Anew(_));
                 let index = self.rows.iter().position(|row| row.id == id)?;
                 if self.rows[index].granted {
                     return None;
                 }
-                let anew = self.missing(now) == Some(id);
                 self.focus = None;
                 self.active = Some(index);
                 self.dropped = None;
@@ -239,7 +251,13 @@ impl Flow {
                 self.settings = open;
                 self.covered = covered;
             }
-            Event::Picker(picker) => self.picker = picker,
+            Event::Active => self.waits = self.waits.and(Some(now)),
+            Event::Picker(picker) => {
+                if self.picker == Picker::Open {
+                    self.waits = self.waits.and(Some(now));
+                }
+                self.picker = picker;
+            }
             Event::PickedUp => self.dragging = true,
             Event::Dropped { taken } => {
                 self.dragging = false;
@@ -278,9 +296,7 @@ impl Flow {
             Some(row) if row.way == Way::Question && row.refused => Some(Line::Switch),
             Some(row) if row.way == Way::Question => Some(Line::Answer),
             Some(row) if row.part => Some(Line::Part),
-            Some(_) if self.picker != Picker::Open && self.missing(now).is_some() => {
-                Some(Line::Missing)
-            }
+            Some(_) if self.missing(now).is_some() => Some(Line::Missing),
             Some(_) if self.dropped.is_some() && self.picker == Picker::Open => Some(Line::Add),
             Some(_) if self.dropped.is_some() => Some(Line::Confirm),
             Some(row) if row.listed && self.picker != Picker::Open => Some(Line::Switch),
@@ -605,12 +621,54 @@ mod tests {
         assert_eq!(card.missing(ms(170_000)), Some("accessibility"));
         assert_eq!(card.look(ms(170_000)).line, Some(Line::Missing));
         assert_eq!(
-            card.on(ms(171_000), Event::Grant("accessibility")),
+            card.on(ms(171_000), Event::Anew("accessibility")),
             Some(Do::OpenAnew("accessibility"))
         );
         assert_eq!(card.missing(ms(171_001)), None);
         assert_eq!(card.look(ms(171_001)).line, Some(Line::Plus));
         assert!(card.opened_settings);
+    }
+
+    #[test]
+    fn nothing_is_missing_while_something_happens() {
+        let mut card = new_lists();
+        card.on(ms(0), Event::Grant("accessibility"));
+        card.on(ms(1), BESIDE);
+        card.on(ms(60_000), Event::Active);
+        assert_eq!(card.missing(ms(149_000)), None);
+        card.on(ms(149_000), Event::Picker(Picker::Open));
+        assert_eq!(card.missing(ms(900_000)), None);
+        assert_eq!(card.look(ms(900_000)).line, Some(Line::Drag));
+        card.on(ms(900_000), Event::Picker(Picker::Closed));
+        assert_eq!(card.missing(ms(989_000)), None);
+        assert_eq!(card.look(ms(989_000)).line, Some(Line::Plus));
+        assert_eq!(card.missing(ms(990_000)), Some("accessibility"));
+    }
+
+    #[test]
+    fn only_a_yes_of_the_person_lets_settings_quit() {
+        let mut card = new_lists();
+        card.on(ms(0), Event::Grant("accessibility"));
+        assert!(card.missing(ms(100_000)).is_some());
+        assert_eq!(
+            card.on(ms(100_000), Event::Grant("accessibility")),
+            Some(Do::OpenPage("accessibility"))
+        );
+    }
+
+    #[test]
+    fn a_list_with_the_app_and_an_older_one_are_never_missing() {
+        let mut card = new_lists();
+        card.on(ms(0), Event::Grant("screen"));
+        assert_eq!(card.missing(ms(900_000)), None);
+        assert_eq!(card.look(ms(900_000)).line, Some(Line::Switch));
+
+        let mut old = two();
+        old.on(ms(0), Event::Grant("accessibility"));
+        old.on(ms(1), BESIDE);
+        assert!(old.look(ms(900_000)).flight);
+        old.on(ms(900_000), Event::Dropped { taken: true });
+        assert_eq!(old.look(ms(1_800_000)).line, Some(Line::Confirm));
     }
 
     #[test]

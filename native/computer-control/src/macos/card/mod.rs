@@ -17,7 +17,9 @@ use objc2_app_kit::{
     NSScreen, NSWorkspace,
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
-use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGMouseButton, CGWindowListOption};
+use objc2_core_graphics::{
+    CGEventSource, CGEventSourceStateID, CGEventType, CGMouseButton, CGWindowListOption,
+};
 use objc2_foundation::{
     NSData, NSPoint, NSProcessInfo, NSRunLoop, NSRunLoopCommonModes, NSString, NSTimer, NSURL,
     ns_string,
@@ -85,6 +87,8 @@ pub struct Card {
     /// System Settings was told to quit, and this page opens after that.
     anew: Option<Instant>,
     page: Option<usize>,
+    /// The fewest windows that System Settings had.
+    windows: Option<usize>,
     /// What the desktop app knows of `Flow::missing`.
     missing: Option<String>,
     displays: Vec<Display>,
@@ -172,6 +176,19 @@ fn is_window(window: &Listed, pids: &[i32]) -> bool {
         && window.rect.height >= 200.0
 }
 
+/// The programs of macOS that ask for a password or Touch ID, or whether an app may do something.
+fn is_question(owner: &str) -> bool {
+    [
+        "SecurityAgent",
+        "coreautha",
+        "coreauthd",
+        "LocalAuthenticationRemoteService",
+        "UserNotificationCenter",
+        "universalAccessAuthWarn",
+    ]
+    .contains(&owner)
+}
+
 fn find_settings() -> Option<Listed> {
     let pids: Vec<i32> = settings_apps()
         .iter()
@@ -236,7 +253,7 @@ impl Card {
                 end("end", true);
             }
         };
-        if let Event::Grant(id) = event {
+        if let Event::Grant(id) | Event::Anew(id) = event {
             emit(&json!({ "event": "focus", "id": id }));
         }
         self.signals.soon.store(true, Ordering::Relaxed);
@@ -256,6 +273,29 @@ impl Card {
             }
             (id, false) => emit(&json!({ "event": "ask", "id": id })),
         }
+    }
+
+    /// Whether the person does something in System Settings, or a question is open.
+    fn happens(&mut self) -> bool {
+        const JUST_NOW: f64 = 1.0;
+        const ANY_INPUT: CGEventType = CGEventType(u32::MAX);
+        let settings = settings_apps();
+        let pids: Vec<i32> = settings.iter().map(|app| app.processIdentifier()).collect();
+        let windows = on_screen();
+        let own = windows
+            .iter()
+            .filter(|window| pids.contains(&window.pid) && window.alpha > 0.05)
+            .count();
+        // System Settings may always have a second window that nobody sees.
+        let least = self.windows.map_or(own, |least| least.min(own));
+        self.windows = (own > 0).then_some(least);
+        own > least
+            || windows.iter().any(|window| is_question(&window.owner))
+            || settings.iter().any(|app| app.isActive())
+                && CGEventSource::seconds_since_last_event_type(
+                    CGEventSourceStateID::CombinedSessionState,
+                    ANY_INPUT,
+                ) < JUST_NOW
     }
 
     /// Opens the page once System Settings has quit, or refused to.
@@ -280,7 +320,8 @@ impl Card {
         while let Ok(message) = self.inbox.try_recv() {
             match message {
                 In::Gone => std::process::exit(0),
-                In::Message(Message::Start { id }) => self.event(Event::Grant(&id)),
+                In::Message(Message::Start { id, anew: false }) => self.event(Event::Grant(&id)),
+                In::Message(Message::Start { id, anew: true }) => self.event(Event::Anew(&id)),
                 In::Message(Message::Focus { id }) => self.flow.focus(Some(id)),
                 In::Message(Message::State {
                     id,
@@ -329,6 +370,9 @@ impl Card {
         self.receive();
         self.event(Event::Tick);
         self.open_anew();
+        if self.ticks.is_multiple_of(8) && self.happens() {
+            self.event(Event::Active);
+        }
         let missing = self.flow.missing(self.now()).map(str::to_owned);
         if missing != self.missing {
             emit(&json!({ "event": "missing", "id": missing }));
@@ -704,6 +748,7 @@ pub fn run(main: MainThreadMarker) {
         needs_picker,
         anew: None,
         page: None,
+        windows: None,
         missing: None,
         displays: displays(main),
         displays_settle: now,
