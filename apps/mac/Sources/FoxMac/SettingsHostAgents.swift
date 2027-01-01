@@ -42,6 +42,7 @@ extension Settings {
     case .localModels, .decisionEngine: [HostQuery("decisionEngine.status")]
     case .permissions: [HostQuery("computerControl.status")]
     case .computers: [HostQuery("subscribeAuthAccess"), HostQuery("pairing.subscribe"), HostQuery("pairing.memory.subscribe")]
+    case .about: [HostQuery("subscribeAuthAccess")]
     case .access: [HostQuery("subscribeAuthAccess"), HostQuery("guestShare.list")]
     case .archived: [HostQuery("orchestration.getArchivedShellSnapshot",
       ["compactShell": .bool(false), "compactIds": .bool(false)])]

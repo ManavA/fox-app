@@ -206,11 +206,15 @@ function namedProjectIconSvg(name: string): string {
     "?";
   let hash = 0;
   for (const char of name) hash = (hash * 31 + (char.codePointAt(0) ?? 0)) >>> 0;
+  const fontSize = initials.length > 1 ? 26 : 32;
+  // The Mac app knows this file by its exact form and shows its own mark instead.
+  // A dy in em would be shorter, but AppKit ignores it.
+  const baseline = (32 + fontSize * 0.35).toFixed(1);
   const background = ICON_BACKGROUNDS[hash % ICON_BACKGROUNDS.length];
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">`,
     `  <rect width="64" height="64" rx="14" fill="${background}"/>`,
-    `  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="${initials.length > 1 ? 26 : 32}" font-weight="600" fill="#ffffff">${escapeXml(initials)}</text>`,
+    `  <text x="32" y="${baseline}" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="${fontSize}" font-weight="600" fill="#ffffff">${escapeXml(initials)}</text>`,
     `</svg>`,
     "",
   ].join("\n");

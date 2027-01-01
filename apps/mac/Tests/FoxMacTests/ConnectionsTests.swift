@@ -25,7 +25,7 @@ import Testing
 
   private func value(_ text: String) throws -> JSONValue { try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)) }
   private func device(_ id: String, _ name: String = "Field phone", connected: Bool = true, seen: Bool = true, more: String = "") -> String {
-    #"{"sessionId":"\#(id)","client":{"label":"\#(name)","deviceType":"desktop"},"issuedAt":"2026-12-28T09:00:00.000Z","lastConnectedAt":\#(seen ? #""2026-12-30T10:00:00.000Z""# : "null"),"connected":\#(connected),"current":false\#(more)}"#
+    #"{"sessionId":"\#(id)","client":{"label":"\#(name)","deviceType":"desktop"\#(name == "Fox Native" ? #","userAgent":"FoxApp/1""# : "")},"issuedAt":"2026-12-28T09:00:00.000Z","lastConnectedAt":\#(seen ? #""2026-12-30T10:00:00.000Z""# : "null"),"connected":\#(connected),"current":false\#(more)}"#
   }
   private func list(_ devices: String...) throws -> JSONValue {
     try value(#"{"type":"snapshot","payload":{"pairingLinks":[],"clientSessions":[\#(devices.joined(separator: ","))]}}"#)
@@ -38,7 +38,7 @@ import Testing
     app.connections.accept(try list(device("old", "Old phone")))
     #expect(w.deviceNote.isEmpty)
     app.connections.accept(try change(device("new", "Fox Native")))
-    #expect(w.warning == "Fox app is connected" && w.notice.actions.map(\.title) == ["Connections"])
+    #expect(w.warning == "Your phone is connected" && w.notice.actions.map(\.title) == ["Connections"])
     w.dismissNotice()
     #expect(w.warning.isEmpty && w.notice.actions.isEmpty)
     app.connections.accept(try change(device("new", "Fox Native", connected: false)))
@@ -180,7 +180,7 @@ import Testing
 }
 
 /// Holds a sheet without showing it.
-@MainActor private final class SheetWindow: NSWindow {
+@MainActor final class SheetWindow: NSWindow {
   private var held: NSWindow?
   init(_ view: NSView) {
     super.init(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: true)

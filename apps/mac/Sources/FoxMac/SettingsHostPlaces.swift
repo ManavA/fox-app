@@ -37,19 +37,13 @@ extension Settings {
   }
 
   private func connectedDevices(_ host: HostPage, _ access: AccessList, _ devices: [ConnectedDevice], online: Bool, here: Bool, empty: Bool) {
-    let rows = host.rows, root = workspace.owner?.root
-    let ready = root?.pairedSessionStore != nil || host.can("access:write")
-    var actions = [host.button("Add a computer", for: "Fox", enabled: ready) { [weak self, weak rows] in
-      self?.workspace.addComputer(over: self?.window) {
-        guard let self, let rows, self.page == .computers else { return }
-        self.loadHostPage(rows, forced: true)
-      }
-    }]
+    let rows = host.rows
+    var actions = [ActionButton]()
     if let phone = phoneServer(host) {
-      actions.insert(host.button("Connect a phone", for: "Fox", enabled: host.can("access:write")) { [weak self] in self?.pairPhone(phone) }, at: 0)
+      actions.append(host.button("Connect a phone", for: "Fox", enabled: host.can("access:write")) { [weak self] in self?.pairPhone(phone) })
     }
     rows.section("Phones, tablets and browsers", subtitle: here ? nil : NativeStrings.format("On %@", host.target?.label ?? ""),
-      headerAction: SettingsActions(actions))
+      headerAction: actions.first)
     if !access.received {
       if let reason = host.failure("subscribeAuthAccess") { host.unavailable("Couldn't check who has access", reason) }
       else { rows.item(host.target?.host == nil ? "Not connected" : "Checking who has access…") }
@@ -91,7 +85,13 @@ extension Settings {
 
   private func computerRows(_ host: HostPage, paired: [JSONValue], known: Bool) {
     let rows = host.rows
-    rows.section("Computers")
+    let ready = workspace.owner?.root.pairedSessionStore != nil || host.can("access:write")
+    rows.section("Computers", headerAction: host.button("Add a computer", for: "Fox", enabled: ready) { [weak self, weak rows] in
+      self?.workspace.addComputer(over: self?.window) {
+        guard let self, let rows, self.page == .computers else { return }
+        self.loadHostPage(rows, forced: true)
+      }
+    })
     for (index, target) in host.environments.enumerated() {
       windowComputer(host, target, first: index == 0, pair: paired.first { $0["environmentId"]?.string == target.id })
     }
@@ -156,7 +156,7 @@ extension Settings {
     case "on": NativeStrings.text("Connected")
     case "removed": NativeStrings.text("It no longer knows this computer. Pair again.")
     case "other_version": NativeStrings.text("The two Fox versions do not match. Update both.")
-    default: Connections.away(settingsDate(pair["lastSeenAt"]?.string))
+    default: settingsDate(pair["lastSeenAt"]?.string).map { Connections.away($0) } ?? NativeStrings.text("Offline")
     }
     host.rows.item(name, state, image: ComputerKind(system: pair["os"]?.string, name: name).image(workspace.s, connected: on),
       controls: [more.button])
@@ -353,6 +353,15 @@ extension Settings {
     }
   }
 
+  func phoneMarks(_ rows: SettingsRows, _ list: PhoneDevices) {
+    for phone in list.devices.filter(workspace.isPhone).sorted(by: { $0.added > $1.added }).prefix(3) {
+      let check = PhoneMark.check(workspace.s)
+      check.setAccessibilityElement(true)
+      check.setAccessibilityLabel(NativeStrings.text(phone.phoneState))
+      rows.item(phone.phoneState, phone.name ?? "", controls: [check])
+    }
+  }
+
   private func phoneServer(_ host: HostPage) -> (any GeneralHostAPI)? {
     host.target?.id == projectTargets.first?.id ? generalAPI : host.target?.server as? any GeneralHostAPI
   }
@@ -510,6 +519,8 @@ extension Settings {
       }
     #endif
     if let phone = phoneServer(host) {
+      hostState.polls = true
+      phoneMarks(rows, PhoneDevices(access: host.answer("subscribeAuthAccess")?["payload"]))
       rows.item("Mobile app", "Connect to your server from your phone or tablet.", controls: [
         host.button("Pair a phone or tablet", for: "Fox", enabled: host.can("access:write")) { [weak self] in self?.pairPhone(phone) },
       ])

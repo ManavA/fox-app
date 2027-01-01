@@ -11,6 +11,7 @@ package struct ConnectedDevice: Identifiable, Equatable, Sendable {
   package let id: String
   /// The session to end. Ending it ends every session of its device key.
   package let session: String
+  /// The label is nil when the app on it only gave its own name.
   package let label, system, browser, address: String?
   package let kind: Kind
   package let scopes: Set<String>
@@ -87,15 +88,17 @@ package struct AccessList: Equatable, Sendable {
       return a == b ? (first.fields["sessionId"]?.string ?? "") < (second.fields["sessionId"]?.string ?? "") : a < b
     } ?? .null
     let client = newest.fields["client"]?.fields ?? [:]
-    let system = client["os"]?.string, browser = client["browser"]?.string
+    let system = client["os"]?.string, browser = client["browser"]?.string, label = client["label"]?.string
+    // Phone app 1.0.0 says neither its kind nor its system, and the server takes it for a desktop.
+    let oldPhone = system == nil && client["userAgent"]?.string?.hasPrefix("FoxApp") == true && label != "Fox on this Mac"
     let kind: ConnectedDevice.Kind = switch client["deviceType"]?.string {
     case "mobile": .phone
     case "tablet": .tablet
     case "bot": .app
-    default: ["iOS", "iPadOS", "Android"].contains(system ?? "") ? .phone : browser == nil || browser == "Electron" ? .desktop : .browser
+    default: oldPhone || ["iOS", "iPadOS", "Android"].contains(system ?? "") ? .phone : browser == nil || browser == "Electron" ? .desktop : .browser
     }
     return ConnectedDevice(id: id, session: newest.fields["sessionId"]?.string ?? "",
-      label: client["label"]?.string, system: system, browser: browser, address: client["ipAddress"]?.string, kind: kind,
+      label: label.flatMap { PhoneDevices.Device.appNames.contains($0) ? nil : $0 }, system: system, browser: browser, address: client["ipAddress"]?.string, kind: kind,
       scopes: Set((newest.fields["scopes"] ?? newest.fields["permissions"])?.elements.compactMap(\.string) ?? []),
       connected: group.contains(where: live),
       route: newest.fields["route"]?.string.flatMap(ConnectedDevice.Route.init),

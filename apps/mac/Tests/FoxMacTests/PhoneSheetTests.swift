@@ -23,8 +23,8 @@ actor PhoneSheetHost: PhonePairingHost {
   }
   func closePhonePairingLink(_ id: String) async throws { closed.append(id) }
   func phoneDevices() async throws -> PhoneDevices { list }
-  func join(connected: Bool = true) {
-    list = PhoneDevices(devices: [("old", "Old tablet"), ("new", "Field phone")], openCodes: [], waiting: connected ? [] : ["new"])
+  func join(_ id: String = "new", name: String = "Field phone", connected: Bool = true) {
+    list = PhoneDevices(devices: [("old", "Old tablet"), (id, name)], openCodes: [], waiting: connected ? [] : [id])
   }
 }
 
@@ -62,8 +62,51 @@ struct PhoneSheetTests {
     #expect(await host.asked.count == 2)
     await host.join()
     await sheet.step(3, now: Self.start + 303)
-    #expect(texts(sheet).contains("Field phone is connected"))
+    #expect(texts(sheet).contains("Your phone is connected"))
     #expect(button(sheet, "Set up alerts") != nil)
+  }
+
+  @Test func aPhoneThatOnlyGivesTheNameOfTheAppIsYourPhone() async throws {
+    let host = PhoneSheetHost(), sheet = sheet(host, PhoneRoutes(local: { network }))
+    sheet.render()
+    await sheet.step(0, now: Self.start)
+    await host.join(name: "Fox Native")
+    await sheet.step(1, now: Self.start + 1)
+    #expect(texts(sheet).contains("Your phone is connected"))
+    #expect(!texts(sheet).contains { $0.contains("Native") })
+  }
+
+  @Test func aPhoneOfBeforeShowsWhenTheSheetOpensAgain() async throws {
+    let host = PhoneSheetHost(), sheet = sheet(host, PhoneRoutes(local: { network }))
+    sheet.render()
+    await sheet.step(0, now: Self.start)
+    #expect(views(sheet).contains { $0.accessibilityLabel() == "Your phone is connected, Old tablet" })
+    #expect(views(sheet).contains { $0.accessibilityLabel() == "Pairing code for the phone" })
+  }
+
+  @Test func aPhoneThatPairsWhileTheSheetClosesCounts() async throws {
+    var paired: [String] = []
+    let host = PhoneSheetHost(), sheet = sheet(host, PhoneRoutes(local: { network }, paired: { paired.append($0.id) }))
+    sheet.render()
+    await sheet.step(0, now: Self.start)
+    await host.join()
+    sheet.stop()
+    for _ in 0..<200 where paired.isEmpty { await Task.yield() }
+    #expect(paired == ["new"])
+    #expect(await host.closed.isEmpty)
+  }
+
+  @Test func whatTheServerSaysAboutPhones() throws {
+    func device(_ client: String) throws -> PhoneDevices.Device {
+      let json = #"{"sessionId":"a","connected":true,"issuedAt":"2026-12-31T10:00:00.000Z","client":\#(client)}"#
+      return try #require(.init(JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))))
+    }
+    let first = try device(#"{"label":"Fox Native","deviceType":"desktop","userAgent":"FoxApp/9 CFNetwork/3860.100.1 Darwin/25.3.0"}"#)
+    #expect(first.kind == .phone && first.name == nil)
+    let next = try device(#"{"label":"Field phone","deviceType":"mobile","os":"iOS","userAgent":"Fox/1.0.1 (iPhone; iOS 27.2)"}"#)
+    #expect(next.kind == .phone && next.name == "Field phone")
+    #expect(try device(#"{"label":"Fox Native","deviceType":"desktop","userAgent":"FoxMac/0.2 CFNetwork/3860 Darwin/25.3.0"}"#).kind == .other)
+    #expect(try device(#"{"deviceType":"desktop","os":"macOS","browser":"Safari","userAgent":"Mozilla/5.0"}"#).kind == .other)
   }
 
   @Test func bothRoutesOpenFromTheSheet() async throws {
@@ -120,7 +163,7 @@ struct PhoneSheetTests {
     await sheet.step(0, now: Self.start)
     await host.join()
     await sheet.step(2, now: Self.start + 300)
-    #expect(texts(sheet).contains("Field phone is connected"))
+    #expect(texts(sheet).contains("Your phone is connected"))
     #expect(await host.asked.count == 1)
   }
 
@@ -130,12 +173,12 @@ struct PhoneSheetTests {
     await sheet.step(0, now: Self.start)
     await host.join(connected: false)
     await sheet.step(1, now: Self.start + 1)
-    #expect(!texts(sheet).contains("Field phone is connected"))
-    #expect(texts(sheet).contains("Field phone is paired"))
+    #expect(!texts(sheet).contains("Your phone is connected"))
+    #expect(texts(sheet).contains("Your phone is paired"))
     await sheet.step(2, now: Self.start + 2)
     #expect(await host.asked.count == 1)
     await host.join()
     await sheet.step(3, now: Self.start + 3)
-    #expect(texts(sheet).contains("Field phone is connected"))
+    #expect(texts(sheet).contains("Your phone is connected"))
   }
 }

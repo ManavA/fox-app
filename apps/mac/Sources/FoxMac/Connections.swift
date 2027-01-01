@@ -3,11 +3,14 @@ import FoxKit
 
 extension ConnectedDevice {
   @MainActor var name: String {
-    // The first iPhone app gave this name for every device.
-    if label == "Fox Native" { return NativeStrings.text("Fox app") }
     if let label, !label.isEmpty { return label }
     if let browser, let system { return NativeStrings.format("%1$@ on %2$@", browser, system) }
-    return system ?? browser ?? NativeStrings.text("Unknown device")
+    switch kind {
+    case .phone: return NativeStrings.text("Phone")
+    case .tablet: return NativeStrings.text("Tablet")
+    case .desktop where system == nil: return NativeStrings.text("Fox app")
+    default: return system ?? browser ?? NativeStrings.text("Unknown device")
+    }
   }
 
   @MainActor var routeName: String? {
@@ -32,7 +35,7 @@ extension ConnectedDevice {
     case .phone: .phone
     case .tablet: .tablet
     case .browser: .browser
-    case .desktop: label == "Fox Native" ? .app : .init(system: system, name: label ?? "")
+    case .desktop: label == nil ? .app : .init(system: system, name: label ?? "")
     case .app: .app
     }
   }
@@ -113,7 +116,7 @@ extension ConnectedDevice {
     let before = memory
     let arrivals = memory.arrivals(devices)
     if memory != before, let key { app?.workspaceDefaults.set(try? JSONEncoder().encode(memory), forKey: key) }
-    for device in arrivals { tell(device, "%@ is connected") }
+    for device in arrivals { tell(device, device.label == nil && device.kind == .phone ? "Your phone is connected" : "%@ is connected") }
     let silent = devices.filter { !$0.current && $0.kind != .app && !$0.wasConnected }.map(\.id)
     if event["type"]?.string == "clientUpserted" {
       for id in silent where !waiting.contains(id) { expect(id) }
@@ -197,7 +200,8 @@ extension ConnectedDevice {
     for pair in pairs {
       let id = pair["environmentId"]?.string ?? "", on = online && pair["status"]?.string == "on"
       let name = pair["label"]?.string ?? NativeStrings.text("Computer")
-      computers.append(Entry(id: id, name: name, state: on ? NativeStrings.text("Connected") : Self.away(settingsDate(pair["lastSeenAt"]?.string)),
+      computers.append(Entry(id: id, name: name, state: on ? NativeStrings.text("Connected")
+        : settingsDate(pair["lastSeenAt"]?.string).map { Self.away($0) } ?? NativeStrings.text("Offline"),
         connected: on, kind: .init(system: pair["os"]?.string, name: name)))
     }
     return others.map {

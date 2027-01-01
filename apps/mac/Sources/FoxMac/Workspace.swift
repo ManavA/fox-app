@@ -867,7 +867,7 @@ final class Workspace: Surface {
       }
       guard let item = menu.items.last as? ChatMenuItem else { return }
       item.state = sidebar.scopeContains(project?.id) ? .on : .off
-      item.image = project.map { ProjectMark.image($0, style: s) } ?? s.symbol("square.dashed")
+      item.image = project.map { ProjectMark.image($0, style: s) } ?? ProjectMark.none(s)
       if let project {
         let actions = sidebarProjectMenu(project)
         item.rowActions = actions
@@ -2179,7 +2179,7 @@ final class Workspace: Surface {
     projectMenu.setAccessibilityLabel(projectName.map { "Project menu for \($0)" } ?? "Project menu")
     projectMenu.image = if scratch, chromeProject?.projectIcon?.fields.isEmpty != false,
       chromeProject.flatMap(ProjectPictures.shared.image) == nil {
-      NSImage(systemSymbolName: "square.dashed", accessibilityDescription: nil)
+      ProjectMark.none(s)
     } else {
       chromeProject.map { ProjectMark.image($0, style: s) }
         ?? projectName.map { ProjectMark.image($0, style: s) }

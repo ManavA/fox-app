@@ -71,6 +71,8 @@ def check_app(root, app):
     permission_check = runpy.run_path(str(PERMISSIONS))
     resources = app / "Contents/Resources"
     plist = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    if "LSEnvironment" in plist:
+        raise ValueError("Info.plist has LSEnvironment, the data folders of a test app")
     native = plist.get("CFBundleExecutable") == "FoxMac"
     release_version = plist.get("FoxReleaseVersion")
     if native:

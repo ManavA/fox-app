@@ -71,8 +71,9 @@ struct ConnectionsTests {
   @Test func theFirstPhoneAppCountsAsADevice() throws {
     var memory = DeviceMemory()
     _ = memory.arrivals([])
-    let list = try list([session("phone", client: #"{"label":"Fox Native","deviceType":"desktop"}"#)])
-    #expect(memory.arrivals(list.devices).map(\.label) == ["Fox Native"])
+    let list = try list([session("phone", client: #"{"label":"Fox Native","deviceType":"desktop","userAgent":"FoxApp/1 CFNetwork"}"#)])
+    #expect(memory.arrivals(list.devices).map(\.kind) == [.phone])
+    #expect(list.devices.first?.label == nil)
   }
 
   @Test func aToolThatCallsInIsNoArrival() throws {
