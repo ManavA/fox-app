@@ -1075,17 +1075,17 @@ struct ThemePictures {
         #expect(workspace.bar.contentView.bounds.minY == 0)
         for button in [
           workspace.toggle, workspace.newTab, workspace.split,
-          workspace.split,
         ] {
-          #expect(button.image != nil && button.contentTintColor == workspace.s.text)
+          #expect(((button as? SidebarAction)?.icon.image ?? button.image) != nil)
+          #expect(try #require(button.contentTintColor).contrast(with: workspace.s.titlebarSurface) >= 4.5)
           #expect(!button.frame.isEmpty)
         }
         #expect(workspace.sidebarFilter.image != nil)
         #expect(workspace.sidebarQuery.superview === workspace.rail)
         let id = try #require(workspace.tabs.active)
         let active = try #require(workspace.tabCells[id])
-        #expect(active.layer?.borderWidth == 1)
         #expect(active.layer?.backgroundColor == workspace.s.activeTab.cgColor)
+        #expect(workspace.s.activeTab.contrast(with: workspace.s.titlebarSurface) >= 1.19)
         if environment["FOX_THEME_REAL_RUN_ONLY"] == "1" {
           try await captureRealRun(in: workspace, shot: shot)
           continue
@@ -1449,9 +1449,10 @@ struct ThemePictures {
     let view = try #require(window.contentView)
     view.layoutSubtreeIfNeeded()
     let workspace = view as? Workspace
-    let expectedCanvas = style.canvas
+    let expectedCanvas = view is FoxMac.Settings ? style.sidebar : style.canvas
     let sample = NSPoint(
-      x: (workspace?.canvas.frame.minX ?? view.bounds.maxX - 19) + 6, y: view.bounds.maxY - 7)
+      x: workspace.map { $0.canvas.frame.minX + 18 } ?? view.bounds.maxX - 13,
+      y: view.bounds.maxY - (workspace == nil ? 7 : 20))
     func hasTerminalText(_ rep: NSBitmapImageRep, real: Bool) -> Bool {
       guard let terminal else { return true }
       guard terminal.window === window, !terminal.isHiddenOrHasHiddenAncestor else { return false }

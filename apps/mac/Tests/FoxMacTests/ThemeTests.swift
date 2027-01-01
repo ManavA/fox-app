@@ -289,6 +289,24 @@ struct NativeThemeTests {
     #expect(try mode("Dark").accessibilityValue() as? Int == 1)
   }
 
+  @Test func themeSearchFindsEveryThemeByName() {
+    _ = NSApplication.shared
+    let settings = Settings(Workspace(FixtureServer(), Preferences(), Tabs(), live: false))
+    settings.page = .appearance
+    settings.appearanceGalleryOpen = true
+    settings.render()
+    func names(_ view: NSView) -> [String] {
+      ((view as? AppearanceCard)?.accessibilityLabel()).map { [$0] } ?? view.subviews.flatMap(names)
+    }
+    for look in Look.allCases {
+      settings.themeSearch.stringValue = look.label.lowercased()
+      settings.controlTextDidChange(
+        Notification(name: NSControl.textDidChangeNotification, object: settings.themeSearch))
+      let found = settings.themeGallery().map(names) ?? []
+      #expect(found.contains(look.label), "\(look.label): \(found)")
+      #expect(found.count < Look.allCases.count, "\(look.label) filters the list")
+    }
+  }
 }
 
 extension NativeThemeTests {
@@ -316,6 +334,8 @@ extension NativeThemeTests {
       check("choose agent", chooserInk, composerColor)
       check("composer hint", hintInk, composerColor)
       check("active tab", s.text, s.activeTab)
+      for surface in [s.titlebarSurface, s.canvas] { check("active tab shape", s.activeTab, surface, 1.19) }
+      for surface in [s.sidebar, s.canvas] { check("selected row shape", s.sidebarSelected, surface, 1.19) }
       check("inactive tab", s.muted, s.titlebarSurface)
       check("focus indicator", s.accent, s.sidebar, 3)
       check("header icon", s.muted, s.titlebarSurface, 3)

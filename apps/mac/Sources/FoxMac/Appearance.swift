@@ -362,6 +362,12 @@ extension NSColor {
     return (max(a, b) + 0.05) / (min(a, b) + 0.05)
   }
 
+  /// The color moved toward `ink` until a selected tab or row stands apart from each surface.
+  func apart(from surfaces: [NSColor], toward ink: NSColor) -> NSColor {
+    stride(from: 0, to: 1, by: 0.02).lazy.map { self.mixed(toward: ink, amount: $0) }
+      .first { color in surfaces.allSatisfy { color.contrast(with: $0) >= 1.19 } } ?? self
+  }
+
   func readable(on backgrounds: [NSColor], minimum: CGFloat = 4.5) -> NSColor {
     func score(_ tint: NSColor) -> CGFloat {
       backgrounds.map { tint.contrast(with: $0) }.min() ?? 21
@@ -495,7 +501,7 @@ extension NSColor {
     let ink = terminalLook ? terminalForeground : NSColor(rgb: colors.text)
     hover = terminalLook ? panel : NSColor(rgb: colors.hover)
     let selection = terminalLook ? terminalCanvas.mixed(toward: terminalForeground, amount: 0.12)
-      : NSColor(rgb: colors.active)
+      : NSColor(rgb: colors.active).apart(from: [sidebar, canvas, dark && look == .oled ? panel : sidebar], toward: ink)
     pressed = selection
     sidebarSelected = selection
     activeTab = selection
