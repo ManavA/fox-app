@@ -24,6 +24,8 @@ extension Workspace {
     case "thread.stop": "Stop Run"
     case "thread.editQueuedMessage": "Edit Queued Message…"
     case "thread.settle": "Mark done"
+    case "thread.nextTurn": "Next message"
+    case "thread.previousTurn": "Previous message"
     case "view.reopenClosed": "Reopen Closed Tab"
     case "modelPicker.toggle": "Choose Model"
     case "composer.effort": "Choose Thinking"

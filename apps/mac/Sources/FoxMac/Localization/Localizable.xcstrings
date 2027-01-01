@@ -1,6 +1,66 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Jump to message: %1$@": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Zur Nachricht springen: %1$@"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Ir al mensaje: %1$@"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Aller au message : %1$@"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "メッセージへ移動: %1$@"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "메시지로 이동: %1$@"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Przejdź do wiadomości: %1$@"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Ir para a mensagem: %1$@"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Перейти к сообщению: %1$@"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Gå till meddelandet: %1$@"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "跳转到消息：%1$@"}}
+    } },
+    "1 file changed": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "1 Datei geändert"}},
+      "es": {"stringUnit": {"state": "translated", "value": "1 archivo cambiado"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "1 fichier modifié"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "1個のファイルを変更"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "파일 1개 변경됨"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Zmieniono 1 plik"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "1 arquivo alterado"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Изменён 1 файл"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "1 fil ändrad"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "更改了 1 个文件"}}
+    } },
+    "%1$@ files changed": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "%1$@ Dateien geändert"}},
+      "es": {"stringUnit": {"state": "translated", "value": "%1$@ archivos cambiados"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "%1$@ fichiers modifiés"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%1$@個のファイルを変更"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "파일 %1$@개 변경됨"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Zmienione pliki: %1$@"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "%1$@ arquivos alterados"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Изменено файлов: %1$@"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "%1$@ filer ändrade"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "更改了 %1$@ 个文件"}}
+    } },
+    "Error": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Fehler"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Error"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Erreur"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "エラー"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "오류"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Błąd"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Erro"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Ошибка"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Fel"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "错误"}}
+    } },
+    "Message": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Nachricht"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Mensaje"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Message"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "メッセージ"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "메시지"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Wiadomość"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Mensagem"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Сообщение"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Meddelande"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "消息"}}
+    } },
     "Open in program": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Im Programm öffnen"}},
       "es": {"stringUnit": {"state": "translated", "value": "Abrir en el programa"}},

@@ -1066,6 +1066,12 @@ import FoxKit
     add("Chat", "First Message", String(UnicodeScalar(NSUpArrowFunctionKey)!).lowercased()) {
       _, w in w.focused?.transcript.scrollToStart()
     }
+    add("Chat", "Previous message", String(UnicodeScalar(NSUpArrowFunctionKey)!), [.option, .command]) { _, w in
+      w.focused?.transcript.stepTurn(-1)
+    }
+    add("Chat", "Next message", String(UnicodeScalar(NSDownArrowFunctionKey)!), [.option, .command]) { _, w in
+      w.focused?.transcript.stepTurn(1)
+    }
     add("Chat", "Latest Message", String(UnicodeScalar(NSDownArrowFunctionKey)!).lowercased()) {
       _, w in w.focused?.transcript.scrollToEnd()
     }

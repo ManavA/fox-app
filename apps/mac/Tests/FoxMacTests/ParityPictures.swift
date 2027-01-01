@@ -78,4 +78,18 @@ import Testing
       try shot("program-ended")
     }
   }
+
+  @Test(.enabled(if: folder != nil)) func marksOfALongChat() async throws {
+    try await Self.each { _, box, shot in
+      box.chat.acceptChatUpdate(.snapshot(TranscriptMarksTests.long(24)))
+      box.settle()
+      box.chat.transcript.scrollToStart()
+      try shot("marks-rest")
+      let marks = box.chat.transcript.turnNavigation
+      marks.activate(marks.marks.firstIndex { $0.kind == .files })
+      try shot("marks-files")
+      marks.activate(9)
+      try shot("marks-prompt")
+    }
+  }
 }
