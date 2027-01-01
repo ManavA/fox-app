@@ -13,7 +13,11 @@ final class ComputerServer: @unchecked Sendable {
     let output = Pipe()
     child.executableURL = URL(filePath: try #require(Self.node))
     child.arguments = [script.path, id, label, String(chats), String(port)]
-    child.environment = ["PATH": "/usr/bin:/bin"]
+    var environment = ["PATH": "/usr/bin:/bin"]
+    if id == "device-fixture", let pictures = ProcessInfo.processInfo.environment["FOX_DEVICE_PICTURES"] {
+      environment["FOX_DEVICE_PICTURES"] = pictures
+    }
+    child.environment = environment
     child.standardInput = lifetime
     child.standardOutput = output
     child.standardError = FileHandle.standardError

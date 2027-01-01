@@ -442,6 +442,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   var displayed = [Attachment]()
   var displayedFailedUploads = Set<Int>()
   var displayedUploads = [Bool]()
+  var hidesDevicePreviews = false
   var nextPrompt: PromptSuggestion?
   var teamAddresses = [TeamAddress]()
   var nextPromptTask: Task<Void, Never>?

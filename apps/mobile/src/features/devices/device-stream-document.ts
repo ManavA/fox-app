@@ -9,6 +9,8 @@ export interface DeviceStreamConfiguration {
   readonly deviceId: string;
   /** See `DeviceStreamTarget.serveSimOnly`. */
   readonly serveSimOnly?: boolean;
+  readonly videoOnly?: boolean;
+  readonly allowFocusTraversal?: boolean;
   readonly colors: {
     readonly background: string;
     readonly foreground: string;

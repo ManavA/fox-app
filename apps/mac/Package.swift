@@ -32,7 +32,7 @@ let package = Package(
     .target(name: "TestShell", path: "Tests/TestShell", linkerSettings: [.linkedFramework("AppKit")]),
     .testTarget(name: "FoxTermTests", dependencies: ["FoxTerm", "TestShell"]),
     .executableTarget(name: "FoxMac", dependencies: ["FoxKit", "FoxTerm", "CFoxHighlights"],
-      resources: [.copy("Localization/Localizable.xcstrings"), .copy("Localization/ToolWords.json"), .copy("ProjectArtwork"), .copy("Highlighting-LICENSES.txt")]),
+      resources: [.copy("Localization/Localizable.xcstrings"), .copy("Localization/ToolWords.json"), .copy("ProjectArtwork"), .copy("Highlighting-LICENSES.txt"), .copy("DeviceStream.js"), .copy("DeviceStream-LICENSES.txt")]),
     .executableTarget(name: "fox-kit-probe", dependencies: ["FoxKit"]),
     .testTarget(name: "FoxKitTests", dependencies: ["FoxKit"]),
     .testTarget(name: "FoxMacTests", dependencies: ["FoxMac", "FoxKit", "FoxTerm", "TestShell"], exclude: ["setup-server.mjs", "settings-pages.json", "computer-steps.json"]),

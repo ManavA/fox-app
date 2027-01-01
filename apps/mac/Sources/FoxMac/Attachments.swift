@@ -15,6 +15,7 @@ struct Attachment: Codable, Sendable, Equatable {
   var legacyFile: LegacyFile? = nil
   var terminalContext: TerminalMessageContext.Record?
   var pastedLines: Int?
+  var deviceScreenshot: Bool?
   var data: Data { bytes ?? Data((terminalContext?.text ?? text).utf8) }
   enum PreviewKind { case image, audio, file }
   var previewKind: PreviewKind {
@@ -72,7 +73,7 @@ struct Attachment: Codable, Sendable, Equatable {
       guard CGImageDestinationFinalize(writer), resized.length <= limit else { return nil }
       let label = type == original ? name
         : (name as NSString).deletingPathExtension + "." + (type.preferredFilenameExtension ?? "jpg")
-      return Self(name: label, bytes: resized as Data)
+      return Self(name: label, bytes: resized as Data, deviceScreenshot: deviceScreenshot)
     }
     for edge in edges {
       guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
@@ -545,9 +546,12 @@ extension Conversation {
     let draft = fileDraft
     files.isHidden = draft.files.isEmpty
     let travelling = draft.files.map(draft.isUploading)
+    let hideDevicePreviews = workspace?.p.broadcastMode == true
     guard displayedHolder !== draft || displayed != draft.files
-      || displayedFailedUploads != draft.failedUploads || displayedUploads != travelling else { return }
+      || displayedFailedUploads != draft.failedUploads || displayedUploads != travelling
+      || hidesDevicePreviews != hideDevicePreviews else { return }
     displayedHolder = draft
+    hidesDevicePreviews = hideDevicePreviews
     displayedUploads = travelling
     displayed = draft.files
     displayedFailedUploads = draft.failedUploads
@@ -557,16 +561,24 @@ extension Conversation {
     var x: CGFloat = 0
     for (i, file) in displayed.enumerated() {
       let button = PreviewButton(file.title, style: s)
+      let hidden = hideDevicePreviews && file.deviceScreenshot == true
       let picture = file.previewKind == .image
-      if file.bytes == nil, let sent = file.legacyFile?.upload { loadSent(sent, into: button, picture: picture) }
-      else { button.show(file.data) }
+      if hidden {
+        button.image = s.symbol("eye.slash", size: 14)
+        button.isEnabled = false
+        button.toolTip = NativeStrings.text("Device screen is hidden.")
+      } else if file.bytes == nil, let sent = file.legacyFile?.upload {
+        loadSent(sent, into: button, picture: picture)
+      } else {
+        button.show(file.data)
+      }
       let failed = draft.failedUploads.contains(i)
       let remove = s.button("Remove " + file.title, "xmark") { [weak self] in self?.removeComposerFile(i, of: draft, file: file) }
       var width = side
       if picture {
         button.imagePosition = .imageOnly
-        button.image = button.image.map { square($0, side: side) }
-        button.setAccessibilityLabel(file.name)
+        if !hidden { button.image = button.image.map { square($0, side: side) } }
+        button.setAccessibilityLabel(hidden ? button.toolTip : file.name)
         button.paint(s.raised, s.corner(Measures.controlRadius))
         button.layer?.masksToBounds = true
         doc.put(button, x, 6, side, side)

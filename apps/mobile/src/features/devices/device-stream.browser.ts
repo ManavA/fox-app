@@ -12,6 +12,7 @@ declare global {
 }
 
 let activeClient: ReturnType<typeof createDeviceStreamClient> | null = null;
+let releaseInput: (() => void) | null = null;
 
 // The WebView has no catalogs: status details leave marked, and React Native resolves them.
 const keepMarked = ((message: string) => message) as NonNullable<
@@ -19,6 +20,8 @@ const keepMarked = ((message: string) => message) as NonNullable<
 >;
 
 export function stop() {
+  releaseInput?.();
+  releaseInput = null;
   activeClient?.stop();
   activeClient = null;
 }
@@ -54,7 +57,7 @@ export function start(configuration: DeviceStreamConfiguration) {
   const frame = document.createElement("div");
   frame.setAttribute("role", "application");
   frame.setAttribute("aria-label", configuration.labels.screen);
-  frame.tabIndex = 0;
+  if (!configuration.videoOnly) frame.tabIndex = 0;
   Object.assign(frame.style, {
     position: "relative",
     touchAction: "none",
@@ -84,7 +87,8 @@ export function start(configuration: DeviceStreamConfiguration) {
   });
   frame.append(canvas, image);
   container.append(frame);
-  document.body.replaceChildren(container, inputStatus);
+  document.body.replaceChildren(container);
+  if (!configuration.videoOnly) document.body.append(inputStatus);
 
   let pointerId: number | null = null;
   let inputConnected = false;
@@ -184,12 +188,27 @@ export function start(configuration: DeviceStreamConfiguration) {
   frame.addEventListener("pointerup", endTouch);
   frame.addEventListener("pointercancel", endTouch);
   frame.addEventListener("lostpointercapture", endTouch);
+  const pressedKeys = new Map<string, KeyboardEvent>();
+  const releaseKeys = () => {
+    for (const event of pressedKeys.values()) client.sendKey(event, "up");
+    pressedKeys.clear();
+  };
   frame.addEventListener("keydown", (event) => {
-    if (!inputConnected) return;
+    if (!inputConnected || document.activeElement !== frame) return;
+    if (event.key === "Tab" && configuration.allowFocusTraversal) return;
     event.preventDefault();
+    pressedKeys.set(event.code, event);
     client.sendKey(event, "down");
   });
-  frame.addEventListener("keyup", (event) => client.sendKey(event, "up"));
+  frame.addEventListener("keyup", (event) => {
+    if (pressedKeys.delete(event.code)) client.sendKey(event, "up");
+  });
+  frame.addEventListener("blur", releaseKeys);
+  window.addEventListener("blur", releaseKeys);
+  releaseInput = () => {
+    window.removeEventListener("blur", releaseKeys);
+    releaseKeys();
+  };
   window.addEventListener("pagehide", stop, { once: true });
   post({ type: "input", connected: false });
   client.start();

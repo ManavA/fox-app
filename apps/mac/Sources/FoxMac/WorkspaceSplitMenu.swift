@@ -62,6 +62,7 @@ enum WorkspaceSplitSurface: String, CaseIterable, Codable {
   case pullRequest = "Pull request"
   case linked = "Linked items"
   case helpers = "Subagents"
+  case device = "Device"
 
   /// The word on the screen. The raw value stays as it is in saved layouts.
   var title: String {
@@ -85,6 +86,7 @@ enum WorkspaceSplitSurface: String, CaseIterable, Codable {
     case .pullRequest: "arrow.triangle.pull"
     case .linked: "link"
     case .helpers: "person.2"
+    case .device: "iphone"
     }
   }
 }
@@ -563,6 +565,9 @@ extension Workspace {
     let standalone = leaves.first?.terminalRef != nil
     let canRead = contextChat != nil && allows("filesystem:read")
     return WorkspaceSplitSurface.allCases.filter { surface in
+      if surface == .device {
+        return deviceChat.flatMap { deviceCatalog(for: $0)?.state } != nil
+      }
       if isWorkspaceSplitOpen(surface) { return surface != .terminal || !standalone }
       switch surface {
       case .terminal:
@@ -579,6 +584,7 @@ extension Workspace {
       case .pullRequest: return reachable && savedContextChat.flatMap(mainPullRequest) != nil
       case .linked: return reachable && savedContextChat != nil
       case .helpers: return reachable && savedContextChat.map { id in shell.chats.contains { $0.parentID == id } } == true
+      case .device: return false
       }
     }
   }
@@ -780,7 +786,7 @@ extension Workspace {
           tabs.hiddenTerminalFocus[id] = selected
           arrangePanes(remaining)
         }
-      case .preview: closePane(open)
+      case .preview, .device: closePane(open)
       default: (panes[open]?.content as? Inspector)?.dismiss()
       }
       return
@@ -840,6 +846,7 @@ extension Workspace {
     case .files: inspectFiles()
     case .ready: inspectDatabase()
     case .preview: showBrowser()
+    case .device: showDevicePanel()
     case .terminal: break
     case .output, .plan: inspectWorkspaceItem(surface)
     case .pullRequest: showPullRequest()

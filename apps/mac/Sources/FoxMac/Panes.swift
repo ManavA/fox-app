@@ -222,6 +222,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
   func configure(_ s: Style, _ prefs: Preferences) {
     palette = s
     if let browser = content as? Browser { browser.apply(s) }
+    (content as? DevicePanel)?.apply(s)
     if let panel = content as? Inspector {
       panel.apply(s)
       panel.applyDiffPreferences(prefs)
@@ -1062,6 +1063,8 @@ extension Workspace {
     switch key {
     case .chat(let id):
       host = PaneView(conversation(id), "Chat", s)
+    case .dock(.device, let chat):
+      host = PaneView(DevicePanel(chat, workspace: self), NativeStrings.text("Device"), s)
     case .dock(let surface, _):
       let content: NSView = mountedInspector(key, surface: surface) ?? s.label(waitingWords(for: key.chatID), -2, s.muted)
       host = PaneView(content, NativeStrings.text(surface.title), s)
@@ -1283,6 +1286,7 @@ extension Workspace {
     }
     for (key, host) in panes where !wanted.contains(key) {
       if case .chat(let id) = key { sidebar.running[id] = nil }
+      (host.content as? DevicePanel)?.setPresented(false)
       motion.retire(host, key)
       shelve(host)
       if retained.contains(key) { parked[key] = host }
@@ -1495,6 +1499,7 @@ extension Workspace {
         d.finish = { [weak self] in
           guard let self, let rightDock, let target = b.leaves.first else { return }
           if rightDock == .terminal { toggleWorkspaceSplit(.terminal) }
+          else if rightDock == .device { closePane(target) }
           else { (panes[target]?.content as? Inspector)?.dismiss() }
         }
         d.resize = { [weak self, weak d] proposed in
@@ -1578,7 +1583,11 @@ extension Workspace {
       host.headerReserve = key == front ? reserve : 0
       host.attention = tabs.active.flatMap { paneState(key, in: $0) }
     }
-    for (key, host) in panes { host.isHidden = motion.hides(host, !visible.contains(key)) }
+    for (key, host) in panes {
+      let shown = visible.contains(key)
+      host.isHidden = motion.hides(host, !shown)
+      (host.content as? DevicePanel)?.setPresented(shown)
+    }
     for (key, dock) in Array(terminalDocks) where !usedDocks.contains(key) {
       dock.remove()
       terminalDocks[key] = nil

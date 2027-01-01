@@ -154,6 +154,40 @@ const previewConfig = () => ({
   ...config(),
   settings: { ...config().settings, enablePreviewTunnel: true },
 });
+const deviceFixture = environment === "device-fixture";
+const fixtureDevices = [
+  { hostId: "local", id: "phone", platform: "ios", name: "iPhone", version: "27.3", booted: true, physical: false },
+  { hostId: "local", id: "pixel", platform: "android", name: "Pixel", version: "16", booted: false, physical: false },
+];
+const deviceFeeds = new Set();
+const pictureFolder = deviceFixture ? process.env.FOX_DEVICE_PICTURES : undefined;
+const deviceFrame = pictureFolder ? NodeFS.readFileSync(pictureFolder + "/device.jpg") : null;
+const deviceScreenshot = pictureFolder ? NodeFS.readFileSync(pictureFolder + "/device.png") : null;
+const deviceDetail = { settings: { appearance: "light", textSize: "default" }, foregroundApp: null };
+let activeDeviceStreams = 0;
+let missingPhone = false;
+let endNextDeviceFeed = false;
+let deviceSessions = [];
+let deviceRevision = 1;
+const deviceState = () => ({
+  hosts: [{ id: "local", kind: "local", label: "This computer", platforms: [
+    { platform: "ios", available: true },
+    pictureFolder ? {
+      platform: "android", available: false,
+      reason: "Android tools are unavailable. Install the Android command-line tools on the computer that runs the server, then refresh this list to check for emulators again.",
+    } : { platform: "android", available: true },
+  ] }],
+  devices: fixtureDevices.filter((device) =>
+    !(missingPhone && device.id === "phone") && !(pictureFolder && device.id === "pixel")),
+  sessions: deviceSessions,
+  hostStatuses: { local: { status: "ready" } },
+  hubBasePath: "/api/device-hub",
+  revision: deviceRevision,
+});
+function publishDevices() {
+  deviceRevision++;
+  for (const { chunk, id } of deviceFeeds) chunk(id, deviceState());
+}
 let devices = null;
 const device = (id, name) => ({
   sessionId: id,
@@ -214,6 +248,63 @@ const http = NodeHttp.createServer((incoming, response) => {
     return reply(200, {});
   }
   if (path === "/test/linked-count") return reply(200, linked.size);
+  if (deviceFixture && path === "/test/end-next-device-feed") {
+    endNextDeviceFeed = true;
+    return reply(200, {});
+  }
+  if (deviceFixture && path === "/test/end-device-feed") {
+    deviceRevision++;
+    for (const { exit, id } of deviceFeeds) exit(id, {});
+    deviceFeeds.clear();
+    return reply(200, {});
+  }
+  if (deviceFixture && path === "/test/device-streams") return reply(200, activeDeviceStreams);
+  if (deviceFixture && (path === "/test/device-gone" || path === "/test/device-return")) {
+    missingPhone = path.endsWith("gone");
+    publishDevices();
+    return reply(200, {});
+  }
+  if (deviceFrame && path.startsWith("/api/device-hub/")) {
+    const query = new URL(incoming.url, "http://localhost").searchParams;
+    if (query.get("hostId") !== "local" || query.get("wsTicket") !== "fixture") return reply(403, {});
+    response.setHeader("Access-Control-Allow-Origin", "*");
+    if (path.endsWith("/stream.avcc")) {
+      const header = Buffer.alloc(5);
+      header.writeUInt32BE(deviceFrame.length + 1);
+      header[4] = 4;
+      response.writeHead(200, { "Content-Type": "application/octet-stream" });
+      const frame = Buffer.concat([header, deviceFrame]);
+      response.write(frame);
+      const timer = setInterval(() => response.write(frame), 250);
+      activeDeviceStreams++;
+      response.on("close", () => {
+        clearInterval(timer);
+        activeDeviceStreams--;
+      });
+      return;
+    }
+    if (path.endsWith("/stream.mjpeg")) {
+      response.writeHead(200, { "Content-Type": "multipart/x-mixed-replace; boundary=frame" });
+      const frame = Buffer.concat([
+        Buffer.from("--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + deviceFrame.length + "\r\n\r\n"),
+        deviceFrame,
+        Buffer.from("\r\n"),
+      ]);
+      response.write(frame);
+      const timer = setInterval(() => response.write(frame), 250);
+      activeDeviceStreams++;
+      response.on("close", () => {
+        clearInterval(timer);
+        activeDeviceStreams--;
+      });
+      return;
+    }
+    if (path.endsWith("/screenshot") && incoming.method === "POST") {
+      response.writeHead(200, { "Content-Type": "image/png" });
+      return response.end(deviceScreenshot);
+    }
+    return reply(404, {});
+  }
   if (path === "/test/unindexed") {
     index = "missing";
     return reply(200, {});
@@ -321,7 +412,18 @@ const linked = new Set();
 const chats = new Set();
 const terminals = new Set();
 const screens = new Map();
-sockets.on("connection", (connection) => {
+sockets.on("connection", (connection, request) => {
+  if (deviceFixture && request.url.startsWith("/api/device-hub/")) {
+    connection.send(Buffer.concat([
+      Buffer.from([0x82]),
+      Buffer.from(JSON.stringify({ width: 402, height: 874, orientation: "portrait" })),
+    ]));
+    connection.send(Buffer.from([0x83]));
+    connection.on("message", (data) => {
+      log.push({ tag: "device-input", payload: { type: data[0] } });
+    });
+    return;
+  }
   connections.add(connection);
   const send = (message) => connection.readyState === 1 && connection.send(JSON.stringify(message));
   const chunk = (id, ...values) => send({ _tag: "Chunk", requestId: id, values });
@@ -349,6 +451,41 @@ sockets.on("connection", (connection) => {
       return connection.close();
     }
     if (!tag.startsWith("subscribe") && !tag.startsWith("server.get")) log.push({ tag, payload });
+    if (deviceFixture) {
+      switch (tag) {
+        case "subscribeDeviceState":
+          if (endNextDeviceFeed) {
+            endNextDeviceFeed = false;
+            return exit(id, {});
+          }
+          watch(deviceFeeds, { chunk, exit, id });
+          return chunk(id, deviceState());
+        case "device.list":
+          return exit(id, deviceState());
+        case "device.open": {
+          const { threadId, hostId, deviceId, platform } = payload;
+          const session = { threadId, hostId, deviceId, platform };
+          deviceSessions.push(session);
+          publishDevices();
+          return exit(id, session);
+        }
+        case "device.close":
+          deviceSessions = deviceSessions.filter((session) =>
+            session.threadId !== payload.threadId || session.deviceId !== payload.deviceId);
+          publishDevices();
+          return exit(id, {});
+        case "device.detail":
+          return exit(id, deviceDetail);
+        case "device.action":
+          if (payload.type === "setAppearance") deviceDetail.settings.appearance = payload.value;
+          if (payload.type === "setTextSize") deviceDetail.settings.textSize = payload.value;
+          return exit(id, deviceDetail);
+        case "device.shutdown":
+          fixtureDevices.find((device) => device.id === payload.deviceId).booted = false;
+          publishDevices();
+          return exit(id, {});
+      }
+    }
     switch (tag) {
       case "orchestration.getThreadProjection":
         return exit(id, guestShare === "unavailable" ? {} : {

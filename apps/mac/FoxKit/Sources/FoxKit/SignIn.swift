@@ -415,16 +415,34 @@ actor SignIn {
     )
   }
 
-  #if os(macOS) && !FOX_STORE
-  func openPreviewTunnel(port: UInt16) async throws -> URLSessionWebSocketTask {
+  func deviceMedia(hubPath: String) async throws -> DeviceMedia {
+    let ticket = try await mediaTicket()
+    return try DeviceMedia(base: endpoint.base, hubPath: hubPath, ticket: ticket.ticket)
+  }
+
+  func deviceScreenshot(hubPath: String, platform: String, host: String, device: String) async throws -> Data {
+    let media = try await deviceMedia(hubPath: hubPath)
+    let request = try media.screenshot(platform: platform, host: host, device: device)
+    let (bytes, response) = try await session.data(for: request)
+    guard (response as? HTTPURLResponse)?.statusCode == 200,
+      bytes.starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+    else { throw FoxClientError.invalidFrame }
+    return bytes
+  }
+
+  private func mediaTicket() async throws -> WireTicket {
     try await renewIfNeeded()
     let saved = try await credential()
-    let ticket: WireTicket
     do {
-      ticket = try await fetch("api/auth/websocket-ticket/media", token: saved.token)
+      return try await fetch("api/auth/websocket-ticket/media", token: saved.token)
     } catch FoxClientError.invalidEndpoint {
-      ticket = try await fetch("api/auth/websocket-ticket", token: saved.token)
+      return try await fetch("api/auth/websocket-ticket", token: saved.token)
     }
+  }
+
+  #if os(macOS) && !FOX_STORE
+  func openPreviewTunnel(port: UInt16) async throws -> URLSessionWebSocketTask {
+    let ticket = try await mediaTicket()
     var target = URLComponents(url: endpoint.base.appending(path: "api/preview/tunnel"),
       resolvingAgainstBaseURL: false)
     target?.scheme = endpoint.base.scheme == "https" ? "wss" : "ws"
