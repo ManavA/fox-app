@@ -364,6 +364,14 @@ final class Conversation: Surface, NSTextViewDelegate {
   }()
   lazy var sendingStatus = s.label("", -2, s.muted)
   lazy var runStatus = s.label("", -3, s.muted)
+  lazy var taskProgressLine = TaskProgressLine(s) { [weak self] in self?.needsLayout = true }
+  private var latestTaskList: ChatMessage?
+  var composerTaskList: ChatMessage? {
+    guard !isHero, working, let activeRunID,
+      (latestTaskList?.taskReportingRunID ?? latestTaskList?.runID) == activeRunID,
+      latestTaskList?.taskProgress != nil else { return nil }
+    return latestTaskList
+  }
   var runningStep: String? { didSet { if runningStep != oldValue { needsLayout = true } } }
   var runningCommand: String? { didSet { if runningCommand != oldValue { needsLayout = true } } }
   var queuedComposerItems = [ChatMessage]()
@@ -479,6 +487,7 @@ final class Conversation: Surface, NSTextViewDelegate {
             do { try await Task.sleep(for: .seconds(1)) } catch { return }
             guard let self else { return }
             if !runStatus.isHidden { updateRunStatus() }
+            if !taskProgressLine.isHidden { taskProgressLine.updateTime() }
           }
         }
       } else if !working {
@@ -723,12 +732,14 @@ final class Conversation: Surface, NSTextViewDelegate {
     let previous = queuedComposerItems
     let previousRequests = pendingComposerRequests
     let previousPlan = composerPlan
+    let previousTaskList = latestTaskList
     func isRequest(_ row: ChatMessage) -> Bool {
       row.requestID != nil && [.waiting, .running, .pending].contains(row.state) && !row.responses.isEmpty
     }
     switch change {
     case .snapshot(let rows):
       pendingComposerRequests = rows.filter(isRequest)
+      latestTaskList = rows.last { $0.planSteps != nil }
       composerPlan = rows.last(where: { $0.proposedPlan == true || $0.role == .user }).flatMap {
         $0.proposedPlan == true && !$0.streaming ? $0 : nil
       }
@@ -783,9 +794,14 @@ final class Conversation: Surface, NSTextViewDelegate {
       if waits(row) {
         if transcript.items.contains(where: { $0.id == row.id }) { transcript.accept(.remove(row.id)) }
       } else { transcript.accept(.upsert(visibleRow(row))) }
-    case .remove:
+      if row.planSteps != nil || row.id == latestTaskList?.id {
+        latestTaskList = transcript.items.last { $0.planSteps != nil }
+      }
+    case .remove(let id):
       transcript.accept(change)
+      if id == latestTaskList?.id { latestTaskList = transcript.items.last { $0.planSteps != nil } }
     }
+    if previousTaskList != latestTaskList { needsLayout = true }
     switch change {
     case .snapshot, .remove: workspace?.needsLayout = true
     case .upsert(let row):
@@ -1383,11 +1399,18 @@ final class Conversation: Surface, NSTextViewDelegate {
     let cardGap: CGFloat = hasCard ? 12 : 0
     let activityHeight: CGFloat = !isHero && !hasCard
       && (working && !transcript.hasWorkingHeader) ? 24 : 0
-    let cardStart = base - noticeSpace - cardHeight - cardGap - activityHeight
+    let taskList = composerTaskList
+    taskProgressLine.show(taskList)
+    let progressHeight = taskProgressLine.height(for: w)
+    let cardStart = base - noticeSpace - cardHeight - cardGap - activityHeight - progressHeight
+    taskProgressLine.isHidden = taskList == nil
+    if progressHeight > 0 {
+      put(taskProgressLine, composerX, cardStart + cardHeight + cardGap + activityHeight, w, progressHeight)
+    }
     runStatus.isHidden = activityHeight == 0
     if activityHeight > 0 {
       updateRunStatus()
-      put(runStatus, composerX, base - noticeSpace - 24, w, 16)
+      put(runStatus, composerX, base - noticeSpace - progressHeight - 24, w, 16)
     }
     put(transcript, 0, awayBar, bounds.width,
       max(0, cardStart - Measures.composerTranscriptGap - awayBar - requests))

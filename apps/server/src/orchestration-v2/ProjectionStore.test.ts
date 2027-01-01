@@ -9263,6 +9263,74 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       }),
   );
 
+  it.effect("shows current todo progress only while the reporting run is live", () =>
+    Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread:shell-todo-progress");
+      const ownerId = RunId.make("run:shell-todo-progress:owner");
+      const reporterId = RunId.make("run:shell-todo-progress:reporter");
+      const nodeId = NodeId.make("node:shell-todo-progress");
+      const owner = makeRun(threadId, ownerId, now, { status: "completed", completedAt: now });
+      const reporter = makeRun(threadId, reporterId, now, { ordinal: 2, status: "running" });
+      yield* store.apply(
+        threadCreatedEvent("event:shell-todo-progress:thread", makeThread(threadId, now)),
+      );
+      yield* store.apply(runEvent("event:shell-todo-progress:owner", "run.created", owner));
+      yield* store.apply(runEvent("event:shell-todo-progress:reporter", "run.created", reporter));
+      const update = (name: string, status: "active" | "completed", reportedByRunId = reporterId) =>
+        store.apply({
+          id: EventId.make(`event:shell-todo-progress:${name}`),
+          type: "plan.updated",
+          threadId,
+          runId: ownerId,
+          nodeId,
+          driver,
+          occurredAt: now,
+          payload: {
+            id: PlanId.make("plan:shell-todo-progress"),
+            threadId,
+            runId: ownerId,
+            reportedByRunId,
+            nodeId,
+            kind: "todo_list",
+            status,
+            steps: [
+              { id: "first", text: "First", status: "completed" },
+              {
+                id: "second",
+                text: "Second",
+                status: status === "active" ? "running" : "completed",
+              },
+            ],
+          },
+        });
+      const progress = Effect.gen(function* () {
+        const shell = yield* store.getThreadShell(threadId);
+        const snapshot = yield* store.getShellSnapshot();
+        const memoryShell = ProjectionStore.threadShellFromProjection(
+          yield* store.getThreadProjection(threadId),
+        );
+        return [shell, snapshot.threads.find((row) => row.id === threadId), memoryShell].map(
+          (row) => row?.todoProgress ?? null,
+        );
+      });
+      yield* update("active", "active");
+      assert.deepEqual(yield* progress, Array(3).fill({ current: 2, total: 2 }));
+      yield* update("completed", "completed");
+      assert.deepEqual(yield* progress, [null, null, null]);
+      yield* update("active-after-completion", "active");
+      yield* store.apply(
+        runEvent("event:shell-todo-progress:ended", "run.updated", {
+          ...reporter,
+          status: "completed",
+          completedAt: now,
+        }),
+      );
+      assert.deepEqual(yield* progress, [null, null, null]);
+    }),
+  );
+
   it.effect("only exposes interruptible runs through the shell activeRunId", () =>
     Effect.gen(function* () {
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;

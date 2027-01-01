@@ -124,7 +124,12 @@ public struct Chat: Codable, Sendable, Identifiable, Equatable {
   package var handoff: ChatHandoff?
   package var guestMessages: Int?
   package var need: Need?
+  package var todoProgress: SidebarTaskProgress?
   public var needsYou: Bool { status == .needsYou }
+}
+
+package struct SidebarTaskProgress: Codable, Sendable, Equatable {
+  package let current, total: Int
 }
 
 package struct SidebarPullRequest: Codable, Sendable, Equatable {
@@ -159,6 +164,25 @@ public struct ShellState: Codable, Sendable, Equatable {
 
 public struct PlanStep: Codable, Sendable, Equatable {
   public let id, text, status: String
+  public var durationMs: Int?
+  public var durationAnchorAt: String?
+}
+
+package struct TaskProgress: Equatable {
+  package let steps: [PlanStep]
+  package let position: Int
+  package var current: PlanStep { steps[position - 1] }
+  package var total: Int { steps.count }
+  package var next: PlanStep? { steps.dropFirst(position).first { $0.status == "pending" } }
+}
+
+extension ChatMessage {
+  package var taskProgress: TaskProgress? {
+    guard taskPlanStatus == nil || taskPlanStatus == "active",
+      let planSteps, let index = planSteps.firstIndex(where: { $0.status == "running" })
+    else { return nil }
+    return TaskProgress(steps: planSteps, position: index + 1)
+  }
 }
 
 public struct ChatMessage: Codable, Sendable, Identifiable, Equatable {
@@ -185,6 +209,8 @@ public struct ChatMessage: Codable, Sendable, Identifiable, Equatable {
   package var htmlRender: HtmlRenderReference?
   package var proposedPlan: Bool?
   package var planSteps: [PlanStep]?
+  package var taskReportingRunID: String?
+  package var taskPlanStatus: String?
   package var planID: String?
   package var activityVerb: String?
   package var activitySubject: String?

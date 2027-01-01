@@ -44,10 +44,12 @@ struct WireEvent: Codable, Sendable {
   let removed: String?
   let request: WireRuntimeRequest?
   let providerTurn: WireProviderTurn?
+  let plan: WirePlan?
   private struct Removal: Codable { let messageId: String }
   init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: Keys.self)
     type = try c.decode(String.self, forKey: .type)
+    plan = type == "plan.updated" ? try c.decode(WirePlan.self, forKey: .payload) : nil
     message = type == "message.updated" ? try c.decode(WireMessage.self, forKey: .payload) : nil
     item = type == "turn-item.updated" ? try c.decode(WireItem.self, forKey: .payload) : nil
     run = type == "run.updated" ? try c.decode(WireRun.self, forKey: .payload) : nil
@@ -67,6 +69,7 @@ struct WireEvent: Codable, Sendable {
     try c.encodeIfPresent(item, forKey: .payload)
     try c.encodeIfPresent(request, forKey: .payload)
     try c.encodeIfPresent(providerTurn, forKey: .payload)
+    try c.encodeIfPresent(plan, forKey: .payload)
     if let removed { try c.encode(Removal(messageId: removed), forKey: .payload) }
   }
 }
@@ -384,7 +387,8 @@ extension WireThread {
       pendingRequestKind: pendingRuntimeRequest?.kind, pinOrderKey: pinOrderKey,
       activeOrderKey: activeOrderKey, settledAt: settledAt.map(date),
       unsettledAt: unsettledAt.map(date), worktreePath: worktreePath, limit: limit, handoff: handoff,
-      guestMessages: pendingGuestMessageCount.flatMap { $0 > 0 ? $0 : nil }, need: need)
+      guestMessages: pendingGuestMessageCount.flatMap { $0 > 0 ? $0 : nil }, need: need,
+      todoProgress: state == .working ? todoProgress : nil)
   }
 }
 extension WireProject {
@@ -463,6 +467,8 @@ struct Cursor {
   private(set) var queued: Set<String> = []
   private(set) var userRows: [String: ChatMessage] = [:]
   private var inputItems: [String: WireItem] = [:]
+  private var taskPlans: [String: WirePlan] = [:]
+  private var taskItems: [String: WireItem] = [:]
   private var requestCapabilities: [String: WireResponseCapability] = [:]
   private var requests: [String: ChatMessage] = [:]
   private var attempts: [String: String] = [:]
@@ -565,11 +571,6 @@ extension Cursor {
     if let change = apply(item, planIDs: planIDs, remove: emit) { emit(change) }
   }
   mutating func apply(_ item: WireChat, planIDs: [String: String] = [:], remove: (ChatUpdate) -> Void = { _ in }) -> ChatUpdate? {
-    func withPlan(_ projected: ChatMessage?) -> ChatMessage? {
-      guard var row = projected, row.proposedPlan == true else { return projected }
-      row.planID = planIDs[row.id]
-      return row
-    }
     if item.kind == "synchronized" {
       if let id = item.eventLogId { log = id }
       return nil
@@ -593,11 +594,18 @@ extension Cursor {
       for item in p.turnItems where item.type == "assistant_message" {
         if let id = item.messageId { replyItems[id] = item }
       }
+      for plan in p.plans ?? [] where plan.kind == "todo_list" { taskPlans[plan.id] = plan }
+      for item in p.turnItems where item.type == "todo_list" {
+        if let id = item.planId { taskItems[id] = item }
+      }
       let withdrawn = Set(p.turnItems.compactMap(\.withdrawnReplyID))
       let messages = p.messages.filter { !withdrawn.contains($0.id) }.compactMap {
         visible(project($0))
       }
-      let rows = messages + p.turnItems.compactMap { visible(withPlan(project($0))) }
+      let rows = messages + p.turnItems.compactMap { item in
+        let row = project(item)
+        return visible(withPlan(row, id: item.planId ?? item.id.flatMap { planIDs[$0] }))
+      }
       return .snapshot(rows.sorted { $0.createdAt < $1.createdAt })
     }
     guard advance(item.sequence), let event = item.event else { return nil }
@@ -659,6 +667,12 @@ extension Cursor {
       }
       return nil
     }
+    if let plan = event.plan, plan.kind == "todo_list" {
+      taskPlans[plan.id] = plan
+      guard let item = taskItems[plan.id] else { return nil }
+      let row = project(item, remove: remove)
+      return visible(withPlan(row, id: plan.id)).map(ChatUpdate.upsert)
+    }
     if let message = event.message { return visible(project(message)).map(ChatUpdate.upsert) }
     if let item = event.item {
       if item.type == "user_message", let id = item.messageId {
@@ -677,12 +691,26 @@ extension Cursor {
         replyItems[id] = item
         return replies[id].flatMap { visible($0) }.map(ChatUpdate.upsert)
       }
-      if let row = visible(withPlan(project(item, remove: remove))) { return .upsert(row) }
+      let planID = item.planId ?? item.id.flatMap { planIDs[$0] }
+      if item.type == "todo_list", let planID { taskItems[planID] = item }
+      let projected = project(item, remove: remove)
+      if let row = visible(withPlan(projected, id: planID)) { return .upsert(row) }
       if let id = item.id, let run = item.runId, rowIDs[run]?.remove(id) != nil {
         return .remove(id)
       }
     }
     return nil
+  }
+
+  private func withPlan(_ projected: ChatMessage?, id: String?) -> ChatMessage? {
+    guard var row = projected else { return nil }
+    if row.proposedPlan == true { row.planID = id }
+    if row.planSteps != nil, let id, let plan = taskPlans[id] {
+      row.planSteps = plan.steps ?? row.planSteps
+      row.taskReportingRunID = plan.reportedByRunId
+      row.taskPlanStatus = plan.status
+    }
+    return row
   }
 
   private mutating func visible(_ value: ChatMessage?) -> ChatMessage? {

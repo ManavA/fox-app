@@ -150,7 +150,7 @@ final class TerminalChatDetails: NSScrollView {
       gitAvailable: workspace.facts(for: chat.id).connected && workspace.server(for: chat.id) is any TerminalProjectGit,
       canOperate: workspace.allowsWorkspaceOperation("orchestration:operate"),
       relatives: workspace.shell.chats.filter { $0.parentID == chat.id || $0.id == chat.parentID },
-      steps: workspace.workspacePlan?.planSteps ?? [],
+      steps: workspace.primary?.composerTaskList == nil ? workspace.workspacePlan?.planSteps ?? [] : [],
       schedules: schedules.map { "\($0.id) \($0.enabled) \($0.title)" },
       scheduleError: scheduleError, context: usage ?? workspace.primary?.contextUsage,
       load: workspace.facts(for: chat.id).connected ? load : nil, width: width,

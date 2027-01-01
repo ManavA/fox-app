@@ -219,6 +219,7 @@ struct WireThread: Codable, Sendable {
   let latestRunPermissionDenied: Bool?
   let latestRunStopRequested: Bool?
   let lastError: String?
+  let todoProgress: SidebarTaskProgress?
 }
 
 struct WireSnapshot: Codable, Sendable {
@@ -293,9 +294,16 @@ struct WireProviderTurn: Codable, Sendable {
   let turnTokenUsage: WireTurnUsage?
 }
 
+struct WirePlan: Codable, Sendable {
+  let id, kind, status: String
+  let reportedByRunId: String?
+  let steps: [PlanStep]?
+}
+
 struct WireProjection: Codable, Sendable {
   let messages: [WireMessage]
   let turnItems: [WireItem]
+  let plans: [WirePlan]?
   let runs: [WireRun]?
   let runtimeRequests: [WireRuntimeRequest]?
   let providerTurns: [WireProviderTurn]?
@@ -361,6 +369,7 @@ struct WireFileChange: Codable, Sendable {
 struct WireItem: Codable, Sendable {
   let id: String?
   let type: String?
+  let planId: String?
   let title: String?
   let startedAt: String?
   let updatedAt: String?
