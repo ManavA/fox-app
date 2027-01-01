@@ -53,7 +53,7 @@ import Testing
   @Test func theWordsOfEveryCardAreTranslated() throws {
     let texts = TourEdition.allCases.flatMap { Tour.cards($0, offers: everything) }.flatMap {
       [$0.title, $0.text, $0.needs, $0.group.rawValue].compactMap { $0 } + $0.steps.map(\.text)
-    } + [Tour.find.text, TourExample.prompt, TourExample.answer]
+    } + [Tour.find.text, Tour.end.text, Tour.plans.text, TourExample.prompt, TourExample.answer]
     let strings = try strings()
     for text in Set(texts) {
       #expect(((strings[text] as? [String: Any])?["localizations"] as? [String: Any])?.count ?? 0 >= 10, "\(text)")
@@ -64,9 +64,9 @@ import Testing
     let folder = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Sources/FoxMac")
     let strings = try strings()
     let literal = try Regex(#""((?:[^"\\]|\\.)*)""#, as: (Substring, Substring).self)
-    for file in ["TourPage", "TourExample", "TourGuide", "Tour"] {
+    for file in ["TourPage", "TourExample", "TourGuide", "TourCoach", "Tour"] {
       for line in try String(contentsOf: folder.appending(path: file + ".swift"), encoding: .utf8).components(separatedBy: "\n")
-      where ["NativeStrings", "button(\"", "title(\"", "case ."].contains(where: line.contains) {
+      where ["NativeStrings", "said(", "button(\"", "title(\"", "case ."].contains(where: line.contains) {
         for match in line.matches(of: literal) {
           let text = String(match.output.1).replacing("\\\"", with: "\"")
           guard text.count > 2, text.contains(where: \.isUppercase) else { continue }
@@ -137,7 +137,7 @@ import Testing
     #expect(app.workspace.shell == before)
     try press("Next", in: try #require(tour.page))
     #expect(tour.progress.walk == .find && tour.guide?.step.place == .search && tour.page == nil)
-    try press("Open search", in: try #require(tour.guide))
+    app.workspace.showCommandPalette()
     #expect(app.workspace.palette != nil)
     tour.guide?.tick()
     app.workspace.hidePalette()
