@@ -1837,7 +1837,7 @@
   "e6535d88f90039cc": "Dziedzicz",
   "9935d26ae450481f": "Użyj t3.json repozytorium albo bieżącego checkoutu.",
   "398545143342d8e9": "Rozpoczynaj nowe czaty w istniejącym obszarze roboczym.",
-  "7eb92c608ac6d1c0": "Folder projektu, a worktree, gdy pracuje tam inny agent",
+  "989fc0cb8100c01b": "Folder projektu lub worktree, gdy jest zajęty",
   "1f12a361636003c3": "Worktree zaczyna się od plików w obecnym stanie.",
   "4252c3d28dc16f3f": "Daj każdemu nowemu czatowi osobny checkout.",
   "112aa42155af0019": "Pytaj przed poleceniami i zmianami plików.",

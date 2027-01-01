@@ -1942,7 +1942,7 @@
   "2009fe299751c846": "No se pudo copiar la solicitud de administrador al portapapeles.",
   "200b118f02777c45": "Añadir",
   "200ff55eaf23c2f1": [["provider"], " no está disponible."],
-  "7eb92c608ac6d1c0": "Carpeta del proyecto, un worktree si otro agente trabaja allí",
+  "989fc0cb8100c01b": "Carpeta del proyecto, o worktree si está en uso",
   "2011a2b6ad6ad620": [["label"], ". Mostrar detalles"],
   "2015dc02d7941a79": "Captura de pantalla no disponible",
   "20206ef46d673040": [["count", "plural", { "=1": [["label"], " añadido"], "other": [["count"], " temas añadidos"] }]],

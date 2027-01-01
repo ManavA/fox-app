@@ -2055,7 +2055,7 @@
   "2009fe299751c846": "Nie udało się skopiować żądania dla administratora do schowka.",
   "200b118f02777c45": "Dodaj",
   "200ff55eaf23c2f1": [["provider"], " jest niedostępny."],
-  "7eb92c608ac6d1c0": "Folder projektu, a worktree, gdy pracuje tam inny agent",
+  "989fc0cb8100c01b": "Folder projektu lub worktree, gdy jest zajęty",
   "2011a2b6ad6ad620": [["label"], ". Pokaż szczegóły"],
   "2015dc02d7941a79": "Zrzut ekranu niedostępny",
   "20206ef46d673040": [["count", "plural", { "=1": ["Dodano ", ["label"]], "few": ["Dodano ", ["count"], " motywy"], "many": ["Dodano ", ["count"], " motywów"], "other": ["Dodano ", ["count"], " motywów"] }]],

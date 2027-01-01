@@ -1953,7 +1953,7 @@
   "2009fe299751c846": "Impossible de copier la demande à l’administrateur dans le presse-papiers.",
   "200b118f02777c45": "Ajouter",
   "200ff55eaf23c2f1": [["provider"], " n’est pas disponible."],
-  "7eb92c608ac6d1c0": "Dossier du projet, un worktree si un autre agent y travaille",
+  "989fc0cb8100c01b": "Dossier du projet, ou worktree s’il est occupé",
   "2011a2b6ad6ad620": [["label"], ". Afficher les détails"],
   "2015dc02d7941a79": "Capture d’écran indisponible",
   "20206ef46d673040": [["count", "plural", { "=1": [["label"], " ajouté"], "other": [["count"], " thèmes ajoutés"] }]],

@@ -1898,7 +1898,7 @@
   "2009fe299751c846": "Failed to copy admin request to the clipboard.",
   "200b118f02777c45": "Add",
   "200ff55eaf23c2f1": [["provider"], " is unavailable."],
-  "7eb92c608ac6d1c0": "Project folder, a copy when another agent works there",
+  "989fc0cb8100c01b": "Project folder, or a copy when it is in use",
   "2011a2b6ad6ad620": [["label"], ". Show details"],
   "2015dc02d7941a79": "Screenshot unavailable",
   "20206ef46d673040": [["count", "plural", { "=1": [["label"], " added"], "other": [["count"], " themes added"] }]],

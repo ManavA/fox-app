@@ -67,6 +67,6 @@ function providerNote(entry: ProviderInstanceEntry | undefined, resolve: Message
 
 export const WORK_PLACE_LABELS: Record<WorkPlace, string> = {
   folder: msg("Project folder"),
-  copyWhenTaken: msg("Project folder, a copy when another agent works there"),
+  copyWhenTaken: msg("Project folder, or a copy when it is in use"),
   copy: msg("New folder copy"),
 };

@@ -31,6 +31,7 @@ import { closeSteps } from "~/components/chat/steps/stepsStore";
 import { openCommandPalette } from "~/commandPaletteBus";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { openPageChanges, pageChangesDialogAtom } from "~/components/pageChanges/usePageChanges";
+import { closePromptDialog, openPromptDialog } from "~/components/prompts/promptDialogStore";
 import { toastManager } from "~/components/ui/toast";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import {
@@ -613,6 +614,27 @@ SCENES["page changes"] = {
   },
 };
 
+const promptPlace = { environmentId: ENVIRONMENT_ID, projectId: null };
+SCENES["save-prompt"] = {
+  front: '[role="dialog"]',
+  path: chatPath,
+  ready: "Build complete",
+  open: async () => {
+    openPromptDialog({ kind: "save", place: promptPlace, text: "Review {file}" });
+    await page.getByLabelText("Name").fill("Review a file");
+    await expect.element(page.getByText("/review-a-file")).toBeVisible();
+  },
+};
+SCENES["saved-prompts"] = {
+  front: '[role="dialog"]',
+  path: chatPath,
+  ready: "Build complete",
+  open: async () => {
+    openPromptDialog({ kind: "list", place: promptPlace, text: "", onUse: () => {} });
+    await expect.element(page.getByText("/review-a-file")).toBeVisible();
+  },
+};
+
 const only = import.meta.env.VITE_THEME_ONLY as string | undefined;
 const pictures = import.meta.env.VITE_THEME_PICTURES as string | undefined;
 const widths = pictures
@@ -673,6 +695,9 @@ it.each(Object.entries(SCENES))(
           { check: printBuild, kind: "build" },
         ],
       }),
+    );
+    using _prompts = answerRpc(WS_METHODS.savedPromptsList, () =>
+      Effect.succeed([{ place: "all", name: "review-a-file", text: "Review {file}" }]),
     );
     using _tasks = answerTaughtTasks();
     setTaughtTasks(scene.tasks ?? quietState);
@@ -776,6 +801,7 @@ it.each(Object.entries(SCENES))(
         add(where, layoutIssues(document.querySelector(scene.front ?? "body")!));
       }
       toastManager.close();
+      closePromptDialog();
       saveTour(null);
       appAtomRegistry.set(pageChangesDialogAtom, null);
     }

@@ -141,7 +141,7 @@ const WORKSPACE_CHOICES: ReadonlyArray<{
   },
   {
     mode: "copyWhenTaken",
-    label: msg("Project folder, a copy when another agent works there"),
+    label: msg("Project folder, or a copy when it is in use"),
     description: msg("The copy starts with the files as they are now."),
   },
   {

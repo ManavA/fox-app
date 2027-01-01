@@ -1929,7 +1929,7 @@
   "2009fe299751c846": "Kunde inte kopiera administratörsbegäran till urklipp.",
   "200b118f02777c45": "Lägg till",
   "200ff55eaf23c2f1": [["provider"], " är inte tillgänglig."],
-  "7eb92c608ac6d1c0": "Projektmapp, ett worktree när en annan agent arbetar där",
+  "989fc0cb8100c01b": "Projektmapp, eller worktree när den används",
   "2011a2b6ad6ad620": [["label"], ". Visa detaljer"],
   "2015dc02d7941a79": "Skärmbilden är inte tillgänglig",
   "20206ef46d673040": [["count", "plural", { "=1": [["label"], " lades till"], "other": [["count"], " teman lades till"] }]],

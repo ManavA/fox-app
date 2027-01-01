@@ -119,7 +119,7 @@ const WORKSPACE_CHOICES: ReadonlyArray<Choice<WorkPlace | null>> = [
   },
   {
     value: "copyWhenTaken",
-    title: msg("Project folder, a copy when another agent works there"),
+    title: msg("Project folder, or a copy when it is in use"),
     description: msg("The copy starts with the files as they are now."),
   },
   {

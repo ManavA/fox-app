@@ -1831,7 +1831,7 @@
   "e6535d88f90039cc": "Inherit",
   "9935d26ae450481f": "Use the repository's t3.json, or the current folder.",
   "398545143342d8e9": "Start new chats in the existing workspace.",
-  "7eb92c608ac6d1c0": "Project folder, a copy when another agent works there",
+  "989fc0cb8100c01b": "Project folder, or a copy when it is in use",
   "1f12a361636003c3": "The copy starts with the files as they are now.",
   "4252c3d28dc16f3f": "Give each new chat a separate folder.",
   "112aa42155af0019": "Ask before commands and file changes.",

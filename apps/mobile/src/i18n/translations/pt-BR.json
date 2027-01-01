@@ -1835,7 +1835,7 @@
   "e6535d88f90039cc": "Herdar",
   "9935d26ae450481f": "Usa o t3.json do repositório ou o checkout atual.",
   "398545143342d8e9": "Inicia novas conversas no workspace existente.",
-  "7eb92c608ac6d1c0": "Pasta do projeto, um worktree quando outro agente trabalha nela",
+  "989fc0cb8100c01b": "Pasta do projeto, ou worktree se em uso",
   "1f12a361636003c3": "O worktree começa com os arquivos como estão agora.",
   "4252c3d28dc16f3f": "Dá a cada nova conversa um checkout separado.",
   "112aa42155af0019": "Pergunta antes de comandos e alterações de arquivos.",

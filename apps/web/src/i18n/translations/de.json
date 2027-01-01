@@ -1968,7 +1968,7 @@
   "2009fe299751c846": "Die Admin-Anfrage konnte nicht in die Zwischenablage kopiert werden.",
   "200b118f02777c45": "Hinzufügen",
   "200ff55eaf23c2f1": [["provider"], " ist nicht verfügbar."],
-  "7eb92c608ac6d1c0": "Projektordner, ein Worktree, wenn dort ein anderer Agent arbeitet",
+  "989fc0cb8100c01b": "Projektordner, oder Worktree, wenn belegt",
   "2011a2b6ad6ad620": [["label"], ". Details anzeigen"],
   "2015dc02d7941a79": "Screenshot nicht verfügbar",
   "20206ef46d673040": [["count", "plural", { "=1": [["label"], " hinzugefügt"], "other": [["count"], " Designs hinzugefügt"] }]],

@@ -1835,7 +1835,7 @@
   "e6535d88f90039cc": "Hériter",
   "9935d26ae450481f": "Utilise le t3.json du dépôt, ou le checkout actuel.",
   "398545143342d8e9": "Démarre les nouveaux chats dans l’espace de travail existant.",
-  "7eb92c608ac6d1c0": "Dossier du projet, un worktree si un autre agent y travaille",
+  "989fc0cb8100c01b": "Dossier du projet, ou worktree s’il est occupé",
   "1f12a361636003c3": "Le worktree démarre avec les fichiers tels qu’ils sont maintenant.",
   "4252c3d28dc16f3f": "Donne à chaque nouveau chat un checkout distinct.",
   "112aa42155af0019": "Demander avant les commandes et les modifications de fichiers.",

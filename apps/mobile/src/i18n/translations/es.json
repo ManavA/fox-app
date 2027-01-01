@@ -1835,7 +1835,7 @@
   "e6535d88f90039cc": "Heredar",
   "9935d26ae450481f": "Usa el t3.json del repositorio o el checkout actual.",
   "398545143342d8e9": "Inicia los chats nuevos en el espacio de trabajo existente.",
-  "7eb92c608ac6d1c0": "Carpeta del proyecto, un worktree si otro agente trabaja allí",
+  "989fc0cb8100c01b": "Carpeta del proyecto, o worktree si está en uso",
   "1f12a361636003c3": "El worktree empieza con los archivos tal como están ahora.",
   "4252c3d28dc16f3f": "Da a cada chat nuevo un checkout propio.",
   "112aa42155af0019": "Pregunta antes de comandos y cambios en archivos.",
