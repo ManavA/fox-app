@@ -86,6 +86,8 @@ export const PlanProblem = Schema.Literals([
   "uncommitted",
   "not-based",
   "git",
+  /** Its project has another folder than the person said yes to. */
+  "moved",
   "stopped",
 ]);
 export type PlanProblem = typeof PlanProblem.Type;
@@ -128,7 +130,7 @@ export const PlanState = Schema.Literals(["draft", "on", "paused", "off"]);
 export type PlanState = typeof PlanState.Type;
 
 export const PlanLook = Schema.Struct({
-  problem: Schema.NullOr(Schema.Literals(["unreachable", "no-branch", "git"])),
+  problem: Schema.NullOr(Schema.Literals(["unreachable", "no-branch", "git", "moved"])),
   /** Looks in a row that found no answer. */
   misses: Schema.Int,
   /** A change waits for tomorrow's runs. */

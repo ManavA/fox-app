@@ -1,3 +1,4 @@
+import { typedByPerson } from "../auth/typedByPerson.ts";
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { Swarm, SwarmSendFailure, type SwarmTask } from "@t3tools/contracts/swarm";
 import * as Console from "effect/Console";
@@ -10,8 +11,6 @@ import * as Flag from "effect/cli/Flag";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
-import { AGENT_THREAD_ENV } from "../preview/PortScanner.ts";
-import { TERMINAL_ENV } from "../superAgent/AgentPrograms.ts";
 import { SwarmWorkerRow } from "../mcp/toolkits/swarm/tools.ts";
 import { projectLocationFlags } from "./config.ts";
 import {
@@ -80,20 +79,6 @@ const call = <S extends Schema.Decoder<unknown>>(
   input: Readonly<Record<string, unknown>>,
   schema: S,
 ) => tools.call("t3_swarm", input, schema);
-
-const AGENT_NAMES = [
-  "CLAUDECODE",
-  "CLAUDE_CODE_SESSION_ID",
-  "CODEX_SESSION_ID",
-  "CODEX_THREAD_ID",
-  "FOXDB_AGENT",
-  "FOXDB_HARNESS",
-  "FOXDB_SESSION",
-  "OPENCODE_SESSION_ID",
-];
-/** Fox's own terminals carry their chat's id too, but there the person types. */
-const typedByPerson = (env: NodeJS.ProcessEnv) =>
-  !AGENT_NAMES.some((name) => env[name]) && (!env[AGENT_THREAD_ENV] || Boolean(env[TERMINAL_ENV]));
 
 const startCommand = Command.make("start", {
   ...common,

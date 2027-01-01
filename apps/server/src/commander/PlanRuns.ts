@@ -8,6 +8,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -70,7 +71,15 @@ const toolSettings = (text: string) => {
 };
 
 const PACKAGE_JSON = /(?:^|\/)package\.json$/u;
-const CHECK_FIELDS = ["scripts", "jest", "vitest", "mocha", "ava", "tap", "babel", "nyc", "c8"];
+/** Fields that say what a package is and needs. Any other can hold the settings of a tool. */
+const PACKAGE_FIELDS = new Set(
+  (
+    "name version description keywords author contributors license repository homepage bugs funding private " +
+    "main module browser types typings exports imports bin files man sideEffects engines os cpu " +
+    "dependencies devDependencies peerDependencies peerDependenciesMeta optionalDependencies " +
+    "bundleDependencies publishConfig"
+  ).split(" "),
+);
 const readPackage = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)),
 );
@@ -78,7 +87,12 @@ const readPackage = Schema.decodeUnknownOption(
 const checksIn = (text: string) =>
   Option.match(readPackage(text), {
     onNone: () => text,
-    onSome: (found) => JSON.stringify(CHECK_FIELDS.map((field) => found[field] ?? null)),
+    onSome: (found) =>
+      JSON.stringify(
+        Object.entries(found)
+          .filter(([field]) => !PACKAGE_FIELDS.has(field))
+          .sort(([one], [other]) => (one < other ? -1 : 1)),
+      ),
   });
 
 /** The package scripts that a command starts, and those that they start in turn. */
@@ -105,6 +119,10 @@ const scriptsBehind = (commands: ReadonlyArray<string>, packageJson: string) => 
 
 const allPassed = (results: ReadonlyArray<GoalCheckResult>) =>
   results.length > 0 && results.every(({ status }) => status === "passed");
+
+/** Without a commit a project failed as it was. */
+const signatureOf = ({ before, after }: PlanAppResult) =>
+  failureSignature(after.length === 0 ? before : after);
 
 export const makePlanRuns = Effect.fn("PlanRuns.make")(function* (
   /** The folder of a chat's own copy. */
@@ -134,9 +152,9 @@ export const makePlanRuns = Effect.fn("PlanRuns.make")(function* (
     const variables = checkEnvironment(environment, app.env);
     const results: Array<GoalCheckResult> = [];
     for (const command of [...(app.prepare === undefined ? [] : [app.prepare]), ...app.checks]) {
-      const result = yield* runCheck(cwd, { type: "command", command }, variables);
-      // What a command wrote into the commit's files is not in the commit.
+      // What the copy or a command before this one wrote into the commit's files is not in it.
       yield* restore;
+      const result = yield* runCheck(cwd, { type: "command", command }, variables);
       const prepares = results.length === 0 && app.prepare !== undefined;
       if (prepares && result.status === "passed") {
         results.push(result);
@@ -148,6 +166,19 @@ export const makePlanRuns = Effect.fn("PlanRuns.make")(function* (
     }
     return results;
   }, Effect.provideContext(services));
+
+  /** Ends a command as soon as its run was stopped, and then has no answer. */
+  const unlessStopped = <A, E, R>(runId: string, effect: Effect.Effect<A, E, R>) =>
+    Effect.raceFirst(
+      effect,
+      Effect.scoped(
+        Effect.gen(function* () {
+          const changes = yield* PubSub.subscribe(store.changed);
+          while (yield* store.isOpen(runId)) yield* PubSub.take(changes);
+          return undefined;
+        }),
+      ),
+    );
 
   const unfinished = (
     result: PlanAppResult,
@@ -163,7 +194,7 @@ export const makePlanRuns = Effect.fn("PlanRuns.make")(function* (
         runId,
         error.problem === "unreachable"
           ? { ...result, status: "unreachable", problem: null, detail: error.detail }
-          : unfinished(result, "git", error.detail),
+          : unfinished(result, error.problem === "moved" ? "moved" : "git", error.detail),
       );
     });
 
@@ -229,12 +260,13 @@ export const makePlanRuns = Effect.fn("PlanRuns.make")(function* (
             : "beside";
       const started: PlanAppResult = { ...found.result, status: "checking-before", base };
       yield* store.saveResult(runId, started);
-      const before = yield* git.inCleanCopy(
-        folder,
-        base,
-        `${runId}/${project}-before`,
-        (cwd, restore) => runChecks(cwd, app, restore),
+      const before = yield* unlessStopped(
+        runId,
+        git.inCleanCopy(folder, base, `${runId}/${project}-before`, (cwd, restore) =>
+          runChecks(cwd, app, restore),
+        ),
       );
+      if (before === undefined) return { start: null } satisfies Prepared;
       yield* store.saveResult(runId, { ...started, status: "working", before });
       return {
         start: {
@@ -312,6 +344,38 @@ export const makePlanRuns = Effect.fn("PlanRuns.make")(function* (
     return { tests, files: files.length };
   });
 
+  /** Runs the checks on what the project gets with the commit of a result, in a clean copy. */
+  const judge = Effect.fnUntraced(function* (
+    runId: string,
+    folder: string,
+    app: PlanApp,
+    result: PlanAppResult & { readonly commit: string },
+    base: string,
+    commit: string = result.commit,
+  ) {
+    const { tests, files } = yield* changedChecks(folder, app, base, commit);
+    const checking: PlanAppResult = { ...result, status: "checking", files, changedTests: tests };
+    yield* store.saveResult(runId, checking);
+    const after = yield* unlessStopped(
+      runId,
+      git.inCleanCopy(folder, commit, `${runId}/${app.project}-after`, (cwd, restore) =>
+        runChecks(cwd, app, restore),
+      ),
+    );
+    if (after === undefined) return;
+    yield* store.saveResult(runId, {
+      ...checking,
+      after,
+      status: allPassed(after)
+        ? tests.length > 0
+          ? "passed-tests-changed"
+          : "passed"
+        : after.some(({ status }) => status === "failed")
+          ? "failed"
+          : "not-checked",
+    });
+  });
+
   /** The agent's report is only a pointer to a commit. Everything else is looked at here. */
   const settle = Effect.fn("PlanRuns.settle")(
     function* (runId: string, project: string, end: AgentEnd) {
@@ -340,6 +404,21 @@ export const makePlanRuns = Effect.fn("PlanRuns.make")(function* (
         if (report.outcome === "done") {
           return yield* save(unfinished(result, "no-commit", report.summary));
         }
+        const { earlier } = result;
+        if (
+          earlier !== undefined &&
+          (yield* git.commitOf(folder, earlier)) !== "" &&
+          !(yield* git.contains(folder, earlier))
+        ) {
+          // The agent had nothing to add to it, so it is what the person still has to add.
+          const maker = yield* store.threadOf(found.row.plan_id, app.project, earlier);
+          const open = { ...result, threadId: maker ?? threadId };
+          // The project can have moved on since, so the checks see both together.
+          const joined = yield* git.joined(folder, base, earlier);
+          if (joined === "") return yield* save(unfinished(open, "not-based", report.summary));
+          const shown = { ...open, detail: report.summary, commit: earlier };
+          return yield* judge(runId, folder, app, shown, base, joined);
+        }
         return yield* save({
           ...result,
           files: 0,
@@ -357,33 +436,7 @@ export const makePlanRuns = Effect.fn("PlanRuns.make")(function* (
       if (!(yield* git.isBasedOn(folder, base, commit))) {
         return yield* save(unfinished(result, "not-based", report.summary));
       }
-      const { tests, files } = yield* changedChecks(folder, app, base, commit);
-      const checking: PlanAppResult = {
-        ...result,
-        status: "checking",
-        detail: report.summary,
-        commit,
-        files,
-        changedTests: tests,
-      };
-      yield* save(checking);
-      const after = yield* git.inCleanCopy(
-        folder,
-        commit,
-        `${runId}/${project}-after`,
-        (cwd, restore) => runChecks(cwd, app, restore),
-      );
-      yield* save({
-        ...checking,
-        after,
-        status: allPassed(after)
-          ? tests.length > 0
-            ? "passed-tests-changed"
-            : "passed"
-          : after.some(({ status }) => status === "failed")
-            ? "failed"
-            : "not-checked",
-      });
+      yield* judge(runId, folder, app, { ...result, detail: report.summary, commit }, base);
     },
     (effect, runId, project) =>
       effect.pipe(Effect.catchTags({ PlanGitError: orGitProblem(runId, project) })),
@@ -396,24 +449,14 @@ export const makePlanRuns = Effect.fn("PlanRuns.make")(function* (
   ) {
     const found = yield* store.run(runId);
     if (found?.row.state !== "running" || found.row.workflow_run_id !== workflowRunId) return;
-    const failed = found.run.apps.filter(({ status }) => status === "failed");
-    const failure =
-      failed.length === 0
-        ? null
-        : failed
-            .map(
-              ({ project, before, after }) =>
-                // Without a commit it failed as the project was.
-                `${project}\n${failureSignature(after.length === 0 ? before : after)}`,
-            )
-            .join("\n\n");
-    yield* store.endRun(runId, failure, reason);
-    if (
-      failure !== null &&
-      found.row.kind === "run" &&
-      (yield* store.failureBefore(found.row)) === failure
-    ) {
-      yield* store.pause(found.row.plan_id, Number(found.row.approval_id));
+    yield* store.endRun(runId, reason);
+    if (found.row.kind !== "run") return;
+    for (const app of found.run.apps) {
+      if (app.status !== "failed") continue;
+      const last = yield* store.resultBefore(found.row, app.project);
+      if (last?.status === "failed" && signatureOf(last) === signatureOf(app)) {
+        return yield* store.pause(found.row.plan_id, Number(found.row.approval_id));
+      }
     }
   });
 

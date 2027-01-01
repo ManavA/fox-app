@@ -19,6 +19,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
+import * as Scope from "effect/Scope";
 import * as Ref from "effect/Ref";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
@@ -48,12 +49,9 @@ const MOST_ASKERS = 20;
 const failed = (code: PlanError["code"], detail: string) => new PlanError({ code, detail });
 const NOT_A_PERSON =
   "Fox does not know that this app is yours: an agent can connect one with a command too. Ask on the plan's card, then choose Allow in the Fox window on the computer itself.";
-const PASSED: ReadonlySet<PlanAppStatus> = new Set(["passed", "passed-tests-changed"]);
+const NO_ANSWER: ReadonlySet<PlanAppStatus> = new Set(["not-finished", "unreachable"]);
 const sameStart = (one: PlanBody["when"], other: PlanBody["when"]) =>
-  one.project === other.project &&
-  one.folder === other.folder &&
-  one.branch === other.branch &&
-  one.commits === other.commits;
+  one.project === other.project && one.branch === other.branch && one.commits === other.commits;
 const isAutomatic = (name: string) => /^auto(?:matic)?$/iu.test(name.trim());
 const short = (error: PlanGitError) => failed("failed", error.detail);
 
@@ -69,6 +67,9 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   /** Held for the database and the workflow engine only, so that turning off never waits for a network. */
   const lock = yield* Semaphore.make(1);
+  const cancelling = yield* Semaphore.make(1);
+  const scope = yield* Scope.Scope;
+  const looking = new Set<string>();
   const askers = yield* Ref.make<
     ReadonlyMap<string, PlanAsker & { readonly proofKey: string | null }>
   >(new Map());
@@ -211,19 +212,36 @@ const make = Effect.gen(function* () {
     yield* definitions.refresh;
     return yield* workflows.start(ACROSS_PROJECTS, { run: runId }, { idempotencyKey: runId });
   });
-  const endLost = (runId: string, reason: string) => store.endRun(runId, null, reason);
+  const endLost = (runId: string, reason: string) => store.endRun(runId, reason);
 
-  /** Runs whose workflow ended, or gave up for good, without saying so get their end here. */
-  const reconcile = Effect.fn("Commander.reconcile")(function* () {
+  /** Waits for steps that are still going, so never while the lock is held. */
+  const cancelStopped = Effect.gen(function* () {
     for (const { workflow_run_id: id, reason } of yield* store.cancels) {
       yield* workflows.cancel(id, reason).pipe(
         Effect.andThen(store.cancelled(id)),
         Effect.catchTags({ WorkflowRunNotFoundError: () => store.cancelled(id) }),
+        // With workflows off nothing goes on. It is tried again once they are on.
         Effect.catch((error) =>
-          Effect.logWarning("A stopped plan's workflow run still goes on", { run: id, error }),
+          Effect.logDebug("A stopped plan's workflow run is not cancelled yet", { run: id, error }),
         ),
       );
     }
+  }).pipe(cancelling.withPermits(1));
+  /** Ends what a plan has under way. Its answers count from now on, whatever still goes on. */
+  const stopRuns = Effect.fnUntraced(function* (
+    planId: string,
+    reason: string,
+    kind?: "try" | "run",
+  ) {
+    for (const row of yield* store.openRuns) {
+      if (row.plan_id !== planId || (kind !== undefined && row.kind !== kind)) continue;
+      yield* store.endRun(row.run_id, reason, row.workflow_run_id);
+    }
+    yield* Effect.forkIn(cancelStopped, scope);
+  });
+
+  /** Runs whose workflow ended, or gave up for good, without saying so get their end here. */
+  const reconcile = Effect.fn("Commander.reconcile")(function* () {
     for (const row of yield* store.openRuns) {
       yield* Effect.gen(function* () {
         const workflowRunId = row.workflow_run_id ?? (yield* dispatch(row.run_id)).runId;
@@ -231,7 +249,7 @@ const make = Effect.gen(function* () {
         if (run.endedAt !== null)
           return yield* endLost(row.run_id, run.detail ?? "It ended early.");
         if (run.status === "paused" && run.resumesAt === null) {
-          yield* workflows.cancel(workflowRunId, run.detail ?? "A step failed.");
+          yield* store.endRun(row.run_id, run.detail ?? "A step failed.", workflowRunId);
         }
       }).pipe(
         Effect.catchTags({
@@ -253,20 +271,21 @@ const make = Effect.gen(function* () {
       Effect.fnUntraced(function* (app) {
         const last = yield* store.lastResult(plan.planId, plan.start, app.project);
         const folder = yield* git.folderOf(app.project, app.folder).pipe(Effect.option);
-        const { commit } = last ?? { commit: null };
-        const added =
-          last === undefined || last.status === "unchanged"
-            ? true
-            : commit !== null && PASSED.has(last.status) && Option.isSome(folder)
-              ? yield* git
-                  .isBasedOn(folder.value, commit, "HEAD")
-                  .pipe(Effect.orElseSucceed(() => false))
-              : false;
+        const here = Option.isSome(folder);
+        const open = last?.commit ?? last?.earlier ?? null;
+        const isAdded = open !== null && here && (yield* git.contains(folder.value, open));
+        const isKnown = open !== null && here && (yield* git.commitOf(folder.value, open)) !== "";
+        const isSettled =
+          last === undefined || (last.commit === null ? !NO_ANSWER.has(last.status) : isAdded);
         return {
           app,
-          from: added ? plan.seen : last!.from,
-          ...(added || commit === null ? {} : { earlier: commit }),
-          isBack: last?.status === "unreachable" && Option.isSome(folder),
+          from: isSettled ? plan.seen : last.from,
+          ...(!isSettled && isKnown && !isAdded ? { earlier: open } : {}),
+          // It was away, or another version took over before it had an answer.
+          isDue:
+            (last?.status === "unreachable" && here) ||
+            ((last?.problem === "stopped" || last?.problem === "moved") &&
+              Number(last.approval_id) !== plan.approvalId),
         };
       }),
     );
@@ -296,12 +315,12 @@ const make = Effect.gen(function* () {
       if (yield* isOpen) return undefined;
       const work = yield* workFor(plan);
       const moved = head !== plan.seen;
-      if (!moved && !work.some(({ isBack }) => isBack)) return undefined;
+      if (!moved && !work.some(({ isDue }) => isDue)) return undefined;
       const folder = yield* git.bring(plan.planId, plan.body.when, head);
       // Other folders of a shared repository move the branch too.
       const changed = moved && (yield* git.differs(folder, plan.seen, head));
       if (moved && !changed) yield* store.passOver(plan.planId, plan.approvalId, head);
-      const apps = changed ? work : work.filter(({ isBack }) => isBack);
+      const apps = changed ? work : work.filter(({ isDue }) => isDue);
       return apps.length === 0 ? undefined : { head, apps };
     }).pipe(Effect.result);
     if (found._tag === "Failure") return yield* missedLook(found.failure);
@@ -339,10 +358,15 @@ const make = Effect.gen(function* () {
   const lookAtAll = Effect.fn("Commander.lookAtAll")(function* () {
     if (!(yield* enabled)) return;
     yield* lock.withPermits(1)(reconcile());
+    yield* Effect.forkIn(cancelStopped, scope);
     yield* Effect.forEach(
-      yield* store.running,
+      (yield* store.running).filter(({ planId }) => !looking.has(planId)),
       (plan) =>
-        look(plan).pipe(
+        Effect.suspend(() => {
+          looking.add(plan.planId);
+          return look(plan);
+        }).pipe(
+          Effect.ensuring(Effect.sync(() => looking.delete(plan.planId))),
           Effect.catch((error) =>
             Effect.logWarning("A plan could not start its run", { plan: plan.planId, error }),
           ),
@@ -364,21 +388,10 @@ const make = Effect.gen(function* () {
       }
       yield* lookAtAll().pipe(
         Effect.catchCause((cause) => Effect.logWarning("Could not look at the plans", cause)),
+        // A remote that is slow now must not put off the next look at the other plans.
+        Effect.forkIn(scope),
       );
       yield* Effect.sleep(LOOK_EVERY);
-    }
-  });
-
-  const stopRun = Effect.fnUntraced(function* (planId: string, reason: string) {
-    for (const row of yield* store.openRuns) {
-      if (row.plan_id !== planId) continue;
-      if (row.workflow_run_id !== null) {
-        yield* workflows.cancel(row.workflow_run_id, reason).pipe(
-          // With workflows off nothing can be cancelled, and the run would go on once they are on.
-          Effect.catch(() => store.cancelLater(row.workflow_run_id!, reason)),
-        );
-      }
-      yield* endLost(row.run_id, reason);
     }
   });
 
@@ -386,7 +399,7 @@ const make = Effect.gen(function* () {
   const turnOff = Effect.fn("Commander.turnOff")(function* (planId: string) {
     yield* planAt(planId);
     yield* store.turnOff(planId);
-    yield* stopRun(planId, "The plan was stopped.");
+    yield* stopRuns(planId, "The plan was stopped.");
     return yield* planAt(planId);
   }, lock.withPermits(1));
 
@@ -415,6 +428,7 @@ const make = Effect.gen(function* () {
     const isBusy = Effect.map(store.openRuns, (rows) => rows.some((row) => row.plan_id === planId));
     if (action === "remove") {
       const { body } = yield* seenPlan;
+      const folders = new Set(yield* store.foldersOf(planId));
       yield* lock.withPermits(1)(
         Effect.gen(function* () {
           const plan = yield* seenPlan;
@@ -424,40 +438,51 @@ const make = Effect.gen(function* () {
           yield* store.remove(planId);
         }),
       );
-      yield* git.folderOf(body.when.project, body.when.folder).pipe(
-        Effect.flatMap((folder) => git.forget(folder, planId)),
-        Effect.ignore,
-      );
+      const now = yield* git.folderOf(body.when.project).pipe(Effect.option);
+      if (Option.isSome(now)) folders.add(now.value);
+      yield* Effect.forEach(folders, (folder) => git.forget(folder, planId), { discard: true });
       return null;
     }
 
-    const { body } = yield* seenPlan;
+    const shown = yield* seenPlan;
+    const { body } = shown;
     if (!(yield* enabled)) return yield* failed("workflows-off", Workflows.OFF);
     if (action === "try" && (yield* isBusy)) {
       return yield* failed("running", "This plan is running now.");
     }
     yield* checkAgent(body);
-    for (const app of body.apps) {
-      yield* git.folderOf(app.project, app.folder).pipe(
-        // A project that is away now is done later. One with another folder is another project.
-        Effect.catch((error) =>
-          error.problem === "git" ? Effect.fail(short(error)) : Effect.void,
-        ),
-      );
+    for (const { project, folder } of [body.when, ...body.apps]) {
+      const found = yield* Effect.result(git.folderOf(project, folder));
+      // A project that is away now is done later. One that moved needs a yes to its new folder.
+      if (found._tag === "Success" || found.failure.problem === "unreachable") continue;
+      if (found.failure.problem === "moved") {
+        yield* draft({ planId, threadId: shown.threadId, body });
+        return yield* failed(
+          "other-version",
+          "A project has another folder now. The card shows it. Look at it, then choose again.",
+        );
+      }
+      return yield* short(found.failure);
     }
     const head = yield* git.headOf(body.when).pipe(Effect.mapError(short));
     const folder = yield* git.bring(planId, body.when, head).pipe(Effect.mapError(short));
-    const before = yield* git.parentOf(folder, head).pipe(Effect.mapError(short));
+    const change = yield* git.lastChange(folder, head).pipe(Effect.mapError(short));
+    const before = yield* git.parentOf(folder, change).pipe(Effect.mapError(short));
 
     return yield* lock.withPermits(1)(
       Effect.gen(function* () {
         const plan = yield* seenPlan;
+        // The network took its time, and the newest word counts.
+        if (plan.updatedAt !== shown.updatedAt) {
+          return yield* failed("other-version", "The plan was changed or turned off meanwhile.");
+        }
         if (action === "turn-on") {
           const old =
             (plan.state === "on" || plan.state === "paused") && plan.approved !== null
               ? yield* store.bodyAt(planId, plan.approved.version)
               : undefined;
           const goesOn = old !== undefined && sameStart(old.when, body.when);
+          yield* stopRuns(planId, "The plan was turned on anew.", "run");
           yield* store.turnOn(planId, version, by, goesOn ? null : head);
           return yield* planAt(planId);
         }
@@ -472,7 +497,7 @@ const make = Effect.gen(function* () {
             planId,
             version,
             from: before,
-            to: head,
+            to: change,
             apps: body.apps.map((app) => ({ app, from: before })),
           },
           by,
