@@ -222,6 +222,16 @@ import Testing
         #endif
         #if !FOX_STORE
           let work = try page(.work)
+          let sources = ImportDialog(app.workspace.s, actions: .init(
+            scan: { AgentImportScan([]) }, importProject: { _ in 0 },
+            readExport: { _ in [] }, known: { _ in [] }, importWeb: { _, _ in }))
+          let sourceView = try #require(sources.dialog.panel.contentView)
+          sourceView.appearance = app.workspace.s.appearance
+          sourceView.layoutSubtreeIfNeeded()
+          let sourceBitmap = try #require(sourceView.bitmapImageRepForCachingDisplay(in: sourceView.bounds))
+          sourceView.cacheDisplay(in: sourceView.bounds, to: sourceBitmap)
+          try #require(sourceBitmap.representation(using: .png, properties: [:]))
+            .write(to: root.appending(path: "\(style)-\(Int(size.width))-5-import-sources.png"))
           work.showImportPreview(try projects(), open: false)
           try await shot("5-work", work)
           work.showImportPreview(try projects())

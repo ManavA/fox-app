@@ -445,6 +445,9 @@
       let box = try #require(allViews(page).first { $0.accessibilityLabel() == "trail, 2 chats" })
       let row = try #require(box.superview)
       #expect(shown("/sample/trail", on: row) && box.toolTip == "/sample/trail")
+      #expect(allViews(row).compactMap { $0 as? NSTextField }
+        .contains { $0.stringValue == "/sample/trail" && $0.toolTip == "/sample/trail" })
+      #expect(shown("2 of 2 projects selected", on: page))
       #expect(shown(SourceList.age(Date(timeIntervalSinceNow: -3 * 3600)), on: row))
       let marks = allViews(row).compactMap { $0.accessibilityLabel() }
       #expect(marks.contains("codex") && marks.contains("claudeAgent"))
@@ -456,13 +459,19 @@
       let (page, _, _) = try setupPage(.look)
       var answer: AgentImportScan?
       var searches = 0
-      page.searchWork = { searches += 1; return answer }
+      page.searchWork = {
+        searches += 1
+        guard let answer else { throw FoxClientError.rejected("The scan service did not reply.") }
+        return answer
+      }
       page.move(to: .work)
-      try await wait("the failure") { shown("Couldn’t look for projects.", on: page) }
+      #expect(shown("Looking for Codex and Claude Code projects…", on: page))
+      #expect(allViews(page).contains { $0 is WorkingSign && !$0.isHiddenOrHasHiddenAncestor })
+      try await wait("the failure") { shown("Couldn’t look for projects. The scan service did not reply.", on: page) }
       let before = searches
       answer = AgentImportScan([])
       try pressSetup("Try again", on: page)
-      try await wait("the empty answer") { shown("No projects found", on: page) }
+      try await wait("the empty answer") { shown("No projects found in Codex or Claude Code history.", on: page) }
       #expect(searches == before + 1 && !shown("Couldn’t look", on: page))
       #expect(button("Choose", on: page)?.isEnabled == false && button("Continue", on: page)?.isEnabled == true)
     }
@@ -498,6 +507,53 @@
       go?.resume()
       try await wait("the total") { shown("4 chats are in the sidebar now. 3 chats were skipped.", on: page) }
       #expect(button("Continue", on: page)?.isEnabled == true)
+    }
+
+    @Test func importDialogLetsTheUserChooseTheSourceBeforeScanning() async throws {
+      var scans = 0
+      let importer = ImportDialog(Style(Preferences(), offscreen: true), actions: .init(
+        scan: { scans += 1; return AgentImportScan([]) }, importProject: { _ in 0 },
+        readExport: { _ in [] }, known: { _ in [] }, importWeb: { _, _ in }))
+      let content = try #require(importer.dialog.panel.contentView)
+      #expect(button("ChatGPT or Claude website…", on: content) != nil && scans == 0)
+      let scan = try #require(button("Import local agent history", on: content))
+      scan.performClick(nil)
+      await importer.work?.value
+      #expect(scans == 1)
+    }
+
+    @Test func aFailedWebsiteImportKeepsItsSelectedChats() async throws {
+      let window = SheetWindow(Surface())
+      window.isReleasedWhenClosed = false
+      defer { window.close() }
+      var attempts = 0
+      var created = 0
+      var destinations = [String?]()
+      let importer = ImportDialog(Style(Preferences(), offscreen: true), actions: .init(
+        scan: { AgentImportScan([]) }, importProject: { _ in 0 },
+        readExport: { _ in [.object(["id": .string("a"), "title": .string("Trail names")])] },
+        known: { _ in [] }, importWeb: { _, destination in
+          destinations.append(destination)
+          attempts += 1
+          if attempts == 1 { throw FoxClientError.rejected("Try again.") }
+        }, createWebsiteProject: {
+          created += 1
+          return "imported-project"
+        }))
+      importer.present(on: window) {}
+      defer { importer.dialog.close() }
+      importer.open(URL(filePath: "/tmp/sample-export.zip"))
+      await importer.work?.value
+      importer.run()
+      await importer.work?.value
+      let content = try #require(importer.dialog.panel.contentView)
+      #expect(shown("Try again.", on: content))
+      #expect(shown("Trail names", on: content))
+      #expect(importer.ticked == ["a"])
+      importer.run()
+      await importer.work?.value
+      #expect(attempts == 2 && shown("1 chat is in the sidebar now.", on: content))
+      #expect(created == 1 && destinations == ["imported-project", "imported-project"])
     }
 
     @Test func olderChatsOpenTheirOwnImporterOverThisPage() throws {

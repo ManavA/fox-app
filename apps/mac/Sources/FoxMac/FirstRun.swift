@@ -109,7 +109,7 @@ enum FirstRunMeasures {
   private var importFailed = false
   private var workSearch: Task<Void, Never>?
   /// Replaces the search of the server in a test.
-  var searchWork: (() async -> AgentImportScan?)?
+  var searchWork: (() async throws -> AgentImportScan?)?
   private var list: FirstRunScroll? {
     didSet { list?.changed = { [weak self] in self?.needsLayout = true } }
   }
@@ -1058,15 +1058,18 @@ enum FirstRunMeasures {
 
     private var workState: String {
       if !importNote.isEmpty { return text(importNote) }
-      guard let importCandidates else { return text("Looking for projects…") }
+      guard let importCandidates else { return text("Looking for Codex and Claude Code projects…") }
       func count(_ number: Int, _ one: String, _ many: String) -> String {
         text(number == 1 ? one : many).replacingOccurrences(of: "%d", with: "\(number)")
       }
-      if !importSelection.isEmpty { return count(importSelection.count, "1 project chosen", "%d projects chosen") }
+      if !importCandidates.isEmpty, workOpen || !importSelection.isEmpty {
+        return NativeStrings.format("%1$@ of %2$@ projects selected", String(importSelection.count),
+          String(importCandidates.filter { !$0.alreadyImported }.count))
+      }
       if importCandidates.isEmpty, needsImportAgent {
         return text("Turn on Codex or Claude Code in Settings, under Providers, to import from it.")
       }
-      return importCandidates.isEmpty ? text("No projects found")
+      return importCandidates.isEmpty ? text("No projects found in Codex or Claude Code history.")
         : count(importCandidates.count, "1 project found", "%d projects found")
     }
 
@@ -1092,6 +1095,7 @@ enum FirstRunMeasures {
       let projects = FirstRunRow(style, symbol: "folder.fill", hue: .blue,
         name: text("Codex and Claude Code projects"), reason: "", trailing: choose)
       projects.hint = workState
+      projects.waits = importCandidates == nil && !importFailed
       card.add(projects, height: M.permissionRow)
       for failure in importFailures {
         let label = style.softLabel(failure.title + ": " + failure.reason, 11, wraps: true)
@@ -1154,6 +1158,7 @@ enum FirstRunMeasures {
       name.setContentCompressionResistancePriority(.init(600), for: .horizontal)
       let path = style.softLabel(candidate.path, 11, muted: true)
       path.lineBreakMode = .byTruncatingMiddle
+      path.toolTip = candidate.path
       path.setContentHuggingPriority(.init(1), for: .horizontal)
       path.setContentCompressionResistancePriority(.init(200), for: .horizontal)
       let marks = NSStackView(views: candidate.sources.map { driver in
@@ -1180,7 +1185,15 @@ enum FirstRunMeasures {
       let server = app?.workspace.server as? RemoteServer
       guard server != nil || searchWork != nil else { return }
       workSearch = Task { [weak self] in
-        let found = if let search = self?.searchWork { await search() } else { try? await server?.agentImportScan() }
+        let found: AgentImportScan?
+        let detail: String?
+        do {
+          found = if let search = self?.searchWork { try await search() } else { try await server?.agentImportScan() }
+          detail = nil
+        } catch {
+          found = nil
+          detail = error.localizedDescription
+        }
         guard let self else { return }
         workSearch = nil
         guard importCandidates == nil else { return }
@@ -1188,7 +1201,7 @@ enum FirstRunMeasures {
         importTruncated = found?.truncated == true
         if found == nil, step == .work {
           importFailed = true
-          importNote = "Couldn’t look for projects."
+          importNote = [text("Couldn’t look for projects."), detail].compactMap { $0 }.joined(separator: " ")
         }
         if step == .work { render() }
       }

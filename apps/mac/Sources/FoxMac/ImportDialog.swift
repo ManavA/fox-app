@@ -9,6 +9,7 @@
     var known: ([JSONValue]) async throws -> Set<String>
     var importWeb: ([JSONValue], _ project: String?) async throws -> Void
     var projects: [Project] = []
+  var createWebsiteProject: (() async throws -> String)?
   }
 
   @MainActor final class ImportDialog {
@@ -24,7 +25,7 @@
         }
       }
     }
-    private enum Page { case scanning, projects, website }
+    private enum Page { case source, scanning, projects, website }
     private struct Item {
       let id, title, detail: String
       let count: Int
@@ -35,7 +36,7 @@
     let dialog: GeneralDialog
     private let style: Style
     private let actions: ImportActions
-    private var page = Page.scanning
+    private var page = Page.source
     private var candidates = [AgentImportCandidate]()
     private var web = [JSONValue]()
     private var items = [Item]()
@@ -44,6 +45,7 @@
     private(set) var range = Range.all
     private var query = ""
     private var destination = 0
+    private var newWebsiteProject: String?
     private(set) var status = ""
     private(set) var work: Task<Void, Never>?
     private var importing = false
@@ -69,7 +71,6 @@
         work?.cancel()
         closed()
       }
-      scan()
     }
 
     func scan() {
@@ -103,6 +104,7 @@
     }
 
     func open(_ file: URL) {
+      let fromSource = page == .source
       status = NativeStrings.text("Reading the export…")
       page = .scanning
       render()
@@ -113,6 +115,7 @@
           let known = try await actions.known(chats)
           guard let self, !Task.isCancelled else { return }
           web = chats
+          newWebsiteProject = nil
           items = chats.map { chat in
             let fields = chat.fields, id = fields["id"]?.string ?? ""
             return Item(id: id, title: fields["title"]?.string ?? NativeStrings.text("Untitled chat"), detail: "", count: 1,
@@ -125,7 +128,12 @@
         } catch {
           guard let self, !Task.isCancelled else { return }
           status = error.localizedDescription
-          showProjects()
+          if fromSource {
+            page = .source
+            render()
+          } else {
+            showProjects()
+          }
         }
       }
     }
@@ -163,6 +171,16 @@
     private func render() {
       dialog.clear()
       dialog.note("Import chats", heading: true)
+      if page == .source {
+        rows = []
+        if !status.isEmpty { dialog.note(status) }
+        dialog.button("Import local agent history") { [weak self] in self?.scan() }
+        dialog.button("ChatGPT or Claude website…") { [weak self] in self?.pickFile() }
+          .toolTip = NativeStrings.text("Choose the file you exported there, or drop it on this window.")
+        dialog.button("Close", footer: true) { [weak self] in self?.dialog.close() }
+        dialog.layout()
+        return
+      }
       dialog.note(page == .website ? "Only the chats you tick are added to Fox."
         : "From Claude Code and Codex on this computer. Fox copies them, the originals stay.")
       if page == .projects, !candidates.isEmpty {
@@ -258,7 +276,11 @@
 
     private var chosen: [Item] { items.filter { !$0.done && ticked.contains($0.id) } }
 
-    @objc private func chooseDestination(_ sender: NSPopUpButton) { destination = sender.indexOfSelectedItem }
+    @objc private func chooseDestination(_ sender: NSPopUpButton) {
+      guard destination != sender.indexOfSelectedItem else { return }
+      destination = sender.indexOfSelectedItem
+      newWebsiteProject = nil
+    }
 
     func run() {
       if importing {
@@ -279,7 +301,10 @@
         do {
           if website {
             let ids = Set(chosen.map(\.id)), records = web.filter { ids.contains($0.fields["id"]?.string ?? "") }
-            let project = destination == 0 ? nil : actions.projects[destination - 1].id
+            if destination == 0, newWebsiteProject == nil {
+              newWebsiteProject = try await actions.createWebsiteProject?()
+            }
+            let project = destination == 0 ? newWebsiteProject : actions.projects[destination - 1].id
             try await actions.importWeb(records, project)
             brought = records.count
           } else {
@@ -297,8 +322,13 @@
           : NativeStrings.text("%d chats are in the sidebar now.").replacingOccurrences(of: "%d", with: String(brought))
         status = message ?? result
         guard dialog.isPresented || !website else { return }
-        if !website, let found = (try? await actions.scan())?.candidates { candidates = found }
-        showProjects()
+        if website {
+          if message == nil { page = .source }
+          render()
+        } else {
+          if let found = (try? await actions.scan())?.candidates { candidates = found }
+          showProjects()
+        }
       }
     }
 
@@ -416,11 +446,11 @@
         readExport: { url in try await Task.detached { try ProjectWebImport.chats(ProjectWebImport.read(url)) }.value },
         known: { chats in try await ProjectWebImport.known(chats, on: server) },
         importWeb: { chats, project in
-          let id: String
-          if let project { id = project } else { id = try await server.createPaletteProject(named: "Imported chats").id }
-          try await ProjectWebImport.send(chats, to: id, on: server)
+          guard let project else { return }
+          try await ProjectWebImport.send(chats, to: project, on: server)
         },
-        projects: shell.projects.filter { $0.archivedAt == nil && ComputerID.computer($0.id) == ComputerID.computer(hereID) })
+        projects: shell.projects.filter { $0.archivedAt == nil && ComputerID.computer($0.id) == ComputerID.computer(hereID) },
+        createWebsiteProject: { try await server.createPaletteProject(named: "Imported chats").id })
       let dialog = ImportDialog(s, actions: actions)
       importDialog = dialog
       dialog.present(on: window) { [weak self] in self?.importDialog = nil }
