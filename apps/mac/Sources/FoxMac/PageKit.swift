@@ -527,6 +527,7 @@ final class PageEditor: Surface, NSTextViewDelegate, Fitted {
 }
 
 final class PageEmpty: Surface, Fitted {
+  func work(_ style: Style) { icon.showsWorking(true, tint: style.muted) }
   private let icon = NSImageView()
   private let heading, words: PageNote
   private let actions: PageFlow

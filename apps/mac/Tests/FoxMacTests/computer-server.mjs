@@ -111,6 +111,8 @@ const log = [];
 const connections = new Set();
 let revoked = false;
 let quiet = false;
+let index = "ready";
+let indexing = null;
 let sequence = 1;
 
 const http = NodeHttp.createServer((incoming, response) => {
@@ -120,6 +122,15 @@ const http = NodeHttp.createServer((incoming, response) => {
     response.end(JSON.stringify(body));
   };
   if (path === "/test/log") return reply(200, log);
+  if (path === "/test/unindexed") {
+    index = "missing";
+    return reply(200, {});
+  }
+  if (path === "/test/indexed") {
+    index = "ready";
+    indexing?.();
+    return reply(200, {});
+  }
   if (path === "/test/drop") {
     quiet = true;
     for (const connection of connections) connection.terminate();
@@ -278,6 +289,21 @@ sockets.on("connection", (connection) => {
         }
         return exit(id, { sequence });
       }
+      case "foxdb.indexProject":
+        if (index === "ready") return exit(id, null);
+        indexing = () => exit(id, null);
+        return;
+      case "fox.read":
+        if (index === "ready")
+          return exit(id, {
+            entries: [{ title: "Keep the pinch point fixed", handle: "g:1", kind: "decision", author: "Sample", at: null, body: null }],
+            nextCursor: null,
+          });
+        return send({
+          _tag: "Exit",
+          requestId: id,
+          exit: { _tag: "Failure", cause: [{ _tag: "Fail", error: { _tag: "FoxError", reason: "unindexed" } }] },
+        });
       default:
         return send({
           _tag: "Exit",

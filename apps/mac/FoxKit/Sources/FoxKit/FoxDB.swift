@@ -49,6 +49,10 @@ extension RemoteServer {
   package func modules(_ project: String, _ chat: String) async throws -> ModuleMap {
     try await read("fox.map", Target(projectId: project, threadId: startedChat(chat)))
   }
+  /// The server gives the index five minutes.
+  package func indexProject(_ project: String) async throws {
+    _ = try await link.response("foxdb.indexProject", ["projectId": project], timeout: .seconds(330))
+  }
   package func decisions(
     _ project: String, query: String = "", cursor: Int? = nil, reference: String? = nil
   ) async throws -> Decisions {

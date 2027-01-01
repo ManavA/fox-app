@@ -480,8 +480,7 @@ extension Settings {
       let result = projectSettings.details[member.key]?["foxdb.diagnostics"]
       let data = result?.fields ?? [:]
       rows.item(member.project.path,
-        result == nil ? "Checking FoxDB on this host…" : result?.string != nil
-          ? "Could not load FoxDB diagnostics. Refresh to try again." : "",
+        result == nil ? "Checking FoxDB on this host…" : result?.string ?? "",
         controls: [projectButton("Refresh") { [weak self] in self?.loadProjectSettings() }])
       guard !data.isEmpty else { continue }
       for (title, value, hint) in Self.projectDiagnosticRows(data) {

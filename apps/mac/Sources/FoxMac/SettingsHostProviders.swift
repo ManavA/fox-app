@@ -446,7 +446,7 @@ extension Settings {
       "external": "Own OpenCode server"]
     let skills = ["fox": "Fox skills on", "own": "Own Fox skills", "off": "Fox skills off", "other-pack": "Fox skills off",
       "unsupported": "Fox skills unavailable"]
-    if answer == nil, host.failure("fox.agents") != nil { host.unavailable("Could not check agents.") }
+    if answer == nil, let reason = host.failure("fox.agents") { host.unavailable("Could not check agents.", reason) }
     let order = host.settings["foxSkillsByAgent"]?.fields ?? [:]
     let canChoose = editable && host.settings["claudeFoxDevEnabled"]?.bool != false
     func choose(_ id: String, _ value: JSONValue) {

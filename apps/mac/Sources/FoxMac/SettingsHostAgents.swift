@@ -263,7 +263,7 @@ extension Settings {
       self?.editTool(host)
     })
     if listed == nil {
-      if host.failure("tools.list") != nil { host.unavailable("Couldn't check your MCP servers") }
+      if let reason = host.failure("tools.list") { host.unavailable("Couldn't check your MCP servers", reason) }
       else { rows.item("Checking your MCP servers…") }
     } else if own.isEmpty {
       rows.item("No MCP servers", "Add one here, or from the servers your agents use below.")
@@ -299,7 +299,7 @@ extension Settings {
       }])
     }
     if found == nil {
-      if host.failure("tools.agentMcpServers") != nil { host.unavailable("Couldn't read your agents' configs") }
+      if let reason = host.failure("tools.agentMcpServers") { host.unavailable("Couldn't read your agents' configs", reason) }
       else { rows.item("Reading your agents' configs…") }
     } else if discovered.isEmpty {
       rows.item("No MCP servers found",
@@ -382,7 +382,7 @@ extension Settings {
       host.call("skillLearning.setMode", ["mode": .string($0 ? "ask" : "off")])
     }
     guard let view else {
-      if host.failure("skillLearning.view") != nil { host.unavailable("Fox could not load this page.") }
+      if let reason = host.failure("skillLearning.view") { host.unavailable("Fox could not load this page.", reason) }
       return
     }
     let page = LearningPage(view)
@@ -447,7 +447,7 @@ extension Settings {
     let rows = host.rows
     guard let status = host.answer("decisionEngine.status") else {
       rows.section("Local models")
-      if host.failure("decisionEngine.status") != nil { host.unavailable("Could not load local models.", for: "decisionEngine.status") }
+      if let reason = host.failure("decisionEngine.status") { host.unavailable("Could not load local models.", reason) }
       else { rows.item("Checking this computer…") }
       return
     }
@@ -542,8 +542,8 @@ extension Settings {
     let rows = host.rows
     rows.section("Decision engine")
     let answer = host.answer("decisionEngine.status")
-    if answer == nil, host.failure("decisionEngine.status") != nil {
-      host.unavailable("Could not load decision engine settings.", for: "decisionEngine.status")
+    if answer == nil, let reason = host.failure("decisionEngine.status") {
+      host.unavailable("Could not load decision engine settings.", reason)
       return
     }
     let status = answer ?? .null

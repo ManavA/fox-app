@@ -40,12 +40,12 @@ final class Welcome: Surface {
   var showProgress = false {
     didSet { needsLayout = true }
   }
-  let progress = NSTextField(labelWithString: "Starting Fox…")
+  let progress = NSTextField(labelWithString: NativeStrings.text("Starting Fox…"))
   let logo = NSImageView()
   var pairing = false { didSet { needsLayout = true } }
   init(_ s: Style, iconFile: String? = nil) {
     local = s.button("Use Fox on this Mac") {}
-    pair = s.button("Connect to another computer") {}
+    pair = s.button(NativeStrings.text("Connect to another computer")) {}
     submit = s.button("Connect") {}
     back = s.button("Back") {}
     heading = s.label("Fox", 11, nil, .semibold)
@@ -105,6 +105,7 @@ final class Welcome: Surface {
   let welcome = Welcome(Style(Preferences()))
   let store: PatientKeys
   private var noteBeforeKeychain: String?
+  private var waitsForKeychain = false
   var app: Application?
   private let connectJoinNotices = ConnectJoinNotices()
   var pendingPromptLink: URL?
@@ -148,8 +149,13 @@ final class Welcome: Surface {
     self.store.whenSlow { [weak self] in self?.keychainWaits($0) }
   }
 
+  static var keychainWords: String {
+    [keychainAsks, keychainAdvice].map { NativeStrings.text($0) }.joined(separator: " ")
+  }
+
   func keychainWaits(_ waits: Bool) {
-    let text = NativeStrings.text("macOS asks for permission to open your keychain.")
+    waitsForKeychain = waits
+    let text = Self.keychainWords
     if waits {
       if noteBeforeKeychain == nil { noteBeforeKeychain = welcome.note.stringValue }
       welcome.note.stringValue = text
@@ -344,15 +350,21 @@ final class Welcome: Surface {
     welcome.showLog = false
     welcome.starting = local
     welcome.note.stringValue = local ? Welcome.introduction : "Connecting…"
+    noteBeforeKeychain = nil
+    if waitsForKeychain { keychainWaits(true) }
     task = Task { [self] in
       do {
         if delay > 0 { try await Task.sleep(for: .milliseconds(delay)) }
         let model = FoxModel(instanceId: "codex", model: "default")
         let server: RemoteServer
         let base: URL
+        var known = previous
+        var otherFolder = false
         if local {
-          let host = try await engine.start(expectedID: previous?.environmentID)
+          let host = try await engine.start()
           localHost = host
+          known = previous.map { _ in Destination(base: host.base, environmentID: host.environmentID, local: true) }
+          otherFolder = previous.map { $0.local && $0.environmentID != host.environmentID } == true
           base = host.base
           server = try RemoteServer(
             base: base, credential: host.credential, model: model,
@@ -375,7 +387,7 @@ final class Welcome: Surface {
             connect(local: true)
             return
           }
-          if app == nil || self.replacing, let destination = opening(state, base: base, previous: previous, local: local) {
+          if app == nil || self.replacing, let destination = opening(state, base: base, previous: known, local: local) {
             let key = await keyForStart(destination)
             try Task.checkCancellation()
             UserDefaults.standard.set(try JSONEncoder().encode(destination), forKey: "destination")
@@ -397,8 +409,8 @@ final class Welcome: Surface {
               defaults.set(try? JSONEncoder().encode(handoff.preferences(Preferences())), forKey: "appearance")
             }
             let before = waitingApp ?? (self.replacing ? app : nil)
-            let place = before?.workspace.composerPlace
-            let screen = before?.workspace.lastScreen
+            let place = otherFolder ? nil : before?.workspace.composerPlace
+            let screen = otherFolder ? nil : before?.workspace.lastScreen
             let placed = before?.placed == true
             waitingApp?.save()
             waitingApp?.saveTask?.cancel()
@@ -456,6 +468,10 @@ final class Welcome: Surface {
               let folders = pendingFolders
               pendingFolders = []
               openFolders(folders)
+              if otherFolder {
+                otherFolder = false
+                app?.workspace.report("Fox opened a different data folder than last time. It shows the chats and settings of this folder.")
+              }
             }
             controller.updateStarted = { UpdateSwap.markStarted(CommandLine.arguments) }
             welcome.starting = false

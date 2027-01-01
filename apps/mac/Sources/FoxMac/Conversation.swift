@@ -154,7 +154,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   lazy var draftRepositoryBaseLabel = s.label("", -3, s.muted)
   var scratchTask: Task<Void, Never>?
   lazy var scratchLink: ActionButton = {
-    let button = s.button("or start without a project") { [weak self] in self?.startWithoutProject() }
+    let button = s.button(NativeStrings.text("or start without a project")) { [weak self] in self?.startWithoutProject() }
     button.contentTintColor = s.muted
     return button
   }()
@@ -1203,6 +1203,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     let heroTop = max(118 + awayHeight, floor(bounds.midY - 80 + awayHeight / 2))
     let base = isHero ? min(heroTop, max(118 + awayHeight, bounds.height - h - 70)) : bounds.height - h - Measures.composerBottomInset - statusHeight
     transcript.isHidden = isHero
+    var raised = false
     if isHero {
       let triage = draft.newChat?.triage != nil
       let inline = !triage && !isScratchChat && hasDraftProject && bounds.width >= 650
@@ -1260,10 +1261,11 @@ final class Conversation: Surface, NSTextViewDelegate {
         put(triageMachine, x, base - 35, machine, 23)
         put(triageCommand, x + machine + 10, base - 36, command, 23)
       }
-      put(scratchLink, bounds.midX - 116, base - (inline ? 39 : 20), 232, 22)
-      if !inline && !scratchLink.isHidden {
-        heroHeading.frame.origin.y -= 14
-        heroProject.frame.origin.y -= 14
+      put(scratchLink, bounds.midX - 116, base - 39, 232, 22)
+      raised = !inline && !scratchLink.isHidden
+      if raised {
+        heroHeading.frame.origin.y -= 33
+        heroProject.frame.origin.y -= 33
       }
     }
     let composerX = lane.minX
@@ -1277,7 +1279,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       startEnd = top + height
     }
     awayRows.isHidden = awayHeight == 0
-    if awayHeight > 0 { put(awayRows, composerX, draftStart.isHidden ? base - awayHeight - 94 : draftStart.frame.minY - awayHeight - 24, w, awayHeight) }
+    if awayHeight > 0 { put(awayRows, composerX, draftStart.isHidden ? base - awayHeight - (raised ? 113 : 94) : draftStart.frame.minY - awayHeight - 24, w, awayHeight) }
     if isHero && !draftGroupLabel.isHidden {
       draftGroupLabel.alignment = .center
       put(draftGroupLabel, composerX, draftStart.isHidden ? base - 24 : startEnd + 10, w, 20)

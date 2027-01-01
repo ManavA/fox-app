@@ -3,6 +3,9 @@ import FoxKit
 import Foundation
 import os
 
+let keychainAsks = "macOS asks for permission to open your keychain."
+let keychainAdvice = "Enter your Mac password and choose Always Allow. If you choose Deny, Fox does not keep drafts and tabs this time."
+
 /// macOS can ask the person before it opens an entry. One refusal counts for all entries until Fox saves a new sign-in.
 final class PatientKeys: WorkspaceKeyStore {
   private struct State {
@@ -23,6 +26,8 @@ final class PatientKeys: WorkspaceKeyStore {
     self.store = store
     self.patience = patience
   }
+
+  var waits: Bool { state.withLock { $0.slow > 0 } }
 
   func whenSlow(_ run: @escaping @MainActor @Sendable (Bool) -> Void) { changed.withLock { $0 = run } }
 

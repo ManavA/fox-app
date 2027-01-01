@@ -145,9 +145,9 @@
     }
 
     func showKeychainWait(_ waits: Bool, _ destination: Destination?) {
-      let text = NativeStrings.text("macOS asks for permission to open your keychain.")
+      let asks = NativeStrings.text(keychainAsks), text = asks + " " + NativeStrings.text(keychainAdvice)
       if reconnecting, let destination {
-        if waits { waiting = text } else { showReconnecting(destination) }
+        if waits { waiting = asks } else { showReconnecting(destination) }
         needsLayout = true
       } else if waits {
         note.stringValue = text
@@ -200,7 +200,7 @@
       address.isHidden = !connecting || method.selectedSegment == 0
       recent.isHidden = !connecting || destinations.isEmpty
       cancel.isHidden = !reconnecting
-      instructions.isHidden = reconnecting
+      instructions.isHidden = reconnecting && !waitsForKeychain
       policy.isHidden = reconnecting
       fox.isHidden = connecting
       if !connecting { again.isHidden = true }
@@ -227,11 +227,14 @@
       }
 
       if reconnecting {
-        var y = floor(bounds.midY - (M.fox + M.underFox + title + M.aboveButtons + 30) / 2)
+        instructions.stringValue = waitsForKeychain ? NativeStrings.text(keychainAdvice) : ""
+        let words = waitsForKeychain ? M.underTitle + tall(instructions, width - 80) : 0
+        var y = floor(bounds.midY - (M.fox + M.underFox + title + words + M.aboveButtons + 30) / 2)
         middle(fox, y)
         y += M.fox + M.underFox
         put(heading, 12, y, bounds.width - 24, title)
-        middle(cancel, y + title + M.aboveButtons)
+        if words > 0 { put(instructions, x + 40, y + title + M.underTitle, width - 80, words - M.underTitle) }
+        middle(cancel, y + title + words + M.aboveButtons)
         return
       }
       if welcoming {

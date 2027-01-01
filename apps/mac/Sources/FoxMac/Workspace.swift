@@ -1871,8 +1871,18 @@ final class Workspace: Surface {
     if inspector?.pinnedKind == .plan && focused === conversation { inspector?.reload() }
   }
 
+  func closeMenusForSearch() {
+    workspaceMenu?.dismiss(restoreFocus: false)
+    shownMenu?.cancelTracking()
+    for case let chat as Conversation in panes.values.map(\.content) {
+      chat.closeDraftFloatingMenu(restoreFocus: false)
+      chat.modelPopover?.close()
+    }
+  }
+
   func showPalette(panes: Bool = false) {
     guard panes else { return showCommandPalette() }
+    closeMenusForSearch()
     overlay = false
     palette?.removeFromSuperview()
     var options = shell.chats.filter { !panes || !leaves.contains(.chat($0.id)) }.map { chat in

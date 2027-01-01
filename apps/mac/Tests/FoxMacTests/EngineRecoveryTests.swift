@@ -175,4 +175,60 @@
     defaults.set(kept, forKey: "destination")
     if let failure { throw failure }
   }
+
+  @Test(.enabled(if: packaged != nil)) @MainActor func anotherDataFolderOpensWithItsOwnData() async throws {
+    _ = NSApplication.shared
+    let files = FileManager.default
+    let home = URL(filePath: ProcessInfo.processInfo.environment["FOX_ENGINE_HOME"] ?? NSTemporaryDirectory())
+      .resolvingSymlinksInPath().appending(path: "fox-folder-\(UUID().uuidString)")
+    let resources = URL(filePath: try #require(packaged))
+    try files.createDirectory(at: home.appending(path: "tmp"), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    defer { try? files.removeItem(at: home) }
+    let environment = [
+      "HOME": home.path, "TMPDIR": home.appending(path: "tmp").path, "SHELL": "/bin/sh",
+      "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "T3CODE_HOME": home.appending(path: "profile").path,
+      "FOXDB_HOME": home.appending(path: "foxdb").path, "FOX_ENGINE_TEST": "1", "T3CODE_NO_BROWSER": "1",
+      "T3CODE_TELEMETRY_ENABLED": "false", "DO_NOT_TRACK": "1",
+    ]
+    let defaults = UserDefaults.standard
+    let kept = defaults.data(forKey: "destination")
+    defaults.removeObject(forKey: "destination")
+    let launcher = Launcher(store: MemoryKeys(), window: HiddenWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
+      styleMask: [.titled], backing: .buffered, defer: false))
+    launcher.main.isReleasedWhenClosed = false
+    launcher.engine = Engine(resources: resources, environment: environment)
+    let notice = NativeStrings.text("Fox opened a different data folder than last time. It shows the chats and settings of this folder.")
+    func opened() -> Bool { launcher.app?.workspace.connected == true && launcher.app?.workspace.hasShell == true }
+    func close() async throws {
+      launcher.showWelcome()
+      try await launcher.engine.stop()
+    }
+    var failure: (any Error)?
+    do {
+      launcher.connect(local: true)
+      try await wait("first start", opened)
+      let first = try #require(launcher.saved)
+      #expect(launcher.app?.workspace.warning == "")
+      try await close()
+      try files.removeItem(at: home.appending(path: "profile"))
+
+      launcher.connect(local: true, previous: first)
+      try await wait("start with a new folder") { opened() || launcher.welcome.showLog }
+      #expect(launcher.welcome.showLog == false, "\(launcher.welcome.note.stringValue)")
+      try await wait("the notice", seconds: 5) { launcher.app?.workspace.warning == notice }
+      let second = try #require(launcher.saved)
+      #expect(second.local && second.environmentID != first.environmentID)
+      try await close()
+
+      launcher.connect(local: true, previous: second)
+      try await wait("start again", opened)
+      try await Task.sleep(for: .milliseconds(300))
+      #expect(launcher.saved?.environmentID == second.environmentID && launcher.app?.workspace.warning == "")
+    } catch { failure = error }
+    launcher.task?.cancel()
+    launcher.showWelcome()
+    try? await launcher.engine.stop()
+    defaults.set(kept, forKey: "destination")
+    if let failure { throw failure }
+  }
 #endif

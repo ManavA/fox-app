@@ -177,14 +177,12 @@ struct HostPage {
     rows.item(title, detail, controls: controls, status: scope.reason(key))
   }
 
-  func unavailable(_ title: String, for method: String) {
-    guard failure(method) == FoxClientError.unknownRequest.localizedDescription else { return unavailable(title) }
-    rows.item("Not available on this computer", "Update Fox on that computer to use it.")
-  }
-
-  func unavailable(_ title: String) {
-    rows.item(title, waiting ? "" : "Check the connection and your access.",
-      controls: waiting ? [] : [button("Retry", for: title) { [weak page] in page?.render() }])
+  func unavailable(_ title: String, _ reason: String) {
+    guard reason != FoxClientError.unknownRequest.localizedDescription else {
+      rows.item("Not available on this computer", "Update Fox on that computer to use it.")
+      return
+    }
+    rows.item(title, waiting ? "" : reason, controls: waiting ? [] : [button("Retry", for: title) { [weak page] in page?.render() }])
   }
 }
 
@@ -337,11 +335,13 @@ extension Settings {
     needsLayout = true
     hostState.write = Task { [weak self, weak rows] in
       await previous?.value
-      var failed = false
-      do { try await run() } catch { failed = true }
+      var refusal: Error?
+      do { try await run() } catch { refusal = error }
       guard let self, let rows, hostGeneration == generation else { return }
-      if failed {
-        notice.stringValue = NativeStrings.text("Not saved. Check the connection and try again.")
+      if let refusal {
+        notice.stringValue = refusal as? FoxClientError == .disconnected
+          ? NativeStrings.text("Not saved. Check the connection and try again.")
+          : said("Not saved: %1$@", settingsRefusal(refusal))
         NSAccessibility.post(element: notice, notification: .announcementRequested, userInfo: [
           .announcement: notice.stringValue, .priority: NSAccessibilityPriorityLevel.high.rawValue,
         ])
