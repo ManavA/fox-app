@@ -557,6 +557,23 @@ extension PanelsTests {
     #expect(menu.item(withTitle: "Save a copy…")?.isEnabled == true)
   }
 
+  @Test func aFilePanelRemembersTheExplicitTreeChoiceWhenReopened() throws {
+    let stage = PanelStage()
+    defer { stage.window.close() }
+    stage.w.inspectFiles(chat: "map")
+    let files = try #require(stage.inspector(.files)?.files)
+    files.frame.size = NSSize(width: 800, height: 500)
+    files.reload(path: "a.txt")
+    let hide = try #require(files.fileMenu(["a.txt"]).item(withTitle: "Hide file list") as? ChatMenuItem)
+    hide.invokeChatAction()
+    #expect(files.folded)
+    let reopened = PanelStage(stage.w.p)
+    defer { reopened.window.close() }
+    reopened.w.inspectFiles(chat: "map")
+    let reopenedFiles = try #require(reopened.inspector(.files)?.files)
+    #expect(reopenedFiles.folded)
+  }
+
   @Test func theFileListHidesInAWidePaneAndComesBack() async throws {
     let stage = try FileStage(local: false, ["a.txt": Data("one".utf8)])
     try await stage.open("a.txt")

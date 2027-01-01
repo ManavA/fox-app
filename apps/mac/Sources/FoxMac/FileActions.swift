@@ -41,8 +41,8 @@ extension ProjectFilesView {
       menu.items.last?.state = wraps ? .on : .off
       if bounds.width >= 640 {
         menu.chatAction(folded ? "Show file list" : "Hide file list", enabled: folded || reading) { [weak self] in
-          self?.folded.toggle()
-          self?.needsLayout = true
+          guard let self else { return }
+          setFileTreeHidden(!folded)
         }
       }
     }

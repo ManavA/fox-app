@@ -13,6 +13,12 @@ extension Workspace {
     let files = ProjectFilesView(remote, chat: panel.chat, style: s,
       local: facts(for: target).destination?.local == true, writer: fileWriter(remote, chat: target))
     files.favorite = p.favoriteDraftEditor
+    files.folded = p.hidesFileTree == true
+    files.fileTreeChoice = { [weak self] hidden in
+      guard let self else { return }
+      p.hidesFileTree = hidden
+      changed?()
+    }
     let chat = panel.chat
     files.showInBrowser = filePageOpener(chat: chat)
     files.editorWriteBlock = { [weak self] in self?.fileEditorWriteBlock(chat) }
@@ -128,6 +134,13 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
   var wrapChoice: Bool?
   var wraps: Bool { wrapChoice ?? style.wordWrap }
   var folded = false
+  var fileTreeChoice: ((Bool) -> Void)?
+
+  func setFileTreeHidden(_ hidden: Bool) {
+    folded = hidden
+    fileTreeChoice?(hidden)
+    needsLayout = true
+  }
   var clipboard = NSPasteboard.general
   var addToChat: ((String) -> Void)?
   var editorWriteBlock: () -> String? = { nil }
@@ -388,7 +401,7 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
 
   private func leaveFile() {
     edit?.save()
-    if folded, bounds.width >= 640 { folded = false } else { reading = false }
+    if folded, bounds.width >= 640 { setFileTreeHidden(false) } else { reading = false }
     needsLayout = true
     window?.makeFirstResponder(tree)
   }

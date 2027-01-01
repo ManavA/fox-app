@@ -201,6 +201,7 @@ struct Preferences: Codable {
   var fontSmoothing: Bool?
   var codeTheme: String?
   var wordWrap: Bool?
+  var hidesFileTree: Bool?
   var terminalThemeID: String?
   var terminalReadableColors: Bool?
   var terminalCursorStyle: String?
