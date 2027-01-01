@@ -163,6 +163,9 @@
 
     private var node: URL { resources.appending(path: "engine/bin/node") }
     private var entry: URL { resources.appending(path: "engine/server/bin.mjs") }
+    #if !FOX_STORE
+      var command: ShellCommand? { (try? data).map { ShellCommand(node: node, entry: entry, data: $0.deletingLastPathComponent()) } }
+    #endif
     private nonisolated var home: URL {
       URL(filePath: environment["HOME"] ?? NSHomeDirectory(), directoryHint: .isDirectory)
         .resolvingSymlinksInPath().standardizedFileURL

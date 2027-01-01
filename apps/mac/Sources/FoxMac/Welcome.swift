@@ -122,6 +122,7 @@ final class Welcome: Surface {
   private var updateWorker: Process?
   private var startingUpdate = false
   private var permissionRestart = false
+  private var moved: AppMove?
   private var quitsEverything = false
   private var crashNote: CrashNote?
   private var permissionRestartPipe: Pipe?
@@ -478,6 +479,9 @@ final class Welcome: Surface {
             if local {
               controller.localSetup = EngineSetup(controller, server: server, local: true)
               controller.localSetup?.hasComputerChannel = engine.allowsComputerControl
+              if Bundle.main.bundleURL.pathExtension == "app", AppMove.live?.needed != true {
+                controller.localSetup?.model.command = engine.command
+              }
               controller.localSetup?.allowControlFromPage = { [weak self] yes in self?.engine.allowControlFromPage(yes) }
               controller.phoneNetworkURL = { [weak self] in
                 guard let self, let host = localHost else { return nil }
@@ -530,6 +534,12 @@ final class Welcome: Surface {
               controller.localSetup?.permissions.restart = { [weak self] in
                 self?.permissionRestart = true
                 // A server that goes on keeps what macOS allowed before, and this app cannot ask through it.
+                self?.quitsEverything = true
+                NSApp.terminate(nil)
+              }
+              controller.restartMoved = { [weak self] move in
+                self?.moved = move
+                self?.permissionRestart = true
                 self?.quitsEverything = true
                 NSApp.terminate(nil)
               }
@@ -778,6 +788,7 @@ final class Welcome: Surface {
   private func rememberQuit(_ choice: QuitChoice, ticked: Bool, everything: Bool) {
     if choice == .cancel {
       permissionRestart = false
+      moved = nil
       app?.localSetup?.permissions.restartCancelled()
       return
     }
@@ -835,9 +846,12 @@ final class Welcome: Surface {
       let pipe = Pipe()
       let restart = Process()
       restart.executableURL = URL(filePath: "/bin/sh")
-      restart.arguments = ["-c", "read -r ignored; exec /usr/bin/open -a \"$1\"", "fox-restart", Bundle.main.bundlePath]
+      restart.arguments = ["-c", "read -r ignored; exec /usr/bin/open -a \"$1\"", "fox-restart", moved?.target.path ?? Bundle.main.bundlePath]
       restart.standardInput = pipe
-      if (try? restart.run()) != nil { permissionRestartPipe = pipe }
+      if (try? restart.run()) != nil {
+        permissionRestartPipe = pipe
+        moved?.clearSource()
+      }
     }
     if let updatePipe, updateWorker?.isRunning == true {
       try? updatePipe.fileHandleForWriting.write(contentsOf: Data([1]))

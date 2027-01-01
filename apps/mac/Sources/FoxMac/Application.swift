@@ -185,6 +185,9 @@ import FoxKit
     var backgroundServiceRunning: (() -> Bool)?
     var mayStopHost: (() -> Bool)?
     var quitEverything: (() -> Void)?
+    #if !FOX_STORE
+      var restartMoved: ((AppMove) -> Void)?
+    #endif
     var shellArrived: (() -> Void)?
     var crashNote: CrashNote?
     private var hasTerminalList = false

@@ -436,7 +436,7 @@ extension Preferences {
   }
 
   private func presentation(_ id: String) -> UNNotificationPresentationOptions {
-    if id.hasPrefix(Self.connectionPrefix) { return [.banner, .list] }
+    if id.hasPrefix(Self.connectionPrefix) || id.hasPrefix(Self.testPrefix) { return [.banner, .list] }
     guard let notice = pending[id], notice.chat.id != frontChat else { return [] }
     return [.banner, .list, .sound]
   }
@@ -449,7 +449,23 @@ extension Preferences {
     await respond(id, action, text: (response as? UNTextInputNotificationResponse)?.userText)
   }
 
+  static let testPrefix = "fox-test-"
+
+  static func testContent() -> UNNotificationContent {
+    let content = UNMutableNotificationContent()
+    content.title = NativeStrings.text("Notifications work")
+    content.body = NativeStrings.text("Fox tells you here when an agent is done or needs you.")
+    return content
+  }
+
+  /// Whether macOS took it. Only the person can say whether it was seen.
+  func postTest() async -> Bool {
+    guard let center else { return false }
+    return (try? await center.add(UNNotificationRequest(identifier: Self.testPrefix + UUID().uuidString, content: Self.testContent(), trigger: nil))) != nil
+  }
+
   func respond(_ id: String, _ action: String, text: String? = nil) async {
+    if id.hasPrefix(Self.testPrefix) { return }
     if id.hasPrefix(Self.connectionPrefix) {
       app?.openSettings(.computers)
       return

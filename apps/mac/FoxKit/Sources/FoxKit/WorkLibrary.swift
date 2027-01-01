@@ -15,6 +15,14 @@ package struct AgentImportCandidate: Decodable, Sendable {
   package let threadCount: Int
   package let alreadyImported: Bool
 }
+package struct AgentImportScan: Decodable, Sendable {
+  package let candidates: [AgentImportCandidate]
+  package var truncated: Bool?
+  package init(_ candidates: [AgentImportCandidate], truncated: Bool = false) {
+    self.candidates = candidates
+    self.truncated = truncated
+  }
+}
 package struct AgentImportCounts: Decodable, Sendable {
   package let importedCount, skippedCount: Int
 }
@@ -188,11 +196,11 @@ extension RemoteServer {
     }
   }
 
-  package func agentImportCandidates() async throws -> [AgentImportCandidate] {
-    struct Result: Decodable, Sendable { let candidates: [AgentImportCandidate] }
-    let result: Result = try await read("agentSessions.scan", [String: String]())
-    return result.candidates
+  package func agentImportScan() async throws -> AgentImportScan {
+    try await read("agentSessions.scan", [String: String]())
   }
+
+  package func agentImportCandidates() async throws -> [AgentImportCandidate] { try await agentImportScan().candidates }
 
   package func importAgentChats(project: String, root: String) async throws -> AgentImportCounts {
     try await read("agentSessions.import", ["projectId": project, "expectedWorkspaceRoot": root])

@@ -307,7 +307,7 @@ struct SettingsPagesTests {
       fixture.settings.permissionRows(fixture.settings.hostPage(rows),
         answers: ["notifications": "Refused", "microphone": "Granted"], setup: EngineSetup(app, server: remote, local: true))
       let labels = fixture.views(NSButton.self).compactMap { $0.accessibilityLabel() }
-      #expect(labels.contains("Allow Notifications"))
+      #expect(labels.contains("Open System Settings Notifications"))
       #expect(!labels.contains("Allow Microphone"))
       #expect(fixture.texts.contains { $0.contains("Refused") })
       let allowed = fixture.views(NSTextField.self).filter { $0.accessibilityLabel() == "Allowed" }

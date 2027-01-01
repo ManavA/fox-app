@@ -20,6 +20,8 @@ extension RemoteServer: PhonePairingHost {
 @MainActor
 struct PhoneRoutes {
   var local: () -> URL? = { nil }
+  /// Whether this computer is on a network that a phone can join.
+  var online: () -> Bool = { true }
   var openLocal: (() async throws -> Void)?
   var openTailscale: ((Int?) async throws -> Void)?
   /// A phone keeps the address of now.
@@ -87,6 +89,7 @@ final class PhoneSheet {
   var shownDevice: String? { device?.id }
   private var before: Set<String>?
   private var earlier: [PhoneDevices.Device] = []
+  private var online = true
   private weak var countdown: NSTextField?
   private var tasks: [Task<Void, Never>] = []
   private static let renderer = CIContext(options: [.useSoftwareRenderer: true])
@@ -101,6 +104,7 @@ final class PhoneSheet {
     self.session = session
     self.alerts = alerts
     dialog = GeneralDialog(style, language: language, width: 440)
+    online = routes.online()
     self.route = route ?? (routes.local() == nil ? nil : .local)
   }
 
@@ -142,6 +146,10 @@ final class PhoneSheet {
         show(now)
       }
       return
+    }
+    if online != routes.online() {
+      online.toggle()
+      render()
     }
     if before == nil, code == nil, let list = try? await host.phoneDevices() {
       before = Set(list.devices.map(\.id))
@@ -343,6 +351,10 @@ final class PhoneSheet {
     switch (route, address?.state) {
     case (nil, _): dialog.note("Loading…")
     case (.local, _):
+      guard online else {
+        dialog.note("This Mac is on no network that a phone can join. Connect it to Wi-Fi, or choose From anywhere.")
+        return
+      }
       guard let open = routes.openLocal else {
         dialog.note("Fox opens on this network only from the computer that runs it. Choose From anywhere, or open this page there.")
         return
@@ -489,7 +501,8 @@ extension Workspace {
     #if FOX_STORE
       return PhoneRoutes(local: { outside })
     #else
-      return PhoneRoutes(local: { [weak app] in app?.phoneNetworkURL?() ?? outside },
+      let here = app?.allowPhoneNetwork != nil
+      return PhoneRoutes(local: { [weak app] in app?.phoneNetworkURL?() ?? outside }, online: { !here || Engine.localNetworkAddress() != nil },
         openLocal: app?.allowPhoneNetwork, openTailscale: app?.allowPhoneTailscale, paired: { [weak app] _ in app?.phonePaired?() })
     #endif
   }

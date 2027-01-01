@@ -103,6 +103,14 @@ import AppKit
   private let standard: String
   private let trailing: NSView
   private let check = NSImageView()
+  /// The button stays beside the check.
+  var goesOn = false {
+    didSet { if goesOn != oldValue { grant(granted, popping: false) } }
+  }
+  private lazy var atEdge = check.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4)
+  private lazy var besideButton = check.trailingAnchor.constraint(equalTo: trailing.leadingAnchor, constant: -8)
+  private lazy var wordsEnd = words.trailingAnchor.constraint(lessThanOrEqualTo: check.leadingAnchor, constant: -8)
+  private let words: NSStackView
   private let sign = WorkingSign()
   private(set) var granted = false
   var waits = false {
@@ -123,6 +131,7 @@ import AppKit
     self.trailing = trailing
     reason = style.softLabel(text, 11, muted: true, wraps: true)
     reason.maximumNumberOfLines = 2
+    words = NSStackView()
     super.init(frame: .zero)
     let title = style.softLabel(name, 13, .medium)
     sign.tint = style.accent
@@ -132,7 +141,8 @@ import AppKit
     let second = NSStackView(views: [sign, reason])
     second.spacing = 5
     second.alignment = .centerY
-    let words = NSStackView(views: [title, second])
+    words.addArrangedSubview(title)
+    words.addArrangedSubview(second)
     words.orientation = .vertical
     words.alignment = .leading
     words.spacing = 1
@@ -155,7 +165,7 @@ import AppKit
       words.leadingAnchor.constraint(equalTo: tile.trailingAnchor, constant: 12),
       words.trailingAnchor.constraint(lessThanOrEqualTo: trailing.leadingAnchor, constant: -12),
       trailing.trailingAnchor.constraint(equalTo: trailingAnchor),
-      check.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+      atEdge,
     ])
   }
 
@@ -164,7 +174,11 @@ import AppKit
   func grant(_ value: Bool, popping: Bool) {
     let fresh = value && !granted
     granted = value
-    trailing.isHidden = value
+    let stays = value && goesOn
+    trailing.isHidden = value && !goesOn
+    atEdge.isActive = !stays
+    besideButton.isActive = stays
+    wordsEnd.isActive = stays
     check.isHidden = !value
     if fresh && popping {
       FirstRunMotion.pop(check)

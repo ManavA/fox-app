@@ -108,7 +108,7 @@ enum FirstRunMeasures {
   private var importFailed = false
   private var workSearch: Task<Void, Never>?
   /// Replaces the search of the server in a test.
-  var searchWork: (() async -> [AgentImportCandidate]?)?
+  var searchWork: (() async -> AgentImportScan?)?
   private var list: FirstRunScroll? {
     didSet { list?.changed = { [weak self] in self?.needsLayout = true } }
   }
@@ -144,6 +144,20 @@ enum FirstRunMeasures {
     private lazy var ghostty = preview ? nil : GhosttyLook.local()
     private var permissionTest: Task<Void, Never>?
     private var testResult: String?
+    private var trouble = PermissionTrouble()
+    private var trial = FirstRunPermissionCard.Trial.none
+    /// Nil in a preview, so that no test shows a notification or a window.
+    var sendNotification: (() async -> Bool)?
+    var revealFox: () -> Void = {}
+    var openPage: (URL) -> Void = { Outside.open($0) }
+    var appMove: AppMove?
+    var restartMoved: ((AppMove) -> Void)?
+    private weak var moveCard: AppMoveCard?
+    private var moving = false
+    private var importFailures = [(title: String, reason: String)]()
+    private var importTruncated = false
+    /// Replaces the import of one project in a test.
+    var bringProject: ((AgentImportCandidate) async throws -> Int)?
     private var permissionSystem = ProcessInfo.processInfo.operatingSystemVersion
 
     private var permissionRows: [EnginePermissions.Row] {
@@ -156,13 +170,14 @@ enum FirstRunMeasures {
 
     func showPermissionPreview(system: OperatingSystemVersion? = nil, granted: Set<String> = [],
       control: Bool? = nil, result: String? = nil, waiting: String? = nil, superAgent: SuperAgentState? = nil,
-      notes: [String: String] = [:]
+      notes: [String: String] = [:], trouble: PermissionTrouble = PermissionTrouble()
     ) {
       guard preview else { return }
       if let system { permissionSystem = system }
       permissionState = Dictionary(uniqueKeysWithValues: granted.map { ($0, "Granted") }).merging(notes) { $1 }
       permissionsRead = true
       permissionWaiting = waiting
+      self.trouble = trouble
       controlOn = control ?? granted.contains("accessibility")
       controlAvailable = true
       testResult = result
@@ -179,6 +194,12 @@ enum FirstRunMeasures {
       let hasPermissions = app.localSetup != nil || preview
       permissionHelper = preview ? nil : app.localSetup?.permissions
       superAgentFlow = preview ? nil : app.localSetup?.superAgent
+      if !preview, app.localSetup != nil {
+        appMove = AppMove.live
+        restartMoved = app.restartMoved
+        sendNotification = { [weak app] in await app?.attention.postTest() == true }
+        revealFox = { NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL]) }
+      }
     #endif
     #if FOX_STORE
       #if FOX_STORE_ENGINE
@@ -563,9 +584,10 @@ enum FirstRunMeasures {
   #endif
 
   #if !FOX_STORE
-    func showImportPreview(_ candidates: [AgentImportCandidate], open: Bool = true, note: String = "") {
+    func showImportPreview(_ candidates: [AgentImportCandidate], open: Bool = true, note: String = "", truncated: Bool = false) {
       guard preview else { return }
       importCandidates = candidates
+      importTruncated = truncated
       workOpen = open
       importSelection = open ? Set(candidates.filter { !$0.alreadyImported }.map(\.path)) : []
       importNote = note
@@ -675,6 +697,16 @@ enum FirstRunMeasures {
     }
 
     private func permissions() -> NSView {
+      if let move = appMove, move.needed {
+        let card = AppMoveCard(style, move: move, start: { [weak self] in self?.askToMove() }, stay: { [weak self] in
+          self?.appMove = nil
+          self?.render()
+        })
+        moveCard = card
+        let scroll = FirstRunScroll(card)
+        list = scroll
+        return scroll
+      }
       let card = FirstRunPermissionCard(style, rows: permissionRows, allow: { [weak self] id in
         self?.allow(id)
       }, control: { [weak self] on in
@@ -685,6 +717,13 @@ enum FirstRunMeasures {
         self?.setSuperAgent(on)
       }, test: { [weak self] in
         self?.runPermissionTest()
+      }, reveal: { [weak self] in
+        self?.revealFox()
+      }, tryNotification: { [weak self] in
+        self?.tryNotification()
+      }, saw: { [weak self] seen in
+        self?.trial = seen ? .seen : .unseen
+        self?.showPermissions(popping: false)
       })
       permissionCard = card
       showPermissions(popping: false)
@@ -698,8 +737,53 @@ enum FirstRunMeasures {
         controlReady: preview || controlAvailable && !controlBusy,
         controlHint: permissionsRead && !controlAvailable
           ? text("Quit Fox, choose Stop everything, then open it again.") : nil,
-        waiting: permissionWaiting, plus: EnginePermissions.listNeedsPlus(permissionSystem),
+        waiting: permissionWaiting, plus: EnginePermissions.listNeedsPlus(permissionSystem), trouble: trouble, trial: trial,
         superAgent: superAgentFlow?.state ?? superAgentPreview, testing: permissionTest != nil, result: testResult, popping: popping)
+    }
+
+    /// Nothing moves before the person says yes here.
+    private func askToMove() {
+      guard let move = appMove, !moving else { return }
+      confirmMove(move) { [weak self] in self?.moveApp(move) }
+    }
+
+    /// A test replaces it, so that no window opens.
+    lazy var confirmMove: (AppMove, @escaping () -> Void) -> Void = { [weak self] move, yes in
+      guard let self, let window else { return }
+      GeneralDialog.ask(style, title: text("Move Fox to Applications?"), message: move.outcome, symbol: "folder.fill",
+        buttons: [(text("Cancel"), .cancel), (text("Move to Applications"), .primary)]) { answer in
+        if answer == 1 { yes() }
+      }.present(on: window)
+    }
+
+    func moveApp(_ move: AppMove) {
+      guard !moving else { return }
+      moving = true
+      moveCard?.show(moving: true, failed: false)
+      Task { [weak self] in
+        let done = await Task.detached { (try? move.install()) != nil }.value
+        guard let self else { return }
+        moving = false
+        moveCard?.show(moving: false, failed: !done)
+        needsLayout = true
+        if done { restartMoved?(move) }
+      }
+    }
+
+    private func tryNotification() {
+      if trial == .unseen {
+        trial = .again
+        if let row = permissionRows.first(where: { $0.id == "notifications" }), let page = URL(string: row.page) { openPage(page) }
+        return showPermissions(popping: false)
+      }
+      guard let sendNotification, trial != .sending else { return }
+      trial = .sending
+      showPermissions(popping: false)
+      Task { [weak self] in
+        let sent = await sendNotification()
+        self?.trial = sent ? .asked : .unseen
+        if self?.step == .permissions { self?.showPermissions(popping: false) }
+      }
     }
 
     private func refreshPermissions() {
@@ -799,6 +883,7 @@ enum FirstRunMeasures {
         let first = !permissionsRead
         permissionsRead = true
         permissionState = state
+        if state["notifications"] != "Granted" { trial = .none }
         if cameBack { (cameBack, permissionWaiting) = (false, nil) }
         if !preview, !controlBusy {
           controlOn = controls?.computerApproved == true
@@ -806,6 +891,10 @@ enum FirstRunMeasures {
         }
         if first { showPermissions(popping: false) }
         refreshPermissions()
+        let now = await permissionHelper.trouble()
+        guard !Task.isCancelled, step == .permissions, now != trouble else { return }
+        trouble = now
+        showPermissions(popping: false)
       }
     }
   #endif
@@ -819,12 +908,22 @@ enum FirstRunMeasures {
       card.add(FirstRunKeyCap.row(text(name), keys: keys, style: style), height: M.keyRow)
     }
     let note = style.softLabel(text("Fox sends no usage data."), 11, muted: true)
-    note.alignment = .center
-    let stack = NSStackView(views: [card, note])
+    let policy = button("Privacy Policy", .plain, height: 24) { [weak self] in self?.showPrivacy() }
+    let privacy = NSStackView(views: [note, policy])
+    privacy.spacing = 8
+    let stack = NSStackView(views: [card, privacy])
     stack.orientation = .vertical
     stack.spacing = 12
     card.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
     return stack
+  }
+
+  private func showPrivacy() {
+    #if FOX_STORE
+      StoreWelcome.privacy(style)
+    #else
+      openPage(telemetryGuide)
+    #endif
   }
 
   #if !FOX_STORE
@@ -893,6 +992,7 @@ enum FirstRunMeasures {
       let choose = button(importFailed && importCandidates == nil ? "Try again" : workOpen ? "Close list" : "Choose", height: 24) { [weak self] in
         guard let self else { return }
         importNote = ""
+        importFailures = []
         importFailed = false
         if importCandidates != nil {
           workOpen.toggle()
@@ -908,6 +1008,15 @@ enum FirstRunMeasures {
         name: text("Codex and Claude Code projects"), reason: "", trailing: choose)
       projects.hint = workState
       card.add(projects, height: M.permissionRow)
+      for failure in importFailures {
+        let label = style.softLabel(failure.title + ": " + failure.reason, 11, wraps: true)
+        label.maximumNumberOfLines = 3
+        label.toolTip = failure.reason
+        card.add(centered(label), height: 44)
+      }
+      if importTruncated {
+        card.add(centered(style.softLabel(text("Search limit reached. Some projects or chats may be missing."), 11, muted: true, wraps: true)), height: 36)
+      }
       if workOpen, !candidates.isEmpty {
         let pickable = candidates.filter { !$0.alreadyImported }
         let all = importSelection.count == pickable.count
@@ -931,7 +1040,7 @@ enum FirstRunMeasures {
       }
       let older = button("Open", height: 24) { [weak self] in
         guard let self, !importBusy else { return }
-        app?.workspace.openWorkLibrary(.importing)
+        app?.workspace.showImport(over: window)
       }
       older.isEnabled = !importBusy
       older.setAccessibilityLabel(text("Open") + ": " + text("Older chats and website exports"))
@@ -939,6 +1048,12 @@ enum FirstRunMeasures {
         name: text("Older chats and website exports"), reason: text("Also from the ChatGPT and Claude websites."),
         trailing: older), height: M.permissionRow)
       return card
+    }
+
+    private func centered(_ label: NSTextField) -> NSView {
+      let row = NSStackView(views: [label])
+      row.alignment = .centerY
+      return row
     }
 
     private func projectRow(_ candidate: AgentImportCandidate) -> NSView {
@@ -980,11 +1095,12 @@ enum FirstRunMeasures {
       let server = app?.workspace.server as? RemoteServer
       guard server != nil || searchWork != nil else { return }
       workSearch = Task { [weak self] in
-        let found = if let search = self?.searchWork { await search() } else { try? await server?.agentImportCandidates() }
+        let found = if let search = self?.searchWork { await search() } else { try? await server?.agentImportScan() }
         guard let self else { return }
         workSearch = nil
         guard importCandidates == nil else { return }
-        importCandidates = found
+        importCandidates = found?.candidates
+        importTruncated = found?.truncated == true
         if found == nil, step == .work {
           importFailed = true
           importNote = "Couldn’t look for projects."
@@ -1007,39 +1123,40 @@ enum FirstRunMeasures {
 
   #endif
 
-  private func importWork() {
+  func importWork() {
     #if !FOX_STORE
-      guard let app, let server = app.workspace.server as? RemoteServer, !importBusy,
-        let candidates = importCandidates else { return }
+      guard !importBusy, let candidates = importCandidates, let bring = bringProject ?? liveImport() else { return }
       let chosen = candidates.filter { importSelection.contains($0.path) }
+      let left = candidates.filter { !$0.alreadyImported }.count - chosen.count
       guard !chosen.isEmpty else { return }
       importBusy = true
       importFailed = false
+      importFailures = []
       importNote = "Bringing them in…"
       workOpen = false
       render()
       task = Task { [weak self] in
         guard let self else { return }
         var count = 0
-        do {
-          for candidate in chosen {
-            let existing = candidate.projectId ?? app.workspace.ownShell.projects.first { $0.path == candidate.path }?.id
-            let id = existing ?? UUID().uuidString
-            if existing == nil {
-              try await server.send(.newProject(id: id, title: candidate.title, path: candidate.path))
-            }
-            count += try await server.importAgentChats(project: id, root: candidate.path).importedCount
-            try await app.workspace.bringBack(id)
-            importedProject = importedProject ?? id
-            progress.project = importedProject
+        for candidate in chosen {
+          do {
+            count += try await bring(candidate)
             importSelection.remove(candidate.path)
-          }
-          importNote = text(count == 1 ? "1 chat is in the sidebar now." : "%d chats are in the sidebar now.")
-            .replacingOccurrences(of: "%d", with: "\(count)")
-          importCandidates = try? await server.agentImportCandidates()
-        } catch {
-          importNote = error.localizedDescription
-          importFailed = true
+          } catch { importFailures.append((candidate.title, error.localizedDescription)) }
+        }
+        let failed = importFailures.count
+        var words = failed < chosen.count ? [text(count == 1 ? "1 chat is in the sidebar now." : "%d chats are in the sidebar now.")
+          .replacingOccurrences(of: "%d", with: "\(count)")] : []
+        if failed > 0 {
+          words.append(text(failed == 1 ? "1 project did not come in." : "%d projects did not come in.").replacingOccurrences(of: "%d", with: "\(failed)"))
+        } else if left > 0 {
+          words.append(text(left == 1 ? "1 other project was found and not chosen." : "%d other projects were found and not chosen.")
+            .replacingOccurrences(of: "%d", with: "\(left)"))
+        }
+        importNote = words.joined(separator: " ")
+        if bringProject == nil, let scan = try? await (app?.workspace.server as? RemoteServer)?.agentImportScan() {
+          importCandidates = scan.candidates
+          importTruncated = scan.truncated == true
         }
         importBusy = false
         task = nil
@@ -1047,6 +1164,24 @@ enum FirstRunMeasures {
       }
     #endif
   }
+
+  #if !FOX_STORE
+    private func liveImport() -> ((AgentImportCandidate) async throws -> Int)? {
+      guard let app, let server = app.workspace.server as? RemoteServer else { return nil }
+      return { [weak self] candidate in
+        let existing = candidate.projectId ?? app.workspace.ownShell.projects.first { $0.path == candidate.path }?.id
+        let id = existing ?? UUID().uuidString
+        if existing == nil { try await server.send(.newProject(id: id, title: candidate.title, path: candidate.path)) }
+        let count = try await server.importAgentChats(project: id, root: candidate.path).importedCount
+        try await app.workspace.bringBack(id)
+        if let self, importedProject == nil {
+          importedProject = id
+          progress.project = id
+        }
+        return count
+      }
+    }
+  #endif
 
   private func fitWidth() {
     let width = min(pageWidth, max(300, bounds.width - M.sideRoom))

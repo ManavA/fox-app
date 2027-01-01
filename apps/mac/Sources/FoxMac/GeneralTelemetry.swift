@@ -163,7 +163,7 @@ final class GeneralTelemetryFleet {
   }
 }
 
-private let telemetryGuide = URL(string: "https://github.com/ManavA/fox-app/blob/main/docs/user/telemetry.md")!
+let telemetryGuide = URL(string: "https://github.com/ManavA/fox-app/blob/main/docs/user/telemetry.md")!
 
 extension Settings {
   var generalTelemetryHosts: [GeneralTelemetryHost] {

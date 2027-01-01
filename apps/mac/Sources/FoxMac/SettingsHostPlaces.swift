@@ -1200,8 +1200,8 @@ extension Settings {
       for row in EnginePermissions.rows() {
         let state = answers[row.id]
         let granted = state == "Granted"
-        host.rows.item(row.name, row.purpose, controls: state == nil || granted || setup == nil ? [] : [
-          host.button(state == "Not in the list" ? "Show again" : "Allow", for: row.name) { setup?.permissions.walk([row.id]) },
+        host.rows.item(row.name, row.purpose, controls: state == nil || granted || state == "Managed" || setup == nil ? [] : [
+          host.button(state == "Not in the list" ? "Show again" : state == "Refused" ? "Open System Settings" : "Allow", for: row.name) { setup?.permissions.walk([row.id]) },
         ], status: granted ? nil : state == "Unknown" ? "Could not check" : state == "Refused" ? state
           : EnginePermissions.hint(row, state: state, waits: false, plus: false), liveStatus: granted ? allowedMark() : nil)
       }

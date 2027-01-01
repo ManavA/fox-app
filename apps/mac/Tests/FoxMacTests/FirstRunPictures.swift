@@ -97,6 +97,10 @@ import Testing
           progress.move(to: step)
           return FirstRunPage(app, progress: progress, step: step, preview: true)
         }
+        func press(_ title: String, _ page: FirstRunPage) throws {
+          try #require(views(page).compactMap { $0 as? SoftButton }
+            .first { $0.title == NativeStrings.text(title) && !$0.isHiddenOrHasHiddenAncestor }).performClick(nil)
+        }
         func shot(_ name: String, _ view: NSView) async throws {
           window.contentView = view
           window.setContentSize(size)
@@ -128,6 +132,15 @@ import Testing
           let more = try page(.agents)
           more.showAgentPreview(try setups(ready: 2), more: true)
           try await shot("3-agents-more", more)
+          let old = try page(.agents)
+          old.showAgentPreview(try setups(ready: 2)) { model in
+            model.agents[0].tooOld = true
+            model.command = ShellCommand(node: root, entry: root, data: root, home: root.appending(path: "home"), environment: ["SHELL": "/bin/zsh"], system: [])
+          }
+          try await shot("3-agents-old-command", old)
+          let empty = try page(.agents)
+          empty.showAgentPreview([])
+          try await shot("3-agents-empty", empty)
           let system = OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 1)
           let permissions = try page(.permissions)
           permissions.showPermissionPreview(system: system)
@@ -160,6 +173,25 @@ import Testing
           try await shot("4-super-refused", permissions)
           permissions.showPermissionPreview(system: system, superAgent: .init(here: true))
           try await shot("4-super-joined", permissions)
+          permissions.showPermissionPreview(system: system, waiting: "accessibility", trouble: .init(otherCopy: "/Applications/Fox 2.app"))
+          try await shot("4-help-copy", permissions)
+          permissions.showPermissionPreview(system: system, notes: ["accessibility": "Not in the list", "microphone": "Managed", "notifications": "Refused"],
+            trouble: .init(managed: true))
+          try await shot("4-help-managed", permissions)
+          permissions.sendNotification = { true }
+          permissions.showPermissionPreview(system: system, granted: ["notifications"])
+          try await shot("4-notification", permissions)
+          try press("Send a test", permissions)
+          try await shot("4-notification-asked", permissions)
+          try press("No", permissions)
+          try await shot("4-notification-unseen", permissions)
+          let moving = try page(.permissions)
+          moving.appMove = AppMove(app: URL(filePath: "/Volumes/Fox/Fox.app"), applications: root.appending(path: "none"), writable: { _ in false }, running: { _ in false })
+          moving.render()
+          try await shot("4-move", moving)
+          moving.moveApp(try #require(moving.appMove))
+          try await Task.sleep(for: .milliseconds(400))
+          try await shot("4-move-failed", moving)
         #endif
         #if !FOX_STORE
           let work = try page(.work)
@@ -167,6 +199,13 @@ import Testing
           try await shot("5-work", work)
           work.showImportPreview(try projects())
           try await shot("5-work-list", work)
+          work.showImportPreview(try projects(), truncated: true)
+          work.bringProject = { project in
+            if project.path == (try? projects().first?.path) { throw FoxClientError.rejected("The folder is gone.") }
+            return 2
+          }
+          work.importWork()
+          try await shot("5-work-failed", work)
           try await shot("6-phone", page(.phone))
         #endif
         #if FOX_STORE

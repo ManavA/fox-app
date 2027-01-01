@@ -20,6 +20,11 @@ package struct SetupAgent: Decodable, Sendable, Identifiable {
     package let latestVersion: String?
   }
   package let versionAdvisory: VersionAdvisory?
+  package struct CompatibilityAdvisory: Decodable, Sendable {
+    package let status: String
+    package let message: String?
+  }
+  package let compatibilityAdvisory: CompatibilityAdvisory?
   package var id: String { instanceId }
 }
 

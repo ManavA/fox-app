@@ -70,6 +70,7 @@
     var docs: URL?
     var vendor: String?
     var canLogout: Bool?
+    var tooOld = false
 
     init(_ agent: SetupAgent) {
       id = agent.id
@@ -86,6 +87,7 @@
       docs = agent.setup?.documentationUrl
       vendor = agent.vendor
       canLogout = agent.auth.canLogout
+      tooOld = agent.installed && agent.compatibilityAdvisory?.status == "broken"
     }
 
     var signedIn: Bool { auth == "authenticated" }
@@ -122,11 +124,15 @@
         .compactMap { $0 }.joined(separator: ", ")
     }
 
-    var ready: Bool { enabled && found && auth == "authenticated" }
+    var ready: Bool { enabled && found && !tooOld && auth == "authenticated" }
+    @MainActor var oldVersion: String {
+      version.map { NativeStrings.format("Version %@ on this computer is too old.", $0) } ?? NativeStrings.text("The version on this computer is too old.")
+    }
     @MainActor var onboardingState: String {
       if ready { return "Ready" }
       if !enabled { return "Off" }
       if !found { return "Not set up" }
+      if tooOld { return oldVersion }
       if auth == "unauthenticated" { return "Sign in to use this agent" }
       return status
     }
@@ -159,6 +165,8 @@
     @Published var github: GitHubSetup?
     @Published var loaded = false
     @Published var githubLoaded = false
+    var command: ShellCommand?
+    @Published private(set) var commandResult: String?
     @Published var failure: String?
     @Published var focused: SetupRow?
     @Published var auth: AgentSignIn?
@@ -249,6 +257,24 @@
         failure = "Couldn’t load agents. Try again."
       } catch {}
       _ = await discovery
+    }
+
+    /// Nil when terminals have the command already, or Fox cannot set it up.
+    var commandOffer: String? {
+      if let commandResult { return commandResult }
+      guard let command, command.state == .missing, let startup = command.startup else { return nil }
+      let use = NativeStrings.text("Use fox-app from any terminal.")
+      return command.addsLine ? use + " " + NativeStrings.format("Adds one line to %@.", startup.name) : use
+    }
+    @Published private(set) var commandAdded = false
+
+    func addCommand() {
+      guard let command else { return }
+      do {
+        try command.add()
+        commandAdded = true
+        commandResult = NativeStrings.text("Open a new terminal to use fox-app.")
+      } catch { commandResult = NativeStrings.text("Fox could not add the command.") + " " + error.localizedDescription }
     }
 
     func refreshGitHub() async {
@@ -887,7 +913,7 @@
             VStack(alignment: .leading, spacing: 0) {
               if embedded {
                 ForEach(featuredAgents) { row in line(row, first: row.id == featuredAgents.first?.id) }
-                if !additionalAgents.isEmpty || model.loaded {
+                if !model.agents.isEmpty {
                   rule
                   Button {
                     moreAgents.toggle()
@@ -934,11 +960,16 @@
                 ForEach(model.agents) { row in line(row) }
                 if model.githubLoaded { line(SetupRow(github: model.github)) }
               }
+              if embedded, model.loaded, let offer = model.commandOffer { commandRow(offer) }
               if !model.loaded && model.failure == nil {
-                ProgressView(NativeStrings.text("Checking agents…")).padding()
+                ProgressView(NativeStrings.format("Checking %@…", model.computer)).padding()
               }
               if model.loaded && model.agents.isEmpty {
-                Text(NativeStrings.text("No agents are configured on this computer.")).padding()
+                VStack(alignment: .leading, spacing: 10) {
+                  Text(NativeStrings.text("No agents are configured on this computer."))
+                  Button(NativeStrings.text("Set up an agent")) { catalog = .registry }
+                }
+                .padding(embedded ? .vertical : .all)
               }
             }
             .padding(.horizontal, embedded ? 0 : 20)
@@ -1003,6 +1034,19 @@
       if embedded { content() } else { ScrollView { content().background(OverlayScrollers()) } }
     }
 
+    private func commandRow(_ offer: String) -> some View {
+      VStack(spacing: 0) {
+        rule
+        HStack(spacing: 12) {
+          Image(systemName: "terminal").font(.system(size: 16)).frame(width: 22).foregroundStyle(muted).accessibilityHidden(true)
+          Text(offer).font(words(12)).foregroundStyle(muted).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+          Spacer(minLength: 8)
+          if !model.commandAdded { Button(NativeStrings.text("Add to PATH")) { model.addCommand() } }
+        }
+        .frame(minHeight: FirstRunMeasures.agentRow)
+      }
+    }
+
     private func catalogRow(_ item: OnboardingAgentCatalog, symbol: String) -> some View {
       VStack(spacing: 0) {
         rule
@@ -1037,6 +1081,7 @@
     private func hint(_ row: SetupRow) -> String? {
       if let words = model.checks[row.id]?.words { return words }
       if row.ready { return nil }
+      if row.tooOld { return row.oldVersion }
       switch row.driver {
       case "cursor": return "Runs on Cursor. Needs a paid Grok Build plan."
       case "antigravity": return "Use Gemini models with your Google account."
@@ -1066,6 +1111,9 @@
               Text(NativeStrings.text("Ready")).font(words(12, .medium))
             }
             .foregroundStyle(Color(nsColor: model.style?.green ?? .systemGreen))
+          } else if row.tooOld {
+            Button(NativeStrings.text("Update")) { model.select(row) }.disabled(model.busy)
+              .accessibilityLabel(NativeStrings.text("Update") + ": " + row.title)
           } else {
             if row.unchecked { checkAgain(row) }
             Button(NativeStrings.text(row.found || row.driver == "cursor" ? "Sign in" : "Set up")) { model.select(row, signIn: true) }
@@ -1166,6 +1214,10 @@
           }
           if !current.enabled {
             Button(NativeStrings.text("Turn On")) { model.enable(current) }.disabled(model.busy)
+          }
+          if current.tooOld, model.review == nil {
+            SignInProblem(text: current.oldVersion + " " + NativeStrings.text("Install a newer one"))
+            installControls(current)
           }
           if let command = model.review {
             Text(NativeStrings.text("Fox will run this command in a terminal on this Mac."))
