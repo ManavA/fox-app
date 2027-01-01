@@ -43,15 +43,18 @@ extension Inspector {
     if pairs.count < reviewComments.count { workspace.report(NativeStrings.text("Comments on lines that changed stay in Changes.")) }
     guard !pairs.isEmpty else { return }
     if workspace.pageKind != .pulls { workspace.openPage(.pulls) }
-    guard let page = workspace.page as? PullRequestsPage, page.submitted(request.url),
+    guard let page = workspace.page as? PullRequestsPage, page.open(request.url, project: workspace.shell.chats.first { $0.id == chat }?.projectID),
       let view = page.details.first(where: { $0.id == page.current })?.view as? PullRequestView,
       view.isFor(request.url) else { return }
-    view.take(pairs.map(\.1))
-    draft.remove(pairs.map(\.0))
-    draft.visible?.refresh()
-    inlineDiff.needsLayout = true
-    updateBar()
-    workspace.changed?()
+    view.take(.init(base: reviewSource?.baseRef ?? baseRef) { [weak self, weak workspace] in
+      let moved = pairs.filter { draft.files.contains($0.0) }
+      draft.remove(moved.map(\.0))
+      draft.visible?.refresh()
+      self?.inlineDiff.needsLayout = true
+      self?.updateBar()
+      workspace?.changed?()
+      return moved.map(\.1)
+    })
   }
 }
 
@@ -71,10 +74,25 @@ extension PullRequestView {
     return Int(number) == link.number && repository.lowercased() == link.repository.lowercased()
   }
 
-  func take(_ comments: [ReviewDraftComment]) {
-    state.pending += comments
-    state.reviewing = true
+  /// The comments wait for the newest commit and base, so that they stand on the right lines.
+  func take(_ comments: ArrivingComments) {
+    state.arriving = comments
     choose("Code")
+    if !state.loading { load() }
+  }
+
+  func receive(_ detail: PullRequestDetail) {
+    guard let arriving = state.arriving else { return }
+    state.arriving = nil
+    if let base = arriving.base, base != detail.baseBranch,
+      base.split(separator: "/", maxSplits: 1).last.map(String.init) != detail.baseBranch
+    {
+      page.workspace?.report(said("Compare with %1$@ in Changes first, so that the lines match.", detail.baseBranch))
+      return
+    }
+    state.pending += arriving.take()
+    state.reviewing = state.reviewing || !state.pending.isEmpty
+    keepReview()
     diff?.needsLayout = true
   }
 

@@ -575,9 +575,12 @@ extension Workspace {
       return PageSource(id: place.id, name: place.name, host: host)
     }
   }
-  var pageCache: PageCache? {
+  var pageCache: PageCache? { pageFolder(.cachesDirectory) }
+  /// Words of the person that were not sent yet. macOS may empty the cache, so they have their own place.
+  var pageDrafts: PageCache? { pageFolder(.applicationSupportDirectory) }
+  private func pageFolder(_ place: FileManager.SearchPathDirectory) -> PageCache? {
     guard live, let id = owner?.destination?.environmentID,
-      let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+      let folder = FileManager.default.urls(for: place, in: .userDomainMask).first else { return nil }
     let safe = id.filter { $0.isLetter || $0.isNumber || $0 == "-" }
     return PageCache(folder: folder.appending(path: (Bundle.main.bundleIdentifier ?? "Fox") + "/pages/" + safe))
   }

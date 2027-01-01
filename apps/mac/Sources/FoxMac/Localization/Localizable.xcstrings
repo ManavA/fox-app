@@ -1,6 +1,30 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Compare with %1$@ in Changes first, so that the lines match.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Vergleiche in Änderungen zuerst mit %1$@, damit die Zeilen übereinstimmen."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Compara primero con %1$@ en Cambios para que las líneas coincidan."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Comparez d’abord avec %1$@ dans Changements pour que les lignes correspondent."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "行が一致するように、先に「変更」で %1$@ と比較してください。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "줄이 일치하도록 먼저 변경 사항에서 %1$@와 비교하세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Najpierw porównaj z %1$@ w Zmianach, aby wiersze się zgadzały."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Compare primeiro com %1$@ em Alterações para que as linhas coincidam."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Сначала сравните с %1$@ в «Изменениях», чтобы строки совпадали."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Jämför först med %1$@ i Ändringar så att raderna stämmer."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "请先在“更改”中与 %1$@ 比较，以便行号一致。"}}
+    } },
+    "The pull request could not be loaded. Your comments are still in Changes.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Der Pull Request konnte nicht geladen werden. Deine Kommentare sind noch in Änderungen."}},
+      "es": {"stringUnit": {"state": "translated", "value": "No se pudo cargar la pull request. Tus comentarios siguen en Cambios."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Impossible de charger la pull request. Vos commentaires sont toujours dans Changements."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "プルリクエストを読み込めませんでした。コメントは「変更」に残っています。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "풀 리퀘스트를 불러오지 못했습니다. 댓글은 변경 사항에 그대로 있습니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Nie udało się wczytać pull requesta. Twoje komentarze są nadal w Zmianach."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Não foi possível carregar o pull request. Seus comentários ainda estão em Alterações."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Не удалось загрузить запрос на слияние. Ваши комментарии остались в «Изменениях»."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Pull requesten kunde inte läsas in. Dina kommentarer finns kvar i Ändringar."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "无法加载拉取请求。你的评论仍在“更改”中。"}}
+    } },
     "Comments on lines that changed stay in Changes.": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Kommentare zu geänderten Zeilen bleiben in Änderungen."}},
       "es": {"stringUnit": {"state": "translated", "value": "Los comentarios en líneas que cambiaron se quedan en Cambios."}},

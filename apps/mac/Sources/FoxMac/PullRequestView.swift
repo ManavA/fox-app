@@ -3,8 +3,11 @@ import FoxKit
 
 struct PageCheckout: Decodable, Sendable { let branch: String; let worktreePath: String? }
 
-struct ReviewDraftComment: Equatable {
-  let id = UUID()
+/// The comments of a review that was not sent yet, with the commit they were written on.
+struct KeptReview: Codable { let head: String?; let comments: [ReviewDraftComment] }
+
+struct ReviewDraftComment: Codable, Equatable {
+  var id = UUID()
   let path: String
   let anchor: String
   let position: JSONValue
@@ -48,6 +51,14 @@ struct ReviewDraftComment: Equatable {
   var loaded: Date?
   var loading = false
   var sending = false
+  /// Comments from Changes that wait for the newest state of the pull request.
+  var arriving: ArrivingComments?
+}
+
+struct ArrivingComments {
+  let base: String?
+  /// Takes them out of Changes at the moment they arrive.
+  let take: () -> [ReviewDraftComment]
 }
 
 final class PullRequestView: PageDetail {
@@ -86,11 +97,22 @@ final class PullRequestView: PageDetail {
       object: body.contentView)
     if let saved: PullRequestDetail = page.cache?.load(cacheName) { state.detail = saved }
     if let saved: PullRequestActivity = page.cache?.load(cacheName + "-talk") { state.activity = saved }
+    if let kept: KeptReview = reviews?.load(reviewName), !kept.comments.isEmpty {
+      state.pending = kept.comments
+      state.reviewing = true
+      if state.detail?.headSha != kept.head { state.reviewHead = kept.head }
+    }
     rebuild()
   }
   required init?(coder: NSCoder) { fatalError() }
 
   private var cacheName: String { "pull-" + key.map { $0.isLetter || $0.isNumber ? String($0) : "-" }.joined() }
+
+  private var reviewName: String { cacheName + "-review" }
+  private var reviews: PageCache? { page.workspace?.pageDrafts ?? page.cache }
+  func keepReview() {
+    reviews?.save(KeptReview(head: state.reviewHead ?? state.detail?.headSha, comments: state.pending), as: reviewName)
+  }
 
   override func adopt(_ old: PageDetail) {
     guard let old = old as? PullRequestView else { return }
@@ -130,11 +152,17 @@ final class PullRequestView: PageDetail {
         if let old = view.state.detail?.headSha, let new = next.headSha, old != new {
           if view.state.reviewing || !view.state.pending.isEmpty { view.state.reviewHead = view.state.reviewHead ?? old } else { view.clearDiff() }
         }
+        if view.state.reviewHead == next.headSha { view.state.reviewHead = nil }
         view.state.detail = next
+        view.receive(next)
         view.page.cache?.save(next, as: view.cacheName)
       } catch {
         guard !Task.isCancelled else { return }
         view.state.problem = pageMessage(error)
+        if view.state.arriving != nil {
+          view.state.arriving = nil
+          view.page.workspace?.report(NativeStrings.text("The pull request could not be loaded. Your comments are still in Changes."))
+        }
       }
       view.state.loading = false
       view.rebuild()
@@ -361,6 +389,7 @@ final class PullRequestView: PageDetail {
         PageControl(s, "Load new commits") { [weak self] in
           guard let self else { return }
           state.reviewHead = nil
+          keepReview()
           clearDiff()
           rebuild()
           if state.tab == "Code" { loadDiff() }
@@ -653,6 +682,7 @@ final class PullRequestView: PageDetail {
     let view = latest
     state.pending.removeAll(where: sent.contains)
     state.reviewing = !state.pending.isEmpty
+    keepReview()
     if state.pending.isEmpty, state.reviewHead != nil {
       state.reviewHead = nil
       view.clearDiff()
@@ -1216,6 +1246,7 @@ final class PullRequestView: PageDetail {
   func remark(_ path: String, _ old: Bool, _ lines: [ChangesInlineDiff.Line], _ words: String) -> Bool {
     guard let comment = ReviewDraftComment(path, old: old, lines, words) else { return false }
     state.pending.append(comment)
+    keepReview()
     diff?.needsLayout = true
     rebuild()
     return true
@@ -1231,6 +1262,7 @@ final class PullRequestView: PageDetail {
       box.add(PageFlow([s.label("Pending. Sent when you submit the review", -2, s.amber),
         PageControl(s, "Discard this comment", look: .quiet) { [weak self] in
           self?.state.pending.removeAll { $0.id == one.id }
+          self?.keepReview()
           self?.diff?.needsLayout = true
           self?.rebuild()
         }], gap: 8), gap: 6)

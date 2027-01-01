@@ -45,6 +45,7 @@ import Testing
     choice.run?()
     let page = try #require(app.workspace.page as? PullRequestsPage)
     let view = try #require(page.details.first?.view as? PullRequestView)
+    try await ChangesBarTests.settle { !view.state.pending.isEmpty }
     #expect(view.state.pending.map(\.body) == ["Sort by name.", "Keep the brace."])
     #expect(view.state.pending[0].position == .object(["kind": .string("added"), "newLine": .number(12)]))
     #expect(view.state.pending[0].start == .object(["kind": .string("added"), "newLine": .number(11)]))
@@ -78,7 +79,7 @@ import Testing
     panel.addCommentsToReview()
     let page = try #require(app.workspace.page as? PullRequestsPage)
     let view = try #require(page.details.first?.view as? PullRequestView)
-    try await ChangesBarTests.settle { view.state.detail != nil }
+    try await ChangesBarTests.settle { !view.state.pending.isEmpty }
     for verdict in ["comment", "request-changes", "approve"] {
       view.state.verdict = verdict
       view.state.editors["review"] = nil
@@ -102,6 +103,7 @@ import Testing
     w.apply(preferences)
     try await ChangesBarTests.settle { ((w.page as? PullRequestsPage)?.details.first?.view as? PullRequestView)?.diff != nil }
     let after = try #require((w.page as? PullRequestsPage)?.details.first?.view as? PullRequestView)
+    try await ChangesBarTests.settle { !after.state.pending.isEmpty }
     #expect(after.state.pending.count == 1 && !after.state.diffLoading)
   }
 
@@ -200,6 +202,70 @@ import Testing
     try await Task.sleep(for: .milliseconds(100))
     let after = try #require(view(stage.0))
     #expect(after.state.problem == nil && after.state.problems["activity"] == nil)
+    await host.hold([])
+  }
+
+  @Test func theCommentsOfAReviewOutliveItsTab() async throws {
+    let stage = try await Self.stage()
+    defer { stage.0.main.close() }
+    _ = try await reviewed(stage)
+    let page = try #require(stage.0.workspace.page as? PullRequestsPage), key = try #require(page.current)
+    page.closeDetail(key)
+    await stage.2.push("bbbbbbbb2222")
+    page.open(key)
+    let after = try #require(view(stage.0))
+    #expect(after.state.pending.map(\.body) == ["Sort by name."] && after.state.reviewing)
+    try await ChangesBarTests.settle { after.state.detail?.headSha == "bbbbbbbb2222" }
+    #expect(after.state.reviewHead == "aaaaaaaa1111", "They were written on the older commit.")
+  }
+
+  @Test func freshCommentsBelongToTheNewestCommit() async throws {
+    let (app, panel, host) = try await Self.stage()
+    defer { app.main.close() }
+    try Self.comment(panel, 13...13, "First look.")
+    app.workspace.openPage(.pulls)
+    let page = try #require(app.workspace.page as? PullRequestsPage)
+    #expect(page.submitted("https://github.com/sample/trail-map/pull/3000"))
+    try await ChangesBarTests.settle { self.view(app)?.state.detail != nil && self.view(app)?.state.loading == false }
+    await host.push("bbbbbbbb2222")
+    panel.addCommentsToReview()
+    try await ChangesBarTests.settle { self.view(app)?.state.pending.isEmpty == false }
+    let after = try #require(view(app))
+    #expect(after.state.detail?.headSha == "bbbbbbbb2222" && after.state.reviewHead == nil)
+  }
+
+  @Test func anotherBaseKeepsTheCommentsInChanges() async throws {
+    let (app, panel, _) = try await Self.stage()
+    defer { app.main.close() }
+    try Self.comment(panel, 11...11, "Sort by name.")
+    panel.reviewSource = try JSONDecoder().decode(ReviewPatchSource.self, from: Data(
+      #"{"kind":"branch-range","baseRef":"origin/develop","diff":"","truncated":false,"files":[]}"#.utf8))
+    panel.addCommentsToReview()
+    try await ChangesBarTests.settle { self.view(app)?.state.detail != nil }
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(view(app)?.state.pending.isEmpty == true && panel.reviewComments.count == 1)
+  }
+
+  @Test func aPullRequestThatDoesNotLoadKeepsTheCommentsInChanges() async throws {
+    let (app, panel, host) = try await Self.stage()
+    defer { app.main.close() }
+    await host.refuse("pullRequests.detail", "Offline")
+    try Self.comment(panel, 11...11, "Sort by name.")
+    panel.addCommentsToReview()
+    try await ChangesBarTests.settle { self.view(app)?.state.problem != nil }
+    #expect(view(app)?.state.pending.isEmpty == true && panel.reviewComments.count == 1)
+  }
+
+  @Test func theProjectOfTheChatOpensItsPullRequest() async throws {
+    let (app, panel, host) = try await Self.stage()
+    defer { app.main.close() }
+    let w = app.workspace
+    await host.hold(["pullRequests.list"])
+    w.update(.init(projects: [Project(id: "other", name: "trail-map", path: "/sample/other"), Project(id: "trail", name: "Maps", path: "/sample/project")],
+      chats: w.shell.chats))
+    try Self.comment(panel, 11...11, "Sort by name.")
+    panel.addCommentsToReview()
+    #expect(view(app)?.ref["projectId"] == .string("trail"))
     await host.hold([])
   }
 }
