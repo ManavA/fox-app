@@ -21,6 +21,7 @@ extension Application {
     let same = workspace.providers.offersSame(as: list)
     workspace.providers = list
     if !list.isEmpty { workspace.awaitsAgents = false }
+    (preferences as? SettingsWindow)?.settings.refreshAgentAvailability()
     guard !same else { return showTightLimits() }
     children.forEach(sync)
     if workspace.hasShell { workspace.displayTab() }

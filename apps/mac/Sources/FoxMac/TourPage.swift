@@ -230,7 +230,7 @@ import AppKit
       button("New project") { [weak self] in self?.tour.startWork { $0.showNewProject() } },
       button("Open a folder") { [weak self] in self?.tour.startWork { $0.openDraftFolder() } },
     ]
-    if tour.needsAgent { others.append(button("Connect an agent") { [weak self] in self?.tour.connectAgent() }) }
+    if tour.needsAgent { others.append(button("Open agent settings") { [weak self] in self?.tour.connectAgent() }) }
     let close = button("Close", .plain) { [weak self] in self?.tour.finish() }
     for view in [picture, heading, line, more, close] + others { body.addSubview(view) }
     fits = { [weak self] width in

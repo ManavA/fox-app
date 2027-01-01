@@ -50,7 +50,7 @@ When you choose to install a downloaded update, Fox waits for work that a restar
 
 A computer that still runs an older version of Fox cannot wait: updating it stops its agents. A background service from an older version switches only when you choose **Update now**.
 
-Provider updates are separate. Open **Settings → Providers**, select a provider, and use **Update** when available.
+Provider updates are separate. Open **Settings → Agents & accounts**, select a provider, and use **Update** when available.
 
 ## Continue chats after restarts
 

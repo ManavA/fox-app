@@ -169,7 +169,8 @@ extension Settings {
       }
     let staleEnvironment = state.environment != nil && !targets.contains { $0.id == state.environment }
     if single {
-      let stale = page == .scheduling && staleEnvironment
+      let exactAgent = page == .agents && hostState.exactProviderEnvironment == state.environment
+      let stale = staleEnvironment && (page == .scheduling || exactAgent)
       let options = targets.map {
         ProjectScopeChoice.Option(title: $0.label, detail: $0.address ?? $0.id, offline: $0.host == nil)
       } + (stale ? [.init(title: "Unavailable selection", offline: true)] : [])

@@ -6,7 +6,7 @@ Run Grok Build locally in Fox through the bundled Cursor SDK.
 
 - **Node.js 22.13+** on that computer.
 - A **paid Grok Build plan** via browser sign-in or an API key.
-- Choose **Sign in** next to Grok Build on the Welcome page or in **Settings → Providers**. It turns Grok Build on and opens a sign-in page at `cursor.com` (works on other computers and configured mobile instances too). To use a key, open **Settings → Providers → Grok Build** and choose **Use API key**.
+- Choose **Sign in** next to Grok Build on the Welcome page or in **Settings → Agents & accounts**. It turns Grok Build on and opens a sign-in page at `cursor.com` (works on other computers and configured mobile instances too). To use a key, open **Settings → Agents & accounts → Grok Build** and choose **Use API key**.
 
 Each Grok Build instance keeps its own login separate from the desktop app and CLI. An API key replaces browser sign-in until you remove it. **Switch account** or **Sign out** stops running chats for that instance while keeping history (to revoke a key early, delete it in your account dashboard).
 

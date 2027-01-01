@@ -705,7 +705,7 @@ extension FixtureServer: FolderCopyHost {
   w.tabs.insert(.pane(.chat("a")))
   w.displayTab()
   w.focus(.chat("a"))
-  (w.panes[.chat("a")]?.content as? Conversation)?.openAgentSettings?()
+  (w.panes[.chat("a")]?.content as? Conversation)?.openAgentSettings?(nil)
   #expect(app.firstRun != nil)
   app.closeFirstRun(project: nil)
   #expect(app.main.contentView === w && w.selected == .chat("a") && w.tabs.ids.count == 1)

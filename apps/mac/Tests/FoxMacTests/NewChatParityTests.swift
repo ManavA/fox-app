@@ -434,7 +434,7 @@ extension NewChatParityTests {
     workspace.connected = true
     chat.online = true
     var opened = 0
-    chat.openAgentSettings = { opened += 1 }
+    chat.openAgentSettings = { _ in opened += 1 }
     chat.configureModels([], nil)
     chat.refresh()
     let way = "Set up agents with Fox on the computer that runs them."
@@ -453,7 +453,7 @@ extension NewChatParityTests {
     AgentSignInWindow.present = { chat, _ in shown.append(chat.id) }
     defer { AgentSignInWindow.present = present }
     chat.online = true
-    chat.openAgentSettings = { Issue.record("The first page cannot set up an agent.") }
+    chat.openAgentSettings = { _ in Issue.record("The first page cannot set up an agent.") }
     chat.configureModels([], nil)
     chat.refresh()
     let way = "This edition sets up Codex on this Mac. Other agents run on a connected computer."
@@ -464,33 +464,24 @@ extension NewChatParityTests {
     let claude = try JSONDecoder().decode([Provider].self, from: Data(#"[{"status":"warning","instanceId":"claudeAgent","driver":"claudeAgent","displayName":"Claude","enabled":true,"installed":true,"auth":{"status":"unauthenticated"},"models":[]}]"#.utf8))
     chat.configureModels(claude, .init(instanceId: "claudeAgent", model: "opus"))
     chat.refresh()
-    #expect(chat.notice.notice?.text == "Claude is signed out. " + way && chat.notice.notice?.actions.isEmpty == true)
+    #expect(chat.notice.notice?.text == "Claude is signed out. " + way)
+    #expect(chat.notice.notice?.actions.map(\.title) == ["Open agent settings"])
   }
 
-  @Test(arguments: [(false, "Set up"), (true, "Sign in")])
-  func codexOfThisMacIsSetUpInItsOwnPage(_ installed: Bool, _ title: String) throws {
+  @Test
+  func codexOpensItsAccountSettings() throws {
     let (app, chat) = try twoPlaces([trail], local: true)
     defer { app.main.close() }
     var shown = [String]()
-    let present = AgentSignInWindow.present
-    AgentSignInWindow.present = { chat, _ in shown.append(chat.id) }
-    defer { AgentSignInWindow.present = present }
     chat.online = true
-    chat.configureModels(try agent(installed), .init(instanceId: "codex", model: "gpt-5.4"))
+    let agents = try agent(true)
+    chat.configureModels(agents, .init(instanceId: "codex", model: "gpt-5.4"))
     chat.refresh()
-    chat.openAgentSettings = { Issue.record("The first page cannot set up an agent.") }
-    #expect(chat.notice.notice?.actions.map(\.title) == [title])
+    chat.openAgentSettings = { if let id = $0 { shown.append(id) } }
+    #expect(chat.notice.notice?.actions.map(\.title) == ["Open agent settings"])
     chat.notice.notice?.actions.first?.run()
-    #expect(shown == [chat.id])
-    #expect(chat.modelPicker().signsIn(try #require(try agent(true).first)))
-
-    chat.moveComposer(to: "desk", matching: trail)
-    let desk = try #require(app.workspace.focused)
-    #expect(desk.id == ComputerID.join("desk", chat.id))
-    desk.online = true
-    desk.configureModels(try agent(installed), .init(instanceId: "codex", model: "gpt-5.4"))
-    desk.refresh()
-    #expect(desk.notice.notice?.actions.isEmpty == true && desk.notice.notice?.text.hasSuffix("with Fox on that computer, or choose another agent.") == true)
+    #expect(shown == ["codex"])
+    #expect(chat.modelPicker().signsIn(try #require(agents.first)))
   }
   #endif
   #else
@@ -507,25 +498,26 @@ extension NewChatParityTests {
     chat.online = true
     chat.configureModels(workspace.providers, .init(instanceId: "codex", model: "gpt-5.4"))
     chat.replaceComposerPrompt("Draw the legend.")
-    var opened = 0
-    chat.openAgentSettings = { opened += 1 }
+    var opened = [String?]()
+    chat.openAgentSettings = { opened.append($0) }
     chat.refresh()
     #expect(chat.notice.notice?.text == "Codex is not set up" && !chat.send.isEnabled)
     let setup = try #require(chat.notice.notice?.actions.first)
     #expect(setup.title == "Set up")
     setup.run()
-    #expect(opened == 1 && chat.draft.text == "Draw the legend.")
+    #expect(opened == ["codex"] && chat.draft.text == "Draw the legend.")
     try agent(true, "unauthenticated")
     chat.configureModels(workspace.providers, chat.draft.selection)
     chat.refresh()
-    #expect(chat.notice.notice?.text == "Codex is signed out" && chat.notice.notice?.actions.first?.title == "Sign in")
+    #expect(chat.notice.notice?.text == "Codex is signed out" && chat.notice.notice?.actions.first?.title == "Open agent settings")
     chat.notice.notice?.actions.first?.run()
-    #expect(opened == 2)
+    #expect(opened == ["codex", "codex"])
+    chat.modelPicker().signIn?(try #require(workspace.providers.first))
     workspace.providers = []
     chat.configureModels([], chat.draft.selection)
-    #expect(!chat.chooseAgent.isHidden && chat.chooseAgent.title == "Set up an agent")
+    #expect(!chat.chooseAgent.isHidden && chat.chooseAgent.title == "Open agent settings")
     chat.chooseAgent.performClick(nil)
-    #expect(opened == 3)
+    #expect(opened == ["codex", "codex", "codex", "codex"])
   }
   #endif
 }

@@ -82,6 +82,11 @@ struct SettingsWordsTests {
     #expect(missing.isEmpty, Comment(rawValue: "\n" + missing.sorted().joined(separator: "\n")))
   }
 
+  @Test(arguments: ["providers", "login", "sign in", "account"])
+  func accountSettingsAreSearchable(_ query: String) {
+    #expect(Settings.searchResults(query).contains { $0.page == .agents && $0.title == "Agents & accounts" })
+  }
+
   @Test func everyShortcutNameIsPlainAndTranslated() throws {
     let url = try #require(AppResources.url("Localizable", "xcstrings"))
     let catalog = try JSONDecoder().decode(Catalog.self, from: Data(contentsOf: url))

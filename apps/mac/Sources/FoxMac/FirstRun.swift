@@ -214,6 +214,10 @@ enum FirstRunMeasures {
       if permissionCard?.rows.map(\.name) == permissionRows.map(\.name) { refreshPermissions() } else { render() }
     }
   #endif
+  #if FOX_STORE_ENGINE
+    private var storeAgentSetup: StoreSignIn?
+  #endif
+
 
   init(_ app: Application, progress: FirstRunProgress, step: Step? = nil, preview: Bool = false) {
     self.app = app
@@ -685,11 +689,12 @@ enum FirstRunMeasures {
       guard preview else { return }
       let model = AgentSetupModel(server: nil)
       model.style = style
+      model.hidePrivateDetails = app?.workspace.p.broadcastMode == true
       model.agents = rows.map(SetupRow.init)
       model.loaded = true
       model.expandMoreAgents = more
-      readyAgentCount = model.agents.filter(\.ready).count
       prepare(model)
+      readyAgentCount = model.agents.filter(\.ready).count
       previewAgents = model
       render()
     }
@@ -719,7 +724,16 @@ enum FirstRunMeasures {
     let card = SoftCard(style)
     #if FOX_STORE_ENGINE
       if app?.destination?.local == true {
-        let signIn = StoreSignIn(style, server: app?.workspace.server as? RemoteServer)
+        let hidden = app?.workspace.p.broadcastMode == true
+        let signIn = storeAgentSetup ?? StoreSignIn(style, server: app?.workspace.server as? RemoteServer,
+          hidePrivateDetails: hidden)
+        storeAgentSetup = signIn
+        signIn.configure(hidePrivateDetails: hidden, canEdit: true)
+        signIn.changed = { [weak self] signedIn in
+          guard let self, step == .agents else { return }
+          readyAgentCount = signedIn ? 1 : 0
+          sentence?.stringValue = stepDescription
+        }
         card.add(signIn)
         return card
       }
@@ -1084,7 +1098,7 @@ enum FirstRunMeasures {
           String(importCandidates.filter { !$0.alreadyImported }.count))
       }
       if importCandidates.isEmpty, needsImportAgent {
-        return text("Turn on Codex or Claude Code in Settings, under Providers, to import from it.")
+        return text("Turn on Codex or Claude Code under Settings → Agents & accounts to import from it.")
       }
       return importCandidates.isEmpty ? text("No projects found in Codex or Claude Code history.")
         : count(importCandidates.count, "1 project found", "%d projects found")

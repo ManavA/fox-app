@@ -7,7 +7,7 @@ struct ProviderSummary {
   let installed, enabled, signedIn, ready, canInstall: Bool
   let docs: URL?
 
-  init(_ value: JSONValue) {
+  init(_ value: JSONValue, hidePrivateDetails: Bool = false) {
     id = value["instanceId"]?.string ?? ""
     driver = value["driver"]?.string ?? id
     name = value["displayName"]?.string ?? Self.names[driver] ?? driver
@@ -22,7 +22,7 @@ struct ProviderSummary {
     docs = value["setup"]?["documentationUrl"]?.string.flatMap(URL.init)
     version = (value["installedVersion"]?.string ?? value["version"]?.string).map { $0.hasPrefix("v") ? $0 : "v" + $0 }
     let message = value["message"]?.string
-    let method = auth?["label"]?.string.map { " · " + $0 } ?? ""
+    let method = hidePrivateDetails ? "" : auth?["label"]?.string.map { " · " + $0 } ?? ""
     if !enabled { (headline, detail) = ("Off", message ?? "Turn this provider on to use it in new chats.") }
     else if value["availability"]?.string == "unavailable" {
       (headline, detail) = ("Unavailable", value["unavailableReason"]?.string ?? message ?? "The provider failed its startup checks.")
@@ -159,8 +159,9 @@ extension Settings {
     let rows = host.rows
     let editable = host.can("providers:manage")
     let raw = host.config["providers"]?.elements ?? []
-    let providers = raw.map(ProviderSummary.init)
-    let selected = providers.first { $0.id == hostState.provider } ?? providers.first
+    let providers = raw.map { ProviderSummary($0, hidePrivateDetails: workspace.p.broadcastMode == true) }
+    let selected = providers.first { $0.id == hostState.provider }
+      ?? (hostState.requiresExactProvider ? nil : providers.first)
     let checked = raw.compactMap { settingsDate($0["checkedAt"]?.string) }.max()
       .flatMap { settingsRelativeDate($0.ISO8601Format()) }
     let bar = SettingsActions([
@@ -171,7 +172,7 @@ extension Settings {
         self?.addProvider(host, drivers: providers)
       },
     ])
-    rows.section("Providers", subtitle: checked.map { NativeStrings.format("Checked %@", $0) }, headerAction: bar)
+    rows.section("Agents & accounts", subtitle: checked.map { NativeStrings.format("Checked %@", $0) }, headerAction: bar)
     if providers.isEmpty {
       rows.item(host.waiting ? "Reading providers…" : "No providers reported")
     } else {
@@ -183,6 +184,8 @@ extension Settings {
     }
     if let provider = selected, let value = raw.first(where: { $0["instanceId"]?.string == provider.id }) {
       providerDetail(host, provider, value, editable: editable)
+    } else if hostState.requiresExactProvider, !host.waiting, !providers.isEmpty {
+      rows.item("Unavailable")
     }
     serviceRows(host, Self.usageSources, editable: editable)
     serviceRows(host, Self.textGenerators, editable: editable)
@@ -229,6 +232,11 @@ extension Settings {
       }])
     var next: [NSView] = []
     var checking: String?
+    #if FOX_STORE_ENGINE
+      let builtInCodex = id == "codex" && host.isThisMac && host.target?.server is RemoteServer
+    #elseif FOX_STORE
+      let builtInCodex = false
+    #endif
     if let docs = provider.docs {
       next.append(host.button("Open guide", for: provider.name) { Outside.open(docs) })
     }
@@ -247,22 +255,94 @@ extension Settings {
             self?.agentSetup(server)?.model.checkAccount(row)
           }]
         }
-        next.append(host.button(provider.installed ? row.actionTitle : "Set up", for: provider.name, enabled: editable) { [weak self] in
-          self?.manageSetup(row, server: server, computer: host.target?.label)
+        if row.canSignOut {
+          if row.canAuthenticate {
+            next.append(host.button("Switch account", for: provider.name, enabled: editable) { [weak self] in
+              self?.manageSetup(row, server: server, computer: host.target?.label, question: .switchAccount)
+            })
+          }
+          next.append(host.button("Sign out", for: provider.name, enabled: editable, destructive: true) { [weak self] in
+            self?.manageSetup(row, server: server, computer: host.target?.label, question: .signOut)
+          })
+        } else {
+          next.append(host.button(provider.installed ? row.actionTitle : "Set up", for: provider.name, enabled: editable) { [weak self] in
+            self?.manageSetup(row, server: server, computer: host.target?.label)
+          })
+        }
+      }
+    #else
+      if !builtInCodex, provider.signedIn, let agent = value.decode(SetupAgent.self),
+        let target = host.target, let remote = target.server as? RemoteServer, agent.auth.canLogout == true {
+        next.append(host.button("Sign out", for: provider.name, enabled: editable, destructive: true) { [weak self] in
+          let title = NativeStrings.format("Sign out of %@?", provider.name)
+          let impact = NativeStrings.text("This stops running chats that share this sign-in. Chat history is kept.")
+          let program = ["claudeAgent": "Claude Code", "codex": "Codex", "githubCopilot": "Copilot"][provider.driver]
+          let warning = program.map {
+            NativeStrings.format("This may also sign you out of %@ in the command line on %@.", $0, target.label)
+          }
+          host.confirm(title, [impact, warning].compactMap { $0 }.joined(separator: "\n\n"), "Sign out") {
+            self?.hostMutation(rows) { [weak self] in
+              guard let current = self?.projectTargets.first(where: { $0.id == target.id }),
+                current.server as? RemoteServer === remote else {
+                throw FoxClientError.rejected(NativeStrings.text("Computer disconnected"))
+              }
+              guard current.permissions.contains("providers:manage") else {
+                throw FoxClientError.rejected(NativeStrings.text("This device may only read here."))
+              }
+              try await remote.signOutAgent(id)
+              try? await remote.refreshSetupAgent(id)
+            }
+          }
         })
       }
     #endif
-    if provider.enabled {
+    if provider.enabled || provider.signedIn {
       if !provider.installed, provider.canInstall, next.count < 2 {
         next.append(host.button("Install", for: provider.name, enabled: editable) {
           host.call("provider.install.start", ["instanceId": .string(id)])
         })
       }
+      let account = workspace.p.broadcastMode == true ? nil : value["auth"]?["email"]?.string
+      var accountDetail = account ?? NativeStrings.text("Signed in")
+      #if !FOX_STORE
+        if let agent = value.decode(SetupAgent.self) {
+          let row = SetupRow(agent)
+          let guidance = row.usesGitHubLogin ? "GitHub manages this sign-in. Switch accounts in GitHub."
+            : row.canSignOut ? nil : row.hasKeyAccount ? "Remove or replace the API key to switch accounts."
+            : "Manage this sign-in in the agent’s command line."
+          if let guidance { accountDetail += " · " + NativeStrings.text(guidance) }
+        }
+        let signInHelp = "Sign in, or use an API key."
+      #else
+        let elsewhere = "Set up agents with Fox on the computer that runs them."
+        if !builtInCodex, let agent = value.decode(SetupAgent.self) {
+          let guidance = provider.driver == "githubCopilot" && agent.auth.canLogout == false
+            ? "GitHub manages this sign-in. Switch accounts in GitHub."
+            : agent.auth.usesAPIKey ? "Remove or replace the API key to switch accounts." : elsewhere
+          accountDetail += " · " + NativeStrings.text(guidance)
+        }
+        let signInHelp = builtInCodex ? "Sign in, or use an API key." : elsewhere
+      #endif
       rows.item(provider.installed ? "Account" : NativeStrings.format("Set up %@", provider.name),
         checking ?? (!provider.installed ? "Install the command on this computer, then sign in."
-          : provider.signedIn ? value["auth"]?["email"]?.string ?? "" : "Sign in, or use an API key."),
+          : provider.signedIn ? accountDetail : signInHelp),
         controls: next)
     }
+    #if FOX_STORE_ENGINE
+      if builtInCodex, let server = host.target?.server as? RemoteServer {
+        let hidden = workspace.p.broadcastMode == true
+        let signIn: StoreSignIn
+        if let known = hostState.storeSignIn, known.server === server {
+          signIn = known
+          signIn.configure(hidePrivateDetails: hidden, canEdit: editable)
+        } else {
+          signIn = StoreSignIn(workspace.s, server: server, hidePrivateDetails: hidden, canEdit: editable)
+          hostState.storeSignIn = signIn
+        }
+        signIn.changed = { [weak rows] _ in rows?.needsLayout = true }
+        rows.block(signIn)
+      }
+    #endif
     if let latest = Self.updateOffer(value) {
       rows.item("Update available", latest, controls: [host.button("Update", for: provider.name, enabled: editable) {
         host.call("server.updateProvider", ["provider": .string(driver), "instanceId": .string(id)]
@@ -526,7 +606,7 @@ extension Settings {
       }
     }
     let answer = host.answer("fox.agents")
-    let providers = (host.config["providers"]?.elements ?? []).map(ProviderSummary.init)
+    let providers = (host.config["providers"]?.elements ?? []).map { ProviderSummary($0, hidePrivateDetails: workspace.p.broadcastMode == true) }
     let foxdb = ["fox": "FoxDB on", "hints": "FoxDB context only", "settings": "FoxDB from Fox settings", "own": "Own FoxDB",
       "off": "FoxDB off", "missing": "FoxDB missing", "broken": "FoxDB unavailable", "away": "FoxDB folder missing",
       "external": "Own OpenCode server"]
@@ -647,9 +727,10 @@ extension Settings {
       return check.words.map { NativeStrings.text($0) }
     }
 
-    func manageSetup(_ row: SetupRow, github: GitHubSetup? = nil, server chosen: RemoteServer? = nil, computer: String? = nil) {
+    func manageSetup(_ row: SetupRow, github: GitHubSetup? = nil, server chosen: RemoteServer? = nil, computer: String? = nil,
+      question: AgentSetupModel.Question? = nil) {
       guard workspace.live, let server = chosen ?? workspace.server as? RemoteServer else { return }
-      agentSetup(server)?.manage(row, github: github, computer: computer)
+      agentSetup(server)?.manage(row, github: github, computer: computer, question: question)
     }
   #endif
 }
@@ -686,7 +767,7 @@ final class ProviderTabs: Surface {
     }
     setAccessibilityElement(true)
     setAccessibilityRole(.radioGroup)
-    setAccessibilityLabel(NativeStrings.text("Providers"))
+    setAccessibilityLabel(NativeStrings.text("Agents & accounts"))
   }
 
   required init?(coder: NSCoder) { fatalError() }

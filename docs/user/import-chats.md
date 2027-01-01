@@ -13,7 +13,7 @@ Fox copies your chats. It never changes the originals. Imported chats keep their
 
 ## Codex and Claude Code
 
-Fox reads the chats saved on the computer you import to, including those from the Codex and Claude desktop apps when they are kept in the same folders. Pi sessions are included when Pi is turned on. Only agents that are turned on in **Settings → Providers** are read.
+Fox reads the chats saved on the computer you import to, including those from the Codex and Claude desktop apps when they are kept in the same folders. Pi sessions are included when Pi is turned on. Only agents that are turned on in **Settings → Agents & accounts** are read.
 
 1. Choose how far back to go: 30 days, 90 days, 1 year or everything.
 2. Pick the projects.

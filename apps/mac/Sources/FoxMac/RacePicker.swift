@@ -26,7 +26,7 @@ extension Conversation {
       width: width, task: chats ? draft.text : nil, selected: initial,
       openSettings: workspace.setupWay(for: id) != nil ? nil : { [weak self] in
         self?.closeDraftFloatingMenu()
-        self?.openAgentSettings?()
+        self?.openAgentSettings?(nil)
       }, dismiss: { [weak self] in self?.closeDraftFloatingMenu() },
       save: { [weak self] task, agents in
         guard let self else { return }

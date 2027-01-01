@@ -4,13 +4,13 @@ Use Antigravity to run Gemini models with your Google account. Fox runs Google's
 
 ## Set up Antigravity
 
-Click **Set up** next to Antigravity on the Welcome page or in **Settings → Providers**. It turns Antigravity on, installs Google's Antigravity CLI if you have none, then starts Google sign-in. If Google's installer fails or your platform has none, Fox downloads its managed runtime instead. If the `agy` on your computer is too old, Fox downloads its managed runtime next to it and leaves yours as it is.
+Click **Set up** next to Antigravity on the Welcome page or in **Settings → Agents & accounts**. It turns Antigravity on, installs Google's Antigravity CLI if you have none, then starts Google sign-in. If Google's installer fails or your platform has none, Fox downloads its managed runtime instead. If the `agy` on your computer is too old, Fox downloads its managed runtime next to it and leaves yours as it is.
 
 The separate Gemini CLI (`gemini`) is not used, and a sign-in you already have in a terminal `agy` or in Gemini CLI does not carry over. Sign in once in Fox.
 
 To go step by step in Settings instead:
 
-1. Open **Settings → Providers**, choose your computer, and enable **Antigravity**.
+1. Open **Settings → Agents & accounts**, choose your computer, and enable **Antigravity**.
 2. If you do not already have a compatible `agy` on `PATH`, install the managed runtime (requires 1.25+ GiB free disk space; supports macOS Apple Silicon/Intel, Linux x64/ARM64 glibc/musl, and Windows x64/ARM64). Skip this step when a compatible `PATH` runtime is active.
 3. Click **Sign in** and complete browser sign-in. Wait for Fox to confirm access and load models. (Once installed, you can also sign in from mobile.)
 
@@ -50,7 +50,7 @@ API keys are stored outside `settings.json`, and ambient `GEMINI_API_KEY` / Goog
 
 ## Multiple accounts and removal
 
-Add a separate Antigravity instance in **Settings → Providers** for each Google account (runtimes are shared on disk).
+Add a separate Antigravity instance in **Settings → Agents & accounts** for each Google account (runtimes are shared on disk).
 
 | Action                              | Effect                                                                  |
 | ----------------------------------- | ----------------------------------------------------------------------- |

@@ -844,7 +844,7 @@ extension Settings {
     let models = ProjectSettingsValues.models(
       providers: hostState.configs[target.id]?.providers ?? [], settings: host.settings)
     guard (!projects.isEmpty || remote != nil), !models.isEmpty || task != nil else {
-      host.confirm("No agent is ready", "Set up an agent under Providers, then add a task.", "Open Providers", destructive: false) {
+      host.confirm("No agent is ready", "Set up an agent under Agents & accounts, then add a task.", "Open agent settings", destructive: false) {
         [weak self] in self?.select(.agents)
       }
       return nil

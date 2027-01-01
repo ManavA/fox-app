@@ -513,7 +513,6 @@ extension Conversation {
     guard isSignedOut else {
       if let waiting = noticeState.waitsForSignIn, provider?.acceptsMessages == true {
         noticeState.waitsForSignIn = nil
-        AgentSignInWindow.close()
         if draft.text == waiting { Task { [weak self] in self?.submit() } }
       }
       return nil
@@ -523,7 +522,7 @@ extension Conversation {
     let works = provider.map(canSignIn) == true
     let text = waits ? said("Sends when %1$@ is signed in", agentName)
       : place.map { said("%1$@ is signed out on %2$@", agentName, $0) } ?? said("%1$@ is signed out", agentName)
-    var actions = works ? [ChatNotice.Action(title: NativeStrings.text("Sign in"), primary: true) { [weak self] in self?.signIn() }] : []
+    var actions = [ChatNotice.Action(title: NativeStrings.text("Open agent settings"), primary: true) { [weak self] in self?.signIn() }]
     if waits {
       actions.append(.init(title: NativeStrings.text("Cancel")) { [weak self] in
         self?.noticeState.waitsForSignIn = nil
@@ -548,7 +547,7 @@ extension Conversation {
 
   private func signIn() {
     guard let provider else { return }
-    AgentSignInWindow.open(provider.instanceId, from: self)
+    openAgentSettings?(provider.instanceId)
   }
 
   private func limitNotice(_ limit: ChatLimit, now: Date) -> ChatNotice {
@@ -745,52 +744,17 @@ extension Workspace {
 
 @MainActor enum AgentSignInWindow {
   static let way = "Sign in with Fox on that computer, or choose another agent."
+
   #if FOX_STORE_ENGINE
-    static var present: (Conversation, NSWindow) -> Void = { StoreSignIn.present($0.s, server: $0.server as? RemoteServer, on: $1) }
-  #endif
-  #if !FOX_STORE
-    private static var page: EngineSetup?
-    private static var task: Task<Void, Never>?
-  #endif
+    static var present: (Conversation, NSWindow) -> Void = {
+      StoreSignIn.present($0.s, server: $0.server as? RemoteServer,
+        hidePrivateDetails: $0.workspace?.p.broadcastMode == true, on: $1)
+    }
 
-  static func open(_ agent: String, from chat: Conversation) {
-    #if !FOX_STORE
-      if chat.live, let owner = chat.workspace?.owner?.root, let server = chat.server as? RemoteServer {
-        let setup = owner.setup(for: server)
-        task?.cancel()
-        task = Task { [weak chat] in
-          do {
-            for try await agents in server.setupAgents() {
-              guard !Task.isCancelled else { return }
-              if let row = agents.first(where: { $0.id == agent }) {
-                page = setup
-                setup.manage(SetupRow(row))
-                return
-              }
-            }
-            chat?.openAgentSettings?()
-          } catch {
-            if !Task.isCancelled { chat?.openAgentSettings?() }
-          }
-        }
-        return
-      }
-    #endif
-    #if FOX_STORE_ENGINE
-      if let window = chat.window, chat.workspace?.canSignIn(agent, for: chat.id) == true {
-        present(chat, window)
-        return
-      }
-    #endif
-    chat.openAgentSettings?()
-  }
-
-  static func close() {
-    #if !FOX_STORE
-      page?.close()
-      page = nil
-    #endif
-  }
+    static func open(from chat: Conversation) {
+      if let window = chat.window, chat.workspace?.canSignIn("codex", for: chat.id) == true { present(chat, window) }
+    }
+  #endif
 }
 
 /// Both versions of code that two chats changed, side by side.

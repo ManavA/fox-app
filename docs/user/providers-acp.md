@@ -1,23 +1,23 @@
 # ACP providers
 
-Fox can run any coding agent from the official [ACP Registry](https://agentclientprotocol.com/get-started/registry) or any local ACP-compatible command. Enable built-in providers such as Codex, Claude, Grok Build, OpenCode, Pi, GitHub Copilot, and Antigravity directly in **Settings → Providers**.
+Fox can run any coding agent from the official [ACP Registry](https://agentclientprotocol.com/get-started/registry) or any local ACP-compatible command. Enable built-in providers such as Codex, Claude, Grok Build, OpenCode, Pi, GitHub Copilot, and Antigravity directly in **Settings → Agents & accounts**.
 
 Fox negotiates ACP v2 preview when supported and falls back to ACP v1 automatically. For `claude-agent-acp`, set `CLAUDE_AGENT_ACP_EXPERIMENTAL_V2=0` in the instance's computer overrides if you need ACP v1.
 
 ## Add an agent
 
-- **From the ACP Registry**: Open **Settings → Providers → Add provider**, search under **More agents** for an agent compatible with your server, click **Choose**, then **Add provider**. Fox then opens its settings, where you sign in. Registry agents are third-party code—review an agent's source and license before adding it. On mobile, choose **Add provider → ACP Registry**; the agent is downloaded onto each computer you chose when you add it.
+- **From the ACP Registry**: Open **Settings → Agents & accounts → Add provider**, search under **More agents** for an agent compatible with your server, click **Choose**, then **Add provider**. Fox then opens its settings, where you sign in. Registry agents are third-party code—review an agent's source and license before adding it. On mobile, choose **Add provider → ACP Registry**; the agent is downloaded onto each computer you chose when you add it.
 - **Local ACP command**: Choose **Add provider → Set up manually → Run a local command**, then enter the command, its literal arguments (one per row—no shell expansion), and a display name. On mobile, choose **Add provider → Enter manually** and set **Agent source** to **Local command**.
 
 ## DeepSeek Harness (dsh)
 
 dsh is DeepSeek's own agent. To use DeepSeek models in Claude Code instead, choose [**DeepSeek**](./providers-claude.md#openrouter-and-deepseek).
 
-1. Open **Settings → Providers → Add provider** and choose **DeepSeek Harness (dsh)**. On the Welcome page it is under **Add more agents**.
+1. Open **Settings → Agents & accounts → Add provider** and choose **DeepSeek Harness (dsh)**. On the Welcome page it is under **Add more agents**.
 2. If dsh isn't installed, choose **Install**. Fox opens a terminal with `npm install -g @deepseek-ai/dsh` typed in, and runs it only after you press Enter. dsh needs Node.js 24.22.3 or newer, but not version 25, and about 1.2 GB of space, part of it for npm's download cache.
 3. Run `dsh web` on the computer running dsh and sign in to your DeepSeek account. In Fox, choose **Check again**, then **Add**. You can also add dsh with an API key. Fox checks any key you enter before saving it.
 
-To change the key, open dsh in **Settings → Providers** and choose **Change** next to **DeepSeek API key**. If you added dsh earlier as a local command, Fox sets that one up instead of adding another. Its old chats open too, and now follow the permission mode you choose in Fox.
+To change the key, open dsh in **Settings → Agents & accounts** and choose **Change** next to **DeepSeek API key**. If you added dsh earlier as a local command, Fox sets that one up instead of adding another. Its old chats open too, and now follow the permission mode you choose in Fox.
 
 - The model picker groups models under **DeepSeek account** and **API key**. When your account is available, DeepSeek-V4.1-Flash on the account route is the default.
 - **Supervised** asks before every command, file change, web request and MCP tool. Reading and searching files, FoxDB and looking up Fox's own tools don't ask.
@@ -34,7 +34,7 @@ To change the key, open dsh in **Settings → Providers** and choose **Change** 
 ### Install dsh on another drive
 
 1. Run this yourself in a terminal, with your drive's path: `npm install -g @deepseek-ai/dsh --prefix "/Volumes/Drive/dsh" --cache "/Volumes/Drive/npm-cache"`.
-2. In Fox, choose **Settings → Providers → Add provider → Set up manually → Run a local command**. Enter `/Volumes/Drive/dsh/bin/dsh` as the command and `acp` as its argument.
+2. In Fox, choose **Settings → Agents & accounts → Add provider → Set up manually → Run a local command**. Enter `/Volumes/Drive/dsh/bin/dsh` as the command and `acp` as its argument.
 3. Open the new provider and choose **Change** next to **DeepSeek API key**.
 
 On Windows the command is `dsh.cmd` in the folder you gave as the prefix. dsh keeps its chats and settings in `.dsh` in your home folder. To move those too, set `DSH_HOME` in the provider's **Environment variables**. While the drive isn't connected, dsh can't start. On a Mac, use a drive formatted as APFS or Mac OS Extended; npm needs links that exFAT doesn't have.
@@ -45,7 +45,7 @@ Registry agents run on your Fox server (including when accessed remotely) and in
 
 ## Sign in
 
-Open the agent's account section in **Settings → Providers** and click **Sign in** (choose an auth method if multiple are offered).
+Open the agent's account section in **Settings → Agents & accounts** and click **Sign in** (choose an auth method if multiple are offered).
 
 - **Browser sign-in**: Opens the auth URL on your device while the agent runs on the server.
 - **Terminal sign-in**: Runs in an in-app terminal on the server (or uses a response field on mobile).
@@ -57,7 +57,7 @@ Credentials stay in the agent's own store; changing a shared login stops running
 
 - **Models & options**: Reported automatically by the agent in the model picker. Add unlisted model IDs under **Custom models**.
 - **Commands & skills**: Agent slash commands appear under **Provider** in `/`; `$`-prefixed commands appear in the `$` skill menu.
-- **Native sessions**: When supported by the agent, select it in **Settings → Providers**, choose a project, and select **List sessions** to import existing sessions into Fox chats. On mobile, open the agent in **Settings → Providers** and tap **Native sessions**.
+- **Native sessions**: When supported by the agent, select it in **Settings → Agents & accounts**, choose a project, and select **List sessions** to import existing sessions into Fox chats. On mobile, open the agent in **Settings → Providers** and tap **Native sessions**.
 - **Text generation**: Select an ACP model in **Settings → Agent defaults → Text generation model** to generate titles, commit messages, and PR descriptions.
 
 ## Permissions and terminals

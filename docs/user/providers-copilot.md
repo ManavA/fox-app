@@ -5,7 +5,7 @@ Run the [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-
 ## Set up GitHub Copilot
 
 1. Install the CLI on the server computer: `npm install -g @github/copilot`.
-2. Open **Settings → Providers**, select the computer, and enable **GitHub Copilot** (set **Command** if `copilot` is not on `PATH`).
+2. Open **Settings → Agents & accounts**, select the computer, and enable **GitHub Copilot** (set **Command** if `copilot` is not on `PATH`).
 3. Click **Sign in**. If you already use the GitHub CLI (`gh`), Copilot can use that login and you can skip this step.
 
 ## Sign in and out

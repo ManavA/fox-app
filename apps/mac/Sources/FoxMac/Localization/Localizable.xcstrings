@@ -1,6 +1,150 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "GitHub Copilot agents that share this sign-in will also be signed out.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "GitHub-Copilot-Agenten, die diese Anmeldung verwenden, werden ebenfalls abgemeldet."}},
+      "es": {"stringUnit": {"state": "translated", "value": "También se cerrará la sesión en los agentes de GitHub Copilot que la compartan."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Les agents GitHub Copilot qui partagent cette connexion seront aussi déconnectés."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "このログインを共有する GitHub Copilot エージェントもログアウトします。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "이 로그인을 공유하는 GitHub Copilot 에이전트도 로그아웃됩니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Agenci GitHub Copilot korzystający z tego logowania również zostaną wylogowani."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Os agentes GitHub Copilot que usam este login também serão desconectados."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Агенты GitHub Copilot, использующие этот вход, также выйдут из аккаунта."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "GitHub Copilot-agenter som delar den här inloggningen loggas också ut."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "共享此登录的 GitHub Copilot 代理也会退出登录。"}}
+    } },
+    "This stops running chats that share this sign-in. Chat history is kept.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Laufende Chats, die diese Anmeldung verwenden, werden beendet. Der Chatverlauf bleibt erhalten."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Esto detiene los chats activos que comparten esta sesión. El historial se conserva."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Les discussions en cours qui partagent cette connexion s’arrêtent. Leur historique est conservé."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "このログインを使って実行中のチャットは停止します。チャット履歴は残ります。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "이 로그인을 공유하는 진행 중인 채팅이 중지됩니다. 채팅 기록은 유지됩니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Aktywne czaty korzystające z tego logowania zostaną zatrzymane. Historia czatów zostanie zachowana."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Isso interrompe os chats ativos que usam este login. O histórico é preservado."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Текущие чаты, использующие этот вход, остановятся. История чатов сохранится."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Pågående chattar som delar den här inloggningen stoppas. Chatthistoriken sparas."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "正在使用此登录的聊天会停止。聊天记录会保留。"}}
+    } },
+    "This may also sign you out of %@ in the command line on %@.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Dadurch wirst du möglicherweise auch in der Befehlszeile auf %2$@ von %1$@ abgemeldet."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Es posible que también se cierre la sesión de %@ en la línea de comandos de %@."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Cela peut aussi vous déconnecter de %@ dans la ligne de commande sur %@."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%2$@ のコマンドラインでも %1$@ からログアウトする場合があります。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "%2$@의 명령줄에서도 %1$@에서 로그아웃될 수 있습니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Może to też wylogować Cię z %@ w wierszu poleceń na komputerze %@."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Isso também pode desconectar você de %@ na linha de comando de %@."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Возможно, это также приведёт к выходу из аккаунта %@ в командной строке на %@."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Det här kan även logga ut dig från %@ på kommandoraden på %@."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "这也可能会让你退出 %2$@ 命令行中的 %1$@ 登录。"}}
+    } },
+    "Manage this sign-in in the agent’s command line.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Verwalte diese Anmeldung in der Befehlszeile des Agenten."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Gestiona esta sesión en la línea de comandos del agente."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Gérez cette connexion dans la ligne de commande de l’agent."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "このログインはエージェントのコマンドラインで管理してください。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "에이전트의 명령줄에서 이 로그인을 관리하세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Zarządzaj tym logowaniem w wierszu poleceń agenta."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Gerencie este login na linha de comando do agente."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Управляйте этим входом через командную строку агента."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Hantera den här inloggningen på agentens kommandorad."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "请在代理的命令行中管理此登录。"}}
+    } },
+    "Agents & accounts": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Agenten & Konten"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Agentes y cuentas"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Agents et comptes"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "エージェントとアカウント"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "에이전트 및 계정"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Agenci i konta"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Agentes e contas"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Агенты и аккаунты"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Agenter och konton"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "智能体与账户"}}
+    } },
+    "Sign out of %@?": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Von %@ abmelden?"}},
+      "es": {"stringUnit": {"state": "translated", "value": "¿Cerrar sesión en %@?"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Se déconnecter de %@ ?"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%@ からログアウトしますか？"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "%@에서 로그아웃할까요?"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Wylogować się z %@?"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Sair de %@?"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Выйти из аккаунта %@?"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Logga ut från %@?"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "退出 %@ 登录？"}}
+    } },
+    "This may also sign you out of %@ in the command line on this computer.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Dadurch wirst du auf diesem Computer möglicherweise auch in der Befehlszeile von %@ abgemeldet."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Es posible que también se cierre la sesión de %@ en la línea de comandos de este equipo."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Cela peut aussi vous déconnecter de %@ dans la ligne de commande de cet ordinateur."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "このコンピューターのコマンドラインでも %@ からログアウトする場合があります。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "이 컴퓨터의 명령줄에서도 %@에서 로그아웃될 수 있습니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Może to też wylogować Cię z %@ w wierszu poleceń na tym komputerze."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Isso também pode desconectar você de %@ na linha de comando deste computador."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Возможно, это также приведёт к выходу из аккаунта %@ в командной строке этого компьютера."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Det här kan även logga ut dig från %@ på den här datorns kommandorad."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "这也可能会让你退出此电脑命令行中的 %@ 登录。"}}
+    } },
+    "GitHub manages this sign-in. Switch accounts in GitHub.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "GitHub verwaltet diese Anmeldung. Wechsle das Konto in GitHub."}},
+      "es": {"stringUnit": {"state": "translated", "value": "GitHub gestiona este inicio de sesión. Cambia de cuenta en GitHub."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "GitHub gère cette connexion. Changez de compte dans GitHub."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "このログインは GitHub が管理しています。GitHub でアカウントを切り替えてください。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "GitHub에서 이 로그인을 관리합니다. GitHub에서 계정을 전환하세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Tym logowaniem zarządza GitHub. Zmień konto w GitHubie."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "O GitHub gerencia este login. Troque de conta no GitHub."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Входом управляет GitHub. Смените аккаунт в GitHub."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "GitHub hanterar den här inloggningen. Byt konto i GitHub."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "此登录由 GitHub 管理。请在 GitHub 中切换账户。"}}
+    } },
+    "Remove or replace the API key to switch accounts.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Entferne oder ersetze den API-Schlüssel, um das Konto zu wechseln."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Elimina o reemplaza la clave de API para cambiar de cuenta."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Supprimez ou remplacez la clé API pour changer de compte."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "アカウントを切り替えるには、API キーを削除するか置き換えてください。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "계정을 전환하려면 API 키를 삭제하거나 교체하세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Aby zmienić konto, usuń lub zastąp klucz API."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Remova ou substitua a chave de API para trocar de conta."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Чтобы сменить аккаунт, удалите или замените ключ API."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Ta bort eller ersätt API-nyckeln för att byta konto."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "要切换账户，请移除或替换 API 密钥。"}}
+    } },
+    "Turn on Codex or Claude Code under Settings → Agents & accounts to import from it.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Aktiviere Codex oder Claude Code unter Einstellungen → Agenten & Konten, um daraus zu importieren."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Activa Codex o Claude Code en Ajustes → Agentes y cuentas para importar sus datos."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Activez Codex ou Claude Code dans Réglages → Agents et comptes pour en importer les données."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "インポートするには、設定 → エージェントとアカウントで Codex または Claude Code を有効にしてください。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "가져오려면 설정 → 에이전트 및 계정에서 Codex 또는 Claude Code를 켜세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Aby zaimportować dane, włącz Codex lub Claude Code w Ustawieniach → Agenci i konta."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Ative Codex ou Claude Code em Ajustes → Agentes e contas para importar os dados."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Включите Codex или Claude Code в разделе «Настройки → Агенты и аккаунты», чтобы импортировать данные."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Slå på Codex eller Claude Code under Inställningar → Agenter och konton för att importera data."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "要导入数据，请在“设置 → 智能体与账户”中启用 Codex 或 Claude Code。"}}
+    } },
+    "Choose On this computer under Settings → Agents & accounts for each text job you want it to handle.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Wähle unter Einstellungen → Agenten & Konten für jede Textaufgabe, die es übernehmen soll, „Auf diesem Computer“."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Elige En este ordenador en Ajustes → Agentes y cuentas para cada tarea de texto que deba hacer."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Choisissez Sur cet ordinateur dans Paramètres → Agents et comptes pour chaque tâche de texte à lui confier."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "任せたいテキスト作業ごとに、設定 → エージェントとアカウントで「このコンピュータ」を選びます。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "맡길 텍스트 작업마다 설정 → 에이전트 및 계정에서 이 컴퓨터를 선택하세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "W Ustawienia → Agenci i konta wybierz Na tym komputerze dla każdego zadania tekstowego."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Em Configurações → Agentes e contas, escolha Neste computador para cada tarefa de texto."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "В разделе Настройки → Агенты и аккаунты выберите «На этом компьютере» для каждой текстовой задачи."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Välj På den här datorn under Inställningar → Agenter och konton för varje textuppgift."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "在“设置 → 智能体与账户”中，为要交给它的每项文本任务选择“在此电脑上”。"}}
+    } },
+    "Set up an agent under Agents & accounts, then add a task.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Richte unter Agenten & Konten einen Agenten ein und füge dann eine Aufgabe hinzu."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Configura un agente en Agentes y cuentas y añade una tarea."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Configurez un agent dans Agents et comptes, puis ajoutez une tâche."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "エージェントとアカウントでエージェントを設定してから、タスクを追加してください。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "에이전트 및 계정에서 에이전트를 설정한 다음 작업을 추가하세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Skonfiguruj agenta w sekcji Agenci i konta, a potem dodaj zadanie."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Configure um agente em Agentes e contas e adicione uma tarefa."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Настройте агента в разделе «Агенты и аккаунты», затем добавьте задачу."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Konfigurera en agent under Agenter och konton och lägg sedan till en uppgift."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "请先在“智能体与账户”中设置智能体，然后添加任务。"}}
+    } },
     "Go subscription or pay as you go": {"localizations": {"de": {"stringUnit": {"state": "translated", "value": "Go-Abo oder nutzungsabhängige Abrechnung"}}, "es": {"stringUnit": {"state": "translated", "value": "Suscripción Go o pago por uso"}}, "fr": {"stringUnit": {"state": "translated", "value": "Abonnement Go ou paiement à l’usage"}}, "ja": {"stringUnit": {"state": "translated", "value": "Go サブスクリプションまたは従量課金"}}, "ko": {"stringUnit": {"state": "translated", "value": "Go 구독 또는 사용량에 따른 결제"}}, "pl": {"stringUnit": {"state": "translated", "value": "Subskrypcja Go lub płatność za użycie"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Assinatura Go ou pagamento por uso"}}, "ru": {"stringUnit": {"state": "translated", "value": "Подписка Go или оплата по факту использования"}}, "sv": {"stringUnit": {"state": "translated", "value": "Go-prenumeration eller betala per användning"}}, "zh": {"stringUnit": {"state": "translated", "value": "Go 订阅或按用量付费"}}}},
     "Import local agent history": {"localizations": {"de": {"stringUnit": {"state": "translated", "value": "Lokalen Agentenverlauf importieren"}}, "es": {"stringUnit": {"state": "translated", "value": "Importar historial local de agentes"}}, "fr": {"stringUnit": {"state": "translated", "value": "Importer l’historique local des agents"}}, "ja": {"stringUnit": {"state": "translated", "value": "この Mac のエージェント履歴を読み込む"}}, "ko": {"stringUnit": {"state": "translated", "value": "이 Mac의 에이전트 기록 가져오기"}}, "pl": {"stringUnit": {"state": "translated", "value": "Importuj lokalną historię agentów"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Importar histórico local dos agentes"}}, "ru": {"stringUnit": {"state": "translated", "value": "Импортировать локальную историю агентов"}}, "sv": {"stringUnit": {"state": "translated", "value": "Importera lokal agenthistorik"}}, "zh": {"stringUnit": {"state": "translated", "value": "导入本地智能体历史记录"}}}},
     "Up next: %@": {"localizations": {"de": {"stringUnit": {"state": "translated", "value": "Als Nächstes: %@"}}, "es": {"stringUnit": {"state": "translated", "value": "A continuación: %@"}}, "fr": {"stringUnit": {"state": "translated", "value": "Ensuite : %@"}}, "ja": {"stringUnit": {"state": "translated", "value": "次は %@"}}, "ko": {"stringUnit": {"state": "translated", "value": "다음: %@"}}, "pl": {"stringUnit": {"state": "translated", "value": "Następny: %@"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "A seguir: %@"}}, "ru": {"stringUnit": {"state": "translated", "value": "Далее: %@"}}, "sv": {"stringUnit": {"state": "translated", "value": "Nästa: %@"}}, "zh": {"stringUnit": {"state": "translated", "value": "接下来：%@"}}}},
@@ -2021,7 +2165,7 @@
       "de": {"stringUnit": {"state": "translated", "value": "Konto wechseln"}},
       "es": {"stringUnit": {"state": "translated", "value": "Cambiar de cuenta"}},
       "fr": {"stringUnit": {"state": "translated", "value": "Changer de compte"}},
-      "ja": {"stringUnit": {"state": "translated", "value": "アカウントを切り替える"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "アカウントを切り替え"}},
       "ko": {"stringUnit": {"state": "translated", "value": "계정 전환"}},
       "pl": {"stringUnit": {"state": "translated", "value": "Zmień konto"}},
       "pt-BR": {"stringUnit": {"state": "translated", "value": "Trocar de conta"}},
@@ -12670,11 +12814,11 @@
     "Not signed in": {
       "localizations": {
         "de": { "stringUnit": { "state": "translated", "value": "Nicht angemeldet" } },
-        "es": { "stringUnit": { "state": "translated", "value": "Sin iniciar sesión" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Sin sesión iniciada" } },
         "fr": { "stringUnit": { "state": "translated", "value": "Non connecté" } },
-        "ja": { "stringUnit": { "state": "translated", "value": "未サインイン" } },
-        "ko": { "stringUnit": { "state": "translated", "value": "로그인 안 됨" } },
-        "pl": { "stringUnit": { "state": "translated", "value": "Niezalogowano" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "サインインしていません" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "로그인하지 않음" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Nie zalogowano" } },
         "pt-BR": { "stringUnit": { "state": "translated", "value": "Não conectado" } },
         "ru": { "stringUnit": { "state": "translated", "value": "Вход не выполнен" } },
         "sv": { "stringUnit": { "state": "translated", "value": "Inte inloggad" } },
@@ -36584,7 +36728,7 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dalej"
+            "value": "Kontynuuj"
           }
         },
         "pt-BR": {
@@ -38848,7 +38992,7 @@
         "zh": {
           "stringUnit": {
             "state": "translated",
-            "value": "下一个智能体"
+            "value": "下一个代理"
           }
         }
       }
@@ -40400,13 +40544,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Configurar todo"
+            "value": "Configurar todos"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tout configurer"
+            "value": "Configurer tous les agents"
           }
         },
         "ja": {
@@ -40424,19 +40568,19 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Skonfiguruj wszystko"
+            "value": "Skonfiguruj wszystkie"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Configurar tudo"
+            "value": "Configurar todos"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Настроить всё"
+            "value": "Настроить всех"
           }
         },
         "sv": {
@@ -40448,7 +40592,7 @@
         "zh": {
           "stringUnit": {
             "state": "translated",
-            "value": "全部设置"
+            "value": "设置全部"
           }
         }
       }
@@ -45374,16 +45518,16 @@
       "de": {"stringUnit": {"state": "translated", "value": "Weiteren Agenten einrichten"}}
     } },
     "Open agent settings": { "localizations": {
-      "es": {"stringUnit": {"state": "translated", "value": "Abrir ajustes de agentes"}},
-      "fr": {"stringUnit": {"state": "translated", "value": "Ouvrir les réglages des agents"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Abrir los ajustes del agente"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Ouvrir les paramètres de l’agent"}},
       "ko": {"stringUnit": {"state": "translated", "value": "에이전트 설정 열기"}},
-      "pl": {"stringUnit": {"state": "translated", "value": "Otwórz ustawienia agentów"}},
-      "pt-BR": {"stringUnit": {"state": "translated", "value": "Abrir ajustes de agentes"}},
-      "ru": {"stringUnit": {"state": "translated", "value": "Открыть настройки агентов"}},
-      "sv": {"stringUnit": {"state": "translated", "value": "Öppna agentinställningar"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Otwórz ustawienia agenta"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Abrir configurações do agente"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Открыть настройки агента"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Öppna agentens inställningar"}},
       "zh": {"stringUnit": {"state": "translated", "value": "打开智能体设置"}},
-      "ja": {"stringUnit": {"state": "translated", "value": "エージェント設定を開く"}},
-      "de": {"stringUnit": {"state": "translated", "value": "Agenten-Einstellungen öffnen"}}
+      "ja": {"stringUnit": {"state": "translated", "value": "エージェントの設定を開く"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Agenteneinstellungen öffnen"}}
     } },
     "Use for new chats": { "localizations": {
       "es": {"stringUnit": {"state": "translated", "value": "Usar en chats nuevos"}},
@@ -61474,7 +61618,7 @@
         "fr": { "stringUnit": { "state": "translated", "value": "Se déconnecter" } },
         "ja": { "stringUnit": { "state": "translated", "value": "サインアウト" } },
         "ko": { "stringUnit": { "state": "translated", "value": "로그아웃" } },
-        "pl": { "stringUnit": { "state": "translated", "value": "Wyloguj" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Wyloguj się" } },
         "pt-BR": { "stringUnit": { "state": "translated", "value": "Sair" } },
         "ru": { "stringUnit": { "state": "translated", "value": "Выйти" } },
         "sv": { "stringUnit": { "state": "translated", "value": "Logga ut" } },

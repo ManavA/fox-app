@@ -543,9 +543,9 @@ extension Conversation {
         }
         changeModel(value)
       },
-      setUp: { [weak self] in close(); self?.openAgentSettings?() },
-      signIn: { [weak self] agent in self.map { AgentSignInWindow.open(agent.instanceId, from: $0) } },
-      canSignIn: { [weak self] in self?.canSignIn($0) == true },
+      setUp: { [weak self] in close(); self?.openAgentSettings?(nil) },
+      signIn: { [weak self] agent in self?.openAgentSettings?(agent.instanceId) },
+      canSignIn: { _ in true },
       setupWay: workspace?.setupWay(for: id),
       saveFavorites: { [weak self, weak root] favorites, key in
         guard let root else { return }

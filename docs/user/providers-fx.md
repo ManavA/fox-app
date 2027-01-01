@@ -9,11 +9,11 @@ Run [fx](https://fx.sh) in Fox using the fx login and backends configured on you
    curl -fsSL https://fx.sh/setup.sh | bash
    ```
 2. Run `fx login` on that computer.
-3. Enable **fx** in **Settings → Providers** and refresh (set **Command** if `fx` isn't on `PATH`).
+3. Enable **fx** in **Settings → Agents & accounts** and refresh (set **Command** if `fx` isn't on `PATH`).
 
 All fx instances on a computer share that computer's fx login.
 
-- **Updates**: Click **Update** in **Settings → Providers** for standalone (`fx upgrade`) or Homebrew (`fx-agent`) installs. Update mise, MacPorts, Nix, or dev-channel installs manually.
+- **Updates**: Click **Update** in **Settings → Agents & accounts** for standalone (`fx upgrade`) or Homebrew (`fx-agent`) installs. Update mise, MacPorts, Nix, or dev-channel installs manually.
 
 ## Backends, models, skills, and MCP
 

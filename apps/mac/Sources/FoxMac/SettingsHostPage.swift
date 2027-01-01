@@ -16,6 +16,11 @@ final class SettingsHostState {
   var scheduleProject: String?
   var permissions: [String: String] = [:]
   var provider: String?
+  var exactProviderEnvironment: String?
+  var requiresExactProvider = false
+  #if FOX_STORE_ENGINE
+    var storeSignIn: StoreSignIn?
+  #endif
   var optionModel: String?
   var toolSource: String?
   var licenses: [LicenseEntry]?
@@ -268,7 +273,12 @@ extension Settings {
     let home = workspace.owner?.root.homeID
     let chosen = page == .computers ? targets.first { $0.id == home } ?? targets.first
       : sourceControl.environment.flatMap { id in targets.first { $0.id == id } }
-    let target = chosen ?? targets.first { $0.host != nil } ?? targets.first
+    let target: SourceTarget?
+    if page == .agents, let id = hostState.exactProviderEnvironment, id == sourceControl.environment {
+      target = targets.first { $0.id == id }
+    } else {
+      target = chosen ?? targets.first { $0.host != nil } ?? targets.first
+    }
     let single = hostScope != .projects
     let active = (single ? [target].compactMap { $0 } : targets.filter { chosen == nil || $0.id == chosen?.id })
       .filter { $0.host != nil }

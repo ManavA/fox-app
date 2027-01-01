@@ -324,7 +324,7 @@ Fox has built-in support for Claude Code, Codex, OpenCode, Google Antigravity (G
 
 _Select Muse Code, then DeepSeek Harness. Browse more agents in the ACP Registry. Sped up._
 
-Choose providers on the machine running the agent in **Settings → Providers**. You can change model or provider mid-chat. Each provider has its own account requirements and charges.
+On Mac, sign in to an agent in **Settings → Agents & accounts** for the computer that runs it. You can change model or provider mid-chat. Each provider has its own account requirements and charges.
 
 <details>
 <summary>Set up each agent</summary>
@@ -418,7 +418,7 @@ Use `fox-app terminal list` to find existing panes, `fox-app swarm` to coordinat
 
 ## Settings
 
-- **Providers** controls which agents are available. [fox-dev](https://github.com/ManavA/fox-dev) gives them a shared process for planning, testing, review and verification. Start with `/fox-dev:shape` in Claude Code or `$fox-dev:shape` in Codex.
+- **Agents & accounts** controls which agents are available on Mac. [fox-dev](https://github.com/ManavA/fox-dev) gives them a shared process for planning, testing, review and verification. Start with `/fox-dev:shape` in Claude Code or `$fox-dev:shape` in Codex.
 - **General → When you quit Fox → Keep working** leaves the [background service](./docs/user/background-service.md) running so agents and terminals can continue.
 - **Labs → Workflows** enables [workflows](./docs/user/workflows.md) with steps and approvals. For one recurring prompt, use a scheduled task.
 - [Project settings](./docs/user/project-settings.md) let you override defaults for one project.

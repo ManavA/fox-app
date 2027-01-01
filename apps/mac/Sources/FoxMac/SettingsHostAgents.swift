@@ -614,7 +614,7 @@ struct LocalModelRow {
     if state == "downloading" { button = ("Pause", "cancel", true) }
     else if state == "checking" { button = nil }
     else if installed, runner != "missing" {
-      if text { button = ("Providers", "providers", true) }
+      if text { button = ("Agents & accounts", "providers", true) }
       else if trials.isEmpty, !active { button = (tryLabel, "try", canTry) }
       else if active { button = ("Turn off", "model-off", true) }
       else { button = ("Turn on", selected && hasKind ? "enabled" : "select", canTry) }
@@ -631,7 +631,7 @@ struct LocalModelRow {
     }
     if let reason = fit["reason"]?.string { lines.append(reason) }
     if installed, text {
-      lines.append("Choose On this computer under Settings → Providers for each text job you want it to handle.")
+      lines.append("Choose On this computer under Settings → Agents & accounts for each text job you want it to handle.")
     }
     if installed, !trials.isEmpty {
       lines.append(better ? "Better than the rules on this computer"

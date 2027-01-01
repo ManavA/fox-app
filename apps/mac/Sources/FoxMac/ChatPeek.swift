@@ -187,7 +187,11 @@ extension Workspace {
       driver: provider?.driver ?? view.rememberedModel?.driver ?? instance,
       vendor: provider?.vendor ?? view.rememberedModel?.vendor)
     view.transcript.root = shell.projects.first { $0.id == info?.projectID }?.path
-    view.openAgentSettings = { [weak self] in self?.owner?.openSettings(.agents) }
+    view.openAgentSettings = { [weak self, weak view] instance in
+      guard let owner = self?.owner?.root, let view else { return }
+      owner.openSettings(.agents, target: instance.map { _ in "Account" }, provider: instance,
+        environment: ComputerID.computer(view.id) ?? owner.homeID)
+    }
     view.configureModels(place.providers, info?.model)
     view.refresh()
     view.working = info?.status == .working

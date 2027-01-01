@@ -117,7 +117,7 @@ supported yet.
 
 The desktop app gives FoxDB and Fox skills to every agent, as far as the agent can take them. Both are on
 for new users, and Fox never writes to an agent's own configuration. Change them in
-**Settings → Providers → Fox in your agents**. A change applies to new sessions.
+**Settings → Agents & accounts → Fox in your agents**. A change applies to new sessions.
 
 | Agent                                  | FoxDB tools | Project note and matching code with your message | Fox skills                     |
 | -------------------------------------- | ----------- | ------------------------------------------------ | ------------------------------ |
@@ -137,7 +137,7 @@ project can ask for that file too.
   FoxDB, Fox adds none. The same goes for an agent with its own fox-dev.
 - **Other skill packs.** With superpowers, mattpocock-skills or agent-skills, **Fox first** uses Fox
   skills for overlapping steps and keeps the other pack for the rest. Choose **Only** the other pack
-  or **Both, no order** in **Settings → Providers → Fox in your agents**. Your saved choices carry
+  or **Both, no order** in **Settings → Agents & accounts → Fox in your agents**. Your saved choices carry
   forward, including Off. On agents without session skill filters, Fox adds a short instruction
   that defers to your project instructions and explicit requests.
 - **When FoxDB does not answer,** agents start without it. The agent's line says so, and Fox tries
@@ -179,7 +179,7 @@ restarts.
 
 - **A name that is already saved** shows what would change. Fox replaces the skill only when you press
   **Replace it**. It leaves an agent's own skills alone and asks for another name.
-- **Edit or remove** skills in **Settings → Providers → Fox in your agents → Saved skills**. A removed
+- **Edit or remove** skills in **Settings → Agents & accounts → Fox in your agents → Saved skills**. A removed
   skill goes to the trash of the computer that runs Fox.
 - **The files** are in `saved-skills` in Fox's data folder, not in your project or an agent's
   configuration, so agents outside Fox do not see them. To share one with your team, copy its folder to
