@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import {
   type AskDoc,
   type AskKind,
@@ -22,6 +23,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import {
   BookOpenIcon,
+  CirclePlayIcon,
   CircleStopIcon,
   EraserIcon,
   FileCode2Icon,
@@ -59,7 +61,7 @@ import { clearAskPicks, readAskPicks, saveAskPick } from "./askPicksStore";
 import { askDocsOf, askDocOf, itemName, threadDocOf } from "./askDocs";
 import { askQuestion, useAskAfterPause, useAskMeaning } from "./useAskMeaning";
 import { useAskSources } from "./useAskSources";
-import { useStopChats } from "./useStopChats";
+import { stoppedChatsAtom, useContinueStopped, useStopChats } from "./useStopChats";
 
 type Item = CommandPaletteActionItem | CommandPaletteSubmenuItem;
 
@@ -177,6 +179,8 @@ function useAskList(
   });
   const previews = useActivePreviewSessions();
   const stopChats = useStopChats();
+  const continueStopped = useContinueStopped();
+  const stoppedCount = useAtomValue(stoppedChatsAtom).length;
   const [allFor, setAllFor] = useState<string | null>(null);
 
   const settingDocs = askDocsOf(input.settingItems, "setting");
@@ -239,7 +243,23 @@ function useAskList(
     icon: <CircleStopIcon className={ITEM_ICON_CLASS} />,
     run: async () => runAfterCommandPalette(() => void stopChats(list)),
   });
-  addAll([stopItem("action:stop-everything", gt`Stop all agents`, threads)], "action");
+  addAll([stopItem("action:stop-everything", gt`Stop everything`, threads)], "action");
+  if (stoppedCount > 0) {
+    addAll(
+      [
+        {
+          kind: "action",
+          value: "action:continue-stopped",
+          title: gt`Continue everything that I stopped`,
+          description: String(stoppedCount),
+          searchTerms: ["continue all", "resume all", "go on", "start again"],
+          icon: <CirclePlayIcon className={ITEM_ICON_CLASS} />,
+          run: async () => runAfterCommandPalette(() => void continueStopped()),
+        },
+      ],
+      "action",
+    );
+  }
   if (openThread) {
     addAll([stopItem("action:stop-thread", gt`Stop this chat`, [openThread])], "action");
   }

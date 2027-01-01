@@ -19,6 +19,7 @@ import { useState } from "react";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { PullRequestListInput } from "@t3tools/contracts/pullRequest";
+import type { SavedPrompt } from "@t3tools/contracts/savedPrompts";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import {
@@ -84,6 +85,7 @@ const COMPOSER_COMMAND_DESCRIPTIONS: Partial<Record<ComposerSlashCommand, Msg | 
   race: msg("Race this task"),
   goal: msg("Until it is done"),
   remember: msg("Save a note that every later chat can use"),
+  "save-prompt": msg("Save this message as a prompt"),
 };
 const EMPTY_PULL_REQUEST_LIST_TARGETS: ReadonlyArray<EnvironmentQueryTarget<PullRequestListInput>> =
   [];
@@ -105,6 +107,7 @@ export function useComposerMenuItems({
   secretAvailable,
   compactSlashCommandAvailable,
   slashCommandAtPromptStart,
+  savedPrompts,
   selectedProvider,
   selectedProviderSkills,
   selectedProviderSlashCommands,
@@ -129,6 +132,7 @@ export function useComposerMenuItems({
   readonly secretAvailable: boolean;
   readonly compactSlashCommandAvailable: boolean;
   readonly slashCommandAtPromptStart: boolean;
+  readonly savedPrompts: ReadonlyArray<SavedPrompt>;
   readonly selectedProvider: ProviderDriverKind;
   readonly selectedProviderSkills: ServerProvider["skills"];
   readonly selectedProviderSlashCommands: ServerProvider["slashCommands"];
@@ -422,8 +426,20 @@ export function useComposerMenuItems({
           (item.command.name !== "goal" || composerCommands?.includes("goal") !== true) &&
           (item.command.name !== "clear" || !freshSessionAvailable),
       );
+      const promptItems = savedPrompts.map((prompt) => ({
+        id: `prompt:${prompt.place}:${prompt.name}`,
+        type: "prompt" as const,
+        prompt,
+        label: `/${prompt.name}`,
+        description: prompt.text,
+      }));
       const slashCommandItems = slashCommandItemsForPromptPosition(
-        [...builtInSlashCommandItems, ...visibleProviderSlashCommandItems, ...skillItems],
+        [
+          ...builtInSlashCommandItems,
+          ...promptItems,
+          ...visibleProviderSlashCommandItems,
+          ...skillItems,
+        ],
         slashCommandAtPromptStart,
       );
       return dedupeSlashMenuItems(searchSlashCommandItems(slashCommandItems, query));

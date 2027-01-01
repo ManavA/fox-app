@@ -1,4 +1,5 @@
 import * as Path from "effect/Path";
+import { botStanding } from "../../bots/botInstructions.ts";
 import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
 import { ServerConfig } from "../../config.ts";
 import * as ServerSettings from "../../serverSettings.ts";
@@ -514,6 +515,35 @@ describe("CodexAdapter runtime policy", () => {
         autoAcceptEdits.additionalContext?.["t3_code_workspace"]?.value,
         "- api (Git repository): /work/api",
       );
+    }),
+  );
+
+  it.effect("sends each of a Bot's texts whole, as its own entry", () =>
+    Effect.gen(function* () {
+      const standing = botStanding({
+        kind: "own",
+        name: "Reviewer",
+        role: "r".repeat(3_000),
+        notes: "n".repeat(3_000),
+        isRoutine: true,
+      });
+      const { additionalContext } = yield* CodexAdapter.buildCodexTurnStartParams({
+        nativeThreadId: "native-bot",
+        codexInput: [{ type: "text", text: "test" }],
+        runtimePolicy: {
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          cwd: "/work/app",
+          standing,
+        },
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+        hasT3Mcp: false,
+      });
+      for (const { key, text } of standing) {
+        assert.deepEqual(additionalContext?.[key], { kind: "application", value: text });
+        // Codex cuts an entry at 4,000 bytes.
+        assert.isBelow(Buffer.byteLength(text), 4_000);
+      }
     }),
   );
 

@@ -1,5 +1,7 @@
+import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { SAVED_PROMPT_PLACES } from "@t3tools/client-runtime/state/saved-prompt-questions";
+import { useGT, useMessages } from "gt-react";
 import {
   BookmarkIcon,
   CalendarClockIcon,
@@ -8,6 +10,7 @@ import {
   FootprintsIcon,
   GitCompareIcon,
   LayoutGridIcon,
+  MessageSquareTextIcon,
   Trash2Icon,
   ZapIcon,
 } from "lucide-react";
@@ -17,6 +20,9 @@ import { runMainWindowCommand } from "../shortcuts/dispatcher";
 import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { useMemoryOffered } from "../state/memory";
+import { savedPromptsOfferedAtom, useSavedPrompts } from "../state/savedPrompts";
+import { applyPrompt, openPromptDialog } from "./prompts/promptDialogStore";
+import { readPromptTarget } from "./prompts/promptTarget";
 import { readRaceChooser } from "./chat/raceChooser";
 import { useSampleOffered } from "../state/sample";
 import { useSample } from "./tour/tourStore";
@@ -27,8 +33,11 @@ import { ITEM_ICON_CLASS, type CommandPaletteActionItem } from "./CommandPalette
 /** Daily things that people look for by what they do, not by where they are. */
 export function useCommandPaletteEverydayItems(
   afterClose: (run: () => void) => void,
+  /** The side list asks for nothing until a person types there. */
+  searching = true,
 ): CommandPaletteActionItem[] {
   const gt = useGT();
+  const m = useMessages();
   const composer = useComposerHandleContext();
   const navigate = useNavigate();
   const openHelp = useOpenHelp();
@@ -39,6 +48,13 @@ export function useCommandPaletteEverydayItems(
   const { start, removeSample } = useSampleTour();
   const sampleEnvironmentId = useSample()?.environmentId;
   const chooseRace = readRaceChooser();
+  const promptTarget = readPromptTarget();
+  const promptsOffered = useAtomValue(savedPromptsOfferedAtom(primaryEnvironmentId));
+  const prompts = useSavedPrompts(
+    promptTarget?.place.environmentId ?? null,
+    promptTarget?.place.projectId ?? null,
+    searching,
+  );
   const items: CommandPaletteActionItem[] = [
     {
       kind: "action",
@@ -140,6 +156,42 @@ export function useCommandPaletteEverydayItems(
       icon: <FlagIcon className={ITEM_ICON_CLASS} />,
       run: async () => afterClose(chooseRace),
     });
+  }
+  const promptPlace =
+    promptTarget?.place ??
+    (promptsOffered && primaryEnvironmentId !== null
+      ? { environmentId: primaryEnvironmentId, projectId: null }
+      : null);
+  if (promptPlace) {
+    items.push({
+      kind: "action",
+      value: "action:saved-prompts",
+      searchTerms: ["saved prompts", "save as prompt", "template", "snippet"],
+      title: gt`Saved prompts`,
+      icon: <MessageSquareTextIcon className={ITEM_ICON_CLASS} />,
+      run: async () =>
+        afterClose(() =>
+          openPromptDialog({
+            kind: "list",
+            place: promptPlace,
+            text: promptTarget?.readText() ?? "",
+            onUse: promptTarget?.use ?? null,
+          }),
+        ),
+    });
+  }
+  if (promptTarget) {
+    for (const prompt of prompts) {
+      items.push({
+        kind: "action",
+        value: `action:prompt:${prompt.place}:${prompt.name}`,
+        searchTerms: [prompt.name, prompt.name.replaceAll("-", " ")],
+        title: `/${prompt.name}`,
+        description: `${m(SAVED_PROMPT_PLACES[prompt.place])} · ${prompt.text.slice(0, 200)}`,
+        icon: <MessageSquareTextIcon className={ITEM_ICON_CLASS} />,
+        run: async () => afterClose(() => applyPrompt(prompt, promptTarget.use)),
+      });
+    }
   }
   return items;
 }

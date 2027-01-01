@@ -1,3 +1,4 @@
+import * as BotChats from "../bots/BotChats.ts";
 import type { ResolvedTarget } from "../pullRequest/pullRequestTarget.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
@@ -81,6 +82,7 @@ import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as CopyStart from "../home/copyStart.ts";
+import * as WorktreeCopyFiles from "../project/WorktreeCopyFiles.ts";
 import * as SuperAgentMode from "../superAgent/SuperAgentMode.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import { withWorkspaceLease } from "../workspace/workspaceLease.ts";
@@ -403,6 +405,7 @@ const make = Effect.gen(function* () {
   const taskFolders = yield* TaskFolders.TaskFolders;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const copyStart = yield* Effect.serviceOption(CopyStart.CopyStart);
+  const copyFiles = yield* Effect.serviceOption(WorktreeCopyFiles.WorktreeCopyFiles);
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   // A project-folder launch that names no branch records the folder's checkout, as the composer does.
@@ -428,6 +431,7 @@ const make = Effect.gen(function* () {
   // The administrator's limit, fixed for the server's life as it is where turns start.
   const maxRuntimeMode = serverSettings.managedPolicy?.limits?.maxRuntimeMode;
   const superAgent = yield* SuperAgentMode.SuperAgentMode;
+  const bots = yield* BotChats.BotChats;
   /**
    * Whether the project's own code may run for this preparation. An agent has it run only from a
    * thread in Full access: the thread it asked from, or the one being prepared when it named
@@ -451,7 +455,7 @@ const make = Effect.gen(function* () {
       input.linkOrigin,
       asker === null
         ? { runtimeMode: "approval-required", interactionMode: "default" }
-        : yield* SuperAgentMode.effective(superAgent, asker),
+        : yield* SuperAgentMode.effective(superAgent, bots, asker),
       maxRuntimeMode,
     );
   });
@@ -730,6 +734,7 @@ const make = Effect.gen(function* () {
         stages: WORKTREE_SETUP_STAGE_ORDER,
         ...(input.projectCheckStartedAt && { projectCheckStartedAt: input.projectCheckStartedAt }),
         fiber: yield* Effect.fiber,
+        projectRoot: project.workspaceRoot,
       });
     } else if (reused !== undefined) {
       yield* setupTracker.begin({
@@ -738,6 +743,7 @@ const make = Effect.gen(function* () {
         baseRef: reused.baseRef,
         stages: ["setup-script", "agent"],
         fiber: yield* Effect.fiber,
+        projectRoot: project.workspaceRoot,
       });
     }
     const projectCommandsNow = projectCommandsFor(input, threadId);
@@ -1001,6 +1007,7 @@ const make = Effect.gen(function* () {
         yield* setupTracker.stageStatus(threadId, "checkout", "running");
         // Set when a repository the project only contains could not get its worktree.
         let leftOutDetail: string | undefined;
+        let broughtFiles = false;
         let submoduleProgressReportedAt = Number.NEGATIVE_INFINITY;
         const progress: GitVcsDriver.CreateWorktreeProgress = {
           onWorktreeClaimed: (path) =>
@@ -1040,6 +1047,14 @@ const make = Effect.gen(function* () {
               ok ? "done" : "warning",
               ok ? undefined : (detail ?? "submodule checkout failed"),
             ),
+          onIncludedFiles: ({ copied, leftOut }) => {
+            broughtFiles = copied > 0;
+            return setupTracker.update(threadId, (snapshot) => ({
+              ...snapshot,
+              copiedFiles: copied,
+              leftOutFiles: leftOut,
+            }));
+          },
         };
         const worktree =
           taskPlan === null
@@ -1127,7 +1142,7 @@ const make = Effect.gen(function* () {
             ),
           );
         }
-        if (snapshot !== undefined)
+        if (snapshot !== undefined || broughtFiles)
           startedWith = yield* taskFolders
             .checkWorktreeRemoval({ cwd: project.workspaceRoot, path: worktreePath })
             .pipe(Effect.orElseSucceed(() => startedWith));
@@ -1354,6 +1369,8 @@ const make = Effect.gen(function* () {
               completion.exitCode === 0 ? "done" : "failed",
               `exited with ${completion.exitCode ?? "no exit code"}`,
             );
+            if (completion.exitCode !== 0 && Option.isSome(copyFiles))
+              yield* copyFiles.value.offer(threadId);
             if (completion.exitCode !== 0 && !setup.async)
               return yield* mapError(
                 input,

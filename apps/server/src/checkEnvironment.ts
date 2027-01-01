@@ -43,7 +43,7 @@ const USUAL = new Set([
   "PROCESSOR_ARCHITECTURE",
 ]);
 
-/** The variables a check gets: the usual ones and those its plan names. */
+/** The variables a check gets: the usual ones and those named for it. */
 export const checkEnvironment = (
   source: Readonly<Record<string, string | undefined>>,
   named: ReadonlyArray<string> = [],

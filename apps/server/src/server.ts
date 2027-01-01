@@ -17,6 +17,7 @@ import * as PhoneAlertsHttp from "./phoneAlerts/http.ts";
 import * as SkillLearning from "./savedSkills/SkillLearning.ts";
 import * as DecisionEngine from "./decisionEngine/DecisionEngine.ts";
 import * as LessonMemory from "./savedSkills/LessonMemoryService.ts";
+import * as SavedPrompts from "./savedSkills/SavedPrompts.ts";
 import * as SavedSkills from "./savedSkills/SavedSkills.ts";
 import * as MilestoneHub from "./milestones/MilestoneHub.ts";
 import * as OrchestrationMilestones from "./milestones/OrchestrationMilestones.ts";
@@ -129,6 +130,9 @@ import * as TerminalManager from "./terminal/Manager.ts";
 import * as McpHttpServer from "./mcp/McpHttpServer.ts";
 import * as PeerForwarding from "./peer/PeerForwarding.ts";
 import * as RemoteDelegation from "./peer/RemoteDelegation.ts";
+import * as BotChats from "./bots/BotChats.ts";
+import * as Bots from "./bots/Bots.ts";
+import * as BotStore from "./bots/BotStore.ts";
 import * as Commander from "./commander/Commander.ts";
 import * as PlanStore from "./commander/PlanStore.ts";
 import * as Goals from "./goals/Goals.ts";
@@ -245,6 +249,7 @@ import * as SourceControlProviderRegistry from "./sourceControl/SourceControlPro
 import * as PullRequestReadCache from "./pullRequest/PullRequestReadCache.ts";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import * as SourceControlRepositoryService from "./sourceControl/SourceControlRepositoryService.ts";
+import * as WorktreeCopyFiles from "./project/WorktreeCopyFiles.ts";
 import * as WorktreeSetupTracker from "./project/WorktreeSetupTracker.ts";
 import * as Observability from "./observability/Observability.ts";
 import * as HeapSnapshot from "./observability/HeapSnapshot.ts";
@@ -604,6 +609,7 @@ const layerGitManager = GitManager.layer.pipe(
   Layer.provide(Layer.merge(ProjectionStoreV2.layer, ProjectStore.layer)),
   Layer.provide(layerPullRequestService.pipe(Layer.provide(RuntimeLayer.layerProjectService))),
   Layer.provideMerge(RuntimeLayer.layerProjectSetupScriptRunner),
+  Layer.provideMerge(WorktreeCopyFiles.layer),
   Layer.provideMerge(WorktreeSetupTracker.layer),
   Layer.provideMerge(GitVcsDriver.layer),
   Layer.provideMerge(layerSourceControlProviderRegistry),
@@ -692,6 +698,7 @@ const layerComputerControl = TaskRecorder.layer.pipe(
   Layer.provideMerge(ComputerControl.layer),
   Layer.provide(ComputerHelper.layer),
   Layer.provideMerge(SuperAgentMode.layer),
+  Layer.provideMerge(BotChats.layer.pipe(Layer.provide(layerPersistence))),
   Layer.provide(DesktopComputerChannel.layer),
   Layer.provide(layerServerSettings),
 );
@@ -1143,7 +1150,10 @@ const layerPhoneAlerts = Layer.effectDiscard(
   Layer.provide(ProjectionStoreV2.layer),
 );
 
-const layerSavedSkills = SavedSkills.layer.pipe(Layer.provide(ProcessRunner.layer));
+const layerSavedSkills = Layer.merge(
+  SavedSkills.layer.pipe(Layer.provide(ProcessRunner.layer)),
+  SavedPrompts.layer,
+);
 
 const layerRuntimeDependencies = Layer.merge(
   layerPhoneAlerts,
@@ -1276,7 +1286,8 @@ const layerMakeRoutes = Layer.mergeAll(
       PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
       Layer.mergeAll(
         Goals.layer.pipe(Layer.provide(ProcessRunner.layer)),
-        Layer.merge(Commander.layerLooks, SamplePlan.layer).pipe(
+        Layer.mergeAll(Commander.layerLooks, Bots.layerWatch, SamplePlan.layer).pipe(
+          Layer.provideMerge(Bots.layer.pipe(Layer.provide(BotStore.layer))),
           Layer.provideMerge(Commander.layer),
           Layer.provide(PlanStore.layer),
         ),

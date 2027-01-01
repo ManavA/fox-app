@@ -199,6 +199,8 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 import { useScratchProject } from "../hooks/useScratchProject";
+import { BotGlyph } from "./bots/BotGlyph";
+import { useBotHosts, useBots, useOpenBotChat } from "./bots/useBots";
 import { useCommanderEnvironment, useOpenCommander } from "./commander/useCommanderChat";
 import { useStartTriage } from "../hooks/useStartTriage";
 import { pickTriageEnvironment } from "@t3tools/client-runtime/state/triage-target";
@@ -620,6 +622,9 @@ function OpenCommandPaletteDialog(props: {
   const taughtTaskItems = useTaughtTaskItems();
   const startTriage = useStartTriage();
   const openCommander = useOpenCommander();
+  const openBotChat = useOpenBotChat();
+  const bots = useBots();
+  const botsOffered = useBotHosts().length > 0;
   const lookupRepository = useAtomQueryRunner(sourceControlEnvironment.repository, {
     reportFailure: false,
   });
@@ -1928,6 +1933,34 @@ function OpenCommandPaletteDialog(props: {
       description: gt`Plans that carry a change into your other projects`,
       icon: <WaypointsIcon className={ITEM_ICON_CLASS} />,
       run: () => openCommander(commanderEnvironmentId),
+    });
+  }
+
+  for (const { environmentId, bot } of bots) {
+    if (bot.kind === "commander") continue;
+    actionItems.push({
+      kind: "action",
+      value: `action:bot:${environmentId}:${bot.botId}`,
+      searchTerms: [bot.name, "bot", "helper"],
+      title: bot.name,
+      description: gt({ context: "a saved helper, the kind of this search result" })`Bot`,
+      icon: <BotGlyph bot={bot} className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await openBotChat(scopeThreadRef(environmentId, bot.homeThreadId));
+      },
+    });
+  }
+  if (botsOffered) {
+    actionItems.push({
+      kind: "action",
+      value: "action:make-bot",
+      searchTerms: ["bot", "bots", "helper", "routine", "assistant", "template", "new"],
+      title: gt`Make a Bot`,
+      description: gt`A helper with a role, a permission and routines of its own`,
+      icon: <BotIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({ to: "/bots", search: { make: true } });
+      },
     });
   }
 

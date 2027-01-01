@@ -86,4 +86,20 @@ describe("buildRuntimeInstructions", () => {
     assert.include(block, `\n- Not listed: ${128 - shown} more\n</workspace_folders>`);
     assert.isBelow(new TextEncoder().encode(block).length, 4000);
   });
+
+  it("adds the chat's standing texts at the end, and a changed one changes the whole", () => {
+    const withRole = (text: string) =>
+      buildRuntimeInstructions({
+        harness: "Codex",
+        runtimePolicy: {
+          cwd: "/work",
+          standing: [
+            { key: "role", text },
+            { key: "notes", text: "Shop ships on Mondays." },
+          ],
+        },
+      });
+    assert.match(withRole("Report problems."), /Report problems\.\n\nShop ships on Mondays\.$/u);
+    assert.notEqual(withRole("Report versions."), withRole("Report problems."));
+  });
 });

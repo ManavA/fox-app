@@ -3147,6 +3147,7 @@ export function makeClaudeQueryOptions(input: {
   readonly cwd: string | null;
   /** The thread's other folders: listed in the system prompt and granted as directories. */
   readonly workspace?: ProviderAdapter.ProviderAdapterRuntimePolicy["workspace"];
+  readonly standing?: ProviderAdapter.ProviderAdapterRuntimePolicy["standing"];
   readonly attachmentsDir?: string;
   readonly settings?: ClaudeSettings;
   readonly promptSuggestions?: boolean;
@@ -3343,7 +3344,11 @@ export function makeClaudeQueryOptions(input: {
         buildRuntimeInstructions({
           harness: "Claude Code",
           agentFeedback,
-          runtimePolicy: { cwd: input.cwd, workspace: input.workspace },
+          runtimePolicy: {
+            cwd: input.cwd,
+            workspace: input.workspace,
+            standing: input.standing,
+          },
         }) +
           CLAUDE_BACKGROUND_MOVE_INSTRUCTIONS +
           (input.mcpServers?.[CLAUDE_T3_MCP_SERVER] === undefined
@@ -4846,9 +4851,12 @@ export function claudeEffectiveQueryPolicyKey(
   // Folders are fixed when a query starts, so a changed list needs a new one.
   workspace?: ProviderAdapter.ProviderAdapterRuntimePolicy["workspace"],
   foxPlugins?: ReadonlyArray<string>,
+  // Part of the system prompt, which a process gets once.
+  standing?: ProviderAdapter.ProviderAdapterRuntimePolicy["standing"],
 ): string {
   return JSON.stringify({
     workspace,
+    standing,
     foxPlugins,
     environment: mcpOverrides.environmentKey ?? "[]",
     runtimePolicy: claudeRuntimeQueryPolicyKey({
@@ -17369,6 +17377,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             { ...mcpOverrides, environmentKey },
             turnInput.runtimePolicy.workspace,
             foxPlugins,
+            turnInput.runtimePolicy.standing,
           );
           const backgroundWorkPolicyKey = claudeEffectiveQueryPolicyKey(
             queryPolicy,
@@ -17647,6 +17656,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ...(turnInput.runtimePolicy.workspace === undefined
               ? {}
               : { workspace: turnInput.runtimePolicy.workspace }),
+            ...(turnInput.runtimePolicy.standing === undefined
+              ? {}
+              : { standing: turnInput.runtimePolicy.standing }),
             attachmentsDir,
             settings: adapterOptions.settings,
             promptSuggestions,

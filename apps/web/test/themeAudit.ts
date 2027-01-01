@@ -163,6 +163,8 @@ export function contrastIssues(picture: Picture): string[] {
   }
   for (const icon of document.querySelectorAll("svg")) {
     if (isInactive(icon) || visibleOpacity(icon) === 0) continue;
+    // Claude's mark keeps its own colour in every theme, as logos may.
+    if (icon.matches(".fill-\\[\\#d97757\\]")) continue;
     const shape = icon.querySelector("path, circle, rect, line, polyline, polygon");
     if (!shape) continue;
     const style = getComputedStyle(shape);

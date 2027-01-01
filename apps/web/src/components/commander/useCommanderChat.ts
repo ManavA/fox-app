@@ -12,6 +12,7 @@ import { readThreadShells, useServerConfigs } from "../../state/entities";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { hasBots, readCommander } from "../bots/useBots";
 import { buildThreadRouteParams } from "../../threadRoutes";
 
 /** A name, so it is the same in every language, and the chat is found by it. */
@@ -30,23 +31,34 @@ const COMMANDER_PROMPT = msg(
   "You are my Commander. Use the fox-dev commander skill, or read `fox-app plan --help`. Write a plan for this and show it to me: ",
 );
 
+/** The chat of the Commander. A computer without Bots knows it by its name and pin. */
 const commanderOf = (environmentId: EnvironmentId) =>
-  readThreadShells().find(
-    (shell) =>
-      shell.environmentId === environmentId &&
-      shell.title === COMMANDER &&
-      shell.pinnedAt != null &&
-      shell.archivedAt == null,
-  );
+  hasBots(environmentId)
+    ? readCommander(environmentId)?.bot.homeThreadId
+    : readThreadShells().find(
+        (shell) =>
+          shell.environmentId === environmentId &&
+          shell.title === COMMANDER &&
+          shell.pinnedAt != null &&
+          shell.archivedAt == null,
+      )?.id;
 
-/** Names and pins a new chat when what was sent is the Commander's request, and no other. */
+/** Makes the Commander of a new chat when what was sent is the Commander's request, and no other. */
 export function useNameCommander() {
   const m = useMessages();
   const rename = useAtomCommand(threadEnvironment.updateMetadata, { reportFailure: false });
+  const act = useAtomCommand(orchestrationEnvironment.bot.act, { reportFailure: false });
   const { pinThread } = useThreadActions();
   return (thread: ScopedThreadRef, sent: string) => {
     if (!sent.startsWith(m(COMMANDER_PROMPT).trim())) return;
     if (commanderOf(thread.environmentId) !== undefined) return;
+    if (hasBots(thread.environmentId)) {
+      void act({
+        environmentId: thread.environmentId,
+        input: { action: "make-commander", threadId: thread.threadId },
+      });
+      return;
+    }
     void rename({
       environmentId: thread.environmentId,
       input: { threadId: thread.threadId, title: COMMANDER },
@@ -67,7 +79,7 @@ export function useOpenCommander() {
     if (known !== undefined) {
       await router.navigate({
         to: "/$environmentId/$threadId",
-        params: buildThreadRouteParams(scopeThreadRef(environmentId, known.id)),
+        params: buildThreadRouteParams(scopeThreadRef(environmentId, known)),
       });
       return;
     }

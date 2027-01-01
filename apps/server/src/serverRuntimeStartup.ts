@@ -33,6 +33,7 @@ import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
 import { WorkOrigin } from "./auth/WorkOrigin.ts";
+import { ActsWithoutPerson } from "./bots/BotChats.ts";
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as RebootWork from "./background/RebootWork.ts";
 import * as ServerConfig from "./config.ts";
@@ -141,9 +142,15 @@ export const makeCommandGate = Effect.gen(function* () {
 
     const result = yield* Deferred.make<A, E | ServerRuntimeStartupError>();
     const origin = yield* WorkOrigin;
+    const withoutPerson = yield* ActsWithoutPerson;
     yield* Queue.offer(commandQueue, {
       run: Deferred.await(commandReady).pipe(
-        Effect.flatMap(() => Effect.provideService(effect, WorkOrigin, origin)),
+        Effect.flatMap(() =>
+          effect.pipe(
+            Effect.provideService(WorkOrigin, origin),
+            Effect.provideService(ActsWithoutPerson, withoutPerson),
+          ),
+        ),
         Effect.exit,
         Effect.flatMap((exit) => settleQueuedCommand(result, exit)),
       ),

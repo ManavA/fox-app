@@ -229,6 +229,9 @@ import {
 import {
   WorktreeSetupCancelInput,
   WorktreeSetupCancelResult,
+  WorktreeSetupCopyFilesError,
+  WorktreeSetupCopyFilesInput,
+  WorktreeSetupCopyFilesResult,
   WorktreeSetupStreamEvent,
   WorktreeSetupSubscribeInput,
 } from "./worktreeSetup.ts";
@@ -499,6 +502,14 @@ import {
   SkillImprovementView,
 } from "./savedSkills.ts";
 import {
+  SavedPrompt,
+  SavedPromptError,
+  SavedPromptRemoveInput,
+  SavedPromptSaveInput,
+  SavedPromptSaveResult,
+  SavedPromptsListInput,
+} from "./savedPrompts.ts";
+import {
   TaskRun,
   TaughtTaskError,
   TaughtTasksAnswerInput,
@@ -637,6 +648,10 @@ import {
   ScheduledTaskListResult,
   ScheduledTaskRunNowInput,
   ScheduledTaskRotateWebhookTokenInput,
+  ScheduledTaskCheckResult,
+  ScheduledTaskHistoryInput,
+  ScheduledTaskHistoryResult,
+  ScheduledTaskTryCheckInput,
   ScheduledTaskListWebhookDeliveriesInput,
   ScheduledTaskListWebhookDeliveriesResult,
   ScheduledTaskGetWebhookDeliveryInput,
@@ -715,6 +730,7 @@ import {
   SwarmSendResult,
   SwarmTask,
 } from "./swarm.ts";
+import { Bot, BotAction, BotError, BotList, BotSubscribe } from "./bots.ts";
 import { Plan, PlanAccess, PlanAction, PlanError, PlanList, PlanSubscribe } from "./commander.ts";
 import { Goal, GoalAction, GoalError, GoalList, GoalProposal, GoalStart } from "./goal.ts";
 import {
@@ -761,6 +777,8 @@ export const WS_METHODS = {
   planAction: "plan.action",
   planSubscribe: "plan.subscribe",
   planAccess: "plan.access",
+  botAction: "bot.action",
+  botSubscribe: "bot.subscribe",
   runStepsSubscribe: "runSteps.subscribe",
   runStepsDiff: "runSteps.diff",
   runStepsFile: "runSteps.file",
@@ -900,6 +918,9 @@ export const WS_METHODS = {
   savedSkillsDraft: "savedSkills.draft",
   savedSkillsSave: "savedSkills.save",
   savedSkillsRemove: "savedSkills.remove",
+  savedPromptsList: "savedPrompts.list",
+  savedPromptsSave: "savedPrompts.save",
+  savedPromptsRemove: "savedPrompts.remove",
   taughtTasksSubscribe: "taughtTasks.subscribe",
   taughtTasksRecord: "taughtTasks.record",
   taughtTasksSave: "taughtTasks.save",
@@ -1046,6 +1067,8 @@ export const WS_METHODS = {
   agentFeedbackAnswerRequest: "agentFeedback.answerRequest",
   guestShareCreate: "guestShare.create",
   guestShareList: "guestShare.list",
+  scheduledTasksHistory: "scheduledTasks.history",
+  scheduledTasksTryCheck: "scheduledTasks.tryCheck",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
 
@@ -1126,6 +1149,7 @@ export const WS_METHODS = {
   vcsRefreshBranch: "vcs.refreshBranch",
   subscribeWorktreeSetup: "subscribeWorktreeSetup",
   worktreeSetupCancel: "worktreeSetup.cancel",
+  worktreeSetupCopyFiles: "worktreeSetup.copyFiles",
   subscribeTerminalMetadata: "subscribeTerminalMetadata",
   subscribePreviewEvents: "subscribePreviewEvents",
   subscribeHtmlPreviewTheme: "subscribeHtmlPreviewTheme",
@@ -2739,6 +2763,12 @@ const WsWorktreeSetupCancelRpc = Rpc.make(WS_METHODS.worktreeSetupCancel, {
   error: EnvironmentAuthorizationError,
 });
 
+const WsWorktreeSetupCopyFilesRpc = Rpc.make(WS_METHODS.worktreeSetupCopyFiles, {
+  payload: WorktreeSetupCopyFilesInput,
+  success: WorktreeSetupCopyFilesResult,
+  error: Schema.Union([WorktreeSetupCopyFilesError, EnvironmentAuthorizationError]),
+});
+
 const WsGitRunStackedActionRpc = Rpc.make(WS_METHODS.gitRunStackedAction, {
   payload: GitRunStackedActionInput,
   success: GitActionProgressEvent,
@@ -3132,6 +3162,23 @@ const WsSavedSkillsRemoveRpc = Rpc.make(WS_METHODS.savedSkillsRemove, {
   error: Schema.Union([SavedSkillError, EnvironmentAuthorizationError]),
 });
 
+const WsSavedPromptsListRpc = Rpc.make(WS_METHODS.savedPromptsList, {
+  payload: SavedPromptsListInput,
+  success: Schema.Array(SavedPrompt),
+  error: Schema.Union([SavedPromptError, EnvironmentAuthorizationError]),
+});
+
+const WsSavedPromptsSaveRpc = Rpc.make(WS_METHODS.savedPromptsSave, {
+  payload: SavedPromptSaveInput,
+  success: SavedPromptSaveResult,
+  error: Schema.Union([SavedPromptError, EnvironmentAuthorizationError]),
+});
+
+const WsSavedPromptsRemoveRpc = Rpc.make(WS_METHODS.savedPromptsRemove, {
+  payload: SavedPromptRemoveInput,
+  error: Schema.Union([SavedPromptError, EnvironmentAuthorizationError]),
+});
+
 const WsTaughtTasksSubscribeRpc = Rpc.make(WS_METHODS.taughtTasksSubscribe, {
   payload: Schema.Struct({}),
   success: TaughtTasksState,
@@ -3513,6 +3560,18 @@ const WsPlanSubscribeRpc = Rpc.make(WS_METHODS.planSubscribe, {
   error: PlanRpcError,
   stream: true,
 });
+const BotRpcError = Schema.Union([BotError, EnvironmentAuthorizationError]);
+const WsBotActionRpc = Rpc.make(WS_METHODS.botAction, {
+  payload: BotAction,
+  success: Schema.NullOr(Bot),
+  error: BotRpcError,
+});
+const WsBotSubscribeRpc = Rpc.make(WS_METHODS.botSubscribe, {
+  payload: BotSubscribe,
+  success: BotList,
+  error: BotRpcError,
+  stream: true,
+});
 const GoalRpcError = Schema.Union([GoalError, EnvironmentAuthorizationError]);
 const WsGoalProposeRpc = Rpc.make(WS_METHODS.goalPropose, {
   payload: Schema.Struct({ projectId: ProjectId, threadId: Schema.optionalKey(ThreadId) }),
@@ -3812,6 +3871,18 @@ const WsAgentFeedbackAnswerRequestRpc = Rpc.make(WS_METHODS.agentFeedbackAnswerR
   error: Schema.Union([AgentFeedbackRequestError, EnvironmentAuthorizationError]),
 });
 
+const WsScheduledTasksTryCheckRpc = Rpc.make(WS_METHODS.scheduledTasksTryCheck, {
+  payload: ScheduledTaskTryCheckInput,
+  success: ScheduledTaskCheckResult,
+  error: Schema.Union([ScheduledTaskError, EnvironmentAuthorizationError]),
+});
+
+const WsScheduledTasksHistoryRpc = Rpc.make(WS_METHODS.scheduledTasksHistory, {
+  payload: ScheduledTaskHistoryInput,
+  success: ScheduledTaskHistoryResult,
+  error: Schema.Union([ScheduledTaskError, EnvironmentAuthorizationError]),
+});
+
 const WsScheduledTasksListWebhookDeliveriesRpc = Rpc.make(
   WS_METHODS.scheduledTasksListWebhookDeliveries,
   {
@@ -4091,6 +4162,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsSecretsAnswerRequestRpc,
   WsSecretsStorePastedRpc,
   WsAgentFeedbackAnswerRequestRpc,
+  WsScheduledTasksHistoryRpc,
+  WsScheduledTasksTryCheckRpc,
   WsScheduledTasksListWebhookDeliveriesRpc,
   WsScheduledTasksGetWebhookDeliveryRpc,
   WsServerReportClientActivityRpc,
@@ -4198,6 +4271,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsVcsRefreshBranchRpc,
   WsSubscribeWorktreeSetupRpc,
   WsWorktreeSetupCancelRpc,
+  WsWorktreeSetupCopyFilesRpc,
   WsVcsPullRpc,
   WsVcsRefreshStatusRpc,
   WsGitRunStackedActionRpc,
@@ -4256,6 +4330,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsSavedSkillsDraftRpc,
   WsSavedSkillsSaveRpc,
   WsSavedSkillsRemoveRpc,
+  WsSavedPromptsListRpc,
+  WsSavedPromptsSaveRpc,
+  WsSavedPromptsRemoveRpc,
   WsTaughtTasksSubscribeRpc,
   WsTaughtTasksRecordRpc,
   WsTaughtTasksSaveRpc,
@@ -4319,6 +4396,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsPlanActionRpc,
   WsPlanSubscribeRpc,
   WsPlanAccessRpc,
+  WsBotActionRpc,
+  WsBotSubscribeRpc,
   WsHomeStatusRpc,
   WsHomeAddRpc,
   WsHomeUndoRpc,

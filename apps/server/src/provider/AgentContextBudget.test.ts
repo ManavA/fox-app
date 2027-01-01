@@ -17,6 +17,8 @@ import * as McpServer from "effect/ai/McpServer";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
+import * as Bots from "../bots/Bots.ts";
+import * as Commander from "../commander/Commander.ts";
 import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
@@ -329,6 +331,18 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provide(ResultHome.layer),
   // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- Only the tools' texts are read; no task is run.
   Layer.provide(Layer.mock(TaughtTasks.TaughtTasks)({})),
+  Layer.provide(
+    Layer.merge(
+      // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- As above.
+      Layer.mock(Bots.Bots)({}),
+      Layer.unwrap(
+        Effect.map(PubSub.unbounded<void>(), (accessChanges) =>
+          // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- As above.
+          Layer.mock(Commander.Commander)({ accessChanges }),
+        ),
+      ),
+    ),
+  ),
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provide(PullRequestSyncReactor.layer),
   Layer.provide(

@@ -447,6 +447,8 @@ it.effect("a fixed-time slot missed while the server was off shows on the task",
         return task.id;
       }),
     );
+    // As saved before a task could choose to run late.
+    yield* sql`UPDATE scheduled_tasks SET when_asleep = NULL`;
 
     // The server is off across the 09:00 slot and comes back at 09:30.
     yield* TestClock.setTime(DateTime.toEpochMillis(at(9, 30)));

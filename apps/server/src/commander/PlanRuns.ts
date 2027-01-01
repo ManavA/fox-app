@@ -14,7 +14,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { editedTestFiles, failureSignature, runCheck } from "../goals/GoalChecks.ts";
 import { ProcessRunner } from "../processRunner.ts";
-import { checkEnvironment } from "./checkEnvironment.ts";
+import { checkEnvironment } from "../checkEnvironment.ts";
 import { makePlanGit, PlanGitError } from "./planGit.ts";
 import { appPrompt } from "./planPrompts.ts";
 import * as PlanStore from "./PlanStore.ts";

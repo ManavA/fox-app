@@ -140,6 +140,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   goals: Schema.optionalKey(Schema.Boolean),
   /** Keeps plans that run across projects; hide them where absent. */
   plans: Schema.optionalKey(Schema.Boolean),
+  /** Keeps saved helpers with a role, a lasting chat and routines; hide them where absent. */
+  bots: Schema.optionalKey(Schema.Boolean),
   otlpEndpointCheck: Schema.optionalKey(Schema.Boolean),
   /** Settings patches take `{ update }` text generator entries; older servers reject them. */
   textGeneratorUpdates: Schema.optionalKey(Schema.Boolean),
@@ -303,6 +305,14 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   newProjectPlace: Schema.optionalKey(Schema.Boolean),
   /** Server saves and runs scheduled task `gateScript`; older servers ignore it. */
   scheduledTaskGateScripts: Schema.optionalKey(Schema.Boolean),
+  /** Server saves `whenAsleep` for scheduled tasks and answers `scheduledTasks.history`. */
+  scheduledTaskWhenAsleep: Schema.optionalKey(Schema.Boolean),
+  /** Server keeps prompts a person saved: `savedPrompts.*`. */
+  savedPrompts: Schema.optionalKey(Schema.Boolean),
+  /** Server saves `gateWhen` for scheduled tasks and answers `scheduledTasks.tryCheck`. */
+  scheduledTaskCheckChoice: Schema.optionalKey(Schema.Boolean),
+  /** Takes `queued-runs.join` and `queued-run.split`. */
+  queueJoin: Schema.optionalKey(Schema.Boolean),
   /** Server can transcribe 16 kHz mono PCM audio on the environment machine. */
   voiceTranscription: Schema.optionalKey(Schema.Boolean),
   cloudVoiceTranscription: Schema.optionalKey(Schema.Boolean),

@@ -10,6 +10,8 @@ import {
   resolveProjectSettings,
   resolveSendEnvMode,
   resolveWorktreeCleanup,
+  WORK_PLACE_SETTINGS,
+  workPlace,
 } from "./projectSettings.ts";
 import { applyServerSettingsPatch } from "./serverSettings.ts";
 
@@ -374,4 +376,11 @@ describe("resolveWorktreeCleanup", () => {
         .worktreeAfterDays,
     ).toBe(8);
   });
+});
+
+it("reads each place for new chats back from the settings it saves", () => {
+  for (const [place, settings] of Object.entries(WORK_PLACE_SETTINGS)) {
+    expect(workPlace(settings)).toBe(place);
+  }
+  expect(workPlace({ defaultThreadEnvMode: "worktree", secondChatOwnCopy: false })).toBe("copy");
 });

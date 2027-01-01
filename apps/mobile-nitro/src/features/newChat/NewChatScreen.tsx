@@ -265,7 +265,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
   };
   const threadRef = environmentId === null ? null : { environmentId, threadId: draft.threadId };
   const prepareWorktree = () => {
-    if (workspaceMode !== "worktree" || draft.pullRequestReference) return;
+    if (workspaceMode !== "worktree" || context.ownCopy || draft.pullRequestReference) return;
     createWorktreeWhileTyping(
       appAtomRegistry,
       vcsEnvironment,

@@ -9,8 +9,8 @@ import * as Schema from "effect/Schema";
 
 import { ServerConfig } from "../config.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import { checkEnvironment } from "../checkEnvironment.ts";
 import { type ExecuteGitInput, GitVcsDriver, RepositoryHooks } from "../vcs/GitVcsDriver.ts";
-import { checkEnvironment } from "./checkEnvironment.ts";
 
 export class PlanGitError extends Schema.TaggedError<PlanGitError>()("PlanGitError", {
   problem: Schema.Literals(["unreachable", "no-branch", "git", "moved"]),

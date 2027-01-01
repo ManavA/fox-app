@@ -34,6 +34,7 @@ const emptyFolder = WorkflowRuntime.WorkflowDefinitions.of({
   }),
   save: () => Effect.succeed({ changed: true, problems: [] }),
   remove: () => Effect.succeed({ changed: true, problems: [] }),
+  refresh: Effect.void,
 });
 
 const handlersWith = (

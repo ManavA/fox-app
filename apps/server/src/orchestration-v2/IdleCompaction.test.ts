@@ -74,6 +74,8 @@ function scheduledTaskLookupLayer(tasks: ReadonlyMap<ScheduledTaskId, ScheduledT
       moveThreadTasks: unsupported,
       runNow: unsupported,
       rotateWebhookToken: unsupported,
+      tryCheck: unsupported,
+      history: unsupported,
       listWebhookDeliveries: unsupported,
       getWebhookDelivery: unsupported,
       triggerWebhook: unsupported,

@@ -268,6 +268,12 @@ export const make = Effect.gen(function* () {
     const helpClick = () => {
       runMenuEffect("open-help", dispatchMenuAction("open-help"));
     };
+    const stopEverythingClick = () => {
+      runMenuEffect("stop-everything", dispatchMenuAction("stop-everything"));
+    };
+    const continueStoppedClick = () => {
+      runMenuEffect("continue-stopped", dispatchMenuAction("continue-stopped"));
+    };
     const pasteAsTextClick = (
       _item: Electron.MenuItem,
       _window: Electron.BaseWindow | undefined,
@@ -343,6 +349,9 @@ export const make = Effect.gen(function* () {
                 ?.closeDevTools();
             },
           },
+          { label: m(msg("Stop Everything")), click: stopEverythingClick },
+          { label: m(msg("Continue Everything I Stopped")), click: continueStoppedClick },
+          { type: "separator" as const },
           // Cmd/Ctrl+W belongs to the renderer's tab close; it must never close the window.
           environment.platform === "darwin"
             ? { label: m(msg("Close Window")), click: (_item, window) => window?.close() }

@@ -25,6 +25,7 @@ import { CommandPalette } from "../components/CommandPaletteHost";
 import {
   CustomSnoozeDialogHost,
   ImportDialogHost,
+  PromptDialogHost,
   RememberDialogHost,
   UseInAnotherAppDialogHost,
 } from "../components/LazyRootDialogs";
@@ -249,6 +250,7 @@ function RootRouteBranch() {
       <ThreadGroupDialogHost />
       <GuestShareDialogHost />
       <SaveAsSkillDialogHost />
+      <PromptDialogHost />
       <TaughtTaskHost />
       <ThreadHandoffDialogHost />
       <ThreadWorkspaceDialogHost />

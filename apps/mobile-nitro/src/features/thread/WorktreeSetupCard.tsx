@@ -29,6 +29,7 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { Shimmer } from "../../ui/Shimmer.tsx";
 import { useTheme } from "../../ui/theme.ts";
+import { WorktreeCopyFiles } from "./WorktreeCopyFiles.tsx";
 import { resolveWorktreeSetupSnapshot, worktreeSetupCardMode } from "./worktreeSetupState.ts";
 
 export interface WorktreeSetupCardProps {
@@ -455,6 +456,7 @@ function SetupDetailsSheet(props: WorktreeSetupCardProps & { readonly onClose: (
           {snapshot.error}
         </Text>
       ) : null}
+      <WorktreeCopyFiles environmentId={props.environmentId} snapshot={snapshot} />
       {canCancel ? (
         <View layout={{ marginTop: 12, gap: 12 }}>
           <View layout={{ height: 1 }} style={{ background: theme.border }} />

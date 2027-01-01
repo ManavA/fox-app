@@ -1,4 +1,5 @@
 import { nativeTerminalInstance } from "@t3tools/shared/nativeTerminalInstance";
+import { fitPromptsToAnyWidth, withoutIdlePrompt } from "@t3tools/shared/terminalPromptRedraws";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { END_TERMINALS_FILE, TERMINAL_HOST_DIRECTORY } from "@t3tools/contracts/desktopBootstrap";
 import { ANTIGRAVITY_DEFAULT_MODEL, DEFAULT_MODEL_BY_PROVIDER } from "@t3tools/contracts/model";
@@ -986,6 +987,26 @@ function enqueueProcessEvent(
   return true;
 }
 
+/** Moves output that no one has read yet into the history, for a server that stops now. */
+function takePendingOutput(
+  session: TerminalSessionState,
+  taken: (end: number | undefined) => void,
+): void {
+  const events = session.pendingProcessEvents.slice(session.pendingProcessEventIndex);
+  session.pendingProcessEvents = [];
+  session.pendingProcessEventIndex = 0;
+  for (const event of events) {
+    if (event?.type !== "output") continue;
+    const sanitized = sanitizeTerminalHistoryChunk(
+      session.pendingHistoryControlSequence,
+      event.data,
+    );
+    session.pendingHistoryControlSequence = sanitized.pendingControlSequence;
+    session.history.append(sanitized.visibleText);
+    taken(event.end);
+  }
+}
+
 function defaultShellResolver(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string {
   if (platform === "win32") {
     return "pwsh.exe";
@@ -1317,6 +1338,8 @@ function deriveSubprocessInspectResult(
     platform !== "win32" &&
     shell !== null &&
     shellName !== null &&
+    // The PTY library starts this program first, and it becomes the shell.
+    shellName !== "spawn-helper" &&
     shellName !== normalizeChildCommandName(shell, platform) &&
     !INTERACTIVE_SHELL_NAMES.has(shellName.replace(/^-/, ""));
   // Async prompt themes fork childless shell helpers that are not user commands;
@@ -1764,6 +1787,7 @@ const INHERITED_INPUT_RESET =
   "\u001b[?25;1035;1036h\u001b[<100u\u001b[=0;1u\u001b[>4m";
 
 function neutralizeInheritedHistory(history: string, maxLines: number, maxBytes: number): string {
+  history = withoutIdlePrompt(fitPromptsToAnyWidth(history), INHERITED_INPUT_RESET);
   // Scan exactly the cold replay window, reserving the entire longest reset so
   // neither the server nor the client can trim away the entry after we choose its exit.
   const resetBytes = history.includes("\u001b")
@@ -2032,10 +2056,11 @@ function snapshotHistory(
 ) {
   const held = String(session.pendingHistoryControlSequence);
   const oversized = held.startsWith(OVERSIZED_SEQUENCE);
-  const { history, prefixState } =
+  const { history: recorded, prefixState } =
     maxHistoryBytes === undefined
       ? { history: session.history.value(), prefixState: TERMINAL_SEQUENCE_GROUND }
       : session.history.tail(maxHistoryBytes);
+  const history = fitPromptsToAnyWidth(recorded);
   // A long CSI compacts into a faithful replay, so only strings and oversized prefixes are omitted.
   const base =
     !supportsSnapshotSequenceState ||
@@ -5404,16 +5429,23 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         session: TerminalSessionState,
       ) {
         cleanupProcessHandles(session);
+        takePendingOutput(session, (end) => markHistory(session, end));
+        finishOutput(session.history);
         if (readNativeTerminalId(session.terminalId)) {
-          finishOutput(session.history);
           yield* persistHistory(session.threadId, session.terminalId, session.history);
         }
         const lasting = session.process?.lasting;
         if (lasting !== undefined && !ends) {
-          finishOutput(session.history);
           yield* persistHistory(session.threadId, session.terminalId, session.history);
           lasting.detach();
           return;
+        }
+        if (session.process) {
+          yield* queuePersist(session.threadId, session.terminalId, session.history);
+          // A disk that hangs must not keep the server from stopping.
+          yield* persistWorker
+            .flushKey(toSessionKey(session.threadId, session.terminalId))
+            .pipe(Effect.interruptible, Effect.timeoutOption("3 seconds"));
         }
         // A command that started just now is still on its way to the disk.
         yield* historyWrites.withPermits(1)(Effect.void);

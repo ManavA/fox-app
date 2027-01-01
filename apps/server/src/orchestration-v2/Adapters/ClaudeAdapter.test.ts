@@ -1028,6 +1028,23 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     assert.equal(keyFor(), initialKey);
     assert.notEqual(keyFor("/repos/api"), initialKey);
     assert.notEqual(keyFor("/repos/api"), keyFor("/repos/api-moved"));
+    const standing = [{ key: "role", text: "Report problems." }];
+    const withRole = ClaudeAdapter.claudeEffectiveQueryPolicyKey(
+      queryPolicy,
+      overrides,
+      undefined,
+      undefined,
+      standing,
+    );
+    assert.notEqual(withRole, initialKey);
+    const { systemPrompt } = ClaudeAdapter.makeClaudeQueryOptions({
+      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      nativeThreadId: "bot",
+      resume: true,
+      cwd: "/workspace",
+      standing,
+    });
+    assert.include(JSON.stringify(systemPrompt), "Report problems.");
     assert.equal(keyFor("/repos/api"), keyFor("/repos/api"));
   });
 

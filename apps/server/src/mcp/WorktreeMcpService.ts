@@ -19,6 +19,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import type * as PlatformError from "effect/PlatformError";
 
+import * as BotChats from "../bots/BotChats.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -81,6 +82,7 @@ const make = Effect.gen(function* () {
   // The administrator's limit, fixed for the server's life as it is where turns start.
   const maxRuntimeMode = serverSettings.managedPolicy?.limits?.maxRuntimeMode;
   const superAgent = yield* SuperAgentMode.SuperAgentMode;
+  const bots = yield* BotChats.BotChats;
 
   // Serialize handoffs per thread to avoid creating two worktrees and orphaning one.
   const handoffThreadsInFlight = new Set<string>();
@@ -186,7 +188,7 @@ const make = Effect.gen(function* () {
     // The agent asks, so its thread's modes decide what of the project's own code runs for it:
     // as they are when each piece is about to run, since the fetch in between can take a while.
     const projectCommandsNow = loadThread(scope).pipe(
-      Effect.flatMap(({ thread }) => SuperAgentMode.effective(superAgent, thread)),
+      Effect.flatMap(({ thread }) => SuperAgentMode.effective(superAgent, bots, thread)),
       Effect.map((thread) =>
         TaskFolders.projectCommandsForAgent(thread.linkOrigin, thread, maxRuntimeMode),
       ),

@@ -13,7 +13,7 @@ import {
 export function isAppModalPage(pathname: string) {
   return (
     pathname.startsWith("/settings/") ||
-    /^\/(settings|usage|scheduled-tasks|memory|help|walkthrough)\/?$/.test(pathname)
+    /^\/(settings|usage|bots|scheduled-tasks|memory|help|walkthrough)\/?$/.test(pathname)
   );
 }
 

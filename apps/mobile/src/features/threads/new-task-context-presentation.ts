@@ -196,8 +196,27 @@ export function resolveNewTaskDraftWorkspace(input: {
   readonly tracksGitRepositories?: boolean | undefined;
   readonly branches: Parameters<typeof fillNewTaskWorkspaceBranch>[0]["branches"];
   readonly projectCwd: string | null;
-}): ComposerDraftWorkspaceSelection {
+  /** The folder is taken and the project gives a second chat its own copy. */
+  readonly ownCopy?: boolean;
+}): ComposerDraftWorkspaceSelection & { readonly includeChanges?: true } {
   const selection = input.canChooseWorkspace ? input.selection : undefined;
+  const present = input.branches.find((branch) => !branch.isRemote && branch.current);
+  if (
+    input.ownCopy === true &&
+    input.canChooseWorkspace &&
+    input.isGitRepo &&
+    present !== undefined &&
+    selection?.mode === undefined
+  ) {
+    return {
+      ...selection,
+      mode: "worktree",
+      branch: present.name,
+      worktreePath: null,
+      startFromOrigin: false,
+      includeChanges: true,
+    };
+  }
   return fillNewTaskWorkspaceBranch({
     selection: resolveNewTaskWorkspaceSelection({
       selection,

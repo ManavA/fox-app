@@ -10,7 +10,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId, ProviderDriverKind } from "@t3tools/contracts/providerInstance";
-import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
+import type { ScheduledTask, ScheduledTaskHistoryEntry } from "@t3tools/contracts/scheduledTask";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { DEFAULT_UNIFIED_SETTINGS, type UnifiedSettings } from "@t3tools/contracts/settings";
 import { useSyncExternalStore } from "react";
@@ -76,6 +76,7 @@ const state = vi.hoisted(() => ({
     for (const notify of taskReaders) notify();
   },
   secondary: false,
+  history: [] as ScheduledTaskHistoryEntry[],
   providers: null as unknown as Atom.Writable<ReadonlyArray<ServerProvider>>,
   settings: null as unknown as UnifiedSettings,
   upsert: vi.fn(),
@@ -126,7 +127,12 @@ function environment() {
     entry: { target: { _tag: "PrimaryConnectionTarget" } },
     connection: { phase: state.pendingPhase ?? (state.connected ? "connected" : "disconnected") },
     serverConfig: state.connected
-      ? { environment: { platform: "linux", capabilities: { oneTimeSchedules: true } } }
+      ? {
+          environment: {
+            platform: "linux",
+            capabilities: { oneTimeSchedules: true, scheduledTaskWhenAsleep: true },
+          },
+        }
       : null,
   };
 }
@@ -195,7 +201,7 @@ vi.mock(import("../../state/query"), async (original) => ({
       data:
         request === null || request === threadFamilyRead
           ? request
-          : { tasks: state.tasksLoaded ? tasks : [] },
+          : { tasks: state.tasksLoaded ? tasks : [], entries: state.history },
       error: null,
       isPending: false,
       refresh: vi.fn(),
@@ -398,6 +404,50 @@ describe("ScheduledTasksSettings", () => {
       prompt: live.prompt,
       enabled: false,
     });
+  });
+
+  it("leaves a task from before the choice alone, and saves the choice when it changes", async () => {
+    setupEffortTask();
+    state.tasks = [
+      { ...state.tasks[0]!, schedule: { type: "fixed_time" as const, timeOfDay: "09:00" } },
+    ];
+    await using _screen = await render(<ScheduledTasksSettings taskId={task.id} />);
+    const choice = page.getByLabelText("If the computer was asleep");
+    await expect.element(choice).toHaveTextContent("Skip");
+    await page.getByRole("button", { name: "Save task" }).click();
+    await vi.waitFor(() => expect(state.upsert).toHaveBeenCalledOnce());
+    expect(state.upsert.mock.lastCall?.[1].input).not.toHaveProperty("whenAsleep");
+  });
+
+  it("saves running once after sleep for a daily task", async () => {
+    setupEffortTask();
+    state.tasks = [
+      { ...state.tasks[0]!, schedule: { type: "fixed_time" as const, timeOfDay: "09:00" } },
+    ];
+    await using _screen = await render(<ScheduledTasksSettings taskId={task.id} />);
+    await page.getByLabelText("If the computer was asleep").click();
+    await page.getByRole("option", { name: "Run once when it is back" }).click();
+    await page.getByRole("button", { name: "Save task" }).click();
+    await vi.waitFor(() => expect(state.upsert).toHaveBeenCalledOnce());
+    expect(state.upsert.mock.lastCall?.[1].input.whenAsleep).toBe("run_once");
+  });
+
+  it("shows a repeated nothing to do and missed times as one history line each", async () => {
+    setup();
+    const at = "2026-09-17T00:00:00.000Z";
+    const line = { at, lastAt: at, threadId: null, detail: null };
+    state.history = [
+      { ...line, id: 3, kind: "nothing_to_do", count: 12 },
+      { ...line, id: 2, kind: "ran_late", count: 3 },
+      { ...line, id: 1, kind: "check_failed", count: 1, detail: "sh: no-such-check: not found" },
+    ];
+    await using screen = await render(<ScheduledTasksSettings />);
+    await screen.getByRole("button", { name: `Actions for ${task.title}` }).click();
+    await page.getByRole("menuitem", { name: "History" }).click();
+    const lines = page.getByRole("dialog").getByRole("listitem");
+    await expect.element(lines.nth(0).getByText("Nothing to do ×12")).toBeVisible();
+    await expect.element(lines.nth(1).getByText("Missed 3 times, ran once late")).toBeVisible();
+    await expect.element(lines.nth(2).getByText("sh: no-such-check: not found")).toBeVisible();
   });
 
   it("shows loading instead of disconnected while a machine's config is pending", async () => {

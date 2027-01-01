@@ -17,6 +17,8 @@ import { CircleAlertIcon } from "lucide-react";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
 import { FastBolt } from "./EffortGlyph";
 import { ComposerControl } from "./ComposerControl";
+import { BotPickerRows } from "../bots/BotPickerRows";
+import { useBotOfChat } from "../bots/useBots";
 import { useSuperAgentOn } from "../../state/superAgent";
 import {
   ComposerFooterModeControls,
@@ -202,24 +204,30 @@ export function ComposerControlsBar(props: {
   });
   const effort = describeComposerEffort(traitsInput, props.effortDisplay, controlSize, m);
   const terminalModelControl = useRef<HTMLDivElement>(null);
-  const restingBlockDefs = showModeBlock
-    ? [
-        {
-          id: "mode",
-          content: (
-            <ComposerFooterModeControls
-              runtimeMode={compatibleRuntimeMode}
-              runtimeModeOptions={compatibleRuntimeModeOptions}
-              size={controlSize}
-              hidden={composerControlsHidden || restingHiddenBlockCount > 0}
-              accessDisplay={accessDisplay}
-              emphasized={!accessMatchesDefault}
-              onRuntimeModeChange={handleRuntimeModeChange}
-            />
-          ),
-        },
-      ]
-    : [];
+  // A Bot's permission is set on its own page, and the bar above the message field names it.
+  const ofBot = useBotOfChat(
+    environmentId,
+    routeKind === "server" ? routeThreadRef.threadId : null,
+  );
+  const restingBlockDefs =
+    showModeBlock && ofBot === null
+      ? [
+          {
+            id: "mode",
+            content: (
+              <ComposerFooterModeControls
+                runtimeMode={compatibleRuntimeMode}
+                runtimeModeOptions={compatibleRuntimeModeOptions}
+                size={controlSize}
+                hidden={composerControlsHidden || restingHiddenBlockCount > 0}
+                accessDisplay={accessDisplay}
+                emphasized={!accessMatchesDefault}
+                onRuntimeModeChange={handleRuntimeModeChange}
+              />
+            ),
+          },
+        ]
+      : [];
   const [raceDraft, setRaceDraft] = useState<RaceStart["agents"] | null>(null);
   if (!modelPickerOpen && raceDraft !== null) setRaceDraft(null);
   const raceOptions = props.inlineRace?.options ?? [];
@@ -344,6 +352,15 @@ export function ComposerControlsBar(props: {
           <ComposerEffortColumn traits={multipleModelSelections ? null : traitsInput} horizontal />
         )
       }
+      header={
+        routeKind === "draft" && draftId && !raceActive ? (
+          <BotPickerRows
+            environmentId={environmentId}
+            draftId={draftId}
+            onPick={() => changePickerOpen(false)}
+          />
+        ) : null
+      }
       footer={
         raceActive ? (
           <div className="flex items-center justify-end gap-2 px-2 pb-2">
@@ -432,16 +449,18 @@ export function ComposerControlsBar(props: {
     </ComposerControl>
   ) : terminalLook ? (
     <>
-      <div data-terminal-permissions>
-        <ComposerFooterModeControls
-          shortcut={shortcutLabelForCommand(keybindings, "composer.mode")}
-          runtimeMode={compatibleRuntimeMode}
-          runtimeModeOptions={compatibleRuntimeModeOptions}
-          size="xs"
-          hidden={composerControlsHidden}
-          onRuntimeModeChange={handleRuntimeModeChange}
-        />
-      </div>
+      {ofBot === null ? (
+        <div data-terminal-permissions>
+          <ComposerFooterModeControls
+            shortcut={shortcutLabelForCommand(keybindings, "composer.mode")}
+            runtimeMode={compatibleRuntimeMode}
+            runtimeModeOptions={compatibleRuntimeModeOptions}
+            size="xs"
+            hidden={composerControlsHidden}
+            onRuntimeModeChange={handleRuntimeModeChange}
+          />
+        </div>
+      ) : null}
       <div data-terminal-model>
         <div ref={terminalModelControl}>{composerModelPicker}</div>
         {effort.detail ? (

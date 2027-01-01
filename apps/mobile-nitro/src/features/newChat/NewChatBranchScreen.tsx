@@ -14,7 +14,12 @@ import { Text, View } from "nitro-ui-renderer";
 
 import { m as mNow, type MessageResolver, useMessages } from "../../i18n/messages.ts";
 import { formatQueryError } from "../../state/forge.ts";
-import { type NewChatDraft, newChatDraftAtom, updateNewChat } from "../../state/newChat.ts";
+import {
+  type NewChatDraft,
+  newChatDraftAtom,
+  pickNewChatBranch,
+  pickStartFromRemote,
+} from "../../state/newChat.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { useEnvironmentScope } from "../../state/server.ts";
 import { vcsEnvironment } from "../../state/vcs.ts";
@@ -199,11 +204,15 @@ function BranchPicker(props: { readonly draft: NewChatDraft }) {
   const [switching, setSwitching] = useState<string | null>(null);
   const selected = worktree ? context.baseBranch : context.currentBranch;
 
+  // The own copy shows the present branch, which stays the base.
+  const pickRemote = (value: boolean) =>
+    pickStartFromRemote(value, context.ownCopy ? context.baseBranch : props.draft.baseBranch);
+
   const select = async (branch: VcsRef) => {
     if (switching !== null || project === null) return;
     dismissKeyboard();
     if (worktree) {
-      updateNewChat({ baseBranch: branch.name });
+      pickNewChatBranch(branch.name);
       navigation.goBack();
       return;
     }
@@ -247,7 +256,7 @@ function BranchPicker(props: { readonly draft: NewChatDraft }) {
           <View key="origin" layout={{ paddingLeft: 16, paddingRight: 16, paddingBottom: 12 }}>
             <GroupedSection>
               <Pressable
-                onPress={() => updateNewChat({ startFromOrigin: !context.startFromOrigin })}
+                onPress={() => pickRemote(!context.startFromOrigin)}
                 layout={{
                   flexDirection: "row",
                   alignItems: "center",
@@ -271,7 +280,7 @@ function BranchPicker(props: { readonly draft: NewChatDraft }) {
                   inRow
                   value={context.startFromOrigin}
                   accessibilityTitle={m(msg("Start from remote"))}
-                  onChange={(startFromOrigin) => updateNewChat({ startFromOrigin })}
+                  onChange={pickRemote}
                 />
               </Pressable>
             </GroupedSection>

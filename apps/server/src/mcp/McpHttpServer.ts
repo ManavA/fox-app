@@ -40,6 +40,7 @@ import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { PreviewAutomationError } from "@t3tools/contracts/previewAutomation";
 import { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 
+import * as BotChats from "../bots/BotChats.ts";
 import packageJson from "../../package.json" with { type: "json" };
 import * as PendingUploadOwners from "../assets/PendingUploadOwners.ts";
 import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
@@ -105,6 +106,8 @@ import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
 import * as AttachmentHandlers from "./toolkits/attachment/handlers.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
 import { WorkflowToolkit } from "./toolkits/workflow/tools.ts";
+import * as BotHandlers from "./toolkits/bots/handlers.ts";
+import { BotToolkit } from "./toolkits/bots/tools.ts";
 import * as CommanderHandlers from "./toolkits/commander/handlers.ts";
 import { CommanderToolkit } from "./toolkits/commander/tools.ts";
 import * as WorkflowHandlers from "./toolkits/workflow/handlers.ts";
@@ -419,10 +422,11 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     { status: 403, headers: { "cache-control": "no-store" } },
   );
   const superAgent = yield* SuperAgentMode.SuperAgentMode;
+  const bots = yield* BotChats.BotChats;
   const superAgentCovers = Effect.fnUntraced(function* (threadId: ThreadId) {
     if (Option.isNone(projections) || !(yield* superAgent.active)) return false;
     return yield* projections.value.getThread(threadId).pipe(
-      Effect.map(SuperAgentMode.covers),
+      Effect.flatMap((thread) => SuperAgentMode.lifts(bots, thread)),
       Effect.orElseSucceed(() => false),
     );
   });
@@ -442,7 +446,13 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
         depth += 1;
         above = yield* store.getThread(above.lineage.parentThreadId);
       }
-      return { fullAccess: own.runtimeMode === "full-access", deepestWorker: depth >= depthLimit };
+      const bot = yield* bots.of(own);
+      const mode = bot?.own === true ? bot.mode : own.runtimeMode;
+      return {
+        fullAccess: mode === "full-access",
+        deepestWorker: depth >= depthLimit,
+        bot: bot?.own === true,
+      };
     },
     Effect.orElseSucceed(() => ({})),
   );
@@ -1890,6 +1900,7 @@ export const layerOrchestratorWithSwarmAdmission = layerOrchestratorToolkit.pipe
 );
 export const layerThreadToolkit = servedToolkitRegistration(ThreadToolkit, ThreadHandlers.layer);
 const layerWorkflowToolkit = servedToolkitRegistration(WorkflowToolkit, WorkflowHandlers.layer);
+const layerBotToolkit = servedToolkitRegistration(BotToolkit, BotHandlers.layer);
 const layerCommanderToolkit = servedToolkitRegistration(CommanderToolkit, CommanderHandlers.layer);
 
 export const layerMessageToolkit = servedToolkitRegistration(MessageToolkit, MessageHandlers.layer);
@@ -2033,6 +2044,7 @@ export const layerTools = Layer.mergeAll(
   layerThreadToolkit,
   layerWorkflowToolkit,
   layerCommanderToolkit,
+  layerBotToolkit,
   layerAttachmentToolkit,
   layerProjectWithSwarmAdmission,
   layerFeedbackToolkit,

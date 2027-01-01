@@ -23,6 +23,8 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
 import type { CommandPaletteActionItem } from "./CommandPalette.logic";
+import { SidebarBots } from "./bots/SidebarBots";
+import { useBotChatKeys } from "./bots/useBots";
 import { useMoreSearchResults } from "./sidebar/useMoreSearchResults";
 import { attachSidebarTree } from "../lib/sidebarTree";
 import { AuthOrchestrationOperateScope, AuthTerminalOperateScope } from "@t3tools/contracts/auth";
@@ -1503,10 +1505,16 @@ export default function Sidebar({
   const showRecentSearches = searchFocused && !isSearchingThreads && recentSearches.length > 0;
   const showThreadList = !isSearchingThreads && !showRecentSearches;
   const allThreads = useQuietThreadShells(isSearchingThreads);
+  const botChatKeys = useBotChatKeys();
+  // A Bot's chats stand under it. A search still finds them.
+  const chatThreads =
+    isSearchingThreads || botChatKeys.size === 0
+      ? allThreads
+      : allThreads.filter((thread) => !botChatKeys.has(threadShellKey(thread)));
   const threads =
     excludedEnvironmentIds.size === 0
-      ? allThreads
-      : allThreads.filter(
+      ? chatThreads
+      : chatThreads.filter(
           (thread) =>
             !excludedEnvironmentIds.has(thread.environmentId) ||
             openTabKeys.includes(threadShellKey(thread)),
@@ -4371,6 +4379,15 @@ export default function Sidebar({
           </SidebarGroup>
         }
       >
+        {showThreadList ? (
+          <SidebarGroup>
+            <SidebarBots
+              shells={allThreads}
+              excludedEnvironmentIds={excludedEnvironmentIds}
+              openChatKey={routeThreadKey}
+            />
+          </SidebarGroup>
+        ) : null}
         <SidebarGroup className="flex-1" role="presentation">
           {showRecentSearches ? (
             <>

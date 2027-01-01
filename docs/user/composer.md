@@ -105,6 +105,16 @@ Fox cannot find every program. It misses one that left Fox's control, such as a 
 
 Rewinding removes later messages from the active chat and provider history (requires provider rewind support), but cannot undo external actions or separate provider memory.
 
+## Saved prompts
+
+Keep a message you send often. Choose **Save as prompt** under a sent message, or type `/save-prompt` in the message field. Give it a name, and choose whether it belongs to this project or to all projects.
+
+- Type `/` and its name to put it into your message. Each row says where the prompt comes from. If one name is there twice, the prompt of this project comes first. On web and desktop, the search field finds it too.
+- Write a blank as a name in braces, such as `{file}`. Fox asks for it each time. A blank you leave empty stays as written.
+- **In the project's files** saves it as `.fox/prompts/<name>.md`. Commit that file to share the prompt with everyone who works on the project.
+- To use, change or remove prompts on web and desktop, open the attach menu and choose **Saved prompts**.
+- On a phone, touch and hold the copy button under a sent message to save it.
+
 ## Prompt stash
 
 On web and desktop, press `Cmd+S` (macOS) or `Ctrl+S` (Windows/Linux) to stash the current draft and its attachments (wait for uploads to finish first). Press the same shortcut in an empty composer to restore the stash (or open the stash menu if you have multiple).
@@ -166,6 +176,12 @@ Queued messages appear at the end of the chat (web/desktop) or above the compose
 - **Send now**: Injects it immediately into a running turn (or moves a slash command to the front of the queue).
 - **Edit**: Opens the message and its attachments in the composer without losing your existing draft.
 - **Remove**: Cancels the queued message.
+- **Change the order**: Drag the handle, or focus it and press the arrow keys. On a phone, drag the handle or use the message's menu.
+- **Send all as one**: With two or more waiting messages, joins them into one in order, with all files and references. Commands, messages for another model and messages from others stay on their own. A joined message that would be too long or hold too many files continues in the next one. **Undo** brings the messages back until the agent starts or you edit the joined message.
+
+To stop every chat at once, search for **Stop everything** or use the **File** menu of the desktop app. Fox asks first and names the chats. **Continue everything that I stopped** goes on with those chats, each with its waiting messages. A chat you worked in since then stays as it is.
+
+Above a paused queue you see why it waits, such as **Paused because you stopped the agent**, with **Resume**.
 
 If you stop the agent, the server restarts, or you use **Edit from here** on a turn that hit a usage limit, queued messages pause in order. Click **Resume** in an empty composer (or send a new message) to continue. When the provider supports native continuation, **Resume** continues without sending a new prompt.
 

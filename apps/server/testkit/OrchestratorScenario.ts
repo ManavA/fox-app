@@ -184,6 +184,8 @@ function commandThreadIds(command: OrchestrationV2Command): ReadonlyArray<Thread
     case "queued-run.start":
     case "queue.resume":
     case "queued-run.reorder":
+    case "queued-runs.join":
+    case "queued-run.split":
     case "queued-run.cancel":
     case "queued-run.edit":
     case "runtime-request.respond":

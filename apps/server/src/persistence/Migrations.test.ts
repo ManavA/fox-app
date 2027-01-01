@@ -202,6 +202,10 @@ describe("runMigrations", () => {
           "FoxShownNotes",
           "CommanderPlans",
           "CommanderRuns",
+          "ScheduledTaskHistory",
+          "ScheduledTaskCheckChoice",
+          "Bots",
+          "BotRoutines",
         ],
       );
       assert.deepStrictEqual(yield* history, migrationManifest);

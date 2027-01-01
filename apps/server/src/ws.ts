@@ -163,6 +163,8 @@ import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequ
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import type { McpInvocationScope } from "./mcp/McpInvocationContext.ts";
 import * as CollisionGuard from "./fox/CollisionGuardService.ts";
+import * as BotChats from "./bots/BotChats.ts";
+import * as Bots from "./bots/Bots.ts";
 import * as Commander from "./commander/Commander.ts";
 import * as Goals from "./goals/Goals.ts";
 import * as RunStepsRpc from "./runSteps/wsRpc.ts";
@@ -344,6 +346,7 @@ import * as DecisionEngine from "./decisionEngine/DecisionEngine.ts";
 import * as ComputerControl from "./computerControl/ComputerControl.ts";
 import * as PhoneAlerts from "./phoneAlerts/PhoneAlerts.ts";
 import * as SkillLearning from "./savedSkills/SkillLearning.ts";
+import * as SavedPrompts from "./savedSkills/SavedPrompts.ts";
 import * as SavedSkills from "./savedSkills/SavedSkills.ts";
 import * as TaughtTasks from "./taughtTasks/TaughtTasks.ts";
 import { rewindFolders, submodulesARewindLeaves } from "./orchestration-v2/AgentFolderAccess.ts";
@@ -389,6 +392,7 @@ import * as ThreadWorkspaceService from "./project/ThreadWorkspaceService.ts";
 import { mutateProjectWithClone } from "./project/ProjectMutation.ts";
 import * as ProjectCloneTracker from "./project/ProjectCloneTracker.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
+import * as WorktreeCopyFiles from "./project/WorktreeCopyFiles.ts";
 import * as WorktreeSetupTracker from "./project/WorktreeSetupTracker.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
@@ -1606,6 +1610,30 @@ export const layerPlanWsRpc = (session: EnvironmentAuth.AuthenticatedSession) =>
       });
     }),
   );
+const BOT_WS_RPC_TAGS = [WS_METHODS.botAction, WS_METHODS.botSubscribe] as const;
+const BotWsRpcGroup = pickServerWsRpcGroup(BOT_WS_RPC_TAGS);
+export const layerBotWsRpc = (session: EnvironmentAuth.AuthenticatedSession) =>
+  BotWsRpcGroup.toLayer(
+    Effect.gen(function* () {
+      const bots = yield* Bots.Bots;
+      const auth = yield* EnvironmentAuth.EnvironmentAuth;
+      const label = auth.listClientSessions(session.sessionId).pipe(
+        Effect.map((sessions) =>
+          EnvironmentAuth.clientSessionLabel(
+            sessions.find(({ sessionId }) => sessionId === session.sessionId)?.client,
+          ),
+        ),
+        Effect.orElseSucceed(() => "Fox"),
+      );
+      return BotWsRpcGroup.of({
+        [WS_METHODS.botAction]: (action) => bots.act(action, session, label),
+        [WS_METHODS.botSubscribe]: () =>
+          bots
+            .watch(session)
+            .pipe(Stream.changesWith((previous, next) => sameJsonValue(previous, next))),
+      });
+    }),
+  );
 export const RunStepsWsRpcGroup = pickServerWsRpcGroup(RunStepsRpc.RUN_STEPS_WS_RPC_TAGS);
 
 export const HomeWsRpcGroup = pickServerWsRpcGroup(HomeRpc.HOME_WS_RPC_TAGS);
@@ -1624,6 +1652,7 @@ const EXTRACTED_WS_RPC_TAGS = new Set<string>([
   ...DECISION_WS_RPC_TAGS,
   ...GOAL_WS_RPC_TAGS,
   ...PLAN_WS_RPC_TAGS,
+  ...BOT_WS_RPC_TAGS,
   ...TAUGHT_TASKS_WS_RPC_TAGS,
   ...SKILL_TEXT_WS_RPC_TAGS,
 ]);
@@ -1641,6 +1670,7 @@ type ExtractedWsRpcTag =
   | (typeof DECISION_WS_RPC_TAGS)[number]
   | (typeof GOAL_WS_RPC_TAGS)[number]
   | (typeof PLAN_WS_RPC_TAGS)[number]
+  | (typeof BOT_WS_RPC_TAGS)[number]
   | (typeof TAUGHT_TASKS_WS_RPC_TAGS)[number]
   | (typeof SKILL_TEXT_WS_RPC_TAGS)[number];
 type RemainingWsRpc = Exclude<ServerWsRpc, { readonly _tag: ExtractedWsRpcTag }>;
@@ -4017,6 +4047,7 @@ const layerWsRpc = (
     layerDecisionWsRpc(currentSession),
     layerGoalWsRpc,
     layerPlanWsRpc(currentSession),
+    layerBotWsRpc(currentSession),
     layerTaughtTasksWsRpc(currentSession),
     layerSkillTextWsRpc(currentSession.scopes),
     RunStepsWsRpcGroup.toLayer(
@@ -4115,6 +4146,7 @@ const layerWsRpc = (
           managesDevices: currentSession.scopes.includes(AuthAccessWriteScope),
         };
         const savedSkills = yield* SavedSkills.SavedSkills;
+        const savedPrompts = yield* SavedPrompts.SavedPrompts;
         const skillLearning = yield* SkillLearning.SkillLearning;
         const superAgent = yield* SuperAgentMode.SuperAgentMode;
         const orchestrationEngine = yield* Orchestrator.OrchestratorV2;
@@ -4137,6 +4169,7 @@ const layerWsRpc = (
         const wrapped = yield* WrappedService.WrappedService;
         const chatUsage = yield* ChatUsageService.ChatUsageService;
         const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+        const worktreeCopyFiles = yield* WorktreeCopyFiles.WorktreeCopyFiles;
         const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
         const repositoryIdentityResolver =
           yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
@@ -4782,6 +4815,11 @@ const layerWsRpc = (
               Effect.map((file) => ({ file })),
             ),
           [WS_METHODS.agentFeedbackAnswerRequest]: (input) => feedbackStore.answer(input),
+          [WS_METHODS.scheduledTasksTryCheck]: (input) => scheduledTasks.tryCheck(input),
+          [WS_METHODS.scheduledTasksHistory]: (input) =>
+            Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
+              Effect.andThen(scheduledTasks.history(input)),
+            ),
           [WS_METHODS.scheduledTasksListWebhookDeliveries]: (input) =>
             Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
               Effect.andThen(scheduledTasks.listWebhookDeliveries(input)),
@@ -5738,6 +5776,7 @@ const layerWsRpc = (
             worktreeSetupTracker
               .cancel(input.threadId)
               .pipe(Effect.map((cancelled) => ({ cancelled }))),
+          [WS_METHODS.worktreeSetupCopyFiles]: (input) => worktreeCopyFiles.answer(input),
           [WS_METHODS.vcsRefreshStatus]: (input) =>
             vcsStatusBroadcaster
               .refreshStatus(input.cwd, { localOnly: input.localOnly ?? false })
@@ -5958,6 +5997,9 @@ const layerWsRpc = (
           [WS_METHODS.savedSkillsDraft]: ({ threadId }) => savedSkills.draft(threadId),
           [WS_METHODS.savedSkillsSave]: (input) => savedSkills.save(input),
           [WS_METHODS.savedSkillsRemove]: (input) => savedSkills.remove(input),
+          [WS_METHODS.savedPromptsList]: (input) => savedPrompts.list(input),
+          [WS_METHODS.savedPromptsSave]: (input) => savedPrompts.save(input),
+          [WS_METHODS.savedPromptsRemove]: (input) => savedPrompts.remove(input),
           [WS_METHODS.skillLearningSetMode]: ({ mode }) => skillLearning.setMode(mode),
           [WS_METHODS.skillLearningAct]: skillLearning.act,
           [WS_METHODS.skillLearningSuggestion]: ({ projectId }) =>
@@ -6196,6 +6238,7 @@ export const layer = Layer.unwrap(
     const goals = yield* Goals.Goals;
     const commander = yield* Commander.Commander;
     const samplePlan = yield* SamplePlan.SamplePlan;
+    const bots = yield* Bots.Bots;
     const resultHome = yield* ResultHome.ResultHome;
     const reviewOrder = yield* ReviewOrder.ReviewOrder;
     const linkedWork = yield* LinkedWork;
@@ -6258,6 +6301,11 @@ export const layer = Layer.unwrap(
                   Layer.succeed(Goals.Goals, goals),
                   Layer.succeed(Commander.Commander, commander),
                   Layer.succeed(SamplePlan.SamplePlan, samplePlan),
+                  Layer.succeed(Bots.Bots, bots),
+                  Layer.succeed(
+                    BotChats.ActsWithoutPerson,
+                    Effect.map(commander.mayApprove(connection.session), (may) => !may),
+                  ),
                   Layer.succeed(ResultHome.ResultHome, resultHome),
                   Layer.succeed(ReviewOrder.ReviewOrder, reviewOrder),
                   Layer.succeed(LinkedWork, linkedWork),

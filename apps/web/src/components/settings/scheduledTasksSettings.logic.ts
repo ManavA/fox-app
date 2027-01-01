@@ -1,3 +1,5 @@
+import { savedGateWhen } from "@t3tools/client-runtime/scheduled-task-check";
+import type { ScheduledTaskGateWhen } from "@t3tools/contracts/scheduledTask";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { EnvironmentId, ScheduledTaskId, type ProjectId } from "@t3tools/contracts/baseSchemas";
@@ -12,6 +14,7 @@ import {
   type ScheduledTaskThreadMode,
   type ScheduledTaskSendMode,
   type ScheduledTaskUpsertSchedule,
+  type ScheduledTaskWhenAsleep,
 } from "@t3tools/contracts/scheduledTask";
 import {
   parseMaxDeliveryAge,
@@ -28,6 +31,7 @@ import {
   rebaseScheduledTaskSchedule,
   type RebasedDraft,
 } from "@t3tools/client-runtime/scheduled-task-draft-rebase";
+import { savedWhenAsleep } from "@t3tools/client-runtime/scheduled-task-when-asleep";
 import { scheduleTimeZoneLabel } from "@t3tools/client-runtime/scheduled-task-time-zone";
 import { weekdayShortLabel as sharedWeekdayShortLabel } from "@t3tools/client-runtime/weekday-label";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
@@ -146,6 +150,8 @@ export interface DraftState extends WebhookDedupeDraft {
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   readonly gateScript: string;
+  readonly gateWhen: ScheduledTaskGateWhen;
+  readonly whenAsleep: ScheduledTaskWhenAsleep;
   readonly signatureEnabled: boolean;
   readonly signatureHeader: string;
   readonly signatureEncoding: "hex" | "base64";
@@ -352,6 +358,8 @@ export function taskToDraft(task: ScheduledTask): DraftState {
     runtimeMode: task.runtimeMode,
     interactionMode: task.interactionMode,
     gateScript: task.gateScript ?? "",
+    gateWhen: savedGateWhen(task),
+    whenAsleep: savedWhenAsleep(task),
     ...(schedule.type === "webhook" && schedule.signature !== null
       ? {
           signatureEnabled: true,
@@ -407,6 +415,8 @@ export function rebaseTaskDraft(
           ["interactionMode"],
           ["sendMode"],
           ["gateScript"],
+          ["gateWhen"],
+          ["whenAsleep"],
           ["modelSelection"],
         ],
         destination: ["projectId", "threadId", "threadMode"],

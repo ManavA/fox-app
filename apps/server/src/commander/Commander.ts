@@ -83,7 +83,13 @@ const make = Effect.gen(function* () {
     return plan ?? (yield* failed("not-found", "This plan is gone."));
   });
 
-  const checkAgent = Effect.fnUntraced(function* ({ agent, mode }: PlanBody) {
+  const checkAgent = Effect.fnUntraced(function* ({
+    agent,
+    mode,
+  }: {
+    readonly agent: { readonly instanceId: string; readonly model: string };
+    readonly mode: PlanBody["mode"];
+  }) {
     if (isAutomatic(agent.instanceId) || isAutomatic(agent.model)) {
       return yield* failed("invalid", 'A plan names its agent and model. "Automatic" is neither.');
     }
@@ -559,30 +565,37 @@ const make = Effect.gen(function* () {
     yield* PubSub.publish(store.changed, undefined);
   });
 
+  /** What this client may decide, and who asks for it. */
+  const standing = Effect.fn("Commander.standing")(function* (session: AuthenticatedSession) {
+    const approves = yield* mayApprove(session);
+    const asking = yield* Ref.get(askers);
+    return {
+      mayApprove: approves,
+      ...(approves || !mayAskToApprovePlans(session)
+        ? {}
+        : { ask: asking.has(session.sessionId) ? ("sent" as const) : ("possible" as const) }),
+      ...(isFoxWindow(session) && asking.size > 0
+        ? {
+            askers: [...asking.values()].map(({ sessionId, label, address }) => ({
+              sessionId,
+              label,
+              address,
+            })),
+          }
+        : {}),
+    };
+  });
+
   const watch = (threadId: ThreadId | undefined, session: AuthenticatedSession) =>
     Stream.unwrap(
       Effect.gen(function* () {
         const plans = Stream.fromSubscription(yield* PubSub.subscribe(store.changed));
         const switched = yield* settings.subscribeChanges;
         const now = Effect.gen(function* () {
-          const approves = yield* mayApprove(session);
-          const asking = yield* Ref.get(askers);
           return {
             plans: yield* store.list(threadId === undefined ? {} : { threadId }),
             workflows: yield* enabled,
-            mayApprove: approves,
-            ...(approves || !mayAskToApprovePlans(session)
-              ? {}
-              : { ask: asking.has(session.sessionId) ? "sent" : "possible" }),
-            ...(isFoxWindow(session) && asking.size > 0
-              ? {
-                  askers: [...asking.values()].map(({ sessionId, label, address }) => ({
-                    sessionId,
-                    label,
-                    address,
-                  })),
-                }
-              : {}),
+            ...(yield* standing(session)),
           } satisfies PlanList;
         });
         return Stream.concat(
@@ -602,6 +615,10 @@ const make = Effect.gen(function* () {
     draft,
     act,
     access,
+    checkAgent,
+    mayApprove,
+    standing,
+    accessChanges: store.changed,
     turnOff,
     watch,
     start,
