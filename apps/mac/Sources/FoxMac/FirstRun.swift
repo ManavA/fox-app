@@ -356,7 +356,14 @@ enum FirstRunMeasures {
       return use
     case .work: return text("Continue the projects and chats you started in other apps.")
     case .phone: return text("Follow your agents and answer them from your phone or tablet.")
-    case .done: return text(app?.offersTerminals == false ? "Two keys worth knowing." : "Three keys worth knowing.")
+    case .done:
+      let keys = text(app?.offersTerminals == false ? "Two keys worth knowing." : "Three keys worth knowing.")
+      #if !FOX_STORE
+        if controlOn, missingPermissions.isEmpty {
+          return text("Agents can use this Mac in chats with Full access.") + "\n" + keys
+        }
+      #endif
+      return keys
     }
   }
 

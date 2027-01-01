@@ -36,9 +36,9 @@
       try pressSetup("Show Fox in Finder", on: page)
       #expect(revealed == 1)
       page.showPermissionPreview(system: new, notes: ["screen-recording": "Not in the list"],
-        trouble: .init(otherCopy: "/Applications/Old Fox.app"))
-      #expect(shown("/Applications/Old Fox.app", on: page))
-      page.showPermissionPreview(system: new, waiting: "accessibility", trouble: .init(managed: true, otherCopy: "/x"))
+        trouble: .init(otherCopies: ["/Applications/Old Fox.app", "/Applications/Fox 2.app"]))
+      #expect(shown("/Applications/Old Fox.app", on: page) && shown("/Applications/Fox 2.app", on: page))
+      page.showPermissionPreview(system: new, waiting: "accessibility", trouble: .init(managed: true, otherCopies: ["/x"]))
       #expect(shown("only your administrator can allow Fox", on: page))
       page.showPermissionPreview(system: new, waiting: "notifications")
       #expect(!shown("Show Fox in Finder", on: page))
@@ -49,7 +49,7 @@
       let helper = StandInPermissionCard()
       page.permissionHelper = helper
       helper.granted = ["accessibility": "Not in the list"]
-      helper.found.otherCopy = "/Applications/Old Fox.app"
+      helper.found.otherCopies = ["/Applications/Old Fox.app"]
       page.checkPermissions()
       await settle()
       #expect(shown("/Applications/Old Fox.app", on: page))

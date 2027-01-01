@@ -6,7 +6,7 @@
   /// What can keep a switch of a person from counting.
   struct PermissionTrouble: Equatable {
     var managed = false
-    var otherCopy: String?
+    var otherCopies: [String] = []
   }
 
   @MainActor protocol FirstRunPermissionHelping: AnyObject {
@@ -611,7 +611,8 @@
     @MainActor static func look() async -> Self {
       let app = Bundle.main.bundleURL.resolvingSymlinksInPath().path
       let copies = Bundle.main.bundleIdentifier.map { NSWorkspace.shared.urlsForApplications(withBundleIdentifier: $0) } ?? []
-      let other = copies.map { $0.resolvingSymlinksInPath().path }.first { $0 != app && !$0.contains("/.") }
+      let other = Set(copies.map { $0.resolvingSymlinksInPath().path }
+        .filter { $0 != app && !$0.contains("/.") }).sorted()
       let enrollment = await Task.detached {
         let profiles = Process(), output = Pipe()
         profiles.executableURL = URL(filePath: "/usr/bin/profiles")
@@ -621,14 +622,18 @@
         guard (try? profiles.run()) != nil else { return "" }
         return String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
       }.value
-      return Self(managed: isManaged(enrollment), otherCopy: other)
+      return Self(managed: isManaged(enrollment), otherCopies: other)
     }
 
     /// What helps when Fox is missing in a list, or its switch does not count.
     @MainActor func advice(plus: Bool) -> String {
       if managed { return NativeStrings.text("An organization manages this Mac. If the switch is gray, only your administrator can allow Fox.") }
-      if let otherCopy {
+      if otherCopies.count == 1, let otherCopy = otherCopies.first {
         return NativeStrings.format("The list may have another Fox, from %@. Select Fox in the list, press −, then add this Fox from Finder.", otherCopy)
+      }
+      if !otherCopies.isEmpty {
+        return NativeStrings.text("The list may use another copy of Fox. Select Fox in the list, press −, then add this Fox from Finder.")
+          + "\n" + otherCopies.joined(separator: "\n")
       }
       return NativeStrings.text(plus ? "Press + below the list and choose Fox, or drag it there from Finder." : "Drag Fox from Finder into the list, then switch it on.")
     }

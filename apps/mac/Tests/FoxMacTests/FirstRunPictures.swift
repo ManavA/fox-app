@@ -183,7 +183,7 @@ import Testing
           try await shot("4-super-refused", permissions)
           permissions.showPermissionPreview(system: system, superAgent: .init(here: true))
           try await shot("4-super-joined", permissions)
-          permissions.showPermissionPreview(system: system, waiting: "accessibility", trouble: .init(otherCopy: "/Applications/Fox 2.app"))
+          permissions.showPermissionPreview(system: system, waiting: "accessibility", trouble: .init(otherCopies: ["/Applications/Fox 2.app", "/Applications/Fox 3.app"]))
           try await shot("4-help-copy", permissions)
           permissions.showPermissionPreview(system: system, notes: ["accessibility": "Not in the list", "microphone": "Managed", "notifications": "Refused"],
             trouble: .init(managed: true))

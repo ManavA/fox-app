@@ -335,6 +335,19 @@
       toggle.performClick(nil)
     }
 
+    @Test func permissionHelpIsAvailableBeforeOpeningSystemSettings() throws {
+      let (page, _, _) = try setupPage(.permissions)
+      page.showPermissionPreview(system: OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0))
+      #expect(!shown("Press + below the list", on: page))
+      try pressSetup("Permission help", on: page)
+      #expect(shown("Press + below the list", on: page))
+      try pressSetup("Permission help", on: page)
+      #expect(!shown("Press + below the list", on: page))
+      page.showPermissionPreview(granted: Set(FirstRunPermissionCard.order), control: true)
+      page.move(to: .done)
+      #expect(shown("Agents can use this Mac in chats with Full access.", on: page))
+    }
+
     @Test func turningComputerControlOnAsksTheServerAndAnErrorStaysOnThePage() async throws {
       let control = Control()
       let (page, _) = try permissions(control)
