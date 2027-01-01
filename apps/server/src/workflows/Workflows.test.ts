@@ -236,6 +236,16 @@ const definitions = (
           return `${a + b} checks, merge: ${verdict.value.merge}`;
         }),
     ),
+    workflow(
+      "declared",
+      { version: 1, payload: Schema.Struct({}), steps: ["Review first", "Review second"] },
+      () =>
+        Effect.gen(function* () {
+          for (const name of ["Review first", "Review second"]) {
+            yield* wait(name, { returns: Schema.String });
+          }
+        }),
+    ),
     /** Reads a number from text, which its JSON Schema cannot say: any string fits that. */
     workflow("reading", { version: 1, payload: Schema.Struct({}), returns: Schema.Number }, () =>
       Effect.map(
@@ -1319,6 +1329,25 @@ it.effect("a signal to a paused run is kept for the resume and does not run the 
     );
     assert.deepStrictEqual(yield* Ref.get(counts), { "bad tries": 3, bad: 1 });
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect("lists declared workflow steps before the loop reaches them", () =>
+  Effect.gen(function* () {
+    const { boot } = yield* harness();
+    yield* boot(
+      Effect.gen(function* () {
+        const workflows = yield* Workflows.Workflows;
+        const { runId } = yield* workflows.start("declared", {}, { idempotencyKey: "declared" });
+        yield* workflows.waitFor(runId, status("waiting"));
+        const { run, steps } = yield* workflows.get(runId);
+        assert.deepStrictEqual(run.plannedSteps, ["Review first", "Review second"]);
+        assert.deepStrictEqual(
+          steps.map(({ name }) => name),
+          ["Review first"],
+        );
+      }),
+    );
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("a wait survives a restart, checks what it is signalled with, and steps run once", () =>
