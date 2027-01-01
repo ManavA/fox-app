@@ -252,6 +252,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.sampleStatus]: AuthOrchestrationOperateScope,
   [WS_METHODS.sampleCreate]: AuthOrchestrationOperateScope,
   [WS_METHODS.sampleRemove]: AuthOrchestrationOperateScope,
+  [WS_METHODS.samplePlan]: AuthOrchestrationOperateScope,
   [WS_METHODS.shellOpenInEditor]: AuthOrchestrationOperateScope,
   [WS_METHODS.filesystemBrowse]: AuthFilesystemReadScope,
   [WS_METHODS.workspaceListFolders]: AuthFilesystemReadScope,

@@ -1,11 +1,11 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- a program of its own, started without the server
 import * as NodeCrypto from "node:crypto";
-import * as NodeFS from "node:fs";
-import * as NodePath from "node:path";
 import * as NodeReadline from "node:readline";
 
-import type { ExampleRun, ExampleWords } from "@t3tools/contracts/sampleProject";
+import { type ExampleRun, type ExampleWords, PLAN_RUN } from "@t3tools/contracts/sampleProject";
 
+import { playPlan, type ToolServer } from "./examplePlanRun.ts";
+import { editFile, readFile, say, type Step } from "./exampleSteps.ts";
 import { SAMPLE_FILES, TOTALS_ERROR, TOTALS_FILE, TOTALS_FIX } from "./sampleFiles.ts";
 
 interface Message {
@@ -14,76 +14,15 @@ interface Message {
   readonly params?: Record<string, unknown>;
 }
 
-interface Step {
-  readonly afterMs: number;
-  readonly update: Record<string, unknown>;
-}
-
 const RUNS: ReadonlyArray<{ readonly modelId: ExampleRun; readonly name: string }> = [
   { modelId: "fix", name: "Example (fix a test)" },
   { modelId: "note", name: "Example (use a note)" },
+  { modelId: PLAN_RUN, name: "Example (carry a change on)" },
 ];
 
-const say = (text: string, afterMs = 400): Step => ({
-  afterMs,
-  update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } },
-});
-
-const readFile = (file: string, text: string): ReadonlyArray<Step> => {
-  const toolCallId = NodeCrypto.randomUUID();
-  return [
-    {
-      afterMs: 500,
-      update: {
-        sessionUpdate: "tool_call",
-        toolCallId,
-        kind: "read",
-        title: `Read ${file}`,
-        status: "in_progress",
-        rawInput: { path: file },
-      },
-    },
-    {
-      afterMs: 700,
-      update: {
-        sessionUpdate: "tool_call_update",
-        toolCallId,
-        status: "completed",
-        content: [{ type: "content", content: { type: "text", text } }],
-      },
-    },
-  ];
-};
-
-/** The one part of the recording that is real: it writes the file, so there is a change to undo. */
 const fixTotals = (cwd: string): ReadonlyArray<Step> => {
-  const target = NodePath.join(cwd, TOTALS_FILE);
-  const oldText = NodeFS.readFileSync(target, "utf8");
-  const newText = oldText.replace(TOTALS_ERROR, TOTALS_FIX);
-  if (newText === oldText) return [say("The error is not in the file any more.\n\n")];
-  NodeFS.writeFileSync(target, newText);
-  const toolCallId = NodeCrypto.randomUUID();
-  const change = {
-    toolCallId,
-    content: [{ type: "diff", path: target, oldText, newText }],
-  };
-  return [
-    {
-      afterMs: 600,
-      update: {
-        ...change,
-        sessionUpdate: "tool_call",
-        kind: "edit",
-        title: `Edit ${TOTALS_FILE}`,
-        status: "in_progress",
-        rawInput: { path: target },
-      },
-    },
-    {
-      afterMs: 600,
-      update: { ...change, sessionUpdate: "tool_call_update", status: "completed" },
-    },
-  ];
+  const steps = editFile(cwd, TOTALS_FILE, (text) => text.replace(TOTALS_ERROR, TOTALS_FIX));
+  return steps.length > 0 ? steps : [say("The error is not in the file any more.\n\n")];
 };
 
 function* playFix(cwd: string): Generator<Step> {
@@ -115,7 +54,10 @@ const wordsOf = ({ update }: Step): ReadonlyArray<string> | null => {
 
 /** Speaks the Agent Client Protocol on stdin and stdout, and plays what was recorded. */
 export function runExampleAgent(words: ExampleWords | null): void {
-  const sessions = new Map<string, { cwd: string; run: ExampleRun; stop: AbortController }>();
+  const sessions = new Map<
+    string,
+    { cwd: string; run: ExampleRun; tools: ReadonlyArray<ToolServer>; stop: AbortController }
+  >();
   const send = (message: Record<string, unknown>) =>
     process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
   const wait = (ms: number, signal: AbortSignal) =>
@@ -132,13 +74,16 @@ export function runExampleAgent(words: ExampleWords | null): void {
     const { signal } = session.stop;
     const update = (value: Record<string, unknown>) =>
       send({ method: "session/update", params: { sessionId, update: value } });
+    const other = words?.other ?? "This example plays only what was recorded.";
     const steps =
-      words !== null && !message.includes(words[session.run])
-        ? [say(words.other)]
-        : session.run === "fix"
-          ? playFix(session.cwd)
-          : playNote();
-    for (const step of steps) {
+      session.run === PLAN_RUN
+        ? (playPlan(session, message) ?? [say(other)])
+        : words !== null && !message.includes(words[session.run])
+          ? [say(other)]
+          : session.run === "fix"
+            ? playFix(session.cwd)
+            : playNote();
+    for await (const step of steps) {
       await wait(step.afterMs, signal);
       if (signal.aborted) return { stopReason: "cancelled" };
       const words = wordsOf(step);
@@ -158,7 +103,7 @@ export function runExampleAgent(words: ExampleWords | null): void {
       case "initialize":
         return {
           protocolVersion: 1,
-          agentCapabilities: { loadSession: true },
+          agentCapabilities: { loadSession: true, mcpCapabilities: { http: true } },
           authMethods: [],
           agentInfo: { name: "fox-example", version: "1" },
         };
@@ -167,7 +112,12 @@ export function runExampleAgent(words: ExampleWords | null): void {
         const sessionId =
           method === "session/new" ? NodeCrypto.randomUUID() : String(params.sessionId);
         const run = session?.run ?? "fix";
-        sessions.set(sessionId, { cwd: String(params.cwd), run, stop: new AbortController() });
+        sessions.set(sessionId, {
+          cwd: String(params.cwd),
+          run,
+          tools: (params.mcpServers as ReadonlyArray<ToolServer> | undefined) ?? [],
+          stop: new AbortController(),
+        });
         const models = { currentModelId: run, availableModels: RUNS };
         return method === "session/new" ? { sessionId, models } : { models };
       }

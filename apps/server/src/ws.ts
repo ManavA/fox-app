@@ -204,6 +204,7 @@ import * as FoxAgents from "./fox/FoxAgents.ts";
 import * as FoxFind from "./fox/FoxFind.ts";
 import { MemoryError } from "@t3tools/contracts/memory";
 import * as FoxMemory from "./fox/FoxMemory.ts";
+import * as SamplePlan from "./sample/SamplePlan.ts";
 import * as SampleProject from "./sample/SampleProject.ts";
 import * as FoxRead from "./fox/FoxRead.ts";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -1559,12 +1560,19 @@ const layerGoalWsRpc = GoalWsRpcGroup.toLayer(
     });
   }),
 );
-const PLAN_WS_RPC_TAGS = [WS_METHODS.planAction, WS_METHODS.planSubscribe] as const;
+const PLAN_WS_RPC_TAGS = [
+  WS_METHODS.planAction,
+  WS_METHODS.planSubscribe,
+  WS_METHODS.samplePlan,
+  WS_METHODS.sampleRemove,
+] as const;
 const PlanWsRpcGroup = pickServerWsRpcGroup(PLAN_WS_RPC_TAGS);
 export const layerPlanWsRpc = (session: EnvironmentAuth.AuthenticatedSession) =>
   PlanWsRpcGroup.toLayer(
     Effect.gen(function* () {
       const commander = yield* Commander.Commander;
+      const samplePlan = yield* SamplePlan.SamplePlan;
+      const sampleProject = yield* SampleProject.SampleProject;
       const auth = yield* EnvironmentAuth.EnvironmentAuth;
       const label = auth.listClientSessions(session.sessionId).pipe(
         Effect.map((sessions) =>
@@ -1580,6 +1588,9 @@ export const layerPlanWsRpc = (session: EnvironmentAuth.AuthenticatedSession) =>
           commander
             .watch(threadId, EnvironmentAuth.mayApprovePlans(session))
             .pipe(Stream.changesWith((previous, next) => sameJsonValue(previous, next))),
+        [WS_METHODS.samplePlan]: samplePlan.make,
+        [WS_METHODS.sampleRemove]: () =>
+          samplePlan.remove.pipe(Effect.andThen(sampleProject.remove)),
       });
     }),
   );
@@ -4356,7 +4367,6 @@ const layerWsRpc = (
           [WS_METHODS.memoryChange]: (input) => asPerson(foxMemory.change(input)),
           [WS_METHODS.sampleStatus]: () => sampleProject.status,
           [WS_METHODS.sampleCreate]: sampleProject.create,
-          [WS_METHODS.sampleRemove]: () => sampleProject.remove,
           [WS_METHODS.foxRadar]: fox.radar,
           [WS_METHODS.foxMap]: fox.map,
           [WS_METHODS.foxWhy]: fox.why,
@@ -6173,6 +6183,7 @@ export const layer = Layer.unwrap(
     const swarms = yield* Swarms.Swarms;
     const goals = yield* Goals.Goals;
     const commander = yield* Commander.Commander;
+    const samplePlan = yield* SamplePlan.SamplePlan;
     const resultHome = yield* ResultHome.ResultHome;
     const reviewOrder = yield* ReviewOrder.ReviewOrder;
     const linkedWork = yield* LinkedWork;
@@ -6234,6 +6245,7 @@ export const layer = Layer.unwrap(
                   Layer.succeed(Swarms.Swarms, swarms),
                   Layer.succeed(Goals.Goals, goals),
                   Layer.succeed(Commander.Commander, commander),
+                  Layer.succeed(SamplePlan.SamplePlan, samplePlan),
                   Layer.succeed(ResultHome.ResultHome, resultHome),
                   Layer.succeed(ReviewOrder.ReviewOrder, reviewOrder),
                   Layer.succeed(LinkedWork, linkedWork),

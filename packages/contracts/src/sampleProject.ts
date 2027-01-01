@@ -7,8 +7,10 @@ import { ProviderInstanceId } from "./providerInstance.ts";
 export const EXAMPLE_AGENT_INSTANCE_ID = ProviderInstanceId.make("foxExample");
 
 /** What the example agent can play. Each one is a model of it. */
-export const ExampleRun = Schema.Literals(["fix", "note"]);
+export const ExampleRun = Schema.Literals(["fix", "note", "plan"]);
 export type ExampleRun = typeof ExampleRun.Type;
+/** The run that carries a change of one sample project into another. */
+export const PLAN_RUN = "plan" satisfies ExampleRun;
 
 /** What a person sees in their own language: the messages of the tour, and the answer to any other. */
 export const ExampleWords = Schema.Struct({
@@ -51,11 +53,25 @@ export const SampleProjectRemoveResult = Schema.Struct({
 });
 export type SampleProjectRemoveResult = typeof SampleProjectRemoveResult.Type;
 
+export const SamplePlanInput = Schema.Struct({
+  /** What the plan says, in the language of the person. */
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
+  task: TrimmedNonEmptyString.check(Schema.isMaxLength(8_000)),
+  exampleWords: Schema.optionalKey(ExampleWords),
+  /** Commits one more change in the first project, which starts the plan when it is on. */
+  change: Schema.optionalKey(Schema.Boolean),
+});
+export type SamplePlanInput = typeof SamplePlanInput.Type;
+
+export const SamplePlanMade = Schema.Struct({ planId: TrimmedNonEmptyString });
+export type SamplePlanMade = typeof SamplePlanMade.Type;
+
 export class SampleProjectError extends Schema.TaggedError<SampleProjectError>()(
   "SampleProjectError",
   {
     reason: Schema.Literals(["no-permission", "no-parent", "failed"]),
     folder: Schema.String,
+    detail: Schema.optionalKey(Schema.String),
   },
 ) {
   override get message(): string {

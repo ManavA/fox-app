@@ -96,7 +96,7 @@ export const person: AuthenticatedSession = {
   scopes: ["orchestration:read", "orchestration:operate", "terminal:operate"],
 } as AuthenticatedSession;
 
-const codex: ServerProvider = {
+export const codex: ServerProvider = {
   instanceId: ProviderInstanceId.make("codex"),
   driver: ProviderDriverKind.make("codex"),
   enabled: true,
@@ -119,6 +119,7 @@ export const makeCommanderMachine = Effect.fn("makeCommanderMachine")(function* 
   readonly apps: Readonly<Record<string, Files>>;
   readonly checks?: ReadonlyArray<string>;
   readonly environment?: NodeJS.ProcessEnv;
+  readonly providers?: ReadonlyArray<ServerProvider>;
 }) {
   const home = yield* temporaryFolder;
   const library = NodePath.join(home, "library");
@@ -263,7 +264,7 @@ export const makeCommanderMachine = Effect.fn("makeCommanderMachine")(function* 
       Layer.provideMerge(GitVcsDriver.layer),
       Layer.provideMerge(
         Layer.mergeAll(
-          ProviderRegistryMock.layer([codex]),
+          ProviderRegistryMock.layer([codex, ...(options.providers ?? [])]),
           ProcessRunner.layer,
           Layer.succeed(HostProcess.Environment, options.environment ?? process.env),
         ),

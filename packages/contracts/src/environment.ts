@@ -297,6 +297,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   memoryNotes: Schema.optionalKey(Schema.Boolean),
   /** Makes and removes the sample project, `sample.*`. */
   sampleProject: Schema.optionalKey(Schema.Boolean),
+  /** Makes two sample projects with a plan between them, `sample.plan`. */
+  samplePlan: Schema.optionalKey(Schema.Boolean),
   /** `projects.createNew` takes `parentPath` and `exactName`. */
   newProjectPlace: Schema.optionalKey(Schema.Boolean),
   /** Server saves and runs scheduled task `gateScript`; older servers ignore it. */

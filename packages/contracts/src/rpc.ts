@@ -27,6 +27,8 @@ import {
 import { ChatUsageError, ChatUsageInput, ChatUsageResult } from "./chatUsage.ts";
 import { MemoryChangeInput, MemoryChangeResult, MemoryError, MemoryListResult } from "./memory.ts";
 import {
+  SamplePlanInput,
+  SamplePlanMade,
   SampleProject,
   SampleProjectCreateInput,
   SampleProjectError,
@@ -738,6 +740,7 @@ export const WS_METHODS = {
   sampleStatus: "sample.status",
   sampleCreate: "sample.create",
   sampleRemove: "sample.remove",
+  samplePlan: "sample.plan",
   foxRadar: "fox.radar",
   foxMap: "fox.map",
   foxWhy: "fox.why",
@@ -3889,6 +3892,12 @@ const WsSampleRemoveRpc = Rpc.make(WS_METHODS.sampleRemove, {
   error: Schema.Union([SampleProjectError, EnvironmentAuthorizationError]),
 });
 
+const WsSamplePlanRpc = Rpc.make(WS_METHODS.samplePlan, {
+  payload: SamplePlanInput,
+  success: SamplePlanMade,
+  error: Schema.Union([SampleProjectError, EnvironmentAuthorizationError]),
+});
+
 const WsFoxReadyRpc = Rpc.make(WS_METHODS.foxReady, {
   payload: FoxReadyInput,
   success: FoxReadyResult,
@@ -3929,6 +3938,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSampleStatusRpc,
   WsSampleCreateRpc,
   WsSampleRemoveRpc,
+  WsSamplePlanRpc,
   WsFoxRadarRpc,
   WsFoxMapRpc,
   WsFoxWhyRpc,

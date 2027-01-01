@@ -383,6 +383,7 @@ export const make = Effect.gen(function* () {
       scheduledTaskGateScripts: true,
       memoryNotes: true,
       sampleProject: true,
+      samplePlan: true,
       newProjectPlace: true,
       chatUsage: true,
       ...(published ? { npmReleaseLookup: true } : {}),

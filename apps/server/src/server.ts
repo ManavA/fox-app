@@ -183,6 +183,7 @@ import * as Fox from "./fox/Fox.ts";
 import * as FoxAgents from "./fox/FoxAgents.ts";
 import * as FoxFind from "./fox/FoxFind.ts";
 import * as FoxMemory from "./fox/FoxMemory.ts";
+import * as SamplePlan from "./sample/SamplePlan.ts";
 import * as SampleProject from "./sample/SampleProject.ts";
 import * as FoxRead from "./fox/FoxRead.ts";
 import * as ProcessRunner from "./processRunner.ts";
@@ -1275,8 +1276,9 @@ const layerMakeRoutes = Layer.mergeAll(
       PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
       Layer.mergeAll(
         Goals.layer.pipe(Layer.provide(ProcessRunner.layer)),
-        Commander.layerLooks.pipe(
-          Layer.provideMerge(Commander.layer.pipe(Layer.provide(PlanStore.layer))),
+        Layer.merge(Commander.layerLooks, SamplePlan.layer).pipe(
+          Layer.provideMerge(Commander.layer),
+          Layer.provide(PlanStore.layer),
         ),
         RunStepsRpc.layerServices.pipe(Layer.provideMerge(RunStepRecorder.layer)),
         ReviewOrder.layer.pipe(Layer.provide(FoxWorkspace.layer)),
