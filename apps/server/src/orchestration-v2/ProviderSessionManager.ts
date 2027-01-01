@@ -89,6 +89,7 @@ import { readLoginShellVariables } from "../os-jank.ts";
 import * as ComputerControl from "../computerControl/ComputerControl.ts";
 import * as FoxAgents from "../fox/FoxAgents.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as BotChats from "../bots/BotChats.ts";
 import * as SuperAgentMode from "../superAgent/SuperAgentMode.ts";
 import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
@@ -880,6 +881,14 @@ export const layerWithOptions = (
       const commandRelay = yield* Effect.serviceOption(CommandRelay.CommandRelay);
       const computerControl = yield* Effect.serviceOption(ComputerControl.ComputerControl);
       const superAgent = yield* SuperAgentMode.SuperAgentMode;
+      const bots = yield* BotChats.BotChats;
+      const isLifted = Effect.fnUntraced(function* (threadId: ThreadId) {
+        if (!(yield* superAgent.active)) return false;
+        return yield* projectionStore.getThread(threadId).pipe(
+          Effect.flatMap((thread) => SuperAgentMode.lifts(bots, thread)),
+          Effect.orElseSucceed(() => false),
+        );
+      });
       const foxAgents = yield* Effect.serviceOption(FoxAgents.FoxAgents);
       const foxForThread = Effect.fn("ProviderSessionManagerV2.foxForThread")(function* (
         { projectId, worktreePath }: OrchestrationV2AppThread,
@@ -979,13 +988,16 @@ export const layerWithOptions = (
       };
       /** Serialize prepares per thread so concurrent rotations cannot revoke each other's credentials. */
       /** Whether Fox's computer control works for this agent now, so its own has to stay off. */
-      const foxControlsComputer = Effect.fnUntraced(function* (instanceId: ProviderInstanceId) {
+      const foxControlsComputer = Effect.fnUntraced(function* (
+        threadId: ThreadId,
+        instanceId: ProviderInstanceId,
+      ) {
         if (Option.isNone(computerControl) || !(yield* computerControl.value.available)) {
           return false;
         }
         if (Option.isNone(serverSettings)) return true;
         return yield* serverSettings.value.getSettings.pipe(
-          Effect.zipWith(superAgent.active, SuperAgentMode.withComputerControl),
+          Effect.zipWith(isLifted(threadId), SuperAgentMode.withComputerControl),
           Effect.map((settings) => ComputerControl.isOfferedTo(settings, instanceId)),
           Effect.orElseSucceed(() => false),
         );
@@ -1035,7 +1047,7 @@ export const layerWithOptions = (
               capabilities.add("background-wait");
             }
             const subagent = thread?.lineage.relationshipToParent === "subagent";
-            const controlsComputer = yield* foxControlsComputer(providerInstanceId);
+            const controlsComputer = yield* foxControlsComputer(threadId, providerInstanceId);
             const canControlComputer =
               Option.isSome(computerControl) && (yield* computerControl.value.supported);
             const existing = yield* mcpSessions.read(threadId);
@@ -1182,14 +1194,14 @@ export const layerWithOptions = (
       ) {
         const session = yield* mcpSessions.read(threadId);
         if (session === undefined || Option.isNone(serverSettings)) return false;
-        const controlsComputer = yield* foxControlsComputer(session.providerInstanceId);
+        const controlsComputer = yield* foxControlsComputer(threadId, session.providerInstanceId);
         if ((session.controlsComputer ?? false) !== controlsComputer) {
           yield* mcpSessions.set({ ...session, controlsComputer });
         }
         const listed = yield* mcpSessions.listsComputerTools(threadId);
         const ownLoaded = yield* mcpSessions.usesOwnComputerControl(threadId);
         const on = yield* serverSettings.value.getSettings.pipe(
-          Effect.zipWith(superAgent.active, SuperAgentMode.withComputerControl),
+          Effect.zipWith(isLifted(threadId), SuperAgentMode.withComputerControl),
           Effect.map(
             (settings) =>
               !ownLoaded && ComputerControl.isOfferedTo(settings, session.providerInstanceId),

@@ -514,6 +514,30 @@ it.effect(
   },
 );
 
+it.effect("does not give a Bot with Full access the computer because of the mode", () => {
+  const { world, layer } = setup({ approved: false }, { enabled: false, desktop: true });
+  return Effect.gen(function* () {
+    yield* world.superAgent.set(true);
+    const acted = yield* call("computer_act", click, first, { superAgent: false });
+    expect(texts(acted).join()).toContain("is off");
+    expect(world.helperCalls).toEqual([]);
+  }).pipe(Effect.provide(layer), Effect.scoped);
+});
+
+it.effect("keeps the limits for a Bot that may use the computer while the mode is on", () => {
+  const { world, layer } = setup();
+  return Effect.gen(function* () {
+    yield* world.superAgent.set(true);
+    const acted = yield* call("computer_act", click, first, { superAgent: false });
+    expect(acted.isError).toBe(false);
+    expect(world.withoutLimits).toEqual([false]);
+    expect(world.commands.find(({ type }) => type === "showIndicator")).toEqual({
+      type: "showIndicator",
+      title: first,
+    });
+  }).pipe(Effect.provide(layer), Effect.scoped);
+});
+
 it.effect("keeps the limits in a chat with Full access while the mode is off", () => {
   const { world, layer } = setup();
   return Effect.gen(function* () {

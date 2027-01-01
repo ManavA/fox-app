@@ -41,6 +41,8 @@ export interface ComputerCaller {
   readonly instanceId: ProviderInstanceId;
   /** The agent's own computer control is still loaded in this chat. */
   readonly ownControlLoaded?: boolean | "unknown";
+  /** Super agent mode counts in this chat. It never does for a Bot. */
+  readonly superAgent?: boolean;
   /** Written by the user: a wake or another agent's message must not undo Stop. */
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
 }
@@ -182,9 +184,14 @@ export const make = Effect.gen(function* () {
   );
 
   // Any agent can write the settings file, so its value counts only with the person's approval.
-  const enabled = Effect.gen(function* () {
-    return (yield* superAgent.active) || ((yield* switchedOn) && (yield* isApproved));
+  const allowedBySwitch = Effect.gen(function* () {
+    return (yield* switchedOn) && (yield* isApproved);
   });
+  const enabled = Effect.gen(function* () {
+    return (yield* superAgent.active) || (yield* allowedBySwitch);
+  });
+  const isLifted = (caller: ComputerCaller) =>
+    caller.superAgent === true ? superAgent.active : Effect.succeed(false);
 
   const release = Effect.suspend(() => {
     if (holder === undefined) return Effect.void;
@@ -263,7 +270,7 @@ export const make = Effect.gen(function* () {
         yield* desktop.send({
           type: "showIndicator",
           title: caller.title,
-          ...((yield* superAgent.active) ? { superAgent: true } : {}),
+          ...((yield* isLifted(caller)) ? { superAgent: true } : {}),
         });
         while ((yield* PubSub.take(events)).type !== "indicatorShown");
       }),
@@ -285,16 +292,16 @@ export const make = Effect.gen(function* () {
   });
 
   const allow = Effect.fnUntraced(function* (caller: ComputerCaller) {
-    if (!(yield* desktop.available ? enabled : switchedOn)) {
+    const lifted = yield* isLifted(caller);
+    if (!lifted && !(yield* desktop.available ? allowedBySwitch : switchedOn)) {
       return yield* refuse(
         "off",
         `Computer control is off. The user can turn it on in the Fox desktop app. ${SETUP}`,
       );
     }
-    const active = yield* superAgent.active;
     const offered = yield* settings.getSettings.pipe(
       Effect.map((value) =>
-        isOfferedTo(SuperAgentMode.withComputerControl(value, active), caller.instanceId),
+        isOfferedTo(SuperAgentMode.withComputerControl(value, lifted), caller.instanceId),
       ),
       Effect.orElseSucceed(() => false),
     );
@@ -463,7 +470,7 @@ export const make = Effect.gen(function* () {
           return holder;
         }),
       );
-      return yield* superAgent.active.pipe(
+      return yield* isLifted(caller).pipe(
         Effect.flatMap((noLimits) =>
           stops === before ? helper.call(method, params, { noLimits }) : Effect.fail(stopped),
         ),

@@ -456,15 +456,17 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     },
     Effect.orElseSucceed(() => ({})),
   );
-  const settingsFlags = Effect.all([serverSettings.getSettings, superAgent.active]).pipe(
-    Effect.map(([saved, active]) => SuperAgentMode.withComputerControl(saved, active)),
+  const settingsFlags = serverSettings.getSettings.pipe(
     Effect.map((settings) => ({
       agentFeedback: settings.agentFeedback.mode,
       workflows: settings.workflowsEnabled,
       threadGroups: settings.threadGroupsEnabled,
       swarmDepthLimit: settings.swarmDepthLimit,
-      computerControl: (thread: McpInvocationContext.McpThreadCaller) =>
-        ComputerControl.isOfferedTo(settings, thread.providerInstanceId),
+      computerControl: (thread: McpInvocationContext.McpThreadCaller, lifted: boolean) =>
+        ComputerControl.isOfferedTo(
+          SuperAgentMode.withComputerControl(settings, lifted),
+          thread.providerInstanceId,
+        ),
     })),
     Effect.orElseSucceed(() => ({
       agentFeedback: "off" as const,
@@ -626,6 +628,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const origin = Option.getOrUndefined(Option.map(requestUrl(request), (url) => url.origin));
     const forge =
       limited.thread === undefined ? undefined : yield* lookupForge(limited.thread.threadId);
+    const lifted =
+      limited.thread !== undefined && (yield* superAgentCovers(limited.thread.threadId));
     const ownComputerControl =
       limited.thread !== undefined &&
       (yield* providerSessions.usesOwnComputerControl(limited.thread.threadId));
@@ -641,11 +645,12 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       workflows,
       threadGroups,
       computerControl:
-        limited.thread !== undefined && computerControl(limited.thread) && !ownComputerControl,
+        limited.thread !== undefined &&
+        computerControl(limited.thread, lifted) &&
+        !ownComputerControl,
       ownComputerControl,
       ...(limited.thread === undefined ? {} : yield* callerFacts(limited.thread, swarmDepthLimit)),
-      superAgent:
-        limited.thread !== undefined && (yield* superAgentCovers(limited.thread.threadId)),
+      superAgent: lifted,
       origin,
       ...(forge === undefined ? {} : { forge }),
       ...(toolExposure === undefined ? {} : { toolExposure }),
