@@ -837,6 +837,46 @@ extension ChatSettingsTests {
     #expect(workspace.inspector == nil)
   }
 
+  @Test func projectedHelpersOpenThePanelBeforeTheirChatsArrive() throws {
+    var preferences = Preferences()
+    preferences.proactivePanelsEnabled = true
+    let workspace = Workspace(FixtureServer(), preferences, Tabs(), live: false)
+    workspace.connected = true
+    let project = Project(id: "trail-map", name: "Trail map", path: "/sample/trail-map")
+    let base = """
+      {"id":"lead","projectId":"trail-map","title":"Check the trail",
+      "status":"running","updatedAt":"2026-01-01T00:00:00Z","lineage":{},
+      "pendingBackgroundTasks":[{"kind":"subagent","description":"Read the map"}],
+      "runningSubagentCount":2}
+      """
+    let shell = try JSONDecoder().decode(WireThread.self, from: Data(base.utf8))
+    workspace.update(.init(projects: [project], chats: [shell.row]))
+    let panel = try #require(workspace.inspector)
+    #expect(panel.titleLabel.stringValue == "Helpers")
+    #expect(panel.status.stringValue != "No helpers yet")
+    #if !FOX_STORE
+    #expect(workspace.commandPaletteActions().contains { $0.title == "Show helpers" })
+    #endif
+  }
+
+  @Test func proactivePullRequestsOfferEachLinkedRequest() throws {
+    var preferences = Preferences()
+    preferences.proactivePanelsEnabled = true
+    let workspace = Workspace(FixtureServer(), preferences, Tabs(), live: false)
+    workspace.connected = true
+    let project = Project(id: "trail-map", name: "Trail map", path: "/sample/trail-map")
+    var chat = Chat(id: "lead", projectID: project.id, title: "Check the trail", status: .working, updatedAt: .now)
+    chat.sidebarPullRequests = [
+      .init(number: 2, url: "https://example.com/maps/trail/pull/2", source: "manual"),
+      .init(number: 7, url: "https://example.com/maps/trail/pull/7", source: "manual"),
+    ]
+    workspace.update(.init(projects: [project], chats: [chat]))
+    let panel = try #require(workspace.inspector)
+    let list = try #require(panel.customContent as? LinkedItemsPanel)
+    #expect(list.rows.map { $0.accessibilityLabel()?.contains("#2") == true } == [true, false])
+    #expect(list.rows.last?.accessibilityLabel()?.contains("#7") == true)
+  }
+
   @Test func chatProactiveSubagentsFollowTheRosterAndMiddleClickSwitchesDestination() throws {
     var preferences = Preferences()
     preferences.proactivePanelsEnabled = true

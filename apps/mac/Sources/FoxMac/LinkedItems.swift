@@ -91,13 +91,15 @@ extension Workspace {
     return true
   }
 
-  func showLinkedItems(_ chat: String? = nil) {
-    guard let panel = inspector(WorkspaceSplitSurface.linked.rawValue, chatID: chat), !(panel.customContent is LinkedItemsPanel)
-    else { return }
+  @discardableResult
+  func showLinkedItems(_ chat: String? = nil) -> Bool {
+    guard let panel = inspector(WorkspaceSplitSurface.linked.rawValue, chatID: chat) else { return false }
+    if panel.customContent is LinkedItemsPanel { return true }
     let list = LinkedItemsPanel(s, workspace: self, chat: panel.chat)
     panel.customContent = list
     panel.reloadAction = { [weak list] in list?.reload() }
     list.reload()
+    return true
   }
 
   func refreshLinkedItems() {

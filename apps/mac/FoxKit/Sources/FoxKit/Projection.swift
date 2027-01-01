@@ -394,7 +394,10 @@ extension WireThread {
       activeOrderKey: activeOrderKey, settledAt: settledAt.map(date),
       unsettledAt: unsettledAt.map(date), worktreePath: worktreePath, limit: limit, handoff: handoff,
       guestMessages: pendingGuestMessageCount.flatMap { $0 > 0 ? $0 : nil }, need: need,
-      todoProgress: state == .working ? todoProgress : nil, workflowRun: workflowRun)
+      todoProgress: state == .working ? todoProgress : nil, workflowRun: workflowRun,
+      runningHelperCount: [
+        runningSubagentCount, pendingBackgroundTasks?.filter { $0.kind == "subagent" }.count,
+      ].compactMap { $0 }.max())
   }
 }
 extension WireProject {

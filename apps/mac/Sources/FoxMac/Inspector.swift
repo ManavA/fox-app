@@ -183,6 +183,7 @@ final class Inspector: Surface {
   var memorySearch: Task<Void, Never>?
   var moreMemory: (() -> Void)?
   var subagentRoster: [Chat]?
+  var runningHelperCount = 0
   var subagentGroups = [WorkGroups.Group]()
   var subagentTask, subagentClock: Task<Void, Never>?
   var reloadAction: (() -> Void)?

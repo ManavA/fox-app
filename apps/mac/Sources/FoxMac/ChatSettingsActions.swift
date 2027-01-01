@@ -280,19 +280,25 @@ extension Workspace {
     guard let panel = inspector("Subagents", chatID: chat) else { return false }
     panel.reloadAction = { [weak self, weak panel] in
       guard let self, let panel else { return }
-      panel.updateSubagentRoster(shell.chats.filter { $0.parentID == panel.chat })
+      refreshSubagentRoster(panel)
     }
     panel.reload()
     return true
   }
 
+  private func refreshSubagentRoster(_ panel: Inspector) {
+    let children = shell.chats.filter { $0.parentID == panel.chat }
+    let running = shell.chats.first { $0.id == panel.chat }?.runningHelperCount ?? 0
+    panel.updateSubagentRoster(children, running: running)
+  }
+
   func offerChatPanel(previous: Chat? = nil) {
     if let panel = inspector, panel.subagentRoster != nil {
-      panel.updateSubagentRoster(shell.chats.filter { $0.parentID == panel.chat })
+      refreshSubagentRoster(panel)
     }
     guard p.proactivePanelsEnabled == true, here.connected, let chat = current else { return }
     let children = shell.chats.filter { $0.parentID == chat.id }
-    let activeChildren = children.contains { $0.status == .working || $0.needsYou }
+    let activeChildren = (chat.runningHelperCount ?? 0) > 0 || children.contains { $0.status == .working || $0.needsYou }
     let pullRequests = chat.sidebarPullRequests?.compactMap { entry -> (URL, ChatPullRequestRef)? in
       guard let url = webAddress(entry.url),
         case .pullRequest(let reference) = self.forgeTarget(url, projectID: chat.projectID, projects: self.shell.projects)
@@ -315,10 +321,16 @@ extension Workspace {
         let references = Set(pullRequests.map { $0.1 })
         if references.isEmpty {
           offeredPullRequests[chat.id] = nil
-        } else if references != observed,
-          let next = pullRequests.first(where: { !observed.contains($0.1) }) ?? pullRequests.first,
-          showForgeLink(next.0, chat: chat.id) {
-          offeredPullRequests[chat.id] = references
+        } else if references != observed {
+          let opened: Bool
+          if references.count > 1 {
+            opened = showLinkedItems(chat.id)
+          } else if let first = pullRequests.first {
+            opened = showForgeLink(first.0, chat: chat.id)
+          } else {
+            opened = false
+          }
+          if opened { offeredPullRequests[chat.id] = references }
         }
       }
     }
@@ -651,10 +663,11 @@ struct ChatReviewFile {
 }
 
 extension Inspector {
-  func updateSubagentRoster(_ children: [Chat]) {
+  func updateSubagentRoster(_ children: [Chat], running: Int = 0) {
     if subagentTask == nil { watchSubagents() }
-    guard children != subagentRoster else { return }
+    guard children != subagentRoster || running != runningHelperCount else { return }
     subagentRoster = children
+    runningHelperCount = running
     drawSubagents()
   }
 
@@ -701,7 +714,12 @@ extension Inspector {
 
   private func drawSubagents() {
     let facts = subagentFacts
-    status.stringValue = facts.isEmpty ? NativeStrings.text("No helpers yet") : ""
+    let listed = facts.filter { $0.state.active }.count
+    if runningHelperCount > listed {
+      status.stringValue = NativeStrings.text("Working")
+    } else {
+      status.stringValue = facts.isEmpty ? NativeStrings.text("No helpers yet") : ""
+    }
     let existing = Dictionary(uniqueKeysWithValues: doc.subviews.compactMap { view in
       (view as? SubagentRow).flatMap { row in row.identifier.map { ($0.rawValue, row) } }
     })

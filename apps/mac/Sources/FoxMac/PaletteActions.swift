@@ -339,7 +339,8 @@ extension Workspace {
           app?.openSettings(.projects, project: project.id)
         })
       }
-      if let chat = commandChat, shell.chats.contains(where: { $0.parentID == chat.id }) {
+      if let chat = commandChat,
+        (chat.runningHelperCount ?? 0) > 0 || shell.chats.contains(where: { $0.parentID == chat.id }) {
         items.append(Command(group, "Show helpers", icon: "person.2", searchTerms: "subagents workers agents group") { [weak self] in
           self?.showSubagents(of: chat.id)
         })
