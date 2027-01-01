@@ -3,6 +3,7 @@ import type { ModelCapabilities } from "@t3tools/contracts/model";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 
 import {
+  findDefaultChatModel,
   applyClaudePromptEffortPrefix,
   buildExplicitProviderOptionSelectionsFromDescriptors,
   createModelCapabilities,
@@ -235,5 +236,18 @@ describe("withImplicitFastModeDefault", () => {
     expect(withImplicitFastModeDefault(caps, [{ id: "fastMode", value: true }])).toEqual([
       { id: "fastMode", value: true },
     ]);
+  });
+});
+
+describe("findDefaultChatModel", () => {
+  it("passes over the recorded example, also when it is marked as the default", () => {
+    const example = { instanceId: "foxExample", slug: "fix", isDefault: true };
+    const real = { instanceId: "opencode", slug: "opencode/free", isDefault: false };
+    const identity = (model: { instanceId: string; slug: string }) => ({
+      ...model,
+      driver: "opencode",
+    });
+    expect(findDefaultChatModel([example, real], identity)).toBe(real);
+    expect(findDefaultChatModel([example], identity)).toBeUndefined();
   });
 });

@@ -137,10 +137,7 @@ export function useSampleTour() {
   /** Opens a new chat with the field for a new project, and with an agent that is not the example. */
   const openOwnProject = async (tour: Tour) => {
     const providers = appAtomRegistry.get(providersIgnoringCheckedAtAtom(tour.environmentId));
-    const modelSelection = resolveDefaultProviderModelSelection(
-      providers.filter(({ instanceId }) => instanceId !== EXAMPLE_AGENT_INSTANCE_ID),
-      null,
-    );
+    const modelSelection = resolveDefaultProviderModelSelection(providers, null);
     const opened = await openThread(
       scopeProjectRef(tour.environmentId, tour.projectId),
       modelSelection === null ? {} : { modelSelection },

@@ -1,3 +1,4 @@
+import { EXAMPLE_AGENT_INSTANCE_ID } from "@t3tools/contracts/sampleProject";
 import {
   type CustomModelSetting,
   type ProviderOptionDescriptor,
@@ -423,16 +424,19 @@ export function findDefaultChatModel<T extends { readonly isDefault?: boolean | 
     readonly instanceId?: string;
   },
 ): T | undefined {
-  const marked = models.find((model) => model.isDefault);
+  const agents = models.filter(
+    (model) => modelIdentity(model).instanceId !== EXAMPLE_AGENT_INSTANCE_ID,
+  );
+  const marked = agents.find((model) => model.isDefault);
   if (marked) return marked;
-  const first = models[0];
+  const first = agents[0];
   if (!first) return undefined;
   const identity = modelIdentity(first);
   if (identity.driver !== "codex" || !CODEX_ASTRA_MODEL.test(codexModelFamily(identity.slug))) {
     return first;
   }
   return (
-    models.find((model) => {
+    agents.find((model) => {
       const candidate = modelIdentity(model);
       return (
         candidate.driver === "codex" &&

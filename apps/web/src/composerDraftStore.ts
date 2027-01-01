@@ -43,6 +43,7 @@ import {
   ProviderOptionSelections,
 } from "@t3tools/contracts/model";
 import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { EXAMPLE_AGENT_INSTANCE_ID } from "@t3tools/contracts/sampleProject";
 import { ThreadGroup, sameThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import {
   defaultInstanceIdForDriver,
@@ -3529,7 +3530,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
         setStickyModelSelection: (modelSelection) => {
           const normalized = normalizeModelSelection(modelSelection);
           set((state) => {
-            if (!normalized) {
+            if (!normalized || normalized.instanceId === EXAMPLE_AGENT_INSTANCE_ID) {
               return state;
             }
             const current = state.stickyModelSelectionByProvider[normalized.instanceId];
