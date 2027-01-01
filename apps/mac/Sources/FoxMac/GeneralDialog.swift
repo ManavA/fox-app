@@ -63,7 +63,7 @@ final class GeneralDialog {
     panel.isOpaque = false
     panel.backgroundColor = .clear
     panel.setContentSize(NSSize(width: width, height: 240))
-    view.paint(style.overlaySurface, style.corner(Overlay.corner), style.overlayEdge)
+    view.paint(style.glassSurface(style.overlaySurface), style.corner(Overlay.corner), style.overlayEdge)
     view.layer?.masksToBounds = true
     panel.contentView = view
     stack.orientation = .vertical

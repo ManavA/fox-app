@@ -146,7 +146,7 @@ final class UsageSheet: Surface {
   func build() {
     appearance = s.appearance
     paint(NSColor.black.withAlphaComponent(s.dark ? 0.5 : 0.28))
-    card.paint(s.canvas, s.corner(Measures.cardRadius), s.windowLine)
+    card.paint(s.glassSurface(s.canvas), s.corner(Measures.cardRadius), s.windowLine)
     rule.paint(s.windowLine)
     title.font = s.font(1, .semibold)
     title.textColor = s.text

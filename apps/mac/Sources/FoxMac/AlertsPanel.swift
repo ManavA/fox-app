@@ -131,7 +131,7 @@ final class AlertsList: Surface {
     empty = style.label(NativeStrings.text(onlyNeeds ? "No agent needs you" : "No agent updates"), -1, style.overlayMuted)
     empty.alignment = .center
     super.init(frame: NSRect(x: 0, y: 0, width: Self.width, height: 60))
-    paintChrome(style.overlaySurface, radius: style.corner(Overlay.corner), edge: style.overlayEdge)
+    paintChrome(style.glassSurface(style.overlaySurface), radius: style.corner(Overlay.corner), edge: style.overlayEdge)
     scroller.drawsBackground = false
     scroller.hasVerticalScroller = true
     scroller.documentView = document

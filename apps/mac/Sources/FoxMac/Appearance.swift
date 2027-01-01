@@ -430,6 +430,7 @@ extension NSColor {
   var approvalCodeInk: NSColor { (code["foreground"] ?? text).readable(on: [approvalCodeSurface]) }
   let terminalTheme: TerminalTheme
   let glassOpacity: CGFloat
+  let glassSurfaceOpacity: CGFloat
   let wordWrap, mathRendering: Bool
   let promptFamily, terminalFamily: String?
   let terminalSize: CGFloat
@@ -531,10 +532,10 @@ extension NSColor {
     activeTab = selection
     sidebarAdditionalSelection = hover.mixed(toward: sidebarSelected, amount: 0.45)
     let composerBase = raised.mixed(toward: canvas, amount: dark ? 0.12 : 0.25)
-    let composerOpacity = !offscreen && NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+    glassSurfaceOpacity = !offscreen && NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
       ? 1 : p.glassOpacity == nil ? 1 : glassOpacity
-    composerSurface = composerBase.withAlphaComponent(composerOpacity)
-    let composerBackdrop = canvas.mixed(toward: composerBase, amount: composerOpacity)
+    composerSurface = composerBase.withAlphaComponent(glassSurfaceOpacity)
+    let composerBackdrop = canvas.mixed(toward: composerBase, amount: glassSurfaceOpacity)
     stepSurface = canvas.mixed(toward: ink, amount: 0.05)
     let backgrounds = [canvas, sidebar, panel, raised, message, hover, pressed, activeTab, composerBackdrop, titlebarSurface, stepSurface]
     let contrast = !offscreen && NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
@@ -564,7 +565,7 @@ extension NSColor {
       : nil
     composerBottom = dark && !contrast
       ? composerBase.mixed(toward: canvas, amount: look == .oled ? 0.18 : 0.08)
-        .withAlphaComponent(composerOpacity) : nil
+        .withAlphaComponent(glassSurfaceOpacity) : nil
     settingsControlAccent = NSColor(rgb: p.accentColor?.rgb ?? colors.accent)
     accent = settingsControlAccent.readable(on: backgrounds)
     onAccent = (p.accentColor == nil ? NSColor(rgb: colors.onAccent) : NSColor(rgb: 0xffffff)).readable(on: [accent])
