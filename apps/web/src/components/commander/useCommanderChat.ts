@@ -53,7 +53,9 @@ export function useNameCommander() {
   const act = useAtomCommand(orchestrationEnvironment.bot.act, { reportFailure: false });
   const { pinThread } = useThreadActions();
   const isCommanderRequest = (sent: string) =>
-    sent.startsWith(m(COMMANDER_PROMPT).trim()) || sent.startsWith(m(OLD_COMMANDER_PROMPT).trim());
+    sent.startsWith(m(COMMANDER_PROMPT).trim()) ||
+    sent.startsWith(COMMANDER_PROMPT.trim()) ||
+    sent.startsWith(m(OLD_COMMANDER_PROMPT).trim());
   const shouldRegisterCommander = (environmentId: EnvironmentId, sent: string) =>
     isCommanderRequest(sent) && hasBots(environmentId) && commanderOf(environmentId) === undefined;
   const nameCommander = (thread: ScopedThreadRef, sent: string) => {

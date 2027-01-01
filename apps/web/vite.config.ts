@@ -500,7 +500,8 @@ export default defineConfig(({ command, mode }) => {
       ],
     },
     define: {
-      "import.meta.env.FOX_LINK_WEB_BUILD": JSON.stringify(linkPageBuild),
+      // Vite exposes env values as strings when serving tests. Keep the disabled value falsy.
+      "import.meta.env.FOX_LINK_WEB_BUILD": JSON.stringify(linkPageBuild ? "1" : ""),
       "import.meta.env.VITE_WS_URL": JSON.stringify(linkPageBuild ? "" : (configuredWsUrl ?? "")),
       // Override .env URLs with empty values in single-origin dev so clients use window.location.origin.
       "import.meta.env.VITE_HTTP_URL": JSON.stringify(

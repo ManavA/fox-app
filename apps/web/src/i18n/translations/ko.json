@@ -1664,7 +1664,7 @@
   "bdcff6e54e403504": "프로젝트의 폴더가 바뀌었습니다. 사용하려면 계획을 다시 켜세요.",
   "ffffbf8588aef6fe": "Git에서 문제를 보고했습니다.",
   "99311a4c91ce0688": "이 프로젝트가 끝나기 전에 실행이 중지되었습니다.",
-  "c7b9690f6fa58c75": "You are my Commander. Use t3_project_list to find the projects and t3_commander_plan to get help, list or show plans, and save a new draft. If the plan tool is unavailable, use `fox-app plan draft --help` for the format. Choose the source branch, agent, model and project checks. Save an inactive draft and show me its card. Only I can Try once or turn it on. Write a plan for this request: ",
+  "c7b9690f6fa58c75": "당신은 제 Commander입니다. t3_project_list로 프로젝트를 찾고, t3_commander_plan으로 도움말을 확인하거나 계획을 나열 또는 표시하고 새 초안을 저장하세요. 계획 도구를 사용할 수 없으면 `fox-app plan draft --help`로 형식을 확인하세요. 소스 브랜치, 에이전트, 모델, 프로젝트 검사 항목을 선택하세요. 비활성 초안을 저장하고 해당 카드를 보여 주세요. ‘한 번 시험’을 선택하거나 계획을 활성화하는 것은 저만 할 수 있습니다. 이 요청에 대한 계획을 작성하세요: ",
   "597edaf9f49e68b1": "Commander를 열 수 없습니다",
   "afdfb42d24544eb5": "당신은 나의 Commander입니다. fox-dev의 commander 스킬을 사용하거나 `fox-app plan --help`를 읽으세요. 다음 내용으로 계획을 작성해 보여 주세요: ",
   "1bd98f59414358a4": "여러 모델을 시작하기 전에 이 서버를 업데이트하세요.",

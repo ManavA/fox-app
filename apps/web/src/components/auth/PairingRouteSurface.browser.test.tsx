@@ -3,12 +3,17 @@ import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
+import type { HostedPairingRequest } from "../../hostedPairing";
 
 const state = vi.hoisted(() => ({
   connect: vi.fn(),
   submit: vi.fn(),
   join: vi.fn(() => Promise.resolve("https://computer.fox-link.invalid")),
-  request: { host: "backend.example.com", token: "one-time", label: "" } as object | null,
+  request: {
+    host: "backend.example.com",
+    token: "one-time",
+    label: "",
+  } as HostedPairingRequest | null,
 }));
 
 vi.mock("../../connection/computerTunnel", () => ({
@@ -24,7 +29,8 @@ vi.mock("../../environments/primary", () => ({
   stripPairingTokenFromUrl: () => undefined,
   submitServerAuthCredential: state.submit,
 }));
-vi.mock("../../hostedPairing", () => ({
+vi.mock(import("../../hostedPairing"), async (importOriginal) => ({
+  ...(await importOriginal()),
   takeHostedPairingRequest: () => state.request,
   lostHostedPairingRequest: () => state.request === null,
 }));

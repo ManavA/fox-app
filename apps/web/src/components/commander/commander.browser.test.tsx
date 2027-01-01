@@ -7,6 +7,7 @@ import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
+import { setLocale } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
@@ -24,6 +25,7 @@ import {
   threadWithHistory,
 } from "../../../test/fakeEnvironment";
 import { openApp } from "../../../test/openApp";
+import { act } from "../../../test/render";
 
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- The socket is the only fake layer.
 vi.mock(
@@ -181,14 +183,18 @@ it("a new Commander starts Supervised, whatever new chats start with", async () 
     Effect.succeed({ projectId: PROJECT_ID }),
   );
   await using _app = await openApp("/workflows");
-  await page.getByRole("button", { name: "Open Commander", exact: true }).click();
+  await expect
+    .element(page.getByRole("button", { name: "Open Commander", exact: true }))
+    .toBeVisible();
+  await act(() => setLocale("fr"));
+  await page.getByRole("button", { name: "Ouvrir Commander", exact: true }).click();
   const editor = page.getByTestId("composer-editor");
   await expect.element(editor).toBeVisible();
   const prompt = editor.element().textContent;
   expect(prompt).toContain("t3_project_list");
   expect(prompt).toContain("t3_commander_plan");
   expect(prompt).toContain("fox-app plan draft");
-  expect(prompt).toContain("Try once");
+  expect(prompt).toContain("Essayer une fois");
   const drafts = useComposerDraftStore.getState().draftThreadsByThreadKey;
   expect(Object.values(drafts).map(({ runtimeMode }) => runtimeMode)).toContain(
     "approval-required",

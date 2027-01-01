@@ -1816,7 +1816,7 @@
   "bdcff6e54e403504": "У проекта теперь другая папка. Включите план снова, чтобы использовать её.",
   "ffffbf8588aef6fe": "Git сообщил о проблеме.",
   "99311a4c91ce0688": "Запуск остановлен до завершения этого проекта.",
-  "c7b9690f6fa58c75": "You are my Commander. Use t3_project_list to find the projects and t3_commander_plan to get help, list or show plans, and save a new draft. If the plan tool is unavailable, use `fox-app plan draft --help` for the format. Choose the source branch, agent, model and project checks. Save an inactive draft and show me its card. Only I can Try once or turn it on. Write a plan for this request: ",
+  "c7b9690f6fa58c75": "Ты мой Commander. Найди проекты с помощью t3_project_list, а с помощью t3_commander_plan запроси справку, выведи список или покажи планы и сохрани новый черновик. Если инструмент планирования недоступен, узнай формат командой `fox-app plan draft --help`. Выбери исходную ветку, агента, модель и проверки проекта. Сохрани неактивный черновик и покажи мне его карточку. Только я могу выбрать «Попробовать один раз» или включить план. Составь план для этого запроса: ",
   "597edaf9f49e68b1": "Не удалось открыть Commander",
   "afdfb42d24544eb5": "Ты мой Commander. Используй навык commander из fox-dev или прочитай `fox-app plan --help`. Напиши план для этого и покажи мне: ",
   "1bd98f59414358a4": "Обновите этот сервер, прежде чем запускать несколько моделей.",

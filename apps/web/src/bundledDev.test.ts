@@ -25,6 +25,11 @@ it("initializes React refresh before a shared UI chunk runs in bundled dev", asy
 
   try {
     await NodeFSP.mkdir(NodePath.join(root, "src/lib"), { recursive: true });
+    await NodeFSP.mkdir(NodePath.join(root, "src/i18n"), { recursive: true });
+    await NodeFSP.writeFile(
+      NodePath.join(root, "src/i18n/initializeI18n.ts"),
+      "export const i18nReady = Promise.resolve();",
+    );
     await NodeFSP.writeFile(NodePath.join(root, "package.json"), '{"type":"module"}');
     for (const file of [
       "index.html",
