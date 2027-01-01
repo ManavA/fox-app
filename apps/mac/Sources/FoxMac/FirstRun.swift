@@ -173,7 +173,11 @@ enum FirstRunMeasures {
       permissionHelper = preview ? nil : app.localSetup?.permissions
     #endif
     #if FOX_STORE
-      steps = [.look, .done]
+      #if FOX_STORE_ENGINE
+        steps = app.destination?.local == true ? [.look, .agents, .done] : [.look, .done]
+      #else
+        steps = [.look, .done]
+      #endif
     #else
       let hasPhone = app.destination?.local == true || preview
       steps = Step.allCases.filter { ($0 != .permissions || hasPermissions) && ($0 != .phone || hasPhone) }
@@ -596,6 +600,13 @@ enum FirstRunMeasures {
       }
     #endif
     let card = SoftCard(style)
+    #if FOX_STORE_ENGINE
+      if app?.destination?.local == true {
+        let signIn = StoreSignIn(style, server: app?.workspace.server as? RemoteServer)
+        card.add(signIn)
+        return card
+      }
+    #endif
     for provider in app?.workspace.providers ?? [] {
       let space = Surface()
       space.setContentHuggingPriority(.init(1), for: .horizontal)

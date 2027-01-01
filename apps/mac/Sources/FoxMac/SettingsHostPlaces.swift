@@ -383,6 +383,9 @@ extension Settings {
     rows.item("Version", label.isEmpty ? "Development build" : label)
     #if FOX_STORE
       rows.item("Updates", "Delivered through the Mac App Store.")
+      #if FOX_STORE_ENGINE
+        rows.item("On this Mac", "This edition runs Codex in the folders you choose. Apple does not let it open terminals, control other apps, run other agents or work in the background after you quit. Connect to another computer with Fox for these.")
+      #endif
     #else
       if let updater = workspace.updater {
         let action: ActionButton

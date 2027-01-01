@@ -40,6 +40,53 @@
       let next = try await shell.next(), next.chats.first?.status == .done
     else { throw CheckFailure("Approval and split: \(workspace.leaves.count) panes") }
     try checkInterface(app)
+    #if FOX_STORE_ENGINE
+      try await checkStoreEngine()
+    #endif
     print("Hidden sample, workers, Changes, FoxDB, approval and split passed")
   }
+
+  #if FOX_STORE_ENGINE
+    /// Starts the packaged engine inside the sandbox and talks to it as the window does.
+    @MainActor private func checkStoreEngine() async throws {
+      let access = FolderAccess.shared
+      access.restore()
+      let engine = Engine()
+      let host = try await engine.start()
+      do {
+        let server = try RemoteServer(base: host.base, credential: host.credential,
+          model: FoxModel(instanceId: "codex", model: "default"), expectedEnvironmentID: host.environmentID)
+        for await state in server.connection() {
+          if case .ready = state { break }
+          if case .failed(let reason) = state { throw CheckFailure("Engine session: " + reason) }
+        }
+        let codex = Task {
+          for try await agents in server.setupAgents() {
+            if let found = agents.first(where: { $0.id == "codex" }), found.installed { return found.version ?? "unknown" }
+          }
+          throw CheckFailure("Codex was not found")
+        }
+        let limit = Task { try await Task.sleep(for: .seconds(40)); codex.cancel() }
+        print("Engine ready, Codex \(try await codex.value), \(access.folders.count) open folders")
+        limit.cancel()
+        let answer = try await server.startAgentSignIn("codex", method: "chatgpt")
+        var link = answer.interaction?.url
+        for try await next in server.agentSignInStates("codex") where link == nil {
+          link = next.interaction?.url
+          if link != nil || next.phase == "failed" { break }
+        }
+        guard link?.hasPrefix("https://auth.openai.com/") == true else { throw CheckFailure("No sign-in page") }
+        print("Sign-in page ready")
+        if let folder = access.folders.first {
+          let project = try await server.registerDraftProject(UUID().uuidString, title: "Check", path: folder.path)
+          print("Project \(project.name) registered")
+        }
+      } catch {
+        try? await engine.stop()
+        throw error
+      }
+      try await engine.stop()
+      guard !engine.ownsRunningHost, !engine.serverRuns else { throw CheckFailure("The engine stayed") }
+    }
+  #endif
 #endif

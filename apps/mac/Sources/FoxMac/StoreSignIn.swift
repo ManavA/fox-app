@@ -1,0 +1,125 @@
+#if FOX_STORE_ENGINE
+  import AppKit
+  import FoxKit
+
+  /// Signs in the Codex that comes with the App Store edition.
+  @MainActor final class StoreSignIn: NSStackView {
+    enum Status: Equatable { case checking, signedOut, waiting(String?), ready, failed(String) }
+
+    private let style: Style
+    private weak var server: RemoteServer?
+    private let state: NSTextField
+    private let detail: NSTextField
+    private lazy var button = SoftButton(NativeStrings.text("Sign in with ChatGPT"), .primary, style: style) { [weak self] in self?.press() }
+    private var watch: Task<Void, Never>?
+    private var flow: Task<Void, Never>?
+    private var page: URL?
+    var open: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    var changed: ((Bool) -> Void)?
+    private(set) var status = Status.checking { didSet { show() } }
+
+    init(_ style: Style, server: RemoteServer?) {
+      self.style = style
+      self.server = server
+      state = style.softLabel("", 12, .medium, muted: true)
+      detail = style.softLabel("", 12, muted: true, wraps: true)
+      super.init(frame: .zero)
+      orientation = .vertical
+      alignment = .leading
+      spacing = 10
+      edgeInsets = NSEdgeInsets(top: 12, left: 0, bottom: 12, right: 0)
+      let space = Surface()
+      space.setContentHuggingPriority(.init(1), for: .horizontal)
+      let row = NSStackView(views: [style.softLabel("Codex", 13, .medium), space, state, button])
+      row.spacing = 12
+      for view in [row, detail] {
+        addArrangedSubview(view)
+        view.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+      }
+      show()
+      if let server { follow(server) }
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func follow(_ server: RemoteServer) {
+      watch = Task { [weak self] in
+        do {
+          for try await agents in server.setupAgents() {
+            guard let codex = agents.first(where: { $0.id == "codex" }) else { continue }
+            self?.found(codex.auth.status)
+          }
+        } catch { if !Task.isCancelled { self?.status = .failed(error.localizedDescription) } }
+      }
+    }
+
+    func found(_ auth: String) {
+      if auth == "authenticated" {
+        flow?.cancel()
+        status = .ready
+      } else if status == .checking || status == .ready {
+        status = .signedOut
+      }
+    }
+
+    func found(_ answer: AgentSignIn) {
+      if answer.phase == "failed" {
+        status = .failed(NativeStrings.text("The sign-in did not finish. Try again."))
+      } else if let link = answer.interaction?.url.flatMap(URL.init(string:)), link.scheme == "https", link != page {
+        page = link
+        status = .waiting(answer.interaction?.userCode)
+        open(link)
+      }
+    }
+
+    private func press() {
+      if case .waiting = status, let page { open(page); return }
+      guard let server else { return }
+      page = nil
+      status = .waiting(nil)
+      flow?.cancel()
+      flow = Task { [weak self] in
+        do {
+          self?.found(try await server.startAgentSignIn("codex", method: "chatgpt"))
+          for try await answer in server.agentSignInStates("codex") { self?.found(answer) }
+        } catch { if !Task.isCancelled { self?.status = .failed(error.localizedDescription) } }
+      }
+    }
+
+    private func show() {
+      button.isHidden = status == .ready || status == .checking
+      switch status {
+      case .checking: (state.stringValue, detail.stringValue) = (NativeStrings.text("Checking…"), "")
+      case .signedOut: (state.stringValue, detail.stringValue) = ("", Self.promise)
+      case .waiting(let code):
+        state.stringValue = code ?? ""
+        detail.stringValue = NativeStrings.text("Finish the sign-in in your browser, then come back to Fox.")
+      case .ready: (state.stringValue, detail.stringValue) = (NativeStrings.text("Ready"), Self.limits)
+      case .failed(let reason): (state.stringValue, detail.stringValue) = ("", reason)
+      }
+      if case .waiting = status { button.title = NativeStrings.text("Open the page again") }
+      else { button.title = NativeStrings.text("Sign in with ChatGPT") }
+      changed?(status == .ready)
+    }
+
+    static var promise: String {
+      NativeStrings.text("Codex comes with this edition of Fox. Use the ChatGPT account you already have.")
+    }
+    static var limits: String {
+      NativeStrings.text("Codex asks before each step, because it cannot limit itself in the App Store edition.")
+    }
+
+    static func present(_ style: Style, server: RemoteServer?, on window: NSWindow) {
+      let dialog = GeneralDialog(style)
+      dialog.note("Connect your agents", heading: true)
+      dialog.add(StoreSignIn(style, server: server), height: 92)
+      dialog.button("Done", primary: true, footer: true) { [weak dialog] in dialog?.close() }
+      dialog.present(on: window)
+    }
+
+    isolated deinit {
+      watch?.cancel()
+      flow?.cancel()
+    }
+  }
+#endif

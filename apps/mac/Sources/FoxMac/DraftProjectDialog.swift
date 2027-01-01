@@ -901,7 +901,11 @@ extension Workspace {
     panel.prompt = NativeStrings.text("Open")
     if let path { panel.directoryURL = URL(filePath: (path as NSString).expandingTildeInPath, directoryHint: .isDirectory) }
     panel.beginSheetModal(for: window) { answer in
-      if answer == .OK, let folder = panel.url { done(folder.path) }
+      guard answer == .OK, let folder = panel.url else { return }
+      #if FOX_STORE_ENGINE
+        do { try FolderAccess.shared.keep(folder) } catch { self.report(error.localizedDescription) }
+      #endif
+      done(folder.path)
     }
   }
 

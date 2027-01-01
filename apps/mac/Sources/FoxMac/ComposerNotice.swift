@@ -572,6 +572,12 @@ extension Conversation {
         return
       }
     #endif
+    #if FOX_STORE_ENGINE
+      if agent == "codex", let window = chat.window, chat.workspace?.owner?.root.destination?.local == true {
+        StoreSignIn.present(chat.s, server: chat.server as? RemoteServer, on: window)
+        return
+      }
+    #endif
     chat.openAgentSettings?()
   }
 

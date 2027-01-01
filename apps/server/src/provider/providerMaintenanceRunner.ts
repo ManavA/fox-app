@@ -30,6 +30,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as NodeUtil from "node:util";
 
 import * as ModelManifest from "./ModelManifest.ts";
+import { inAppSandbox, NO_INSTALL_DETAIL } from "../appSandbox.ts";
 import * as ProviderInstallationGate from "./ProviderInstallationGate.ts";
 import * as ProviderRegistry from "./ProviderRegistry.ts";
 import { makeProviderMaintenanceCommandCoordinator } from "./providerMaintenanceCommandCoordinator.ts";
@@ -528,6 +529,9 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
     const targetVersion = typeof target === "string" ? undefined : target.targetVersion;
     const canStart = typeof target === "string" ? undefined : target.canStart;
     const dropIfBusy = typeof target === "string" ? false : target.dropIfBusy === true;
+    if (inAppSandbox()) {
+      return yield* new ServerProviderUpdateError({ provider, reason: NO_INSTALL_DETAIL });
+    }
     const capabilities = yield* providerRegistry.getProviderMaintenanceCapabilitiesForInstance(
       instanceId,
       provider,

@@ -1,4 +1,4 @@
-#if !FOX_STORE
+#if !FOX_STORE || FOX_STORE_ENGINE
   import Foundation
 
   struct EngineRecovery {

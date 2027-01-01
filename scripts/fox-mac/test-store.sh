@@ -5,7 +5,13 @@ archive=${1:?Pass the unsigned xcarchive path}
 tmp=$(mktemp -d apps/mac/.build/store-check.XXXXXX)
 app="$tmp/FoxApp.app"
 ditto "$archive/Products/Applications/FoxApp.app" "$app"
-codesign --force --sign - --entitlements scripts/fox-mac/Store.entitlements "$app"
+if [[ -d "$app/Contents/Resources/engine" ]]; then
+  # A test identity keeps the data of the real app away from the test.
+  plutil -replace CFBundleIdentifier -string "${FOX_STORE_TEST_ID:?Set FOX_STORE_TEST_ID to a new bundle identifier}" "$app/Contents/Info.plist"
+  bash scripts/fox-mac/sign-store-engine.sh "$app"
+else
+  codesign --force --sign - --entitlements scripts/fox-mac/Store.entitlements "$app"
+fi
 codesign --verify --strict "$app"
 codesign -d --entitlements - "$app"
 start=$(date '+%Y-%m-%d %H:%M:%S')
