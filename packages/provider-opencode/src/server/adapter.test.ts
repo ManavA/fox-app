@@ -1370,6 +1370,33 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
       }),
   );
 
+  it.effect("ends a turn while OpenCode still reads its list of models", () =>
+    Effect.gen(function* () {
+      const asked = gate<void>();
+      const { harness, thread, push, promptIds } = yield* openHarness({
+        suffix: "slow-catalog",
+        sdk: { provider: { list: () => (asked.resolve(), new Promise<never>(() => {})) } },
+      });
+      const turn = yield* thread.startTurn("hello");
+      yield* push(
+        ev.user(promptIds[0]!),
+        ev.asst("assistant", "root", promptIds[0]!),
+        ev.text("answer", "assistant", "Done."),
+        ev.step("one"),
+      );
+      yield* wait(asked);
+      yield* push(ev.status("busy"), ev.status("idle")).pipe(Effect.forkScoped);
+      yield* harness.awaitEventOf(
+        "message.updated",
+        ({ message }) => message.text === "Done." && !message.streaming,
+      );
+      const terminal = yield* turn.awaitTerminal().pipe(Effect.forkScoped);
+      yield* TestClock.adjust(0);
+      yield* TestClock.adjust("1 second");
+      assert.equal((yield* Fiber.join(terminal)).status, "completed");
+    }),
+  );
+
   it.effect.each(["completed", "failed", "unavailable"] as const)(
     "normalizes OpenCode step usage for %s turns",
     (ending) =>

@@ -433,6 +433,32 @@ describe("thread execution presentation", () => {
         ?.providerStartingLabel,
     ).toBe("Starting ACP Registry");
   });
+
+  it.each(["starting", "running"] as const)(
+    "names the provider until its first chat is open (%s)",
+    (status) => {
+      const startingRun = run("run-starting", 1, status);
+      const instanceId = startingRun.providerInstanceId;
+      const driver = ProviderDriverKind.make("opencode");
+      const answering = {
+        ...v2Projection,
+        runs: [startingRun],
+        providerSessions: [{ driver, providerInstanceId: instanceId, status: "ready" }],
+      } as unknown as typeof v2Projection;
+      const label = (projection: typeof v2Projection) =>
+        deriveThreadActivityRun(projection, [{ instanceId, driver, displayName: "OpenCode" }])
+          ?.providerStartingLabel;
+
+      expect(label(answering)).toBe("Starting OpenCode");
+      const withThread = (nativeThreadRef: object | null) =>
+        ({
+          ...answering,
+          providerThreads: [{ providerInstanceId: instanceId, nativeThreadRef }],
+        }) as unknown as typeof v2Projection;
+      expect(label(withThread(null))).toBe("Starting OpenCode");
+      expect(label(withThread({ nativeId: "chat" }))).toBeUndefined();
+    },
+  );
 });
 
 describe("formatSelectedEffort", () => {

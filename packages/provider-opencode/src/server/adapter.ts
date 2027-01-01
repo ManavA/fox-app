@@ -438,6 +438,7 @@ const OPENCODE_BACKGROUND_COMPACTION_TIMEOUT = "20 minutes";
 
 // OpenCode 1.x sends a delta per model chunk; running text is republished at most this often.
 const OPENCODE_TEXT_COALESCE_WINDOW = "50 millis";
+const OPENCODE_LIMITS_WAIT = "1 second";
 
 type OpenCodeTextPart = Extract<OpenCodePart, { type: "text" | "reasoning" }>;
 
@@ -1447,6 +1448,25 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
         let nativeStreamFailure: OrchestrationV2ProviderFailure | null = null;
         const threads = new Map<string, OpenCodeThreadState>();
         const variantCache: OpenCodeRuntime.OpenCodeVariantCache = new Map();
+        const catalogReads = new Map<string, Fiber.Fiber<unknown>>();
+        /** Starts reading the limits of a model that are not known yet, and returns that read. */
+        const startCatalogRead = Effect.fnUntraced(function* (slug: string) {
+          const model = OpenCodeRuntime.parseOpenCodeModelSlug(slug);
+          if (model === null || variantCache.has(`${model.providerID}/${model.modelID}`)) return;
+          const running = catalogReads.get(slug);
+          if (running !== undefined) return running;
+          const read = yield* OpenCodeRuntime.readOpenCodeCatalogModel(
+            client,
+            model,
+            undefined,
+            variantCache,
+          ).pipe(
+            Effect.ensuring(Effect.sync(() => catalogReads.delete(slug))),
+            Effect.forkIn(scope),
+          );
+          catalogReads.set(slug, read);
+          return read;
+        });
         // OpenCode reads its config once per server; undefined until read.
         let compactionConfig: { readonly value: OpenCodeCompactionConfig | undefined } | undefined;
         // A server T3 did not start may run with another output cap; OpenCode does not report it.
@@ -2816,17 +2836,14 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                   yield* resolveRuntimeRequest(pending.nativeRequestId, "cancelled");
                 }
               }
-              // Prompts read the catalog only for variants; a completed turn needs its context window.
-              const parsedModel = OpenCodeRuntime.parseOpenCodeModelSlug(turn.modelSelection.model);
-              if (status === "completed" && turn.usage.lastStep !== null && parsedModel !== null) {
-                yield* restore(
-                  OpenCodeRuntime.readOpenCodeCatalogModel(
-                    client,
-                    parsedModel,
-                    undefined,
-                    variantCache,
-                  ),
-                ).pipe(Effect.exit);
+              // Only the context meter needs the limits, and a first read can take many seconds.
+              if (status === "completed" && turn.usage.lastStep !== null) {
+                const read = yield* startCatalogRead(turn.modelSelection.model);
+                if (read !== undefined) {
+                  yield* restore(
+                    Fiber.await(read).pipe(Effect.timeoutOption(OPENCODE_LIMITS_WAIT)),
+                  ).pipe(Effect.exit);
+                }
               }
               // OpenCode can save a submitted prompt after acknowledging Stop.
               const promptDropped = status === "interrupted" && turn.unsentRootPromptId !== null;
@@ -3363,8 +3380,12 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           admitsPrompt = true,
         ) {
           const message = event.properties.info;
-          if (message.role !== "assistant" || message.time.completed === undefined) return;
+          if (message.role !== "assistant") return;
           const state = threads.get(message.sessionID);
+          if (message.time.completed === undefined) {
+            if (state?.activeTurn) yield* startCatalogRead(state.activeTurn.modelSelection.model);
+            return;
+          }
           const turn = state?.activeTurn;
           if (state === undefined || turn === null || turn === undefined) return;
           // Versions may ignore supplied message IDs; completed assistant output admits settlement on idle.
