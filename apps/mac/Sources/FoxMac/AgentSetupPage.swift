@@ -102,7 +102,7 @@
     var canSignOut: Bool { driver != "github" && signedIn && (canLogout ?? canAuthenticate) }
     /// Copilot without its own login uses the one of the GitHub CLI.
     var usesGitHubLogin: Bool { driver == "githubCopilot" && signedIn && canLogout == false && canAuthenticate }
-    var catalog: OnboardingAgentCatalog? { vendor.flatMap(OnboardingAgentCatalog.init) }
+    var catalog: OnboardingAgentCatalog? { vendor == "dsh" ? nil : vendor.flatMap(OnboardingAgentCatalog.init) }
     var keyName: String? { vendor == "dsh" ? "DEEPSEEK_API_KEY" : vendor == nil ? RemoteServer.setupKeyName(driver) : nil }
     var hasSecondWay: Bool { found && canAuthenticate && vendor == nil && SetupCommand.secondWay.contains(driver) }
 
@@ -173,6 +173,7 @@
     @Published var github: GitHubSetup?
     @Published var loaded = false
     @Published var githubLoaded = false
+    @Published var offersDeepSeekHarness = false
     var command: ShellCommand?
     @Published private(set) var commandResult: String?
     @Published var failure: String?
@@ -193,6 +194,7 @@
     @Published var managed: Bool?
     private var method: String?
     var runCommand: ((SetupCommand, SetupRow) -> Void)?
+    var installDedicatedAgent: ((SetupCommand, String) -> Void)?
     /// Nil where Settings cannot show this agent.
     var openSettings: ((SetupRow) -> Void)?
     lazy var computer = local ? Host.current().localizedName ?? NativeStrings.text("this computer") : NativeStrings.text("this computer")
@@ -257,6 +259,7 @@
     func watch() async {
       guard let server else { return }
       async let discovery: Void = refreshGitHub()
+      async let dedicated: Void = checkDedicatedCatalog()
       do {
         for try await snapshot in server.setupAgents() {
           loaded = true
@@ -266,7 +269,12 @@
       } catch  where !Task.isCancelled {
         failure = "Couldn’t load agents. Try again."
       } catch {}
-      _ = await discovery
+      _ = await (discovery, dedicated)
+    }
+
+    private func checkDedicatedCatalog() async {
+      guard let server else { return }
+      offersDeepSeekHarness = (try? await server.offersDeepSeekHarness()) == true
     }
 
     /// Nil when terminals have the command already, or Fox cannot set it up.
@@ -942,7 +950,7 @@
             VStack(alignment: .leading, spacing: 0) {
               if embedded {
                 ForEach(featuredAgents) { row in line(row, first: row.id == featuredAgents.first?.id) }
-                if !model.agents.isEmpty {
+                if !model.agents.isEmpty || model.offersDeepSeekHarness {
                   rule
                   Button {
                     moreAgents.toggle()
@@ -970,6 +978,9 @@
                       catalogRow(.openrouter, symbol: "link.circle")
                       catalogRow(.deepseek, symbol: "circle.hexagongrid")
                       catalogRow(.opencode, symbol: "terminal")
+                    if model.offersDeepSeekHarness && !model.agents.contains(where: { $0.vendor == "dsh" }) {
+                      catalogRow(.dsh, symbol: "terminal")
+                    }
                     }
                     catalogRow(.registry, symbol: "square.grid.2x2")
                   }
@@ -1036,7 +1047,8 @@
         onSummary?(model.agents.filter(\.ready).count, expanded)
       }
       .sheet(item: $catalog) { catalog in
-        OnboardingAgentCatalogSheet(catalog: catalog, server: model.server, saved: model.savedVendor) {
+        OnboardingAgentCatalogSheet(catalog: catalog, server: model.server, saved: model.savedVendor,
+          install: model.local ? model.installDedicatedAgent : nil) {
           self.catalog = nil
           model.loadSaved()
         }
@@ -1082,7 +1094,13 @@
         rule
         HStack(spacing: 12) {
           Image(systemName: symbol).font(.system(size: 16)).frame(width: 22).foregroundStyle(muted)
-          Text(item.title).font(words(13, .medium)).lineLimit(1)
+          VStack(alignment: .leading, spacing: 1) {
+            Text(item.title).font(words(13, .medium)).lineLimit(1)
+            if item == .opencode {
+              Text(NativeStrings.text("Go subscription or pay as you go"))
+                .font(words(11)).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
+            }
+          }
           Spacer(minLength: 8)
           Button(NativeStrings.text(item == .registry ? "Browse" : "Add")) { catalog = item }.help(item.title)
         }

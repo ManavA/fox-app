@@ -141,6 +141,29 @@
       return try JSONDecoder().decode(SetupAgent.self, from: JSONSerialization.data(withJSONObject: value))
     }
 
+    @Test func aMissingDedicatedAgentOffersInstallInFox() async throws {
+      let harness = try JSONDecoder().decode(DeepSeekHarnessSetup.self,
+        from: Data(#"{"status":"notInstalled","hasKey":false}"#.utf8))
+      let catalog = try #require(OnboardingAgentCatalog(rawValue: "dsh"))
+      Spoken.listen()
+      var commands = [String]()
+      let sheet = NSHostingView(rootView: OnboardingAgentCatalogSheet(catalog: catalog, server: nil,
+        checkedHarness: harness, install: { command, _ in commands.append(command.text) }, close: {}))
+      let window = window(sheet, width: 540, height: 390)
+      defer { window.close() }
+      try await Task.sleep(for: .milliseconds(80))
+      let install = try #require(Spoken(node: sheet).all.first { $0.isButton && $0.label == "Install" })
+      #expect(commands.isEmpty)
+      install.press()
+      #expect(commands == ["npm install -g @deepseek-ai/dsh"])
+    }
+
+    @Test func theDedicatedAgentHasASeparateCatalogChoice() throws {
+      let catalog = try #require(OnboardingAgentCatalog(rawValue: "dsh"))
+      #expect(catalog.title == "DeepSeek Harness (dsh)")
+      #expect(catalog != .deepseek)
+    }
+
     @Test func theAgentPageSaysWhatItIsForAndCountsWhatIsReady() throws {
       let (page, _, _) = try setupPage(.agents)
       #expect(shown("Connect your agents", on: page) && shown("Fox works with the agents you already pay for.", on: page))
@@ -211,6 +234,7 @@
       try await list.press("Add more agents")
       #expect(list.has("Pi"))
       for item in [OnboardingAgentCatalog.openrouter, .deepseek, .opencode, .registry] { #expect(list.has(item.title), "\(item.title)") }
+      #expect(list.has("Go subscription or pay as you go"))
       #expect(list.has("Browse") && list.has("Add"))
       try await list.press("Set up all")
       let order = ["claudeAgent", "codex"]
