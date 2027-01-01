@@ -95,7 +95,8 @@ class ReleaseCheckTest(unittest.TestCase):
     def test_native_release_identity_and_resources(self):
         (self.resources / "app.asar").unlink()
         executable = self.info.parent / "MacOS/FoxMac"
-        executable.write_bytes(bytes.fromhex("cffaedfe0c000001") + b"--permission-card permission-card-open notNow")
+        executable.write_bytes(bytes.fromhex("cffaedfe0c000001") + b"--permission-card permission-card-open "
+                               b"The + is below the list and opens a window for it.")
         executable.chmod(0o755)
         info = plistlib.loads(self.info.read_bytes())
         info.update(CFBundleIdentifier="com.foxapp.desktop", CFBundleName="Fox",

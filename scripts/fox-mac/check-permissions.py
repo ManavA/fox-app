@@ -11,6 +11,8 @@ from pathlib import Path
 
 MAIN = "apps/desktop/dist-electron/main.cjs"
 RENDERER = "apps/server/dist/client"
+# Swift stores texts of up to 15 bytes inside the code, so only a longer one is searchable.
+NATIVE_CARD_TEXT = b"The + is below the list and opens a window for it."
 HELPER = "Contents/Resources/computer-control/t3-computer-control"
 
 
@@ -70,7 +72,7 @@ def check(app, entitlements):
         if not main.is_file() or not os.access(main, os.X_OK):
             raise ValueError("expected app.asar or an executable FoxMac")
         executable = main.read_bytes()
-        for marker in (b"--permission-card", b"permission-card-open", b"notNow"):
+        for marker in (b"--permission-card", b"permission-card-open", NATIVE_CARD_TEXT):
             if marker not in executable:
                 raise ValueError(f"permission card in FoxMac is missing {marker.decode()}")
 
