@@ -645,8 +645,7 @@ extension Workspace {
       Task { [weak self] in
         do {
           let url = try await remote.createGuestLink(for: chat.id)
-          NSPasteboard.general.clearContents()
-          NSPasteboard.general.setString(url.absoluteString, forType: .string)
+          SourceList.copy(url.absoluteString)
           self?.report("Guest link copied.")
         } catch { self?.report(error.localizedDescription) }
       }

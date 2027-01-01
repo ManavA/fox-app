@@ -1,4 +1,5 @@
 // A loopback computer with sample chats. Every copy uses the same project, chat, request and terminal names.
+// The computer "menu" offers every action of the chat menu and has one agent group.
 // It closes when the test closes stdin.
 import * as NodeHttp from "node:http";
 import * as NodeModule from "node:module";
@@ -50,6 +51,21 @@ const request = {
   kind: "command",
 };
 threads.get("chat-2").pendingRuntimeRequest = request;
+const menu = environment === "menu";
+if (menu) {
+  projects.push({ ...projects[0], id: "scratch", title: "Chats", workspaceRoot: "/sample/scratch" });
+  delete threads.get("chat-2").pendingRuntimeRequest;
+  Object.assign(threads.get("chat-3"), {
+    projectId: "scratch",
+    worktreePath: "/sample/copies/photos",
+  });
+  Object.assign(threads.get("chat-1"), { status: "running" });
+  Object.assign(threads.get("chat-4"), {
+    projectId: "project-1",
+    status: "running",
+    lineage: { relationshipToParent: "subagent", parentThreadId: "chat-1" },
+  });
+}
 const messages = new Map();
 const rows = (id) => {
   if (!messages.has(id))
@@ -113,9 +129,16 @@ const provider = {
   skills: [],
 };
 const config = () => ({
-  environment: { environmentId: environment, label, capabilities: {} },
+  environment: {
+    environmentId: environment,
+    label,
+    capabilities: menu ? { threadWorkspaceMoves: true, peerLinks: true } : {},
+  },
   providers: [provider],
-  settings: { projectSettingsOverrides: {} },
+  settings: {
+    projectSettingsOverrides: {},
+    ...(menu ? { threadGroupsEnabled: true, guestSharingEnabled: true } : {}),
+  },
   keybindings: [],
   availableEditors: [],
 });
@@ -382,6 +405,19 @@ sockets.on("connection", (connection) => {
                 event: { type: "message.updated", payload: message },
               });
         }
+        if (payload.type === "thread.group.set" && row) row.group = payload.group;
+        if (payload.regenerateTitle && row)
+          return setTimeout(() => {
+            row.title = "River route in two days";
+            for (const entry of shells)
+              entry.chunk(entry.id, {
+                kind: "thread.updated",
+                location: "active",
+                sequence,
+                thread: row,
+              });
+            exit(id, { sequence });
+          }, 400);
         if (payload.type === "runtime-request.respond" && row) delete row.pendingRuntimeRequest;
         if (payload.type === "thread.metadata.update" && row && payload.title)
           row.title = payload.title;
@@ -405,6 +441,62 @@ sockets.on("connection", (connection) => {
         }
         return exit(id, { sequence });
       }
+      case "projects.createFromThread":
+      case "threadHandoff.start":
+      case "swarm.stop":
+        if (menu) return exit(id, {});
+        break;
+      case "threadHandoff.options":
+        if (!menu) break;
+        return exit(id, {
+          options: [
+            {
+              environmentId: "laptop",
+              label: "Field laptop",
+              projectSelectionRequired: true,
+              projectChoices: [
+                { id: "far-1", title: "trail-map", workspaceRoot: "/far/trail-map" },
+                { id: "far-2", title: "field-notes", workspaceRoot: "/far/field-notes" },
+              ],
+            },
+          ],
+        });
+      case "guestShare.create":
+        if (!menu) break;
+        return exit(id, { url: `https://guest.example/${payload.threadId}` });
+      case "vcs.refreshStatus":
+        if (!menu) break;
+        return exit(id, {
+          isRepo: true,
+          hasPrimaryRemote: false,
+          isDefaultRef: false,
+          refName: payload.cwd === "/sample/copies/photos" ? "summit-photos" : null,
+          workingTree: { files: [], insertions: 0, deletions: 0 },
+          pr: null,
+        });
+      case "swarm.subscribe":
+        if (!menu) break;
+        return chunk(id, {
+          running: 1,
+          limit: 16,
+          swarms: [
+            {
+              swarmId: "group-1",
+              title: "Route group",
+              leadThreadId: "chat-1",
+              environmentId: environment,
+              workers: [
+                {
+                  workerId: "worker-1",
+                  title: "Route note 4",
+                  environmentId: environment,
+                  state: "running",
+                  threadId: "chat-4",
+                },
+              ],
+            },
+          ],
+        });
       case "sample.plan":
         return exit(id, { planId: "plan-9" });
       case "sample.status":

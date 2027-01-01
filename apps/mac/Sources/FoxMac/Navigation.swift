@@ -801,9 +801,10 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   var guestShare: ((Chat) -> Void)?
   var copyChatLocation: ((Chat, Bool) -> Void)?
 
+  static var board = NSPasteboard.general
   static func copy(_ text: String) {
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(text, forType: .string)
+    board.clearContents()
+    board.setString(text, forType: .string)
   }
 
   var create: ((Project) -> Void)?
@@ -2353,6 +2354,9 @@ extension SourceList: NSMenuDelegate {
       } else if popOut != nil {
         add("Pop out into window", to: more)
       }
+      if stopGroup != nil, shell.team(chat.id).contains(where: { $0.status == .working || $0.activeRunID != nil }) {
+        add("Stop agent group…", to: more, enabled: canWrite)
+      }
       if canHandOffChats { add("Continue on another computer…", to: more, enabled: canWrite && !running) }
       if let isInProgram { add(isInProgram(chat) ? "Continue in Fox view" : "Open in program", to: more, enabled: canWrite) }
       if guestShare != nil { add("Share with guest…", to: more, enabled: canWrite) }
@@ -2384,7 +2388,7 @@ extension SourceList: NSMenuDelegate {
       case "Pop out into window": popOut?(chat)
       case "Return to main window": returnToMainWindow?(chat)
       case "Share with guest…": guestShare?(chat)
-      case "Stop Agent Group…": stopGroup?(chat)
+      case "Stop agent group…": stopGroup?(chat)
       case "Pin", "Unpin": togglePin(chat)
       case "Mark unread": markUnread?(chat)
       case "Rename…": rename?(chat)
