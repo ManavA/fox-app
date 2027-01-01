@@ -82,13 +82,40 @@ private let dead = URL(string: "http://127.0.0.1:9")!
     #expect(try routeLink("localhost:3773", code: "ABCD").absoluteString == "http://localhost:3773/pair#token=ABCD")
     #expect(try routeLink("https://fox.example.com/pair#token=LINK", code: "ABCD").absoluteString.hasSuffix("#token=LINK"))
     #expect(throws: FoxClientError.invalidEndpoint) { try routeLink("https://fox.example.com", code: "") }
-    #if FOX_STORE
-      #expect(try routeLink("http://192.168.1.20:3773/pair#token=abc", code: "").host == "192.168.1.20")
-    #else
-      #expect(throws: FoxClientError.rejected("Enter an address that starts with https://.")) {
-        try routeLink("http://192.168.1.20:3773/pair#token=abc", code: "")
+    #expect(try routeLink("192.168.1.20:3773", code: "ABCD").absoluteString == "http://192.168.1.20:3773/pair#token=ABCD")
+    for address in ["http://fox.example.com/pair#token=abc", "http://172.40.0.1:3773/pair#token=abc", "http://studio.tail1.ts.net/pair#token=abc"] {
+      #expect(throws: FoxClientError.rejected("Enter an address that starts with https://.")) { try routeLink(address, code: "") }
+    }
+  }
+
+  @Test(arguments: [("http://192.168.1.20:3773", true), ("http://10.0.0.4", true), ("http://172.16.0.9", true), ("http://100.101.1.2:3773", true),
+    ("http://studio.local:3773", true), ("http://[fd7a:115c:a1e0::1]:3773", true), ("http://localhost:3773", true), ("https://fox.example.com", true),
+    ("http://fox.example.com", false), ("http://8.8.8.8", false), ("http://172.40.0.1", false), ("http://100.128.0.1", false),
+    ("http://192.168.1.20.example.com", false), ("http://[2001:db8::1]", false), ("http://user@192.168.1.20", false)])
+  func withoutEncryptionOnlyPrivateAddressesAreTaken(text: String, taken: Bool) throws {
+    #expect(Destination.allows(try #require(URLComponents(string: text))) == taken)
+  }
+
+  @Test func anAddressFromTheServerNeedsTheSameConsent() throws {
+    let suite = "FoxRoutesTests." + UUID().uuidString, defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let lan = url("http://192.168.1.20:3773"), away = url("https://fox.example.com")
+    #expect(PlainAddress.usable([lan], in: defaults) == nil)
+    #expect(PlainAddress.usable([lan, away], in: defaults) == away)
+    PlainAddress.accept(lan, in: defaults)
+    #expect(PlainAddress.usable([lan, away], in: defaults) == lan)
+  }
+
+  @Test @MainActor func theSheetNamesALinkLikeItsField() {
+    defer { NativeStrings.choice = nil }
+    for language in ["de", "es", "fr", "ja", "ko", "pl", "pt-BR", "sv", "zh"] {
+      NativeStrings.choice = language
+      let term = NativeStrings.text("Pairing link").lowercased()
+      for text in ["Address or pairing link", "Enter another address of this computer and a pairing code from it. A pairing link needs no code.",
+        "Enter an address with a pairing code, or a pairing link."] {
+        #expect(NativeStrings.text(text).lowercased().contains(term), "\(language): \(text)")
       }
-    #endif
+    }
   }
 
   @Test @MainActor func theWindowsComputerPairedAgainAtANewAddressStartsThere() async throws {
@@ -349,12 +376,17 @@ private let dead = URL(string: "http://127.0.0.1:9")!
     #expect(button("Remove computer Laptop") != nil)
     #expect(texts().contains("Fox uses the first one that answers.") && texts().contains("This device"))
     try await eventually("in use") { settings.redrawHostPage(); return texts().contains(b.other.absoluteString + " · In use") }
+    let announce = Settings.announceRoute
+    defer { Settings.announceRoute = announce }
+    var spoken = [String]()
+    Settings.announceRoute = { spoken.append($1) }
     sheet.makeFirstResponder(try #require(button("Move up This device, " + b.base.absoluteString)))
     try #require(button("Move up This device, " + b.base.absoluteString)).performClick(nil)
     try await eventually("moved") { app.routes(of: "computer-b").first == b.base }
     try await eventually("The keyboard stays in the list") {
       (sheet.firstResponder as? NSButton)?.accessibilityLabel() == "Move up This device, " + b.other.absoluteString
     }
+    #expect(spoken == ["This device is now route 1."])
     try await eventually("connected again") { app.routeStates["computer-b"]?.active == b.base }
     app.routeStates["computer-b"]?.refused = [b.other]
     settings.redrawHostPage()
@@ -409,6 +441,59 @@ private let dead = URL(string: "http://127.0.0.1:9")!
     try await eventually("allowed") { !texts().contains(words) && PlainAddress.accepted(plain, in: window.defaults) }
     _ = sheet
   }
+
+  private final class HiddenWindow: NSWindow {
+    override func makeKeyAndOrderFront(_ sender: Any?) {}
+    override func orderFront(_ sender: Any?) {}
+    override func orderFrontRegardless() {}
+  }
+
+  /// The start screens keep their choices in the standard defaults of the test program.
+  private func startScreen(_ store: Grants, known: [Destination], _ run: (Launcher) async throws -> Void) async throws {
+    NSApplication.shared.setActivationPolicy(.prohibited)
+    let defaults = UserDefaults.standard, keys = ["destination", "pairedEnvironments", "servers", "computers", "nativeFirstRun", "plainAddresses"]
+    let before = keys.map { defaults.object(forKey: $0) }
+    defer { for (key, value) in zip(keys, before) { defaults.set(value, forKey: key) } }
+    keys.forEach(defaults.removeObject)
+    defaults.set("complete", forKey: "nativeFirstRun")
+    for key in ["pairedEnvironments", "servers"] { defaults.set(try JSONEncoder().encode(known), forKey: key) }
+    let window = HiddenWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760), styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    let launcher = Launcher(store: store, window: window)
+    defer { launcher.showWelcome() }
+    try await run(launcher)
+  }
+
+  @Test(.timeLimit(.minutes(1))) func theStartScreenKeepsBothAddressesAndUsesThem() async throws {
+    let b = try await ComputerServer("computer-b", "Laptop"), store = Grants()
+    defer { b.stop() }
+    try await store.grant(b.base)
+    try await startScreen(store, known: [Destination(base: b.base, environmentID: "computer-b", local: false)]) { launcher in
+      launcher.connect(local: false, link: b.link(b.other))
+      try await eventually("opened") { launcher.app?.workspace.connected == true }
+      let app = try #require(launcher.app), server = try #require(app.workspace.server as? RemoteServer)
+      #expect(app.routes(of: "computer-b") == [b.other, b.base], "Kept for the next start")
+      #expect(await server.link.link.routes.map(\.base) == [b.other, b.base], "Used by this connection")
+    }
+  }
+
+  #if !FOX_STORE
+    @Test func theStartScreenAsksBeforeItUsesAnAddressWithoutEncryption() async throws {
+      let plain = URL(string: "http://192.168.1.20:3773")!, store = Grants()
+      try await startScreen(store, known: []) { launcher in
+        var asked = [URL](), allow: (() -> Void)?
+        launcher.ask = { asked.append($0); allow = $1 }
+        launcher.connect(local: false, link: URL(string: plain.absoluteString + "/pair#token=fixture")!)
+        #expect(asked == [plain] && launcher.task == nil)
+        #expect(!PlainAddress.accepted(plain, in: .standard))
+        launcher.connect(local: false, previous: Destination(base: plain, environmentID: "computer-b", local: false))
+        #expect(asked == [plain, plain] && launcher.task == nil)
+        allow?()
+        #expect(asked.count == 2 && launcher.task != nil && PlainAddress.accepted(plain, in: .standard))
+        launcher.task?.cancel()
+      }
+    }
+  #endif
 
   @Test func thisMacHasNoAddressToChoose() throws {
     let suite = "FoxRoutesTests." + UUID().uuidString, defaults = try #require(UserDefaults(suiteName: suite))
