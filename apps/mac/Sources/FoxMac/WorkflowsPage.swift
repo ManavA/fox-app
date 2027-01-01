@@ -30,7 +30,7 @@ final class WorkflowsPage: WorkspacePage {
     let all = PageControl(s, "All runs", look: .quiet) { [weak self] in self?.showWaiting(false) }
     all.on = !waitingOnly
     let filter = PageControl(s, "Filter", symbol: "line.3.horizontal.decrease") {}
-    filter.badge = (workflow == nil ? 0 : 1) + (showsSkipped ? 1 : 0)
+    filter.badge = waitingOnly ? 0 : (workflow == nil ? 0 : 1) + (showsSkipped ? 1 : 0)
     filter.run = { [weak self, weak filter] in if let self, let filter { filter.drop(filterMenu()) } }
     return [waiting, all, filter, PageControl(s, "Definitions", symbol: "doc.text") { [weak self] in self?.open("definitions") }]
   }

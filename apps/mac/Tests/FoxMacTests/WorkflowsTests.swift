@@ -132,6 +132,23 @@ actor SampleWorkflows: WorkflowHost {
     #expect(pageWords(stage.page).contains("Nothing waits on you."))
   }
 
+  @Test func theFilterCountsOnlyWhatItDoes() async throws {
+    let stage = try await Self.stage(); defer { stage.base.end() }
+    func badge() -> Int? { pageViews(stage.page).lazy.compactMap { $0 as? PageControl }.first { $0.caption == "Filter" }?.badge }
+    let menu = stage.page.filterMenu()
+    func press(_ menu: NSMenu, _ title: String) -> Bool {
+      for item in menu.items {
+        if item.title == title, let item = item as? ChatMenuItem { item.run?(); return true }
+        if let inner = item.submenu, press(inner, title) { return true }
+      }
+      return false
+    }
+    #expect(press(menu, "Show 1 skipped"))
+    #expect(badge() == 1)
+    stage.page.showWaiting(true)
+    #expect(badge() == 0)
+  }
+
   private func editor(_ view: NSView) -> PageEditor? { pageViews(view).lazy.compactMap { $0 as? PageEditor }.first }
   private func type(_ words: String, in view: NSView) throws {
     let editor = try #require(editor(view))
