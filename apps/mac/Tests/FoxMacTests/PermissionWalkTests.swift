@@ -2,6 +2,7 @@
   import AppKit
   import CryptoKit
   import Foundation
+  import os
   import Testing
 
   @testable import FoxKit
@@ -83,6 +84,46 @@
       #expect(defaults.data(forKey: "permission-card-open") == nil)
       let states = await permissions.states()
       #expect(states["full-disk-access"] == "Not granted" && states["accessibility"] == "Granted")
+    }
+
+    /// System Settings that runs as soon as the card is open, or from the start.
+    private func withSettings(_ helper: StandInHelper, _ defaults: UserDefaults, running: Bool) -> (EnginePermissions, () -> Int) {
+      let closed = OSAllocatedUnfairLock(initialState: 0)
+      var system = EnginePermissions.System(notifications: { (true, false) }, microphone: { (true, false) })
+      system.settings = { running || helper.log.contains("open") ? 77 : nil }
+      system.closeSettings = { closed.withLock { $0 += 1 } }
+      let permissions = EnginePermissions(helper: helper.program, defaults: defaults, system: system, again: .milliseconds(20))
+      return (permissions, { closed.withLock { $0 } })
+    }
+
+    @Test func theEndOfTheSetUpClosesOnlyTheSystemSettingsThatFoxOpened() async throws {
+      for running in [false, true] {
+        let helper = try StandInHelper()
+        defer { helper.remove() }
+        let (permissions, closed) = withSettings(helper, try #require(UserDefaults(suiteName: UUID().uuidString)), running: running)
+        var ended = false
+        permissions.onEnd = { ended = true }
+        permissions.walk(SuperAgentFlow.needs)
+        await until { ended }
+        #expect(closed() == (running ? 0 : 1))
+        permissions.leave()
+        #expect(closed() == (running ? 0 : 1))
+      }
+    }
+
+    @Test func aRestartOfFoxStillKnowsTheSystemSettingsItOpened() async throws {
+      let helper = try StandInHelper(restartsAt: "screen-recording")
+      defer { helper.remove() }
+      let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
+      let (before, closedBefore) = withSettings(helper, defaults, running: false)
+      var restarts = 0
+      before.restart = { restarts += 1 }
+      before.walk(SuperAgentFlow.needs)
+      await until { restarts == 1 && !before.isOpen && defaults.object(forKey: "settings-started-by-fox") != nil }
+      #expect(closedBefore() == 0)
+      let (after, closed) = withSettings(helper, defaults, running: true)
+      after.closeSettings()
+      #expect(closed() == 1)
     }
 
     @Test func aClosedCardOpensAgain() async throws {

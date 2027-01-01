@@ -81,6 +81,9 @@
       var ask: (_ id: String, _ part: Bool) -> Void = { _, _ in }
       /// The first real picture of the screen, at which macOS asks its second question. Whether macOS was asked.
       var firstCapture: (_ helper: URL) async -> Bool = { _ in false }
+      /// The running System Settings, and its end.
+      var settings: () -> pid_t? = { nil }
+      var closeSettings: () -> Void = {}
 
       static var live: Self {
         var system = Self()
@@ -99,6 +102,11 @@
           for await status in ended.stream { return status != 2 }
           return false
         }
+        func settings() -> NSRunningApplication? {
+          NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").first
+        }
+        system.settings = { settings()?.processIdentifier }
+        system.closeSettings = { settings()?.terminate() }
         system.ask = { id, part in
           switch id {
           case "accessibility":
@@ -137,6 +145,8 @@
     private static let marker = "permission-card-open"
     /// macOS repeats its second question by itself after some weeks. Fox brings it once.
     private static let captured = "screen-question-came"
+    /// The System Settings that Fox started. A restart of Fox in between keeps it.
+    private static let started = "settings-started-by-fox"
     /// A later start of Fox must not open the card by itself.
     private static let resumes: TimeInterval = 10 * 60
     private let helper: URL?
@@ -150,6 +160,8 @@
     private var offered = false
     private var asking = false
     private var capturing = false
+    /// A page opens, and the System Settings that is not this one comes from Fox.
+    private var startsAfter: pid_t??
     /// System Settings has to quit for it, so the person says yes first.
     var askAnew: ((_ answer: @escaping (Bool) -> Void) -> Void)?
     private var card: Card?
@@ -238,6 +250,7 @@
       afterwards = nil
       opening?.cancel()
       forget()
+      closeSettings()
       guard let card else { return }
       card.process.terminate()
       self.card = nil
@@ -265,6 +278,20 @@
       }
       let wish = Walk(plan: SuperAgentFlow.needs, focus: SuperAgentFlow.needs[0], superAgent: true)
       defaults.set(try? JSONEncoder().encode(wish), forKey: Self.marker)
+    }
+
+    private func noteSettings() {
+      guard let before = startsAfter, let now = system.settings(), now != before else { return }
+      startsAfter = nil
+      defaults.set(Int(now), forKey: Self.started)
+    }
+
+    /// Ends the System Settings that Fox started. One that the person opened stays.
+    func closeSettings() {
+      noteSettings()
+      startsAfter = nil
+      if let now = system.settings(), defaults.object(forKey: Self.started) as? Int == Int(now) { system.closeSettings() }
+      defaults.removeObject(forKey: Self.started)
     }
 
     private func forget() { defaults.removeObject(forKey: Self.marker) }
@@ -301,6 +328,7 @@
       child.standardInput = stdin
       child.standardOutput = stdout
       child.standardError = FileHandle.nullDevice
+      if system.settings() == nil { startsAfter = .some(nil) }
       do { try child.run() } catch { return ended(nil) }
       _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
       let card = Card(child, stdin.fileHandleForWriting, states)
@@ -325,6 +353,7 @@
       }
       Task { [weak self, again] in
         while let self, self.card === card {
+          noteSettings()
           for id in ["notifications", "microphone"] where card.states[id] != "Granted" { await reread(id, for: card) }
           try? await Task.sleep(for: again)
         }
@@ -341,6 +370,7 @@
     private func begin(_ id: String, in card: Card, anew: Bool = false) {
       (missing, offered) = (nil, false)
       ask(id, in: card)
+      if anew || system.settings() == nil { startsAfter = .some(system.settings()) }
       send(anew ? ["type": "start", "id": id, "anew": true] : ["type": "start", "id": id], to: card)
     }
 
@@ -447,6 +477,7 @@
 
     private func ended(_ card: Card?) {
       guard self.card === card else { return }
+      noteSettings()
       self.card = nil
       (missing, offered) = (nil, false)
       let wish = card?.finished == true && walking?.superAgent == true
@@ -457,6 +488,7 @@
         walk(next.plan, from: next.focus, superAgent: next.superAgent)
         return
       }
+      if card?.finished == true { closeSettings() }
       if card?.finished == true, let origin {
         NSApp.activate()
         origin.makeKeyAndOrderFront(nil)
