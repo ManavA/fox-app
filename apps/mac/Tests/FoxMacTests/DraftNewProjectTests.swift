@@ -175,3 +175,159 @@ private let bakery = Project(id: "bakery", name: "Bakery", path: "/sample/projec
   workspace.layoutSubtreeIfNeeded()
   #expect(chat.draft.newChat?.projectID == "bakery" && chat.draftStart.isHidden && !chat.composer.isHidden)
 }
+
+@Test @MainActor func aNewFolderRejectsNamesThatCannotBeUsedOnAConnectedComputer() {
+  for name in ["Plan: June", "a?b", "CON.txt", "a.", "a/b", "a\\b"] {
+    #expect(DraftNewProject.fault(in: name) != nil, "\(name)")
+  }
+  #expect(DraftNewProject.fault(in: "夏の計画") == nil)
+  #expect(DraftNewProject.fault(in: "June plans") == nil)
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_FOLDER_PICTURES"] != nil))
+@MainActor func projectFolderPictures() async throws {
+  let output = URL(filePath: try #require(ProcessInfo.processInfo.environment["FOX_FOLDER_PICTURES"]))
+  try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+  for (name, mode, width, height) in [
+    ("light", Mode.light, 680.0, 440.0), ("dark", Mode.dark, 680.0, 440.0), ("small", Mode.light, 370.0, 265.0),
+  ] {
+    var preferences = Preferences()
+    preferences.mode = mode
+    let style = Style(preferences)
+    let host = Surface(frame: NSRect(x: 0, y: 0, width: width, height: height))
+    host.paint(style.canvas, 0)
+    let frame = NSWindow(contentRect: host.bounds, styleMask: [.borderless], backing: .buffered, defer: true)
+    frame.contentView = host
+    let actions = DraftProjectDialogActions(root: { "/sample/Projects" }, create: { _ in (trail, nil) },
+      clone: { _, _, _ in trail }, pick: { _, _ in }, makeFolder: { _, _, _ in (trail, nil) },
+      lastFolderPlace: "/sample/Projects")
+    let dialog = DraftProjectDialog(style: style, actions: actions, root: "/sample/Projects",
+      machines: [.init(label: "This Mac", actions: actions, local: true)])
+    host.addSubview(dialog)
+    dialog.frame = host.bounds
+    for (view, step, value) in [
+      ("choose", DraftProjectDialog.Step.start, ""),
+      ("new", .newProject, "June plans"),
+      ("place", .folderPlace, "/sample/Projects/"),
+    ] {
+      dialog.open(step, input: value)
+      try OverlayPictures.save(try OverlayPictures.picture(host), to: output.appending(path: "\(view)-\(name).png"))
+    }
+    dialog.removeFromSuperview()
+    var oldActions = actions
+    oldActions.folderSettings = { ("/sample/Projects", false) }
+    let oldDialog = DraftProjectDialog(style: style, actions: oldActions)
+    host.addSubview(oldDialog)
+    oldDialog.frame = host.bounds
+    oldDialog.open(.newProject, input: "June plans")
+    try await settle { oldDialog.statusText == "Update Fox on This Mac to create a folder." }
+    try OverlayPictures.save(try OverlayPictures.picture(host), to: output.appending(path: "old-\(name).png"))
+    withExtendedLifetime(frame) {}
+  }
+}
+
+@Test @MainActor func changingComputersKeepsTheGitChoice() async throws {
+  var gitChoices = [Bool]()
+  let actions = DraftProjectDialogActions(root: { "/sample/Projects" }, create: { _ in (trail, nil) },
+    clone: { _, _, _ in trail }, pick: { _, _ in }, makeFolder: { _, _, startsGit in
+      gitChoices.append(startsGit)
+      return (trail, nil)
+    })
+  let dialog = DraftProjectDialog(style: Style(Preferences()), actions: actions, root: "/sample/Projects",
+    machines: [.init(label: "This Mac", actions: actions, local: true), .init(label: "Studio", actions: actions)])
+  dialog.open(.newProject, input: "June plans")
+  for _ in 0..<2 {
+    _ = dialog.control(dialog.field, textView: NSTextView(), doCommandBy: #selector(NSResponder.moveDown(_:)))
+  }
+  _ = dialog.control(dialog.field, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:)))
+  await dialog.selectMachine(1)?.value
+  await dialog.runPrimary()?.value
+  #expect(gitChoices == [false])
+}
+
+@Test @MainActor func literalFolderNamesKeepEmojiAndEnforceTheWireLimit() {
+  for name in ["a/b", "..", "a\u{85}b", String(repeating: "a", count: 201)] {
+    #expect(!ProjectFolder.validName(name))
+  }
+  for name in [".plans", "🧑‍💻", String(repeating: "a", count: 200)] {
+    #expect(ProjectFolder.validName(name), "\(name)")
+  }
+}
+
+@Test @MainActor func anOldComputerHidesTheGitChoice() async throws {
+  let actions = DraftProjectDialogActions(root: { throw FoxClientError.unknownRequest },
+    create: { _ in (trail, nil) }, clone: { _, _, _ in trail }, pick: { _, _ in },
+    makeFolder: { _, _, _ in (trail, nil) })
+  let dialog = DraftProjectDialog(style: Style(Preferences()), actions: actions)
+  dialog.open(.newProject, input: "Plans")
+  try await settle { !dialog.statusText.isEmpty }
+  #expect(!dialog.rowTitles.contains(NativeStrings.text("Start Git")))
+  #expect(dialog.runPrimary() == nil)
+
+  var configured = actions
+  configured.folderSettings = { ("/sample/Projects", false) }
+  let old = DraftProjectDialog(style: Style(Preferences()), actions: configured)
+  old.open(.newProject, input: "Plans")
+  try await settle { old.statusText == "Update Fox on This Mac to create a folder." }
+  #expect(!old.rowTitles.contains(NativeStrings.text("Start Git")))
+  #expect(old.runPrimary() == nil)
+}
+
+@Test @MainActor func oneCreateRunsAtATimeAndTheDialogCanRecover() async throws {
+  for (failure, message) in [
+    (FoxClientError.projectFolder(reason: "no-parent", message: ""), "The place for /sample/Projects/Plans on This Mac no longer exists."),
+    (.projectFolder(reason: "failed", message: ""), "Fox couldn’t create /sample/Projects/Plans on This Mac."),
+    (.disconnected, "This Mac is disconnected."),
+  ] {
+    var attempts = 0
+    var picked = [String]()
+    var dismissed = false
+    let actions = DraftProjectDialogActions(root: { "/sample/Projects" }, create: { _ in (trail, nil) },
+      clone: { _, _, _ in trail }, pick: { project, _ in picked.append(project.id) },
+      makeFolder: { _, _, _ in
+        attempts += 1
+        if attempts == 1 { throw failure }
+        return (trail, nil)
+      })
+    let dialog = DraftProjectDialog(style: Style(Preferences()), actions: actions, root: "/sample/Projects")
+    dialog.dismiss = { dismissed = true }
+    dialog.open(.newProject, input: "Plans")
+    let first = try #require(dialog.runPrimary())
+    #expect(dialog.runPrimary() == nil)
+    await first.value
+    #expect(attempts == 1)
+    #expect(dialog.statusText == message)
+    #expect(dialog.field.stringValue == "Plans")
+    #expect(picked.isEmpty && !dismissed)
+    let retry = try #require(dialog.runPrimary())
+    await retry.value
+    #expect(attempts == 2)
+    #expect(picked == [trail.id] && dismissed)
+  }
+}
+
+@Test @MainActor func aChosenDefaultPlaceThatVanishesReportsTheMissingFolder() async throws {
+  let root = "/sample/Projects"
+  var requested = [String?]()
+  let actions = DraftProjectDialogActions(root: { root }, create: { _ in (trail, nil) },
+    clone: { _, _, _ in trail }, pick: { _, _ in },
+    makeFolder: { _, parent, _ in
+      requested.append(parent)
+      if parent == root { throw FoxClientError.projectFolder(reason: "no-parent", message: "") }
+      return (trail, nil)
+    })
+  let dialog = DraftProjectDialog(style: Style(Preferences()), actions: actions, root: root)
+  dialog.open(.newProject, input: "Plans")
+  let automatic = try #require(dialog.runPrimary())
+  await automatic.value
+  #expect(requested == [nil])
+
+  dialog.open(.folderPlace, input: root + "/")
+  _ = dialog.control(dialog.field, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:)))
+  #expect(dialog.step == .newProject)
+  dialog.field.stringValue = "Plans"
+  let explicit = try #require(dialog.runPrimary())
+  await explicit.value
+  #expect(requested == [nil, root])
+  #expect(dialog.statusText == "The place for /sample/Projects/Plans on This Mac no longer exists.")
+}

@@ -693,7 +693,8 @@ extension Settings {
     let projects = host.target?.shell.projects ?? []
     let editable = host.can("orchestration:operate")
     let offered = Self.scheduleOffers(host), zone = Self.scheduleZone(host)
-    rows.section("Scheduled tasks", headerAction: host.button("New task", for: "schedule", enabled: editable && !projects.isEmpty) { [weak self] in
+    let canChooseFolder = host.target?.server is RemoteServer
+    rows.section("Scheduled tasks", headerAction: host.button("New task", for: "schedule", enabled: editable && (!projects.isEmpty || canChooseFolder)) { [weak self] in
       self?.editSchedule(host, task: nil, draft: nil)
     })
     if answer == nil {
@@ -741,7 +742,7 @@ extension Settings {
     rows.section("Start from an example")
     for example in ScheduleText.examples {
       rows.item(example.title, example.prompt, details: [ScheduleText.timing(example.schedule)], controls: [
-        host.button("Use template", for: example.title, enabled: editable && !projects.isEmpty) { [weak self] in
+        host.button("Use template", for: example.title, enabled: editable && (!projects.isEmpty || canChooseFolder)) { [weak self] in
           self?.editSchedule(host, task: nil, draft: example)
         },
       ])
@@ -769,10 +770,11 @@ extension Settings {
 
   func scheduleForm(_ host: HostPage, task: JSONValue?, draft: ScheduleText.Example?) -> (SettingsForm, () -> String?)? {
     guard let target = host.target else { return nil }
-    let projects = target.shell.projects
+    var projects = target.shell.projects
+    let remote = target.server as? RemoteServer
     let models = ProjectSettingsValues.models(
       providers: hostState.configs[target.id]?.providers ?? [], settings: host.settings)
-    guard !projects.isEmpty, !models.isEmpty || task != nil else {
+    guard (!projects.isEmpty || remote != nil), !models.isEmpty || task != nil else {
       host.confirm("No agent is ready", "Set up an agent under Providers, then add a task.", "Open Providers", destructive: false) {
         [weak self] in self?.select(.agents)
       }
@@ -785,11 +787,34 @@ extension Settings {
     let prompt = form.multiline("Prompt", value: task?["prompt"]?.string ?? draft?.prompt ?? "")
     func picker(_ title: String, _ options: [String], _ index: Int?) -> Choice {
       let titles = distinctDisplayNames(options)
-      let choice = Choice(title, titles, titles[index ?? 0]) { _ in }
+      let choice = Choice(title, titles, titles.isEmpty ? "" : titles[index ?? 0]) { _ in }
       form.add(title, choice, height: 28)
       return choice
     }
     let project = picker("Project", projects.map(\.name), projects.firstIndex { $0.id == task?["projectId"]?.string })
+    let selectedProject: () -> Project? = { [weak project] in
+      guard let index = project?.indexOfSelectedItem, projects.indices.contains(index) else { return nil }
+      return projects[index]
+    }
+    var projectChanged: () -> Void = {}
+    if remote != nil {
+      let button = workspace.s.button(NativeStrings.text("Choose a folder…")) { [weak self, weak form] in
+        guard let self, let form, let container = form.dialog.panel.contentView else { return }
+        guard let place = workspace.places.first(where: { workspace.environment(of: $0.id) == target.id }) else {
+          form.tell(NativeStrings.format("%@ is disconnected.", target.label))
+          return
+        }
+        workspace.showProjectPanel(place: place, in: container, failed: { [weak form] in form?.tell($0) }) { [weak form] picked in
+          if !projects.contains(where: { $0.id == picked.id }) { projects.append(picked) }
+          project.removeAllItems()
+          project.addItems(withTitles: distinctDisplayNames(projects.map(\.name)))
+          project.selectItem(at: projects.firstIndex { $0.id == picked.id } ?? 0)
+          projectChanged()
+          form?.tell("")
+        }
+      }
+      form.block(button, height: 28)
+    }
     let selection = task?["modelSelection"] ?? host.settings["defaultModelSelection"]
     var choices = models.map { entry in
       (name: entry.provider.title + " · " + entry.model.name, value: JSONValue.object([
@@ -845,8 +870,8 @@ extension Settings {
     let options = ScheduleOptions(task, offers: offers, style: workspace.s)
     form.block(options, height: options.wanted)
     options.changed = { [weak options, weak form] in if let options { form?.resize(options, to: options.wanted) } }
-    let first = projects[project.indexOfSelectedItem]
-    let destination = !offers.contains("scheduledTaskThreadModes") ? nil : ScheduleDestination(task, project: first.id,
+    let first = selectedProject()
+    let destination = !offers.contains("scheduledTaskThreadModes") ? nil : ScheduleDestination(task, project: first?.id ?? "",
       sendsModes: offers.contains("scheduledTaskSendMode"), style: workspace.s, chats: { [weak self] in
         self?.projectTargets.first { $0.id == target.id }?.shell.chats ?? target.shell.chats
       }, search: { query in
@@ -872,9 +897,9 @@ extension Settings {
       }
     }
     time.switched()
-    place.choose = { [weak folder, weak place, weak project] _ in
-      guard let place, let project else { return }
-      folder?.show(ScheduleFolder.Place(rawValue: place.indexOfSelectedItem) ?? .project, in: projects[project.indexOfSelectedItem].path)
+    place.choose = { [weak folder, weak place] _ in
+      guard let place, let pick = selectedProject() else { return }
+      folder?.show(ScheduleFolder.Place(rawValue: place.indexOfSelectedItem) ?? .project, in: pick.path)
     }
     place.autoenablesItems = false
     let style = workspace.s
@@ -886,16 +911,15 @@ extension Settings {
       place.selectItem(at: folder.place.rawValue)
       place.needsDisplay = true
     }
-    folder.show(folder.place, in: first.path)
+    if let first { folder.show(folder.place, in: first.path) }
     destination?.left = { [weak folder] in
-      guard let folder, folder.place == .project else { return }
+      guard let folder, folder.place == .project, let pick = selectedProject() else { return }
       folder.forget()
-      folder.show(.copy, in: projects[project.indexOfSelectedItem].path)
+      folder.show(.copy, in: pick.path)
     }
-    var current = first.id
-    project.choose = { [weak folder, weak place, weak project, weak destination] _ in
-      guard let folder, let place, let project, projects[project.indexOfSelectedItem].id != current else { return }
-      let next = projects[project.indexOfSelectedItem]
+    var current = first?.id
+    projectChanged = { [weak folder, weak destination] in
+      guard let folder, let next = selectedProject(), next.id != current else { return }
       current = next.id
       let home = next.id == task?["projectId"]?.string
       let bound = destination?.thread != nil
@@ -906,23 +930,25 @@ extension Settings {
       }
       folder.show(folder.place, in: next.path)
     }
+    project.choose = { _ in projectChanged() }
     options.run = { [weak host = target.host as AnyObject?] input in
       guard let host = host as? any ProjectSettingsHost else { throw FoxClientError.disconnected }
       return try await host.projectSettingsRequest("scheduledTasks.tryCheck", input)
     }
     options.tryButton.run = { [weak options] in
-      Task { await options?.tryNow(project: projects[project.indexOfSelectedItem].id,
+      guard let pick = selectedProject() else { return }
+      Task { await options?.tryNow(project: pick.id,
         thread: destination.map { $0.thread.map(JSONValue.string) ?? .null } ?? task?["threadId"],
         strategy: folder.strategy) }
     }
     /// Everything that the dialog shows now, without a check.
-    func shown() -> [String: JSONValue] {
+    func shown(for pick: Project) -> [String: JSONValue] {
       var input: [String: JSONValue] = [
         "title": .string(name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)),
         "prompt": .string(prompt.string.trimmingCharacters(in: .whitespacesAndNewlines)),
         "enabled": task?["enabled"] ?? .bool(true),
         "schedule": time.isWebhook ? advanced.webhook.schedule(whole: !webhook) : time.value ?? .null,
-        "projectId": .string(projects[project.indexOfSelectedItem].id),
+        "projectId": .string(pick.id),
         "workspaceStrategy": folder.strategy,
         "modelSelection": choices[model.indexOfSelectedItem].value,
         "runtimeMode": task?["runtimeMode"] ?? host.settings["defaultRuntimeMode"].flatMap { $0 == .null ? nil : $0 } ?? .string("full-access"),
@@ -932,18 +958,20 @@ extension Settings {
       input.merge(destination?.fields ?? [:]) { $1 }
       return input
     }
-    let opened = shown()
+    let opened = first.map { shown(for: $0) } ?? [:]
     return (form, { [weak form] in
       let title = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
       let text = prompt.string.trimmingCharacters(in: .whitespacesAndNewlines)
-      guard !title.isEmpty, !text.isEmpty else { return "Add a title, prompt, project, and model." }
+      guard !title.isEmpty, !text.isEmpty, let pick = selectedProject() else {
+        return "Add a title, prompt, project, and model."
+      }
       if let problem = time.value == nil ? time.problem : folder.problem { return problem }
       if time.isWebhook, let problem = advanced.webhook.problem {
         advanced.reveal()
         return problem
       }
-      let now = shown(), command = UUID().uuidString
-      let path = projects[project.indexOfSelectedItem].path
+      let now = shown(for: pick), command = UUID().uuidString
+      let path = pick.path
       let whole = advanced.webhook.schedule(whole: true)
       form?.send = { [weak self] in
         guard let server else { throw FoxClientError.disconnected }

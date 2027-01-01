@@ -89,11 +89,9 @@ extension Conversation {
 
   func openDraftFolder() {
     guard let workspace else { return }
-    if isOnThisMac, server is RemoteServer {
-      workspace.chooseMacFolder { [weak self, weak workspace] path in
-        guard let self, let workspace else { return }
-        Task { await workspace.registerDraftFolder(path, for: self) }
-      }
+    if server is RemoteServer, workspace.live {
+      closeDraftFloatingMenu(restoreFocus: false)
+      workspace.showProjectPanel(for: self)
     } else { workspace.chooseDraftFolder(self) }
   }
 

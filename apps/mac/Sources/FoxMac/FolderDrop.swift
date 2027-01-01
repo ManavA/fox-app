@@ -66,9 +66,7 @@ class FileDropSurface: Surface {
     leave()
     switch next {
     case .folders:
-      guard workspace.localComputer != nil else { return false }
-      workspace.addFolders(urls.filter(Self.isFolder))
-      return true
+      return workspace.addFolders(urls.filter(Self.isFolder)) != nil
     case .chat(let id, _):
       workspace.attach(urls, to: id)
       return true
@@ -178,8 +176,8 @@ extension Workspace {
 
   /// Adds one project for each folder and opens the last. A folder that is a project already only opens.
   @discardableResult func addFolders(_ folders: [URL]) -> Task<Void, Never>? {
-    guard let place = localComputer else { return nil }
-    let server = place.id.flatMap { id in computers.first { $0.id == id }?.server } ?? server
+    guard !folders.isEmpty, let place = localComputer else { return nil }
+    let server = server(for: ComputerID.any(place.id))
     let chat = noticeChat
     return Task { [weak self] in
       var last: String?
@@ -187,7 +185,11 @@ extension Workspace {
         guard let self else { return }
         let path = folder.standardizedFileURL.path(percentEncoded: false).droppingLastSlash
         do {
-          last = try await addProject(at: path, named: folder.lastPathComponent, on: place.id, server: server)
+          #if FOX_STORE_ENGINE
+            if live { try (owner?.root.folderAccess ?? FolderAccess.shared).keep(folder) }
+          #endif
+          last = try await registerFolder(path, named: folder.lastPathComponent, on: place.id,
+            server: server, createRoot: false).id
         } catch {
           report("Could not add “\(folder.lastPathComponent)”. " + error.localizedDescription, in: chat)
         }
@@ -196,6 +198,26 @@ extension Workspace {
     }
   }
 }
+
+#if !FOX_STORE || FOX_STORE_ENGINE
+  extension Application {
+    /// Returns false while the local computer is still sending its first project snapshot.
+    func handleDockFolders(_ folders: [URL]) -> Bool {
+      guard destination?.local == true else {
+        workspace.report(NativeStrings.text("This window works on another computer. Add the folder there."))
+        return true
+      }
+      if homeShell?.stale == false {
+        main.makeKeyAndOrderFront(nil)
+        if workspace.addFolders(folders) != nil { return true }
+      } else if shellArrived != nil {
+        return false
+      }
+      workspace.report(NativeStrings.text("This computer is not connected"))
+      return true
+    }
+  }
+#endif
 
 private extension String {
   var droppingLastSlash: String { count > 1 && hasSuffix("/") ? String(dropLast()) : self }

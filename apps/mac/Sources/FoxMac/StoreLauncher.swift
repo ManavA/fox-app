@@ -31,6 +31,7 @@
       var access = FolderAccess.shared
       private var recovery = EngineRecovery()
       private var newFolder: URL?
+      private var pendingFolders = [URL]()
     #endif
     private let connectJoinNotices = ConnectJoinNotices()
     var pendingPromptLink: URL?
@@ -58,6 +59,9 @@
       showWelcome()
       main.makeKeyAndOrderFront(nil)
       launched = true
+      #if FOX_STORE_ENGINE
+        if !pendingFolders.isEmpty { useThisMac(); return }
+      #endif
       if let pending { confirm(pending) } else { resumeLast() }
       pending = nil
     }
@@ -99,7 +103,7 @@
     #if FOX_STORE_ENGINE
       func useThisMac() {
         access.restore()
-        guard access.folders.isEmpty else { connect(local: true); return }
+        guard access.folders.isEmpty, pendingFolders.isEmpty else { connect(local: true); return }
         let panel = FolderAccess.panel()
         panel.beginSheetModal(for: main) { [weak self] answer in
           if answer == .OK, let folder = panel.url { self?.allow(folder) }
@@ -112,6 +116,17 @@
           newFolder = folder
           connect(local: true)
         } catch { welcome.showLocalProblem(error.localizedDescription) }
+      }
+
+      private func openFolders(_ folders: [URL]) {
+        guard !folders.isEmpty else { return }
+        guard let app else {
+          let firstDrop = pendingFolders.isEmpty
+          pendingFolders += folders
+          if launched, firstDrop { useThisMac() }
+          return
+        }
+        if !app.handleDockFolders(folders) { pendingFolders += folders }
       }
 
       private func engineStopped() {
@@ -130,11 +145,10 @@
           for _ in 0..<100 {
             guard let workspace = controller?.workspace else { return }
             if workspace.hasShell, !workspace.shell.stale {
-              do {
-                let project = try await workspace.registerFolder(folder.path, on: nil, server: workspace.server)
+              workspace.showProjectPanel(input: ProjectFolder.path(in: folder.path, named: ""), picked: { project in
                 let progress = FirstRunProgress(.standard)
                 if progress.isComplete { workspace.newChat(project.id) } else { progress.project = project.id }
-              } catch { workspace.report(error.localizedDescription) }
+              })
               return
             }
             try? await Task.sleep(for: .milliseconds(100))
@@ -158,6 +172,9 @@
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
+      #if FOX_STORE_ENGINE
+        openFolders(urls.filter { $0.isFileURL && FileDrop.isFolder($0) })
+      #endif
       if let first = urls.first, Workspace.readsLink(first) {
         if let workspace = app?.workspace, workspace.hasShell { workspace.openLink(first) }
         else if let workspace = app?.workspace { workspace.pendingDraftLink = first }
@@ -314,6 +331,15 @@
               controller.workspace.pendingDraftLink = pendingPromptLink
               pendingPromptLink = nil
               app = controller
+              #if FOX_STORE_ENGINE
+                controller.folderAccess = access
+                controller.shellArrived = { [weak self] in
+                  guard let self else { return }
+                  let folders = pendingFolders
+                  pendingFolders = []
+                  openFolders(folders)
+                }
+              #endif
               controller.start()
               controller.offerFirstRun(upgraded: previous != nil)
               #if FOX_STORE_ENGINE

@@ -68,6 +68,11 @@ private func sampleReason(_ reason: String?) -> String {
 
 package func requestFailure(_ data: Data) -> FoxClientError {
   let exit = (try? JSONDecoder().decode(JSONValue.self, from: data))?.fields["exit"]?.fields
+  let failure = exit?["cause"]?.elements.first { $0.fields["_tag"] == .string("Fail") }
+  if let detail = failure?.fields["error"]?.fields, detail["_tag"] == .string("ProjectCreateNewError"),
+    let reason = detail["reason"]?.string {
+    return .projectFolder(reason: detail["folderFailure"]?.string ?? reason, message: detail["message"]?.string ?? "")
+  }
   let unknown = exit?["cause"]?.elements.contains { $0.fields["defect"]?.string?.hasPrefix("Unknown request tag: ") == true }
   return unknown == true ? .unknownRequest : .rejected(issueTrackerFailureDetail(data) ?? "RPC")
 }

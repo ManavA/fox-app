@@ -142,6 +142,7 @@ export class ManagedProjectFolders extends Context.Service<
       readonly parentPath?: string;
       /** Fails instead of adding a number when the name is taken. */
       readonly exactName?: boolean;
+      readonly initializeGit?: boolean;
       readonly scripts?: readonly ProjectScript[];
     }) => Effect.Effect<
       {
@@ -184,6 +185,20 @@ const ICON_BACKGROUNDS = [
 ] as const;
 
 const MAX_NAMED_FOLDER_ATTEMPTS = 100;
+
+const WINDOWS_DEVICE_NAME = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)/iu;
+
+function isLiteralFolderName(name: string): boolean {
+  return (
+    name.length > 0 &&
+    name.trimEnd() === name &&
+    !/[<>:"/\\|?*\p{Cc}]/u.test(name) &&
+    !name.endsWith(".") &&
+    !WINDOWS_DEVICE_NAME.test(name) &&
+    name.toLowerCase() !== ".git" &&
+    Buffer.byteLength(name) <= 255
+  );
+}
 
 function escapeXml(value: string): string {
   return value
@@ -233,26 +248,64 @@ function namedProjectReadme(name: string): string {
 
 function describeNamedProjectFailure(
   error: NamedProjectFolderError | NamedProjectCreateError,
+  literalName: boolean,
+  suppliedParent: string | undefined,
 ): ProjectCreateNewError {
   const { cause } = error;
+  const folder = error._tag === "NamedProjectFolderError" ? error.folder : error.workspaceRoot;
+  const details = literalName ? { folder } : {};
+  if (literalName) {
+    const gitCause = isGitCommandError(cause) ? cause : undefined;
+    const platformCause = gitCause === undefined ? cause : gitCause.cause;
+    const platformReason = PlatformError.isPlatformError(platformCause)
+      ? platformCause.reason
+      : undefined;
+    const code = (platformReason?.cause as NodeJS.ErrnoException | undefined)?.code;
+    const gitDetail = gitCause?.detail ?? "";
+    if (
+      code === "ENOSPC" ||
+      code === "EDQUOT" ||
+      /no space left|disk quota exceeded/i.test(gitDetail)
+    )
+      return new ProjectCreateNewError({
+        ...details,
+        reason: "failed",
+        folderFailure: "disk-full",
+        message: "There is not enough space to create the project here.",
+      });
+    if (
+      platformReason?._tag === "PermissionDenied" ||
+      code === "EACCES" ||
+      code === "EPERM" ||
+      code === "EROFS" ||
+      /permission denied|read-only/i.test(gitDetail)
+    )
+      return new ProjectCreateNewError({
+        ...details,
+        reason: "no-permission",
+        message: "Fox may not write in this folder.",
+      });
+  }
   if (PlatformError.isPlatformError(cause)) {
     if (
       cause.reason._tag === "PermissionDenied" ||
       /EACCES|EPERM|EROFS|permission denied|read-only/i.test(String(cause.reason.cause ?? ""))
     )
       return new ProjectCreateNewError({
+        ...details,
         reason: "no-permission",
         message: "Fox may not write in this folder.",
       });
     if (cause.reason._tag === "NotFound")
       return new ProjectCreateNewError({
+        ...(suppliedParent === undefined ? details : { folder: suppliedParent }),
         reason: "no-parent",
         message: "This folder does not exist.",
       });
   }
   if (isGitCommandError(cause) && isMissingExecutable(cause.cause))
-    return new ProjectCreateNewError({ reason: "no-git", message: error.message });
-  return new ProjectCreateNewError({ reason: "failed", message: error.message });
+    return new ProjectCreateNewError({ ...details, reason: "no-git", message: error.message });
+  return new ProjectCreateNewError({ ...details, reason: "failed", message: error.message });
 }
 
 const GIT_HAS_NO_NAME =
@@ -539,12 +592,31 @@ const make = Effect.gen(function* () {
 
   const namedProjectsRoot = path.resolve(config.baseDir, "projects");
 
+  const resolveProjectParent = Effect.fn("ManagedProjectFolders.resolveProjectParent")(function* (
+    attempted: string,
+  ) {
+    const parent = yield* fileSystem
+      .realPath(attempted)
+      .pipe(Effect.mapError((cause) => new NamedProjectFolderError({ folder: attempted, cause })));
+    const info = yield* fileSystem
+      .stat(parent)
+      .pipe(Effect.mapError((cause) => new NamedProjectFolderError({ folder: parent, cause })));
+    if (info.type !== "Directory")
+      return yield* new ProjectCreateNewError({
+        reason: "no-parent",
+        message: "This path is not a folder.",
+        folder: parent,
+      });
+    return parent;
+  });
+
   const claimNamedFolder = Effect.fn("ManagedProjectFolders.claimNamedFolder")(function* (
     name: string,
     parentPath: string | undefined,
     exactName: boolean,
+    literalName: boolean,
   ) {
-    const parent =
+    let parent =
       parentPath === undefined
         ? namedProjectsRoot
         : path.resolve(
@@ -555,10 +627,13 @@ const make = Effect.gen(function* () {
         .makeDirectory(parent, { recursive: true })
         .pipe(Effect.mapError((cause) => new NamedProjectFolderError({ folder: parent, cause })));
     }
-    const folderName = newProjectFolderName(name);
-    // A name in another script has no folder name of its own, so its folder still gets a number.
+    if (literalName) parent = yield* resolveProjectParent(parent);
+    const folderName = literalName ? name : newProjectFolderName(name);
+    // The legacy naming rule uses a numbered fallback when transliteration leaves no letters or digits.
     const attempts =
-      exactName && /[a-z0-9]/i.test(foldLatinDiacritics(name)) ? 1 : MAX_NAMED_FOLDER_ATTEMPTS;
+      literalName || (exactName && /[a-z0-9]/i.test(foldLatinDiacritics(name)))
+        ? 1
+        : MAX_NAMED_FOLDER_ATTEMPTS;
     const claimed = yield* claimFreeFolder(
       (attempt) =>
         Effect.succeed(
@@ -645,7 +720,17 @@ const make = Effect.gen(function* () {
   const makeNamedProject: ManagedProjectFolders["Service"]["createNamedProject"] = Effect.fn(
     "ManagedProjectFolders.createNamedProject",
   )(function* (input) {
-    if (input.exactName && (/[\\/\p{Cc}]/u.test(input.name) || !/[\p{L}\p{N}]/u.test(input.name)))
+    const literalName = input.initializeGit !== undefined;
+    if (literalName && !isLiteralFolderName(input.name))
+      return yield* new ProjectCreateNewError({
+        reason: "bad-name",
+        message: "Choose a valid folder name.",
+      });
+    if (
+      !literalName &&
+      input.exactName &&
+      (/[\\/\p{Cc}]/u.test(input.name) || !/[\p{L}\p{N}]/u.test(input.name))
+    )
       return yield* new ProjectCreateNewError({
         reason: "bad-name",
         message: "A name needs a letter or a number, and no slash.",
@@ -654,14 +739,19 @@ const make = Effect.gen(function* () {
       input.name,
       input.parentPath,
       input.exactName === true,
+      literalName,
     );
     const removeFolder = fileSystem
       .remove(workspaceRoot, { recursive: true })
       .pipe(Effect.ignoreCause);
     const prepared = yield* Effect.all([
-      scaffoldRepository(workspaceRoot, input.name).pipe(
-        Effect.mapError((cause) => new NamedProjectFolderError({ folder: workspaceRoot, cause })),
-      ),
+      input.initializeGit === false
+        ? Effect.succeed(undefined)
+        : scaffoldRepository(workspaceRoot, input.name).pipe(
+            Effect.mapError(
+              (cause) => new NamedProjectFolderError({ folder: workspaceRoot, cause }),
+            ),
+          ),
       random
         .uuidV4()
         .pipe(Effect.mapError((cause) => new NamedProjectCreateError({ workspaceRoot, cause }))),
@@ -699,10 +789,16 @@ const make = Effect.gen(function* () {
   });
 
   const createNamedProject: ManagedProjectFolders["Service"]["createNamedProject"] = (input) =>
-    input.exactName || input.parentPath !== undefined
+    input.initializeGit !== undefined || input.exactName || input.parentPath !== undefined
       ? makeNamedProject(input).pipe(
           Effect.mapError((error) =>
-            error._tag === "ProjectCreateNewError" ? error : describeNamedProjectFailure(error),
+            error._tag === "ProjectCreateNewError"
+              ? error
+              : describeNamedProjectFailure(
+                  error,
+                  input.initializeGit !== undefined,
+                  input.initializeGit === undefined ? input.parentPath : undefined,
+                ),
           ),
         )
       : makeNamedProject(input);

@@ -110,7 +110,10 @@ final class DraftNewProject: NSViewController, NSTextFieldDelegate {
   static func fault(in name: String) -> String? {
     if name.count > 200 { return "This name is too long." }
     let slash = name.unicodeScalars.contains { "/\\".unicodeScalars.contains($0) || CharacterSet.controlCharacters.contains($0) }
-    return !slash && name.contains { $0.isLetter || $0.isNumber } ? nil : "A name needs a letter or a number, and no slash."
+    guard !slash, name.contains(where: { $0.isLetter || $0.isNumber }) else {
+      return "A name needs a letter or a number, and no slash."
+    }
+    return ProjectFolder.validName(name) ? nil : "Choose a different folder name."
   }
 
   private var name: String { field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -206,6 +209,11 @@ extension Conversation {
 
   func showNewProject(named name: String? = nil, anchor: NSView? = nil, backToMenu: Bool = false) {
     guard let workspace, draft.newChat != nil, !draft.sending, !draft.pendingLaunch else { return }
+    if draftProjectPort == nil, server is RemoteServer, workspace.live {
+      closeDraftFloatingMenu(restoreFocus: false)
+      workspace.showProjectPanel(for: self, step: .newProject, input: name)
+      return
+    }
     guard online, let port = newProjectPort, place.permissions.contains("orchestration:operate") || draftProjectPort != nil else {
       showDraftFailure(.notice(online ? "This connection cannot add projects." : "The computer is disconnected."))
       return

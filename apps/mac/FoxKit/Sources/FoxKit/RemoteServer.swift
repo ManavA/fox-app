@@ -152,8 +152,8 @@ public final class RemoteServer: FoxServer {
     return result.unused == true
   }
   public func send(_ command: FoxCommand) async throws { try await link.dispatch(command) }
-  package func registerDraftProject(_ id: String, title: String, path: String) async throws -> Project {
-    let data = try await link.registerProject(id, title: title, path: path, commandID: id, createRoot: true)
+  package func registerDraftProject(_ id: String, title: String, path: String, createRoot: Bool = true) async throws -> Project {
+    let data = try await link.registerProject(id, title: title, path: path, commandID: id, createRoot: createRoot)
     return try JSONDecoder().decode(ResultFrame<WireProject>.self, from: data).exit.value.row
       .marked(link.computer)
   }

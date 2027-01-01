@@ -11,7 +11,14 @@ struct NewChat: View {
   @State private var model = ""
   @State private var failure = ""
   @State private var creating = false
-  var project: Project? { app.state.projects.first { $0.id == projectID } }
+  @State private var choosingFolder = false
+  @State private var addedProject: Project?
+  var projects: [Project] {
+    let current = app.state.projects
+    guard let addedProject, !current.contains(where: { $0.id == addedProject.id }) else { return current }
+    return current + [addedProject]
+  }
+  var project: Project? { projects.first { $0.id == projectID } }
   var providerModels: [Provider.Model] {
     app.models.first { $0.instanceId == provider }?.models ?? []
   }
@@ -20,7 +27,10 @@ struct NewChat: View {
       Form {
         TextField("Chat title", text: $title)
         Picker("Project", selection: $projectID) {
-          ForEach(app.state.projects) { p in Text(p.name).tag(p.id) }
+          ForEach(projects) { p in Text(p.name).tag(p.id) }
+        }
+        if app.remote != nil {
+          Button("Choose a folder…") { choosingFolder = true }
         }
         if !refs.isEmpty {
           Picker("Checkout", selection: $ref) {
@@ -49,7 +59,13 @@ struct NewChat: View {
           Button("Create") { create() }.disabled(creating || project == nil || model.isEmpty)
         }
       }
-      .onAppear { projectID = app.state.projects.first?.id ?? "" }
+      .sheet(isPresented: $choosingFolder) {
+        PhoneProjectFolder { project in
+          addedProject = project
+          projectID = project.id
+        }
+      }
+      .onAppear { if projectID.isEmpty { projectID = projects.first?.id ?? "" } }
       .onChange(of: app.models.count, initial: true) {
         provider = app.models.first { !$0.models.isEmpty }?.instanceId ?? ""
       }
@@ -88,6 +104,114 @@ struct NewChat: View {
         app.selection = id
         dismiss()
       } catch { failure = error.localizedDescription }
+    }
+  }
+}
+
+private struct PhoneProjectFolder: View {
+  @Environment(Workspace.self) private var app
+  @Environment(\.dismiss) private var dismiss
+  @State private var parent = ""
+  @State private var root: String?
+  @State private var name = ""
+  @State private var startsGit = true
+  @State private var makesFolder = false
+  @State private var folders: [ServerFolder] = []
+  @State private var failure = ""
+  @State private var busy = false
+  let pick: (Project) -> Void
+
+  private var computerKey: String { app.base?.absoluteString ?? app.label }
+
+  var body: some View {
+    NavigationStack {
+      Form {
+        Section {
+          Picker("Project folder", selection: $makesFolder) {
+            Text("Open a folder").tag(false)
+            Text("New folder").tag(true)
+          }
+          .pickerStyle(.segmented)
+        }
+        if makesFolder {
+          Section {
+            TextField("Project name", text: $name)
+            Toggle("Start Git", isOn: $startsGit)
+          }
+        }
+        Section {
+          TextField("Folder path", text: $parent)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+          ForEach(folders, id: \.fullPath) { folder in
+            Button(folder.name) { parent = ProjectFolder.path(in: folder.fullPath, named: "") }
+          }
+        }
+        if !failure.isEmpty { Text(failure).foregroundStyle(.red) }
+      }
+      .disabled(busy)
+      .navigationTitle("Project folder")
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(busy) }
+        ToolbarItem(placement: .confirmationAction) {
+          Button { Task { await submit() } } label: {
+            if makesFolder { Text("Create") } else { Text("Open") }
+          }
+            .disabled(busy || parent.isEmpty || (makesFolder && name.isEmpty))
+        }
+      }
+      .interactiveDismissDisabled(busy)
+      .task {
+        if let server = app.remote { root = try? await server.projectFolderRoot() }
+        if parent.isEmpty { parent = ProjectFolder.lastPlace(on: computerKey) ?? root ?? "~/" }
+      }
+      .task(id: parent) {
+        folders = []
+        guard let server = app.remote, !parent.isEmpty else { return }
+        let result = try? await server.browseFolders(parent)
+        if !Task.isCancelled { folders = result?.entries ?? [] }
+      }
+    }
+  }
+
+  private func submit() async {
+    guard !busy, let server = app.remote else { return }
+    if makesFolder, !ProjectFolder.validName(name) {
+      failure = String(localized: "Choose a different folder name.")
+      return
+    }
+    let entered = parent.trimmingCharacters(in: .whitespacesAndNewlines)
+    let location = entered.hasSuffix("/") || entered.hasSuffix("\\") ? ProjectFolder.parent(of: entered) ?? entered : entered
+    let path = makesFolder ? ProjectFolder.path(in: location, named: name) : location
+    busy = true
+    failure = ""
+    defer { busy = false }
+    do {
+      let project: Project
+      if makesFolder {
+        root = try await server.projectFolderRoot()
+        let result = try await server.createProjectFolder(name, in: location == root ? nil : location, initializeGit: startsGit)
+        project = result.project
+      } else {
+        let listing = try await server.browseFolders(entered)
+        guard let folder = listing.projectFolder(for: entered, allowCreation: false) else {
+          failure = String(localized: "Folder not found. Enter the full server path.")
+          return
+        }
+        if let known = app.state.projects.first(where: { $0.path == folder.path }) {
+          project = known
+        } else {
+          project = try await server.registerDraftProject(UUID().uuidString, title: folder.name,
+            path: folder.path, createRoot: false)
+        }
+      }
+      if let place = ProjectFolder.parent(of: project.path) { ProjectFolder.remember(place, on: computerKey) }
+      pick(project)
+      dismiss()
+    } catch {
+      failure = ProjectFolder.message(for: error, path: path, computer: app.label) {
+        String(localized: String.LocalizationValue($0))
+      }
     }
   }
 }

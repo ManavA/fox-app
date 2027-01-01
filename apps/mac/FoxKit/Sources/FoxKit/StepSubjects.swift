@@ -244,7 +244,6 @@ package struct ActivityLine: Decodable, Equatable, Sendable {
   package let threadId, kind, text: String
   package let step: ActivityStep?
   package let at: String
-  package var date: Date { FoxKit.date(at) }
 }
 
 extension RemoteServer {

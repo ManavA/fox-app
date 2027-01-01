@@ -165,6 +165,10 @@ import FoxKit
   var routeStates: [String: RouteState] = [:]
   var pairedPermissions: [String: Set<String>] = [:]
   var disconnect: (() -> Void)?
+  var shellArrived: (() -> Void)?
+  #if FOX_STORE_ENGINE
+    var folderAccess = FolderAccess.shared
+  #endif
   #if !FOX_STORE
     let paletteForwards = PalettePortForwards()
     let snapshots = NativeSnapshots()
@@ -194,7 +198,6 @@ import FoxKit
     #if !FOX_STORE
       var restartMoved: ((AppMove.Ready, @escaping (Bool) -> Void) -> Void)?
     #endif
-    var shellArrived: (() -> Void)?
     var crashNote: CrashNote?
     private var hasTerminalList = false
 
@@ -555,10 +558,13 @@ import FoxKit
               if !shell.stale {
                 updateStarted?()
                 updateStarted = nil
-                shellArrived?()
-                shellArrived = nil
               }
             #endif
+            if !shell.stale {
+              let arrived = shellArrived
+              shellArrived = nil
+              arrived?()
+            }
             if !shell.stale, !shelfFilled {
               shelfFilled = true
               if self.workspace.p.restore { self.workspace.fillShelf() }

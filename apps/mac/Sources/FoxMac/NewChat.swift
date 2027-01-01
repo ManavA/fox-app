@@ -172,6 +172,11 @@ extension Workspace {
   func chooseDraftFolder(_ chat: Conversation) {
     let presenter = chat.workspace ?? self
     guard presenter.window != nil else { return }
+    if chat.server is RemoteServer, presenter.live {
+      chat.closeDraftFloatingMenu(restoreFocus: false)
+      presenter.showProjectPanel(for: chat)
+      return
+    }
     let add: (String) -> Void = { [weak self, weak chat] path in
       guard let self, let chat else { return }
       Task { await self.registerDraftFolder(path, for: chat) }
