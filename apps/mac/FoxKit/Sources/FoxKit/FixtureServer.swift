@@ -275,17 +275,18 @@ public actor FixtureServer: FoxServer {
         history[id]?.append(reply)
         emit(id, reply)
       }
+    case .resumeQueue, .moveQueued, .joinQueued, .splitQueued: break
     case .changeQueued(let id, let run, let action):
       guard let i = history[id]?.firstIndex(where: { $0.runID == run && $0.state == .queued }),
         var row = history[id]?[i] else { throw FoxClientError.rejected("Queue") }
       row.state = action == .start ? .running : .cancelled
       history[id]?[i] = row
       emit(id, row)
-    case .editQueued(let id, let run, _), .steerQueued(let id, let run, _):
+    case .editQueued(let id, let run, _, _), .steerQueued(let id, let run, _):
       guard let i = history[id]?.firstIndex(where: { $0.runID == run && $0.state == .queued }),
         var row = history[id]?[i]
       else { throw FoxClientError.rejected("Queue") }
-      if case .editQueued(_, _, let text) = command {
+      if case .editQueued(_, _, let text, _) = command {
         row.text = text
       } else {
         row.state = .running

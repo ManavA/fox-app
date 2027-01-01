@@ -209,6 +209,7 @@ public struct ChatMessage: Codable, Sendable, Identifiable, Equatable {
   package var runState: String?
   package var runStartedAt: Date?
   package var runCompletedAt: Date?
+  package var queue: QueuedTurn?
   package var computerStep: ComputerStep?
   package var stepLine: StepLine?
   package var stepPictures: Int?
@@ -399,7 +400,12 @@ public enum FoxCommand: Sendable {
   case implementPlan(ChatID, planID: String, markdown: String)
   case deliver(ChatID, text: String, attachments: [Attachment] = [], mode: Delivery = .immediate, freshContext: Bool? = nil, context: TerminalMessageContext? = nil)
   case resume(ChatID, runID: String)
-  case editQueued(ChatID, runID: String, text: String)
+  /// `expected` is the text when the edit began. The server refuses the edit when it has changed since.
+  case editQueued(ChatID, runID: String, text: String, expected: String? = nil)
+  case resumeQueue(ChatID)
+  case moveQueued(ChatID, runID: String, before: String?)
+  case joinQueued(ChatID, runIDs: [String])
+  case splitQueued(ChatID, runID: String)
   case steerQueued(ChatID, runID: String, targetRunID: String)
   case dismissQuestion(ChatID, requestID: String)
   case approve(ChatID, requestID: String, decision: ApprovalDecision, feedback: String? = nil)

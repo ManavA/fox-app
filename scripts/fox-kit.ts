@@ -303,10 +303,16 @@ export const generate = Effect.gen(function* () {
       }),
       record(
         "Run",
-        document(o.OrchestrationV2Run),
-        "id status userMessageId activeAttemptId startedAt completedAt",
+        {
+          ...document(o.OrchestrationV2Run),
+          required: ["id", "status", "userMessageId"],
+        },
+        "id status userMessageId activeAttemptId startedAt completedAt ordinal queuePosition queueHeld queueHeldReason joinedFrom providerInstanceId modelSelection freshContext waitsForUpdate outputSchema",
         {
           status: "String",
+          joinedFrom: "WireMark",
+          modelSelection: "JSONValue",
+          outputSchema: "WireMark",
         },
       ),
       record(
@@ -347,10 +353,19 @@ export const generate = Effect.gen(function* () {
         "Message",
         {
           ...shapes.Message,
-          required: shapes.Message.required?.filter((k) => k !== "attachments") ?? [],
+          required:
+            shapes.Message.required?.filter((k) => !["attachments", "createdBy"].includes(k)) ?? [],
         },
-        "id role text streaming createdAt runId attachments scheduledTaskId",
-        { attachments: "[Attachment]" },
+        "id role text streaming createdAt runId attachments scheduledTaskId createdBy delegatedCompletion notification senderThreadId linkedSender idleCompaction context",
+        {
+          attachments: "[Attachment]",
+          createdBy: "String",
+          delegatedCompletion: "WireMark",
+          notification: "WireMark",
+          linkedSender: "WireMark",
+          idleCompaction: "WireMark",
+          context: "WireMessageContext",
+        },
       ),
       record(
         "Option",

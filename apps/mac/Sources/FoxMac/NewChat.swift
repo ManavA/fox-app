@@ -405,7 +405,7 @@ extension Conversation {
       checkout.isEnabled = hasDraftProject && editable && !separateWorktrees && !switchingDraftBranch
       permission.isEnabled = editable && online
     } else {
-      checkout.title = "Project folder"
+      checkout.title = NativeStrings.text("Project folder")
       checkoutExplanation.isHidden = true
       checkout.isEnabled = false
       branch.title = existingCheckout?.branch ?? NativeStrings.text("Current branch")

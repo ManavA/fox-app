@@ -27,6 +27,7 @@ import UniformTypeIdentifiers
   var heldAttachmentSend: (queue: Bool, delivery: Delivery?)?
   var keepFullHistory = false
   var queueEdit: QueuedPromptEdit?
+  var changesQueue = false
   var pendingQueueEdit: QueuedPromptEdit?
   weak var visible: Conversation?
   var reading = [Transcript.ReadingMark]()
@@ -724,7 +725,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       composerPlan = rows.last(where: { $0.proposedPlan == true || $0.role == .user }).flatMap {
         $0.proposedPlan == true && !$0.streaming ? $0 : nil
       }
-      queuedComposerItems = rows.filter { $0.state == .queued && $0.role == .user && $0.runID != nil }
+      queuedComposerItems = rows.filter { $0.state == .queued && $0.role == .user && $0.runID != nil }.inQueueOrder
       if let edit = draft.pendingQueueEdit {
         if let queued = queuedComposerItems.first(where: { $0.runID == edit.run }) {
           draft.pendingQueueEdit = nil
@@ -754,6 +755,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       } else if row.state == .queued, row.role == .user, row.runID != nil {
         queuedComposerItems.append(row)
       }
+      queuedComposerItems = queuedComposerItems.inQueueOrder
     case .remove(let id):
       queuedComposerItems.removeAll { $0.id == id }
       pendingComposerRequests.removeAll { $0.id == id }

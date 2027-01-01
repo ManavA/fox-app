@@ -259,6 +259,16 @@ struct WireRun: Codable, Sendable {
   let activeAttemptId: String?
   let startedAt: String?
   let completedAt: String?
+  let ordinal: Int?
+  let queuePosition: Int?
+  let queueHeld: Bool?
+  let queueHeldReason: String?
+  let joinedFrom: WireMark?
+  let providerInstanceId: String?
+  let modelSelection: JSONValue?
+  let freshContext: Bool?
+  let waitsForUpdate: Bool?
+  let outputSchema: WireMark?
 }
 
 struct WireResponseCapability: Codable, Equatable, Sendable {
@@ -300,6 +310,13 @@ struct WireMessage: Codable, Sendable {
   let runId: String?
   let attachments: [Attachment]?
   let scheduledTaskId: String?
+  let createdBy: String?
+  let delegatedCompletion: WireMark?
+  let notification: WireMark?
+  let senderThreadId: String?
+  let linkedSender: WireMark?
+  let idleCompaction: WireMark?
+  let context: WireMessageContext?
 }
 
 struct WireOption: Codable, Sendable {
