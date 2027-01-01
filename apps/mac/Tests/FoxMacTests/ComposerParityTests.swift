@@ -456,18 +456,10 @@ import Testing
 }
 
 #if !FOX_STORE
-  @Test @MainActor func composerVoiceSavingAndDownloadCancellation() async throws {
+  @Test @MainActor func composerVoiceSavingAndCompletionStatus() {
     #expect(ComposerDictation.status(saving: true, feedback: nil) == "Saving…")
     #expect(ComposerDictation.completionNotice(heardSpeech: false) == "No speech heard")
     #expect(ComposerDictation.completionNotice(heardSpeech: true) == nil)
-    let chat = Conversation("draft", Draft(Preferences()), Preferences(), FixtureServer(), live: false)
-    chat.pendingVoiceDownload = "sample-model"
-    chat.refresh()
-    #expect(!chat.cancelVoiceDownload.isHidden)
-    var cancelled: String?
-    try await chat.cancelVoiceDownloadWith { cancelled = $0 }
-    #expect(cancelled == "sample-model")
-    #expect(chat.cancelVoiceDownload.isHidden)
   }
 #endif
 

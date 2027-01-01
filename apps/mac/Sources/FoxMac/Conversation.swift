@@ -471,8 +471,6 @@ final class Conversation: Surface, NSTextViewDelegate {
   var noticeNow: () -> Date = { .now }
   #if !FOX_STORE
     let speech = ComposerDictation()
-    var pendingVoiceDownload: String?
-    lazy var cancelVoiceDownload = s.button("Cancel download") { [weak self] in self?.cancelComposerVoiceDownload() }
     lazy var voiceStatus = s.label("", -2, s.muted)
     lazy var microphone = s.button("Dictate", "mic") { [weak self] in self?.toggleDictation() }
     lazy var chatActions = s.button("Chat actions", "ellipsis.circle") { [weak self] in
@@ -970,7 +968,6 @@ final class Conversation: Surface, NSTextViewDelegate {
         ? "Stop voice input. Return stops and sends. Esc discards the recording." : "Dictate")
       voiceStatus.stringValue = speech.status ?? ""
       voiceStatus.isHidden = voiceStatus.stringValue.isEmpty
-      cancelVoiceDownload.isHidden = pendingVoiceDownload == nil
     #endif
     stop.isEnabled = online && mayReply
     send.isEnabled =
@@ -1669,7 +1666,6 @@ final class Conversation: Surface, NSTextViewDelegate {
         - Measures.composerOverflowWidth - 6 - permissionSlot - Measures.composerModelLeadingClearance < actionHeight
       composer.put(microphone, right - Measures.composerMicrophoneWidth, y, Measures.composerMicrophoneWidth, actionHeight)
       composer.put(voiceStatus, 43, y + 5, 119, 19)
-      composer.put(cancelVoiceDownload, 166, y, 113, actionHeight)
       if !microphone.isHidden { overflowRight -= Measures.composerMicrophoneWidth + Measures.composerToolGap }
     #endif
     let trailing = overflowRight - Measures.composerOverflowWidth - 6
