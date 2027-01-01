@@ -28,7 +28,8 @@ export function QueueDragRow(props: {
       const row = height.value;
       shift.value = Math.min(Math.max(translationY, -index * row), (count - 1 - index) * row);
     },
-    onDeactivate: () => {
+    onDeactivate: ({ canceled }) => {
+      if (canceled) return;
       const offset = height.value === 0 ? 0 : Math.round(shift.value / height.value);
       if (offset !== 0) runOnJS(onDrop)(index + offset);
     },

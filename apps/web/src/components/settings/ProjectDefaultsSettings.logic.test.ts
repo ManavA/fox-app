@@ -5,7 +5,11 @@ import { createModelSelection } from "@t3tools/shared/model";
 import { describe, expect, it } from "vite-plus/test";
 
 import { providerInstanceEntriesFor } from "../../providerInstances";
-import { resolveDefaultModelSettingsPresentation } from "./ProjectDefaultsSettings.logic";
+import {
+  resolveDefaultModelSettingsPresentation,
+  WORK_PLACES,
+  workPlace,
+} from "./ProjectDefaultsSettings.logic";
 
 const claudeId = ProviderInstanceId.make("claudeAgent");
 const high = [{ id: "effort", value: "high" }];
@@ -87,4 +91,11 @@ describe("resolveDefaultModelSettingsPresentation", () => {
       providerNote: "This provider is not available on this computer.",
     });
   });
+});
+
+it("reads each place for new chats back from the settings it saves", () => {
+  for (const [place, { settings }] of Object.entries(WORK_PLACES)) {
+    expect(workPlace(settings)).toBe(place);
+  }
+  expect(workPlace({ defaultThreadEnvMode: "worktree", secondChatOwnCopy: false })).toBe("copy");
 });

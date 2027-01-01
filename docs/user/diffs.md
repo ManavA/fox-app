@@ -32,7 +32,7 @@ Changes inside a submodule or another repository within the project stay in the 
 
 ## Two agents in one project
 
-When an agent already works in the project folder, a new chat starts in its own copy. The workspace choice below the message field shows it, for example **New folder copy with your 3 changed files**, and one click changes it back to the project folder. The copy starts with the files as they are now, uncommitted ones included. Races start the same way, so you never have to commit first. To keep every new chat in the project folder, turn off **Settings → Agent defaults → Second chat in the same project gets its own copy**.
+When an agent already works in the project folder, a new chat starts in its own copy. The workspace choice below the message field shows it, for example **New folder copy with your 3 changed files**, and one click changes it back to the project folder. The copy starts with the files as they are now, uncommitted ones included. Races start the same way, so you never have to commit first. To choose for a project or a computer, use **Settings → Agent defaults → Work in**: the project folder, a new folder copy, or the project folder with a copy when another agent works there.
 
 When two chats change the same lines, a mark appears in their sidebar rows and one line in the chat. Select it to see which chats and what each one changed; **Changes** lists them too. The mark goes away once a chat's result is added or undone and the chat is idle.
 

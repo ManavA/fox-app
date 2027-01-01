@@ -63,3 +63,30 @@ function providerNote(entry: ProviderInstanceEntry | undefined, resolve: Message
   if (!entry.enabled) return resolve(msg`${{ provider: entry.displayName }} is turned off.`);
   return resolve(msg`${{ provider: entry.displayName }} is unavailable.`);
 }
+
+/** The one question behind two settings: where a new chat works. */
+export const WORK_PLACES = {
+  folder: {
+    label: msg("Project folder"),
+    settings: { defaultThreadEnvMode: "local", secondChatOwnCopy: false },
+  },
+  copyWhenTaken: {
+    label: msg("Project folder, a copy when another agent works there"),
+    settings: { defaultThreadEnvMode: "local", secondChatOwnCopy: true },
+  },
+  copy: {
+    label: msg("New folder copy"),
+    settings: { defaultThreadEnvMode: "worktree", secondChatOwnCopy: true },
+  },
+} as const;
+export type WorkPlace = keyof typeof WORK_PLACES;
+
+export const workPlace = (settings: {
+  readonly defaultThreadEnvMode: "local" | "worktree";
+  readonly secondChatOwnCopy: boolean;
+}): WorkPlace =>
+  settings.defaultThreadEnvMode === "worktree"
+    ? "copy"
+    : settings.secondChatOwnCopy
+      ? "copyWhenTaken"
+      : "folder";
