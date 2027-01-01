@@ -172,6 +172,7 @@ function ThreadQueue(props: { readonly target: QueueTarget }) {
         runId,
         messageId: entry.messageId,
         originalText,
+        expectedText: entry.message?.text,
         existingAttachments: entry.attachments,
         context: entry.context,
         followsThreadSelection,

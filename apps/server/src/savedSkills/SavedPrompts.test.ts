@@ -112,3 +112,63 @@ it.live("reads nothing through links that lead out of the repository", () =>
     }),
   ),
 );
+
+it.live("writes nothing through a link that the repository holds under the working name", () =>
+  run(
+    Effect.gen(function* () {
+      const { fs, project, root, prompts } = yield* setup;
+      yield* fs.writeFileString(`${root}/outside`, "mine");
+      yield* fs.makeDirectory(`${project}/.fox/prompts`, { recursive: true });
+      for (const name of [".go.md.new", ".go.md.tmp", "go.md.tmp"])
+        yield* fs.symlink(`${root}/outside`, `${project}/.fox/prompts/${name}`);
+      const prompt = { place: "shared", name: "go", text: "new" } as const;
+      expect(yield* prompts.save({ projectId, prompt, replaces: null })).toEqual({ _tag: "Saved" });
+      expect(yield* fs.readFileString(`${root}/outside`)).toBe("mine");
+      expect(yield* fs.readFileString(`${project}/.fox/prompts/go.md`)).toBe("new\n");
+      expect(yield* fs.readDirectory(`${project}/.fox/prompts`)).toHaveLength(4);
+    }),
+  ),
+);
+
+it.live("does not replace a file that it cannot show", () =>
+  run(
+    Effect.gen(function* () {
+      const { fs, project, root, prompts } = yield* setup;
+      const folder = `${project}/.fox/prompts`;
+      yield* fs.makeDirectory(folder, { recursive: true });
+      yield* fs.writeFileString(`${root}/private.md`, "secret");
+      yield* fs.writeFileString(`${folder}/huge.md`, "a".repeat(300_000));
+      yield* fs.symlink(`${root}/private.md`, `${folder}/linked.md`);
+      yield* fs.symlink(`${root}/gone.md`, `${folder}/broken.md`);
+      for (const name of ["huge", "linked", "broken"]) {
+        const prompt = { place: "shared", name, text: "new" } as const;
+        const error = yield* prompts.save({ projectId, prompt, replaces: null }).pipe(Effect.flip);
+        expect(error.reason).toBe("unreadable");
+      }
+      expect(yield* fs.readFileString(`${folder}/huge.md`)).toHaveLength(300_000);
+      expect(yield* fs.readLink(`${folder}/linked.md`)).toBe(`${root}/private.md`);
+    }),
+  ),
+);
+
+it.live("finds a file whose name another system wrote with separate accents", () =>
+  run(
+    Effect.gen(function* () {
+      const { fs, project, prompts } = yield* setup;
+      const folder = `${project}/.fox/prompts`;
+      const name = "prüfe";
+      yield* fs.makeDirectory(folder, { recursive: true });
+      yield* fs.writeFileString(`${folder}/${name.normalize("NFD")}.md`, "old");
+      expect(yield* prompts.list({ projectId })).toEqual([{ place: "shared", name, text: "old" }]);
+      const prompt = { place: "shared", name, text: "new" } as const;
+      expect(yield* prompts.save({ projectId, prompt, replaces: null })).toEqual({
+        _tag: "Exists",
+        text: "old",
+      });
+      yield* prompts.save({ projectId, prompt, replaces: "old" });
+      expect(yield* fs.readDirectory(folder)).toHaveLength(1);
+      yield* prompts.remove({ projectId, place: "shared", name });
+      expect(yield* prompts.list({ projectId })).toEqual([]);
+    }),
+  ),
+);

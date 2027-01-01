@@ -740,6 +740,7 @@ export function installFakeEnvironment(
     readonly providers?: ReadonlyArray<unknown>;
     readonly nativeTerminalAgents?: ReadonlyArray<NativeTerminalAgent>;
     readonly goals?: boolean;
+    readonly savedPrompts?: boolean;
     readonly resultHome?: boolean;
     readonly dshInstalled?: boolean;
     readonly reviewOrder?: boolean;
@@ -783,6 +784,7 @@ export function installFakeEnvironment(
       ...config.environment,
       capabilities: {
         ...config.environment.capabilities,
+        ...(options?.savedPrompts === undefined ? {} : { savedPrompts: options.savedPrompts }),
         ...(options?.memoryNotes ? { memoryNotes: true } : {}),
         ...(options?.newProjectsRoot === undefined ? {} : { newProjectPlace: true }),
         ...(options?.projectOrganization ? { projectOrganization: true } : {}),

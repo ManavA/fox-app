@@ -92,6 +92,9 @@ function scoreSlashCommandItem(item: SlashSearchItem, query: string): number | n
   return Math.min(...scores);
 }
 
+// The nearest place first, and all of them after what the agent itself offers under that name.
+const PLACE_RANK = { project: 0, shared: 1, all: 2 } as const;
+
 export function searchSlashCommandItems(
   items: ReadonlyArray<SlashSearchItem>,
   query: string,
@@ -124,7 +127,7 @@ export function searchSlashCommandItems(
             : item.type === "provider-slash-command"
               ? `1\u0000${item.command.name}\u0000${item.provider}`
               : item.type === "prompt"
-                ? `0\u0000${item.prompt.name}\u0000${item.prompt.place}`
+                ? `3\u0000${item.prompt.name}\u0000${PLACE_RANK[item.prompt.place]}`
                 : `2\u0000${item.skill.name}\u0000${item.provider}`,
       },
       Number.POSITIVE_INFINITY,

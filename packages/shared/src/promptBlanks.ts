@@ -8,7 +8,10 @@ export const promptBlanks = (text: string): ReadonlyArray<string> => [
 
 /** A blank without an answer stays as it is written. */
 export const fillPromptBlanks = (text: string, answers: Readonly<Record<string, string>>): string =>
-  text.replace(BLANK, (blank, name: string) => answers[name] || blank);
+  text.replace(
+    BLANK,
+    (blank, name: string) => (Object.hasOwn(answers, name) && answers[name]) || blank,
+  );
 
 /** The name a person typed, as a prompt can have it: "Fix the tests" becomes "fix-the-tests". */
 export const toPromptName = (typed: string): string =>

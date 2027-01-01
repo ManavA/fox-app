@@ -79,22 +79,37 @@ export function bulkQuestion(
   };
 }
 
-/** Stops all of them at once. Returns what stopped, and the chats that did not. */
+const lastRunIds = (threads: ReadonlyArray<EnvironmentThreadShell>, of: EnvironmentThreadShell) => {
+  const now = threads.find(
+    ({ environmentId, id }) => environmentId === of.environmentId && id === of.id,
+  );
+  return [now?.runtime?.activeRunId, now?.latestRun?.runId].filter((runId) => runId != null);
+};
+
+/**
+ * Stops all of them at once. Returns what stopped, and the chats that did not. A chat can begin
+ * its next message before the stop reaches it, so `read` gives the chats as they are before and
+ * after.
+ */
 export async function stopThreads<E>(
   threads: ReadonlyArray<EnvironmentThreadShell>,
   interrupt: Command<InterruptThreadTurnInput, E>,
+  read: () => ReadonlyArray<EnvironmentThreadShell>,
 ) {
+  const before = read();
   const results = await Promise.all(
     threads.map(({ environmentId, id }) => interrupt({ environmentId, input: { threadId: id } })),
   );
+  const after = read();
   return {
     failed: threads.filter((_, at) => results[at]!._tag === "Failure"),
-    stopped: threads.flatMap((thread, at): ReadonlyArray<StoppedRun> => {
-      const runId = thread.runtime?.activeRunId ?? thread.latestRun?.runId;
-      return results[at]!._tag === "Failure" || runId == null
+    stopped: threads.flatMap((thread, at): ReadonlyArray<StoppedRun> =>
+      results[at]!._tag === "Failure"
         ? []
-        : [{ environmentId: thread.environmentId, threadId: thread.id, runId }];
-    }),
+        : [...new Set([...lastRunIds(before, thread), ...lastRunIds(after, thread)])].map(
+            (runId) => ({ environmentId: thread.environmentId, threadId: thread.id, runId }),
+          ),
+    ),
   };
 }
 

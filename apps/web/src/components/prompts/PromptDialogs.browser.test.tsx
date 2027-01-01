@@ -57,6 +57,7 @@ it("asks for the blanks with the keyboard alone", async () => {
       />,
     ),
   );
+  await expect.element(page.getByText("All projects")).toBeVisible();
   await expect.element(page.getByLabelText("from")).toHaveFocus();
   await userEvent.keyboard("a.ts{Tab}b.ts{Enter}");
   expect(onFilled).toHaveBeenCalledWith("Move a.ts to b.ts");

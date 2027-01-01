@@ -48,7 +48,11 @@ export async function stopEverything(): Promise<void> {
     destructive: true,
   });
   if (!confirmed) return;
-  const { stopped, failed } = await stopThreads(running, command(threadEnvironment.interruptTurn));
+  const { stopped, failed } = await stopThreads(
+    running,
+    command(threadEnvironment.interruptTurn),
+    () => appAtomRegistry.get(environmentThreadShells.threadShellsAtom),
+  );
   appAtomRegistry.set(stoppedRunsAtom, [...appAtomRegistry.get(stoppedRunsAtom), ...stopped]);
   if (failed.length > 0) void showAlert(m(msg`Could not stop ${{ names: names(failed) }}`), "");
 }

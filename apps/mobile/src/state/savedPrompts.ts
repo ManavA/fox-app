@@ -92,7 +92,7 @@ export async function saveAsPrompt(
       appAtomRegistry.refresh(
         savedPromptsEnvironment.list({ environmentId, input: { projectId } }),
       );
-      return result._tag === "Success" ? result.value : undefined;
+      return result;
     },
     m,
   );

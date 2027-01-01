@@ -42,6 +42,7 @@ import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ComposerBanner } from "./ComposerBanner";
+import { SAVED_PROMPT_PLACES } from "@t3tools/client-runtime/state/saved-prompt-questions";
 import type { SavedPrompt } from "@t3tools/contracts/savedPrompts";
 import { resolvePullRequestState } from "../pullRequest/pullRequestPresentation";
 
@@ -487,6 +488,11 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
             {props.item.description}
           </TooltipPopup>
         </Tooltip>
+        {props.item.type === "prompt" ? (
+          <Badge className="ms-auto" variant="secondary">
+            {m(SAVED_PROMPT_PLACES[props.item.prompt.place])}
+          </Badge>
+        ) : null}
         {skillSourceKind ? (
           <SkillSourceBadge
             kind={skillSourceKind}

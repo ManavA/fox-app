@@ -2,7 +2,11 @@ import { useAtomRefresh } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { SavedPrompt, SavedPromptPlace } from "@t3tools/contracts/savedPrompts";
 import { fillPromptBlanks, promptBlanks, toPromptName } from "@t3tools/shared/promptBlanks";
-import { T, useGT } from "gt-react";
+import {
+  SAVED_PROMPT_PLACES,
+  savedPromptProblem,
+} from "@t3tools/client-runtime/state/saved-prompt-questions";
+import { T, useGT, useMessages } from "gt-react";
 import { type FormEvent, useId, useState } from "react";
 
 import { useProject } from "../../state/entities";
@@ -12,6 +16,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import {
   Dialog,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogPanel,
@@ -82,6 +87,7 @@ function ConnectedPromptForm({
   readonly text: string;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { environmentId, projectId } = place;
   const project = useProject(projectId === null ? null : scopeProjectRef(environmentId, projectId));
   const { save, refresh } = usePromptCommands(place);
@@ -94,7 +100,7 @@ function ConnectedPromptForm({
       onSave={async (prompt, replaces) => {
         const result = await save({ environmentId, input: { projectId, prompt, replaces } });
         if (result._tag === "Failure") {
-          return { problem: gt`The prompt was not saved. Check the connection and try again.` };
+          return { problem: savedPromptProblem(result, m) };
         }
         if (result.value._tag === "Exists") return { existing: result.value.text };
         refresh();
@@ -252,9 +258,11 @@ export function FillBlanks({
   readonly onFilled: (text: string) => void;
   readonly onCancel: () => void;
 }) {
+  const m = useMessages();
   const id = useId();
   const blanks = promptBlanks(prompt.text);
   const [answers, setAnswers] = useState<Readonly<Record<string, string>>>({});
+  const answerTo = (blank: string) => (Object.hasOwn(answers, blank) ? answers[blank] : "") ?? "";
   return (
     <form
       className="contents"
@@ -265,6 +273,7 @@ export function FillBlanks({
     >
       <DialogHeader>
         <DialogTitle dir="ltr">/{prompt.name}</DialogTitle>
+        <DialogDescription>{m(SAVED_PROMPT_PLACES[prompt.place])}</DialogDescription>
       </DialogHeader>
       <DialogPanel>
         <div className="flex flex-col gap-4">
@@ -275,7 +284,7 @@ export function FillBlanks({
                 id={`${id}-${index}`}
                 autoFocus={index === 0}
                 dir="auto"
-                value={answers[blank] ?? ""}
+                value={answerTo(blank)}
                 onChange={(event) =>
                   setAnswers((current) => ({ ...current, [blank]: event.target.value }))
                 }
@@ -306,6 +315,7 @@ function PromptList({
   readonly onUse: ((text: string) => void) | null;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { environmentId, projectId } = place;
   const query = useEnvironmentQuery(
     savedPromptsEnvironment.list({ environmentId, input: { projectId } }),
@@ -357,8 +367,13 @@ function PromptList({
                 className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2"
               >
                 <div className="min-w-0 flex-1 basis-48">
-                  <p className="truncate text-sm font-medium" dir="ltr">
-                    /{prompt.name}
+                  <p className="flex items-baseline gap-2">
+                    <span className="truncate text-sm font-medium" dir="ltr">
+                      /{prompt.name}
+                    </span>
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      {m(SAVED_PROMPT_PLACES[prompt.place])}
+                    </span>
                   </p>
                   <p className="line-clamp-2 text-xs text-muted-foreground" dir="auto">
                     {prompt.text}

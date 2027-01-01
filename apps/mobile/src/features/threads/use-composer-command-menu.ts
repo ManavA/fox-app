@@ -12,7 +12,10 @@ import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/base
 import { COMPOSER_CONTEXT_MAX_RECORDS } from "@t3tools/contracts/composerContext";
 import type { SavedPrompt } from "@t3tools/contracts/savedPrompts";
 import type { ServerProvider } from "@t3tools/contracts/server";
-import { matchSavedPrompts } from "@t3tools/client-runtime/state/saved-prompt-questions";
+import {
+  matchSavedPrompts,
+  SAVED_PROMPT_PLACES,
+} from "@t3tools/client-runtime/state/saved-prompt-questions";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import {
   type ComposerEnvironmentCandidate,
@@ -575,7 +578,7 @@ export function useComposerCommandMenu({
         type: "prompt" as const,
         prompt,
         label: `/${prompt.name}`,
-        description: prompt.text,
+        description: `${messages(SAVED_PROMPT_PLACES[prompt.place])} · ${prompt.text}`,
       }));
       const savePromptItems =
         onSavePrompt && "save-prompt".includes(q)

@@ -10,6 +10,12 @@ it("asks for each blank once and leaves code braces alone", () => {
   );
 });
 
+it("leaves a blank without an answer even when it is called like a built-in", () => {
+  expect(fillPromptBlanks("Fix {constructor} and {toString}", {})).toBe(
+    "Fix {constructor} and {toString}",
+  );
+});
+
 it("makes a name that can follow a slash", () => {
   expect(toPromptName("  Fix the tests! ")).toBe("fix-the-tests");
   expect(toPromptName("Prüfe Öffnen")).toBe("prüfe-öffnen");

@@ -19,6 +19,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 
 import * as ServerConfig from "../config.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -80,33 +81,37 @@ const make = Effect.gen(function* () {
       : path.join(stateDir, "saved-prompts", "projects", encodeURIComponent(projectId));
   });
 
-  const readPrompt = Effect.fnUntraced(function* (folder: string, name: string) {
-    const file = path.join(folder, `${name}.md`);
-    if (!(yield* fs.exists(file)) || (yield* fs.realPath(file)) !== (yield* realFile(folder, name)))
+  const promptFiles = (folder: string) =>
+    fs.readDirectory(folder).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+  /** The file as the folder has it: some systems write accents as separate characters. */
+  const fileOf = (files: ReadonlyArray<string>, name: string) =>
+    files.find((file) => file.normalize("NFC") === `${name}.md`);
+
+  const readPrompt = Effect.fnUntraced(function* (folder: string, entry: string) {
+    const file = path.join(folder, entry);
+    if ((yield* fs.realPath(file)) !== path.join(yield* fs.realPath(folder), entry))
       return undefined;
     const info = yield* fs.stat(file);
     if (info.type !== "File" || Number(info.size) > MAX_FILE_BYTES) return undefined;
     return (yield* fs.readFileString(file)).trim();
   });
-  const realFile = (folder: string, name: string) =>
-    fs.realPath(folder).pipe(Effect.map((real) => path.join(real, `${name}.md`)));
 
   const listPlace = Effect.fnUntraced(function* (
     place: SavedPromptPlace,
     projectId: ProjectId | null,
   ) {
     const folder = yield* folderOf(place, projectId);
-    const files = yield* fs.readDirectory(folder).pipe(Effect.orElseSucceed(() => []));
-    const names = files
+    const files = yield* promptFiles(folder);
+    const names = [...new Set(files.map((file) => file.normalize("NFC")))]
       .filter((file) => file.endsWith(".md"))
-      .map((file) => file.slice(0, -3).normalize("NFC"))
+      .map((file) => file.slice(0, -3))
       .filter((name) => name.length <= 64 && SAVED_PROMPT_NAME_PATTERN.test(name))
       .toSorted()
       .slice(0, MAX_PROMPTS);
     const found = yield* Effect.forEach(
       names,
       (name) =>
-        readPrompt(folder, name).pipe(
+        readPrompt(folder, fileOf(files, name)!).pipe(
           Effect.orElseSucceed(() => undefined),
           Effect.map((text) => (text ? [{ place, name, text } satisfies SavedPrompt] : [])),
         ),
@@ -131,15 +136,26 @@ const make = Effect.gen(function* () {
   const save = Effect.fn("SavedPrompts.save")(
     function* ({ projectId, prompt, replaces }: SavedPromptSaveInput) {
       const folder = yield* folderOf(prompt.place, projectId);
-      const current = yield* readPrompt(folder, prompt.name);
+      const entry = fileOf(yield* promptFiles(folder), prompt.name);
+      const current =
+        entry === undefined
+          ? undefined
+          : yield* readPrompt(folder, entry).pipe(Effect.orElseSucceed(() => undefined));
+      if (entry !== undefined && current === undefined) {
+        return yield* new SavedPromptError({ reason: "unreadable" });
+      }
       const text = prompt.text.trim();
       if (current !== undefined && current !== text && current !== replaces?.trim()) {
         return { _tag: "Exists", text: current } satisfies SavedPromptSaveResult;
       }
       yield* fs.makeDirectory(folder, { recursive: true });
-      const written = path.join(folder, `.${prompt.name}.md.new`);
-      yield* fs.writeFileString(written, `${text}\n`);
-      yield* fs.rename(written, path.join(folder, `${prompt.name}.md`));
+      yield* writeFileStringAtomically({
+        filePath: path.join(folder, entry ?? `${prompt.name}.md`),
+        contents: `${text}\n`,
+      }).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(Path.Path, path),
+      );
       return { _tag: "Saved" } satisfies SavedPromptSaveResult;
     },
     Effect.mapError(filesError),
@@ -149,7 +165,8 @@ const make = Effect.gen(function* () {
   const remove = Effect.fn("SavedPrompts.remove")(
     function* ({ projectId, place, name }: SavedPromptRemoveInput) {
       const folder = yield* folderOf(place, projectId);
-      yield* fs.remove(path.join(folder, `${name}.md`), { force: true });
+      const entry = fileOf(yield* promptFiles(folder), name);
+      if (entry !== undefined) yield* fs.remove(path.join(folder, entry), { force: true });
     },
     Effect.mapError(filesError),
     writing.withPermits(1),

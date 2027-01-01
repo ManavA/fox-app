@@ -84,7 +84,7 @@ describe("Spec: waiting messages sent as one", () => {
       Story.when(Thread.queue(t1, "one")),
       Story.when(Thread.queue(t1, "two")),
       Story.when(Thread.joinQueued(t1)),
-      Story.when(Thread.editQueued(t1, 0, { text: "mine" })),
+      Story.when(Thread.editQueued(t1, 0, { text: "mine", expectedText: "one\n\ntwo" })),
       Story.when(Thread.splitQueued(t1)),
       Story.rejected("OrchestratorDispatchError", /already has this message/),
       Story.emit(Provider.turnCompleted(t1)),
@@ -109,6 +109,33 @@ describe("Spec: waiting messages sent as one", () => {
       Story.projection(t1, (p) => {
         assert.deepEqual(texts(p), ["one", "three"]);
       }),
+    );
+  });
+
+  it.effect("keeps every message when a window edits what another one joined or took apart", () => {
+    const story = Story.make({ name: "queue-join-edit-two-windows" });
+    const t1 = Thread.ref("queue-join-edit-two-windows");
+    const stays = (...expected: ReadonlyArray<string>) =>
+      Story.projection(t1, (p) => assert.deepEqual(texts(p), expected));
+    const changed = Story.rejected("OrchestratorCommandRejectedError", /changed in another window/);
+    return story(
+      Story.runningTurn(t1, "active"),
+      Story.when(Thread.queue(t1, "one")),
+      Story.when(Thread.queue(t1, "two")),
+      Story.when(Thread.joinQueued(t1)),
+      Story.when(Thread.editQueued(t1, 0, { text: "one!", expectedText: "one" })),
+      changed,
+      // An app from before this check does not say what it saw.
+      Story.when(Thread.editQueued(t1, 0, { text: "one!" })),
+      changed,
+      stays("one\n\ntwo"),
+      Story.when(Thread.splitQueued(t1)),
+      Story.when(Thread.editQueued(t1, 0, { text: "one\n\ntwo!", expectedText: "one\n\ntwo" })),
+      changed,
+      stays("one", "two"),
+      Story.when(Thread.editQueued(t1, 0, { text: "one!", expectedText: "one" })),
+      Story.when(Thread.editQueued(t1, 1, { text: "two!" })),
+      stays("one!", "two!"),
     );
   });
 

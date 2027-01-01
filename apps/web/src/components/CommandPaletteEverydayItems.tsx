@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { SAVED_PROMPT_PLACES } from "@t3tools/client-runtime/state/saved-prompt-questions";
+import { useGT, useMessages } from "gt-react";
 import {
   BookmarkIcon,
   CalendarClockIcon,
@@ -35,6 +36,7 @@ export function useCommandPaletteEverydayItems(
   searching = true,
 ): CommandPaletteActionItem[] {
   const gt = useGT();
+  const m = useMessages();
   const composer = useComposerHandleContext();
   const navigate = useNavigate();
   const openHelp = useOpenHelp();
@@ -173,7 +175,7 @@ export function useCommandPaletteEverydayItems(
         value: `action:prompt:${prompt.place}:${prompt.name}`,
         searchTerms: [prompt.name, prompt.name.replaceAll("-", " ")],
         title: `/${prompt.name}`,
-        description: prompt.text.slice(0, 200),
+        description: `${m(SAVED_PROMPT_PLACES[prompt.place])} · ${prompt.text.slice(0, 200)}`,
         icon: <MessageSquareTextIcon className={ITEM_ICON_CLASS} />,
         run: async () => afterClose(() => applyPrompt(prompt, promptTarget.use)),
       });

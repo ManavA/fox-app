@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import { copySorted } from "@t3tools/shared/Array";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
+import { queueJoinGroups } from "@t3tools/shared/queuedRuns";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
@@ -62,6 +63,7 @@ export interface ThreadQueueWorkflowState {
   /** The active run is a compaction, so promoting a queued message stops it instead of steering. */
   readonly promoteSkipsCompaction: boolean;
   readonly canSendNow: boolean;
+  readonly joinableRunIds: ReadonlyArray<Run["id"]>;
 }
 
 export function resolveActiveThreadRun(projection: Pick<Projection, "runs">): Run | null {
@@ -309,6 +311,7 @@ export function deriveThreadQueueWorkflowState(
         (capabilities === undefined || canSteer)) ||
       (hasSteerableProviderTurn && canSteer),
     promoteSkipsCompaction,
+    joinableRunIds: queueJoinGroups(projection).flatMap((parts) => parts.map(({ run }) => run.id)),
   };
 }
 
@@ -333,23 +336,9 @@ function queueHeldWords(reason: string | undefined) {
   }
 }
 
-/** The waiting messages that one message can carry. The server keeps the others where they are. */
-export function joinableRunIds(
-  workflow: ThreadQueueWorkflowState | null,
-): ReadonlyArray<Run["id"]> {
-  const ids = (workflow?.queuedRuns ?? []).flatMap(({ run, message }) =>
-    message !== undefined &&
-    message.createdBy === "user" &&
-    message.scheduledTaskId === undefined &&
-    message.context?.guest === undefined &&
-    run.freshContext !== true &&
-    run.outputSchema === undefined &&
-    !isSlashCommand(message)
-      ? [run.id]
-      : [],
-  );
-  return ids.length < 2 ? [] : ids;
-}
+/** The waiting messages that the server can join. It keeps the others where they are. */
+export const joinableRunIds = (workflow: ThreadQueueWorkflowState | null) =>
+  workflow?.joinableRunIds ?? [];
 
 /** Where a message goes that is dropped on another place. Null appends. */
 export function queuedRunDrop(

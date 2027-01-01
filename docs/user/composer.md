@@ -109,7 +109,7 @@ Rewinding removes later messages from the active chat and provider history (requ
 
 Keep a message you send often. Choose **Save as prompt** under a sent message, or type `/save-prompt` in the message field. Give it a name, and choose whether it belongs to this project or to all projects.
 
-- Type `/` and its name to put it into your message. On web and desktop, the search field finds it too.
+- Type `/` and its name to put it into your message. Each row says where the prompt comes from. If one name is there twice, the prompt of this project comes first. On web and desktop, the search field finds it too.
 - Write a blank as a name in braces, such as `{file}`. Fox asks for it each time. A blank you leave empty stays as written.
 - **In the project's files** saves it as `.fox/prompts/<name>.md`. Commit that file to share the prompt with everyone who works on the project.
 - To use, change or remove prompts on web and desktop, open the attach menu and choose **Saved prompts**.

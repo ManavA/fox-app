@@ -1,19 +1,36 @@
 import type { PromptPlace } from "./promptDialogStore";
 
 export interface PromptTarget {
+  readonly field: HTMLElement | null;
   readonly place: PromptPlace;
   readonly readText: () => string;
   readonly use: (text: string) => void;
 }
 
-let target: PromptTarget | null = null;
+const targets = new Set<PromptTarget>();
+const usedAt = new WeakMap<HTMLElement, number>();
+let uses = 0;
 
-/** The message field on screen takes saved prompts from the search field here. */
+/** The message fields on screen take saved prompts from the search field here. */
 export function offerPromptTarget(offered: PromptTarget): () => void {
-  target = offered;
+  const { field } = offered;
+  const used = () => {
+    if (field !== null) usedAt.set(field, (uses += 1));
+  };
+  if (field?.contains(document.activeElement)) used();
+  field?.addEventListener("focusin", used);
+  targets.add(offered);
   return () => {
-    if (target === offered) target = null;
+    field?.removeEventListener("focusin", used);
+    targets.delete(offered);
   };
 }
 
-export const readPromptTarget = () => target;
+const lastUse = ({ field }: PromptTarget) => (field === null ? 0 : (usedAt.get(field) ?? 0));
+
+/** The field that had the focus last, else the newest one. */
+export const readPromptTarget = (): PromptTarget | null =>
+  [...targets].reduce<PromptTarget | null>(
+    (best, next) => (best === null || lastUse(next) >= lastUse(best) ? next : best),
+    null,
+  );

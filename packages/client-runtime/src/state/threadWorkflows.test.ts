@@ -1,3 +1,4 @@
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 import { RunId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
@@ -5,6 +6,7 @@ import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchest
 import {
   canForkProjectedAssistantItem,
   deriveThreadQueueWorkflowState,
+  joinableRunIds,
   resolveLatestMergeBackRun,
   queuedRunMoves,
   threadCanSteer,
@@ -125,6 +127,54 @@ describe("thread workflows", () => {
     } as unknown as OrchestrationV2ThreadProjection;
 
     expect(threadSupportsProviderHandoff(projection)).toBe(true);
+  });
+
+  it("offers one message only for waiting messages that the server can join", () => {
+    const joinable = (
+      waiting: ReadonlyArray<{ text: string; model?: string; createdBy?: string; files?: number }>,
+    ) =>
+      joinableRunIds(
+        deriveThreadQueueWorkflowState({
+          thread: { id: "thread" },
+          turnItems: [],
+          runs: waiting.map(({ model = "one" }, index) => ({
+            id: `run-${index}`,
+            status: "queued",
+            userMessageId: `message-${index}`,
+            ordinal: index + 1,
+            providerInstanceId: "codex",
+            modelSelection: { instanceId: "codex", model },
+          })),
+          messages: waiting.map(({ text, createdBy = "user", files = 0 }, index) => ({
+            id: `message-${index}`,
+            text,
+            createdBy,
+            attachments: Array.from({ length: files }, (_, file) => ({
+              type: "file",
+              id: `file-${index}-${file}`,
+              name: "a.txt",
+              mimeType: "text/plain",
+              sizeBytes: 1,
+            })),
+          })),
+          providerTurns: [],
+          providerThreads: [],
+          providerSessions: [],
+        } as never),
+      );
+    expect(joinable([{ text: "a" }, { text: "b" }])).toEqual(["run-0", "run-1"]);
+    expect(joinable([{ text: "a" }, { text: "/compact" }, { text: "b" }])).toEqual([]);
+    expect(joinable([{ text: "a" }, { text: "b", model: "two" }])).toEqual([]);
+    expect(
+      joinable([
+        { text: "a", files: 100 },
+        { text: "b", files: 1 },
+      ]),
+    ).toEqual([]);
+    expect(joinable([{ text: "a" }, { text: "b" }, { text: "/compact" }, { text: "c" }])).toEqual([
+      "run-0",
+      "run-1",
+    ]);
   });
 
   it("sorts queued messages and gates promotion from capabilities", () => {
@@ -324,6 +374,7 @@ describe("thread workflows", () => {
         {
           id: "provider-wake",
           status: "queued",
+          requestedAt: DateTime.makeUnsafe(0),
           userMessageId: "provider-wake",
           ordinal: 4,
           queuePosition: 3,
@@ -331,6 +382,7 @@ describe("thread workflows", () => {
         {
           id: "automatic",
           status: "queued",
+          requestedAt: DateTime.makeUnsafe(0),
           userMessageId: "message-automatic",
           ordinal: 2,
           queuePosition: 1,
@@ -338,6 +390,7 @@ describe("thread workflows", () => {
         {
           id: "visible",
           status: "queued",
+          requestedAt: DateTime.makeUnsafe(0),
           userMessageId: "message-visible",
           ordinal: 3,
           queuePosition: 2,

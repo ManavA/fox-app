@@ -25,7 +25,7 @@ it("offers to continue only runs it stopped that are still the last of their cha
   const interrupt = vi.fn(async ({ input }: { readonly input: { readonly threadId: string } }) =>
     input.threadId === "c" ? bad : ok,
   );
-  const { stopped, failed } = await stopThreads(running, interrupt);
+  const { stopped, failed } = await stopThreads(running, interrupt, () => running);
   expect(failed.map(({ id }) => id)).toEqual(["c"]);
   expect(
     continuableThreads(stopped, [
@@ -35,6 +35,23 @@ it("offers to continue only runs it stopped that are still the last of their cha
       thread("old", "interrupted"),
     ]).map(({ id }) => id),
   ).toEqual(["a"]);
+});
+
+it("remembers the run that it stopped, not the one from before the question", async () => {
+  let shells = [thread("a", "running", "first"), thread("b", "running", "first")];
+  const asked = shells;
+  shells = [thread("a", "running", "second"), thread("b", "running", "first")];
+  const { stopped } = await stopThreads(
+    asked,
+    async ({ input }) => {
+      // Its next message started while the stop was on its way.
+      if (input.threadId === "b") shells = [shells[0]!, thread("b", "interrupted", "second")];
+      return ok;
+    },
+    () => shells,
+  );
+  const now = [thread("a", "interrupted", "second"), thread("b", "interrupted", "second")];
+  expect(continuableThreads(stopped, now).map(({ id }) => id)).toEqual(["a", "b"]);
 });
 
 it("continues the run before the waiting messages, and names a chat that could not", async () => {

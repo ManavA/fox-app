@@ -52,7 +52,7 @@ export const SavedPromptRemoveInput = Schema.Struct({
 export type SavedPromptRemoveInput = typeof SavedPromptRemoveInput.Type;
 
 export class SavedPromptError extends Schema.TaggedError<SavedPromptError>()("SavedPromptError", {
-  reason: Schema.Literals(["no-project", "outside-project", "files"]),
+  reason: Schema.Literals(["no-project", "outside-project", "unreadable", "files"]),
   cause: Schema.optionalKey(Schema.Defect()),
 }) {
   override get message() {
@@ -61,6 +61,8 @@ export class SavedPromptError extends Schema.TaggedError<SavedPromptError>()("Sa
         return "This project has no folder on this computer.";
       case "outside-project":
         return "The prompts folder of this project leads outside the project.";
+      case "unreadable":
+        return "A file with this name is there, but it cannot be shown. Choose another name.";
       case "files":
         return "Fox could not read or change the saved prompts.";
     }

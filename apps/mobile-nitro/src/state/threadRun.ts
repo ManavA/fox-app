@@ -5,6 +5,8 @@ import {
   makeQueuedRunsAtom,
   resolveQueuedEditExit,
   withoutRemovedScreenshots,
+  QUEUED_MESSAGE_CHANGED,
+  queuedMessageChanged,
 } from "@t3tools/client-runtime/queued-run-edit";
 import { resumeThread } from "@t3tools/client-runtime/state/resume-thread";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -284,6 +286,8 @@ export interface QueuedRunEdit {
   readonly runId: RunId;
   readonly messageId: MessageId;
   readonly originalText: string;
+  /** The message as the server had it. Absent when that is not known any more. */
+  readonly expectedText?: string | undefined;
   /** Includes files whose chips the user deleted; read `keptQueuedEditAttachments` instead. */
   readonly existingAttachments: ReadonlyArray<ChatAttachment>;
   readonly context?: OrchestrationMessageContext | undefined;
@@ -575,6 +579,7 @@ export async function saveQueuedRunEdit(
     input: {
       threadId: ref.threadId,
       runId: edit.runId,
+      expectedText: edit.expectedText,
       text: restoreAttachmentOnlyBootstrapPrompt(trimMessageText(text), attachments.length > 0),
       ...(edit.followsThreadSelection ? {} : { modelSelection: edit.modelSelection }),
       edit: {
@@ -601,7 +606,9 @@ export async function saveQueuedRunEdit(
     if (finish(true)) discardEditDraft(ref, edit.runId);
     return null;
   }
-  return finish(false)
-    ? mNow(msg("It may have already started. Your edit is still in the composer."))
-    : null;
+  if (!finish(false)) return null;
+  const thread = appAtomRegistry.get(environmentThreadDetails.quietThreadAtom(ref));
+  return queuedMessageChanged(thread?.projection, edit)
+    ? mNow(QUEUED_MESSAGE_CHANGED)
+    : mNow(msg("It may have already started. Your edit is still in the composer."));
 }

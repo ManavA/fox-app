@@ -3379,6 +3379,7 @@
     ]
   ],
   "fdd298e5952bda51": "Odpowiedz na pytanie, aby edytować wiadomości w kolejce",
+  "01084bd3a70f95c0": "Ta wiadomość zmieniła się w innym oknie. Twoja edycja jest nadal w polu wiadomości. Aby kontynuować, skopiuj ją, anuluj edycję i otwórz wiadomość ponownie.",
   "84207cfdd492fd97": "Kontekst, bez kodu",
   "ea21c65daf87e2cb": "Podaj nazwę tego widoku.",
   "e904762129dd1de6": ["Użyj co najwyżej ", ["max"], " znaków."],
@@ -4515,6 +4516,9 @@
   "9d1c4dad34ae22ed": ["Środowisko ", ["environmentId"], " jest offline."],
   "8e265f7a80a622e6": ["Środowisko ", ["environmentId"], " jest zablokowane."],
   "406e41b5a27470f1": ["Środowisko ", ["environmentId"], " nie jest połączone."],
+  "9df697d5f989cd8f": "Ten projekt",
+  "f213c3a0c6753a6b": "Pliki projektu",
+  "b64401edcf344e9b": "Projekt ma plik o tej nazwie, którego nie można tu wyświetlić. Wybierz inną nazwę.",
   "8b6f28b6cd3d5408": ["Tylko w ", ["project"]],
   "654dcd6184e42162": "We wszystkich projektach",
   "318aeb2b8aa322aa": "W plikach projektu, do udostępnienia przez Git",

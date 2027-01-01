@@ -401,6 +401,8 @@ export const Thread = {
       readonly text: string;
       readonly modelSelection?: ModelSelection;
       readonly attachments?: ReadonlyArray<ChatAttachment>;
+      /** What the window that edits saw. */
+      readonly expectedText?: string;
     },
   ): CommandBuilder => ({
     _tag: "CommandBuilder",
@@ -417,6 +419,7 @@ export const Thread = {
         threadId: tid,
         runId,
         text: input.text,
+        ...(input.expectedText === undefined ? {} : { expectedText: input.expectedText }),
         ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
         ...(input.attachments === undefined ? {} : { attachments: [...input.attachments] }),
       };

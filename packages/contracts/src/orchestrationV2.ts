@@ -4338,6 +4338,8 @@ export const OrchestrationV2Command = Schema.Union([
     threadId: ThreadId,
     runId: RunId,
     text: Schema.String,
+    /** The text when the edit began. Another window may have joined or changed it since. */
+    expectedText: Schema.optional(Schema.String),
     // Replaces all attachments; absent preserves them for older clients editing text.
     attachments: Schema.optional(Schema.Array(ChatAttachment)),
   }),

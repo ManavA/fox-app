@@ -44,6 +44,7 @@ import type { SavedPrompt } from "@t3tools/contracts/savedPrompts";
 import {
   fillPromptByAsking,
   matchSavedPrompts,
+  SAVED_PROMPT_PLACES,
 } from "@t3tools/client-runtime/state/saved-prompt-questions";
 import {
   offersSavedPrompts,
@@ -419,7 +420,7 @@ function slashItems(input: {
       type: "prompt",
       prompt,
       label: `/${prompt.name}`,
-      description: prompt.text,
+      description: `${input.resolve(SAVED_PROMPT_PLACES[prompt.place])} · ${prompt.text}`,
     }),
   );
   return dedupeSlashMenuItems([...items, ...prompts, ...ranked]);

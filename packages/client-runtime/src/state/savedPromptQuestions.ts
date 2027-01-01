@@ -1,13 +1,19 @@
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
-import type {
-  SavedPrompt,
-  SavedPromptPlace,
-  SavedPromptSaveInput,
-  SavedPromptSaveResult,
+import {
+  type SavedPrompt,
+  SavedPromptError,
+  type SavedPromptPlace,
+  type SavedPromptSaveInput,
+  type SavedPromptSaveResult,
 } from "@t3tools/contracts/savedPrompts";
 import { fillPromptBlanks, promptBlanks, toPromptName } from "@t3tools/shared/promptBlanks";
 import { foldSearchText } from "@t3tools/shared/path";
+import * as Schema from "effect/Schema";
 import { msg, mSource } from "gt-i18n";
+
+import { type AtomCommandResult, squashAtomCommandFailure } from "./runtime.ts";
+
+const isSavedPromptError = Schema.is(SavedPromptError);
 
 /** The dialogs of a phone. Undefined means the person cancelled. */
 export interface PromptQuestions {
@@ -19,6 +25,28 @@ export interface PromptQuestions {
   readonly choose: (title: string, options: ReadonlyArray<string>) => Promise<number | undefined>;
   readonly confirm: (title: string, message: string, confirmText: string) => Promise<boolean>;
   readonly tell: (title: string) => void;
+}
+
+/** Where a saved prompt comes from, as the lists name it. */
+export const SAVED_PROMPT_PLACES: Readonly<Record<SavedPromptPlace, string>> = {
+  project: msg("This project"),
+  shared: msg("Project files"),
+  all: msg("All projects"),
+};
+
+/** Why the server kept a prompt out. */
+export function savedPromptProblem(
+  failed: Extract<AtomCommandResult<unknown, unknown>, { readonly _tag: "Failure" }>,
+  m: typeof mSource = mSource,
+): string {
+  const error = squashAtomCommandFailure(failed);
+  return isSavedPromptError(error) && error.reason === "unreadable"
+    ? m(
+        msg(
+          "The project has a file with this name that cannot be shown here. Choose another name.",
+        ),
+      )
+    : m(msg("The prompt was not saved. Check the connection and try again."));
 }
 
 /** Those whose name or text holds the query, names first. */
@@ -46,7 +74,7 @@ export async function fillPromptByAsking(
   for (const blank of promptBlanks(prompt.text)) {
     const answer = await questions.askText({
       title: blank,
-      message: `/${prompt.name}`,
+      message: `/${prompt.name} · ${m(SAVED_PROMPT_PLACES[prompt.place])}`,
       confirmText: m(msg("Continue")),
     });
     if (answer === undefined) return undefined;
@@ -63,8 +91,7 @@ export async function savePromptByAsking(
     readonly projectTitle: string;
   },
   questions: PromptQuestions,
-  /** Undefined when the server could not save it. */
-  save: (input: SavedPromptSaveInput) => Promise<SavedPromptSaveResult | undefined>,
+  save: (input: SavedPromptSaveInput) => Promise<AtomCommandResult<SavedPromptSaveResult, unknown>>,
   m: typeof mSource = mSource,
 ): Promise<void> {
   const typed = await questions.askText({
@@ -88,18 +115,21 @@ export async function savePromptByAsking(
   const prompt: SavedPrompt = { name, text: input.text, place };
   const { projectId } = input;
   let result = await save({ projectId, prompt, replaces: null });
-  if (result?._tag === "Exists") {
+  if (result._tag === "Success" && result.value._tag === "Exists") {
+    const { text } = result.value;
     const replace = await questions.confirm(
       m(msg`/${{ name }} is there already with this text:`),
-      result.text.slice(0, 500),
+      text.slice(0, 500),
       m(msg("Replace")),
     );
     if (!replace) return;
-    result = await save({ projectId, prompt, replaces: result.text });
+    result = await save({ projectId, prompt, replaces: text });
   }
   questions.tell(
-    result?._tag === "Saved"
-      ? m(msg`Saved as /${{ name }}`)
-      : m(msg("The prompt was not saved. Check the connection and try again.")),
+    result._tag === "Failure"
+      ? savedPromptProblem(result, m)
+      : result.value._tag === "Saved"
+        ? m(msg`Saved as /${{ name }}`)
+        : m(msg("The prompt was not saved. Check the connection and try again.")),
   );
 }

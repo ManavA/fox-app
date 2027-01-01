@@ -59,7 +59,11 @@ export async function stopEverything(): Promise<void> {
   const question = bulkQuestion("stop", running, m);
   const confirmed = await ask(question, m(msg("Stop")), true);
   if (!confirmed) return;
-  const { stopped, failed } = await stopThreads(running, command(threadEnvironment.interruptTurn));
+  const { stopped, failed } = await stopThreads(
+    running,
+    command(threadEnvironment.interruptTurn),
+    () => appAtomRegistry.get(environmentThreadShells.threadShellsAtom),
+  );
   appAtomRegistry.set(stoppedRunsAtom, [...appAtomRegistry.get(stoppedRunsAtom), ...stopped]);
   if (failed.length > 0) Dialog.alert(m(msg`Could not stop ${{ names: names(failed) }}`), "");
 }

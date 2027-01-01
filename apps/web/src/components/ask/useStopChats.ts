@@ -46,7 +46,9 @@ export function useStopChats() {
       confirmLabel: gt`Stop`,
     });
     if (!confirmed) return;
-    const { stopped, failed } = await stopThreads(running, interrupt);
+    const { stopped, failed } = await stopThreads(running, interrupt, () =>
+      appAtomRegistry.get(environmentThreadShells.threadShellsAtom),
+    );
     setStopped((before) => [...before, ...stopped]);
     if (failed.length > 0) {
       toastManager.add({

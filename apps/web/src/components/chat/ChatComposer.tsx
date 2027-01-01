@@ -4416,12 +4416,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     return inserted;
   };
   const insertComposerTextAtEndStable = useStableCallback(insertComposerTextAtEnd);
+  const insertSavedPrompt = useStableCallback((text: string) =>
+    insertComposerTextAtEnd(text, { ensureLeadingBoundary: true }),
+  );
   const openSavedPrompts = useStableCallback(() =>
     openPromptDialog({
       kind: "list",
       place: { environmentId, projectId: activeProjectId },
       text: promptRef.current,
-      onUse: insertComposerTextAtEndStable,
+      onUse: insertSavedPrompt,
     }),
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this message field for saved prompts picked in the search field while it is mounted
@@ -4429,12 +4432,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     () =>
       promptsOffered
         ? offerPromptTarget({
+            field: composerFormRef.current,
             place: { environmentId, projectId: activeProjectId },
             readText: () => promptRef.current,
-            use: insertComposerTextAtEndStable,
+            use: insertSavedPrompt,
           })
         : undefined,
-    [promptsOffered, environmentId, activeProjectId, promptRef, insertComposerTextAtEndStable],
+    [promptsOffered, environmentId, activeProjectId, promptRef, insertSavedPrompt],
   );
 
   const insertComposerFolders = async (

@@ -16141,6 +16141,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: "A guest's message cannot be edited. Cancel it instead.",
       });
     }
+    // A joined message holds others that a writer who does not say what it saw may not know of.
+    if (
+      command.expectedText === undefined
+        ? queuedRun.joinedFrom !== undefined
+        : command.expectedText !== queuedMessage.text
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "This message changed in another window. Open it again to edit it.",
+      });
+    }
     const text = command.keepContextLinks
       ? withQueuedContextLinks(command, queuedMessage)
       : command.text;
