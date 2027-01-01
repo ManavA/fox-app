@@ -981,8 +981,15 @@ export const closeTailscaleServe = (input: {
   closeOwnServeRoute(input.servePort, { host: "127.0.0.1", port: input.localPort }).pipe(
     Effect.timeout("20 seconds"),
     Effect.retry({ times: 2, schedule: Schedule.spaced("5 seconds") }),
+    Effect.as(true),
     Effect.catch((cause) =>
-      Effect.logWarning("Failed to disable Tailscale Serve", { cause, servePort: input.servePort }),
+      Effect.as(
+        Effect.logWarning("Failed to disable Tailscale Serve", {
+          cause,
+          servePort: input.servePort,
+        }),
+        false,
+      ),
     ),
   );
 

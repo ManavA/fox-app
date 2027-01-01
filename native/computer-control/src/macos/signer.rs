@@ -76,13 +76,13 @@ pub fn of(pid: u32) -> Option<(String, String)> {
     Some((text(&information, team)?, text(&information, id)?))
 }
 
-/// Whether macOS knows it as an app with windows. A program without them is not one, and macOS may
-/// hide how another program was started.
+/// Whether macOS knows it as an app that can have windows, with or without an icon in the Dock. The
+/// same program run as node is not one.
 pub fn is_app(pid: u32) -> bool {
     i32::try_from(pid)
         .ok()
         .and_then(NSRunningApplication::runningApplicationWithProcessIdentifier)
-        .is_some_and(|app| app.activationPolicy() == NSApplicationActivationPolicy::Regular)
+        .is_some_and(|app| app.activationPolicy() != NSApplicationActivationPolicy::Prohibited)
 }
 
 /// The arguments and the environment that the program got at its start.

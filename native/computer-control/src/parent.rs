@@ -120,7 +120,9 @@ pub fn is_fox_app() -> bool {
         && crate::platform::signer::arguments(pid).is_some_and(|args| !runs_as_node(&args))
         && signed_alike(
             crate::platform::signer::own_team().as_deref(),
-            signer.as_ref().map(|(team, id)| (team.as_str(), id.as_str())),
+            signer
+                .as_ref()
+                .map(|(team, id)| (team.as_str(), id.as_str())),
         )
 }
 
@@ -197,6 +199,97 @@ mod tests {
         assert!(signed_alike(Some("T"), Some(("T", "com.foxapp.native"))));
         for other in [None, Some(("U", "com.foxapp.native")), Some(("T", "node"))] {
             assert!(!signed_alike(Some("T"), other));
+        }
+    }
+
+    /// Runs this test program in the places of a built Fox, as the app and as its helper.
+    #[cfg(target_os = "macos")]
+    mod built {
+        use objc2::MainThreadMarker;
+        use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
+        use std::path::Path;
+        use std::process::Command;
+
+        const ROLE: &str = "FOX_TEST_ROLE";
+        const HELPER: &str = "FOX_TEST_HELPER";
+
+        fn role(program: &Path, name: &str, helper: &Path) -> Command {
+            let mut command = Command::new(program);
+            command
+                .env(ROLE, name)
+                .env(HELPER, helper)
+                .env_remove("ELECTRON_RUN_AS_NODE");
+            command
+        }
+
+        fn answer(command: &mut Command) -> bool {
+            let output = command.output().unwrap();
+            match output.stdout.as_slice() {
+                b"yes" => true,
+                b"no" => false,
+                _ => panic!("{command:?}: {output:?}"),
+            }
+        }
+
+        /// AppKit needs the main thread, and a test does not run there.
+        extern "C" fn play() {
+            let Ok(name) = std::env::var(ROLE) else {
+                return;
+            };
+            if name == "app" {
+                // Without a window or an icon in the Dock.
+                let app = NSApplication::sharedApplication(MainThreadMarker::new().unwrap());
+                app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+                app.finishLaunching();
+            }
+            let yes = if name == "helper" {
+                super::super::is_fox_app()
+            } else {
+                let helper = std::env::var_os(HELPER).unwrap();
+                answer(&mut role(helper.as_ref(), "helper", helper.as_ref()))
+            };
+            print!("{}", if yes { "yes" } else { "no" });
+            std::process::exit(0);
+        }
+
+        #[used]
+        #[unsafe(link_section = "__DATA,__mod_init_func")]
+        static PLAY: extern "C" fn() = play;
+
+        #[test]
+        fn only_the_app_itself_starts_the_helper() {
+            let home = std::env::temp_dir().join(format!("fox-layout-{}", std::process::id()));
+            let contents = home.join("Fox.app/Contents");
+            let put = |place: &str| {
+                let to = contents.join(place);
+                std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+                std::fs::copy(std::env::current_exe().unwrap(), &to).unwrap();
+                to
+            };
+            let app = put("MacOS/Fox");
+            let helper = put("Resources/computer-control/t3-computer-control");
+            let part = put("Frameworks/Fox Helper.app/Contents/MacOS/Fox Helper");
+            let node = put("Resources/engine/bin/node");
+            let lower = |path: &Path| {
+                let rest = path.strip_prefix(&home).unwrap().to_str().unwrap();
+                home.join(rest.to_lowercase())
+            };
+
+            let accepted = answer(&mut role(&app, "app", &helper));
+            // The case of a name does not matter on the disk of a Mac, unless it was made so.
+            let other_case =
+                !lower(&app).exists() || answer(&mut role(&lower(&app), "app", &lower(&helper)));
+            let run_as_node = ["1", ""]
+                .map(|value| answer(role(&app, "app", &helper).env("ELECTRON_RUN_AS_NODE", value)));
+            let without_app = answer(&mut role(&app, "node", &helper));
+            let others = [&part, &node].map(|other| answer(&mut role(other, "app", &helper)));
+            let outside = answer(&mut role(&std::env::current_exe().unwrap(), "app", &helper));
+            std::fs::remove_dir_all(&home).unwrap();
+
+            assert!(accepted && other_case);
+            assert_eq!(run_as_node, [false; 2]);
+            assert!(!without_app && !outside);
+            assert_eq!(others, [false; 2]);
         }
     }
 }

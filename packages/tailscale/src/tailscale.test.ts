@@ -612,8 +612,13 @@ describe("tailscale", () => {
     Effect.gen(function* () {
       const { state, layer } = layerEmptyServePort({});
       state.currentRoot = root;
-      yield* closeTailscaleServe({ localPort: 3773, servePort: 8443 }).pipe(Effect.provide(layer));
+      const close = closeTailscaleServe({ localPort: 3773, servePort: 8443 });
+      assert.isTrue(yield* close.pipe(Effect.provide(layer)));
       assert.equal(state.currentRoot, left);
+      const broken = layerEmptyServePort({ failServeStatus: () => true }).layer;
+      const trying = yield* close.pipe(Effect.provide(broken), Effect.forkChild);
+      yield* TestClock.adjust("2 minutes");
+      assert.isFalse(yield* Fiber.join(trying));
     }),
   );
 

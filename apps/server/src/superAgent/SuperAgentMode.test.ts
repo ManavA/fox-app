@@ -212,3 +212,16 @@ it.effect("a yes counts when the page that asked is gone", () =>
     expect(yield* mode.active).toBe(true);
   }).pipe(Effect.scoped),
 );
+
+it.effect("an off of the desktop app counts at once, and its later yes counts again", () =>
+  Effect.gen(function* () {
+    const { mode, events, files } = yield* setup({ kept: true });
+    expect(yield* mode.active).toBe(true);
+    files.add("/state/super-agent-off");
+    yield* PubSub.publish(events, { type: "superAgent", on: false, asked: false });
+    yield* Effect.yieldNow;
+    expect(yield* mode.active).toBe(false);
+    expect((yield* mode.turnOn).on).toBe(true);
+    expect(files.size).toBe(0);
+  }).pipe(Effect.scoped),
+);
