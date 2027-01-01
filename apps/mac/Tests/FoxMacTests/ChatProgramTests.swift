@@ -178,4 +178,18 @@ import Testing
       try await client.openProgram("chat-3", model: nil, size: .init(cols: 90, rows: 30))
     }
   }
+
+  @Test func aLostConnectionLeavesTheProgramOpen() async throws {
+    let box = try await started()
+    defer { box.window.close() }
+    try Self.open(box)
+    var said = [String]()
+    box.chat.report = { said.append($0) }
+    let view = try #require(box.chat.program)
+    view.terminal.onError?(FoxClientError.disconnected)
+    #expect(!view.ended && view.again.isHidden && said.count == 1)
+    #expect(box.chat.asksBeforeReturn)
+    view.terminal.onError?(FoxClientError.rejected("RPC"))
+    #expect(view.ended)
+  }
 }

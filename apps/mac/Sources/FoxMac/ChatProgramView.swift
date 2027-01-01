@@ -178,9 +178,11 @@ extension Conversation {
       if code == 0 { removeProgram() } else { view.end() }
       refreshNotice()
     }
-    terminal.onError = { [weak self, weak view] _ in
+    terminal.onError = { [weak self, weak view] error in
       guard let self, let view, view === program, !changingProgram else { return }
-      view.end()
+      // Only these two say that the program is gone. Others, such as a lost connection, leave it running.
+      if [.rejected("Terminal startup"), .rejected("RPC")].contains(error as? FoxClientError) { view.end() }
+      else { report?(error.localizedDescription) }
     }
     view.frame = bounds
     view.layoutSubtreeIfNeeded()
