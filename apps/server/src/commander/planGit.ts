@@ -188,9 +188,12 @@ export const makePlanGit = Effect.gen(function* () {
       Effect.gen(function* () {
         const prefix = yield* line(folder, ["rev-parse", "--show-prefix"]);
         yield* removeCopy(folder, copy);
-        yield* fs
-          .makeDirectory(path.dirname(copy), { recursive: true })
-          .pipe(Effect.mapError((error) => fail("git", error.message)));
+        // Another project of the run can remove the empty folder of the run at the same moment.
+        // With the copy's own folder in it, it stays.
+        yield* fs.makeDirectory(copy, { recursive: true }).pipe(
+          Effect.retry({ times: 20 }),
+          Effect.mapError((error) => fail("git", error.message)),
+        );
         yield* execute(folder, ["worktree", "add", "--force", "--detach", copy, commit]).pipe(
           Effect.onError(() => removeCopy(folder, copy)),
         );
