@@ -182,3 +182,59 @@ private func command(_ id: String, _ text: String, _ exit: Int) -> ChatMessage {
     #expect(wire["observedAt"]?.string?.hasSuffix("Z") == true)
   }
 }
+
+#if FOX_STORE
+@MainActor private final class QuietProjectSettings: SettingsWindow {
+  private(set) var presented = false
+  override func present(over parent: NSWindow) { presented = true }
+}
+
+@MainActor private final class StoreBrowserRequest: WKWebView {
+  private(set) var requested: [URL] = []
+  override func load(_ request: URLRequest) -> WKNavigation? {
+    if let url = request.url { requested.append(url) }
+    return nil
+  }
+}
+
+@Test @MainActor func storeProjectMenuOpensItsNativeProjectSettings() throws {
+  let app = Application(server: FixtureServer(), live: false)
+  defer { app.main.close() }
+  let workspace = app.workspace
+  app.main.contentView = NSView()
+  let project = Project(id: "trail", name: "Trail Map", path: "/sample/trail-map",
+    repositoryKey: "example.com/sample/trail-map")
+  let other = Project(id: "notes", name: "Notes", path: "/sample/notes")
+  app.homeShell = .init(projects: [other, project])
+  app.mergeComputers()
+  let settings = QuietProjectSettings(workspace)
+  defer { settings.close() }
+  app.preferences = settings
+  let item = try #require(workspace.sidebarProjectMenu(project).item(withTitle: "Project settings") as? ChatMenuItem)
+  item.invokeChatAction()
+  #expect(settings.presented)
+  #expect(settings.settings.page == .projects)
+  #expect(settings.settings.projectSettings.group == project.repositoryKey)
+}
+
+@Test @MainActor func storeBrowserAcceptsSearchTermsAndKeepsLocalAddressesLocal() throws {
+  var preferences = Preferences()
+  preferences.browserSearchEngine = .duckduckgo
+  let browser = Browser(Style(preferences))
+  browser.allowsChatPreview = true
+  let probe = StoreBrowserRequest(frame: .zero, configuration: WKWebViewConfiguration())
+  browser.page = probe
+  browser.address.stringValue = "mountain trail signs"
+  browser.loadPage()
+  let search = try #require(probe.requested.last)
+  #expect(search.host == "duckduckgo.com" && search.scheme == "https")
+  #expect(URLComponents(url: search, resolvingAgainstBaseURL: false)?.queryItems?.first?.value == "mountain trail signs")
+
+  browser.address.stringValue = "http://localhost:5173"
+  browser.loadPage()
+  #expect(probe.requested.last?.absoluteString == "http://localhost:5173")
+  browser.address.stringValue = "file:///sample/notes.txt"
+  browser.loadPage()
+  #expect(probe.requested.count == 2)
+}
+#endif

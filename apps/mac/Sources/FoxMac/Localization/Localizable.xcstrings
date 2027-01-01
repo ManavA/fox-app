@@ -65725,6 +65725,20 @@
       "sv": {"stringUnit": {"state": "translated", "value": "Förhandsvisningen stängdes oväntat. Läs in den igen."}},
       "es": {"stringUnit": {"state": "translated", "value": "La vista previa se cerró inesperadamente. Vuelve a cargarla."}}
     } },
+    "Search or enter URL": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Suchen oder URL eingeben" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Busca o introduce una URL" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Rechercher ou saisir une URL" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "検索または URL を入力" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "검색어 또는 URL 입력" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Wyszukaj lub wpisz adres URL" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Pesquise ou digite uma URL" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Поиск или URL" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Sök eller ange URL" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "搜索或输入 URL" } }
+      }
+    },
     "Enter a web address to begin": { "localizations": {
       "zh": {"stringUnit": {"state": "translated", "value": "输入网址以开始"}},
       "ja": {"stringUnit": {"state": "translated", "value": "Web アドレスを入力してください"}},
