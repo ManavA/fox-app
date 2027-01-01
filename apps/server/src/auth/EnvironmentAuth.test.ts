@@ -1,3 +1,5 @@
+import * as PlanStore from "../commander/PlanStore.ts";
+import * as SqlClient from "effect/sql/SqlClient";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as DecisionEngine from "../decisionEngine/DecisionEngine.ts";
@@ -219,6 +221,60 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         }
       }).pipe(
         Effect.provide(layerEnvironmentAuth({ desktopBootstrapToken: "desktop-bootstrap-token" })),
+      ),
+    );
+
+    it.effect("revoking a device's newest sign-in ends its right to approve plans", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const store = yield* PlanStore.PlanStore;
+        const sql = yield* SqlClient.SqlClient;
+        const signIn = Effect.fnUntraced(function* () {
+          const { credential } = yield* serverAuth.createPairingLink({
+            subject: EnvironmentAuth.COMMAND_PAIRING_SUBJECT,
+          });
+          const { access_token } = yield* serverAuth.exchangeBootstrapCredentialForAccessToken(
+            credential,
+            undefined,
+            requestMetadata,
+            { proofKeyThumbprint: "phone" },
+          );
+          const [row] = yield* sql<{ readonly id: AuthSessionId }>`
+            SELECT session_id AS id FROM auth_sessions ORDER BY rowid DESC LIMIT 1
+          `;
+          expect(access_token).not.toBe("");
+          return row!.id;
+        });
+        const first = yield* signIn();
+        yield* store.allow({ sessionId: first, proofKey: "phone", label: "Phone" });
+        yield* sql`UPDATE auth_sessions SET expires_at = '2000-01-01T00:00:00.000Z'`;
+        const second = yield* signIn();
+        expect(yield* store.isAllowed(second, "phone")).toBe(true);
+        const host = yield* serverAuth.issueSession({ label: "Owner" });
+        expect(yield* serverAuth.revokeClientSession(host.sessionId, second)).toBe(true);
+        expect(yield* store.isAllowed(yield* signIn(), "phone")).toBe(false);
+      }).pipe(Effect.provide(PlanStore.layer.pipe(Layer.provideMerge(layerEnvironmentAuth())))),
+    );
+
+    it.effect("takes no server that an agent started for the Fox window", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const { access_token } = yield* serverAuth.exchangeBootstrapCredentialForAccessToken(
+          "chosen-by-the-agent",
+          undefined,
+          requestMetadata,
+        );
+        const session = yield* serverAuth.authenticateHttpRequest(makeBearerRequest(access_token));
+        expect(EnvironmentAuth.isFoxWindow(session)).toBe(false);
+        expect(EnvironmentAuth.mayApprovePlans(session)).toBe(false);
+        expect(EnvironmentAuth.isPersonsClient(session)).toBe(true);
+      }).pipe(
+        Effect.provide(
+          layerEnvironmentAuth({
+            desktopBootstrapToken: "chosen-by-the-agent",
+            startedByAgent: true,
+          }),
+        ),
       ),
     );
 

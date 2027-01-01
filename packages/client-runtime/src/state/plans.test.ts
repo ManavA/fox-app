@@ -61,18 +61,25 @@ it("asks again for a version that nobody turned on", () => {
   expect(planNeedsApproval(plan({ state: "draft", approved: null }))).toBe(true);
 });
 
-it("keeps the other results of a change when one project is done later", () => {
+it("shows the newest result of each project, whatever run it came from", () => {
   const app = (name: string, status: PlanAppResult["status"]) =>
     ({ project: ProjectId.make(name), status }) as PlanAppResult;
-  const older = { ...run("run", "ended"), to: "a", apps: [app("gone", "passed")] };
   const first = {
     ...run("run", "ended"),
-    apps: [app("shop", "failed"), app("reports", "unreachable"), app("billing", "passed")],
+    apps: [app("shop", "passed"), app("reports", "unreachable"), app("left-out", "passed")],
   };
-  const later = { ...run("run", "ended"), apps: [app("reports", "passed")] };
+  const later = { ...run("run", "ended"), apps: [app("reports", "unchanged")] };
+  const body = {
+    ...plan({}).body,
+    apps: [app("shop", "passed"), app("reports", "passed")],
+  } as unknown as Plan["body"];
   const shown = (runs: PlanRun[]) =>
-    planResults(plan({ runs })).map(({ project, status }) => `${project} ${status}`);
-  expect(shown([later, first, older])).toEqual(["shop failed", "reports passed", "billing passed"]);
-  expect(shown([{ ...later, kind: "try" }, first])).toEqual(["reports passed"]);
+    planResults(plan({ runs, body })).map(({ project, status }) => `${project} ${status}`);
+  const both = ["shop passed", "reports unchanged"];
+  expect(shown([later, first])).toEqual(both);
+  // Turned on as a new version before it came back, or after a commit that was passed over.
+  expect(shown([{ ...later, version: 2 }, first])).toEqual(both);
+  expect(shown([{ ...later, to: "c" }, first])).toEqual(both);
+  expect(shown([{ ...later, kind: "try" }, first])).toEqual(["reports unchanged"]);
   expect(shown([])).toEqual([]);
 });

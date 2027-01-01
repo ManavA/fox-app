@@ -34,6 +34,7 @@ export function usePlanLabels() {
     "other-commit": gt`The agent named another commit than the one in its folder copy.`,
     uncommitted: gt`The agent left changes that are not committed.`,
     "not-based": gt`The commit does not build on the project as it was.`,
+    moved: gt`The project has another folder now. Turn the plan on again to use it.`,
     git: gt`Git reported a problem.`,
     stopped: gt`The run was stopped before this project was done.`,
   } satisfies Record<PlanProblem, string>;

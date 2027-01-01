@@ -354,6 +354,7 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
         },
         Option.some("Debug"),
       ).pipe(
+        Effect.provideService(HostProcess.Environment, {}),
         Effect.provide(
           Layer.mergeAll(
             ConfigProvider.layer(
@@ -715,6 +716,27 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
         });
         expect(resolved.otlpLogsVariable).toBeUndefined();
       }),
+  );
+
+  it.effect.each([
+    { environment: {}, startedByAgent: undefined },
+    { environment: { CODEX_THREAD_ID: "thread" }, startedByAgent: true },
+  ])("says when an agent brought the desktop secret: $startedByAgent", (given) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-agent-desktop-" });
+      const fd = yield* openBootstrapFd(makeDesktopBootstrap({}));
+      const resolved = yield* resolveServerConfig(
+        { ...minimalWebFlags(baseDir), mode: Option.some("desktop"), bootstrapFd: Option.some(fd) },
+        Option.none(),
+      ).pipe(
+        Effect.provideService(HostProcess.Environment, given.environment),
+        Effect.provide(
+          Layer.merge(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })), NetService.layer),
+        ),
+      );
+      expect(resolved.startedByAgent).toBe(given.startedByAgent);
+    }),
   );
 
   it.effect("listens on private networks per T3CODE_LAN, else under the service launcher", () =>

@@ -23,7 +23,12 @@ export function planView(plan: Plan, workflows = true): PlanView {
 }
 
 export const planProblem = ({ state, look }: Plan) =>
-  state === "on" && look !== null && look.misses >= MISSES_TO_TELL ? look.problem : null;
+  state === "on" &&
+  look !== null &&
+  // A folder that moved does not come back by itself.
+  (look.misses >= MISSES_TO_TELL || look.problem === "moved")
+    ? look.problem
+    : null;
 
 const CHECKED: ReadonlySet<PlanAppStatus> = new Set(["passed", "unchanged"]);
 /** How many apps need no look. A pass with changed tests is not one of them. */
@@ -31,18 +36,23 @@ export const planPassed = (apps: ReadonlyArray<PlanAppResult>) =>
   apps.filter(({ status }) => CHECKED.has(status)).length;
 
 /**
- * The results of the newest change. A project that was away gets a later run of its own, which
- * must not hide how the others ended.
+ * The newest result of each project. A later run of a part of them must not hide how the others
+ * ended.
  */
-export function planResults({ runs }: Plan): ReadonlyArray<PlanAppResult> {
+export function planResults({ runs, body }: Plan): ReadonlyArray<PlanAppResult> {
   const newest = runs[0];
   if (newest === undefined || newest.kind === "try") return newest?.apps ?? [];
-  const results = new Map<string, PlanAppResult>();
-  const same = runs.filter(
-    ({ kind, to, version }) => kind === "run" && to === newest.to && version === newest.version,
+  const results = new Map(newest.apps.map((app) => [app.project, app]));
+  const wanted = body.apps.map(({ project }) => project);
+  for (const run of runs) {
+    if (run.kind === "try") continue;
+    for (const app of run.apps) {
+      if (wanted.includes(app.project) && !results.has(app.project)) results.set(app.project, app);
+    }
+  }
+  return [...results.values()].sort(
+    (one, other) => wanted.indexOf(one.project) - wanted.indexOf(other.project),
   );
-  for (const run of same.reverse()) for (const app of run.apps) results.set(app.project, app);
-  return [...results.values()];
 }
 
 /** What the newest version still waits for. */

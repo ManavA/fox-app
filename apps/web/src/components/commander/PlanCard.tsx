@@ -251,9 +251,11 @@ function PlanNotes({ plan }: { readonly plan: Plan }) {
       : null,
     problem === "no-branch"
       ? gt`The branch ${{ branch: plan.body.when.branch }} is gone. Fox looks again each minute.`
-      : problem !== null
-        ? gt`Fox cannot read the branch ${{ branch: plan.body.when.branch }} now. It tries again each minute.`
-        : null,
+      : problem === "moved"
+        ? gt`The project whose branch starts the plan has another folder now. Turn the plan on again to use it.`
+        : problem !== null
+          ? gt`Fox cannot read the branch ${{ branch: plan.body.when.branch }} now. It tries again each minute.`
+          : null,
     plan.state === "on" && plan.look?.held === true
       ? gt`A change waits, because the runs of the last 24 hours are used up.`
       : null,

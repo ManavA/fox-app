@@ -161,6 +161,7 @@ export interface AuthenticatedSession {
 /** Desktop, a paired phone or browser, and the hosted app. A token from the command line is none. */
 const PERSON_SUBJECTS: ReadonlySet<string> = new Set([
   "desktop-bootstrap",
+  PairingGrantStore.AGENT_DESKTOP_SUBJECT,
   PAIRING_LINK_SUBJECT,
   PERSON_PAIRING_SUBJECT,
   COMMAND_PAIRING_SUBJECT,
@@ -169,7 +170,7 @@ const PERSON_SUBJECTS: ReadonlySet<string> = new Set([
   DEV_TOKEN_CHILD_SUBJECT,
 ]);
 /**
- * Sign-ins that only the person can have started: the Fox window, whose secret no command prints,
+ * Sign-ins of the person: the Fox window, unless an agent started its server with its own secret,
  * and links made in it or in an app it let in. For every other one an agent may have run the command.
  */
 const KNOWN_SUBJECTS: ReadonlySet<string> = new Set(["desktop-bootstrap", PERSON_PAIRING_SUBJECT]);
