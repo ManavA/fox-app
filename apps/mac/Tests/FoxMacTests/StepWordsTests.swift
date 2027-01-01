@@ -46,6 +46,16 @@ import Testing
     #expect(edit("Sources/Map.swift").presentActivity == "Editing Map.swift")
   }
 
+  @Test func terminalAndEditLabelsUseTheSelectedLanguage() {
+    NativeStrings.choice = "de"
+    defer { NativeStrings.choice = nil }
+    #expect(StepWords.words(.fox(tool: "t3_terminal_type", about: nil), .done) == "Im Terminal eingegeben")
+    #expect(StepWords.words(.fox(tool: "t3_terminal_wait", about: nil), .running) == "Wartet auf das Terminal")
+    let edit = ChatMessage(id: "edit", role: .diff, text: "", createdAt: Date(), state: .running,
+      detail: .diff(path: "Map.swift", patch: nil))
+    #expect(edit.rowTitle.verb == "Bearbeitet Map.swift")
+  }
+
   @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_TERMINAL_STEP_PICTURES"] != nil))
   func drawTerminalAndEditSteps() throws {
     let root = URL(filePath: try #require(ProcessInfo.processInfo.environment["FOX_TERMINAL_STEP_PICTURES"]))

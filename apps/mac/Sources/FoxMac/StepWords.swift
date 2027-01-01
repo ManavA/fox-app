@@ -170,6 +170,16 @@ enum StepStatus: Int {
   // MARK: Other steps
 
   private static func fox(_ tool: String, _ about: String?, _ status: StepStatus) -> String? {
+    if tool == "t3_terminal_type" || tool == "t3_terminal_wait" {
+      if NativeStrings.resolvedLanguage == "en", let label = toolWords[tool]?["en"]?[status.rawValue] {
+        return about.map { label + " · " + $0 } ?? label
+      }
+      let labels = tool == "t3_terminal_type"
+        ? (running: "Typing in a terminal", done: "Typed in a terminal")
+        : (running: "Waiting for a terminal", done: "Waited for a terminal")
+      let label = outcome(NativeStrings.text(status == .done ? labels.done : labels.running), status)
+      return about.map { label + " · " + $0 } ?? label
+    }
     if let about, let words = toolWords[tool + "#"] {
       return String(format: (words[NativeStrings.resolvedLanguage] ?? words["en"]!)[status.rawValue], about)
     }
@@ -282,8 +292,8 @@ extension ChatMessage {
       let words = StepWords.words(.fox(tool: tool, about: nil), resultFailed == true ? .failed : StepStatus(state)) {
       return (words, command)
     }
-    if case .diff(let path, _) = detail, path.isEmpty, activityInProgress, createdFile != true {
-      return (NativeStrings.text("Editing a file"), nil)
+    if case .diff(let path, _) = detail, activityInProgress, createdFile != true, stepWords == nil {
+      return (path.isEmpty ? NativeStrings.text("Editing a file") : NativeStrings.text("Editing %@", path), nil)
     }
     return stepWords.map { ($0, nil) } ?? activityTitle
   }
