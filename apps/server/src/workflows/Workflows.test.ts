@@ -1345,6 +1345,16 @@ it.effect("lists declared workflow steps before the loop reaches them", () =>
           steps.map(({ name }) => name),
           ["Review first"],
         );
+        const overview = yield* workflows.overview;
+        assert.deepStrictEqual(
+          overview.runs.find((item) => item.runId === runId)?.progress?.sequence,
+          {
+            names: ["Review first", "Review second"],
+            running: ["Review first"],
+            position: 1,
+            next: "Review second",
+          },
+        );
       }),
     );
   }).pipe(Effect.provide(NodeServices.layer)),

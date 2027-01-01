@@ -2040,6 +2040,14 @@ const SETTINGS_ROWS = [
     cloudOnly: true,
   },
   {
+    id: "control-fox",
+    localEnvironmentOnly: true,
+    title: msg("Let another agent control Fox"),
+    to: "/settings/access",
+    targetId: "control-fox",
+    searchTerms: [msg("Open dashboard")],
+  },
+  {
     id: "mcp-url",
     localEnvironmentOnly: true,
     title: msg("MCP URL"),

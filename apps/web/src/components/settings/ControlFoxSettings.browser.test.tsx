@@ -3,12 +3,17 @@ import type { AccessEnvironment } from "@t3tools/client-runtime/access-matrix";
 import { PrimaryConnectionTarget } from "@t3tools/client-runtime/connection";
 import { AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import { AuthSessionId, EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { render } from "../../../test/render";
+import { render, stubGlobal } from "../../../test/render";
+import {
+  __resetClientSettingsPersistenceForTests,
+  __setClientSettingsForTests,
+} from "../../hooks/useSettings";
 import { ControlFoxSettings } from "./ControlFoxSettings";
 import { previewThemePalette } from "../../themePalette";
 
@@ -97,4 +102,18 @@ it("shows setup, dashboard navigation, and removal of the selected agent", async
       previewThemePalette("t3-code", "light");
     }
   }
+});
+
+it("opens the primary Electron dashboard with the current privacy setting", async () => {
+  const openControlDashboard = vi.fn(async () => true);
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, broadcastMode: true });
+  onTestFinished(__resetClientSettingsPersistenceForTests);
+  using _bridge = stubGlobal("desktopBridge", { openControlDashboard });
+  await using screen = await render(
+    <RegistryProvider>
+      <ControlFoxSettings environment={environment} entry={entry} onRemove={vi.fn()} />
+    </RegistryProvider>,
+  );
+  await screen.getByRole("button", { name: "Open dashboard" }).click();
+  expect(openControlDashboard).toHaveBeenCalledWith({ environmentId, hidePrivateDetails: true });
 });

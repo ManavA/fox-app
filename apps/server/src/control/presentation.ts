@@ -55,7 +55,15 @@ function itemDetails(
     if (label !== undefined) details.push(label);
   }
   if (item.progress !== undefined) {
-    if (item.progress.step !== null) details.push(item.progress.step.name);
+    const sequence = item.progress.sequence;
+    if (sequence?.position !== undefined)
+      details.push(`${sequence.position}/${sequence.names.length}`);
+    if (sequence !== undefined && sequence.running.length > 0) {
+      details.push(sequence.running.join(", "));
+    } else if (item.progress.step !== null) {
+      details.push(item.progress.step.name);
+    }
+    if (sequence?.next !== undefined) details.push(`${copy.next} ${sequence.next}`);
     details.push(`${copy.done} ${item.progress.done}`);
     if (item.progress.failed > 0) details.push(`${copy.failed} ${item.progress.failed}`);
   }
@@ -111,6 +119,9 @@ ul{margin:.4rem 0 0;padding:0;list-style:none}
 li{border-top:1px solid var(--edge);padding:.45rem 0;overflow-wrap:anywhere}
 li:last-child{padding-bottom:0}
 .detail{display:block}
+.steps{margin:.3rem 0 0;padding-inline-start:1.5rem;font-size:.875rem;color:var(--dim)}
+.steps li{border:0;padding:0}
+.steps [aria-current=step]{font-weight:650;color:var(--ink)}
 a{color:inherit}
 li a{display:block;text-underline-offset:.15em}
 li a:hover{color:var(--dim)}
@@ -154,7 +165,9 @@ export function dashboardPage(
                     : `<span class="detail"><bdi>${escapeHtml(project)}</bdi></span>`;
                 const label = `${folder}${title}${details ? `<span class="detail"><bdi>${details}</bdi></span>` : ""}`;
                 const href =
-                  options.environmentId !== undefined && item.threadId !== undefined
+                  !options.hidePrivateDetails &&
+                  options.environmentId !== undefined &&
+                  item.threadId !== undefined
                     ? new URL(
                         hostedThreadLink({
                           environmentId: options.environmentId,
@@ -162,7 +175,12 @@ export function dashboardPage(
                         }),
                       ).pathname
                     : undefined;
-                return `<li>${href === undefined ? label : `<a href="${escapeHtml(href)}">${label}</a>`}</li>`;
+                const sequence = options.hidePrivateDetails ? undefined : item.progress?.sequence;
+                const steps =
+                  sequence === undefined || sequence.names.length < 2
+                    ? ""
+                    : `<ol class="steps">${sequence.names.map((name) => `<li${sequence.running.includes(name) ? ' aria-current="step"' : ""}><bdi>${escapeHtml(name)}</bdi></li>`).join("")}</ol>`;
+                return `<li>${href === undefined ? label : `<a href="${escapeHtml(href)}">${label}</a>`}${steps}</li>`;
               });
               if (total > items.length)
                 rows.push(`<li class="detail">+${total - items.length}</li>`);

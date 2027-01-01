@@ -538,6 +538,19 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
         ],
       },
       {
+        id: "outside-agents",
+        title: msg("Let another agent control Fox"),
+        text: msg("Open dashboard"),
+        help: "outside-agents",
+        since: 8,
+        steps: [
+          {
+            text: msg("Run the command where your agent runs. Sign in when asked."),
+            place: { kind: "setting", id: "control-fox" },
+          },
+        ],
+      },
+      {
         id: "phone",
         title: msg("Phone and other computers"),
         text: msg("Read and answer your chats from a phone, or work on another computer."),

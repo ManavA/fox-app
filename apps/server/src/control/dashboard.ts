@@ -5,14 +5,21 @@ import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as Layer from "effect/Layer";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import { ServerEnvironmentIdentity } from "../environment/ServerEnvironment.ts";
 import { overviewLinkScope, readControlOverview } from "../orchestration-v2/ControlOverview.ts";
 import { ProjectService } from "../project/ProjectService.ts";
+import {
+  DASHBOARD_PATH,
+  DashboardHandoff,
+  dashboardHandoffLayer,
+  dashboardHandoffRoutes,
+} from "./dashboardHandoff.ts";
 import { dashboardPage } from "./presentation.ts";
 
-export const DASHBOARD_PATH = "/api/control/dashboard";
+export { DASHBOARD_PATH };
 
 const headers = {
   "cache-control": "private, no-store",
@@ -29,7 +36,7 @@ type DashboardView = NonNullable<Parameters<typeof dashboardPage>[2]>;
 
 export function dashboardRoute<E, R>(
   read: (
-    session: EnvironmentAuth.AuthenticatedSession,
+    origin: EnvironmentAuth.AuthenticatedSession["origin"],
   ) => Effect.Effect<
     { readonly overview: ControlOverviewResult; readonly view?: DashboardView },
     E,
@@ -42,6 +49,7 @@ export function dashboardRoute<E, R>(
     Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
       const auth = yield* EnvironmentAuth.EnvironmentAuth;
+      const handoff = yield* DashboardHandoff;
       const language = request.headers["accept-language"] ?? "";
       const hidePrivateDetails = new URL(request.url, "http://localhost").searchParams.has(
         "private",
@@ -50,12 +58,15 @@ export function dashboardRoute<E, R>(
         content: Parameters<typeof dashboardPage>[0],
         status: number,
         view?: DashboardView,
+        privateHandoff = false,
       ) =>
-        HttpServerResponse.text(dashboardPage(content, language, { ...view, hidePrivateDetails }), {
-          status,
-          headers,
-          contentType: "text/html; charset=utf-8",
-        });
+        HttpServerResponse.text(
+          dashboardPage(content, language, {
+            ...view,
+            hidePrivateDetails: hidePrivateDetails || privateHandoff,
+          }),
+          { status, headers, contentType: "text/html; charset=utf-8" },
+        );
       const site = request.headers["sec-fetch-site"];
       const openedByPerson =
         request.headers["sec-fetch-mode"] === "navigate" &&
@@ -64,6 +75,21 @@ export function dashboardRoute<E, R>(
       if ((site === "cross-site" || site === "same-site") && !openedByPerson) {
         return page("denied", 403);
       }
+      const renderOverview = (
+        origin: EnvironmentAuth.AuthenticatedSession["origin"],
+        privateHandoff = false,
+      ) =>
+        read(origin).pipe(
+          Effect.match({
+            onFailure: () => page("unavailable", 503),
+            onSuccess: ({ overview, view }) => page(overview, 200, view, privateHandoff),
+          }),
+        );
+      const desktopRead = yield* handoff.read(request);
+      if (desktopRead !== undefined) {
+        return yield* renderOverview(undefined, desktopRead.hidePrivateDetails);
+      }
+
       return yield* auth.authenticateHttpRequest(request).pipe(
         Effect.matchEffect({
           onFailure: (error) =>
@@ -74,12 +100,7 @@ export function dashboardRoute<E, R>(
             ),
           onSuccess: (session) =>
             session.scopes.includes(AuthOrchestrationReadScope)
-              ? read(session).pipe(
-                  Effect.match({
-                    onFailure: () => page("unavailable", 503),
-                    onSuccess: ({ overview, view }) => page(overview, 200, view),
-                  }),
-                )
+              ? renderOverview(session.origin)
               : Effect.succeed(page("denied", 403)),
         }),
       );
@@ -87,12 +108,12 @@ export function dashboardRoute<E, R>(
   );
 }
 
-export const layer = dashboardRoute(
-  Effect.fn("control.dashboard")(function* (session) {
+const dashboard = dashboardRoute(
+  Effect.fn("control.dashboard")(function* (origin) {
     const identity = yield* ServerEnvironmentIdentity;
     const projects = yield* ProjectService;
     const environmentId = yield* identity.getEnvironmentId;
-    const overview = yield* readControlOverview({}, overviewLinkScope(session.origin));
+    const overview = yield* readControlOverview({}, overviewLinkScope(origin));
     const projectIds = [
       ...new Set(
         Object.values(overview.sections)
@@ -111,4 +132,8 @@ export const layer = dashboardRoute(
     );
     return { overview, view: { environmentId, projectLabels } };
   }),
+);
+
+export const layer = Layer.merge(dashboard, dashboardHandoffRoutes).pipe(
+  Layer.provide(dashboardHandoffLayer),
 );

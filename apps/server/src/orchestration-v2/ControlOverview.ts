@@ -54,12 +54,27 @@ export function projectControlOverview(
       .map((item) => ({
         ...item,
         title: short(item.title),
-        ...(item.progress?.step == null
+        ...(item.progress === undefined
           ? {}
           : {
               progress: {
                 ...item.progress,
-                step: { ...item.progress.step, name: short(item.progress.step.name) },
+                step:
+                  item.progress.step === null
+                    ? null
+                    : { ...item.progress.step, name: short(item.progress.step.name) },
+                ...(item.progress.sequence === undefined
+                  ? {}
+                  : {
+                      sequence: {
+                        ...item.progress.sequence,
+                        names: item.progress.sequence.names.map(short),
+                        running: item.progress.sequence.running.map(short),
+                        ...(item.progress.sequence.next === undefined
+                          ? {}
+                          : { next: short(item.progress.sequence.next) }),
+                      },
+                    }),
               },
             }),
       }))

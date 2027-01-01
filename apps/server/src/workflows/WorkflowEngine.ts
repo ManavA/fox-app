@@ -35,6 +35,7 @@ import {
   type WorkflowRunProgress,
   type WorkflowRunsUpdate,
   workflowQuestionKey,
+  workflowStepSequence,
 } from "@t3tools/contracts/workflow";
 
 import { checkOutput, rejectionText } from "../orchestration-v2/runOutput.ts";
@@ -1742,26 +1743,57 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
       const ids = rows.map(({ run_id }) => run_id);
       const progress = yield* store.progress(ids, { includeActiveQueue: true });
       const requests = yield* store.requestsOf(ids);
+      const runs = rows.map(toRun);
+      const stepsByRun = Map.groupBy(
+        yield* store.stepSequenceRows(
+          runs
+            .filter(({ endedAt, retired }) => endedAt === null && !retired)
+            .map(({ runId }) => runId),
+        ),
+        ({ run_id }) => run_id,
+      );
       return {
-        runs: rows.map((row) => {
-          const { runId, title, workflow, status, resumesAt, updatedAt, subject } = toRun(row);
-          const address = subject?.address;
-          const projectId =
-            typeof address === "object" && address !== null && "projectId" in address
-              ? address.projectId
-              : undefined;
-          const stepProgress = progress.get(runId);
-          return {
+        runs: runs.map(
+          ({
             runId,
             title,
             workflow,
             status,
             resumesAt,
             updatedAt,
-            ...(isProjectId(projectId) ? { projectId } : {}),
-            ...(stepProgress === undefined ? {} : { progress: stepProgress }),
-          };
-        }),
+            subject,
+            plannedSteps,
+            endedAt,
+            retired,
+          }) => {
+            const address = subject?.address;
+            const projectId =
+              typeof address === "object" && address !== null && "projectId" in address
+                ? address.projectId
+                : undefined;
+            const stepProgress = progress.get(runId);
+            const sequence =
+              endedAt === null && !retired
+                ? workflowStepSequence(stepsByRun.get(runId) ?? [], plannedSteps)
+                : undefined;
+            return {
+              runId,
+              title,
+              workflow,
+              status,
+              resumesAt,
+              updatedAt,
+              ...(isProjectId(projectId) ? { projectId } : {}),
+              ...(sequence !== undefined && sequence.names.length > 0
+                ? {
+                    progress: { ...(stepProgress ?? { done: 0, failed: 0, step: null }), sequence },
+                  }
+                : stepProgress === undefined
+                  ? {}
+                  : { progress: stepProgress }),
+            };
+          },
+        ),
         waitingOn: new Set(requests.map(({ run_id }) => run_id)),
       };
     }),

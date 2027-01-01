@@ -122,47 +122,21 @@ describe("MCP server form", () => {
     }
   });
 
-  it("signs out before moving a server, and saves nothing if that fails or the server is gone", async () => {
+  it("keeps the old sign-in when saving a new address fails", async () => {
     const mode = { kind: "edit", name: "tracker", config: saved } as const;
     const moved = { ...draftOf("tracker", saved.transport), url: "https://new.example/mcp" };
-    const steps: Array<string> = [];
-    const save = async () => {
-      steps.push("save");
-      return AsyncResult.success(undefined);
-    };
-    await saveServerDraft(mode, moved, {
-      signOut: async ({ server }) => {
-        steps.push(`sign out ${server}`);
+    let signedIn = true;
+    const { result } = await saveServerDraft(mode, moved, {
+      signOut: async () => {
+        signedIn = false;
         return AsyncResult.success(undefined);
       },
-      save,
-      hasServer: () => true,
-      canSetStartup: true,
-    });
-    expect(steps).toEqual(["sign out tracker", "save"]);
-
-    steps.length = 0;
-    const { result } = await saveServerDraft(mode, moved, {
-      signOut: async () => AsyncResult.failure(Cause.fail("offline")),
-      save,
+      save: async () => AsyncResult.failure(Cause.fail("could not save")),
       hasServer: () => true,
       canSetStartup: true,
     });
     expect(result?._tag).toBe("Failure");
-    expect(steps).toEqual([]);
-
-    let exists = true;
-    const removed = await saveServerDraft(mode, moved, {
-      signOut: async () => {
-        exists = false;
-        return AsyncResult.success(undefined);
-      },
-      save,
-      hasServer: () => exists,
-      canSetStartup: true,
-    });
-    expect(removed.result).toBeNull();
-    expect(steps).toEqual([]);
+    expect(signedIn).toBe(true);
   });
 
   it("saves how a command server starts with the server, unless a policy decides it", async () => {

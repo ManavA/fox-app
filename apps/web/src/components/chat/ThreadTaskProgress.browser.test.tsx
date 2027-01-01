@@ -3,12 +3,14 @@ import { expect, it } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
 import { type TaskListPlan } from "../../session-logic";
 import { ChatProgress } from "./ChatProgress";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { ENVIRONMENT_ID } from "../../../test/fakeEnvironment";
 import { useState } from "react";
+import { previewThemePalette } from "../../themePalette";
+import { updateClientSettings } from "../../hooks/useSettings";
 
 function TaskDisclosure({ plan }: { readonly plan: TaskListPlan }) {
   const [open, setOpen] = useState(false);
@@ -72,8 +74,7 @@ it("shows the current and next task, and opens the list with time used", async (
       ["light", 390],
       ["dark", 390],
     ] as const) {
-      document.documentElement.classList.toggle("dark", theme === "dark");
-      document.documentElement.classList.toggle("light", theme === "light");
+      previewThemePalette("fox-default", theme);
       await page.viewport(width, 430);
       await page.screenshot({
         path: `${pictures}/${theme}-${width}-open.png`,
@@ -83,6 +84,16 @@ it("shows the current and next task, and opens the list with time used", async (
       await page.screenshot({ path: `${pictures}/${theme}-${width}.png`, scale: "css" } as never);
       await disclosure.click();
     }
-    document.documentElement.classList.remove("dark", "light");
+    previewThemePalette("fox-default", "light");
+  }
+
+  try {
+    await act(() => updateClientSettings({ broadcastMode: true }));
+    await expect.element(page.getByRole("button", { name: /Tasks.*2 of 3/ })).toBeVisible();
+    expect(document.body.textContent).not.toMatch(
+      /Sketch the new layout|Check the layout|Read the notes/,
+    );
+  } finally {
+    await act(() => updateClientSettings({ broadcastMode: false }));
   }
 });

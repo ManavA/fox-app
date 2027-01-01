@@ -25,6 +25,7 @@ import {
 import type {
   ServerSettings as ServerSettingsValue,
   ServerSettingsError,
+  ServerSettingsPatch,
 } from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
@@ -89,6 +90,11 @@ export class McpSignIn extends Context.Service<
     readonly gatewaySignOut: (
       input: McpGatewaySignOutInput,
     ) => Effect.Effect<void, ProviderMcpSignInError>;
+    readonly settingsSaved: (
+      previous: ServerSettingsValue,
+      current: ServerSettingsValue,
+      patch: ServerSettingsPatch,
+    ) => Effect.Effect<void>;
     /**
      * Saves one of the environment's servers for an agent, `null` removing it. A grant left at an
      * address it newly takes goes first, so a failure stops the save; a removed or changed
@@ -790,6 +796,53 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const clearPreviousSignIn = Effect.fn("McpSignIn.clearPreviousSignIn")(function* (
+    current: ServerSettingsValue,
+    name: string,
+    before: McpServerTransport | undefined,
+    after: McpServerTransport | undefined,
+    projectId: ProjectId | null = null,
+  ) {
+    if (Option.isNone(oauth) || before?.type !== "http") return;
+    if (after !== undefined && (yield* sameAddress(name, before, after))) return;
+    const [previous] = yield* expanded([{ name, transport: before }]);
+    if (previous !== undefined && !(yield* otherConfigUses(current, name, before, projectId))) {
+      yield* oauth.value.signOut(previous).pipe(
+        Effect.tapError((error) => signOutFailed(name, "after-save", error)),
+        Effect.mapError((error) =>
+          fail(name, `Saved, but Fox couldn't sign out of the old address: ${error.detail}`),
+        ),
+      );
+    }
+    if (Option.isSome(gateway)) yield* gateway.value.serverChanged(name);
+  });
+
+  const settingsSaved = Effect.fn("McpSignIn.settingsSaved")(function* (
+    previous: ServerSettingsValue,
+    current: ServerSettingsValue,
+    patch: ServerSettingsPatch,
+  ) {
+    for (const [name, config] of Object.entries(patch.mcpServers ?? {})) {
+      if (config === null) continue;
+      yield* clearPreviousSignIn(
+        current,
+        name,
+        previous.mcpServers[name]?.transport,
+        current.mcpServers[name]?.transport,
+      ).pipe(Effect.ignore);
+    }
+    if (patch.setProjectMcpServer !== undefined) {
+      const { projectId, name } = patch.setProjectMcpServer;
+      yield* clearPreviousSignIn(
+        current,
+        name,
+        previous.projectSettingsOverrides[projectId]?.mcpServers?.[name]?.transport,
+        current.projectSettingsOverrides[projectId]?.mcpServers?.[name]?.transport,
+        projectId,
+      ).pipe(Effect.ignore);
+    }
+  });
+
   const serverSaved = Effect.fn("McpSignIn.serverSaved")(function* (input: {
     readonly current: ServerSettingsValue;
     readonly threadId: ThreadId | undefined;
@@ -798,27 +851,8 @@ const make = Effect.gen(function* () {
     readonly next: McpServerConfig | null;
   }) {
     if (Option.isNone(oauth)) return;
-    const before = input.previous?.transport;
     const after = input.next?.transport;
-    if (
-      before?.type === "http" &&
-      (after === undefined || !(yield* sameAddress(input.name, before, after)))
-    ) {
-      const [previous] = yield* expanded([{ name: input.name, transport: before }]);
-      // A project's own server at the old address still uses the grant.
-      if (previous !== undefined && !(yield* otherConfigUses(input.current, input.name, before))) {
-        yield* oauth.value.signOut(previous).pipe(
-          Effect.tapError((error) => signOutFailed(input.name, "after-save", error)),
-          Effect.mapError((error) =>
-            fail(
-              input.name,
-              `Saved, but Fox couldn't sign out of the old address: ${error.detail}`,
-            ),
-          ),
-        );
-      }
-      if (Option.isSome(gateway)) yield* gateway.value.serverChanged(input.name);
-    }
+    yield* clearPreviousSignIn(input.current, input.name, input.previous?.transport, after);
     if (input.threadId === undefined || after?.type !== "http" || Option.isNone(settings)) return;
     if (gatewayDenial !== undefined) return;
     // The server this thread reaches under that name, a project's own one included: only the one
@@ -887,6 +921,7 @@ const make = Effect.gen(function* () {
     gatewaySignInStart,
     gatewaySignInComplete,
     gatewaySignOut,
+    settingsSaved,
     saveServer,
   });
 });

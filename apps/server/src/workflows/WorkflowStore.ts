@@ -459,6 +459,11 @@ export class WorkflowStore extends Context.Service<
       ReadonlyMap<string, { readonly threadId: string; readonly environmentId: string | null }>
     >;
     readonly counts: Effect.Effect<WorkflowCounts>;
+    readonly stepSequenceRows: (
+      runIds: ReadonlyArray<string>,
+    ) => Effect.Effect<
+      ReadonlyArray<{ run_id: string; name: string; kind: string; status: string }>
+    >;
     /** Each run's progress, by run, for the runs a list holds. One query for all of them. */
     readonly progress: (
       runIds: ReadonlyArray<string>,
@@ -1630,6 +1635,15 @@ export const make = Effect.gen(function* () {
           { threadId: row.thread_id, environmentId: row.environment_id },
         ]),
       );
+    }),
+    stepSequenceRows: Effect.fn("WorkflowStore.stepSequenceRows")(function* (runIds) {
+      if (runIds.length === 0) return [];
+      return yield* sql<{ run_id: string; name: string; kind: string; status: string }>`
+        SELECT run_id, name, kind, status FROM workflow_steps
+        WHERE run_id IN (SELECT value FROM json_each(${jsonText(runIds)}))
+          AND kind != 'queue' AND name != 'onEnd'
+        ORDER BY run_id, started_at, rowid
+      `.pipe(Effect.orDie);
     }),
     progress: Effect.fn("WorkflowStore.progress")(function* (runIds, options) {
       if (runIds.length === 0) return new Map<string, WorkflowRunProgress>();

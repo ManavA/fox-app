@@ -1,4 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
+import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@t3tools/contracts/ipc";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as ElectronShell from "../../electron/ElectronShell.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import type { ManagedPolicyLimits } from "@t3tools/contracts/managedPolicy";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -36,6 +39,7 @@ import * as DesktopIpc from "../DesktopIpc.ts";
 import {
   getLocalEnvironmentBootstraps,
   installRelayTelemetryEnabled,
+  openControlDashboard,
   pickFolder,
   probeRemoteEditors,
   readMedia,
@@ -159,6 +163,69 @@ describe("getLocalEnvironmentBootstraps", () => {
         ]),
       ),
     ),
+  );
+});
+
+describe("openControlDashboard", () => {
+  it.effect("uses the current primary backend proof and opens its privacy-preserving handoff", () =>
+    Effect.gen(function* () {
+      const requests: Array<{ url: string; init: RequestInit | undefined }> = [];
+      const opened: string[] = [];
+      const result = yield* openControlDashboard
+        .handler({
+          environmentId: "my-environment",
+          hidePrivateDetails: true,
+        })
+        .pipe(
+          Effect.provide(
+            bootstrapsLayer([
+              defaultWslInstance,
+              {
+                ...defaultWslInstance,
+                id: DesktopBackendManager.BackendInstanceId(PRIMARY_LOCAL_ENVIRONMENT_ID),
+                currentConfig: Effect.succeedSome({
+                  ...readyWslConfig,
+                  httpBaseUrl: new URL("http://127.0.0.1:3775/"),
+                  bootstrap: {
+                    ...readyWslConfig.bootstrap,
+                    desktopBootstrapSecret: "desktop-secret",
+                  },
+                }),
+              },
+            ]),
+          ),
+          Effect.provideService(FetchHttpClient.Fetch, async (url, init) => {
+            requests.push({ url: String(url), init });
+            return Response.json({ ticket: "a".repeat(64) });
+          }),
+          Effect.provideService(ElectronShell.ElectronShell, {
+            openExternal: (url) =>
+              Effect.sync(() => {
+                opened.push(String(url));
+                return true;
+              }),
+            openSystemSettings: () => Effect.die("unexpected system settings"),
+            copyText: () => Effect.die("unexpected copy"),
+            showItemInFolder: () => Effect.die("unexpected folder"),
+          }),
+        );
+      assert.isTrue(result);
+      assert.equal(requests.length, 1);
+      assert.equal(requests[0]?.url, "http://127.0.0.1:3775/api/control/dashboard/handoff");
+      assert.equal(requests[0]?.init?.method, "POST");
+      assert.equal(
+        new Headers(requests[0]?.init?.headers).get("authorization"),
+        "Bearer current-window-token",
+      );
+      assert.equal(requests[0]?.init?.redirect, "error");
+      assert.deepEqual(JSON.parse(String(requests[0]?.init?.body)), {
+        environmentId: "my-environment",
+        hidePrivateDetails: true,
+      });
+      assert.deepEqual(opened, [
+        `http://127.0.0.1:3775/api/control/dashboard/handoff?ticket=${"a".repeat(64)}`,
+      ]);
+    }),
   );
 });
 

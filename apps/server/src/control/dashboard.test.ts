@@ -14,8 +14,10 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { DASHBOARD_PATH, dashboardRoute } from "./dashboard.ts";
+import { DashboardHandoff, dashboardHandoffLayer } from "./dashboardHandoff.ts";
 
 const authLayer = EnvironmentAuth.layer.pipe(
+  Layer.provideMerge(dashboardHandoffLayer),
   Layer.provide(ManagedPolicy.layerTest()),
   Layer.provide(SqlitePersistence.layerMemory),
   Layer.provide(ServerSecretStore.layer),
@@ -29,6 +31,7 @@ it.layer(authLayer)("Control Fox dashboard", (it) => {
     Effect.gen(function* () {
       const auth = yield* EnvironmentAuth.EnvironmentAuth;
       const clock = yield* Clock.Clock;
+      const handoff = yield* DashboardHandoff;
       let reads = 0;
       const empty = { total: 0, items: [] };
       const route = dashboardRoute(() =>
@@ -64,6 +67,7 @@ it.layer(authLayer)("Control Fox dashboard", (it) => {
       ).pipe(
         Layer.provideMerge(Layer.succeed(EnvironmentAuth.EnvironmentAuth, auth)),
         Layer.provideMerge(Layer.succeed(Clock.Clock, clock)),
+        Layer.provideMerge(Layer.succeed(DashboardHandoff, handoff)),
       );
       const { handler } = yield* Effect.acquireRelease(
         Effect.sync(() => HttpRouter.toWebHandler(route, { disableLogger: true })),

@@ -2678,6 +2678,7 @@ export const layerServerConfigWsRpc = (options: {
       const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
       const config = yield* ServerConfig.ServerConfig;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
+      const mcpSignIn = yield* Effect.serviceOption(McpSignIn.McpSignIn);
       const hostEnvironment = yield* HostProcess.Environment;
       const analytics = yield* AnalyticsService.AnalyticsService;
       // Relay tracing has additional OTel switches that the client cannot read.
@@ -2905,8 +2906,14 @@ export const layerServerConfigWsRpc = (options: {
                 )
               : undefined;
             const nextPatch = { ...patch, ...(deviceHosts ? { deviceHosts } : {}) };
+            const signsOutOldAddress =
+              nextPatch.mcpServers !== undefined || nextPatch.setProjectMcpServer !== undefined;
+            const onCommitted: Parameters<typeof serverSettings.updateSettings>[2] =
+              signsOutOldAddress && Option.isSome(mcpSignIn)
+                ? (previous, current) => mcpSignIn.value.settingsSaved(previous, current, nextPatch)
+                : undefined;
             const settings = yield* providerInstanceMutation === undefined
-              ? serverSettings.updateSettings(nextPatch)
+              ? serverSettings.updateSettings(nextPatch, undefined, onCommitted)
               : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);
             const redacted = ServerSettings.redactServerSettingsForClient(settings, settingsClient);
             return sparseResult === true &&

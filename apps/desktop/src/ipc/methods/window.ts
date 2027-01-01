@@ -18,6 +18,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { terminalLookSource } from "@t3tools/shared/terminalLook";
 import { TerminalLook } from "@t3tools/contracts/terminalLook";
 import { isRelayTracingEnabled } from "@t3tools/shared/otelEnvironment";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Effect from "effect/Effect";
@@ -270,6 +271,64 @@ export const getLocalEnvironmentBearerToken = DesktopIpc.makeIpcMethod({
       return yield* localAuth.getBearerToken;
     },
   ),
+});
+
+const controlDashboardInput = Schema.Struct({
+  environmentId: Schema.String,
+  hidePrivateDetails: Schema.Boolean,
+});
+
+export const openControlDashboard = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.OPEN_CONTROL_DASHBOARD_CHANNEL,
+  payload: controlDashboardInput,
+  result: Schema.Boolean,
+  handler: Effect.fn("desktop.ipc.window.openControlDashboard")(function* (input) {
+    const pool = yield* DesktopBackendPool.DesktopBackendPool;
+    const primary = (yield* pool.list).find(({ id }) => id === PRIMARY_LOCAL_ENVIRONMENT_ID);
+    if (primary === undefined || !(yield* primary.snapshot).ready) return false;
+
+    const config = yield* primary.currentConfig;
+    if (Option.isNone(config) || !config.value.bootstrap.desktopBootstrapSecret) return false;
+
+    const baseUrl = config.value.httpBaseUrl;
+    if (
+      !["127.0.0.1", "[::1]", "localhost"].includes(baseUrl.hostname) ||
+      (baseUrl.protocol !== "http:" && baseUrl.protocol !== "https:") ||
+      baseUrl.username ||
+      baseUrl.password
+    )
+      return false;
+
+    const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+    const proof = yield* configuration.currentBootstrapToken;
+    const fetch = yield* FetchHttpClient.Fetch;
+    const body = yield* Schema.encodeEffect(Schema.fromJsonString(controlDashboardInput))(input);
+    const ticket = yield* Effect.tryPromise({
+      try: async (signal) => {
+        const response = await fetch(new URL("/api/control/dashboard/handoff", baseUrl), {
+          method: "POST",
+          headers: { authorization: `Bearer ${proof}`, "content-type": "application/json" },
+          body,
+          redirect: "error",
+          signal,
+        });
+        if (!response.ok) return null;
+        const result = (await response.json()) as { ticket?: unknown } | null;
+        return typeof result?.ticket === "string" && /^[a-f0-9]{64}$/.test(result.ticket)
+          ? result.ticket
+          : null;
+      },
+      catch: () => null,
+    }).pipe(
+      Effect.timeout("5 seconds"),
+      Effect.orElseSucceed(() => null),
+    );
+    if (ticket === null) return false;
+
+    const dashboard = new URL("/api/control/dashboard/handoff", baseUrl);
+    dashboard.searchParams.set("ticket", ticket);
+    return yield* (yield* ElectronShell.ElectronShell).openExternal(dashboard.href);
+  }),
 });
 
 // Ask the distro: its automount root is configurable, so /mnt/<drive> is only the default.

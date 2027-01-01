@@ -10,7 +10,7 @@ import {
 } from "../../hooks/useLocalStorage";
 
 /** Raise it with the first card of a new beta. */
-export const THIS_BETA = 7;
+export const THIS_BETA = 8;
 
 const KEY = "fox:walkthrough:v1";
 

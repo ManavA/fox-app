@@ -1,4 +1,5 @@
 import { expect, it } from "vite-plus/test";
+import outputKinds from "./fixtures/output-kinds.json" with { type: "json" };
 import nativeSamples from "./fixtures/color14-samples.json" with { type: "json" };
 import {
   outputDiagnostics,
@@ -243,4 +244,56 @@ it("does not record file contents or search results as compiler output", () => {
   expect(outputDiagnostics("\u009b31m" + line + "\u009b0m")).toEqual([
     { path: "src/main.ts", line: 14, severity: "error" },
   ]);
+});
+
+const sharedKinds: Readonly<Record<string, readonly string[]>> = {
+  rust: ["diagnostics"],
+  swift: ["diagnostics"],
+  python: ["trace"],
+  go: ["diagnostics", "trace"],
+  java: ["diagnostics", "trace"],
+  pytest: ["tests"],
+  cargoTest: ["tests"],
+  jest: ["tests"],
+  compiler: ["diagnostics"],
+  gitStatus: ["git-status"],
+  table: ["table", "markdown"],
+  status: ["logs"],
+  stack: ["trace"],
+};
+
+it.each(outputKinds.kinds)(
+  "matches the shared $kind output cases",
+  ({ kind, matches, rejects }) => {
+    const views = sharedKinds[kind]!;
+    for (const { source, link, lines } of matches) {
+      const view = outputView(source);
+      expect(views, source).toContain(view.kind);
+      if ("lines" in view) {
+        const marked = view.lines
+          .filter(({ role, path }) => role !== undefined || path !== undefined)
+          .map(({ text }) => text);
+        expect(marked, source).toEqual(
+          expect.arrayContaining(lines.map((line) => source.split("\n")[line - 1])),
+        );
+      } else {
+        expect(lines, source).toEqual([1]);
+      }
+      if (link !== undefined) {
+        expect(
+          "lines" in view &&
+            view.lines.some(({ path }) => path === link || path?.startsWith(`${link}:`)),
+          source,
+        ).toBe(true);
+      }
+    }
+    for (const source of rejects) {
+      expect(views, source).not.toContain(outputView(source).kind);
+    }
+  },
+);
+
+it("keeps test-shaped matches in explicit search output", () => {
+  const result = outputView("tests/cart.py:12: ValueError", "rg ValueError");
+  expect(result.kind).toBe("search");
 });

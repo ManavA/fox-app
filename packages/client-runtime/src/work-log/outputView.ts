@@ -77,10 +77,16 @@ export interface OutputDiagnostic {
 
 const compilerLocation =
   /^\s*(.+?)(?::(\d{1,8})(?::(\d{1,8}))?|\((\d{1,8}),(\d{1,8})\)):\s*(?:fatal )?(error|warning)(?=[:\s]|$)/iu;
+const goLocation =
+  /^\s*([\w@~./\\+-]+\.go):(\d{1,8}):(\d{1,8}): (?:undefined: |cannot |invalid operation: |syntax error: )/u;
+const pytestError = /^((?:[\w.-]+[\\/])*[\w.-]+\.py):(\d+): (?:[\w.]*Error|[\w.]*Exception)\b/u;
+const jestFile = /^\s*(?:PASS|FAIL)\s+(?:[\w.-]+[\\/])*[\w-]+\.(?:test|spec)\.[\w]+(?:\s|$)/u;
+const pytestSummary = /^=+ short test summary info =+$/u;
 const rustSeverity = /^(error|warning)(?:\[[A-Z]\d+\])?:\s+\S/iu;
 const rustLocation = /^\s*-->\s+(.+?):(\d{1,8})(?::(\d{1,8}))?\s*$/u;
 const logLevel =
   /^(?:\[?\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?\]?\s+\[?(TRACE|DEBUG|INFO|WARN(?:ING)?|ERROR|FATAL)\b|\[(TRACE|DEBUG|INFO|WARN(?:ING)?|ERROR|FATAL)\])(?=\s|:|\])/iu;
+const logStatus = /^(SUCCESS|PENDING)(?=[ \t]+\S)/u;
 const shortGitStatus = /^(?!  )[ MADRCUT?!]{2} (\S.*)$/u;
 const shellPrompt = /^\$[ \t]+(\S.*)$/u;
 
@@ -124,6 +130,11 @@ function diagnosticRows(lines: readonly string[]) {
         matches.set(index, { diagnostic, label });
       }
     }
+    const go = goLocation.exec(line);
+    if (go) {
+      const diagnostic = diagnosticLocation(go[1]!, go[2]!, go[3]!, "error");
+      if (diagnostic) matches.set(index, { diagnostic, label: `${go[1]}:${go[2]}:${go[3]}` });
+    }
     const previous = lines[index - 1];
     if (!previous || previous.length > 2000 || !line.trimStart().startsWith("-->")) continue;
     const header = rustSeverity.exec(previous);
@@ -141,7 +152,7 @@ function diagnosticRows(lines: readonly string[]) {
 }
 
 export function outputDiagnostics(text: string, command = ""): readonly OutputDiagnostic[] {
-  if (command.length > 4096 || !/(?:error|warning)/iu.test(text)) return [];
+  if (command.length > 4096 || !/(?:error|warning|\.go:)/iu.test(text)) return [];
   const [program, ...args] = simpleCommand(command);
   if (program === "grep" || program === "rg" || displayedFile(program, args)) return [];
   const plain = /[\x1b\u009b]/u.test(text)
@@ -211,7 +222,7 @@ function tableRows(lines: string[], csv: boolean): string[][] | null {
   if (
     headerFields.length >= 2 &&
     headerFields.length <= 24 &&
-    headerFields.every((field) => /^[A-Z][A-Z\d _/-]*$/u.test(field))
+    headerFields.every((field) => /^[A-Z][A-Za-z\d _/-]*$/u.test(field))
   ) {
     const rows = lines.map((line) => line.trim().split(/[ \t]{2,}|\t/u));
     if (rows.every((row) => row.length === headerFields.length)) return rows;
@@ -297,14 +308,17 @@ function lineOutput(
       if (severity === "error" || severity === "warning") row.role = severity;
     } else if (kind === "logs") {
       const prefix = logLevel.exec(line);
-      const level = prefix?.[1] ?? prefix?.[2];
+      const level = prefix?.[1] ?? prefix?.[2] ?? logStatus.exec(line)?.[1];
       if (level) {
         row.roleLabel = level;
-        row.role = /^warn/iu.test(level)
-          ? "warning"
-          : /error|fatal/iu.test(level)
-            ? "error"
-            : "info";
+        row.role =
+          level === "SUCCESS"
+            ? "success"
+            : /^warn/iu.test(level)
+              ? "warning"
+              : /error|fatal/iu.test(level)
+                ? "error"
+                : "info";
       }
     } else if (kind === "shell") {
       row.shell = shellPrompt.exec(line)?.[1];
@@ -331,12 +345,19 @@ function lineOutput(
           : traceFileLocation(line);
       if (python) row.pathLabel = python[0].slice('File "'.length);
       if (traceError.test(line)) row.role = "error";
+      else if (traceHeader.test(line)) row.role = "heading";
       else if (libraryFrame.test(row.path ?? "") || libraryFrame.test(line)) {
         row.fold = "library";
         if (/\bnode:/u.test(line)) row.path = undefined;
       }
     } else if (kind === "tests") {
-      if (counts.test(line))
+      const pytest = pytestError.exec(line);
+      if (pytest) {
+        row.path = `${pytest[1]}:${pytest[2]}`;
+        row.role = "error";
+      } else if (pytestSummary.test(line)) row.role = "heading";
+      else if (/^\s+●\s+\S/u.test(line)) row.role = "error";
+      else if (counts.test(line))
         row.role = failure.test(line) || /\b[1-9]\d* failed\b/u.test(line) ? "error" : "heading";
       else if (failure.test(line)) row.role = "error";
       else if (pass.test(line)) {
@@ -430,14 +451,29 @@ function classify(text: string, lines: string[], context: CommandContext): Outpu
   if (
     nonempty.some((line) => traceHeader.test(line) || /: Fatal error:/u.test(line)) ||
     (traceError.test(trimmed.split("\n", 1)[0] ?? "") &&
-      lines.some((line) => /^\s+at /u.test(line)))
+      lines.some((line) => /^\s+at /u.test(line))) ||
+    (nonempty.length > 0 &&
+      nonempty.every((line) => /^\s+at /u.test(line) && traceFileLocation(line) !== undefined))
   )
     return asLines("trace");
+  const groupedSearch =
+    (program === "rg" || program === "grep") &&
+    nonempty.some(
+      (line, index) => groupedSearchPath.test(line) && /^\d+:/u.test(nonempty[index + 1] ?? ""),
+    );
+  const hasSearchLocations = () =>
+    nonempty.some((line) => line.length <= 2000 && searchPrefix.test(line));
+  if ((program === "rg" || program === "grep") && (groupedSearch || hasSearchLocations()))
+    return asLines("search");
   if (
-    nonempty.some((line) =>
-      /test session starts|^test result:|^Test Suites:|^Executed \d+ tests?, with|^Ran \d+ tests? in|^=== RUN\s+Test|^\s*Tests\s+\d+ (?:failed|passed)/u.test(
-        line,
-      ),
+    nonempty.some(
+      (line) =>
+        pytestSummary.test(line) ||
+        pytestError.test(line) ||
+        jestFile.test(line) ||
+        /test session starts|^test result: (?:ok|FAILED)\. \d+ passed; \d+ failed|^Test Suites:|^Executed \d+ tests?, with|^Ran \d+ tests? in|^=== RUN\s+Test|^\s*Tests\s+\d+ (?:failed|passed)/u.test(
+          line,
+        ),
     )
   )
     return asLines("tests");
@@ -450,15 +486,11 @@ function classify(text: string, lines: string[], context: CommandContext): Outpu
     (program === "git" && args.some((argument) => argument === "status"))
   )
     return asLines("git-status");
-  const groupedSearch =
-    (program === "rg" || program === "grep") &&
-    nonempty.some(
-      (line, index) => groupedSearchPath.test(line) && /^\d+:/u.test(nonempty[index + 1] ?? ""),
-    );
-  const hasSearchLocations = () =>
-    nonempty.some((line) => line.length <= 2000 && searchPrefix.test(line));
-  if ((program === "rg" || program === "grep") && (groupedSearch || hasSearchLocations()))
-    return asLines("search");
+  if (
+    /^# [\w.-]+\/[\w./-]+$/u.test(nonempty[0] ?? "") &&
+    nonempty.slice(1).some((line) => goLocation.test(line))
+  )
+    return asLines("diagnostics");
   if (
     /\.m(?:d|arkdown)$/iu.test(filename ?? "") ||
     /^(?:#{1,6}\s+\S|(?:`{3,}|~{3,})[\w+-]+\s*$|\|.+\|\n\|[ :|-]+\|)/mu.test(text)

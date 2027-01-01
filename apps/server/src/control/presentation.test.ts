@@ -75,7 +75,11 @@ describe("Control Fox overview presentation", () => {
   });
 
   it("omits private labels when the dashboard is opened with masking on", () => {
-    const page = dashboardPage(overview, "en", { hidePrivateDetails: true });
+    const page = dashboardPage(overview, "en", {
+      environmentId: EnvironmentId.make("env"),
+      hidePrivateDetails: true,
+    });
+    expect(page).not.toContain("/threads/env/");
     expect(page).not.toContain("onerror");
     expect(page).not.toContain("Broken");
   });

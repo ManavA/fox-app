@@ -1312,6 +1312,10 @@ export interface DesktopBridge {
   getHostEnvironmentId?: () => Promise<string | null>;
   /** `rejectedToken` is one the local server refused: it is replaced, never returned again. */
   getLocalEnvironmentBearerToken: (rejectedToken?: string) => Promise<string>;
+  openControlDashboard?: (input: {
+    readonly environmentId: string;
+    readonly hidePrivateDetails: boolean;
+  }) => Promise<boolean>;
   getClientSettings: () => Promise<ClientSettings | null>;
   setClientSettings: (settings: ClientSettings) => Promise<void>;
   getConnectionCatalog: () => Promise<string | null>;

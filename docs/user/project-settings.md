@@ -4,6 +4,12 @@ Fox separates **device preferences** (saved locally per browser/device, like App
 
 Pages that few people need are under **Advanced** at the end of the settings list: Browser & devices, Scheduled tasks, Snapshots, Folder copies, Secrets (when a computer has secret providers), Maintenance and Labs. The settings search finds every setting, also in a folded page.
 
+## Start in a new folder
+
+Choose **New folder** when adding a project. Pick the computer and parent folder, then enter the folder name. Turn on **Set up Git** to add a Git repository and starter files. Leave it off for an empty folder.
+
+If the first commit fails, you can still open the project and work in the new folder. Fox shows what needs fixing before you can commit.
+
 ## Scope and inheritance
 
 Use the **"Applying settings for …"** selector at the top of Settings (web/desktop) or the header filter (mobile) to choose which **computers** and **project** you are editing:

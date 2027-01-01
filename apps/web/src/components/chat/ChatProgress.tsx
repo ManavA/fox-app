@@ -1,6 +1,8 @@
+import { useBroadcastModeEnabled } from "../../hooks/useBroadcastMode";
 import { isPlanAppOpen } from "@t3tools/contracts/commander";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2WorkflowOrigin } from "@t3tools/contracts/orchestrationV2";
+import { workflowStepSequence } from "@t3tools/contracts/workflow";
 import type { Swarm } from "@t3tools/contracts/swarm";
 import { part, plural, useGT } from "gt-react";
 import { ChevronUpIcon } from "lucide-react";
@@ -49,6 +51,7 @@ export function ChatProgress({
   readonly onCancelQueueEdit?: (() => void) | undefined;
 }) {
   const gt = useGT();
+  const hidePrivate = useBroadcastModeEnabled();
   const { data: detail } = useEnvironmentQuery(
     workflow === null
       ? null
@@ -65,7 +68,7 @@ export function ChatProgress({
   if (task !== null) {
     groups.push({
       label: gt`Tasks`,
-      summary: `${task.current.text}, ${ordinal}`,
+      summary: `${hidePrivate ? gt`Tasks` : task.current.text}, ${ordinal}`,
       rows: <TaskSteps steps={task.plan.steps} />,
     });
   }
@@ -120,35 +123,28 @@ export function ChatProgress({
   }
 
   if (detail !== null && detail.run.endedAt === null && !detail.run.retired) {
-    const steps = detail.steps.filter(({ name, kind }) => kind !== "queue" && name !== "onEnd");
-    const running = steps.filter(({ status }) => status === "running");
-    const current = running.length === 1 ? running[0] : undefined;
-    const planned = detail.run.plannedSteps;
-    const hasOrder =
-      planned !== undefined &&
-      running.length < 2 &&
-      (current === undefined || current === steps.at(-1)) &&
-      steps.every(({ name }, index) => name === planned[index]);
-    const next = hasOrder ? planned[steps.length] : undefined;
-    const position = current === undefined ? 0 : steps.indexOf(current) + 1;
+    const { names, running, position, next } = workflowStepSequence(
+      detail.steps,
+      detail.run.plannedSteps,
+    );
     const ordinal =
-      hasOrder && position > 0 ? gt`Step ${{ position }} of ${{ count: planned.length }}` : null;
+      position === undefined ? null : gt`Step ${{ position }} of ${{ count: names.length }}`;
     groups.push({
       label: gt`Workflow`,
       summary: [
         ordinal,
-        running.length > 0 ? running.map(({ name }) => name).join(", ") : detail.run.title,
-        next === undefined ? null : gt`next: ${{ name: next }}`,
+        hidePrivate ? gt`Workflow` : running.length > 0 ? running.join(", ") : detail.run.title,
+        hidePrivate || next === undefined ? null : gt`next: ${{ name: next }}`,
       ]
         .filter(Boolean)
         .join(", "),
       rows: (
         <ul className="space-y-1 px-2 py-1 text-xs">
-          {(hasOrder ? planned : steps.map(({ name }) => name)).map((name, index) => (
+          {names.map((name) => (
             <li
               key={name}
               className="wrap-anywhere"
-              aria-current={steps[index] === current && current !== undefined ? "step" : undefined}
+              aria-current={running.length === 1 && running[0] === name ? "step" : undefined}
             >
               <span dir="auto">{name}</span>
             </li>
@@ -185,7 +181,7 @@ export function ChatProgress({
     });
     groups.push({
       label: gt`Commander`,
-      summary: summaries.join(", "),
+      summary: hidePrivate ? gt`Commander` : summaries.join(", "),
       rows: (
         <Suspense>
           <PlanCards environmentId={thread.environmentId} list={plans} embedded />
@@ -201,7 +197,8 @@ export function ChatProgress({
     .slice(queueSummary === null ? 1 : 2)
     .map(({ summary }) => summary.replace(/\s+/g, " ").trim())
     .join(", ");
-  const next = task?.next === undefined ? null : gt`next: ${{ name: task.next.text }}`;
+  const next =
+    hidePrivate || task?.next === undefined ? null : gt`next: ${{ name: task.next.text }}`;
   const current = first.summary.replace(/\s+/g, " ").trim();
   const label = [current, next, queueSummary, rest].filter(Boolean).join(", ");
   return (
@@ -234,7 +231,9 @@ export function ChatProgress({
               <span className="min-w-0 shrink-[2] truncate">{current}</span>
             ) : (
               <span className="flex min-w-0 shrink-[2]">
-                <span className="min-w-0 truncate">{task.current.text}</span>
+                <span className="min-w-0 truncate">
+                  {hidePrivate ? gt`Tasks` : task.current.text}
+                </span>
                 <span className="shrink-0 tabular-nums">, {ordinal}</span>
               </span>
             )}
@@ -258,7 +257,7 @@ export function ChatProgress({
             {groups.map(({ label, rows, keepMounted }) => (
               <section key={label} aria-label={label} className="pb-2 last:pb-0">
                 <h3 className="px-2 py-1 text-xs font-medium text-muted-foreground">{label}</h3>
-                {open || keepMounted ? rows : null}
+                {!hidePrivate && (open || keepMounted) ? rows : null}
               </section>
             ))}
           </div>

@@ -181,6 +181,7 @@ export function NewProjectForm({
       <div className="flex gap-2">
         <Input
           autoFocus
+          data-broadcast-mask
           aria-label={gt`Project name`}
           aria-invalid={problem?.invalidName || undefined}
           aria-describedby={placeId}
@@ -205,17 +206,17 @@ export function NewProjectForm({
         </Button>
       </div>
       {denied && computer ? (
-        <p role="alert" className="wrap-anywhere text-destructive-foreground text-sm">
+        <p role="alert" data-broadcast-private className="wrap-anywhere text-destructive-foreground text-sm">
           {gt`Fox cannot create folders in ${{ folder: parentPath ?? config?.newProjectsRoot ?? place }} on ${{ computer: computer.label }}.`}
         </p>
       ) : null}
       {problem === null && !folderMissing ? null : (
-        <p role="alert" className="wrap-anywhere text-destructive-foreground text-sm">
+        <p role="alert" data-broadcast-private className="wrap-anywhere text-destructive-foreground text-sm">
           {folderMissing ? m(missingFolderProblem) : problem?.text}
         </p>
       )}
       <div className="flex min-w-0 items-center gap-2 text-muted-foreground text-sm">
-        <span id={placeId} className="min-w-0 truncate">
+        <span id={placeId} data-broadcast-private className="min-w-0 truncate">
           {computer === undefined
             ? offlineComputer
               ? gt`${{ computer: offlineComputer.label }} is offline.`
@@ -242,7 +243,7 @@ export function NewProjectForm({
               <T>Change</T>
             </PopoverTrigger>
             <PopoverPopup width="lg" align="start" aria-label={gt`Folder for the new project`}>
-              <div className="space-y-3">
+              <div className="space-y-3" data-broadcast-private>
                 {computers.length > 1 || (computer === undefined && computers.length > 0) ? (
                   <ToggleGroup
                     aria-label={gt`Computer`}

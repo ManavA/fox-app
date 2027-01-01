@@ -39,6 +39,12 @@ Open the command palette (`Cmd/Ctrl+K`) and run **Use Fox in another app (MCP)**
   ```
 - **ChatGPT / other OAuth MCP clients**: Add a custom remote MCP server pointing to `https://<environment-address>/mcp` with **OAuth** authentication (no client ID or secret needed).
 
+## View work in the dashboard
+
+In **Settings → Sharing & access**, choose **Open dashboard** to see what needs a reply, is running, and is due next. A link on a chat row opens the chat in Fox. Open it from the Fox desktop app on the same computer for a short, read-only visit without signing in again. Browsers and remote computers use their usual Fox sign-in.
+
+Turn on **Hide private details** before opening the dashboard to hide names, step labels, and chat links.
+
 ## Approve access and permissions
 
 The first time an outside agent connects, approve its sign-in page (via your T3 Connect account, an already-authorized browser, or a one-time pairing code from **Settings → Sharing & access** / `fox-app auth pairing create`).

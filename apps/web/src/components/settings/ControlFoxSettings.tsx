@@ -46,6 +46,14 @@ export function ControlFoxSettings({
     }) ?? localEnvironmentMcpUrl({ entry });
   const dashboard = route === null ? null : new URL("/api/control/dashboard", route);
   if (broadcasting) dashboard?.searchParams.set("private", "1");
+  const openDesktopDashboard =
+    entry.target._tag === "PrimaryConnectionTarget" &&
+    dashboard !== null &&
+    ["127.0.0.1", "localhost", "[::1]"].includes(dashboard.hostname)
+      ? window.desktopBridge?.openControlDashboard
+      : undefined;
+  const reportDashboardError = () =>
+    toastManager.add({ type: "error", title: gt`Could not open dashboard` });
 
   const { copyToClipboard, isCopied } = useCopyToClipboard({
     onError: () => toastManager.add({ type: "error", title: gt`Could not copy command` }),
@@ -60,7 +68,23 @@ export function ControlFoxSettings({
       title={gt`Let another agent control Fox`}
       headerAction={
         dashboard !== null && environment.scopes?.includes(AuthOrchestrationReadScope) ? (
-          <Button size="xs" variant="outline" render={<a href={dashboard.href} />}>
+          <Button
+            size="xs"
+            variant="outline"
+            render={openDesktopDashboard === undefined ? <a href={dashboard.href} /> : undefined}
+            onClick={
+              openDesktopDashboard === undefined
+                ? undefined
+                : () => {
+                    void openDesktopDashboard({
+                      environmentId: environment.environmentId,
+                      hidePrivateDetails: broadcasting,
+                    }).then((opened) => {
+                      if (!opened) reportDashboardError();
+                    }, reportDashboardError);
+                  }
+            }
+          >
             <T>Open dashboard</T>
           </Button>
         ) : undefined

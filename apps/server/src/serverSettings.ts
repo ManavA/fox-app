@@ -406,6 +406,8 @@ function applyProjectSettingsOverridesUpdate(
   };
 }
 
+type SettingsCommitted = (previous: ServerSettings, current: ServerSettings) => Effect.Effect<void>;
+
 export class ServerSettingsService extends Context.Service<
   ServerSettingsService,
   {
@@ -421,6 +423,7 @@ export class ServerSettingsService extends Context.Service<
     readonly updateSettings: (
       patch: ServerSettingsPatch,
       guard?: (current: ServerSettings) => boolean,
+      onCommitted?: SettingsCommitted,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
     readonly updateProviderInstance: (
@@ -482,6 +485,7 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
   const updateTestSettings = (
     update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsError>,
     guard?: (current: ServerSettings) => boolean,
+    onCommitted?: SettingsCommitted,
   ): Effect.Effect<ServerSettings, ServerSettingsError> =>
     writeSemaphore.withPermits(1)(
       Effect.gen(function* () {
@@ -491,6 +495,10 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
           Effect.flatMap(normalizeServerSettings),
           Effect.tap((nextSettings) => Ref.set(currentSettingsRef, nextSettings)),
           Effect.map(resolveTextGenerationProvider),
+          Effect.tap(
+            (resolved) =>
+              onCommitted?.(resolveTextGenerationProvider(current), resolved) ?? Effect.void,
+          ),
           Effect.tap((resolved) => PubSub.publish(changesPubSub, resolved)),
         );
       }),
@@ -501,10 +509,11 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
     start: Effect.void,
     ready: Effect.void,
     getSettings,
-    updateSettings: (patch, guard) =>
+    updateSettings: (patch, guard, onCommitted) =>
       updateTestSettings(
         (currentSettings) => Effect.succeed(applyServerSettingsPatch(currentSettings, patch)),
         guard,
+        onCommitted,
       ),
     updateProviderInstance: (mutation, patch = {}) =>
       updateTestSettings((currentSettings) =>
@@ -1784,6 +1793,7 @@ const make = Effect.gen(function* () {
     patch: ServerSettingsPatch,
     update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsError>,
     guard?: (current: ServerSettings) => boolean,
+    onCommitted?: SettingsCommitted,
   ): Effect.Effect<ServerSettings, ServerSettingsError> =>
     writeSemaphore.withPermits(1)(
       Effect.gen(function* () {
@@ -1795,11 +1805,9 @@ const make = Effect.gen(function* () {
             cause: parseFailure.value,
           });
         }
-        if (guard) {
-          // Stored settings contain redaction markers in place of the credentials being compared.
-          const snapshot = yield* getMaterializedSettings;
-          if (!guard(snapshot)) return snapshot;
-        }
+        // Stored settings hold redaction markers. The guard and commit hook need actual values.
+        const previous = guard || onCommitted ? yield* getMaterializedSettings : undefined;
+        if (guard && previous !== undefined && !guard(previous)) return previous;
         // An older client echoes a reference as the redacted marker; restore it before vetting so
         // a removed provider's reference is cleared below rather than restored by persistence.
         const updated = withoutRedirectedSecrets(
@@ -1865,6 +1873,9 @@ const make = Effect.gen(function* () {
               skippedProviderInstances,
             });
             materialized = { source: next, value: toEffective(materializedExit.value) };
+            if (onCommitted && previous !== undefined) {
+              yield* onCommitted(previous, materialized.value);
+            }
             return materialized.value;
           }).pipe(Effect.ensuring(bumpSecretWriteGeneration)),
         );
@@ -2030,7 +2041,7 @@ const make = Effect.gen(function* () {
     start,
     ready: Deferred.await(startedDeferred),
     getSettings: getMaterializedSettings,
-    updateSettings: (patch, guard) =>
+    updateSettings: (patch, guard, onCommitted) =>
       updateAndPersistSettings(
         patch,
         (current) =>
@@ -2038,6 +2049,7 @@ const make = Effect.gen(function* () {
             Effect.as(applyServerSettingsPatch(current, patch)),
           ),
         guard,
+        onCommitted,
       ),
     updateProviderInstance: (mutation, patch = {}) =>
       updateAndPersistSettings(patch, (current) =>

@@ -121,6 +121,8 @@ fox-app workflow store set <key> '<json>'
 
 ## Follow runs, agent chats, and failures
 
+Select the progress line above the chat box to see its tasks, waiting messages, agent groups, and workflow or plan steps. A workflow with declared steps can show the current step number and the next step when it follows that order.
+
 Open **Open workflows** from the command palette (web/desktop). **Needs you** lists the questions waiting on you and moves to the next one once you answer; **All runs** lists recent runs, along with any older ones that still need you. Either way, pick a run to answer its question right there (press a number, then Enter), open its linked issue or pull request with L, read its steps and agent chats, or resume or cancel it. J and K move through the list.
 
 - **Agent steps**: Each `agent` step runs in a regular chat (hidden from sidebar lists) that you can open live from the run. Supports custom `workspace`, `runtimeMode`, `interactionMode`, `title`, typed `returns`, and [linked computers](./remote-access.md#link-another-computer).

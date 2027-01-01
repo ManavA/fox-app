@@ -1,0 +1,158 @@
+{
+  "version": 1,
+  "kinds": [
+    {
+      "kind": "rust",
+      "matches": [
+        {
+          "source": "error[E0308]: mismatched types\n --> src/main.rs:7:12\n  |",
+          "lines": [1, 2],
+          "link": "src/main.rs:7"
+        },
+        {
+          "source": "warning: unused import\n --> src/lib.rs:4",
+          "lines": [1, 2],
+          "link": "src/lib.rs:4"
+        }
+      ],
+      "rejects": [" --> src/main.rs:7:12", "An error[E0308] was mentioned."]
+    },
+    {
+      "kind": "swift",
+      "matches": [
+        {
+          "source": "Sources/Cart.swift:12:7: warning: variable 'total' was never mutated",
+          "lines": [1],
+          "link": "Sources/Cart.swift:12"
+        }
+      ],
+      "rejects": ["Sources/Cart.swift:12:7: note: declared here"]
+    },
+    {
+      "kind": "python",
+      "matches": [
+        {
+          "source": "Traceback (most recent call last):\n  File \"cart.py\", line 12, in <module>\n    total / count\nZeroDivisionError: division by zero",
+          "lines": [1, 2, 4],
+          "link": "cart.py:12"
+        }
+      ],
+      "rejects": [
+        "  File \"cart.py\", line 12, in <module>",
+        "Traceback information is unavailable."
+      ]
+    },
+    {
+      "kind": "go",
+      "matches": [
+        {
+          "source": "# example.org/cart\n./main.go:8:11: undefined: total",
+          "lines": [2],
+          "link": "./main.go:8"
+        },
+        { "source": "panic: runtime error: index out of range [0] with length 0", "lines": [1] }
+      ],
+      "rejects": ["The compiler reported main.go:8:11: undefined: total"]
+    },
+    {
+      "kind": "java",
+      "matches": [
+        { "source": "Cart.java:8: error: cannot find symbol", "lines": [1], "link": "Cart.java:8" },
+        {
+          "source": "Exception in thread \"main\" java.lang.NullPointerException\n\tat shop.Cart.main(Cart.java:8)",
+          "lines": [1, 2],
+          "link": "Cart.java:8"
+        }
+      ],
+      "rejects": ["Cart.java:8: note: declared here", "Exception in thread is a heading."]
+    },
+    {
+      "kind": "pytest",
+      "matches": [
+        {
+          "source": "============================= short test summary info =============================\nFAILED tests/test_cart.py::test_total - AssertionError: assert 4 == 5",
+          "lines": [1, 2]
+        },
+        {
+          "source": "tests/test_cart.py:12: AssertionError",
+          "lines": [1],
+          "link": "tests/test_cart.py:12"
+        }
+      ],
+      "rejects": [
+        "section tests/test_cart.py::test_total",
+        "A test FAILED tests/test_cart.py::test_total"
+      ]
+    },
+    {
+      "kind": "cargoTest",
+      "matches": [
+        {
+          "source": "running 2 tests\ntest cart::tests::total ... FAILED\ntest cart::tests::tax ... ok\ntest result: FAILED. 1 passed; 1 failed; 0 ignored",
+          "lines": [2, 3, 4]
+        }
+      ],
+      "rejects": ["test result: FAILED.", "test result: unknown"]
+    },
+    {
+      "kind": "jest",
+      "matches": [
+        {
+          "source": " PASS  src/cart.test.ts\n FAIL  src/tax.test.ts\n  ● computes tax",
+          "lines": [1, 2, 3]
+        }
+      ],
+      "rejects": [
+        "The symbol ● separates words.",
+        "● a regular bullet",
+        "A FAIL appeared in src/cart.test.ts"
+      ]
+    },
+    {
+      "kind": "compiler",
+      "matches": [
+        {
+          "source": "src/cart.ts(12,7): error TS2322: Type mismatch",
+          "lines": [1],
+          "link": "src/cart.ts:12"
+        }
+      ],
+      "rejects": ["src/cart.ts(12,7): declared here"]
+    },
+    {
+      "kind": "gitStatus",
+      "matches": [
+        {
+          "source": " M src/cart.ts\nA  src/tax.ts\n D src/old.ts\n?? notes.txt",
+          "lines": [1, 2, 3, 4]
+        }
+      ],
+      "rejects": ["M starts this sentence.", "??"]
+    },
+    {
+      "kind": "table",
+      "matches": [
+        { "source": "Name      Status\ncart      Ready", "lines": [1] },
+        { "source": "| Name | Status |\n| --- | --- |\n| cart | Ready |", "lines": [1] }
+      ],
+      "rejects": ["DO    NOT", "NAME      STATUS\nNo records"]
+    },
+    {
+      "kind": "status",
+      "matches": [
+        {
+          "source": "2025-03-12T10:13:44Z [INFO] Finished\nSUCCESS Build finished\nPENDING Waiting for runner",
+          "lines": [1, 2, 3]
+        }
+      ],
+      "rejects": ["ERRORS in practice", "Successful build."]
+    },
+    {
+      "kind": "stack",
+      "matches": [
+        { "source": "    at tax (src/tax.js:8:16)", "lines": [1], "link": "src/tax.js:8" }
+      ],
+      "rejects": ["    at lunch (12:00)"]
+    }
+  ]
+}

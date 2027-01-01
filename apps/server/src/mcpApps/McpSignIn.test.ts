@@ -536,6 +536,7 @@ const withToolsHarness = <A, E, R = never>(
   },
   body: (input: {
     readonly service: McpSignIn.McpSignIn["Service"];
+    readonly settings: ServerSettings.ServerSettingsService["Service"];
     readonly mcpSessions: McpProviderSessions.McpProviderSessions["Service"];
     readonly calls: {
       readonly serverChanged: Array<string>;
@@ -673,11 +674,12 @@ const withToolsHarness = <A, E, R = never>(
       ),
     ),
   );
-  const layerAll = Layer.mergeAll(layerCore, layerSessions, layerSignIn);
+  const layerAll = Layer.mergeAll(layerCore, layerSessions, layerSignIn, layerSettings);
   return Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     yield* seedThread({ id: threadId, providerThreadId, runningRun: true });
     const service = yield* McpSignIn.McpSignIn;
+    const settings = yield* ServerSettings.ServerSettingsService;
     const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
     const readNotices = projections
       .getThreadRecords(threadId, ["turnItems"], { turnItemTypes: ["system_notice"] })
@@ -691,9 +693,42 @@ const withToolsHarness = <A, E, R = never>(
         ),
         Effect.orDie,
       );
-    return yield* body({ service, mcpSessions, calls, readNotices });
+    return yield* body({ service, settings, mcpSessions, calls, readNotices });
   }).pipe(Effect.provide(layerAll));
 };
+
+it.effect("clears the previous address after a settings edit commits", () =>
+  withToolsHarness(true, {}, ({ service, settings, calls }) =>
+    Effect.gen(function* () {
+      const patch = {
+        mcpServers: {
+          old: {
+            enabled: false,
+            transport: { type: "http" as const, url: "https://new.example/mcp", headers: [] },
+          },
+        },
+      };
+      const apply = (guard?: () => boolean) =>
+        settings.updateSettings(patch, guard, (previous, current) =>
+          service.settingsSaved(previous, current, patch),
+        );
+
+      yield* apply(() => false);
+      assert.deepStrictEqual(calls.signedOut, []);
+      assert.strictEqual(
+        (yield* service.gatewayServers({})).servers.find(({ name }) => name === "old")?.signIn,
+        "signed-in",
+      );
+
+      yield* apply();
+      assert.deepStrictEqual(
+        calls.signedOut.map(({ transport }) => transport.type === "http" && transport.url),
+        ["https://old.example/mcp"],
+      );
+      assert.deepStrictEqual(calls.serverChanged, ["old"]);
+    }),
+  ),
+);
 
 it.effect("lists the environment's servers for the gateway without a secret", () =>
   withToolsHarness(true, {}, ({ service }) =>

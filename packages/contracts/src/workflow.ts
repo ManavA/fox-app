@@ -33,9 +33,18 @@ export type WorkflowRunSubject = typeof WorkflowRunSubject.Type;
  * Where a run is, in a line: how many of its steps finished and failed, and the step it is on
  * now. Lists draw progress from it without reading each run's steps.
  */
+export const WorkflowStepSequence = Schema.Struct({
+  names: Schema.Array(Schema.String),
+  running: Schema.Array(Schema.String),
+  position: Schema.optional(Schema.Number),
+  next: Schema.optional(Schema.String),
+});
+export type WorkflowStepSequence = typeof WorkflowStepSequence.Type;
+
 export const WorkflowRunProgress = Schema.Struct({
   done: Schema.Number,
   failed: Schema.Number,
+  sequence: Schema.optional(WorkflowStepSequence),
   /** The step started last, with what kind it is and where it stands. */
   step: Schema.NullOr(
     Schema.Struct({
@@ -102,6 +111,31 @@ export const WorkflowStep = Schema.Struct({
   endedAt: Schema.NullOr(Schema.String),
 });
 export type WorkflowStep = typeof WorkflowStep.Type;
+
+export function workflowStepSequence(
+  observed: ReadonlyArray<{
+    readonly name: string;
+    readonly kind: string;
+    readonly status: string;
+  }>,
+  planned?: ReadonlyArray<string>,
+): WorkflowStepSequence {
+  const steps = observed.filter(({ kind, name }) => kind !== "queue" && name !== "onEnd");
+  const running = steps.filter(({ status }) => status === "running");
+  const current = running.length === 1 ? running[0] : undefined;
+  const ordered =
+    planned !== undefined &&
+    running.length < 2 &&
+    (current === undefined || current === steps.at(-1)) &&
+    steps.every(({ name }, index) => name === planned[index]);
+  const next = ordered ? planned[steps.length] : undefined;
+  return {
+    names: ordered ? planned : steps.map(({ name }) => name),
+    running: running.map(({ name }) => name),
+    ...(ordered && current !== undefined ? { position: steps.indexOf(current) + 1 } : {}),
+    ...(next === undefined ? {} : { next }),
+  };
+}
 
 /** A web page as a workflow step read it. Without `ok`, `state` says why there is no text to use. */
 export const PageReading = Schema.Struct({
