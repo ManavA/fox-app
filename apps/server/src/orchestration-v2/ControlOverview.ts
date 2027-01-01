@@ -25,6 +25,7 @@ import * as Semaphore from "effect/Semaphore";
 import { Commander } from "../commander/Commander.ts";
 import { ScheduledTaskService } from "../scheduledTasks/ScheduledTaskService.ts";
 import { Workflows } from "../workflows/Workflows.ts";
+import type { ProjectedThreadShell } from "./ProjectionStore.ts";
 import { ThreadManagementService } from "./ThreadManagementService.ts";
 
 type Rows = Partial<Record<ControlOverviewSection, ReadonlyArray<ControlOverviewItem>>>;
@@ -137,7 +138,7 @@ const ended = new Set(["completed", "failed", "interrupted", "cancelled", "rolle
 
 function addThread(
   rows: MutableRows,
-  shell: OrchestrationV2ThreadShell,
+  shell: ProjectedThreadShell,
   threadLink: OverviewOptions["threadLink"],
 ) {
   const thread: ControlOverviewItem = {

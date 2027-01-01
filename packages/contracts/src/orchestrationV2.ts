@@ -3050,8 +3050,6 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   /** Excludes wakes and agent messages that advance latestUserMessageAt through the user role. */
   latestUserAuthoredMessageAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   hasActionableProposedPlan: Schema.Boolean,
-  /** Included only by overview snapshots that request checklist details. */
-  activeTodoSteps: Schema.optional(Schema.Array(OrchestrationV2PlanStep)),
   todoProgress: Schema.optional(
     Schema.NullOr(
       Schema.Struct({

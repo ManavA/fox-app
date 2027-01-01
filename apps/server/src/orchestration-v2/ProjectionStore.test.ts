@@ -9321,13 +9321,19 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         );
       });
       const overview = readControlOverview({}, { includeWorkflows: false }).pipe(
-        Effect.provideService(ThreadManagementService, {
-          getShellSnapshot: (options) => store.getShellSnapshot(options).pipe(Effect.orDie),
-          listQueuedRuns: (threadIds) => store.listQueuedRuns(threadIds).pipe(Effect.orDie),
-        } as ThreadManagementService["Service"]),
-        Effect.provideService(ScheduledTaskService, {
-          list: () => Effect.succeed({ tasks: [], timeZone: "UTC" }),
-        } as ScheduledTaskService["Service"]),
+        Effect.provide(
+          Layer.merge(
+            // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- The overview reads the real projection through these two methods.
+            Layer.mock(ThreadManagementService)({
+              getShellSnapshot: (options) => store.getShellSnapshot(options).pipe(Effect.orDie),
+              listQueuedRuns: (threadIds) => store.listQueuedRuns(threadIds).pipe(Effect.orDie),
+            }),
+            // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- This overview has no scheduled tasks.
+            Layer.mock(ScheduledTaskService)({
+              list: () => Effect.succeed({ tasks: [], timeZone: "UTC" }),
+            }),
+          ),
+        ),
         Effect.map(
           (result) =>
             result.sections.running.items.find((item) => item.threadId === threadId)?.progress,

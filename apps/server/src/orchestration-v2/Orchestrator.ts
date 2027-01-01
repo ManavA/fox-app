@@ -806,7 +806,10 @@ export interface OrchestratorV2Shape {
   >;
   readonly getShellSnapshot: (
     options?: ShellSnapshotOptions,
-  ) => Effect.Effect<OrchestrationV2ThreadShellSnapshot, OrchestratorV2Error>;
+  ) => Effect.Effect<
+    Effect.Success<ReturnType<ProjectionStoreV2["Service"]["getShellSnapshot"]>>,
+    OrchestratorV2Error
+  >;
   readonly listQueuedRuns: (
     threadIds: ReadonlyArray<ThreadId>,
   ) => Effect.Effect<

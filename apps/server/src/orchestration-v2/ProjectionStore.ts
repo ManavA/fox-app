@@ -80,6 +80,7 @@ import {
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadShellSnapshot,
+  type OrchestrationV2PlanStep,
   type OrchestrationV2ShellThreadStatus,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2ThreadProjection,
@@ -847,6 +848,18 @@ export interface ProjectionTimelinePage {
   readonly hasEarlier: boolean;
 }
 
+export type ProjectedThreadShell = OrchestrationV2ThreadShell & {
+  readonly activeTodoSteps?: ReadonlyArray<OrchestrationV2PlanStep>;
+};
+
+type ProjectedShellSnapshot = Omit<
+  OrchestrationV2ThreadShellSnapshot,
+  "threads" | "archivedThreads"
+> & {
+  readonly threads: ReadonlyArray<ProjectedThreadShell>;
+  readonly archivedThreads: ReadonlyArray<ProjectedThreadShell>;
+};
+
 export interface ShellSnapshotOptions {
   readonly includeActiveTodoSteps?: boolean;
   readonly location?: "active" | "archive";
@@ -1045,7 +1058,7 @@ export interface ProjectionStoreV2Shape {
   >;
   readonly getShellSnapshot: (
     options?: ShellSnapshotOptions,
-  ) => Effect.Effect<OrchestrationV2ThreadShellSnapshot, ProjectionStoreV2Error>;
+  ) => Effect.Effect<ProjectedShellSnapshot, ProjectionStoreV2Error>;
   readonly getPendingHandoffSnapshot: () => Effect.Effect<
     { readonly threadIds: ReadonlyArray<ThreadId>; readonly snapshotSequence: number },
     ProjectionStoreV2Error
@@ -3124,7 +3137,7 @@ type ShellThreadState = {
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
   readonly hasActionableProposedPlan: boolean;
   readonly todoProgress: OrchestrationV2ThreadShell["todoProgress"];
-  readonly activeTodoSteps?: OrchestrationV2ThreadShell["activeTodoSteps"];
+  readonly activeTodoSteps?: ProjectedThreadShell["activeTodoSteps"];
   readonly pendingBackgroundTasks: OrchestrationV2ThreadShell["pendingBackgroundTasks"];
   readonly runningSubagentCount: number;
   readonly providerInstanceHistory: OrchestrationV2ThreadShell["providerInstanceHistory"];
@@ -3156,7 +3169,7 @@ function shellStatusFromStoredRunStatus(status: string | null): OrchestrationV2S
 function shellFromState(input: {
   readonly state: ShellThreadState;
   readonly visibleItemCount: number;
-}): OrchestrationV2ThreadShell {
+}): ProjectedThreadShell {
   return {
     createdBy: input.state.thread.createdBy,
     creationSource: input.state.thread.creationSource,
@@ -14971,7 +14984,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         rows.shellItemCountRows.map((row) => [row.thread_id, row.item_count]),
       );
       const background = yield* pendingBackgroundDataByThreadId(rows);
-      const shells: Array<OrchestrationV2ThreadShell> = [];
+      const shells: Array<ProjectedThreadShell> = [];
       for (const row of rows.threadRows) {
         const state = yield* shellThreadStateFromRow({
           row,

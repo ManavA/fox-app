@@ -571,7 +571,10 @@ export interface ThreadManagementServiceShape {
       | "worktreePath"
       | "threadIds"
     >,
-  ) => Effect.Effect<OrchestrationV2ThreadShellSnapshot, Orchestrator.OrchestratorV2Error>;
+  ) => Effect.Effect<
+    Effect.Success<ReturnType<Orchestrator.OrchestratorV2["Service"]["getShellSnapshot"]>>,
+    Orchestrator.OrchestratorV2Error
+  >;
   readonly listQueuedRuns: Orchestrator.OrchestratorV2["Service"]["listQueuedRuns"];
   readonly listActiveSubagentThreadIds: Orchestrator.OrchestratorV2["Service"]["listActiveSubagentThreadIds"];
   readonly countThreads: Orchestrator.OrchestratorV2["Service"]["countThreads"];
