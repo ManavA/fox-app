@@ -109,6 +109,7 @@ export function MakeBot({
     return (
       <div className="space-y-6">
         <form
+          data-tour="bot-sentence"
           className="space-y-2"
           onSubmit={(event) => {
             event.preventDefault();
@@ -214,11 +215,11 @@ export function MakeBot({
         disabled={busy}
         onChange={(change) => setDraft({ ...draft, profile: { ...profile, ...change } })}
       />
-      <section className="space-y-4 border-t pt-5">
+      <section data-tour="bot-routine" className="space-y-4 border-t pt-5">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <Label htmlFor={routineSwitchId}>
-              <T context="work a Bot repeats">Routine</T>
+              <T context="work a Bot repeats">Add a routine</T>
             </Label>
             <p className="text-xs text-muted-foreground">
               <T>Starts turned off. Try it once, then turn it on.</T>

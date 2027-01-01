@@ -129,7 +129,10 @@ function BotRow({
         }}
       >
         <BotGlyph bot={bot} className="size-4 shrink-0 text-icon-muted" />
-        <span className={cn("min-w-0 truncate", bot.state === "paused" && "opacity-64")} dir="auto">
+        <span
+          className={cn("min-w-0 truncate", bot.state === "paused" && "text-muted-foreground")}
+          dir="auto"
+        >
           {bot.name}
         </span>
         {computer === undefined ? null : (

@@ -197,8 +197,13 @@ export function BotFields({
             {BotIconSchema.literals.map((icon, index) => {
               const Icon = BOT_ICONS[icon];
               return (
-                <Toggle key={icon} value={icon} aria-label={gt`Icon ${{ number: index + 1 }}`}>
-                  <Icon />
+                <Toggle
+                  key={icon}
+                  value={icon}
+                  variant="ghost"
+                  aria-label={gt`Icon ${{ number: index + 1 }}`}
+                >
+                  <Icon className="opacity-100" />
                 </Toggle>
               );
             })}
