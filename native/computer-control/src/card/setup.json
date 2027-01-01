@@ -70,6 +70,8 @@
     "confirm": "Enter your password if macOS asks, then check that the switch of Fox is on",
     "answer": "Allow Fox in the question from macOS",
     "switch": "Turn on the switch for Fox in System Settings",
-    "restart": "Is the switch on? Restart Fox"
+    "part": "Fox may use only some apps. Press (i) beside Fox, then turn on “Control Your Entire Mac and All Apps”",
+    "missing": "Fox is not in the list yet. Press Grant again, which opens System Settings anew",
+    "restart": "Already allowed? Restart Fox"
   }
 }

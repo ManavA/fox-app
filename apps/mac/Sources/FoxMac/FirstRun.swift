@@ -153,11 +153,12 @@ enum FirstRunMeasures {
     }
 
     func showPermissionPreview(system: OperatingSystemVersion? = nil, granted: Set<String> = [],
-      control: Bool? = nil, result: String? = nil, waiting: String? = nil, superAgent: SuperAgentState? = nil
+      control: Bool? = nil, result: String? = nil, waiting: String? = nil, superAgent: SuperAgentState? = nil,
+      notes: [String: String] = [:]
     ) {
       guard preview else { return }
       if let system { permissionSystem = system }
-      permissionState = Dictionary(uniqueKeysWithValues: granted.map { ($0, "Granted") })
+      permissionState = Dictionary(uniqueKeysWithValues: granted.map { ($0, "Granted") }).merging(notes) { $1 }
       permissionsRead = true
       permissionWaiting = waiting
       controlOn = control ?? granted.contains("accessibility")
@@ -295,7 +296,7 @@ enum FirstRunMeasures {
       let use = text("Agents can then use your apps. A Stop button stays on the screen.")
       #if !FOX_STORE
         if EnginePermissions.listNeedsPlus(permissionSystem) {
-          return use + "\n" + text("In System Settings: press +, then drag the fox.")
+          return use + "\n" + text("In System Settings: press +, then choose Fox.")
         }
       #endif
       return use

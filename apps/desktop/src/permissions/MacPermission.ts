@@ -26,6 +26,20 @@ export type MacPermissionStates = Readonly<Record<MacPermissionId, MacPermission
 
 export const OPTIONAL_MAC_PERMISSIONS: ReadonlySet<MacPermissionId> = new Set(["microphone"]);
 
+/** From macOS 27.3 the lists take no icons, and the app goes in with the + below them. */
+export function listsNeedPlus(systemVersion: string) {
+  const [major = 0, minor = 0] = systemVersion.split(".").map(Number);
+  return major > 27 || (major === 27 && minor >= 3);
+}
+
+/** Other words than the rest, for a list that works differently. */
+interface CardSteps {
+  readonly drag?: string;
+  readonly plus?: string;
+  readonly confirm?: string;
+  readonly switch?: string;
+}
+
 /** What the native permission card needs; `src/card/mod.rs` of the helper reads it. */
 export function macPermissionCardSetup(input: {
   /** The app that goes into the lists of System Settings. */
@@ -40,12 +54,13 @@ export function macPermissionCardSetup(input: {
   readonly focus?: MacPermissionId | undefined;
 }) {
   const { appName } = input;
-  const [major = 0, minor = 0] = input.systemVersion.split(".").map(Number);
+  const [major = 0] = input.systemVersion.split(".").map(Number);
+  const plus = listsNeedPlus(input.systemVersion);
   // Apple's own page names, which the person sees beside the card.
   const control =
     major < 27
       ? m(msg("Accessibility"))
-      : major > 27 || minor >= 3
+      : plus
         ? m(msg("System & App Protection Override"))
         : m(msg("Device Control and Data Access"));
   // The screen comes last, because macOS offers to quit Fox for it.
@@ -91,6 +106,47 @@ export function macPermissionCardSetup(input: {
       page: MAC_PERMISSION_SETTINGS_URLS["screen-recording"],
     },
   };
+  const window = m(
+    msg`Drag this icon into the window, or choose ${{ app: appName }} there and press the button that adds it`,
+  );
+  const steps: Partial<Record<MacPermissionId, { listed?: true; text: CardSteps }>> = plus
+    ? {
+        accessibility: {
+          text: {
+            drag: window,
+            plus: m(
+              msg`Press + below the list and choose ${{ app: appName }}. Then choose “Override System Protections”, read each point, press OK and allow it`,
+            ),
+            confirm: m(
+              msg("Choose “Override System Protections”, read each point, press OK and allow it"),
+            ),
+          },
+        },
+        "full-disk-access": {
+          text: {
+            drag: window,
+            plus: m(
+              msg`Press + below the list and choose ${{ app: appName }}. Then choose “Bypass System Protections”, read each point, press OK and press “Turn On Full Disk Access”`,
+            ),
+            confirm: m(
+              msg(
+                "Choose “Bypass System Protections”, read each point, press OK and press “Turn On Full Disk Access”",
+              ),
+            ),
+          },
+        },
+        "screen-recording": {
+          // Asking macOS puts the app into this list.
+          listed: true,
+          text: {
+            drag: window,
+            switch: m(
+              msg`Turn on the switch for ${{ app: appName }}. Not there? Press + and choose it`,
+            ),
+          },
+        },
+      }
+    : {};
   return {
     subject: input.subject,
     icon: input.icon,
@@ -99,6 +155,7 @@ export function macPermissionCardSetup(input: {
     rows: (Object.keys(rows) as MacPermissionId[]).map((id) => ({
       id,
       ...rows[id],
+      ...steps[id],
       granted: input.states[id] === "granted",
       refused: input.states[id] === "refused",
       optional: OPTIONAL_MAC_PERMISSIONS.has(id),
@@ -116,7 +173,13 @@ export function macPermissionCardSetup(input: {
       ),
       answer: m(msg`Allow ${{ app: appName }} in the question from macOS`),
       switch: m(msg`Turn on the switch for ${{ app: appName }} in System Settings`),
-      restart: m(msg`Is the switch on? Restart ${{ app: appName }}`),
+      part: m(
+        msg`${{ app: appName }} may use only some apps. Press (i) beside ${{ app: appName }}, then turn on “Control Your Entire Mac and All Apps”`,
+      ),
+      missing: m(
+        msg`${{ app: appName }} is not in the list yet. Press Grant again, which opens System Settings anew`,
+      ),
+      restart: m(msg`Already allowed? Restart ${{ app: appName }}`),
     },
   };
 }

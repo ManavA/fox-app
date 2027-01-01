@@ -75,6 +75,26 @@
         _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge])
       }
       var askMicrophone: () async -> Void = { _ = await AVCaptureDevice.requestAccess(for: .audio) }
+      /// Asks for a permission of a list, so that macOS knows Fox there. This can show a question.
+      var ask: (_ id: String, _ part: Bool) -> Void = { _, _ in }
+
+      static var live: Self {
+        var system = Self()
+        system.ask = { id, part in
+          switch id {
+          case "accessibility":
+            var options: [String: Any] = ["AXTrustedCheckOptionPrompt": true]
+            if #available(macOS 27.3, *), part {
+              options[kAXTrustedCheckOptionTargetBundleIdentifier as String] = kAXTrustedCheckTargetAllApplications
+            }
+            _ = AXIsProcessTrustedWithOptions(options as CFDictionary)
+          case "screen-recording": _ = CGRequestScreenCaptureAccess()
+          // macOS has no request for this one. It can only notice that Fox tried.
+          default: try? FileHandle(forReadingFrom: URL(filePath: "/Library/Application Support/com.apple.TCC/TCC.db")).close()
+          }
+        }
+        return system
+      }
     }
 
     /// The rows that the card goes through, kept for a restart that macOS or the card asks for.
@@ -102,6 +122,9 @@
     private let defaults: UserDefaults
     private let system: System
     private let again: Duration
+    private let version: OperatingSystemVersion
+    /// The row whose page is open for long without a grant.
+    private var missing: String?
     private var card: Card?
     private var opening: Task<Void, Never>?
     private(set) var walking: Walk?
@@ -116,12 +139,14 @@
     var restart: (() -> Void)?
 
     init(helper: URL? = Bundle.main.resourceURL?.appending(path: "computer-control/t3-computer-control"),
-      defaults: UserDefaults = .standard, system: System = System(), again: Duration = .seconds(1)
+      defaults: UserDefaults = .standard, system: System = System(), again: Duration = .seconds(1),
+      version: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion
     ) {
       self.helper = helper
       self.defaults = defaults
       self.system = system
       self.again = again
+      self.version = version
     }
 
     var isOpen: Bool { card != nil || opening != nil }
@@ -134,10 +159,22 @@
         return allowed ? "Granted" : "Not granted"
       }
       func label(_ answer: (granted: Bool, refused: Bool)) -> String { answer.refused ? "Refused" : label(answer.granted) }
-      return [
-        "accessibility": label(answers?.accessibility), "screen-recording": label(answers?.screen),
+      var states = [
+        "accessibility": answers?.part == true ? "Some apps" : label(answers?.accessibility), "screen-recording": label(answers?.screen),
         "full-disk-access": label(answers?.disk), "notifications": label(notifications), "microphone": label(microphone),
       ]
+      if let missing, states[missing] == "Not granted" { states[missing] = "Not in the list" }
+      return states
+    }
+
+    static func hint(_ row: Row, state: String?, waits: Bool, plus: Bool) -> String? {
+      switch state {
+      case "Some apps": "Fox may use only some apps"
+      case "Not in the list": "Fox is not in the list yet"
+      default:
+        if !waits { nil } else if !plus || !row.usesList { "Waiting for you in System Settings" }
+        else { row.id == "screen-recording" ? "Turn on the switch for Fox" : plusLine }
+      }
     }
 
     func allow(_ id: String, onward: Bool) { walk(onward ? FirstRunPermissionCard.order : [id], from: id) }
@@ -158,7 +195,7 @@
         afterwards = walking
       } else if let card {
         remember(start)
-        send(["type": "start", "id": start], to: card)
+        begin(start, in: card)
       } else if opening == nil {
         opening = Task { [weak self] in
           await self?.open()
@@ -175,6 +212,7 @@
       guard let card else { return }
       card.process.terminate()
       self.card = nil
+      missing = nil
       onEnd?()
       onWalk?(nil)
       change()
@@ -214,13 +252,15 @@
     private func open() async {
       let states = await states()
       guard let helper, let walk = walking, !Task.isCancelled, let png = Self.picture() else { return ended(nil) }
+      let plus = Self.listNeedsPlus(version)
       let setup: [String: Any] = [
         "subject": Bundle.main.bundlePath, "icon": png.base64EncodedString(), "start": walk.focus, "focus": walk.focus,
-        "rows": Self.rows().map { row in
+        "rows": Self.rows(system: version).map { row in
           [
             "id": row.id, "source": row.source, "name": row.name, "purpose": row.purpose,
             "symbol": row.symbol, "page": row.page, "granted": states[row.id] == "Granted",
             "refused": states[row.id] == "Refused", "optional": row.id == "microphone",
+            "listed": plus && row.id == "screen-recording", "text": plus ? Self.steps(row.id) : [:],
           ] as [String: Any]
         },
         "compact": true, "text": Self.compactText(),
@@ -238,6 +278,7 @@
       self.card = card
       restarting = false
       remember(walk.focus)
+      ask(walk.focus, in: card)
       send(setup, to: card)
       focus(walk.focus)
       Task { [weak self] in
@@ -256,6 +297,19 @@
           try? await Task.sleep(for: again)
         }
       }
+    }
+
+    /// Before the page opens, so that the page already knows Fox.
+    private func ask(_ id: String, in card: Card) {
+      let state = card.states[id]
+      guard Self.listNeedsPlus(version), SuperAgentFlow.needs.contains(id), state != "Granted" else { return }
+      system.ask(id, state == "Some apps")
+    }
+
+    private func begin(_ id: String, in card: Card) {
+      missing = nil
+      ask(id, in: card)
+      send(["type": "start", "id": id], to: card)
     }
 
     private func focus(_ id: String) {
@@ -295,9 +349,12 @@
           await self?.reread(id, for: card)
         }
       case ("read", let id?):
-        card.states[id] = event.granted == true ? "Granted" : "Not granted"
+        card.states[id] = event.granted == true ? "Granted" : event.part == true ? "Some apps" : "Not granted"
         change()
         if event.granted == true { advance(after: id, in: card) }
+      case ("missing", let id):
+        missing = id
+        change()
       case ("end", _): card.finished = card.finished || event.done == true
       case ("restart", _):
         restarting = true
@@ -308,10 +365,10 @@
 
     private func advance(after id: String, in card: Card) {
       guard let walking, walking.focus == id, !card.finished else { return }
-      if let next = walking.plan.first(where: { card.states[$0] == "Not granted" }) {
+      if let next = walking.plan.first(where: { ["Not granted", "Some apps"].contains(card.states[$0]) }) {
         remember(next)
         focus(next)
-        send(["type": "start", "id": next], to: card)
+        begin(next, in: card)
       } else {
         card.finished = true
         send(["type": "finish"], to: card)
@@ -321,6 +378,7 @@
     private func ended(_ card: Card?) {
       guard self.card === card else { return }
       self.card = nil
+      missing = nil
       let wish = card?.finished == true && walking?.superAgent == true
       walking = nil
       if !restarting && !wish { forget() }
@@ -351,7 +409,31 @@
       return bitmap.representation(using: .png, properties: [:])
     }
 
-    static let plusLine = "Press +, then drag the fox"
+    static let plusLine = "Press +, then choose Fox"
+
+    /// From macOS 27.3 each list has its own way, and only the one for the screen starts with a switch.
+    static func steps(_ id: String) -> [String: String] {
+      func two(_ line: String, _ hint: String) -> String { NativeStrings.text(line) + "\n" + NativeStrings.text(hint) }
+      let window = two("Drag the fox into the window", "Or choose Fox there and press the button that adds it.")
+      return switch id {
+      case "accessibility":
+        [
+          "drag": window,
+          "plus": two(plusLine, "Then choose “Override System Protections”. Read each point, press OK, then Allow."),
+          "confirm": two("Read each point, press OK, then Allow", "Choose “Override System Protections” first."),
+        ]
+      case "full-disk-access":
+        [
+          "drag": window,
+          "plus": two(plusLine,
+            "Then choose “Bypass System Protections”. Read each point, press OK, then “Turn On Full Disk Access”."),
+          "confirm": two("Read each point, press OK, then turn it on", "Choose “Bypass System Protections” first."),
+        ]
+      case "screen-recording":
+        ["drag": window, "switch": two("Turn on the switch for Fox", "Fox is not there? Press + and choose it.")]
+      default: [:]
+      }
+    }
 
     /// The text before a line break is the headline.
     static func compactText() -> [String: String] {
@@ -359,11 +441,14 @@
       return [
         "title": text("Let Fox use your Mac"), "grant": text("Allow"), "notNow": text("Not now"), "granted": text("Allowed"),
         "drag": text("Drag the fox into the list") + "\n" + text("Then turn on its switch."),
-        "plus": text(plusLine) + "\n" + text("The + is below the list and opens a window for it."),
+        "plus": text(plusLine),
         "add": text("Press the button that adds Fox"),
         "confirm": text("Check that the switch for Fox is on"),
         "answer": text("Allow Fox in the question from macOS"),
         "switch": text("Turn on the switch for Fox"),
+        "part": text("Fox may use only some apps") + "\n"
+          + text("Press (i) beside Fox, then turn on “Control Your Entire Mac and All Apps”."),
+        "missing": text("Fox is not in the list yet") + "\n" + text("Press Show again in Fox. It opens System Settings anew."),
         "restart": text("Restart Fox"),
       ]
     }
@@ -376,10 +461,11 @@
     private struct CardEvent: Decodable, Sendable {
       let event: String
       let id: String?
-      let granted, done: Bool?
+      let granted, part, done: Bool?
     }
     struct Answers: Decodable, Sendable {
       let accessibility, screen, disk: Bool
+      let part: Bool?
       var allowsControl: Bool { accessibility && screen }
     }
 

@@ -22,7 +22,7 @@
       window.center()
       return window
     }()
-    let permissions = EnginePermissions()
+    let permissions = EnginePermissions(system: .live)
     private var resuming: Task<Void, Never>?
     var forgetSuperAgent: (@MainActor () async throws -> Void)?
     lazy var superAgent = superAgentFlow()

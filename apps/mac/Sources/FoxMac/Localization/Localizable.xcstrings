@@ -1,6 +1,1030 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "System & App Protection Override": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Umgehen von Schutzfunktionen für System und Apps"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anulación de las protecciones del sistema y las apps"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignorer les protections du système et des apps"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "システムとアプリの保護の上書き"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시스템 및 앱 보호 기능 오버라이드"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obejście ochrony systemowej i aplikacji"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignorar Proteção do Sistema e dos Apps"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обход защиты системы и приложений"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Förbigå skydd för system och appar"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统与App保护覆盖"
+          }
+        }
+      }
+    },
+    "Press +, then choose Fox": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drücke +, dann wähle Fox"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pulsa + y elige Fox"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appuyez sur +, puis choisissez Fox"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+ を押して、Fox を選ぶ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+를 누른 다음 Fox를 선택하세요"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Naciśnij +, potem wybierz Foxa"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pressione + e escolha o Fox"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нажмите +, затем выберите Fox"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tryck på + och välj sedan Fox"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按 +，然后选择 Fox"
+          }
+        }
+      }
+    },
+    "Then choose “Override System Protections”. Read each point, press OK, then Allow.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle dann „Schutzfunktionen des Systems umgehen“. Lies jeden Punkt, drücke OK und erlaube es."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Luego elige «Anular protecciones del sistema». Lee cada punto, pulsa Aceptar y permítelo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez ensuite « Ignorer les protections système ». Lisez chaque point, appuyez sur OK, puis autorisez."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "次に「システム保護を上書き」を選びます。各項目を読んで OK を押し、最後に許可します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "그런 다음 ‘시스템 보호 기능 오버라이드’를 선택하세요. 각 항목을 읽고 확인을 누른 뒤 허용하세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Potem wybierz „Obejście ochrony systemowej”. Przeczytaj każdy punkt, naciśnij OK i zezwól."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Depois escolha “Ignorar Proteções do Sistema”. Leia cada ponto, pressione OK e permita."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Затем выберите «Обойти защиту системы». Прочитайте каждый пункт, нажмите OK и разрешите."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Välj sedan ”Förbigå systemskydd”. Läs varje punkt, tryck på OK och tillåt."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "然后选择“覆盖系统保护”。阅读每一项，按“好”，最后允许。"
+          }
+        }
+      }
+    },
+    "Then choose “Bypass System Protections”. Read each point, press OK, then “Turn On Full Disk Access”.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle dann „Schutzfunktionen des Systems umgehen“. Lies jeden Punkt, drücke OK, dann „Festplattenvollzugriff aktivieren“."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Luego elige «Eludir protecciones del sistema». Lee cada punto, pulsa Aceptar y luego «Activar acceso total al disco»."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez ensuite « Contourner les protections système ». Lisez chaque point, appuyez sur OK, puis sur « Activer l’accès complet au disque »."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "次に「システム保護を無視」を選びます。各項目を読んで OK を押し、「フルディスクアクセスをオンにする」を押します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "그런 다음 ‘시스템 보호 기능 우회’를 선택하세요. 각 항목을 읽고 확인을 누른 뒤 ‘전체 디스크 접근 켜기’를 누르세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Potem wybierz „Ominięcie ochrony systemowej”. Przeczytaj każdy punkt, naciśnij OK, a potem „Włącz pełny dostęp do dysku”."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Depois escolha “Ignorar Proteções do Sistema”. Leia cada ponto, pressione OK e depois “Ativar Acesso Total ao Disco”."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Затем выберите «Обойти системные механизмы защиты». Прочитайте каждый пункт, нажмите OK, затем «Включить полный доступ к диску»."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Välj sedan ”Kringgå systemskydd”. Läs varje punkt, tryck på OK och sedan på ”Slå på full skivtillgång”."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "然后选择“绕过系统保护”。阅读每一项，按“好”，然后按“打开完全磁盘访问”。"
+          }
+        }
+      }
+    },
+    "Drag the fox into the window": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zieh den Fuchs in das Fenster"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrastra el zorro a la ventana"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faites glisser le renard dans la fenêtre"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キツネをウインドウにドラッグ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "여우를 창으로 드래그하세요"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przeciągnij lisa do okna"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arraste a raposa para a janela"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перетащите лису в окно"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dra räven till fönstret"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将狐狸拖入窗口"
+          }
+        }
+      }
+    },
+    "Or choose Fox there and press the button that adds it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oder wähle Fox dort aus und drücke die Taste, die es hinzufügt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O elige Fox ahí y pulsa el botón que lo añade."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ou choisissez-y Fox et appuyez sur le bouton qui l’ajoute."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "または、そこで Fox を選び、追加するボタンを押します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "또는 거기서 Fox를 선택하고 추가하는 버튼을 누르세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Albo wybierz tam Foxa i naciśnij przycisk, który go dodaje."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ou escolha o Fox ali e pressione o botão que o adiciona."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Или выберите там Fox и нажмите кнопку, которая его добавляет."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eller välj Fox där och tryck på knappen som lägger till det."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "或者在那里选择 Fox，然后按下添加按钮。"
+          }
+        }
+      }
+    },
+    "Read each point, press OK, then Allow": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lies jeden Punkt, drücke OK und erlaube es"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lee cada punto, pulsa Aceptar y permítelo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lisez chaque point, appuyez sur OK, puis autorisez"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "各項目を読んで OK を押し、許可する"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "각 항목을 읽고 확인을 누른 뒤 허용하세요"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przeczytaj każdy punkt, naciśnij OK i zezwól"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leia cada ponto, pressione OK e permita"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прочитайте каждый пункт, нажмите OK и разрешите"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Läs varje punkt, tryck på OK och tillåt"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "阅读每一项，按“好”，然后允许"
+          }
+        }
+      }
+    },
+    "Choose “Override System Protections” first.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle zuerst „Schutzfunktionen des Systems umgehen“."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige primero «Anular protecciones del sistema»."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez d’abord « Ignorer les protections système »."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先に「システム保護を上書き」を選びます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "먼저 ‘시스템 보호 기능 오버라이드’를 선택하세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Najpierw wybierz „Obejście ochrony systemowej”."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha primeiro “Ignorar Proteções do Sistema”."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сначала выберите «Обойти защиту системы»."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Välj först ”Förbigå systemskydd”."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先选择“覆盖系统保护”。"
+          }
+        }
+      }
+    },
+    "Read each point, press OK, then turn it on": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lies jeden Punkt, drücke OK und aktiviere es"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lee cada punto, pulsa Aceptar y actívalo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lisez chaque point, appuyez sur OK, puis activez"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "各項目を読んで OK を押し、オンにする"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "각 항목을 읽고 확인을 누른 뒤 켜세요"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przeczytaj każdy punkt, naciśnij OK i włącz"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leia cada ponto, pressione OK e ative"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прочитайте каждый пункт, нажмите OK и включите"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Läs varje punkt, tryck på OK och slå på"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "阅读每一项，按“好”，然后打开"
+          }
+        }
+      }
+    },
+    "Choose “Bypass System Protections” first.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle zuerst „Schutzfunktionen des Systems umgehen“."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige primero «Eludir protecciones del sistema»."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez d’abord « Contourner les protections système »."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先に「システム保護を無視」を選びます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "먼저 ‘시스템 보호 기능 우회’를 선택하세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Najpierw wybierz „Ominięcie ochrony systemowej”."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha primeiro “Ignorar Proteções do Sistema”."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сначала выберите «Обойти системные механизмы защиты»."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Välj först ”Kringgå systemskydd”."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先选择“绕过系统保护”。"
+          }
+        }
+      }
+    },
+    "Fox is not there? Press + and choose it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox ist nicht da? Drücke + und wähle es aus."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Fox no está ahí? Pulsa + y elígelo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox n’y est pas ? Appuyez sur + et choisissez-le."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox がない場合は、+ を押して選びます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox가 없나요? +를 누르고 선택하세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nie ma Foxa? Naciśnij + i wybierz go."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Fox não está ali? Pressione + e escolha-o."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox там нет? Нажмите + и выберите его."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finns inte Fox där? Tryck på + och välj det."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有看到 Fox？按 + 并选择它。"
+          }
+        }
+      }
+    },
+    "Fox may use only some apps": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox darf nur einige Apps benutzen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox solo puede usar algunas apps"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox ne peut utiliser que certaines apps"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox が使えるのは一部のアプリだけです"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox는 일부 앱만 사용할 수 있습니다"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox może używać tylko niektórych aplikacji"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Fox só pode usar alguns apps"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox может использовать только некоторые приложения"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox får bara använda vissa appar"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox 只能使用部分 App"
+          }
+        }
+      }
+    },
+    "Press (i) beside Fox, then turn on “Control Your Entire Mac and All Apps”.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drücke (i) neben Fox, dann aktiviere „Den gesamten Mac und alle Apps steuern“."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pulsa (i) junto a Fox y activa «Controlar todo el Mac y las apps»."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appuyez sur (i) à côté de Fox, puis activez « Contrôler l’ensemble de votre Mac et toutes les apps »."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox の横の (i) を押し、「このMac全体とすべてのアプリを制御」をオンにします。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox 옆의 (i)를 누른 다음 ‘Mac 전체 및 모든 앱 제어’를 켜세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Naciśnij (i) obok Foxa, potem włącz „Sterowanie wszystkimi funkcjami Maca i aplikacjami”."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pressione (i) ao lado do Fox e ative “Controlar Todo o Mac e Todos os Apps”."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нажмите (i) рядом с Fox, затем включите «Управление Mac и всеми приложениями»."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tryck på (i) bredvid Fox och slå sedan på ”Styra datorn och alla appar”."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按 Fox 旁边的 (i)，然后打开“控制整台Mac和所有App”。"
+          }
+        }
+      }
+    },
+    "Fox is not in the list yet": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox ist noch nicht in der Liste"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox aún no está en la lista"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox n’est pas encore dans la liste"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox はまだリストにありません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox가 아직 목록에 없습니다"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Foxa nie ma jeszcze na liście"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Fox ainda não está na lista"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox ещё нет в списке"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox finns inte i listan än"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox 还不在列表中"
+          }
+        }
+      }
+    },
+    "Press Show again in Fox. It opens System Settings anew.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drücke in Fox „Erneut zeigen“. Das öffnet die Systemeinstellungen neu."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pulsa «Mostrar de nuevo» en Fox. Vuelve a abrir Ajustes del Sistema."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appuyez sur « Afficher à nouveau » dans Fox. Cela rouvre Réglages Système."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox で「もう一度表示」を押すと、システム設定を開き直します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox에서 ‘다시 표시’를 누르세요. 시스템 설정을 새로 엽니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Naciśnij „Pokaż ponownie” w Foxie. Otworzy to Ustawienia systemowe od nowa."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pressione “Mostrar de novo” no Fox. Isso reabre os Ajustes do Sistema."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нажмите «Показать снова» в Fox. Системные настройки откроются заново."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tryck på ”Visa igen” i Fox. Då öppnas Systeminställningar på nytt."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Fox 中按“再次显示”，会重新打开“系统设置”。"
+          }
+        }
+      }
+    },
+    "In System Settings: press +, then choose Fox.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In den Systemeinstellungen: Drücke +, dann wähle Fox."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En Ajustes del Sistema: pulsa + y elige Fox."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dans Réglages Système : appuyez sur +, puis choisissez Fox."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "システム設定で + を押して、Fox を選びます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시스템 설정에서 +를 누른 다음 Fox를 선택하세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "W Ustawieniach systemowych naciśnij +, potem wybierz Foxa."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nos Ajustes do Sistema: pressione + e escolha o Fox."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В Системных настройках нажмите +, затем выберите Fox."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I Systeminställningar: tryck på + och välj sedan Fox."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在“系统设置”中：按 +，然后选择 Fox。"
+          }
+        }
+      }
+    },
     "Fox still works on another port than the one that paired phones know. Quit Fox, choose Stop everything, then open it again.": {
       "localizations": {
         "de": {
@@ -65176,198 +66200,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "完全磁盘访问权限"
-          }
-        }
-      }
-    },
-    "Press +, then drag the fox": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Drücke +, dann zieh den Fuchs hinein"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pulsa + y arrastra el zorro"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Appuyez sur +, puis faites glisser le renard"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "+ を押して、キツネをドラッグ"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "+를 누른 다음 여우를 드래그하세요"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Naciśnij +, potem przeciągnij lisa"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pressione + e arraste a raposa"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Нажмите +, затем перетащите лису"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tryck på + och dra sedan räven"
-          }
-        },
-        "zh": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "按 +，然后拖动狐狸"
-          }
-        }
-      }
-    },
-    "The + is below the list and opens a window for it.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Das + ist unter der Liste und öffnet dafür ein Fenster."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El + está debajo de la lista y abre una ventana para ello."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le + est sous la liste et ouvre une fenêtre pour cela."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "+ はリストの下にあり、そのためのウインドウを開きます。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "+는 목록 아래에 있으며, 드래그할 창을 엽니다."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Znak + jest pod listą i otwiera okno, do którego go upuścisz."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O + fica abaixo da lista e abre uma janela para isso."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Кнопка + под списком открывает окно для этого."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "+ finns under listan och öppnar ett fönster för det."
-          }
-        },
-        "zh": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "+ 在列表下方，会打开一个用于拖放的窗口。"
-          }
-        }
-      }
-    },
-    "In System Settings: press +, then drag the fox.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "In den Systemeinstellungen: Drücke +, dann zieh den Fuchs hinein."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "En Ajustes del Sistema: pulsa + y arrastra el zorro."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dans Réglages Système : appuyez sur +, puis faites glisser le renard."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "システム設定で + を押して、キツネをドラッグします。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "시스템 설정에서 +를 누른 다음 여우를 드래그하세요."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "W Ustawieniach systemowych naciśnij +, potem przeciągnij lisa."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nos Ajustes do Sistema: pressione + e arraste a raposa."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "В Системных настройках нажмите +, затем перетащите лису."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "I Systeminställningar: tryck på + och dra sedan räven."
-          }
-        },
-        "zh": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在“系统设置”中：按 +，然后拖动狐狸。"
           }
         }
       }

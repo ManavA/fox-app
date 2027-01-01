@@ -1049,8 +1049,9 @@ extension Settings {
         let state = answers[row.id]
         let granted = state == "Granted"
         host.rows.item(row.name, row.purpose, controls: state == nil || granted || setup == nil ? [] : [
-          host.button("Allow", for: row.name) { setup?.permissions.walk([row.id]) },
-        ], status: state == "Unknown" ? "Could not check" : granted ? "Allowed" : state == "Refused" ? state : nil)
+          host.button(state == "Not in the list" ? "Show again" : "Allow", for: row.name) { setup?.permissions.walk([row.id]) },
+        ], status: state == "Unknown" ? "Could not check" : granted ? "Allowed" : state == "Refused" ? state
+          : EnginePermissions.hint(row, state: state, waits: false, plus: false))
       }
     }
 

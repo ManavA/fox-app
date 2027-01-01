@@ -200,7 +200,92 @@
       #expect(EnginePermissions.listNeedsPlus(.init(majorVersion: 27, minorVersion: 3, patchVersion: 1)))
       #expect(EnginePermissions.listNeedsPlus(.init(majorVersion: 28, minorVersion: 0, patchVersion: 0)))
       #expect(!EnginePermissions.listNeedsPlus(.init(majorVersion: 27, minorVersion: 2, patchVersion: 9)))
-      #expect(EnginePermissions.compactText()["plus"]?.hasPrefix(NativeStrings.text("Press +, then drag the fox")) == true)
+      #expect(EnginePermissions.compactText()["plus"] == NativeStrings.text("Press +, then choose Fox"))
+    }
+
+    private static let new = OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 1)
+
+    /// A card that only writes down what it hears, and says what the test wants.
+    private func talkingHelper(_ says: String, part: Bool = false) throws -> StandInHelper {
+      let helper = try StandInHelper()
+      try """
+        #!/bin/sh
+        cd "\(helper.folder.path)" || exit 1
+        [ "$1" = --permissions ] && { echo '{"accessibility":false,"part":\(part),"screen":false,"disk":false}'; exit; }
+        while IFS= read -r line; do printf '%s\\n' "$line" >> log; echo '\(says)'; done
+        """.write(to: helper.program, atomically: false, encoding: .utf8)
+      return helper
+    }
+
+    @Test func foxAsksMacOSItselfBeforeAPageOfTheNewListsOpens() async throws {
+      for (version, asks) in [(Self.new, ["accessibility", "screen-recording", "full-disk-access"]),
+        (.init(majorVersion: 27, minorVersion: 2, patchVersion: 0), [])]
+      {
+        let helper = try StandInHelper()
+        defer { helper.remove() }
+        var asked = [String](), before = [Int]()
+        var system = EnginePermissions.System(notifications: { (true, false) }, microphone: { (true, false) })
+        system.ask = { id, part in
+          asked.append(id)
+          before.append(helper.log.filter { $0 == id }.count)
+          #expect(!part)
+        }
+        let permissions = EnginePermissions(helper: helper.program, defaults: try #require(UserDefaults(suiteName: UUID().uuidString)),
+          system: system, again: .milliseconds(40), version: version)
+        var ended = false
+        permissions.onEnd = { ended = true }
+        permissions.walk(SuperAgentFlow.needs, superAgent: true)
+        await until { ended }
+        #expect(asked == asks)
+        #expect(before.allSatisfy { $0 == 0 })
+      }
+    }
+
+    @Test func aGrantForSomeAppsStaysOpenAndAsksForAll() async throws {
+      let helper = try talkingHelper(#"{"event":"read","id":"accessibility","granted":false,"part":true}"#, part: true)
+      defer { helper.remove() }
+      var asked = [Bool]()
+      var system = EnginePermissions.System(notifications: { (true, false) }, microphone: { (true, false) })
+      system.ask = { _, part in asked.append(part) }
+      let permissions = EnginePermissions(helper: helper.program, defaults: try #require(UserDefaults(suiteName: UUID().uuidString)),
+        system: system, version: Self.new)
+      defer { permissions.leave() }
+      #expect(await permissions.states()["accessibility"] == "Some apps")
+      permissions.allow("accessibility", onward: true)
+      await until { helper.log.count == 1 }
+      try await Task.sleep(for: .milliseconds(100))
+      #expect(permissions.isOpen && asked == [true] && helper.log.count == 1)
+      let row = EnginePermissions.rows(system: Self.new)[0]
+      #expect(EnginePermissions.hint(row, state: "Some apps", waits: false, plus: true) == "Fox may use only some apps")
+    }
+
+    @Test func aGrantThatWentElsewhereIsSaidUntilShowAgain() async throws {
+      let helper = try talkingHelper(#"{"event":"missing","id":"accessibility"}"#)
+      defer { helper.remove() }
+      let permissions = EnginePermissions(helper: helper.program, defaults: try #require(UserDefaults(suiteName: UUID().uuidString)),
+        system: .init(notifications: { (true, false) }, microphone: { (true, false) }), version: Self.new)
+      var changes = 0
+      permissions.onChange = { changes += 1 }
+      permissions.allow("accessibility", onward: false)
+      await until { changes > 0 }
+      #expect(await permissions.states()["accessibility"] == "Not in the list")
+      let row = EnginePermissions.rows(system: Self.new)[0]
+      #expect(EnginePermissions.hint(row, state: "Not in the list", waits: true, plus: true) == "Fox is not in the list yet")
+      let before = changes
+      permissions.allow("accessibility", onward: false)
+      await until { changes > before }
+      #expect(helper.log.last?.contains(#""type":"start""#) == true)
+      permissions.leave()
+      #expect(await permissions.states()["accessibility"] == "Not granted")
+    }
+
+    @Test func theNewListsSpeakOfASwitchOnlyForTheScreen() {
+      for id in SuperAgentFlow.needs {
+        let words = EnginePermissions.steps(id).values.joined(separator: " ")
+        #expect(words.contains(NativeStrings.text("Turn on the switch for Fox")) == (id == "screen-recording"))
+      }
+      #expect(Set(EnginePermissions.steps("accessibility").keys) == ["drag", "plus", "confirm"])
+      #expect(Set(EnginePermissions.steps("full-disk-access").keys) == ["drag", "plus", "confirm"])
     }
   }
 
