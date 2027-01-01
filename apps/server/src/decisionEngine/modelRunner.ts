@@ -10,7 +10,11 @@ import * as NodeTimersPromises from "node:timers/promises";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { localModelSupervisorArguments } from "./modelSupervisor.ts";
 import type { FoxChooseInput } from "@t3tools/contracts/fox";
-import type { DecisionRequest, DecisionStatus } from "@t3tools/contracts/decisionEngine";
+import type {
+  DecisionRequest,
+  DecisionStatus,
+  LocalModelStartProblem,
+} from "@t3tools/contracts/decisionEngine";
 import { askSystemOne, askSystemOneNames } from "./systemOne.ts";
 import { installedLocalModelRunner, type LocalModelRunnerBackend } from "./runnerInstaller.ts";
 import type { LocalModelLease } from "./modelDownloads.ts";
@@ -204,6 +208,8 @@ interface ModelStart {
 
 export class LocalModelRunner {
   state: DecisionStatus["runner"] = "stopped";
+  /** What the last start ran into. */
+  startProblem: LocalModelStartProblem | undefined;
   #starting: Promise<boolean> | undefined;
   #stopping: Promise<void> | undefined;
   #disposed = false;
@@ -242,7 +248,9 @@ export class LocalModelRunner {
     this.#controller = controller;
     this.#id = input.id;
     this.state = "starting";
+    this.startProblem = undefined;
     this.#starting = this.#start(input, controller.signal).finally(() => {
+      if (this.state === "failed") this.startProblem = { reason: "failed" };
       this.#starting = undefined;
     });
     return this.#starting;
@@ -282,6 +290,13 @@ export class LocalModelRunner {
       const availableMemory = await input.freeMemory();
       if (!Number.isFinite(availableMemory) || availableMemory < input.memoryBytes) {
         this.state = "low-memory";
+        this.startProblem = {
+          reason: "low-memory",
+          neededBytes: input.memoryBytes,
+          freeBytes: Number.isFinite(availableMemory)
+            ? Math.max(0, Math.floor(availableMemory))
+            : 0,
+        };
         return false;
       }
       signal.throwIfAborted();

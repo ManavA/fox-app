@@ -196,6 +196,31 @@ it("puts a running or failed trial above the model list", async () => {
   expect(precedesModels(screen.getByRole("status").element())).toBe(true);
   await screen.rerender(<LocalModelsSettings status={failed} onAction={onAction} />);
   expect(precedesModels(screen.getByRole("alert").element())).toBe(true);
+
+  const gib = 1024 ** 3;
+  await screen.rerender(
+    <LocalModelsSettings
+      status={{
+        ...failed,
+        hardware: { ...status.hardware, memoryBytes: 64 * gib },
+        trialStartProblem: { reason: "low-memory", neededBytes: 5.5 * gib, freeBytes: 3 * gib },
+      }}
+      onAction={onAction}
+    />,
+  );
+  await expect.element(screen.getByText(/64 GB memory/)).toBeVisible();
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("Not enough free memory. This model needs 5.5 GB and 3 GB is free.");
+  await screen.rerender(
+    <LocalModelsSettings
+      status={{ ...failed, trialStartProblem: { reason: "failed" } }}
+      onAction={onAction}
+    />,
+  );
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("This local model did not start.");
 });
 
 it("turns the selected model back on without resetting its decisions", async () => {
