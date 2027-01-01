@@ -1749,6 +1749,7 @@
   "bdcff6e54e403504": "Das Projekt hat jetzt einen anderen Ordner. Schalte den Plan wieder ein, um ihn zu verwenden.",
   "ffffbf8588aef6fe": "Git hat ein Problem gemeldet.",
   "99311a4c91ce0688": "Der Durchlauf wurde gestoppt, bevor dieses Projekt fertig war.",
+  "c7b9690f6fa58c75": "You are my Commander. Use t3_project_list to find the projects and t3_commander_plan to get help, list or show plans, and save a new draft. If the plan tool is unavailable, use `fox-app plan draft --help` for the format. Choose the source branch, agent, model and project checks. Save an inactive draft and show me its card. Only I can Try once or turn it on. Write a plan for this request: ",
   "597edaf9f49e68b1": "Commander konnte nicht geöffnet werden",
   "afdfb42d24544eb5": "Du bist mein Commander. Nutze den Skill „commander“ von fox-dev oder lies `fox-app plan --help`. Schreibe dafür einen Plan und zeig ihn mir: ",
   "1bd98f59414358a4": "Aktualisiere diesen Server, bevor du mehrere Modelle startest.",

@@ -1723,6 +1723,7 @@
   "bdcff6e54e403504": "El proyecto tiene ahora otra carpeta. Vuelve a activar el plan para usarla.",
   "ffffbf8588aef6fe": "Git informó de un problema.",
   "99311a4c91ce0688": "La ejecución se detuvo antes de terminar este proyecto.",
+  "c7b9690f6fa58c75": "You are my Commander. Use t3_project_list to find the projects and t3_commander_plan to get help, list or show plans, and save a new draft. If the plan tool is unavailable, use `fox-app plan draft --help` for the format. Choose the source branch, agent, model and project checks. Save an inactive draft and show me its card. Only I can Try once or turn it on. Write a plan for this request: ",
   "597edaf9f49e68b1": "No se pudo abrir Commander",
   "afdfb42d24544eb5": "Eres mi Commander. Usa la habilidad commander de fox-dev o lee `fox-app plan --help`. Escribe un plan para esto y muéstramelo: ",
   "1bd98f59414358a4": "Actualiza este servidor antes de iniciar varios modelos.",

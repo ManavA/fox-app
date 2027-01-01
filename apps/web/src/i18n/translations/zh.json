@@ -1662,6 +1662,7 @@
   "bdcff6e54e403504": "该项目现在使用另一个文件夹。请重新开启计划以使用它。",
   "ffffbf8588aef6fe": "Git 报告了一个问题。",
   "99311a4c91ce0688": "此项目完成之前，运行已被停止。",
+  "c7b9690f6fa58c75": "You are my Commander. Use t3_project_list to find the projects and t3_commander_plan to get help, list or show plans, and save a new draft. If the plan tool is unavailable, use `fox-app plan draft --help` for the format. Choose the source branch, agent, model and project checks. Save an inactive draft and show me its card. Only I can Try once or turn it on. Write a plan for this request: ",
   "597edaf9f49e68b1": "无法打开 Commander",
   "afdfb42d24544eb5": "你是我的 Commander。请使用 fox-dev 的 commander 技能，或阅读 `fox-app plan --help`。请为以下内容写一个计划并给我看： ",
   "1bd98f59414358a4": "请先更新此服务器，再同时启动多个模型。",
