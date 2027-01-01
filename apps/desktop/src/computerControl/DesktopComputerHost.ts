@@ -32,6 +32,8 @@ export class DesktopComputerHost extends Context.Service<
     readonly allowFromPage: Effect.Effect<void>;
     /** Whether an agent uses the computer now, so its indicator is on the screen. */
     readonly inUse: Effect.Effect<boolean>;
+    /** Works without the server: this app holds the yes, and the note stops it after a restart. */
+    readonly turnOffSuperAgent: Effect.Effect<void>;
   }
 >()("@t3tools/desktop/computerControl/DesktopComputerHost") {}
 
@@ -43,6 +45,11 @@ export const makeWith = Effect.fn("desktop.computerHost.makeWith")(function* <E>
   readonly helpWithPermission: (input: ComputerPermissionInput) => Effect.Effect<unknown>;
   readonly approval: ComputerApproval & { readonly allowFromPage: Effect.Effect<void> };
   readonly superAgent: ComputerApproval;
+  /** Written at every turn off, also by a server that cannot reach this app. */
+  readonly superAgentOff: {
+    readonly note: Effect.Effect<void>;
+    readonly noted: Effect.Effect<boolean>;
+  };
 }) {
   const outbox = yield* PubSub.unbounded<DesktopComputerEvent>();
   const lineEncoder = new TextEncoder();
@@ -62,49 +69,81 @@ export const makeWith = Effect.fn("desktop.computerHost.makeWith")(function* <E>
     ) => DesktopComputerEvent & { type: "approval" | "superAgent" },
   ) => {
     let asking = false;
-    const answer = Effect.fnUntraced(function* (yes: boolean, asked: boolean) {
+    let turn: number | undefined;
+    /** A yes from before the last of these comes too late. */
+    let offs = 0;
+    const answer = Effect.fnUntraced(function* (
+      yes: boolean,
+      asked: { readonly offs: number } | undefined,
+    ) {
       const untilQuit = approval.untilQuit !== undefined && (yield* approval.untilQuit);
-      yield* PubSub.publish(outbox, {
-        ...event(yes, asked),
-        ...(untilQuit ? { untilQuit } : {}),
+      yield* Effect.sync(() => {
+        const on = yes && (asked === undefined || asked.offs === offs);
+        PubSub.publishUnsafe(outbox, {
+          ...event(on, asked !== undefined),
+          ...(untilQuit ? { untilQuit } : {}),
+          ...(asked === undefined || turn === undefined ? {} : { turn }),
+        });
       });
     });
-    return Effect.fnUntraced(function* (ask: boolean) {
-      if (!ask) {
-        yield* answer(yield* approval.read, false);
-        return;
-      }
-      if (asking) return;
-      asking = true;
-      // In the background, because Stop and the indicator use the same pipe.
-      yield* approval.ask.pipe(
-        Effect.ensuring(
-          Effect.sync(() => {
-            asking = false;
-          }),
-        ),
-        Effect.flatMap((yes) => answer(yes, true)),
-        Effect.forkIn(scope),
-      );
-    });
+    return {
+      check: Effect.fnUntraced(function* (ask: boolean, turnNow?: number) {
+        if (!ask) {
+          const now = offs;
+          const yes = yield* approval.read;
+          yield* answer(yes && now === offs, undefined);
+          return;
+        }
+        turn = turnNow;
+        if (asking) return;
+        asking = true;
+        const now = offs;
+        // In the background, because Stop and the indicator use the same pipe.
+        yield* approval.ask.pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              asking = false;
+            }),
+          ),
+          Effect.flatMap((yes) => answer(yes, { offs: now })),
+          Effect.forkIn(scope),
+        );
+      }),
+      // In the background, because it may show the person a message.
+      forget: Effect.suspend(() => {
+        offs += 1;
+        return approval.forget.pipe(Effect.forkIn(scope, { startImmediately: true }));
+      }),
+    };
   };
-  // In the background, because it may show the person a message.
-  const forget = (approval: ComputerApproval) =>
-    approval.forget.pipe(Effect.forkIn(scope, { startImmediately: true }), Effect.asVoid);
-  const checkApproval = answering(ports.approval, (approved, asked) => ({
+  const controlYes = answering(ports.approval, (approved, asked) => ({
     type: "approval",
     approved,
     asked,
   }));
-  const checkSuperAgent = answering(ports.superAgent, (on, asked) => ({
+  const superAgentYes = answering(ports.superAgent, (on, asked) => ({
     type: "superAgent",
     on,
     asked,
   }));
 
+  if (yield* ports.superAgentOff.noted) yield* superAgentYes.forget;
+
   return DesktopComputerHost.of({
     allowFromPage: ports.approval.allowFromPage,
     inUse: Effect.sync(() => inUse),
+    turnOffSuperAgent: superAgentYes.forget.pipe(
+      Effect.andThen(ports.superAgentOff.note),
+      Effect.andThen(
+        PubSub.publish<DesktopComputerEvent>(outbox, {
+          type: "superAgent",
+          on: false,
+          asked: false,
+          off: true,
+        }),
+      ),
+      Effect.asVoid,
+    ),
     events: Stream.fromPubSub(outbox).pipe(
       Stream.map((event) => lineEncoder.encode(`${encodeEvent(event)}\n`)),
       Stream.ensuring(hide),
@@ -121,11 +160,11 @@ export const makeWith = Effect.fn("desktop.computerHost.makeWith")(function* <E>
         const { paused } = command.value;
         return yield* Effect.sync(() => ports.setPaused(paused));
       }
-      if (command.value.type === "forgetApproval") return yield* forget(ports.approval);
-      if (command.value.type === "checkApproval") return yield* checkApproval(command.value.ask);
-      if (command.value.type === "forgetSuperAgent") return yield* forget(ports.superAgent);
+      if (command.value.type === "forgetApproval") return yield* controlYes.forget;
+      if (command.value.type === "checkApproval") return yield* controlYes.check(command.value.ask);
+      if (command.value.type === "forgetSuperAgent") return yield* superAgentYes.forget;
       if (command.value.type === "checkSuperAgent") {
-        return yield* checkSuperAgent(command.value.ask);
+        return yield* superAgentYes.check(command.value.ask, command.value.turn);
       }
       if (command.value.type === "helpWithPermission") {
         // In the background, because Stop uses the same pipe.
