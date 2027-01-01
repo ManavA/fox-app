@@ -5,7 +5,6 @@ import Testing
 @testable import FoxKit
 @testable import FoxMac
 
-#if !FOX_STORE
 /// A phone that pairs with a real server with empty data. FOX_REAL_PHONE names a program that pairs with the link
 /// it gets and stays connected, for example one built from the client of an older phone app.
 @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["FOX_REAL_PHONE"] != nil))
