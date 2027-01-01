@@ -5,12 +5,16 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Ref from "effect/Ref";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
-import { findOlderCopies } from "./OlderFoxNotice.ts";
+import { findOlderCopies, markNoticeShown, readNotice, revealCopies } from "./OlderFoxNotice.ts";
+import * as DesktopState from "./DesktopState.ts";
+import * as ElectronShell from "../electron/ElectronShell.ts";
+import * as MacPermissions from "../permissions/MacPermissions.ts";
 import { findOtherFox, openOtherFox } from "./OtherFox.ts";
 
 const TEAM = "ABCDE12345";
@@ -123,6 +127,55 @@ it.layer(NodeServices.layer)("other Fox apps on macOS", (it) => {
         yield* found!.markTold;
         expect(yield* findOlderCopies()).toBeUndefined();
       }).pipe(Effect.provide(mac.layer));
+    }),
+  );
+
+  it.effect("keeps the notice pending until the permission card closes and delivers it once", () =>
+    Effect.gen(function* () {
+      const mac = yield* makeMac({ signed: {} });
+      const cardOpen = yield* Ref.make(true);
+      const marks = yield* Ref.make(0);
+      const revealed: string[] = [];
+      yield* Effect.gen(function* () {
+        const state = yield* DesktopState.DesktopState;
+        const places = [mac.place("Older.app"), mac.place("Another.app")];
+        yield* Ref.set(state.olderFoxNotice, {
+          status: "available",
+          places,
+          markTold: Ref.update(marks, (count) => count + 1),
+        });
+        expect(yield* readNotice()).toEqual({ status: "pending" });
+        expect(yield* Ref.get(marks)).toBe(0);
+        yield* revealCopies();
+        expect(revealed).toEqual([]);
+        yield* Ref.set(cardOpen, false);
+        expect(yield* readNotice()).toMatchObject({ status: "ready" });
+        expect(yield* Ref.get(marks)).toBe(0);
+        expect(yield* readNotice()).toMatchObject({
+          status: "ready",
+          title: "Older copies of Fox are still on this computer.",
+          actionLabel: "Show in Finder",
+        });
+        yield* Effect.all([markNoticeShown(), markNoticeShown()], { concurrency: 2 });
+        expect(yield* Ref.get(marks)).toBe(1);
+        expect(yield* readNotice()).toEqual({ status: "done" });
+        yield* revealCopies();
+        expect(revealed).toEqual(places);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            mac.layer,
+            DesktopState.layer,
+            Layer.mock(MacPermissions.MacPermissions, { isCardOpen: Ref.get(cardOpen) }),
+            Layer.mock(ElectronShell.ElectronShell, {
+              showItemInFolder: (place) =>
+                Effect.sync(() => {
+                  revealed.push(place);
+                }),
+            }),
+          ),
+        ),
+      );
     }),
   );
 });

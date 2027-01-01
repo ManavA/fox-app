@@ -13,6 +13,15 @@ export type PrimaryBackendStartup =
   | { readonly _tag: "Ready" }
   | ({ readonly _tag: "Failing" } & BackendStartupFailure);
 
+type OlderFoxNotice =
+  | { readonly status: "pending" }
+  | {
+      readonly status: "available";
+      readonly places: ReadonlyArray<string>;
+      readonly markTold: Effect.Effect<void>;
+    }
+  | { readonly status: "done"; readonly places: ReadonlyArray<string> };
+
 export class DesktopState extends Context.Service<
   DesktopState,
   {
@@ -29,6 +38,7 @@ export class DesktopState extends Context.Service<
     readonly restoreTrayIcon: Ref.Ref<Effect.Effect<void>>;
     readonly primaryBackendStartup: SubscriptionRef.SubscriptionRef<PrimaryBackendStartup>;
     readonly databaseMigrationProgress: Ref.Ref<DatabaseMigrationProgress | null>;
+    readonly olderFoxNotice: Ref.Ref<OlderFoxNotice>;
   }
 >()("@t3tools/desktop/app/DesktopState") {}
 
@@ -42,6 +52,7 @@ const make = Effect.all({
   restoreTrayIcon: Ref.make<Effect.Effect<void>>(Effect.void),
   primaryBackendStartup: SubscriptionRef.make<PrimaryBackendStartup>({ _tag: "Starting" }),
   databaseMigrationProgress: Ref.make<DatabaseMigrationProgress | null>(null),
+  olderFoxNotice: Ref.make<OlderFoxNotice>({ status: "pending" }),
 });
 
 export const layer = Layer.effect(DesktopState, make);

@@ -3,6 +3,7 @@ import {
   DesktopAppBrandingSchema,
   DesktopEnvironmentBootstrapSchema,
   DesktopMediaReadSchema,
+  DesktopOlderFoxNoticeSchema,
   DesktopThemeSchema,
   PickedThemeFileSchema,
   PickFolderOptionsSchema,
@@ -26,6 +27,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Ref from "effect/Ref";
 import * as DesktopState from "../../app/DesktopState.ts";
+import * as OlderFoxNotice from "../../app/OlderFoxNotice.ts";
 
 import * as DesktopBackendConfiguration from "../../backend/DesktopBackendConfiguration.ts";
 import * as DesktopBackendManager from "../../backend/DesktopBackendManager.ts";
@@ -70,6 +72,27 @@ function toWebSocketBaseUrl(httpBaseUrl: URL): string {
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   return url.href;
 }
+
+export const readOlderFoxNotice = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.READ_OLDER_FOX_NOTICE_CHANNEL,
+  payload: Schema.Void,
+  result: DesktopOlderFoxNoticeSchema,
+  handler: () => OlderFoxNotice.readNotice(),
+});
+
+export const markOlderFoxNoticeShown = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.MARK_OLDER_FOX_NOTICE_SHOWN_CHANNEL,
+  payload: Schema.Void,
+  result: Schema.Void,
+  handler: () => OlderFoxNotice.markNoticeShown(),
+});
+
+export const revealOlderFoxCopies = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.REVEAL_OLDER_FOX_COPIES_CHANNEL,
+  payload: Schema.Void,
+  result: Schema.Void,
+  handler: () => OlderFoxNotice.revealCopies(),
+});
 
 export const getDatabaseMigrationProgress = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.GET_DATABASE_MIGRATION_PROGRESS_CHANNEL,

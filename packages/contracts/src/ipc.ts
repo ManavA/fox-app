@@ -1244,7 +1244,21 @@ export const DesktopApprovalNotificationResult = Schema.Literals([
   "unavailable",
 ]);
 
+export const DesktopOlderFoxNoticeSchema = Schema.Union([
+  Schema.Struct({ status: Schema.Literals(["pending", "done"]) }),
+  Schema.Struct({
+    status: Schema.Literal("ready"),
+    title: Schema.String,
+    description: Schema.String,
+    actionLabel: Schema.String,
+  }),
+]);
+export type DesktopOlderFoxNotice = typeof DesktopOlderFoxNoticeSchema.Type;
+
 export interface DesktopBridge {
+  readOlderFoxNotice?: () => Promise<DesktopOlderFoxNotice>;
+  markOlderFoxNoticeShown?: () => Promise<void>;
+  revealOlderFoxCopies?: () => Promise<void>;
   isCustomFrontend?: () => boolean;
   restoreBundledFrontend?: () => Promise<void>;
   chooseCustomFrontend?: () => Promise<void>;

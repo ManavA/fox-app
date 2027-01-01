@@ -26,6 +26,7 @@ import { primaryServerConfigAtom, primaryServerWelcomeAtom } from "../../state/s
 import { allEnvironmentShellsBootstrappedAtom, environmentShell } from "../../state/shell";
 import { environmentThreadShells } from "../../state/threads";
 import { Button } from "../ui/button";
+import { OlderFoxNotice } from "./OlderFoxNotice";
 import { macPermissionCount, openMacPermissionCard } from "./useMacPermissions";
 
 /** Pending blocks all rendering, including EventRouter welcome navigation. */
@@ -151,6 +152,9 @@ export function FirstRunGate({
   const { decision, stalled } = gateState;
   const router = useRouter();
   const atHome = useLocation({ select: (location) => location.href === "/" });
+  const inComputerSetup = useLocation({
+    select: (location) => location.pathname.startsWith("/setup/"),
+  });
   const [offerMacPermissions] = useState(
     () =>
       atHome && window.desktopBridge?.readMacPermissions !== undefined && !hasSeenMacPermissions(),
@@ -179,7 +183,7 @@ export function FirstRunGate({
           macPermissionCount(status).next !== null &&
           !hasSeenMacPermissions()
         ) {
-          void openMacPermissionCard(null).catch(() => undefined);
+          await openMacPermissionCard(null);
         }
       } catch {
         // A failed permission check cannot prevent the workspace from opening.
@@ -270,7 +274,12 @@ export function FirstRunGate({
     return stalled ? <FirstRunRecovery reason="connection" /> : null;
   }
   if (checkingMacPermissions) return <span hidden data-mac-permission-offer />;
-  return children;
+  return (
+    <>
+      {children}
+      {enabled && !hostedStatic && !inComputerSetup ? <OlderFoxNotice /> : null}
+    </>
+  );
 }
 
 function FirstRunRecovery({

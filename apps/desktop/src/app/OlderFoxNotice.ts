@@ -1,16 +1,18 @@
+import type { DesktopOlderFoxNotice } from "@t3tools/contracts/ipc";
 import { DATABASE_USE_FILE, parseDatabaseUse } from "@t3tools/shared/databaseUse";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Stream from "effect/Stream";
 import { msg } from "gt-i18n";
 
-import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import { m } from "../i18n/messages.ts";
+import * as MacPermissions from "../permissions/MacPermissions.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopState from "./DesktopState.ts";
 import { findOtherCopies } from "./OtherFox.ts";
@@ -78,41 +80,63 @@ const showLabel = (platform: NodeJS.Platform) =>
       ? m(msg("Show in File Explorer"))
       : m(msg("Show in Files"));
 
-const tell = Effect.gen(function* () {
-  const found = yield* findOlderCopies();
-  if (found === undefined) return;
-  yield* found.markTold;
-  const places = found.places.slice(0, MAX_SHOWN);
-  if (places.length === 0) return;
+export const readNotice = Effect.fn("desktop.olderFox.read")(function* () {
+  const { olderFoxNotice } = yield* DesktopState.DesktopState;
   const { platform } = yield* DesktopEnvironment.DesktopEnvironment;
-  const dialog = yield* ElectronDialog.ElectronDialog;
+  if (platform === "darwin" && (yield* (yield* MacPermissions.MacPermissions).isCardOpen)) {
+    return { status: "pending" } satisfies DesktopOlderFoxNotice;
+  }
+  const notice = yield* Ref.get(olderFoxNotice);
+  if (notice.status !== "available")
+    return { status: notice.status } satisfies DesktopOlderFoxNotice;
+  const place = notice.places[0]!;
+  const single = notice.places.length === 1;
+  return {
+    status: "ready",
+    title: single
+      ? m(msg`An older Fox is still at ${{ place }}.`)
+      : m(msg("Older copies of Fox are still on this computer.")),
+    description: single
+      ? m(msg("It cannot open your chats any more."))
+      : m(msg("They cannot open your chats any more.")),
+    actionLabel: showLabel(platform),
+  } satisfies DesktopOlderFoxNotice;
+});
+
+export const markNoticeShown = Effect.fn("desktop.olderFox.markShown")(function* () {
+  const { olderFoxNotice } = yield* DesktopState.DesktopState;
+  const notice = yield* Ref.getAndUpdate(olderFoxNotice, (current) =>
+    current.status === "available" ? { status: "done" as const, places: current.places } : current,
+  );
+  if (notice.status === "available") yield* notice.markTold;
+});
+
+export const revealCopies = Effect.fn("desktop.olderFox.reveal")(function* () {
+  const { olderFoxNotice } = yield* DesktopState.DesktopState;
+  const notice = yield* Ref.get(olderFoxNotice);
+  if (notice.status !== "done") return;
   const shell = yield* ElectronShell.ElectronShell;
-  const place = places.join("\n");
-  const { response } = yield* dialog.showMessageBox({
-    type: "info",
-    message:
-      places.length === 1
-        ? m(msg`An older Fox is still at ${{ place }}.`)
-        : m(msg("Older copies of Fox are still on this computer.")),
-    detail:
-      places.length === 1
-        ? m(msg("It cannot open your chats any more."))
-        : `${m(msg("They cannot open your chats any more."))}\n\n${place}`,
-    buttons: [m(msg("OK")), showLabel(platform)],
-    defaultId: 0,
-    cancelId: 0,
-  });
-  if (response === 1) yield* Effect.forEach(places, shell.showItemInFolder, { discard: true });
+  yield* Effect.forEach(notice.places, shell.showItemInFolder, { discard: true });
 });
 
 /** Tells the person once, after a start that changed the database, about copies that lost it. */
 export const listen = Effect.gen(function* () {
-  const { primaryBackendStartup } = yield* DesktopState.DesktopState;
+  const { primaryBackendStartup, olderFoxNotice } = yield* DesktopState.DesktopState;
+  const detect = Effect.gen(function* () {
+    const found = yield* findOlderCopies();
+    const places = found?.places.slice(0, MAX_SHOWN) ?? [];
+    if (found === undefined || places.length === 0) {
+      if (found !== undefined) yield* found.markTold;
+      yield* Ref.set(olderFoxNotice, { status: "done", places: [] });
+      return;
+    }
+    yield* Ref.set(olderFoxNotice, { status: "available", places, markTold: found.markTold });
+  });
   yield* SubscriptionRef.changes(primaryBackendStartup).pipe(
     Stream.filter(({ _tag }) => _tag === "Ready"),
     Stream.take(1),
     // The server writes its note just after it is ready, and the first window comes first.
-    Stream.runForEach(() => Effect.sleep("10 seconds").pipe(Effect.andThen(tell))),
+    Stream.runForEach(() => Effect.sleep("10 seconds").pipe(Effect.andThen(detect))),
     Effect.ignoreCause({ log: true }),
     Effect.forkScoped,
   );

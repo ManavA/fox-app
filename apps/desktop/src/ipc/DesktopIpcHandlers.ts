@@ -67,6 +67,9 @@ import {
   restoreBundledFrontend,
   chooseCustomFrontend,
   getDatabaseMigrationProgress,
+  readOlderFoxNotice,
+  markOlderFoxNoticeShown,
+  revealOlderFoxCopies,
   getLocalEnvironmentBootstraps,
   getLocalEnvironmentBearerToken,
   openControlDashboard,
@@ -151,6 +154,9 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(restoreBundledFrontend);
   yield* ipc.handle(chooseCustomFrontend);
   yield* ipc.handle(getDatabaseMigrationProgress);
+  yield* ipc.handle(readOlderFoxNotice);
+  yield* ipc.handle(markOlderFoxNoticeShown);
+  yield* ipc.handle(revealOlderFoxCopies);
   yield* installRelayTelemetryEnabled();
   yield* ipc.handleSync(getSystemLocale);
   yield* ipc.handleSync(getPreferredSystemLanguages);

@@ -115,6 +115,10 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   chooseCustomFrontend: () => ipcRenderer.invoke(IpcChannels.CHOOSE_CUSTOM_FRONTEND_CHANNEL),
   getDatabaseMigrationProgress: () =>
     ipcRenderer.invoke(IpcChannels.GET_DATABASE_MIGRATION_PROGRESS_CHANNEL),
+  readOlderFoxNotice: () => ipcRenderer.invoke(IpcChannels.READ_OLDER_FOX_NOTICE_CHANNEL),
+  markOlderFoxNoticeShown: () =>
+    ipcRenderer.invoke(IpcChannels.MARK_OLDER_FOX_NOTICE_SHOWN_CHANNEL),
+  revealOlderFoxCopies: () => ipcRenderer.invoke(IpcChannels.REVEAL_OLDER_FOX_COPIES_CHANNEL),
   getAppBranding: () => {
     const result = ipcRenderer.sendSync(IpcChannels.GET_APP_BRANDING_CHANNEL);
     if (typeof result !== "object" || result === null) {

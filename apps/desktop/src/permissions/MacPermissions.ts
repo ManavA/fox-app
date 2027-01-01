@@ -40,6 +40,7 @@ export class MacPermissions extends Context.Service<
     readonly read: Effect.Effect<MacPermissionStatus | null>;
     /** Shows the one permission card, or moves it on to `start`. */
     readonly openCard: (start: MacPermissionId | null) => Effect.Effect<boolean>;
+    readonly isCardOpen: Effect.Effect<boolean>;
     /** Goes on with a card that was open when Fox quit a moment ago, as macOS makes it do. */
     readonly resumeCard: Effect.Effect<void>;
   }
@@ -329,6 +330,7 @@ export const makeWith = Effect.fn("MacPermissions.makeWith")(function* (mac: Mac
 
   return MacPermissions.of({
     openCard,
+    isCardOpen: opening.withPermits(1)(Effect.sync(() => card !== undefined)),
     resumeCard: Effect.gen(function* () {
       const [time, focus] = (yield* fileSystem
         .readFileString(openFile)
