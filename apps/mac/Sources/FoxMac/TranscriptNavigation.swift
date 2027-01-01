@@ -203,14 +203,18 @@ final class TranscriptNavigation: Surface {
   override func accessibilityChildren() -> [Any]? {
     if spoken.count != marks.count {
       spoken = marks.indices.map { index in
-        TranscriptMarkElement(self, NSRect(x: 0, y: middle(of: index) - 4, width: bounds.width, height: 8),
-          transcript?.markWords(index).title ?? "") { [weak self] in
+        TranscriptMarkElement(self, NSRect(x: 0, y: bounds.height - middle(of: index) - 4, width: bounds.width, height: 8), spokenWords(index)) { [weak self] in
           guard let self, marks.indices.contains(index) else { return }
           transcript?.scrollToMessage(marks[index].id)
         }
       }
     }
-    return spoken
+    return [previous].filter { !$0.isHidden } + spoken + [next].filter { !$0.isHidden }
+  }
+
+  private func spokenWords(_ index: Int) -> String {
+    guard let words = transcript?.markWords(index) else { return "" }
+    return marks[index].kind == .prompt ? words.title : [words.title, words.more].compactMap(\.self).joined(separator: ": ")
   }
 }
 

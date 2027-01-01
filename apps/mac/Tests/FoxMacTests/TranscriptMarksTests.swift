@@ -71,8 +71,11 @@ import Testing
     #expect(marks.mark(at: marks.middle(of: last)) == last && marks.mark(at: marks.middle(of: 0)) == 0)
     marks.activate(last)
     #expect(view.contentView.bounds.minY == 0)
-    let children = marks.accessibilityChildren() as? [TranscriptMarkElement]
+    let all = marks.accessibilityChildren() ?? []
+    #expect(all.first as? NSView === marks.previous && all.last as? NSView === marks.next)
+    let children: [TranscriptMarkElement]? = all.compactMap { $0 as? TranscriptMarkElement }
     #expect(children?.count == marks.marks.count)
+    #expect(children?.contains { $0.accessibilityLabel() == "Jump to message: Error: The connection to the model was lost." } == true)
     #expect(children?[0].accessibilityLabel() == "Jump to message: Check trail number 1")
     _ = children?[9].accessibilityPerformPress()
     #expect(view.contentView.bounds.minY > 0)
@@ -111,5 +114,20 @@ import Testing
     view.flush()
     view.layoutSubtreeIfNeeded()
     #expect(view.turnNavigation.marks.count == before + 1)
+  }
+
+  @Test func voiceOverFindsAMarkWhereItIsDrawn() throws {
+    _ = NSApplication.shared
+    let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 1000, height: 700), styleMask: .borderless, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let view = transcript()
+    window.contentView?.addSubview(view)
+    let marks = view.turnNavigation
+    let elements = (marks.accessibilityChildren() ?? []).compactMap { $0 as? TranscriptMarkElement }
+    for index in [0, elements.count - 1] {
+      let drawn = window.convertToScreen(marks.convert(NSRect(x: 0, y: marks.middle(of: index), width: 1, height: 0), to: nil))
+      #expect(abs(elements[index].accessibilityFrame().midY - drawn.midY) < 1)
+    }
   }
 }
