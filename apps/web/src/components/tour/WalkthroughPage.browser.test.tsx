@@ -228,7 +228,7 @@ it("offers no card that needs a computer where there is none for the sample", as
   ).toBeNull();
 });
 
-const ASKS = /^First there must be an answer to look at/u;
+const ASKS = /^Press the arrow to send this message/u;
 
 it.each(["beside", "terminals", "browser"])("asks for a message before it shows %s", async (id) => {
   await page.viewport(1280, 800);
@@ -258,7 +258,7 @@ it("says that notes need FoxDB instead of offering to write one", async () => {
   );
   await using _app = await open("/memory");
   show("memory", 0);
-  await expect.element(card.getByText(/^To save a note you need FoxDB first/u)).toBeVisible();
+  await expect.element(card.getByText(/^Install FoxDB first/u)).toBeVisible();
   await expect.element(card.getByRole("button", { name: "Next" })).toBeVisible();
   expect(card.getByRole("button", { name: "Write a note" }).query()).toBeNull();
   expect(card.getByRole("button", { name: "Show the place again" }).query()).toBeNull();
@@ -269,11 +269,12 @@ it("speaks of the button that it marks when the plan is on already", async () =>
   await using _app = await open("/");
   const plan = document.createElement("div");
   plan.dataset.planId = "plan-1";
+  plan.style.cssText = "position:fixed;left:500px;top:300px;z-index:50";
   plan.innerHTML = '<button data-tour="plan-off">Turn off</button>';
   document.body.append(plan);
   using _plan = { [Symbol.dispose]: () => plan.remove() };
   show("commander", 2, "plan-1");
-  await expect.element(card.getByText(/^The plan is on/u)).toBeVisible();
+  await expect.element(card.getByText(/^Leave the plan on/u)).toBeVisible();
   expect(plan.firstElementChild!.hasAttribute("data-tour-target")).toBe(true);
   plan.innerHTML = '<button data-tour="plan-on">Turn on</button>';
   await expect.element(card.getByText(/^Press "Turn on"/u)).toBeVisible();
@@ -348,21 +349,21 @@ it("goes on as soon as the answer is there", async () => {
     providers: [CODEX_PROVIDER, EXAMPLE],
     sampleProject: true,
   });
-  await expect.element(card.getByText(/^Press the marked button/u)).toBeVisible();
+  await expect.element(card.getByText(/^Press "Split"/u)).toBeVisible();
 });
 
 it("speaks of what stands on the page while a Bot is made", async () => {
   await page.viewport(1280, 900);
   await using _app = await open("/walkthrough");
   await page.getByRole("button", { name: "Show me: Bots" }).click();
-  await expect.element(card.getByText(/^Your Bots are here/u)).toBeVisible();
+  await expect.element(card.getByText(/^Press "Make a Bot"/u)).toBeVisible();
   await card.getByRole("button", { name: "Next" }).click();
-  await expect.element(card.getByText(/^Write what it should do/u)).toBeVisible();
+  await expect.element(card.getByText(/^Write what the Bot should do/u)).toBeVisible();
   await vi.waitFor(() => {
     // The mark and the card get their places together.
     const form = document.querySelector('[data-tour="bot-sentence"]')!.getBoundingClientRect();
-    const mark = document.querySelector('[class*="bg-primary/15"][aria-hidden]');
-    expect(mark?.getBoundingClientRect().top).toBe(form.top);
+    const mark = document.querySelector("[data-tour-spot]");
+    expect(mark?.getBoundingClientRect().top).toBe(form.top - 6);
     const box = card.element().getBoundingClientRect();
     for (const name of ["Pull request reviewer", "Dependency keeper", "Researcher"]) {
       const start = page.getByText(name, { exact: true }).element().closest("button")!;
@@ -380,9 +381,9 @@ it("speaks of what stands on the page while a Bot is made", async () => {
     .elementLocator(document.querySelector('[data-tour="bot-sentence"]')!)
     .getByRole("button", { name: "Next" })
     .click();
-  await expect.element(card.getByText(/^Fox filled in the Bot/u)).toBeVisible();
+  await expect.element(card.getByText(/^Read what Fox filled in/u)).toBeVisible();
   await card.getByRole("button", { name: "Next" }).click();
-  await expect.element(card.getByText(/^Check the role/u)).toBeVisible();
+  await expect.element(card.getByText(/^Turn the routine on/u)).toBeVisible();
   expect(
     document.querySelector('[data-tour="bot-routine"]')!.hasAttribute("data-tour-target"),
   ).toBe(true);

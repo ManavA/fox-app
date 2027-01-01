@@ -149,6 +149,9 @@ function FeatureItem({
         ) : null}
       </h3>
       <p className="text-sm text-pretty text-muted-foreground">{m(feature.text)}</p>
+      {feature.needs === undefined ? null : (
+        <p className="text-xs text-pretty text-muted-foreground">{m(feature.needs)}</p>
+      )}
       {missing === null ? null : (
         <p className="text-sm text-pretty text-muted-foreground">
           {missing === "tabs" ? (

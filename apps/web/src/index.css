@@ -777,6 +777,7 @@ html[data-theme-id="fox-hacker"] body {
   [data-calm]:has(:focus-visible) [data-calm-reveal],
   [data-calm]:has([data-popup-open]) [data-calm-reveal],
   [data-calm-reveal]:has([data-tour-target]),
+  [data-tour-target] [data-calm-reveal],
   [data-calm-reveal][aria-expanded="true"] {
     opacity: 1;
   }
@@ -2840,6 +2841,39 @@ code {
     [data-language="plaintext" i]
   ) {
   color: var(--contrast-foreground) !important;
+}
+
+/* The walkthrough lights one control and dims the rest. Clicks go through both. */
+.tour-spot {
+  position: fixed;
+  z-index: 60;
+  border-radius: 0.625rem;
+  outline: 3px solid var(--primary);
+  box-shadow: 0 0 0 9999px rgb(0 0 0 / 35%);
+  pointer-events: none;
+}
+.tour-spot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  outline: 3px solid var(--primary);
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tour-spot::after {
+    animation: tour-pulse 1.2s ease-out 3;
+  }
+}
+@keyframes tour-pulse {
+  from {
+    opacity: 0.8;
+    outline-offset: 0;
+  }
+  to {
+    opacity: 0;
+    outline-offset: 12px;
+  }
 }
 
 /* Paragraphs and code blocks arrive in chunks while a response streams. Fade

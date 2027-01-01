@@ -44,6 +44,10 @@ export function placeAfter(
     : nextStep(place.step, steps);
 }
 
+/** The step before this one, or null at the first. */
+export const stepBefore = (step: TourStep, steps: ReadonlyArray<TourStep>) =>
+  (step === "more" ? steps.at(-1) : steps[steps.indexOf(step) - 1]) ?? null;
+
 export interface Box {
   readonly left: number;
   readonly top: number;
@@ -65,6 +69,9 @@ const distance = (a: Box, b: Box) =>
     Math.max(0, a.top - b.top - b.height, b.top - a.top - a.height),
   );
 
+const isFreeOf = (box: Box, boxes: ReadonlyArray<Box>) =>
+  !boxes.some((other) => touches(box, other));
+
 /**
  * The free place nearest to the control, or to the lower right corner without one. Null when the
  * card would cover the control or anything in `keepFree` everywhere. A card that lies well stays.
@@ -82,9 +89,7 @@ export function placeCard(
   const near = target ?? { left: view.width, top: view.height, width: 0, height: 0 };
   const isFree = ({ left, top }: Pick<Box, "left" | "top">) => {
     const box = { left, top, width: card.width, height: card.height };
-    return (
-      left <= right && top >= GAP && top <= bottom && !boxes.some((other) => touches(box, other))
-    );
+    return left <= right && top >= GAP && top <= bottom && isFreeOf(box, boxes);
   };
   if (present !== null && isFree(present)) return present;
   // A free place, if there is one, touches the edge of the window or of a box.
@@ -95,6 +100,7 @@ export function placeCard(
     ...boxes.flatMap(({ left, width }) => [left - card.width - GAP, left + width + GAP]),
   ];
   const tops = [
+    near.top + near.height / 2 - card.height / 2,
     bottom,
     GAP,
     ...boxes.flatMap(({ top, height }) => [top - card.height - GAP, top + height + GAP]),
@@ -103,7 +109,8 @@ export function placeCard(
   let least = Infinity;
   for (const wanted of lefts) {
     const left = Math.max(GAP, Math.min(wanted, right));
-    for (const top of tops) {
+    for (const height of tops) {
+      const top = Math.max(GAP, Math.min(height, bottom));
       const far = distance({ left, top, width: card.width, height: card.height }, near);
       if (far < least && isFree({ left, top })) {
         best = { left, top };
@@ -112,4 +119,73 @@ export function placeCard(
     }
   }
   return best;
+}
+
+const LEAST_SPOT = 80;
+/** A control that fills the window is lit only in its upper part, so that the card has room below. */
+export function roomBeside(
+  card: Pick<Box, "width" | "height">,
+  view: Pick<Box, "width" | "height">,
+  target: Box,
+  message: ReadonlyArray<Box>,
+): Box {
+  if (placeCard(card, view, target, message) !== null) return target;
+  const height = view.height - card.height - 3 * GAP - target.top;
+  return height < LEAST_SPOT ? target : { ...target, height: Math.min(target.height, height) };
+}
+
+/**
+ * The place of the card: beside the control and free of the message box, and of the other things
+ * too when there is room. With no room at all it lies at the lower edge.
+ */
+export function placeGuide({
+  card,
+  view,
+  target,
+  message,
+  others,
+  present = null,
+}: {
+  readonly card: Pick<Box, "width" | "height">;
+  readonly view: Pick<Box, "width" | "height">;
+  readonly target: Box | null;
+  readonly message: ReadonlyArray<Box>;
+  readonly others: ReadonlyArray<Box>;
+  readonly present?: Pick<Box, "left" | "top"> | null;
+}): Pick<Box, "left" | "top"> {
+  return (
+    placeCard(card, view, target, [...message, ...others], present) ??
+    placeCard(card, view, target, message, present) ?? {
+      left: Math.max(0, (view.width - card.width) / 2),
+      top: Math.max(0, view.height - card.height - GAP),
+    }
+  );
+}
+
+export interface Pointer {
+  readonly side: "left" | "right" | "top" | "bottom";
+  /** From the upper or left corner of the card. */
+  readonly at: number;
+}
+const CORNER = 20;
+
+/** Where the card points to its control, or null when the two do not lie side by side. */
+export function pointerOf(card: Box, target: Box): Pointer | null {
+  const middle = (start: number, size: number, other: number, otherSize: number) => {
+    const from = Math.max(start, other);
+    const to = Math.min(start + size, other + otherSize);
+    return to <= from ? null : Math.max(CORNER, Math.min((from + to) / 2 - start, size - CORNER));
+  };
+  const across = middle(card.left, card.width, target.left, target.width);
+  const down = middle(card.top, card.height, target.top, target.height);
+  const gaps = [
+    { side: "left", gap: card.left - target.left - target.width, at: down },
+    { side: "right", gap: target.left - card.left - card.width, at: down },
+    { side: "top", gap: card.top - target.top - target.height, at: across },
+    { side: "bottom", gap: target.top - card.top - card.height, at: across },
+  ] as const;
+  for (const { side, gap, at } of gaps) {
+    if (at !== null && gap >= 0) return { side, at };
+  }
+  return null;
 }

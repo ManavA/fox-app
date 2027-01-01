@@ -5,6 +5,11 @@ import {
   nextStep,
   placeAfter,
   placeCard,
+  placeGuide,
+  pointerOf,
+  roomBeside,
+  stepBefore,
+  TOUR_STEPS,
   tourSteps,
   type TourFact,
 } from "./tour.logic";
@@ -88,6 +93,49 @@ describe("the card", () => {
     expect(placeCard(card, view, right(1280), [], present)).toEqual(present);
     const row = { left: 480, top: 400, width: 200, height: 20 };
     expect(placeCard(card, view, right(1280), [row], present)).not.toEqual(present);
+  });
+
+  it("goes back one step, and not before the first", () => {
+    expect(stepBefore("find", TOUR_STEPS)).toBe("changes");
+    expect(stepBefore("more", ["ask", "find"])).toBe("find");
+    expect(stepBefore("ask", TOUR_STEPS)).toBeNull();
+  });
+
+  it("gives up a heading before the message box, and both before it leaves the window", () => {
+    const view = { width: 390, height: 600 };
+    const target = { left: 300, top: 50, width: 60, height: 30 };
+    const message = { left: 0, top: 440, width: 390, height: 160 };
+    const heading = { left: 0, top: 200, width: 390, height: 60 };
+    const place = placeGuide({ card, view, target, message: [message], others: [heading] });
+    expect(place.top + card.height).toBeLessThanOrEqual(message.top);
+    expect(place.top).toBeGreaterThanOrEqual(target.top + target.height);
+    const all = { left: 0, top: 50, width: 390, height: 550 };
+    expect(placeGuide({ card, view, target: all, message: [all], others: [] })).toEqual({
+      left: 35,
+      top: 412,
+    });
+  });
+
+  it("lights the upper part of a control that leaves no room for the card", () => {
+    const view = { width: 1100, height: 780 };
+    const list = { left: 200, top: 60, width: 800, height: 710 };
+    const lit = roomBeside(card, view, list, []);
+    expect(lit).toEqual({ ...list, height: 508 });
+    const place = placeGuide({ card, view, target: lit, message: [], others: [] });
+    expect(place.top).toBeGreaterThanOrEqual(lit.top + lit.height);
+    const small = { ...list, height: 40 };
+    expect(roomBeside(card, view, small, [])).toEqual(small);
+  });
+
+  it("points to the side on which the control is", () => {
+    const box = { left: 100, top: 100, width: 300, height: 200 };
+    const control = (left: number, top: number) => ({ left, top, width: 40, height: 40 });
+    expect(pointerOf(box, control(412, 120))).toEqual({ side: "right", at: 40 });
+    expect(pointerOf(box, control(50, 280))).toEqual({ side: "left", at: 180 });
+    expect(pointerOf(box, control(200, 48))).toEqual({ side: "top", at: 120 });
+    expect(pointerOf(box, control(200, 312))).toEqual({ side: "bottom", at: 120 });
+    expect(pointerOf(box, control(412, 320))).toBeNull();
+    expect(pointerOf(box, control(900, 120))).toEqual({ side: "right", at: 40 });
   });
 
   it("finds no place where the message box leaves no room", () => {

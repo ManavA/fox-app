@@ -8,7 +8,14 @@ import {
   writeLocalStorageValue,
 } from "../../hooks/useLocalStorage";
 import { readThreadShells } from "../../state/entities";
-import { nextStep, placeAfter, type TourFact, type TourPlace, TOUR_STEPS } from "./tour.logic";
+import {
+  nextStep,
+  placeAfter,
+  stepBefore,
+  type TourFact,
+  type TourPlace,
+  TOUR_STEPS,
+} from "./tour.logic";
 
 const TOUR_KEY = "fox:sample-tour:v2";
 const OFFER_KEY = "fox:sample-tour-offered:v1";
@@ -94,6 +101,11 @@ export function tellTour(fact: TourFact) {
 
 export const askFirst = () => change((tour) => goTo(tour, { step: "ask", part: 0 }));
 export const nextTourStep = () => change((tour) => goTo(tour, nextStep(tour.step, tour.steps)));
+export const lastTourStep = () =>
+  change((tour) => {
+    const step = stepBefore(tour.step, tour.steps);
+    return step === null ? tour : goTo(tour, { step, part: 0 });
+  });
 export const closeTour = () => change((tour) => ({ ...tour, isOpen: false }));
 export const openTour = () => change((tour) => ({ ...tour, isOpen: true }));
 export const rememberTourDraft = (draft: string | null) => change((tour) => ({ ...tour, draft }));

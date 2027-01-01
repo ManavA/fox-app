@@ -185,8 +185,15 @@ export function useWalkthroughActions() {
     await goTo(following, step.place);
   };
 
+  const back = async (shown: Shown) => {
+    const before = { ...shown, step: shown.step - 1, draft: null };
+    changeShown(before);
+    await goTo(before, featureOf(shown.id)!.steps[before.step]!.place);
+  };
+
   return {
     open,
+    back,
     goTo,
     next,
     leave,

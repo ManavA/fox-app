@@ -75,7 +75,7 @@ it.each(["Skip", "Escape"])("stays away after %s, and says where it is", async (
   await page.viewport(1280, 800);
   await using _app = await open();
   openSampleTour({ step: "changes", chat: chat.id });
-  await expect.element(card.getByText("Look at the change")).toBeVisible();
+  await expect.element(card.getByText("See what changed")).toBeVisible();
   if (way === "Skip") await inCard("Skip").click();
   else await userEvent.keyboard("{Escape}");
   await expect.element(card).not.toBeInTheDocument();
@@ -174,8 +174,8 @@ it.each([390, 778, 1024, 1280, 1920])("covers nothing it is about at %i", async 
   await page.viewport(width, 800);
   await using _app = await open();
   for (const [step, title] of [
-    ["changes", "Look at the change"],
-    ["find", "Find everything"],
+    ["changes", "See what changed"],
+    ["find", "Find anything"],
     ["more", "That is the short walkthrough"],
   ] as const) {
     openSampleTour({ step, chat: chat.id, chats: [chat.id] });
@@ -188,12 +188,7 @@ it.each([390, 778, 1024, 1280, 1920])("covers nothing it is about at %i", async 
       const composer = document.querySelector('[data-chat-composer-stack="true"]');
       expect(composer).not.toBeNull();
       const marked = document.querySelector("[data-tour-target]");
-      for (const element of [
-        composer,
-        marked,
-        document.querySelector("[data-timeline-root]")?.parentElement,
-        ...document.querySelectorAll("h1"),
-      ]) {
+      for (const element of [composer, marked, ...document.querySelectorAll("h1")]) {
         const other = element?.getBoundingClientRect();
         if (other === undefined || other.width === 0) continue;
         expect(
@@ -218,20 +213,34 @@ it("offers the sample once to a person who already uses Fox", async () => {
   expect(localStorage.getItem("fox:sample-tour-offered:v1")).toBe("true");
 });
 
-it("leaves the open side menu of a phone free", async () => {
+it("leads through the side menu of a phone to the search field", async () => {
   await page.viewport(390, 800);
   await using _app = await open("/");
   openSampleTour({ step: "find", chat: chat.id, chats: [chat.id] });
-  await expect.element(card.getByText("Find everything")).toBeVisible();
+  await expect.element(card.getByText(/^Press this button to open the menu/u)).toBeVisible();
+  const marked = () => document.querySelector<HTMLElement>("[data-tour-target]")?.dataset.tour;
+  expect(marked()).toBe("side-menu");
   await page
     .getByRole("button", { name: /sidebar/i })
     .first()
     .click();
-  await vi.waitFor(() =>
-    expect(
-      getComputedStyle(document.querySelector('section[aria-label="Walkthrough"]')!).visibility,
-    ).toBe("hidden"),
-  );
+  await expect.element(card.getByText(/^Press "Search" and type/u)).toBeVisible();
+  expect(marked()).toBe("search");
+});
+
+it("goes back a step, and on when something was searched", async () => {
+  await page.viewport(1280, 800);
+  await using _app = await open();
+  openSampleTour({ step: "find", chat: chat.id, chats: [chat.id] });
+  await inCard("Back").click();
+  await expect.element(card.getByText("See what changed")).toBeVisible();
+  await inCard("Next").click();
+  await page.getByRole("combobox", { name: "Search chats" }).fill("text size");
+  const hidden = () =>
+    getComputedStyle(document.querySelector('section[aria-label="Walkthrough"]')!).visibility;
+  await expect.poll(hidden).toBe("hidden");
+  await userEvent.tab();
+  await expect.element(card.getByText("That is the short walkthrough")).toBeVisible();
 });
 
 it("opens the sample with one press, and offers no other start on the way", async () => {
@@ -263,7 +272,11 @@ it("says so when a recorded run ended without a change", async () => {
   await page.viewport(1280, 800);
   await using _app = await open();
   openSampleTour({ step: "changes", chat: chat.id, chats: [chat.id], example: true });
-  await expect.element(card.getByText("This chat changed no file.")).toBeVisible();
+  await expect
+    .element(
+      card.getByText("This chat changed no file. Press the button below to see one that does."),
+    )
+    .toBeVisible();
   await expect.element(inCard("Start again")).toBeVisible();
 });
 

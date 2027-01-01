@@ -575,7 +575,15 @@ const SCENES: Record<string, Scene> = {
     ready: "Build complete",
     open: async () => {
       openSampleTour({ step: "find", chat: chat.id });
-      await expect.element(page.getByText("Find everything")).toBeVisible();
+      await expect.element(page.getByText("Find anything")).toBeVisible();
+      // The walkthrough dims the rest of the window on purpose, so this is measured without it.
+      const bright = document.createElement("style");
+      bright.textContent = `.tour-spot, [data-workspace-area="tour"] { box-shadow: none; }`;
+      document.querySelector('section[aria-label="Walkthrough"]')!.append(bright);
+      // The card covers half of this line. The chat scene measures it uncovered.
+      document
+        .querySelector('[data-testid="sidebar-agents-idle"]')
+        ?.setAttribute("data-theme-audit-skip", "");
     },
   },
   walkthrough: { front: "[data-app-modal]", path: "/walkthrough", ready: "See and undo changes" },

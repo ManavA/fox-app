@@ -29,14 +29,14 @@ export type FeaturePlace =
 
 export interface FeatureStep {
   readonly text: Text;
-  /** What to do when the control of this step is not on the page. */
+  /** What to do while none of the named controls of the anchor is on the page. */
   readonly otherwise?: Text;
-  /** What it says when this control is there instead. Both are in the anchor. */
-  readonly instead?: { readonly mark: string; readonly text: Text };
+  /** What it says when one of these controls is there instead. All are in the anchor. */
+  readonly instead?: Readonly<Record<string, Text>>;
   /** What it says while this computer cannot keep notes. */
   readonly withoutNotes?: Text;
   readonly place: FeaturePlace;
-  readonly action?: "note" | "race" | "change-prices";
+  readonly action?: "race" | "change-prices";
 }
 
 export interface Feature {
@@ -58,9 +58,16 @@ export interface Feature {
 
 export const COMPOSER = '[data-chat-composer-stack="true"]';
 export const tourMark = (name: string) => `[data-tour="${name}"]`;
+/** A file in the list of changes, with its lines. */
+export const CHANGED_FILE = `diffs-container:has(${tourMark("undo")})`;
+/** The arrow that sends the message. */
+export const SEND = `${tourMark("send")}, ${COMPOSER}`;
 
 const PLAN_BUTTONS = msg(
-  "If you do not see the button, open the plan. An app that Fox does not know may not do this: use the Fox window on the computer, or ask for permission in the plan.",
+  "Open the plan to see its buttons. An app that Fox does not know has to ask for permission there first.",
+);
+const NO_CHANGE_YET = msg(
+  'Look here for the button "Changes". It comes as soon as the agent has changed a file.',
 );
 const AGENT = msg("For your own work: an agent that is set up.");
 
@@ -83,14 +90,19 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
         steps: [
           {
             text: msg(
-              'Press the marked button and choose what opens beside the chat, for example "Files". Drag the line between the two to change their size.',
+              'Press "Split" and choose "Files". They open beside the chat, and you can drag the line between the two.',
             ),
             place: { kind: "answer", anchor: tourMark("split") },
           },
           {
             text: msg(
-              "Each chat and terminal is a tab at the top. Drag a tab to move it, and press + for a new one. On a narrow screen the tabs are a menu.",
+              "Press a tab to go to that chat or terminal. Drag it to move it, and press + for a new one.",
             ),
+            instead: {
+              tabs: msg(
+                "Press this menu to go to another chat or terminal. In a wide window each one is a tab.",
+              ),
+            },
             place: { kind: "answer", anchor: `[data-workspace-tab-strip], ${tourMark("tabs")}` },
           },
         ],
@@ -105,22 +117,30 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
         onlyTabs: true,
         steps: [
           {
-            text: msg(
-              '"Changes" at the top right shows what this chat changed. Green lines are new, red lines are gone.',
-            ),
-            otherwise: msg("The button comes as soon as the agent has changed a file."),
+            text: msg('Press "Changes". Green lines are new, red lines are gone.'),
+            instead: {
+              file: msg("Look at the change. Green lines are new, red lines are gone."),
+              split: NO_CHANGE_YET,
+            },
             place: {
               kind: "answer",
               hasChanges: true,
-              anchor: `${tourMark("pane-changes")}, ${tourMark("undo")}`,
+              anchor: `${CHANGED_FILE}, ${tourMark("pane-changes")}, ${tourMark("split")}`,
             },
           },
           {
-            text: msg(
-              'Press the arrow beside the file, then "Undo this file". "Restore" brings the change back.',
-            ),
-            otherwise: msg('First open "Changes" at the top right.'),
-            place: { kind: "answer", hasChanges: true, anchor: tourMark("undo") },
+            text: msg('Press this arrow, then "Undo this file". "Restore" brings the change back.'),
+            instead: {
+              split: NO_CHANGE_YET,
+              "pane-changes": msg(
+                'Press "Changes" first. The arrow that takes a change back is beside each file.',
+              ),
+            },
+            place: {
+              kind: "answer",
+              hasChanges: true,
+              anchor: `${tourMark("undo")}, ${tourMark("pane-changes")}, ${tourMark("split")}`,
+            },
           },
         ],
       },
@@ -134,14 +154,14 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
         steps: [
           {
             text: msg(
-              "Write a task and choose the agents. Each one works in its own copy of the project, so they do not get in each other's way.",
+              'Press "Choose agents" below and take two or more. Each one does this task in its own copy of the project, and you keep the best result.',
             ),
             place: { kind: "message", run: "fix", anchor: COMPOSER },
             action: "race",
           },
           {
             text: msg(
-              'An agent can also lead a group. Ask for it in a chat: "Start a group: one agent for the tests, one for the docs." Here you choose what its workers use.',
+              'Choose here what the workers of a group use. To start one, write in a chat: "Start a group: one agent for the tests, one for the docs."',
             ),
             place: { kind: "setting", id: "swarm-workers" },
           },
@@ -157,35 +177,41 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
         steps: [
           {
             text: msg(
-              "This plan is for two small sample projects: when the prices change, the shop gets the new prices. Read when it starts, what the agent does and what Fox checks.",
+              "Read this plan for two small sample projects. When the prices change, an agent brings them into the shop.",
             ),
             place: { kind: "plan", anchor: tourMark("plan") },
           },
           {
             text: msg(
-              'If Workflows are off, turn them on in the plan. Then press "Try once". A recorded agent does it one time in a copy of the shop, and Fox runs the check itself.',
+              'Press "Try once". A recorded agent does the work in a copy of the shop, and Fox checks it.',
             ),
-            otherwise: PLAN_BUTTONS,
-            place: { kind: "plan", anchor: tourMark("plan-try") },
+            instead: {
+              "plan-head": PLAN_BUTTONS,
+              "plan-workflows": msg('Press "Turn on Workflows" first. Plans need them to run.'),
+            },
+            place: {
+              kind: "plan",
+              anchor: `${tourMark("plan-workflows")}, ${tourMark("plan-try")}, ${tourMark("plan-head")}`,
+            },
           },
           {
-            text: msg(
-              'Press "Turn on". Only you can do that: an agent can write a plan, but not turn it on.',
-            ),
-            otherwise: PLAN_BUTTONS,
+            text: msg('Press "Turn on". Only you can do that, never an agent.'),
             instead: {
-              mark: "plan-off",
-              text: msg(
-                'The plan is on. Leave it on for the next step. "Turn off" stops it at any time.',
+              "plan-head": PLAN_BUTTONS,
+              "plan-off": msg(
+                'Leave the plan on for the next step. "Turn off" stops it at any time.',
               ),
             },
-            place: { kind: "plan", anchor: `${tourMark("plan-on")}, ${tourMark("plan-off")}` },
+            place: {
+              kind: "plan",
+              anchor: `${tourMark("plan-on")}, ${tourMark("plan-off")}, ${tourMark("plan-head")}`,
+            },
           },
           {
             text: msg(
-              "Now change the prices. If the plan is on, it starts by itself and shows its result. Nothing is added to the shop until you do it.",
+              'Press "Change the prices" below. The plan starts by itself and shows its result here.',
             ),
-            place: { kind: "plan", anchor: tourMark("plan") },
+            place: { kind: "plan", anchor: `${tourMark("plan-result")}, ${tourMark("plan-head")}` },
             action: "change-prices",
           },
         ],
@@ -200,11 +226,12 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
         steps: [
           {
             text: msg(
-              'Your Bots are here, and the marked button makes a new one. "Next" shows how.',
+              'Press "Make a Bot". A Bot is a saved helper with its own role, and it can work at set times.',
             ),
             instead: {
-              mark: "bot-sentence",
-              text: msg('This is where you make a Bot. "Next" says how.'),
+              "bot-sentence": msg(
+                "Make a Bot here. It is a saved helper with its own role, and it can work at set times.",
+              ),
             },
             place: {
               kind: "page",
@@ -214,12 +241,11 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
           },
           {
             text: msg(
-              'Write what it should do, such as "Every weekday at 9, tell me what changed in Shop", and press "Next" below it. Or take one of the four.',
+              'Write what the Bot should do and press "Next" below it. Or take one of the four ready ones.',
             ),
             instead: {
-              mark: "bot-routine",
-              text: msg(
-                'Fox filled in the Bot from what you chose. Nothing is made until you press "Make".',
+              "bot-routine": msg(
+                'Read what Fox filled in and change what you like. Nothing is made until you press "Make".',
               ),
             },
             place: {
@@ -231,12 +257,11 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
           },
           {
             text: msg(
-              "Check the role, the permission and the routine. A new Bot asks before each command, and its routine is off until you turn it on.",
+              "Turn the routine on when the Bot should work by itself. A new Bot asks you before each command.",
             ),
             instead: {
-              mark: "bot-sentence",
-              text: msg(
-                "After your sentence you check the role, the permission and the routine. A new Bot asks before each command, and its routine is off until you turn it on.",
+              "bot-sentence": msg(
+                "Write a sentence first, then check the role and the routine. A new Bot asks you before each command.",
               ),
             },
             place: {
@@ -258,7 +283,7 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
         steps: [
           {
             text: msg(
-              "Press the marked button. Choose an agent and a model on the left, then thinking and speed beside it. You can change them in the middle of a chat.",
+              "Press this button to choose the agent and the model. Thinking and speed are beside them, and you can change all of it in the middle of a chat.",
             ),
             place: { kind: "chat", anchor: '[data-chat-provider-model-picker="true"]' },
           },
@@ -273,12 +298,22 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
         steps: [
           {
             text: msg(
-              "Below the message, the marked button shows what this chat may do. If you do not see it, open the model menu: the permissions are in there.",
+              "Press this button to choose what this chat may do. An agent can ask you first, or work without questions.",
             ),
-            place: { kind: "chat", anchor: '[data-composer-shortcut="composer.mode"]' },
+            instead: {
+              models: msg(
+                "Press this button, the permissions are in its menu. An agent can ask you first, or work without questions.",
+              ),
+            },
+            place: {
+              kind: "chat",
+              anchor: `[data-composer-shortcut="composer.mode"], ${tourMark("models")}`,
+            },
           },
           {
-            text: msg("This is the choice for every new chat."),
+            text: msg(
+              "Choose here what every new chat may do. Each chat can still have its own choice.",
+            ),
             place: { kind: "setting", id: "default-permissions" },
           },
         ],
@@ -293,9 +328,14 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
         steps: [
           {
             text: msg(
-              'Point at the answer and press "Go through the steps". Drag the bar to see the files after each step.',
+              'Press this button, "Go through the steps". Then drag the bar to see the files after each step of the agent.',
             ),
-            place: { kind: "answer", hasChanges: true },
+            otherwise: msg("Wait a moment. The button for the steps comes below the answer."),
+            place: {
+              kind: "answer",
+              hasChanges: true,
+              anchor: `${tourMark("steps")}, [data-timeline-root]`,
+            },
           },
         ],
       },
@@ -314,19 +354,22 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
         steps: [
           {
             text: msg(
-              "All notes are here. Save one now, for example on which day invoices are sent.",
+              'Press "New note" and save one, such as on which day invoices are sent. Every agent can read it in later chats.',
             ),
             withoutNotes: msg(
-              "To save a note you need FoxDB first. This page says what is missing. The next step shows a recorded example, which works without it.",
+              'Install FoxDB first, this page says how. "Next" shows a recorded example that works without it.',
             ),
-            place: { kind: "page", to: "/memory", anchor: tourMark("new-note") },
-            action: "note",
+            place: {
+              kind: "page",
+              to: "/memory",
+              anchor: `${tourMark("new-note")}, ${tourMark("notes")}`,
+            },
           },
           {
             text: msg(
-              'A new chat knows nothing of the last one, only your notes. Press send. A recorded answer shows how it looks, marked "Example".',
+              "Press the arrow to send. The recorded answer uses your notes, which are all that a new chat knows of older ones.",
             ),
-            place: { kind: "message", run: "note", anchor: COMPOSER },
+            place: { kind: "message", run: "note", anchor: SEND },
           },
         ],
       },
@@ -338,11 +381,13 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
         since: 6,
         steps: [
           {
-            text: msg("Fox gives its skills to every agent that can take them. Here you choose."),
+            text: msg(
+              "Choose here which skills of Fox your agents get. A skill tells them how to do one kind of work well.",
+            ),
             place: { kind: "setting", id: "fox-skills" },
           },
           {
-            text: msg("Your own skills are here. In a chat, type $ to use one."),
+            text: msg("Add your own skills here. In a chat, type $ to use one."),
             place: { kind: "setting", id: "saved-skills" },
           },
         ],
@@ -357,7 +402,7 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
         steps: [
           {
             text: msg(
-              "Press the marked button, write the task, and choose the days and the time. Each run is a chat that you can read later.",
+              'Press "New task", write the task, and choose the days and the time. Each run is a chat that you can read later.',
             ),
             place: { kind: "page", to: "/scheduled-tasks", anchor: tourMark("new-task") },
           },
@@ -373,7 +418,7 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
         steps: [
           {
             text: msg(
-              "Turn learning on here. You read each suggestion first, and no agent gets a rule that you did not choose.",
+              "Turn learning on here. Fox then suggests rules after a failed check, and you decide on each one.",
             ),
             place: { kind: "setting", id: "learning" },
           },
@@ -388,7 +433,7 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
         steps: [
           {
             text: msg(
-              "Rules decide first. A local model can help when the rules have no answer. Here you turn each choice on or off.",
+              "Turn each small choice of Fox on or off here. Rules decide first, and a local model helps when they have no answer.",
             ),
             place: { kind: "setting", id: "decision-engine" },
           },
@@ -405,7 +450,7 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
         steps: [
           {
             text: msg(
-              "The first line shows what this computer can run. Nothing is downloaded until you choose a model.",
+              "Read here which models this computer can run. Nothing is downloaded until you choose a model.",
             ),
             place: { kind: "setting", id: "local-models" },
           },
@@ -426,7 +471,9 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
         onlyDirect: true,
         steps: [
           {
-            text: msg('Press the marked button and choose "Terminal". Then type a command.'),
+            text: msg(
+              'Press "Split" and choose "Terminal". It opens beside the chat, in the same folder.',
+            ),
             place: { kind: "answer", anchor: tourMark("split") },
           },
         ],
@@ -444,13 +491,13 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
         steps: [
           {
             text: msg(
-              "Turn it on here. Fox leads you through the permissions, one at a time. It stays off until you do.",
+              "Turn computer control on here. Fox then leads you through the permissions, one at a time.",
             ),
             place: { kind: "setting", id: "computer-control" },
           },
           {
             text: msg(
-              'While an agent is in control, a small window with a "Stop" button stays on the screen. After you press it, no agent gets control back until you send a new message.',
+              'Press "Stop" in the small window on your screen to end it at any time. No agent gets control back until you send a new message.',
             ),
             place: { kind: "setting", id: "computer-control" },
           },
@@ -467,7 +514,7 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
         steps: [
           {
             text: msg(
-              "Leave this off for now. While it is on, agents ask nothing: they can sign in, buy, send and delete in your name. You can turn it off at any time in the sidebar.",
+              "Leave this off for now. While it is on, agents ask nothing and can buy, send and delete in your name.",
             ),
             place: { kind: "setting", id: "super-agent-mode" },
           },
@@ -482,7 +529,7 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
         onlyTabs: true,
         steps: [
           {
-            text: msg('Press the marked button and choose "Preview".'),
+            text: msg('Press "Split" and choose "Preview". Your web page opens beside the chat.'),
             place: { kind: "answer", anchor: tourMark("split") },
           },
         ],
@@ -496,11 +543,15 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
         since: 6,
         steps: [
           {
-            text: msg("Pair a phone here. It opens Fox in its browser, with nothing to install."),
+            text: msg(
+              "Pair your phone here. It opens Fox in its browser, with nothing to install.",
+            ),
             place: { kind: "setting", id: "phone-pairing" },
           },
           {
-            text: msg("Other computers that run Fox are here."),
+            text: msg(
+              "Add another computer that runs Fox here. Then you see its chats beside your own.",
+            ),
             place: { kind: "setting", id: "remote-environments" },
           },
         ],
@@ -514,7 +565,9 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
         since: 6,
         steps: [
           {
-            text: msg("Here you choose where your speech becomes text."),
+            text: msg(
+              "Choose here where your speech becomes text. Then press the microphone below a message and speak.",
+            ),
             place: { kind: "setting", id: "voice-transcription-destination" },
           },
         ],
@@ -532,7 +585,7 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
         since: 6,
         steps: [
           {
-            text: msg("Press the marked button and try another amount. The chat changes at once."),
+            text: msg("Press this button and choose how much the chat shows. It changes at once."),
             place: { kind: "answer", anchor: tourMark("detail") },
           },
         ],
@@ -545,12 +598,12 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
         since: 6,
         steps: [
           {
-            text: msg("Point at a theme to see all of Fox in it, and click to keep it."),
+            text: msg("Point at a theme to see all of Fox in it. Click to keep it."),
             place: { kind: "setting", id: "theme" },
           },
           {
             text: msg(
-              "Here you choose how the steps of an agent are drawn, for example like a terminal.",
+              "Choose here how the steps of an agent are drawn. One choice looks like a terminal.",
             ),
             place: { kind: "setting", id: "app-look" },
           },
@@ -566,9 +619,9 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
         steps: [
           {
             text: msg(
-              "Your pull requests are listed here once a project has one. You can ask an agent to review one before you do.",
+              "Look here for the pull requests of your projects. You can ask an agent to review one before you do.",
             ),
-            place: { kind: "page", to: "/pull-requests" },
+            place: { kind: "page", to: "/pull-requests", anchor: tourMark("pull-requests") },
           },
         ],
       },
@@ -581,8 +634,17 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
         since: 6,
         steps: [
           {
-            text: msg("Fox asks first which agents it may count. Then the numbers are here."),
-            place: { kind: "page", to: "/usage" },
+            text: msg("See here how much your agents used, and what is left of your plan."),
+            instead: {
+              "usage-ask": msg(
+                "Choose which agents Fox may count. Then this page shows what they used and what is left of your plan.",
+              ),
+            },
+            place: {
+              kind: "page",
+              to: "/usage",
+              anchor: `${tourMark("usage-ask")}, ${tourMark("usage")}`,
+            },
           },
         ],
       },

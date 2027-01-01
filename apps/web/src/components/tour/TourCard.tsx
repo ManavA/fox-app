@@ -10,21 +10,26 @@ import { openCommandPalette } from "../../commandPaletteBus";
 import { useCommandPaletteStore } from "../../commandPaletteStore";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useConnectAgent } from "../../hooks/useConnectAgent";
-import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { useStableCallback } from "../../hooks/useStableCallback";
 import { useThreadRouteTarget } from "../../hooks/useThreadRouteTarget";
-import { shortcutLabelForCommand } from "../../keybindings";
 import { useVisibleThreadShells } from "../../state/entities";
-import { primaryServerKeybindingsAtom, providersIgnoringCheckedAtAtom } from "../../state/server";
+import { providersIgnoringCheckedAtAtom } from "../../state/server";
 import { buildThreadRouteParams } from "../../threadRoutes";
-import { usePermissionChoice } from "../onboarding/steps/PermissionChoice";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
-import { COMPOSER, tourMark } from "./features";
-import { type CardAction, findTarget, GuideFrame, useSeen } from "./GuideFrame";
-import { type Box, isStepDone, type TourStep } from "./tour.logic";
+import { CHANGED_FILE, SEND, tourMark } from "./features";
+import {
+  type CardAction,
+  findTarget,
+  GuideFrame,
+  isSearchingInSidebar,
+  useSeen,
+} from "./GuideFrame";
+import { isStepDone, stepBefore, type TourStep } from "./tour.logic";
 import {
   askFirst,
   closeTour,
+  lastTourStep,
   nextTourStep,
   rememberTourChat,
   tellTour,
@@ -33,13 +38,11 @@ import {
 } from "./tourStore";
 import { useReadyAgents, useSampleTour } from "./useSampleTour";
 
+/** The first that is in sight is marked. The last one is where the first will come. */
 const TARGETS: Partial<Record<TourStep, string>> = {
-  ask: COMPOSER,
-  changes: tourMark("pane-changes"),
-};
-
-const seeChanges = () => {
-  if (findTarget(tourMark("undo"))) tellTour("changes-shown");
+  ask: SEND,
+  changes: `${tourMark("pane-changes")}, ${tourMark("split")}`,
+  find: `${tourMark("search")}, ${tourMark("side-menu")}, ${tourMark("pane-back")}`,
 };
 
 /** Sees a message sent in the sample, and returns the chat of the first one. */
@@ -99,18 +102,15 @@ interface Content {
 
 function useContent(
   tour: Tour,
-  target: Box | null,
+  mark: string | null,
   { isAway, isReadyToSend }: ReturnType<typeof usePlace>,
 ): Content {
   const gt = useGT();
   const connectAgent = useConnectAgent();
   const hasNoAgent = useReadyAgents(tour.environmentId) === 0;
-  const { chosen } = usePermissionChoice(tour.environmentId);
-  const isPhone = useMediaQuery("max-md");
   const navigate = useNavigate();
   const { openOwnProject, start, playExample } = useSampleTour();
   const route = useThreadRouteTarget();
-  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const providers = useAtomValue(providersIgnoringCheckedAtAtom(tour.environmentId));
   const chat = useTourChat(tour);
   const draftId = route?.kind === "draft" ? route.draftId : null;
@@ -128,21 +128,21 @@ function useContent(
       if (!isReadyToSend) {
         return {
           title,
-          text: gt`The message is ready in a new chat.`,
+          text: gt`Press "Open the chat". A message for the agent is ready there.`,
           actions: [{ label: gt`Open the chat`, run: () => start(tour.environmentId) }],
         };
       }
       if (tour.example) {
         return {
           title,
-          text: gt`Press send. A recorded run answers, marked "Example". It costs nothing.`,
+          text: gt`Press the arrow to send this message. A recorded run answers, marked "Example", and it costs nothing.`,
         };
       }
       const provider = providers.find(({ instanceId }) => instanceId === draftAgent);
       const agent = provider ? resolveProviderInstanceDisplayName(provider) : gt`Your agent`;
       return {
         title,
-        text: gt`Press send. ${{ agent }} works with your own account and uses about as much as one small task. Agent, model and speed are below the message.`,
+        text: gt`Press the arrow to send this message. ${{ agent }} then fixes a small error and uses your own account, about as much as one small task.`,
         actions: [playInstead],
       };
     }
@@ -150,15 +150,15 @@ function useContent(
       if (chatId === null) {
         return {
           title: gt`This step needs a chat`,
-          text: gt`Ask an agent first. Then there is something to look at.`,
+          text: gt`Press "Ask an agent" first. Then there is a change to look at.`,
           actions: [{ label: gt`Ask an agent`, run: askFirst }],
         };
       }
-      const title = gt`Look at the change`;
+      const title = gt`See what changed`;
       if (isAway) {
         return {
           title,
-          text: null,
+          text: gt`Press "Back to the chat". Its changes are shown there.`,
           actions: [
             {
               label: gt`Back to the chat`,
@@ -174,30 +174,25 @@ function useContent(
       if (isStepDone(tour)) {
         return {
           title,
-          text: gt`Green lines are new, red lines are gone. The arrow beside the file takes the change back.`,
+          text: gt`Look at the lines: green is new, red is gone. The arrow beside the file name takes the change back.`,
         };
       }
-      const changedNothing = target === null && !isWorking && (hasEnded || !tour.example);
+      const changedNothing = mark !== "pane-changes" && !isWorking && (hasEnded || !tour.example);
       if (chat?.latestRun?.status === "failed" && !tour.example) {
         return {
           title: gt`The agent could not finish`,
-          text: gt`The chat says why. A recorded run can show you the rest.`,
+          text: gt`Read in the chat why. Or press "Play an example instead" to see the rest.`,
           actions: [playInstead],
         };
       }
       return {
         title,
         text:
-          target !== null
-            ? [
-                gt`Press the marked button. It shows what this chat changed.`,
-                tour.example && chosen
-                  ? gt`The sample does not ask. Your own agents follow your choice: ${{ choice: chosen.label }}.`
-                  : "",
-              ].join(" ")
+          mark === "pane-changes"
+            ? gt`Press "Changes". Green lines are new, red lines are gone.`
             : changedNothing
-              ? gt`This chat changed no file.`
-              : gt`The agent is still working. A button for its changes comes when a file changed.`,
+              ? gt`This chat changed no file. Press the button below to see one that does.`
+              : gt`Wait a moment, the agent is still working. The button "Changes" comes here as soon as a file changed.`,
         ...(changedNothing
           ? {
               actions: [tour.example ? { ...playInstead, label: gt`Start again` } : playInstead],
@@ -205,20 +200,20 @@ function useContent(
           : {}),
       };
     }
-    case "find": {
-      const keys = shortcutLabelForCommand(keybindings, "commandPalette.toggle") ?? "Ctrl+K";
+    case "find":
       return {
-        title: gt`Find everything`,
-        text: isPhone
-          ? gt`Type what you want, for example "text size" or "help". Later: open the menu at the top left and type in "Search".`
-          : gt`Press ${{ keys }} and type what you want, for example "text size" or "help". The whole guide is in there too.`,
-        actions: [{ label: gt`Open search`, run: () => openCommandPalette() }],
+        title: gt`Find anything`,
+        text:
+          mark === "side-menu"
+            ? gt`Press this button to open the menu. "Search" is at its top.`
+            : mark === "pane-back"
+              ? gt`Press "Back" to leave the changes. Then you see the button of the menu.`
+              : gt`Press "Search" and type what you want, for example "text size". It finds chats, settings and pages of the guide.`,
       };
-    }
     case "more":
       return {
         title: gt`That is the short walkthrough`,
-        text: gt`Next: your own work, or a look at the rest.`,
+        text: gt`Choose what comes next. You find this walkthrough again in Help.`,
         actions: [
           {
             label: gt`See what else Fox can do`,
@@ -251,13 +246,23 @@ function TourCard({ tour }: { readonly tour: Tour }) {
   const gt = useGT();
   const card = useRef<HTMLElement>(null);
   const place = usePlace(tour);
+  const hasSearched = useRef(false);
+  /** Sees in the page what no store tells. */
+  const seeFacts = useStableCallback(() => {
+    if (findTarget(CHANGED_FILE)) tellTour("changes-shown");
+    if (isSearchingInSidebar()) hasSearched.current = true;
+    else if (hasSearched.current) tellTour("search-opened");
+  });
   const seen = useSeen(
-    place.isMissing ? undefined : TARGETS[tour.step],
-    useThreadRouteTarget()?.kind === "server",
+    place.isMissing
+      ? undefined
+      : tour.step === "changes" && isStepDone(tour)
+        ? `${CHANGED_FILE}, ${tourMark("pane-changes")}`
+        : TARGETS[tour.step],
     card,
-    seeChanges,
+    seeFacts,
   );
-  const content = useContent(tour, seen?.target ?? null, place);
+  const content = useContent(tour, seen?.mark ?? null, place);
   const { removeSample } = useSampleTour();
   const [isRemoving, setIsRemoving] = useState(false);
   const isSearching = useCommandPaletteStore((state) => state.open);
@@ -277,6 +282,14 @@ function TourCard({ tour }: { readonly tour: Tour }) {
       title={content.title}
       text={content.text}
       actions={content.actions ?? []}
+      back={
+        stepBefore(tour.step, tour.steps) === null
+          ? null
+          : {
+              label: gt({ context: "button, returns to the previous step" })`Back`,
+              run: lastTourStep,
+            }
+      }
       next={
         isLast
           ? null

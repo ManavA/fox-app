@@ -39,6 +39,18 @@ describe("the cards of the walkthrough", () => {
     expect(new Set(FEATURES.map(({ id }) => id)).size).toBe(FEATURES.length);
   });
 
+  it.each(FEATURES)("$id marks something in every step, in two sentences at most", ({ steps }) => {
+    for (const { place, text, instead, otherwise, withoutNotes } of steps) {
+      expect(place.kind === "setting" || place.anchor !== undefined).toBe(true);
+      for (const said of [text, ...Object.values(instead ?? {}), otherwise, withoutNotes]) {
+        if (said === undefined) continue;
+        const words = String(said).replace(/"[^"]*"/gu, "X");
+        expect(words.match(/[.?!](?=\s|$)/gu)?.length ?? 0, words).toBeLessThanOrEqual(2);
+        expect(words).not.toMatch(/marked button/u);
+      }
+    }
+  });
+
   it.each(FEATURES)("$id points to what is there", ({ id, help, since, steps }) => {
     expect(since).toBeLessThanOrEqual(THIS_BETA);
     expect(PAGES).toHaveProperty([`../../../../../docs/user/${help}.md`]);

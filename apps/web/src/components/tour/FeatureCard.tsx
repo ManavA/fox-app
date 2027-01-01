@@ -1,15 +1,13 @@
 import { useLocation } from "@tanstack/react-router";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { useGT, useMessages } from "gt-react";
 import { useRef } from "react";
 
 import { useThreadRouteTarget } from "../../hooks/useThreadRouteTarget";
-import { useProjects, useVisibleThreadShells } from "../../state/entities";
+import { useVisibleThreadShells } from "../../state/entities";
 import { readRaceChooser } from "../chat/raceChooser";
 import { useEnvironmentQuery } from "../../state/query";
 import { memoryList } from "../../state/memory";
-import { askToRemember } from "../memory/rememberStore";
-import { COMPOSER, type Feature, featureOf } from "./features";
+import { type Feature, featureOf, SEND } from "./features";
 import { type CardAction, GuideFrame, useSeen } from "./GuideFrame";
 import { useTour } from "./tourStore";
 import { chatFor, useWalkthroughActions } from "./useWalkthrough";
@@ -32,20 +30,15 @@ function FeatureCard({ shown, feature }: { readonly shown: Shown; readonly featu
   const gt = useGT();
   const m = useMessages();
   const card = useRef<HTMLElement>(null);
-  const { next, leave, goTo, openDraft, changePrices } = useWalkthroughActions();
+  const { next, back, leave, goTo, openDraft, changePrices } = useWalkthroughActions();
   const route = useThreadRouteTarget();
   const pathname = useLocation({ select: (location) => location.pathname });
   const tourChat = useTour()?.chat;
   const threads = useVisibleThreadShells();
-  const projects = useProjects();
   const step = feature.steps[shown.step] ?? feature.steps[0];
   const { place } = step;
   const mustAsk = place.kind === "answer" && chatFor(threads, shown, place, tourChat) === undefined;
-  const seen = useSeen(
-    mustAsk ? COMPOSER : selectorOf(step, shown),
-    route?.kind === "server",
-    card,
-  );
+  const seen = useSeen(mustAsk ? SEND : selectorOf(step, shown), card);
   const isLast = shown.step === feature.steps.length - 1;
   const { environmentId } = shown;
   const notes = useEnvironmentQuery(
@@ -55,31 +48,15 @@ function FeatureCard({ shown, feature }: { readonly shown: Shown; readonly featu
   );
   const lacksNotes =
     step.withoutNotes !== undefined && notes.data === null && notes.failure !== null;
-  const noteProject =
-    shown.projectId ?? projects.find((project) => project.environmentId === environmentId)?.id;
   const actions: ReadonlyArray<CardAction> = mustAsk
     ? route?.kind === "draft"
       ? []
       : [{ label: gt`Open the chat`, run: () => openDraft(shown, "fix") }]
-    : step.action === "note" &&
-        notes.data !== null &&
-        environmentId !== null &&
-        noteProject !== undefined
-      ? [
-          {
-            label: gt`Write a note`,
-            run: () =>
-              askToRemember(
-                scopeProjectRef(environmentId, noteProject),
-                gt`We send invoices on the first Monday of each month.`,
-              ),
-          },
-        ]
-      : step.action === "race" && readRaceChooser() !== null
-        ? [{ label: gt`Choose agents`, run: () => readRaceChooser()?.() }]
-        : step.action === "change-prices" && shown.planId !== null
-          ? [{ label: gt`Change the prices`, run: () => changePrices(shown) }]
-          : [];
+    : step.action === "race" && readRaceChooser() !== null
+      ? [{ label: gt`Choose agents`, run: () => readRaceChooser()?.() }]
+      : step.action === "change-prices" && shown.planId !== null
+        ? [{ label: gt`Change the prices`, run: () => changePrices(shown) }]
+        : [];
   const isLost =
     seen !== null &&
     seen.target === null &&
@@ -88,9 +65,7 @@ function FeatureCard({ shown, feature }: { readonly shown: Shown; readonly featu
   const text =
     lacksNotes && step.withoutNotes !== undefined
       ? step.withoutNotes
-      : step.instead !== undefined && seen?.mark === step.instead.mark
-        ? step.instead.text
-        : step.text;
+      : ((seen?.mark ? step.instead?.[seen.mark] : seen && step.otherwise) ?? step.text);
   return (
     <GuideFrame
       card={card}
@@ -101,15 +76,9 @@ function FeatureCard({ shown, feature }: { readonly shown: Shown; readonly featu
       }
       title={m(feature.title)}
       text={
-        mustAsk ? (
-          <p>{gt`First there must be an answer to look at. Press send. A recorded run answers, marked "Example". It costs nothing.`}</p>
-        ) : (
-          <>
-            <p>{m(text)}</p>
-            {isLost && step.otherwise !== undefined ? <p>{m(step.otherwise)}</p> : null}
-            {isLast && feature.needs !== undefined ? <p>{m(feature.needs)}</p> : null}
-          </>
-        )
+        mustAsk
+          ? gt`Press the arrow to send this message. A recorded run answers, marked "Example", and it costs nothing.`
+          : m(text)
       }
       actions={[
         ...actions,
@@ -117,6 +86,14 @@ function FeatureCard({ shown, feature }: { readonly shown: Shown; readonly featu
           ? [{ label: gt`Show the place again`, run: () => goTo(shown, place) }]
           : []),
       ]}
+      back={
+        shown.step === 0
+          ? null
+          : {
+              label: gt({ context: "button, returns to the previous step" })`Back`,
+              run: () => back(shown),
+            }
+      }
       next={
         mustAsk
           ? null
@@ -128,7 +105,10 @@ function FeatureCard({ shown, feature }: { readonly shown: Shown; readonly featu
               isMain: actions.length === 0 && !isLost,
             }
       }
-      leave={{ label: gt`Back to the list`, run: leave }}
+      leave={{
+        label: gt({ context: "button, leaves the whole walkthrough" })`Skip`,
+        run: leave,
+      }}
     />
   );
 }
