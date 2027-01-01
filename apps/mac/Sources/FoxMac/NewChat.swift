@@ -727,6 +727,7 @@ extension Conversation {
       draft.pendingFirstMessage = nil
       draft.newChat = nil
       workspace.rememberPlace(message.projectId, of: id)
+      workspace.nameCommander(id, sent: text)
       draft.visible?.showDraftFailure(nil)
       draft.launched = true
       let defaults = workspace.owner?.root.workspace ?? workspace

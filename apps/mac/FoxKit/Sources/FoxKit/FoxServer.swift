@@ -33,6 +33,7 @@ public struct ServerInfo: Sendable, Equatable {
   package var commandOutputStreaming = false
   package var activityLines = false
   package var requiredWorktreeBootstrap = false
+  package var plans = false
 }
 
 public enum ConnectionState: Sendable, Equatable {

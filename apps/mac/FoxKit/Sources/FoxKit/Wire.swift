@@ -45,6 +45,7 @@ struct WireShellCapabilities: Codable, Sendable {
   let commandOutputStreaming: Bool?
   let activityLines: Bool?
   let requiredWorktreeBootstrap: Bool?
+  let plans: Bool?
 }
 
 struct WireDescriptor: Codable, Sendable {

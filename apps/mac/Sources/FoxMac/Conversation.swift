@@ -408,6 +408,8 @@ final class Conversation: Surface, NSTextViewDelegate {
   var nextPrompt: PromptSuggestion?
   var teamAddresses = [TeamAddress]()
   var nextPromptTask: Task<Void, Never>?
+  var planTask: Task<Void, Never>?
+  var planList: PlanList?
   var displaysInlineFile = false
   lazy var attachmentPersistence = s.label("Draft images may not persist.", -2, s.muted)
   lazy var modelControl: ActionButton = {
@@ -633,6 +635,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   private func listen() {
     watchRaces()
     watchNextPrompt()
+    watchPlans()
     stream?.cancel()
     stream = Task { [weak self, server, id] in
       do {
@@ -787,7 +790,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     workspace?.refreshSupplement(for: self)
   }
   required init?(coder: NSCoder) { fatalError() }
-  deinit { nextPromptTask?.cancel(); escapeTimer?.cancel(); projectToolsTask?.cancel(); contextUsageTask?.cancel(); stream?.cancel(); raceTask?.cancel(); suggestionTask?.cancel(); resumeTask?.cancel(); checkoutTask?.cancel(); draftBranchTask?.cancel(); scratchTask?.cancel() }
+  deinit { nextPromptTask?.cancel(); planTask?.cancel(); escapeTimer?.cancel(); projectToolsTask?.cancel(); contextUsageTask?.cancel(); stream?.cancel(); raceTask?.cancel(); suggestionTask?.cancel(); resumeTask?.cancel(); checkoutTask?.cancel(); draftBranchTask?.cancel(); scratchTask?.cancel() }
   #if !FOX_STORE
     func textView(_ view: NSTextView, shouldChangeTextIn range: NSRange, replacementString text: String?) -> Bool {
       if let text { voicePlace?.edit(range, length: (text as NSString).length) }

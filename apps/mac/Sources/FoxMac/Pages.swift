@@ -565,7 +565,7 @@ class PageDetail: Surface {
   func appeared() {}
 }
 
-enum PageKind: Hashable { case pulls, issues }
+enum PageKind: Hashable { case pulls, issues, commander }
 
 extension Workspace {
   var pageSources: [PageSource] {
@@ -604,6 +604,7 @@ extension Workspace {
     switch kind {
     case .pulls: return PullRequestsPage(s, workspace: self, sources: sources, cache: pageCache)
     case .issues: return IssuesPage(s, workspace: self, sources: sources, cache: pageCache)
+    case .commander: return CommanderPage(s, workspace: self) { [weak self] in self?.planSources ?? [] }
     }
   }
 

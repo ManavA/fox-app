@@ -151,7 +151,7 @@ export const generate = Effect.gen(function* () {
       record(
         "ShellCapabilities",
         document(env.ExecutionEnvironmentCapabilities),
-        "shellOlderSettled shellThreadFamilies commandOutputStreaming activityLines requiredWorktreeBootstrap",
+        "shellOlderSettled shellThreadFamilies commandOutputStreaming activityLines requiredWorktreeBootstrap plans",
       ),
       record(
         "Descriptor",

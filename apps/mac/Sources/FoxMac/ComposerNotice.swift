@@ -34,7 +34,7 @@ extension ChatLimit {
 
 /// What the one line above the message box says.
 struct ChatNotice {
-  enum Kind: String { case unsent, group, signIn, limit, handoff, guest, clash, shared }
+  enum Kind: String { case unsent, group, signIn, limit, handoff, guest, clash, shared, plan }
   enum Tone { case calm, clash, failed }
   struct Action {
     let title: String
@@ -328,7 +328,7 @@ extension Conversation {
       return ChatNotice(kind: .clash, text: said("Also changed by “%1$@”: %2$@", other.title, clash.symbol),
         symbol: "exclamationmark.triangle", tone: .clash, open: { [weak self] in self?.showClash(clash) })
     }
-    guard let share else { return nil }
+    guard let share else { return planNotice() }
     wake(at: share.expires)
     return ChatNotice(kind: .shared, text: said("Shared with a guest until %1$@", clockStyle.clock(share.expires)),
       symbol: "person.2", actions: [.init(title: NativeStrings.text("Stop sharing")) { [weak self] in
@@ -336,6 +336,30 @@ extension Conversation {
         noticeState.share = nil
         ask({ try await server.stopGuestShare(self.id, share: share.id) }) { $0.noticeState.share = share }
       }])
+  }
+
+  private func planNotice() -> ChatNotice? {
+    guard let list = planList, let plan = list.plans.first else { return nil }
+    let computer = ComputerID.computer(id)
+    return ChatNotice(kind: .plan, text: plan.body.title + ": " + PlanWords.view(plan.view(workflows: list.workflows)),
+      symbol: "point.3.connected.trianglepath.dotted",
+      actions: [.init(title: NativeStrings.text("Show"), primary: plan.needsApproval) { [weak self] in
+        self?.workspace?.openPlan(ComputerID.join(computer, plan.planId))
+      }])
+  }
+
+  func watchPlans() {
+    planTask?.cancel()
+    guard draft.newChat == nil, place.serverInfo?.plans == true, let host = server as? any PlansHost else { return }
+    planTask = Task { [weak self, id] in
+      do {
+        for try await list in host.plans(of: id) {
+          guard !Task.isCancelled, let self else { return }
+          planList = list
+          refreshNotice()
+        }
+      } catch {}
+    }
   }
 
   private func signInNotice() -> ChatNotice? {
