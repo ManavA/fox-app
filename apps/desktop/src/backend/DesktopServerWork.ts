@@ -17,6 +17,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
+import * as ComputerName from "../app/ComputerName.ts";
 import * as DesktopBackendPool from "./DesktopBackendPool.ts";
 import * as DesktopLocalEnvironmentAuth from "./DesktopLocalEnvironmentAuth.ts";
 
@@ -48,7 +49,10 @@ const bearerTokenFor = Effect.fn("desktop.serverWork.bearerToken")(function* (
   const session = yield* bootstrapRemoteBearerSession({
     httpBaseUrl: httpBaseUrl.href,
     credential,
-    clientMetadata: { label: "Fox Desktop", deviceType: "desktop" },
+    clientMetadata: {
+      label: ComputerName.clientLabel((yield* ComputerName.ComputerName).current),
+      deviceType: "desktop",
+    },
   });
   return Option.some(session.access_token);
 });

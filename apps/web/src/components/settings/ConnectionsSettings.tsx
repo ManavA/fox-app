@@ -1093,6 +1093,9 @@ This forgets its pairing, credentials, and cached chats here. Switch it off inst
       status={
         desktopServerExposureError ? (
           <span className="block text-destructive">{desktopServerExposureError}</span>
+        ) : desktopServerExposureState?.usualPort !== undefined &&
+          isLocalBackendNetworkAccessible ? (
+          gt`Another program holds Fox’s port ${{ port: String(desktopServerExposureState.usualPort) }}. Devices paired before connect again when it is free and Fox restarts.`
         ) : null
       }
       control={renderNetworkAccessToggle()}

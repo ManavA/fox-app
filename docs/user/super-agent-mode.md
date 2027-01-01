@@ -23,7 +23,7 @@ Agents can then sign in, buy, send, delete and change security settings in your 
 
 ## Turn it off
 
-Use the same switch, **Turn off** in the sidebar, or the switch on the computer's page in the mobile app. It works at once and asks nothing. Every chat goes back to the permissions it had. Agents that are running with more than that are stopped, and so are the programs they left running, such as a server; send a message to go on.
+Use the same switch, **Turn off** in the sidebar, or the switch on the computer's page in the mobile app. It works at once and asks nothing, also when the connection to Fox's server is down or the desktop app is closed, and it stays off after every restart. Every chat goes back to the permissions it had. Agents that are running with more than that are stopped, and so are the programs they left running, such as a server; send a message to go on.
 
 On a Mac, turning it off also makes every copy of your saved permission worthless.
 

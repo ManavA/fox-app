@@ -85,6 +85,16 @@ describe("a pairing code", () => {
     expect(pairingState(code, access([], ...before, session("new", "My iPhone")), 0)).toEqual({
       state: "joined",
       name: "My iPhone",
+      connected: true,
+    });
+  });
+
+  it("does not call a phone connected before it is", () => {
+    const phone = { ...session("new", "My iPhone"), connected: false };
+    expect(pairingState(code, access([], ...before, phone), 2_000)).toEqual({
+      state: "joined",
+      name: "My iPhone",
+      connected: false,
     });
   });
 

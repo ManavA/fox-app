@@ -15,6 +15,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as HttpClient from "effect/http/HttpClient";
 
+import * as ComputerName from "../app/ComputerName.ts";
 import * as DesktopBackendPool from "./DesktopBackendPool.ts";
 
 // Each /oauth/token attempt may take 10 s, so a backend busy after ready needs several attempts.
@@ -116,7 +117,7 @@ export const make = Effect.gen(function* () {
             httpBaseUrl: config.httpBaseUrl.href,
             credential,
             clientMetadata: {
-              label: "Fox Desktop",
+              label: ComputerName.clientLabel((yield* ComputerName.ComputerName).current),
               deviceType: "desktop",
             },
           }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient));

@@ -101,8 +101,10 @@ const { logInfo: logBootstrapInfo, logWarning: logBootstrapWarning } =
 const { logInfo: logStartupInfo, logError: logStartupError } =
   DesktopObservability.makeComponentLogger("desktop-startup");
 
-const resolveDesktopBackendPort = Effect.fn("resolveDesktopBackendPort")(function* (
+/** `usualPort` is the one that paired devices know. */
+export const resolveDesktopBackendPort = Effect.fn("resolveDesktopBackendPort")(function* (
   configuredPort: Option.Option<number>,
+  usualPort?: number,
 ) {
   if (Option.isSome(configuredPort)) {
     return {
@@ -112,17 +114,21 @@ const resolveDesktopBackendPort = Effect.fn("resolveDesktopBackendPort")(functio
   }
 
   const net = yield* NetService.NetService;
-  for (let port = DEFAULT_DESKTOP_BACKEND_PORT; port <= MAX_TCP_PORT; port += 1) {
-    let availableOnEveryHost = true;
-
+  const isFree = Effect.fnUntraced(function* (port: number) {
     for (const host of DESKTOP_BACKEND_PORT_PROBE_HOSTS) {
-      if (!(yield* net.canListenOnHost(port, host))) {
-        availableOnEveryHost = false;
-        break;
-      }
+      if (!(yield* net.canListenOnHost(port, host))) return false;
     }
-
-    if (availableOnEveryHost) {
+    return true;
+  });
+  if (usualPort !== undefined) {
+    // A Fox that just closed can hold it for a moment.
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      if (yield* isFree(usualPort)) return { port: usualPort, selectedByScan: false } as const;
+      yield* Effect.sleep("250 millis");
+    }
+  }
+  for (let port = DEFAULT_DESKTOP_BACKEND_PORT; port <= MAX_TCP_PORT; port += 1) {
+    if (yield* isFree(port)) {
       return {
         port,
         selectedByScan: true,
@@ -294,7 +300,7 @@ const startLocalBackend = Effect.gen(function* () {
 
   const backendPortSelection = Option.isSome(runningService)
     ? { port: runningService.value.port, selectedByScan: false }
-    : yield* resolveDesktopBackendPort(environment.configuredBackendPort);
+    : yield* resolveDesktopBackendPort(environment.configuredBackendPort, settings.usualPort);
   const backendPort = backendPortSelection.port;
   yield* logBootstrapInfo(
     backendPortSelection.selectedByScan
@@ -311,7 +317,22 @@ const startLocalBackend = Effect.gen(function* () {
       mode: settings.serverExposureMode,
     });
   }
-  const serverExposureState = yield* serverExposure.configureFromSettings({ port: backendPort });
+  if (settings.usualPort === undefined && Option.isNone(environment.configuredBackendPort)) {
+    yield* desktopSettings.setUsualPort(backendPort).pipe(
+      Effect.catch((error) =>
+        logBootstrapWarning("could not keep the backend port for the next start", {
+          error: error.message,
+        }),
+      ),
+    );
+  }
+  const serverExposureState = yield* serverExposure.configureFromSettings({
+    port: backendPort,
+    ...(backendPortSelection.selectedByScan && settings.usualPort !== undefined
+      ? { usualPort: settings.usualPort }
+      : {}),
+  });
+  yield* Effect.forkScoped(serverExposure.closeLeftoverServe);
   const backendConfig = yield* serverExposure.backendConfig;
   yield* logBootstrapInfo("bootstrap resolved backend endpoint", {
     baseUrl: backendConfig.httpBaseUrl.href,

@@ -296,6 +296,8 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
           setUpdatePreferences: () => Effect.die("unexpected update preferences change"),
           setQuitAction: () => Effect.die("unexpected quit action"),
           setLocalEnvironmentEnabled: () => Effect.die("unexpected local environment toggle"),
+          tailscaleServeClosed: Effect.die("unexpected Serve clean up"),
+          setUsualPort: () => Effect.die("unexpected port"),
           setWslOnly: () => Effect.die("unexpected WSL-only toggle"),
           applyWslWindowsFallback: Effect.die("unexpected WSL Windows fallback"),
           applyWslWindowsFallbackInMemory: Effect.die("unexpected WSL Windows fallback"),

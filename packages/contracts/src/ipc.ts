@@ -591,6 +591,8 @@ export interface DesktopServerExposureState {
   advertisedHost: string | null;
   tailscaleServeEnabled: boolean;
   tailscaleServePort: number;
+  /** The port that paired devices know, while another program holds it. */
+  usualPort?: number;
 }
 
 export const DesktopServerExposureStateSchema = Schema.Struct({
@@ -599,6 +601,7 @@ export const DesktopServerExposureStateSchema = Schema.Struct({
   advertisedHost: Schema.NullOr(Schema.String),
   tailscaleServeEnabled: Schema.Boolean,
   tailscaleServePort: Schema.Number,
+  usualPort: Schema.optionalKey(Schema.Number),
 });
 
 export interface PickFolderOptions {
@@ -1390,6 +1393,10 @@ export interface DesktopBridge {
   runComputerSetup?: (action: DesktopComputerSetupAction) => Promise<boolean>;
   /** The person said yes to computer control on this page, so the app does not ask again. */
   allowComputerControl?: () => Promise<void>;
+  /** Ends the yes that this app holds, also while its server cannot be reached. */
+  turnOffSuperAgent?: () => Promise<void>;
+  /** What the person calls this computer. */
+  getComputerName?: () => string;
   /** Null where the permission card does not exist: another system, or Fox from source. */
   readMacPermissions?: () => Promise<MacPermissionStatus | null>;
   /** Opens the permission card and starts with this permission. */

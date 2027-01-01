@@ -12,7 +12,12 @@ import type {
   AdvertisedEndpoint,
   AdvertisedEndpointProvider,
 } from "@t3tools/contracts/remoteAccess";
-import { isTailscaleIpv4Address, readTailscaleStatus } from "@t3tools/tailscale";
+import {
+  closeTailscaleServe,
+  isTailscaleIpv4Address,
+  MayUseTailscaleApp,
+  readTailscaleStatus,
+} from "@t3tools/tailscale";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -284,7 +289,11 @@ export class DesktopServerExposure extends Context.Service<
     readonly backendConfig: Effect.Effect<DesktopServerExposureBackendConfig>;
     readonly configureFromSettings: (input: {
       readonly port: number;
+      /** Set while another program holds the port that paired devices know. */
+      readonly usualPort?: number;
     }) => Effect.Effect<DesktopServerExposureState>;
+    /** Takes back what a turned off Serve left in Tailscale. The server has no time for it at its end. */
+    readonly closeLeftoverServe: Effect.Effect<void>;
     readonly setMode: (
       mode: DesktopServerExposureMode,
     ) => Effect.Effect<DesktopServerExposureChange, DesktopServerExposureSetModeError>;
@@ -308,6 +317,7 @@ interface RuntimeState {
   readonly advertisedHost: Option.Option<string>;
   readonly tailscaleServeEnabled: boolean;
   readonly tailscaleServePort: number;
+  readonly usualPort?: number | undefined;
 }
 
 interface ResolvedRuntimeState {
@@ -328,6 +338,7 @@ const initialRuntimeState = (): RuntimeState =>
   });
 
 const toContractState = (state: RuntimeState): DesktopServerExposureState => ({
+  ...(state.usualPort === undefined ? {} : { usualPort: state.usualPort }),
   mode: state.mode,
   endpointUrl: Option.getOrNull(state.endpointUrl),
   advertisedHost: Option.getOrNull(state.advertisedHost),
@@ -507,7 +518,7 @@ export const make = Effect.gen(function* () {
   const backendConfig = Ref.get(stateRef).pipe(Effect.map(toBackendConfig));
 
   const configureFromSettings = Effect.fn("desktop.serverExposure.configureFromSettings")(
-    function* ({ port }: { readonly port: number }) {
+    function* ({ port, usualPort }: { readonly port: number; readonly usualPort?: number }) {
       yield* Effect.annotateCurrentSpan({ port });
       const settings = yield* desktopSettings.get;
       const currentNetworkInterfaces = yield* readNetworkInterfaces;
@@ -520,8 +531,9 @@ export const make = Effect.gen(function* () {
         networkInterfaces: currentNetworkInterfaces,
         advertisedHostOverride: config.desktopLanHostOverride,
       });
-      yield* Ref.set(stateRef, resolved.state);
-      return toContractState(resolved.state);
+      const state = { ...resolved.state, usualPort };
+      yield* Ref.set(stateRef, state);
+      return toContractState(state);
     },
   );
 
@@ -558,9 +570,10 @@ export const make = Effect.gen(function* () {
       ),
     );
 
-    yield* Ref.set(stateRef, resolved.state);
+    const state = { ...resolved.state, usualPort: previous.usualPort };
+    yield* Ref.set(stateRef, state);
     return {
-      state: toContractState(resolved.state),
+      state: toContractState(state),
       requiresRelaunch: change.changed || requiresBackendRelaunch(previous, resolved.state),
     };
   }, changePermit.withPermit);
@@ -575,6 +588,7 @@ export const make = Effect.gen(function* () {
         .setTailscaleServe({
           enabled: input.enabled,
           port: Option.fromNullishOr(input.port),
+          localPort: (yield* Ref.get(stateRef)).port,
         })
         .pipe(
           Effect.mapError(
@@ -600,6 +614,20 @@ export const make = Effect.gen(function* () {
       };
     },
     changePermit.withPermit,
+  );
+
+  const closeLeftoverServe = Effect.gen(function* () {
+    const { tailscaleServeClosing } = yield* desktopSettings.get;
+    if (tailscaleServeClosing === undefined) return;
+    // The person used Serve, so Fox may already start Tailscale here.
+    const gone = yield* closeTailscaleServe(tailscaleServeClosing).pipe(
+      Effect.provideService(MayUseTailscaleApp, true),
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, childProcessSpawner),
+    );
+    if (gone) yield* desktopSettings.tailscaleServeClosed;
+  }).pipe(
+    Effect.catch((error) => Effect.logWarning("Could not note that Serve is closed", error)),
+    Effect.withSpan("desktop.serverExposure.closeLeftoverServe"),
   );
 
   const getAdvertisedEndpoints = Effect.gen(function* () {
@@ -636,6 +664,7 @@ export const make = Effect.gen(function* () {
     getState,
     backendConfig,
     configureFromSettings,
+    closeLeftoverServe,
     setMode,
     setTailscaleServeEnabled,
     getAdvertisedEndpoints,

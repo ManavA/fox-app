@@ -232,6 +232,7 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
         } as unknown as DesktopBackendPool.DesktopBackendPool["Service"]),
         Effect.provideService(DesktopServerExposure.DesktopServerExposure, {
           configureFromSettings: () => Effect.succeed({ mode: "local-only" }),
+          closeLeftoverServe: Effect.void,
           backendConfig: Effect.succeed({ httpBaseUrl: new URL("http://127.0.0.1:3773") }),
         } as unknown as DesktopServerExposure.DesktopServerExposure["Service"]),
         Effect.provideService(DesktopWslBackend.DesktopWslBackend, {
@@ -532,5 +533,30 @@ it.effect("counts a start as healthy only when the same server stays ready", () 
     assert.isUndefined(healthy.pollUnsafe());
     yield* TestClock.adjust("5 seconds");
     assert.isDefined(healthy.pollUnsafe());
+  }),
+);
+
+it.effect("starts on the port that paired devices know, and takes another one only for now", () =>
+  Effect.gen(function* () {
+    const taken = new Set<number>();
+    const port = (known?: number) =>
+      DesktopApp.resolveDesktopBackendPort(Option.none(), known).pipe(
+        Effect.provideService(NetService.NetService, {
+          canListenOnHost: (candidate: number) => Effect.succeed(!taken.has(candidate)),
+        } as unknown as NetService.NetService["Service"]),
+      );
+    assert.equal((yield* port()).port, 3773);
+    assert.equal((yield* port(3775)).port, 3775);
+    // The Fox that just closed can hold the port for a moment.
+    taken.add(3775);
+    const waiting = yield* Effect.forkChild(port(3775));
+    yield* TestClock.adjust("500 millis");
+    taken.delete(3775);
+    yield* TestClock.adjust("5 seconds");
+    assert.equal((yield* Fiber.join(waiting)).port, 3775);
+    taken.add(3775);
+    const moved = yield* Effect.forkChild(port(3775));
+    yield* TestClock.adjust("5 seconds");
+    assert.equal((yield* Fiber.join(moved)).port, 3773);
   }),
 );

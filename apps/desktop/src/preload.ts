@@ -313,6 +313,11 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   checkSystemPermission: (pane: string) =>
     ipcRenderer.invoke(IpcChannels.CHECK_SYSTEM_PERMISSION_CHANNEL, pane),
   readMacPermissions: () => ipcRenderer.invoke(IpcChannels.READ_MAC_PERMISSIONS_CHANNEL),
+  turnOffSuperAgent: () => ipcRenderer.invoke(IpcChannels.TURN_OFF_SUPER_AGENT_CHANNEL),
+  getComputerName: () => {
+    const name: unknown = ipcRenderer.sendSync(IpcChannels.GET_COMPUTER_NAME_CHANNEL);
+    return typeof name === "string" ? name : "";
+  },
   allowComputerControl: () => ipcRenderer.invoke(IpcChannels.ALLOW_COMPUTER_CONTROL_CHANNEL),
   openMacPermissions: (start) =>
     ipcRenderer.invoke(IpcChannels.OPEN_MAC_PERMISSIONS_CHANNEL, start),

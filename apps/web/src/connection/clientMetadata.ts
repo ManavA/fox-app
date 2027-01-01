@@ -73,12 +73,13 @@ export function clientPresentationMetadata(input: {
   readonly appVersion: string;
   readonly hosted: boolean;
   readonly identity: BrowserIdentity;
-  readonly desktopBridge: Pick<DesktopBridge, "getClientPlatform"> | undefined;
+  readonly desktopBridge: Pick<DesktopBridge, "getClientPlatform" | "getComputerName"> | undefined;
 }): AuthClientPresentationMetadata {
   if (input.desktopBridge !== undefined) {
+    const computer = input.desktopBridge.getComputerName?.();
     return {
       // oxlint-disable-next-line t3code/no-untranslated-copy -- client label stored on the server
-      label: "Fox Desktop",
+      label: computer ? `Fox on ${computer}` : "Fox Desktop",
       deviceType: "desktop",
       os: clientOsFromElectronPlatform(input.desktopBridge.getClientPlatform()),
       surface: "desktop",

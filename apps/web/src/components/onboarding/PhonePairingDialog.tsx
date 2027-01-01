@@ -843,7 +843,9 @@ function LiveCode({
         </DialogTitle>
         <DialogDescription>
           {joined
-            ? gt`${{ device: pairing.name }} can now use Fox on this computer.`
+            ? pairing.connected
+              ? gt`${{ device: pairing.name }} can now use Fox on this computer.`
+              : gt`Waiting for ${{ device: pairing.name }} to connect. Keep Fox open there.`
             : !waiting || noWay
               ? null
               : chat

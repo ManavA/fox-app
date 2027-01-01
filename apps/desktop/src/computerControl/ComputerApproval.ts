@@ -55,6 +55,8 @@ export const make = Effect.fn("desktop.computerApproval.make")(function* <E>(
   let approved: boolean | undefined;
   let notKept = false;
   let pageYesUntil = 0;
+  /** Counts turn offs: a yes to a question from before one comes too late. */
+  let turnOffs = 0;
 
   const canKeep = Effect.gen(function* () {
     if (isMac ? secrets === undefined : name === "super-agent") return false;
@@ -137,11 +139,13 @@ export const make = Effect.fn("desktop.computerApproval.make")(function* <E>(
   const ask = Effect.gen(function* () {
     const saidYes = (yield* Clock.currentTimeMillis) < pageYesUntil;
     pageYesUntil = 0;
+    const asked = turnOffs;
     if (!saidYes && !(yield* confirm(!(yield* canKeep)))) return false;
+    if (asked !== turnOffs) return false;
     return yield* store.withPermit(
       Effect.gen(function* () {
         const { agreed, text } = yield* renewed;
-        if (!agreed) return false;
+        if (!agreed || asked !== turnOffs) return false;
         approved = true;
         notKept =
           text === undefined ||
@@ -158,6 +162,7 @@ export const make = Effect.fn("desktop.computerApproval.make")(function* <E>(
 
   const forget = Effect.suspend(() => {
     approved = false;
+    turnOffs += 1;
     return store.withPermit(
       Effect.suspend(() => {
         approved = false;

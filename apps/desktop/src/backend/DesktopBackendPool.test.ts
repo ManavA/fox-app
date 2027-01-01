@@ -200,6 +200,7 @@ function layerPool(
         DesktopBrowserHost.layer,
         Layer.succeed(DesktopComputerHost.DesktopComputerHost, {
           allowFromPage: Effect.void,
+          turnOffSuperAgent: Effect.void,
           inUse: Effect.succeed(false),
           events: Stream.empty,
           handleCommandLine: () => Effect.void,

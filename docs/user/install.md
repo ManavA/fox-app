@@ -28,7 +28,7 @@ T3CODE_HOME=~/.t3 fox-app serve
 - **T3 Connect:** T3 Code's sign-in service returns GitHub and Google sign-in only to T3 Code. If your build uses that service, sign in to T3 Connect with email in the Fox desktop app, or connect devices with a pairing link.
 - **Commands:** Fox's command is `fox-app` and T3 Code's is `t3`. Fox never changes a `t3` that T3 Code installed. Earlier Fox builds called their own command `t3`; Fox adds `fox-app` next to it, and removes its old `t3` once it finds T3 Code on the computer. In terminals and agents inside Fox, both `fox-app` and `t3` run Fox.
 - **Window snapshots on GNOME and KDE:** both apps use the same helper, so removing it in one app also removes it for the other.
-- **Port:** both use port 3773 first, and take the next free port when it is in use.
+- **Port:** both use port 3773 first, and take the next free port when it is in use. Fox keeps the port of its first start, because paired devices know it. If another program holds that port later, Fox takes a free one for that run and says so in **Settings**, next to network access.
 
 ## Fox folders on an external drive
 

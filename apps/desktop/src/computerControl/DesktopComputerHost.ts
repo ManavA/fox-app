@@ -32,6 +32,8 @@ export class DesktopComputerHost extends Context.Service<
     readonly allowFromPage: Effect.Effect<void>;
     /** Whether an agent uses the computer now, so its indicator is on the screen. */
     readonly inUse: Effect.Effect<boolean>;
+    /** Works without the server: this app holds the yes, and the note stops it after a restart. */
+    readonly turnOffSuperAgent: Effect.Effect<void>;
   }
 >()("@t3tools/desktop/computerControl/DesktopComputerHost") {}
 
@@ -50,6 +52,8 @@ export const makeWith = Effect.fn("desktop.computerHost.makeWith")(function* <E>
   readonly helpWithPermission: (input: ComputerPermissionInput) => Effect.Effect<unknown>;
   readonly approval: ComputerApproval & { readonly allowFromPage: Effect.Effect<void> };
   readonly superAgent: ComputerApproval;
+  /** The server refuses every kept yes while this note is there. */
+  readonly noteSuperAgentOff: Effect.Effect<void>;
 }) {
   const outbox = yield* PubSub.unbounded<DesktopComputerEvent>();
   const lineEncoder = new TextEncoder();
@@ -113,6 +117,17 @@ export const makeWith = Effect.fn("desktop.computerHost.makeWith")(function* <E>
   return DesktopComputerHost.of({
     allowFromPage: ports.approval.allowFromPage,
     inUse: Effect.sync(() => inUse),
+    turnOffSuperAgent: ports.noteSuperAgentOff.pipe(
+      Effect.andThen(forget(ports.superAgent)),
+      Effect.andThen(
+        PubSub.publish<DesktopComputerEvent>(outbox, {
+          type: "superAgent",
+          on: false,
+          asked: false,
+        }),
+      ),
+      Effect.asVoid,
+    ),
     events: Stream.fromPubSub(outbox).pipe(
       Stream.map((event) => lineEncoder.encode(`${encodeEvent(event)}\n`)),
       Stream.ensuring(Effect.andThen(hide, hideRecording)),

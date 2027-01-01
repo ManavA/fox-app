@@ -10,6 +10,7 @@ import {
 } from "@t3tools/contracts/ipc";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import { resolveSymlinkTarget } from "@t3tools/shared/symlink";
+import { PortSchema } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -20,6 +21,7 @@ import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
@@ -37,6 +39,8 @@ const CustomFrontend = Schema.Union([
 ]);
 export type CustomFrontend = typeof CustomFrontend.Type;
 
+const TailscaleServeClosing = Schema.Struct({ localPort: Schema.Int, servePort: Schema.Int });
+
 export interface DesktopSettings {
   readonly automaticUpdates: boolean;
   readonly installPreference?: typeof DesktopAutoInstallPreference.Type;
@@ -51,6 +55,10 @@ export interface DesktopSettings {
   readonly serverExposureMode: DesktopServerExposureMode;
   readonly tailscaleServeEnabled: boolean;
   readonly tailscaleServePort: number;
+  /** The route of a turned off Serve, until it is known to be gone from Tailscale. */
+  readonly tailscaleServeClosing?: typeof TailscaleServeClosing.Type;
+  /** The port of this computer that paired devices know. */
+  readonly usualPort?: number;
   readonly updateChannel: DesktopUpdateChannel;
   readonly updateChannelConfiguredByUser: boolean;
   readonly wslBackendEnabled: boolean;
@@ -128,6 +136,8 @@ const DesktopSettingsDocument = Schema.Struct({
   serverExposureMode: optionalReadableKey(DesktopServerExposureModeSchema),
   tailscaleServeEnabled: optionalReadableKey(Schema.Boolean),
   tailscaleServePort: optionalReadableKey(Schema.Number),
+  tailscaleServeClosing: optionalReadableKey(TailscaleServeClosing),
+  usualPort: optionalReadableKey(PortSchema),
   updateChannel: optionalReadableKey(DesktopUpdateChannelSchema),
   updateChannelConfiguredByUser: optionalReadableKey(Schema.Boolean),
   wslBackendEnabled: optionalReadableKey(Schema.Boolean),
@@ -198,7 +208,13 @@ export class DesktopAppSettings extends Context.Service<
     readonly setTailscaleServe: (input: {
       readonly enabled: boolean;
       readonly port: Option.Option<number>;
+      /** Where the running server listens, for taking its route back. */
+      readonly localPort?: number;
     }) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
+    readonly tailscaleServeClosed: Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
+    readonly setUsualPort: (
+      port: number,
+    ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
     readonly setUpdateChannel: (
       channel: DesktopUpdateChannel,
     ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
@@ -276,6 +292,10 @@ function normalizeDesktopSettingsDocument(
       parsed.serverExposureMode === "network-accessible" ? "network-accessible" : "local-only",
     tailscaleServeEnabled: parsed.tailscaleServeEnabled === true,
     tailscaleServePort: normalizeTailscaleServePort(parsed.tailscaleServePort),
+    ...(parsed.tailscaleServeClosing === undefined
+      ? {}
+      : { tailscaleServeClosing: parsed.tailscaleServeClosing }),
+    ...(parsed.usualPort === undefined ? {} : { usualPort: parsed.usualPort }),
     updateChannel: updateChannelConfiguredByUser
       ? Option.getOrElse(parsedUpdateChannel, () => defaultSettings.updateChannel)
       : defaultSettings.updateChannel,
@@ -322,6 +342,10 @@ function toDesktopSettingsDocument(
   if (settings.tailscaleServePort !== defaults.tailscaleServePort) {
     document.tailscaleServePort = settings.tailscaleServePort;
   }
+  if (settings.tailscaleServeClosing !== undefined) {
+    document.tailscaleServeClosing = settings.tailscaleServeClosing;
+  }
+  if (settings.usualPort !== undefined) document.usualPort = settings.usualPort;
   // A chosen channel is kept even when it matches this build's default: a build on
   // the other channel reads the same file and would otherwise fall back to its own.
   if (settings.updateChannelConfiguredByUser || settings.updateChannel !== defaults.updateChannel) {
@@ -377,20 +401,36 @@ function setMainWindowBounds(
 
 function setTailscaleServe(
   settings: DesktopSettings,
-  input: { readonly enabled: boolean; readonly port: Option.Option<number> },
+  input: {
+    readonly enabled: boolean;
+    readonly port: Option.Option<number>;
+    readonly localPort?: number;
+  },
 ): DesktopSettings {
   const port = Option.match(input.port, {
     onNone: () => settings.tailscaleServePort,
     onSome: normalizeTailscaleServePort,
   });
-  return settings.tailscaleServeEnabled === input.enabled && settings.tailscaleServePort === port
-    ? settings
-    : {
-        ...settings,
-        tailscaleServeEnabled: input.enabled,
-        tailscaleServePort: port,
-      };
+  if (settings.tailscaleServeEnabled === input.enabled && settings.tailscaleServePort === port) {
+    return settings;
+  }
+  const { tailscaleServeClosing, ...rest } = settings;
+  const closing =
+    settings.tailscaleServeEnabled && input.localPort !== undefined
+      ? { localPort: input.localPort, servePort: settings.tailscaleServePort }
+      : tailscaleServeClosing;
+  return {
+    ...rest,
+    tailscaleServeEnabled: input.enabled,
+    tailscaleServePort: port,
+    ...(closing === undefined || (input.enabled && closing.servePort === port)
+      ? {}
+      : { tailscaleServeClosing: closing }),
+  };
 }
+
+const tailscaleServeClosed = (settings: DesktopSettings): DesktopSettings =>
+  Struct.omit(settings, ["tailscaleServeClosing"]);
 
 function setUpdateChannel(
   settings: DesktopSettings,
@@ -663,6 +703,10 @@ export const make = Effect.gen(function* () {
 
       return yield* persist((settings) => setTailscaleServe(settings, input));
     }),
+    tailscaleServeClosed: persist(tailscaleServeClosed),
+    setUsualPort: Effect.fn("desktop.settings.setUsualPort")((usualPort) =>
+      persist((settings) => ({ ...settings, usualPort })),
+    ),
     setUpdatePreferences: Effect.fn("desktop.settings.setUpdatePreferences")((preferences) =>
       persist((settings) => setUpdatePreferences(settings, preferences)),
     ),
@@ -774,6 +818,10 @@ export const layerTest = (initialSettings: DesktopSettings = DEFAULT_DESKTOP_SET
         setTailscaleServe: Effect.fn("DesktopAppSettings.setTailscaleServe")(function (input) {
           return update((settings) => setTailscaleServe(settings, input));
         }),
+        tailscaleServeClosed: update(tailscaleServeClosed),
+        setUsualPort: Effect.fn("DesktopAppSettings.setUsualPort")((usualPort) =>
+          update((settings) => ({ ...settings, usualPort })),
+        ),
         setUpdatePreferences: Effect.fn("DesktopAppSettings.setUpdatePreferences")((preferences) =>
           update((settings) => setUpdatePreferences(settings, preferences)),
         ),

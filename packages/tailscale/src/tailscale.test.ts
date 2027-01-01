@@ -17,6 +17,7 @@ import * as NetService from "@t3tools/shared/Net";
 
 import {
   ensureTailscaleServe,
+  closeTailscaleServe,
   manageTailscaleServe,
   parseOwnTailscaleComputers,
   parseTailscaleServeRootHolders,
@@ -602,6 +603,18 @@ describe("tailscale", () => {
         assert.equal(state.serveStatusCalls, 2);
         assert.equal(state.currentRoot, "http://127.0.0.1:3773");
       }),
+  );
+
+  it.effect.each([
+    ["http://127.0.0.1:3773", null],
+    ["http://127.0.0.1:9000", "http://127.0.0.1:9000"],
+  ] as const)("takes back only its own leftover route: %s", ([root, left]) =>
+    Effect.gen(function* () {
+      const { state, layer } = layerEmptyServePort({});
+      state.currentRoot = root;
+      yield* closeTailscaleServe({ localPort: 3773, servePort: 8443 }).pipe(Effect.provide(layer));
+      assert.equal(state.currentRoot, left);
+    }),
   );
 
   it.effect("manageTailscaleServe claims an empty Serve port after a failed startup read", () =>

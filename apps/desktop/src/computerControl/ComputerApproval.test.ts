@@ -1,6 +1,8 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
@@ -287,6 +289,45 @@ it.effect("ends Super agent mode with Fox where the system cannot check who is t
       expect(yield* (yield* start(folder, linux)).untilQuit).toBe(false);
       const plain = { click: true, keyring: "basic_text" };
       expect(yield* (yield* start(folder, plain)).untilQuit).toBe(true);
+    }),
+  ),
+);
+
+it.effect("a turn off takes back a question that is still open", () =>
+  inFolder((folder) =>
+    Effect.gen(function* () {
+      for (const during of ["question", "touch id"] as const) {
+        const keychain = makeKeychain();
+        const yes = { click: true, keyring: "kwallet6", keychain };
+        const open = yield* Deferred.make<void>();
+        const answer = yield* Deferred.make<void>();
+        const wait = (at: typeof during) =>
+          at === during
+            ? Deferred.succeed(open, undefined).pipe(Effect.andThen(Deferred.await(answer)))
+            : Effect.void;
+        const approval = yield* ComputerApproval.make(
+          "super-agent",
+          () => Effect.as(wait("question"), true),
+          Effect.void,
+          {
+            secrets: {
+              ...keychain.secrets,
+              renew: (name, reason) =>
+                Effect.andThen(wait("touch id"), keychain.secrets.renew(name, reason)),
+            },
+            reason: Effect.succeed("turn it on"),
+          },
+        ).pipe(Effect.provide(layer(folder, yes)));
+        const asking = yield* Effect.forkChild(approval.ask, { startImmediately: true });
+        yield* Deferred.await(open);
+        const forgetting = yield* Effect.forkChild(approval.forget, { startImmediately: true });
+        yield* Deferred.succeed(answer, undefined);
+        expect(yield* Fiber.join(asking)).toBe(false);
+        yield* Fiber.join(forgetting);
+        expect(yield* approval.read).toBe(false);
+        expect(keychain.items.size).toBe(0);
+        expect(yield* (yield* start(folder, yes, "super-agent")).read).toBe(false);
+      }
     }),
   ),
 );

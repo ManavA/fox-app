@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -141,6 +142,7 @@ const attempt = (run: () => Promise<unknown>) =>
 export const layer = Layer.effect(
   DesktopComputerHost.DesktopComputerHost,
   Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     const permissions = yield* MacPermissions.MacPermissions;
     const { path } = environment;
@@ -303,6 +305,13 @@ export const layer = Layer.effect(
         warnStillKept,
         mac,
       ),
+      noteSuperAgentOff: fileSystem
+        .writeFileString(path.join(environment.stateDir, "super-agent-off"), "")
+        .pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Could not note that Super agent mode is off", error),
+          ),
+        ),
       show: (title, onStop, superAgent) => attempt(() => indicator.show(title, onStop, superAgent)),
       nameApp: (app) => indicator.nameApp(app),
       setPaused: (paused) => indicator.setPaused(paused),

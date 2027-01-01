@@ -50,6 +50,7 @@ const setup = Effect.gen(function* () {
       ),
       forget: Effect.sync(() => calls.push("forget super")),
     },
+    noteSuperAgentOff: Effect.sync(() => calls.push("note off")),
     helpWithPermission: ({ permission, help }) =>
       Effect.andThen(
         Effect.sync(() => calls.push(`${help} ${permission}`)),
@@ -185,5 +186,14 @@ it.effect("keeps Super agent mode's approval apart, and shows the mode in the in
       '{"type":"showIndicator","title":"Fix the menu","superAgent":true}',
     );
     expect(calls).toEqual(["ask super", "forget super", "show Fix the menu in Super agent mode"]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("turns Super agent mode off without the server, and tells it when it hears", () =>
+  Effect.gen(function* () {
+    const { host, calls, lines } = yield* setup;
+    yield* host.turnOffSuperAgent;
+    expect(calls).toEqual(["note off", "forget super"]);
+    expect(lines).toEqual(['{"type":"superAgent","on":false,"asked":false}\n']);
   }).pipe(Effect.scoped),
 );
