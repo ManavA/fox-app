@@ -3,7 +3,7 @@ import {
   type TurnProof,
 } from "@t3tools/client-runtime/state/turn-proof";
 import { ThreadProofContext, ThreadProofRow, type ProofWorkspace } from "../proof/ThreadProofs";
-import type { RunId } from "@t3tools/contracts/baseSchemas";
+import type { PlanId, RunId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { type ComponentProps, useLayoutEffect, useState } from "react";
 import { useIncrementalTimelineEntries } from "../../hooks/useIncrementalTimelineEntries";
@@ -35,6 +35,7 @@ export function ThreadTimeline({
   activeThreadKey,
   syncing,
   detailLoading,
+  composerTaskPlanId,
   ...timelineProps
 }: Omit<ComponentProps<typeof MessagesTimeline>, "timelineEntries"> & {
   /** Null until the thread's detail may load; see resolveThreadDetailRef. */
@@ -47,6 +48,7 @@ export function ThreadTimeline({
   activeThreadKey: string | null;
   syncing: boolean;
   detailLoading: boolean;
+  composerTaskPlanId?: PlanId | undefined;
 }) {
   const visibleTurnItems = useTimelineVisibleTurnItems(threadDetailRef);
   const nodes = useThreadNodes(threadDetailRef);
@@ -56,7 +58,12 @@ export function ThreadTimeline({
     {
       ...entriesInput,
       nodes,
-      visibleTurnItems,
+      visibleTurnItems:
+        composerTaskPlanId === undefined
+          ? visibleTurnItems
+          : visibleTurnItems.filter(
+              ({ item }) => item.type !== "todo_list" || item.planId !== composerTaskPlanId,
+            ),
     },
     remembered,
   );

@@ -1,12 +1,17 @@
 import "../../index.css";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { useState } from "react";
 import type { Swarm, SwarmWorker } from "@t3tools/contracts/swarm";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
-import { render } from "../../../test/render";
+import { fakeTimers, render } from "../../../test/render";
+import { ChatProgress } from "./ChatProgress";
 import { RaceCard } from "./RaceCard";
-import { RaceResultCard } from "./ThreadRaces";
+import { RaceResultCard, ThreadRaces } from "./ThreadRaces";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
+import { refreshTheme } from "~/hooks/useTheme";
+import { previewThemePalette } from "~/themePalette";
 const environmentId = EnvironmentId.make("environment");
 const leadThreadId = ThreadId.make("lead");
 const createdAt = "2026-01-01T00:00:00.000Z";
@@ -65,6 +70,94 @@ const group: Swarm = {
     undone: false,
   },
 };
+it("expands known worker progress without assigning an order to parallel workers", async () => {
+  using _clock = fakeTimers();
+  vi.setSystemTime(new Date("2026-01-01T00:00:42.000Z"));
+  const workers = [
+    {
+      ...worker("a", "Check the map"),
+      state: "working" as const,
+      startedAt: createdAt,
+      endedAt: null,
+      lastLine: "Checking the route.",
+    },
+    {
+      ...worker("b", "Read the notes"),
+      state: "queued" as const,
+      startedAt: null,
+      endedAt: null,
+      lastLine: null,
+    },
+    worker("c", "Collect the files"),
+  ];
+  const swarm = {
+    ...group,
+    race: { ...group.race!, results: {}, suggestion: null },
+    workers,
+    counts: { queued: 1, working: 1, blocked: 0, done: 1, failed: 0, stopped: 0 },
+  };
+  const pictures = import.meta.env.VITE_PROGRESS_PICTURES;
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  await using _viewport = { [Symbol.asyncDispose]: () => page.viewport(width, height) };
+  function Progress() {
+    const [open, setOpen] = useState(false);
+    return (
+      <div className="mx-auto w-full max-w-xl bg-background p-3 text-foreground">
+        <ChatProgress
+          thread={scopeThreadRef(environmentId, leadThreadId)}
+          task={null}
+          queued={0}
+          queue={null}
+          workers={[swarm]}
+          renderWorkers={(groups) => (
+            <ThreadRaces
+              environmentId={environmentId}
+              threadId={leadThreadId}
+              swarms={groups}
+              progressOnly
+              onSeeChanges={vi.fn()}
+              onOpen={vi.fn()}
+            />
+          )}
+          workflow={null}
+          open={open}
+          onOpenChange={setOpen}
+        />
+      </div>
+    );
+  }
+  await using screen = await render(<Progress />);
+  const summary = screen.getByRole("button", { name: "1 agent works, 1 waits" });
+  await expect.element(summary).toBeVisible();
+  await expect.element(screen.getByText("Collect the files")).not.toBeInTheDocument();
+  await summary.click();
+  await expect.element(screen.getByText("Collect the files")).toBeVisible();
+
+  if (pictures) {
+    for (const [mode, width] of [
+      ["light", 900],
+      ["dark", 900],
+      ["light", 390],
+      ["dark", 390],
+    ] as const) {
+      previewThemePalette("system", mode);
+      await page.viewport(width, 510);
+      await page.screenshot({
+        path: `${pictures}/workers-${mode}-${width}-open.png`,
+        scale: "css",
+      } as never);
+      await summary.click();
+      await page.screenshot({
+        path: `${pictures}/workers-${mode}-${width}.png`,
+        scale: "css",
+      } as never);
+      await summary.click();
+    }
+    refreshTheme();
+  }
+});
+
 it("compares finished agents and offers both reviewing and keeping the result", async () => {
   const onAction = vi.fn();
   const onSeeChanges = vi.fn();

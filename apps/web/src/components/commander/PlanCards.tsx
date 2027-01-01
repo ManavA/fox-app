@@ -18,9 +18,11 @@ import { PlanCard } from "./PlanCard";
 export function PlanCards({
   environmentId,
   list,
+  embedded = false,
 }: {
   readonly environmentId: EnvironmentId;
   readonly list: PlanList;
+  readonly embedded?: boolean;
 }) {
   const newest = list.plans[0]?.planId;
   return (
@@ -36,6 +38,7 @@ export function PlanCards({
           plan={plan}
           list={list}
           startsOpen={plan.planId === newest}
+          embedded={embedded}
         />
       ))}
     </div>
@@ -47,11 +50,13 @@ function LivePlanCard({
   plan,
   list,
   startsOpen,
+  embedded,
 }: {
   readonly environmentId: EnvironmentId;
   readonly plan: Plan;
   readonly list: PlanList;
   readonly startsOpen: boolean;
+  readonly embedded: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -92,6 +97,7 @@ function LivePlanCard({
       workflows={list.workflows}
       mayApprove={list.mayApprove}
       startsOpen={startsOpen}
+      embedded={embedded}
       ask={list.ask}
       onAsk={() => void ask()}
       canAct={canAct}

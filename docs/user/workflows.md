@@ -40,6 +40,13 @@ export default workflow(
 - Filenames may use letters, digits, `-`, `_`, and `.`. Dot-files and subfolders are ignored (put shared helpers in a subfolder; edits to them reload the workflows that import them).
 - **Versioning**: Keep older workflow versions defined while they have unfinished runs; bump `version` to deploy new steps alongside active runs.
 
+## Name steps ahead of time
+
+For a workflow with a fixed order, set `steps` in its options to the names it will use in order.
+For example, `steps: ["notes", "ship"]` describes the release workflow above. When a loop has a
+known set of iterations, use the same list to declare and run its steps. The chat uses the list for
+the step count and next step while the actual steps follow that order.
+
 ## Watch a page or a price
 
 Tell an agent what to look for, such as "watch this page and tell me when the price is under 50", or press **Watch a page** on the Workflows page to start from a ready request. If Workflows are off, both offer to turn them on and then go on. Fox reads the page by itself every 30 minutes, and starts no model while nothing changes.

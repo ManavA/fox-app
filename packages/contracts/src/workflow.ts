@@ -73,6 +73,8 @@ export const WorkflowRun = Schema.Struct({
   subject: Schema.optional(WorkflowRunSubject),
   /** In lists only: where the run is. Absent for a run with no steps yet. */
   progress: Schema.optional(WorkflowRunProgress),
+  /** The order declared by this version of the workflow. */
+  plannedSteps: Schema.optional(Schema.Array(Schema.String)),
   startedAt: Schema.String,
   updatedAt: Schema.String,
   endedAt: Schema.NullOr(Schema.String),

@@ -311,6 +311,31 @@ export function findLatestTaskList(
   };
 }
 
+export function findActiveTaskProgress(projection: Pick<ThreadStructure, "runs" | "plans"> | null) {
+  const plan = findLatestTaskList(projection);
+  if (projection === null || plan?.status !== "active") return null;
+  const reporterId = plan.reportedByRunId ?? plan.runId;
+  if (
+    !projection.runs.some(
+      (run) => run.id === reporterId && TASK_LIST_LIVE_RUN_STATUSES.has(run.status),
+    )
+  ) {
+    return null;
+  }
+  const index = plan.steps.findIndex((step) => step.status === "running");
+  const current = plan.steps[index];
+  if (current === undefined) return null;
+  return {
+    plan,
+    current,
+    position: index + 1,
+    total: plan.steps.length,
+    next: plan.steps.find((step, position) => position > index && step.status === "pending"),
+  };
+}
+
+export type ActiveTaskProgress = NonNullable<ReturnType<typeof findActiveTaskProgress>>;
+
 const STANDALONE_V2_ITEM_TYPES = new Set<OrchestrationV2ProjectedTurnItem["item"]["type"]>([
   "fork",
   "handoff",

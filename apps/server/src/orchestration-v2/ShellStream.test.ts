@@ -126,7 +126,7 @@ describe("subagent shell events", () => {
         parentEvent("plan.updated", { kind: "todo_list" }),
         subagents,
       ),
-    ).toBe(false);
+    ).toBe(true);
     expect(
       shouldPublishShellApplicationEvent(
         parentEvent("plan.updated", { kind: "proposed_plan" }),

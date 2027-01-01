@@ -244,6 +244,7 @@
     "./thread-group-editor": "./src/threadGroupEditor.ts",
     "./state/thread-groups": "./src/state/threadGroups.ts",
     "./state/swarm-places": "./src/state/swarmPlaces.ts",
+    "./state/swarm-progress": "./src/state/swarmProgress.ts",
     "./state/thread-list": "./src/state/threadList.ts",
     "./state/thread-selection": "./src/state/threadSelection.ts",
     "./state/thread-status": "./src/state/threadStatus.ts",

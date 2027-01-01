@@ -33,6 +33,7 @@ import {
   deriveTimelineEntriesFromVisibleTurnItemsWithState,
   deriveRevertTurnCountByUserMessageId,
   derivePhase,
+  findActiveTaskProgress,
   findLatestTaskList,
   isLatestRunSettled,
   selectMessageImageResources,
@@ -1758,6 +1759,28 @@ describe("findLatestTaskList", () => {
   const statuses = (status: OrchestrationV2Run["status"]) =>
     findLatestTaskList(withRun(status))?.steps.map((step) => step.status);
 
+  it("reports the ordinal and the next known task of a live list", () => {
+    expect(findActiveTaskProgress(withRun("running"))).toMatchObject({
+      current: { text: "Count to three" },
+      position: 2,
+      total: 3,
+      next: { text: "Name a color" },
+    });
+  });
+
+  it("hides task progress when the live work or the list is finished", () => {
+    expect(findActiveTaskProgress(withRun("completed"))).toBeNull();
+    const live = withRun("running");
+    const plan = live.plans[0]!;
+    expect(
+      findActiveTaskProgress({
+        ...live,
+        plans: [{ ...plan, steps: plan.steps.map((step) => ({ ...step, status: "completed" })) }],
+      }),
+    ).toBeNull();
+    expect(findActiveTaskProgress(null)).toBeNull();
+  });
+
   it("keeps the running step while its run is active", () => {
     expect(statuses("running")).toEqual(["completed", "running", "pending"]);
   });
@@ -1785,6 +1808,20 @@ describe("findLatestTaskList", () => {
 
   it("stops a list its own ended run reported while an unrelated run works", () => {
     expect(withLaterRun(runId)).toEqual(["completed", "pending", "pending"]);
+  });
+
+  it("hides composer progress from an ended legacy run while another run works", () => {
+    const finished = withRun("completed");
+    const unrelatedRun = {
+      ...finished.runs[0]!,
+      id: RunId.make("unrelated-run"),
+      ordinal: 2,
+      status: "running" as const,
+      completedAt: null,
+    };
+    expect(
+      findActiveTaskProgress({ ...finished, runs: [...finished.runs, unrelatedRun] }),
+    ).toBeNull();
   });
 
   it("keeps a list from an older server live while any run is active", () => {

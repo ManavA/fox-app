@@ -81,7 +81,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import { msg, T, useGT, useMessages, Var, plural, part, n } from "gt-react";
+import { msg, T, useGT, useLocale, useMessages, Var, plural, part, n } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";
 
@@ -1143,6 +1143,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       releaseLease?.();
     };
   };
+  const locale = useLocale();
   const isRegeneratingTitle = thread.titleRegeneration != null;
   const localLastVisitedAt = useUiStateStore((state) => state.threadLastVisitedAtById[threadKey]);
   const lastVisitedAt = resolveThreadLastVisitedAt(thread.lastVisitedAt, localLastVisitedAt);
@@ -1560,6 +1561,24 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     </span>
   );
 
+  const todoProgress = thread.source.todoProgress;
+  const titleWithTodoProgress =
+    todoProgress == null || isRenaming ? (
+      title
+    ) : (
+      <span
+        className={cn(
+          "inline-flex min-w-0 items-baseline gap-1.5",
+          sidebarRowItemFlexClassName({ id: "title", form: null, key: "title" }, titleStretches),
+        )}
+      >
+        {title}
+        <bdi className="shrink-0 text-xs text-secondary-label tabular-nums">
+          {todoProgress.current.toLocaleString(locale)}/{todoProgress.total.toLocaleString(locale)}
+        </bdi>
+      </span>
+    );
+
   const prBadgeShape = useSharedThreadPullRequestBadge(
     thread.environmentId,
     thread.projectId,
@@ -1873,7 +1892,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "title":
         return (
           <>
-            {title}
+            {titleWithTodoProgress}
             {isRegeneratingTitle ? (
               <span role="status" className="sr-only">
                 <T>Regenerating title</T>
@@ -2162,7 +2181,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 <TopStatusIcon icon={topStatus.icon} />
               </span>
             ) : null}
-            {title}
+            {titleWithTodoProgress}
             {agentDetail !== null ? (
               <span
                 dir={textDirection(agentDetail)}

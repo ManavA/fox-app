@@ -3,7 +3,7 @@ import { useAwaitedAgentTitle } from "./chat/useAwaitedAgentTitle";
 import { isTunnelUrl } from "../connection/computerTunnel";
 import { downloadMedia } from "./media/mediaContent";
 import { terminalRunSummaries } from "./chat/terminalSession.logic";
-import { ThreadDetailsTasks } from "./chat/ThreadDetailsTasks";
+import { ChatProgress } from "./chat/ChatProgress";
 import { useOptionalSidebar } from "./ui/sidebar";
 import { resolveDisplayedThreadPr } from "./ThreadStatusIndicators";
 import ProjectScriptsControl from "./ProjectScriptsControl";
@@ -240,10 +240,9 @@ import {
   useState,
 } from "react";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
-import { ThreadRaces } from "./chat/ThreadRaces";
+import { ThreadRaces, useThreadSwarms } from "./chat/ThreadRaces";
 import { ThreadGoal } from "./goal/ThreadGoal";
 import { BotChatBar } from "./bots/BotChatBar";
-import { ThreadPlans } from "./commander/ThreadPlans";
 import { useCopyStart } from "./home/useCopyStart";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { useLocation, useNavigate } from "@tanstack/react-router";
@@ -272,6 +271,7 @@ import {
   derivePhase,
   deriveActiveWorkStartedAt,
   deriveCanInterruptRunningThread,
+  findActiveTaskProgress,
   findLatestTaskList,
   isLatestRunSettled,
   type TimelineEntry,
@@ -1436,6 +1436,7 @@ export default function ChatView(props: ChatViewProps) {
   const activeThreadRef = useActiveThreadRef(activeThread);
   const hasGroupWorkers = useThreadHasSubagents(activeThreadRef);
   const activeThreadKey = activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
+  const workerGroups = useThreadSwarms(isServerThread ? activeThreadRef : null);
   const activeEnvironmentServerBrowser = useEnvironmentSupportsServerBrowser(
     activeThreadRef?.environmentId ?? null,
   );
@@ -2518,6 +2519,17 @@ export default function ChatView(props: ChatViewProps) {
     }
   };
   const sendAppMessageStable = useStableCallback(sendAppMessage);
+  const [progressThread, setProgressThread] = useState<string | null>(null);
+  const progressOpen = progressThread === routeThreadKey;
+  const focusQueueEditAfterClose = useRef<string | null>(null);
+  const onProgressClose = useStableCallback(() => {
+    const thread = focusQueueEditAfterClose.current;
+    focusQueueEditAfterClose.current = null;
+    if (thread === routeThreadKey && queuedRunEdit.editingRunId !== null) {
+      composerRef.current?.focusAtEnd();
+    }
+  });
+  const setProgressOpen = (open: boolean) => setProgressThread(open ? routeThreadKey : null);
   const queuedRunsControlRef = useRef<QueuedRunsControlHandle>(null);
   const steerNextQueuedMessage = (repeat = false) =>
     routeKind !== "draft" && queuedRunsControlRef.current?.steerNext(repeat) === true;
@@ -4223,7 +4235,9 @@ export default function ChatView(props: ChatViewProps) {
     isServerThread && activeThread ? (
       <>
         <QueuedRunsControl
+          key={routeThreadKey}
           ref={queuedRunsControlRef}
+          disclosure={{ open: progressOpen }}
           canOperateThread={canOperateThread}
           steerShortcut={steerShortcut}
           editShortcutLabel={shortcutLabelForCommand(keybindings, "thread.editQueuedMessage", {
@@ -4239,7 +4253,13 @@ export default function ChatView(props: ChatViewProps) {
             { openQuestionCount: pendingUserInputs.length },
             messages,
           )}
-          onEditQueuedRun={queuedRunEdit.beginEdit}
+          onEditQueuedRun={(request) => {
+            if (progressOpen) {
+              focusQueueEditAfterClose.current = routeThreadKey;
+              setProgressOpen(false);
+            }
+            queuedRunEdit.beginEdit(request);
+          }}
           onCancelEdit={queuedRunEdit.cancelEdit}
           timestampFormat={timestampFormat}
           onOpenThread={onOpenRelatedThreadStable}
@@ -4296,15 +4316,13 @@ export default function ChatView(props: ChatViewProps) {
   const shownThreadSyncPhase = activeEnvironmentUnavailable ? null : delayedThreadSyncPhase;
   const hasThreadNow = attentionNow !== null || workNow !== null || goalNow !== null;
   const queuedRunCount = serverProjection ? getUserQueuedThreadRuns(serverProjection).length : 0;
-  // The queue control is mounted for every server thread but joins the footer only while it shows
-  // something, by its own rule: an optimistic message stops counting once the server has it.
-  const hasQueuedTurns =
-    queuedRunCount > 0 ||
-    optimisticUserMessages.some(
-      (message) =>
-        message.inputIntent === "queued_turn" &&
-        !serverProjection?.messages.some((committed) => committed.id === message.id),
-    );
+  const optimisticQueuedCount = optimisticUserMessages.filter(
+    (message) =>
+      message.inputIntent === "queued_turn" &&
+      !serverProjection?.messages.some((committed) => committed.id === message.id),
+  ).length;
+  const totalQueued = queuedRunCount + optimisticQueuedCount;
+  const hasQueuedTurns = totalQueued > 0;
   const threadOwesWorkStable = useStableCallback(
     () => hasQueuedTurns || backgroundWorkHoldsCompletion(pendingBackgroundTasks),
   );
@@ -4409,7 +4427,6 @@ export default function ChatView(props: ChatViewProps) {
     !hasThreadNow &&
     threadStatusLine === null &&
     pendingGuestMessageCount === 0 &&
-    !hasQueuedTurns &&
     missingWorkspace === null ? (
       pendingHandoff
     ) : (
@@ -4429,7 +4446,6 @@ export default function ChatView(props: ChatViewProps) {
             onFileOpen={openFileAttachmentStable}
           />
         ) : null}
-        {hasQueuedTurns ? queuedRunsControl : null}
         {missingWorkspace !== null && activeThreadRef !== null ? (
           <MissingWorkspaceWarning
             thread={activeThreadRef}
@@ -4628,7 +4644,39 @@ export default function ChatView(props: ChatViewProps) {
     projectId: detailsProjectId,
     worktreePath: detailsWorktreePath,
   } = activeThread;
-  const detailsTaskList = embedded ? null : findLatestTaskList(serverProjection);
+  const renderWorkerGroups = (progressOnly: boolean, groups = workerGroups) =>
+    isServerThread && activeThreadRef !== null ? (
+      <ThreadRaces
+        key={routeThreadKey}
+        progressOnly={progressOnly}
+        swarms={groups}
+        environmentId={activeThreadRef.environmentId}
+        threadId={activeThreadRef.threadId}
+        onOpen={(worker) => {
+          if (worker.threadId === null) return;
+          void navigate({
+            to: "/$environmentId/$threadId",
+            params: buildThreadRouteParams(scopeThreadRef(worker.environmentId, worker.threadId)),
+          });
+        }}
+        onSeeChanges={(worker) => {
+          if (worker.threadId === null) return;
+          const ref = scopeThreadRef(worker.environmentId, worker.threadId);
+          rightPanelStore.getState().open(ref, "diff");
+          void navigate({
+            to: "/$environmentId/$threadId",
+            params: buildThreadRouteParams(ref),
+          });
+        }}
+      />
+    ) : null;
+  const taskProgress = isWorking ? findActiveTaskProgress(serverProjection) : null;
+  const detailsTaskList = embedded || taskProgress ? null : findLatestTaskList(serverProjection);
+  const incompleteDetailsTaskList =
+    detailsTaskList?.status !== "completed" &&
+    detailsTaskList?.steps.some((step) => step.status !== "completed")
+      ? detailsTaskList
+      : null;
 
   const timelineShellAction = parentPanel ? parentPanel.runShellCommand : runShellCommandStable;
   const timelineDiffAction = parentPanel ? parentPanel.openToolDiff : onOpenToolDiffStable;
@@ -4959,6 +5007,7 @@ export default function ChatView(props: ChatViewProps) {
                   canOperateThread={canOperateThread}
                   threadDetailRef={routeThreadDetailRef}
                   entriesInput={timelineEntriesInput}
+                  composerTaskPlanId={taskProgress?.plan.id}
                   proofWorkspace={isServerThread && !runsOutsideHostCheckout ? foxWorkspace : null}
                   draftEntries={isServerThread ? null : draftTimelineEntries}
                   activeThreadKey={activeThreadKey}
@@ -5012,31 +5061,7 @@ export default function ChatView(props: ChatViewProps) {
                   isPreparingWorktree={isPreparingWorktree}
                   footer={
                     <>
-                      {isServerThread && activeThreadRef !== null ? (
-                        <ThreadRaces
-                          key={routeThreadKey}
-                          environmentId={activeThreadRef.environmentId}
-                          threadId={activeThreadRef.threadId}
-                          onOpen={(worker) => {
-                            if (worker.threadId === null) return;
-                            void navigate({
-                              to: "/$environmentId/$threadId",
-                              params: buildThreadRouteParams(
-                                scopeThreadRef(worker.environmentId, worker.threadId),
-                              ),
-                            });
-                          }}
-                          onSeeChanges={(worker) => {
-                            if (worker.threadId === null) return;
-                            const ref = scopeThreadRef(worker.environmentId, worker.threadId);
-                            rightPanelStore.getState().open(ref, "diff");
-                            void navigate({
-                              to: "/$environmentId/$threadId",
-                              params: buildThreadRouteParams(ref),
-                            });
-                          }}
-                        />
-                      ) : null}
+                      {renderWorkerGroups(false)}
                       {isServerThread && !embedded && activeThreadRef ? (
                         <>
                           {visiblePullRequestCount > 0 ||
@@ -5068,7 +5093,7 @@ export default function ChatView(props: ChatViewProps) {
                             workspace={threadWorkspace}
                             expanded={threadPanelOpen}
                             onToggle={toggleThreadPanelStable}
-                            taskList={detailsTaskList}
+                            taskList={incompleteDetailsTaskList}
                             usage={{
                               providerInstanceId: activeProviderInstanceId,
                               model: activeUsageModel,
@@ -5242,13 +5267,6 @@ export default function ChatView(props: ChatViewProps) {
                       />
                     ) : null}
                     {isServerThread && activeThreadRef !== null ? (
-                      <ThreadPlans
-                        key={`plans:${routeThreadKey}`}
-                        environmentId={activeThreadRef.environmentId}
-                        threadId={activeThreadRef.threadId}
-                      />
-                    ) : null}
-                    {isServerThread && activeThreadRef !== null ? (
                       <BotChatBar
                         environmentId={activeThreadRef.environmentId}
                         threadId={activeThreadRef.threadId}
@@ -5259,25 +5277,49 @@ export default function ChatView(props: ChatViewProps) {
                       threadRef={activeThreadRef}
                       onOpenThread={onOpenRelatedThreadStable}
                     />
-                    {terminalLook && detailsTaskList ? (
-                      <ThreadDetailsTasks plan={detailsTaskList} compact={false} terminal />
-                    ) : null}
-                    {liveActivity === null ? null : (
-                      <LiveChatActivity
-                        {...liveActivity}
-                        {...(terminalLook
-                          ? {
-                              terminal: true,
-                              onStop: canInterruptRunningThread ? onInterruptStable : undefined,
-                            }
-                          : {})}
-                      />
-                    )}
                     {unavailableThreadCapability === null ? null : (
                       <p role="status" className="px-2 pb-1 text-xs text-muted-foreground">
                         {unavailableThreadCapability}
                       </p>
                     )}
+                    {isServerThread && activeThreadRef !== null ? (
+                      <ChatProgress
+                        key={routeThreadKey}
+                        thread={activeThreadRef}
+                        task={taskProgress}
+                        queued={totalQueued}
+                        queue={hasQueuedTurns ? queuedRunsControl : null}
+                        workers={workerGroups}
+                        renderWorkers={(groups) => renderWorkerGroups(true, groups)}
+                        workflow={activeThread.workflowRun ?? null}
+                        fallback={
+                          liveActivity === null ? null : (
+                            <LiveChatActivity
+                              {...liveActivity}
+                              {...(terminalLook
+                                ? {
+                                    terminal: true,
+                                    onStop: canInterruptRunningThread
+                                      ? onInterruptStable
+                                      : undefined,
+                                  }
+                                : {})}
+                            />
+                          )
+                        }
+                        onStop={
+                          terminalLook && liveActivity !== null && canInterruptRunningThread
+                            ? onInterruptStable
+                            : undefined
+                        }
+                        onCancelQueueEdit={
+                          queuedRunEdit.editingRunId === null ? undefined : queuedRunEdit.cancelEdit
+                        }
+                        open={progressOpen}
+                        onOpenChange={setProgressOpen}
+                        onClose={onProgressClose}
+                      />
+                    ) : null}
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                         <ComposerSurface.Host

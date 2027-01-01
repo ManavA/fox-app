@@ -1,11 +1,12 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type {
-  Plan,
-  PlanAction,
-  PlanAppResult,
-  PlanAppStatus,
-  PlanList,
-  PlanRun,
+import {
+  isPlanAppOpen,
+  type Plan,
+  type PlanAction,
+  type PlanAppResult,
+  type PlanAppStatus,
+  type PlanList,
+  type PlanRun,
 } from "@t3tools/contracts/commander";
 import { goalCheckName } from "@t3tools/client-runtime/state/goals";
 import {
@@ -57,6 +58,7 @@ export function PlanCard({
   onAsk,
   canAct,
   startsOpen = true,
+  embedded = false,
   busy = false,
   error = null,
   onAction,
@@ -75,6 +77,7 @@ export function PlanCard({
   readonly canAct: boolean;
   /** Whether a draft shows its text at once. */
   readonly startsOpen?: boolean;
+  readonly embedded?: boolean;
   readonly busy?: boolean;
   readonly error?: string | null;
   readonly onAsk?: (() => void) | undefined;
@@ -89,9 +92,28 @@ export function PlanCard({
   const view = planView(plan, workflows);
   const run = plan.runs[0];
   const results = planResults(plan);
-  const [open, setOpen] = useState(startsOpen && view === "draft");
+  const [expanded, setExpanded] = useState(startsOpen && view === "draft");
+  const open = embedded || expanded;
   const panelId = useId();
   const going = run !== undefined && run.state !== "ended";
+  const runningApps =
+    run?.state === "running" && workflows
+      ? run.apps.filter(({ status }) => status !== "waiting" && isPlanAppOpen(status))
+      : [];
+  const current = runningApps.length === 1 ? runningApps[0] : undefined;
+  const next = going && workflows ? run.apps.find(({ status }) => status === "waiting") : undefined;
+  const hasRunProgress = runningApps.length > 0 || next !== undefined;
+  const currentStatus = current === undefined ? undefined : labels.statuses[current.status];
+  const progress =
+    current !== undefined && currentStatus !== undefined
+      ? run?.version === plan.version && plan.body.limits.atOnce === 1
+        ? gt`Project ${{ position: run.apps.indexOf(current) + 1 }} of ${{ total: run.apps.length }} · ${{ project: current.name }} · ${{ status: currentStatus }}`
+        : gt`${{ project: current.name }} · ${{ status: currentStatus }}`
+      : runningApps.length > 1
+        ? gt`${{ count: runningApps.length }} projects active`
+        : labels.views[view];
+  const summary =
+    next === undefined ? progress : gt`${{ progress }} · Next: ${{ project: next.name }}`;
   const { body } = plan;
   return (
     <section
@@ -101,31 +123,51 @@ export function PlanCard({
       data-tour="plan"
       className="mx-auto w-full max-w-(--chat-content-max-width) px-1 pb-2 text-xs text-muted-foreground"
     >
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={panelId}
-        data-tour="plan-head"
-        onClick={() => setOpen(!open)}
-        className="flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-1 text-start hover:bg-muted pointer-coarse:min-h-11"
-      >
-        <WaypointsIcon aria-hidden className="size-3.5 shrink-0" />
-        <span dir="auto" className="min-w-0 flex-1 truncate text-foreground">
+      {embedded ? (
+        <p dir="auto" className="px-2 py-1 font-medium text-foreground">
           {body.title}
-        </span>
-        <span role="status" className={cn("shrink-0", VIEW_TONES[view])}>
-          {labels.views[view]}
-        </span>
-        {run === undefined ? null : (
-          <span className="shrink-0 tabular-nums max-sm:sr-only">
-            {gt`${{ passed: planPassed(results) }} of ${{ projects: results.length }} passed`}
+        </p>
+      ) : (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={panelId}
+          data-tour="plan-head"
+          onClick={() => setExpanded(!expanded)}
+          className="flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-1 text-start hover:bg-muted pointer-coarse:min-h-11"
+        >
+          <WaypointsIcon aria-hidden className="size-3.5 shrink-0" />
+          <span
+            dir="auto"
+            className={cn(
+              "min-w-0 flex-1 truncate text-foreground",
+              hasRunProgress && !open && "max-sm:sr-only",
+            )}
+          >
+            {body.title}
           </span>
-        )}
-        <ChevronRightIcon
-          aria-hidden
-          className={cn("size-3 shrink-0 rtl:rotate-180", open && "rotate-90 rtl:rotate-90")}
-        />
-      </button>
+          <span
+            role="status"
+            dir="auto"
+            className={cn(
+              "min-w-0 max-w-[75%] truncate tabular-nums",
+              hasRunProgress && (open ? "max-sm:sr-only" : "max-sm:max-w-none max-sm:flex-1"),
+              VIEW_TONES[view],
+            )}
+          >
+            {summary}
+          </span>
+          {run?.state !== "ended" ? null : (
+            <span className="shrink-0 tabular-nums max-sm:sr-only">
+              {gt`${{ passed: planPassed(results) }} of ${{ projects: results.length }} passed`}
+            </span>
+          )}
+          <ChevronRightIcon
+            aria-hidden
+            className={cn("size-3 shrink-0 rtl:rotate-180", open && "rotate-90 rtl:rotate-90")}
+          />
+        </button>
+      )}
       {error === null ? null : (
         <p role="alert" className="px-1 pt-1 wrap-anywhere text-destructive-foreground">
           {error}
