@@ -153,6 +153,86 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
       }).pipe(Effect.provide(layerEnvironmentAuth())),
     );
 
+    it.effect("lets no session that a command can make say yes to a plan", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const signIn = Effect.fnUntraced(function* (credential: string) {
+          const { access_token } = yield* serverAuth.exchangeBootstrapCredentialForAccessToken(
+            credential,
+            undefined,
+            requestMetadata,
+          );
+          return yield* serverAuth.authenticateHttpRequest(makeBearerRequest(access_token));
+        });
+        const linkFrom = (callerSessionId: AuthSessionId) =>
+          Effect.map(
+            serverAuth.createPairingLink({
+              callerSessionId,
+              scopes: AuthAdministrativeClientScopes,
+            }),
+            ({ credential }) => credential,
+          );
+        const may = EnvironmentAuth.mayApprovePlans;
+
+        const host = yield* signIn((yield* serverAuth.issueStartupPairingCredential()).credential);
+        expect(may(host)).toBe(true);
+        const phone = yield* signIn(yield* linkFrom(host.sessionId));
+        expect(may(phone)).toBe(true);
+        expect(may(yield* signIn(yield* linkFrom(phone.sessionId)))).toBe(true);
+
+        // `fox-app pair` and `auth pairing create`.
+        const command = yield* serverAuth.createPairingLink({
+          scopes: AuthAdministrativeClientScopes,
+          subject: EnvironmentAuth.COMMAND_PAIRING_SUBJECT,
+        });
+        const paired = yield* signIn(command.credential);
+        expect(EnvironmentAuth.isPersonsClient(paired)).toBe(true);
+        expect(may(paired)).toBe(false);
+        // Nor does a link that such an app makes in turn.
+        expect(may(yield* signIn(yield* linkFrom(paired.sessionId)))).toBe(false);
+
+        // `auth session issue`, and a link asked for with its token.
+        for (const subject of ["cli", "desktop-bootstrap", "one-time-token"]) {
+          const { token } = yield* serverAuth.issueSession({
+            scopes: AuthAdministrativeClientScopes,
+            subject,
+          });
+          const script = yield* serverAuth.authenticateHttpRequest(makeBearerRequest(token));
+          expect(may(script)).toBe(false);
+          expect(may(yield* signIn(yield* linkFrom(script.sessionId)))).toBe(false);
+        }
+      }).pipe(Effect.provide(layerEnvironmentAuth())),
+    );
+
+    it.effect("lets no session of the reusable dev token say yes to a plan", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const signIn = Effect.fnUntraced(function* (credential: string) {
+          const { access_token } = yield* serverAuth.exchangeBootstrapCredentialForAccessToken(
+            credential,
+            undefined,
+            requestMetadata,
+          );
+          return yield* serverAuth.authenticateHttpRequest(makeBearerRequest(access_token));
+        });
+        const session = yield* signIn("reusable-dev-auth-token-that-is-long-enough");
+        expect(EnvironmentAuth.mayApprovePlans(session)).toBe(false);
+        const link = yield* serverAuth.createPairingLink({
+          callerSessionId: session.sessionId,
+          scopes: AuthAdministrativeClientScopes,
+        });
+        expect(EnvironmentAuth.mayApprovePlans(yield* signIn(link.credential))).toBe(false);
+      }).pipe(
+        Effect.provide(
+          layerEnvironmentAuth({
+            mode: "web",
+            devUrl: new URL("http://127.0.0.1:5173"),
+            devAuthToken: Redacted.make("reusable-dev-auth-token-that-is-long-enough"),
+          }),
+        ),
+      ),
+    );
+
     it.effect("exchanges the reusable dev token for a local scoped OAuth session", () =>
       Effect.gen(function* () {
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;

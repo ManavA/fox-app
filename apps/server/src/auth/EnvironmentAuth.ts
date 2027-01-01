@@ -6,6 +6,7 @@ import {
   AuthSettingsWriteScope,
   AuthMcpClientAccess,
   AuthOrchestrationOperateScope,
+  AuthTerminalOperateScope,
   AuthAdministrativeClientScopes,
   AuthStandardClientScopes,
   authScopeResponse,
@@ -110,6 +111,8 @@ const PEER_LINK_RENEWAL_STEP = Duration.days(1);
 const RENEWABLE_ACCESS_TOKEN_TTL = Duration.hours(1);
 const RENEWABLE_SESSION_WINDOW = Duration.days(30);
 const PAIRING_LINK_SUBJECT = "one-time-token";
+/** Pairing links from the command line or from a script's session: an agent can make those too. */
+export const COMMAND_PAIRING_SUBJECT = "command-line-token";
 const DEV_TOKEN_CHILD_SUBJECT = "reusable-dev-token-child";
 
 // Fox Connect logins last 50 to 60 minutes, so apps that signed in together do not all ask the relay
@@ -157,8 +160,14 @@ export interface AuthenticatedSession {
 const PERSON_SUBJECTS: ReadonlySet<string> = new Set([
   "desktop-bootstrap",
   PAIRING_LINK_SUBJECT,
+  COMMAND_PAIRING_SUBJECT,
   CLOUD_CONNECT_SUBJECT,
   INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT,
+  DEV_TOKEN_CHILD_SUBJECT,
+]);
+/** What an agent on this computer can sign itself in with, using only documented commands. */
+const SELF_ISSUED_SUBJECTS: ReadonlySet<string> = new Set([
+  COMMAND_PAIRING_SUBJECT,
   DEV_TOKEN_CHILD_SUBJECT,
 ]);
 
@@ -173,6 +182,16 @@ export const isPersonsClient = ({
   origin === undefined &&
   pairedSessionId === undefined &&
   deviceType !== "bot";
+
+/**
+ * Whether a session may say yes to a plan in the person's name. Narrower than `isPersonsClient`:
+ * an app that was let in by a command says nothing about who typed it.
+ */
+export const mayApprovePlans = (session: AuthenticatedSession) =>
+  isPersonsClient(session) &&
+  !SELF_ISSUED_SUBJECTS.has(session.subject) &&
+  session.scopes.includes(AuthOrchestrationOperateScope) &&
+  session.scopes.includes(AuthTerminalOperateScope);
 
 export const mayManageLocalModels = (session: AuthenticatedSession) =>
   isPersonsClient(session) &&
@@ -1356,7 +1375,8 @@ export const make = Effect.gen(function* () {
               const renewable =
                 input?.proofKeyThumbprint !== undefined &&
                 grant.method === "one-time-token" &&
-                grant.subject === PAIRING_LINK_SUBJECT;
+                (grant.subject === PAIRING_LINK_SUBJECT ||
+                  grant.subject === COMMAND_PAIRING_SUBJECT);
               if (renewable && input?.consumeProof !== undefined) {
                 yield* input.consumeProof;
               }
@@ -1468,7 +1488,21 @@ export const make = Effect.gen(function* () {
     const paired = Option.getOrUndefined(
       yield* sessions.pairedSessionOf(input.callerSessionId).pipe(mapSessionVerificationErrors),
     );
-    return yield* whilePairLetsIn(paired, createPairingLinkLocked(input, paired));
+    const caller = (yield* sessions
+      .listActive()
+      .pipe(Effect.mapError((cause) => new ServerAuthPairingLinkCreationError({ cause })))).find(
+      (session) => session.sessionId === input.callerSessionId,
+    );
+    const vouched =
+      caller !== undefined &&
+      PERSON_SUBJECTS.has(caller.subject) &&
+      !SELF_ISSUED_SUBJECTS.has(caller.subject) &&
+      caller.client.deviceType !== "bot";
+    const link =
+      !vouched && (input.subject ?? PAIRING_LINK_SUBJECT) === PAIRING_LINK_SUBJECT
+        ? { ...input, subject: COMMAND_PAIRING_SUBJECT }
+        : input;
+    return yield* whilePairLetsIn(paired, createPairingLinkLocked(link, paired));
   }, connectTrustLock.withPermits(1));
 
   const listPairingLinks: EnvironmentAuth["Service"]["listPairingLinks"] = (input) =>
@@ -2093,7 +2127,10 @@ const mcpApprovalLevel = (subject: string): AuthMcpClientAccess | undefined => {
 };
 
 /** Subjects of sessions and links a pairing link created, keyed by how the client paired. */
-const LINK_PAIRED_SUBJECTS = { link: "one-time-token", connect: CLOUD_CONNECT_SUBJECT } as const;
+const LINK_PAIRED_SUBJECTS = {
+  link: [PAIRING_LINK_SUBJECT, COMMAND_PAIRING_SUBJECT],
+  connect: [CLOUD_CONNECT_SUBJECT],
+} as const;
 
 /**
  * Revokes sessions and unused links from pairing the policy no longer allows, so a policy rolled
@@ -2110,8 +2147,10 @@ const revokePairedClientsThePolicyDisallows = Effect.fn(
 ) {
   const remoteAllowed = ManagedLimits.allowsRemoteClients(policy);
   const disallowed = new Set<string>();
-  if (!remoteAllowed) disallowed.add(LINK_PAIRED_SUBJECTS.link);
-  if (!ManagedLimits.allowsConnect(policy)) disallowed.add(LINK_PAIRED_SUBJECTS.connect);
+  const disallow = (subjects: ReadonlyArray<string>) =>
+    subjects.forEach((subject) => disallowed.add(subject));
+  if (!remoteAllowed) disallow(LINK_PAIRED_SUBJECTS.link);
+  if (!ManagedLimits.allowsConnect(policy)) disallow(LINK_PAIRED_SUBJECTS.connect);
   if (disallowed.size === 0) return;
   const sessions = (yield* stores.sessions.listActive()).filter(
     (session) =>

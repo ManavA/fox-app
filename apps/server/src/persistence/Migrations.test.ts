@@ -200,6 +200,8 @@ describe("runMigrations", () => {
           "PageChanges",
           "PageStartPermissions",
           "FoxShownNotes",
+          "CommanderPlans",
+          "CommanderRuns",
         ],
       );
       assert.deepStrictEqual(yield* history, migrationManifest);
