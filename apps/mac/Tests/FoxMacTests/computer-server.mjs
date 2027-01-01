@@ -356,7 +356,7 @@ sockets.on("connection", (connection) => {
           thread: { guestShare, runtimeMode: threads.get(payload.threadId)?.runtimeMode ?? "approval-required" },
         });
       case "guestShare.create":
-        return exit(id, { url: "https://example.com/guest#token=sample" });
+        return exit(id, { url: menu ? `https://guest.example/${payload.threadId}` : "https://example.com/guest#token=sample" });
 
       case "orchestration.subscribeShell":
         watch(shells, { chunk, id });
@@ -633,9 +633,6 @@ sockets.on("connection", (connection) => {
             },
           ],
         });
-      case "guestShare.create":
-        if (!menu) break;
-        return exit(id, { url: `https://guest.example/${payload.threadId}` });
       case "vcs.refreshStatus":
         if (!menu) break;
         return exit(id, {
