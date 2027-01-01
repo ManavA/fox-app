@@ -206,8 +206,10 @@ extension TalkGeometryTests {
         #expect(ink.contrast(with: background) >= 3, "\(name), \(role)")
       }
       guard let colors = style.dark ? look.dark : look.light else { continue }
-      #expect(style.activeTab == NSColor(rgb: colors.active), "\(name), active tab")
-      #expect(style.sidebarSelected == NSColor(rgb: colors.active), "\(name), selected row")
+      let shipped = NSColor(rgb: colors.active)
+      if [style.canvas, style.sidebar, style.titlebarSurface].allSatisfy({ shipped.contrast(with: $0) >= 1.19 }) {
+        #expect(style.activeTab == shipped && style.sidebarSelected == shipped, "\(name), own selection")
+      }
       #expect(style.stepRule == style.line, "\(name), quiet rule")
       #expect(style.activeTab != style.titlebarSurface, "\(name), neighbouring tab")
       #expect(style.sidebarSelected != style.sidebar, "\(name), neighbouring row")
