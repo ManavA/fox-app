@@ -12,14 +12,16 @@ import AppKit
   }
   static let ink = NSColor(rgb: 0x808080)
 
+  // The web app has the same rules in broadcastRules.ts.
   private nonisolated static let octet = #"(?:25[0-5]|2[0-4]\d|1?\d?\d)"#
   /// A name such as SECRET_KEY, token or DB_PASSWORD.
   private nonisolated static let secretName =
     #"(?<![\w.-])[\w.-]{0,128}(?:(?:api|access|private|secret)[_-]?key|token|passw(?:or)?d|passphrase|secret)(?:[_-]?(?:access|key|base|value))*"#
-  /// A type, a variable or a call in code.
-  private nonisolated static let code =
-    #"(?-i:(?:string|number|boolean|unknown|undefined)\b|[A-Za-z_]*[A-Z][A-Za-z_]*(?=[\s,;)\]}?]|$)|[A-Za-z_]+(?:\.[A-Za-z_]+)+(?=[\s,;)\]}?\[]|$)|[\w.]+\()"#
-  private nonisolated static let variable = #"(?-i:\$(?:[{(]|[A-Z_]+\b))"#
+  private nonisolated static let typeName =
+    #"(?:string|str|bool|boolean|int|integer|float|double|number|char|data|any|object|null|nil|none|undefined|unknown|void|never)"#
+  private nonisolated static let type = #"(?:(?:optional|option|maybe|array|list|set|promise)<|\[)*"# + typeName + #"[\]>?]*"#
+  /// What may follow the name of a secret and stay readable. Everything else counts as the secret.
+  private nonisolated static let onlyTypes = "(?!" + type + #"(?:\|"# + type + #")*(?![^\s,;)}]))"#
 
   private nonisolated static let sensitive = try! NSRegularExpression(pattern: [
     #"://[^\s/:@]{0,64}:[^\s/]{1,256}@"#,
@@ -29,8 +31,7 @@ import AppKit
     #"(?<!\w)(?=[\da-f:]*\d)(?:(?:[\da-f]{1,4}:){7}[\da-f]{1,4}|(?=[\da-f:]*::)[\da-f]{0,4}(?::[\da-f]{0,4}){2,7})(?!\w)"#,
     #"\b(?:sk[-_]|gh[pousr]_|github_pat_|glpat-|xox[baprs]-|AIza|AKIA|npm_|hf_)[\w-]{8,}"#,
     #"\bbearer\s+(?!tokens?\b|auth)[\w.+/%=~-]{6,}"#,
-    secretName + #"(?:["']?[ \t]*(?::=|=>|[:=])[ \t]*(?:"[^"\n]{6,}"|'[^'\n]{6,}'|(?!"# + code + "|" + variable
-      + #")[^\s"'`<>]{6,})|=(?!"# + variable + #"|[\w.]+\()[^\s"'`<>]{6,})"#,
+    secretName + #"["']?[ \t]*(?::=|=>|[:=])[ \t]*(?:"[^"\n]+"|'[^'\n]+'|"# + onlyTypes + #"(?=[^\s"'`<>]*\w)[^\s"'`<>]+)"#,
     #"(?:US\$|[€£])\s?\d[\d,.\u00a0\u202f]*|\$\s?\d(?:[\d,.\u00a0\u202f]*\d|(?=(?:k|m|bn)\b|\s(?:million|billion|thousand|usd|per|an?)\b))"#,
     #"\b\d[\d,.\u00a0\u202f]{0,32}\s?(?:US\$|\$US\b|[€£]|\$(?![\w{(])|USD\b)"#,
   ].joined(separator: "|"), options: .caseInsensitive)

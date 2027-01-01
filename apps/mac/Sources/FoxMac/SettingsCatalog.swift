@@ -305,6 +305,7 @@ extension Settings {
         .row(.permissions, "Full Disk Access", "macOS permission protected folders"),
         .row(.about, "Software update", "version download"),
         .row(.about, "Update channel", "beta stable"),
+        .row(.about, "fox-app command", "cli terminal shell path install command line"),
       ]
     #endif
   }

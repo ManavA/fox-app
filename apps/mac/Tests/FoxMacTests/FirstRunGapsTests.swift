@@ -502,6 +502,41 @@
       #expect(text() == "mine")
     }
 
+    @Test func settingsInstallsAndRemovesTheCommand() async throws {
+      let home = try scratch()
+      defer { try? FileManager.default.removeItem(at: home) }
+      let fixture = try SettingsPagesFixture(), launcher = home.appending(path: ".local/bin/fox-app"), startup = home.appending(path: ".zshrc")
+      func button(_ title: String) -> NSButton? { fixture.views(NSButton.self).first { $0.title == title && $0.superview != nil } }
+      func press(_ title: String) throws { try #require(button(title)).performClick(nil) }
+      var command = ShellCommand(node: home, entry: home, data: home, home: home, environment: ["SHELL": "/bin/zsh"], system: [])
+      await fixture.open(.about)
+      #expect(!fixture.texts.contains("fox-app command"))
+      fixture.settings.shellCommand = command
+      fixture.settings.redrawHostPage()
+      #expect(fixture.texts.contains("fox-app command") && fixture.texts.contains("Use fox-app from any terminal."))
+      #expect(!FileManager.default.fileExists(atPath: launcher.path))
+      try press("Install")
+      #expect(FileManager.default.fileExists(atPath: launcher.path) && !FileManager.default.fileExists(atPath: startup.path))
+      #expect(fixture.texts.contains("Installed at ~/.local/bin/fox-app, which is not on your PATH yet."))
+      try press("Add to PATH")
+      #expect(fixture.texts.contains("Installed at ~/.local/bin/fox-app. Open a new terminal to use it.") && button("Add to PATH") == nil)
+      try press("Remove")
+      #expect(!FileManager.default.fileExists(atPath: launcher.path) && button("Install")?.isEnabled == true)
+
+      command.environment = ["SHELL": "/bin/bash"]
+      fixture.settings.shellCommand = command
+      fixture.settings.redrawHostPage()
+      try press("Install")
+      #expect(fixture.texts.contains { $0.hasSuffix("Add its folder to your PATH to run fox-app.") } && button("Add to PATH") == nil)
+      try press("Remove")
+
+      try Data("mine".utf8).write(to: launcher)
+      fixture.settings.redrawHostPage()
+      #expect(fixture.texts.contains { $0.hasPrefix("Another fox-app at ~/.local/bin/fox-app") } && button("Install")?.isEnabled == false)
+      try command.remove()
+      #expect(try String(contentsOf: launcher, encoding: .utf8) == "mine")
+    }
+
     // MARK: Work, phone and the end
 
     private func projects(_ titles: [String]) throws -> [AgentImportCandidate] {

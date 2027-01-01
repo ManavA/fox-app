@@ -47,11 +47,14 @@ import UserNotifications
 
   private func found(_ text: String) -> [String] { ScreenMask.ranges(in: text).map { (text as NSString).substring(with: $0) } }
 
+  /// The web app has the same rules and examples in broadcastRules.ts and broadcastRules.test.ts.
   @Test(arguments: [
     "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG+bPxRfiCY", "SECRET_KEY=abcdef123456", "SECRET_KEY_BASE=abcdef123456",
     "CLIENT_SECRET=abcdef123456", "PRIVATE_KEY=abcdef123456", "secretKey: abcdef123456", "PASSWD=longpassword", "DB_PASSWORD=p@ss&w0rd!",
     "password=p@ssw0rd99", "password: hunter!2long-tail", "password\": \"two words, really\"", "password = 'it is #1!'",
-    "PASSWORD=CorrectHorse", "password: correcthorse", "token := abcdef123456",
+    "PASSWORD=CorrectHorse", "password: CorrectHorse", "password: correcthorse", "password: Stringent", "password: string!9",
+    "token = correct.horse", "password: abc", "token := abcdef123456", "password = passwordField.stringValue", "token = getToken(1234567)",
+    "TOKEN=$OTHER_TOKEN",
   ]) func aNamedSecretIsCoveredWhole(_ text: String) { #expect(found("before " + text + " after") == [text]) }
 
   @Test(arguments: [
@@ -63,8 +66,8 @@ import UserNotifications
 
   @Test(arguments: [
     "src/Foo.swift:10:5: error: bad", "12:34:56: started", "at 12:34:56 done", "echo \"$1\" $2", "echo 1 $2", "map { $0 + $1 }", "f($1, $2)",
-    "func f(token: String) {}", "let token: String?", "password = passwordField.stringValue", "token: string;", "token = getToken(1234567)",
-    "export TOKEN=$OTHER_TOKEN", "token=${{ secrets.VALUE }}", "use crate::db;", "std::add(a)", "Version 1.2.3.4", "v1.2.3.4", "Chrome/120.0.0.0",
+    "func f(token: String) {}", "let token: String?", "let secret: Optional<String>", "token: [String], id: Int", "token: string;",
+    "token: string | null", "token?: string|undefined", "password: any)", "token = null", "let passwd: Bool", "if password == other", "use crate::db;", "std::add(a)", "Version 1.2.3.4", "v1.2.3.4", "Chrome/120.0.0.0",
     "999.1.1.1", "maxTokens: 200000", "http://localhost:3000/a@b",
   ]) func ordinaryCodeStaysReadable(_ text: String) { #expect(found(text) == []) }
 
@@ -233,6 +236,15 @@ import UserNotifications
         row.scrollToVisible(row.bounds.insetBy(dx: 0, dy: -260))
       }
       try save("mask-\(name)-settings", fixture.settings, style)
+      #if !FOX_STORE
+        let home = FileManager.default.temporaryDirectory.appending(path: "fox-command-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let command = ShellCommand(node: home, entry: home, data: home, home: home, environment: ["SHELL": "/bin/zsh"], system: [])
+        try command.install()
+        fixture.settings.shellCommand = command
+        await fixture.open(.about)
+        try save("command-\(name)", fixture.settings, style)
+      #endif
     }
   }
 }

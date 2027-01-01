@@ -93,12 +93,49 @@
       try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: launcher.path)
     }
 
-    func add() throws {
-      guard state == .missing, let startup else { return }
+    enum Place: Equatable { case absent, ready, offPath, other(String) }
+
+    private static func isOurs(_ file: URL) -> Bool {
+      (try? Data(contentsOf: file)).map { String(decoding: $0.prefix(16_384), as: UTF8.self).contains(mark) } == true
+    }
+
+    static let shownPath = "~/.local/bin/fox-app"
+    var installed: Bool { Self.isOurs(launcher) }
+
+    /// What a new terminal finds. Folders of the system come first there, because Fox adds its own at the end.
+    var place: Place {
       let files = FileManager.default
-      try files.createDirectory(at: folder, withIntermediateDirectories: true)
+      if let other = system.map({ $0.appending(path: "fox-app") }).first(where: { files.fileExists(atPath: $0.path) && !Self.isOurs($0) }) {
+        return .other(other.path)
+      }
+      guard (try? files.attributesOfItem(atPath: launcher.path)) != nil else { return .absent }
+      guard installed else { return .other(Self.shownPath) }
+      let now = startup == nil ? environment["PATH"]?.split(separator: ":").contains { $0 == folder.path } == true : onPath
+      return now ? .ready : .offPath
+    }
+
+    func install() throws {
+      guard place == .absent else { return }
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
       try write()
-      guard addsLine else { return }
+    }
+
+    /// The line in the startup file stays, as it does no harm and other programs may use the folder.
+    func remove() throws {
+      guard installed else { return }
+      try FileManager.default.removeItem(at: launcher)
+    }
+
+    func add() throws {
+      guard state == .missing, startup != nil else { return }
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      try write()
+      try addToPath()
+    }
+
+    func addToPath() throws {
+      guard addsLine, let startup else { return }
+      let files = FileManager.default
       try files.createDirectory(at: startup.file.deletingLastPathComponent(), withIntermediateDirectories: true)
       if !files.fileExists(atPath: startup.file.path) { try Data().write(to: startup.file, options: .withoutOverwriting) }
       // Appending keeps the file, its rights and a link to it as they are.
