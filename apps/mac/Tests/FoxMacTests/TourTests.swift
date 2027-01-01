@@ -29,10 +29,11 @@ import Testing
       #expect(!highlight.intersects(document.convert(colors.bounds, from: colors)))
       let theme = try #require(fixture.views(FirstRunChoice.self).first { $0.title == "OLED" })
       let original = fixture.workspace.p.look
-      theme.interaction?(true, false)
+      let preview = try #require(theme.previewFocus)
+      preview(true)
       #expect(fixture.settings.appearancePreviewActive)
       #expect(fixture.workspace.p.look == original)
-      theme.interaction?(false, false)
+      preview(false)
       #expect(!fixture.settings.appearancePreviewActive)
     }
   }
@@ -143,7 +144,7 @@ import Testing
     #expect(app.main.contentView === tour.page && tour.progress.walk == .ask)
     tour.page?.cancelOperation(nil)
     #expect(tour.progress.walk == .skipped && app.main.contentView === app.workspace)
-    #expect(app.workspace.connectionNotice.contains("Help"))
+    #expect(app.workspace.warning.contains("Help"))
     let (_, later) = try self.tour(store)
     later.startAfterSetup()
     #expect(later.page == nil)
