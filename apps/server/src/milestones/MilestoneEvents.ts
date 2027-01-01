@@ -20,6 +20,7 @@ import type * as McpServer from "effect/ai/McpServer";
 
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as MilestoneHub from "./MilestoneHub.ts";
 
 // Matches the hub's buffer, so a poll can drain everything it keeps at once.
@@ -77,23 +78,42 @@ const DESCRIPTIONS: Record<MilestoneEventValue["type"], string> = {
 export const make = Effect.gen(function* () {
   const hub = yield* MilestoneHub.MilestoneHub;
   const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
-  // A webhook subscription outlives its request, so it ends itself when the client's session does.
-  const untilRevoked = Effect.fnUntraced(function* <A>(items: Stream.Stream<A>) {
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const whileAllowed = Effect.fnUntraced(function* <A>(items: Stream.Stream<A>) {
     const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
-    const sessionId = Option.getOrUndefined(scope)?.client?.sessionId;
-    if (sessionId === undefined || Option.isNone(sessions)) return items;
-    const revoked = sessions.value.awaitInvalidation(AuthSessionId.make(sessionId)).pipe(
-      Effect.ignore,
-      Effect.andThen(
-        Effect.fail(
-          new McpSchema.Forbidden({
-            message: "Access revoked",
-            data: { reason: "Access revoked" },
-          }),
+    const client = Option.getOrUndefined(scope)?.client;
+    const revoked =
+      client && Option.isSome(sessions)
+        ? sessions.value.awaitInvalidation(AuthSessionId.make(client.sessionId)).pipe(
+            Effect.ignore,
+            Effect.andThen(
+              Effect.fail(
+                new McpSchema.Forbidden({
+                  message: "Access revoked",
+                  data: { reason: "Access revoked" },
+                }),
+              ),
+            ),
+          )
+        : Effect.never;
+    if (!McpInvocationContext.isOutsideAgent(client))
+      return items.pipe(Stream.interruptWhen(revoked));
+
+    const offline = new McpSchema.Forbidden({
+      message: "Outside agents are off.",
+      data: { reason: "Outside agents are off." },
+    });
+    const disabled = ServerSettings.awaitOutsideAgentsOff(settings).pipe(
+      Effect.andThen(Effect.fail(offline)),
+    );
+    return items.pipe(
+      Stream.tap(() =>
+        ServerSettings.outsideAgentsEnabled(settings).pipe(
+          Effect.flatMap((enabled) => (enabled ? Effect.void : Effect.fail(offline))),
         ),
       ),
+      Stream.interruptWhen(Effect.raceFirst(revoked, disabled)),
     );
-    return items.pipe(Stream.interruptWhen(revoked));
   });
   const digest = yield* Digest.Digest;
   // TODO(#41158): drop this bridge for clients predating SEP-3415 (ChatGPT, @ai-sdk/mcp).
@@ -105,7 +125,7 @@ export const make = Effect.gen(function* () {
       timestamp: event.occurredAt,
       data: event,
     }));
-  const context = { hub, untilRevoked, occurrence };
+  const context = { hub, whileAllowed, occurrence };
   const isWorkflow = (payload: (typeof MilestoneEvent.members)[number]) =>
     payload.fields.type.literal.startsWith("workflow.");
   return {
@@ -121,7 +141,7 @@ export const make = Effect.gen(function* () {
 const eventOf = <P extends typeof Parameters | typeof WorkflowParameters>(
   {
     hub,
-    untilRevoked,
+    whileAllowed,
     occurrence,
   }: {
     readonly hub: MilestoneHub.MilestoneHub["Service"];
@@ -130,7 +150,7 @@ const eventOf = <P extends typeof Parameters | typeof WorkflowParameters>(
       readonly timestamp: string;
       readonly data: MilestoneEventValue;
     }>;
-    readonly untilRevoked: <A>(
+    readonly whileAllowed: <A>(
       items: Stream.Stream<A>,
     ) => Effect.Effect<Stream.Stream<A, McpSchema.Forbidden>>;
   },
@@ -172,7 +192,7 @@ const eventOf = <P extends typeof Parameters | typeof WorkflowParameters>(
       return {
         cursor,
         truncated,
-        items: yield* untilRevoked(
+        items: yield* whileAllowed(
           items.pipe(
             Stream.mapEffect(
               (item): Effect.Effect<McpServer.EventStreamItem<MilestoneEventValue>> =>

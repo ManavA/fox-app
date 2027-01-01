@@ -11,6 +11,7 @@ import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
 import { expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Logger from "effect/Logger";
 import * as Layer from "effect/Layer";
 import * as Etag from "effect/http/Etag";
 import * as HttpPlatform from "effect/http/HttpPlatform";
@@ -105,6 +106,7 @@ const withRoutes = <A, E>(
   use: (handler: Handler, auth: EnvironmentAuth.EnvironmentAuth["Service"]) => Effect.Effect<A, E>,
   linkState = notLinked,
   settings = ServerSettings.layerTest(),
+  observeLog?: (message: unknown) => void,
 ) =>
   Effect.gen(function* () {
     const clock = yield* Clock.Clock;
@@ -115,7 +117,14 @@ const withRoutes = <A, E>(
       },
       linkState,
       settings,
-    ).pipe(Layer.provideMerge(Layer.succeed(Clock.Clock, clock)));
+    ).pipe(
+      Layer.provideMerge(Layer.succeed(Clock.Clock, clock)),
+      Layer.provideMerge(
+        observeLog
+          ? Logger.layer([Logger.make(({ message }) => observeLog(message))])
+          : Layer.empty,
+      ),
+    );
     return yield* Effect.acquireUseRelease(
       Effect.sync(() => HttpRouter.toWebHandler(layerRoutes, { disableLogger: true })),
       (web) =>
@@ -359,6 +368,27 @@ it.effect("blocks outside agent sign-in when control is off", () =>
     ServerSettings.layerTest({ enableOutsideAgents: false }),
   ),
 );
+
+it.effect("does not log outside agent approval details", () => {
+  const messages: unknown[] = [];
+  return withRoutes(
+    (handler, auth) =>
+      Effect.gen(function* () {
+        const clientId = yield* registeredClientId(handler);
+        const pairing = yield* auth.issuePairingCredential();
+        const response = yield* decide(handler, authorizeParams(clientId), {
+          _tag: "pairing-code",
+          access: "auto",
+          code: pairing.credential,
+        });
+        expect(response.status).toBe(200);
+        expect(JSON.stringify(messages)).not.toContain("Approved an MCP client sign-in");
+      }),
+    notLinked,
+    ServerSettings.layerTest(),
+    (message) => messages.push(message),
+  );
+});
 
 it.effect("signs in with a pairing code and issues a token only /mcp accepts", () =>
   withRoutes((handler, auth) =>

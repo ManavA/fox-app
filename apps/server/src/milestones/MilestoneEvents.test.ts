@@ -119,6 +119,7 @@ type JsonRpcResponse = {
 
 const serve = Effect.gen(function* () {
   const sessions = yield* SessionStore.SessionStore;
+  const settings = yield* ServerSettings.ServerSettingsService;
   const clientSession = yield* sessions.issue({
     subject: "milestone-events-bot",
     client: { label: "Bot", deviceType: "bot" },
@@ -165,7 +166,7 @@ const serve = Effect.gen(function* () {
           }),
         ),
       ),
-      Layer.provide(ServerSettings.layerTest({ workflowsEnabled: true })),
+      Layer.provide(Layer.succeed(ServerSettings.ServerSettingsService, settings)),
       Layer.provide(McpProviderSessions.layer),
       Layer.provide(
         Layer.succeed(
@@ -306,6 +307,15 @@ const serve = Effect.gen(function* () {
     poll,
     stream,
     revoke: sessions.revoke(clientSession.sessionId).pipe(Effect.asVoid),
+    turnOff: settings.updateSettings({ enableOutsideAgents: false }),
+    lastUsed: sessions
+      .listActive()
+      .pipe(
+        Effect.map(
+          (active) =>
+            active.find(({ sessionId }) => sessionId === clientSession.sessionId)?.lastConnectedAt,
+        ),
+      ),
     deliveries,
     answer,
     subscribeParams,
@@ -331,6 +341,7 @@ const layerTest = Layer.mergeAll(
   NodeHttpServer.layerTest,
   NodeCrypto.layerMac,
   NodeCrypto.layerDigest,
+  ServerSettings.layerTest({ workflowsEnabled: true }),
 );
 
 it.effect("polls from now, then pages forward and says when a cursor fell behind", () =>
@@ -496,6 +507,35 @@ it.effect("ends an open stream when the client's session is revoked", () =>
   }).pipe(Effect.scoped, Effect.provide(layerTest)),
 );
 
+it.effect("turning outside agents off ends already open delivery", () =>
+  Effect.gen(function* () {
+    const hub = yield* MilestoneHub.MilestoneHub;
+    const { stream, subscribe, deliveries, answer, turnOff } = yield* serve;
+    const live = yield* stream({ cursor: null });
+    expect(yield* Queue.take(live)).toMatchObject({ method: "notifications/events/active" });
+    yield* subscribe();
+
+    yield* turnOff;
+    yield* hub.publish(settled("after-off"));
+    expect.soft(yield* Queue.take(live)).toMatchObject({
+      method: "notifications/events/terminated",
+      params: { error: { code: -32024 } },
+    });
+    const final = yield* Queue.take(deliveries);
+    expect(final.body).toMatchObject({ type: "terminated", error: { code: -32024 } });
+    yield* answer(final, 200);
+  }).pipe(Effect.scoped, Effect.provide(layerTest)),
+);
+
+it.effect("records when an outside agent was last admitted", () =>
+  Effect.gen(function* () {
+    const { poll, lastUsed } = yield* serve;
+    expect(yield* lastUsed).toBeNull();
+    yield* poll({ cursor: null });
+    expect(yield* lastUsed).not.toBeNull();
+  }).pipe(Effect.scoped, Effect.provide(layerTest)),
+);
+
 it.effect("verifies a webhook endpoint and refuses one that does not echo the challenge", () =>
   Effect.gen(function* () {
     const { call, deliveries, answer, subscribe, subscribeParams } = yield* serve;
@@ -625,4 +665,24 @@ it.effect("ends a webhook subscription with terminated when the client's session
     expect(terminated.body).toMatchObject({ type: "terminated", error: { code: -32024 } });
     yield* answer(terminated, 200);
   }).pipe(Effect.scoped, Effect.provide(layerTest)),
+);
+
+it.effect.each(["off", "removed"] as const)(
+  "stops a pending event webhook when access is %s",
+  (end) =>
+    Effect.gen(function* () {
+      const hub = yield* MilestoneHub.MilestoneHub;
+      const { subscribe, deliveries, answer, turnOff, revoke } = yield* serve;
+      yield* subscribe();
+      yield* hub.publish(settled("pending"));
+      const delivery = yield* Queue.take(deliveries);
+      expect(delivery.body).toMatchObject({ data: { id: "pending" } });
+      if (end === "off") yield* turnOff;
+      else yield* revoke;
+      yield* answer(delivery, 503);
+      yield* TestClock.adjust("30 seconds");
+      const final = yield* Queue.take(deliveries);
+      expect(final.body).toMatchObject({ type: "terminated", error: { code: -32024 } });
+      yield* answer(final, 200);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
 );

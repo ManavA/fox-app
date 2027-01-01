@@ -522,6 +522,7 @@ export class SessionStore extends Context.Service<
     readonly revokeByProofKey: (
       proofKeyThumbprint: string,
     ) => Effect.Effect<number, SessionCredentialInternalError>;
+    readonly recordMcpUse: (sessionId: AuthSessionId) => Effect.Effect<void>;
     readonly markConnected: (
       sessionId: AuthSessionId,
       route?: AuthConnectionRoute,
@@ -1561,6 +1562,7 @@ const make = Effect.gen(function* () {
     revokeAllExcept,
     proofKeyThumbprintOf,
     revokeByProofKey,
+    recordMcpUse: (sessionId) => setLastConnectedNow(sessionId).pipe(Effect.ignore),
     markConnected,
     markDisconnected,
   });

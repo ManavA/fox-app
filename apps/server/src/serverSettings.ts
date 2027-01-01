@@ -458,6 +458,24 @@ export class ServerSettingsService extends Context.Service<
   ) => layerTest(overrides, managedPolicy);
 }
 
+export const outsideAgentsEnabled = (settings: ServerSettingsService["Service"]) =>
+  settings.getSettings.pipe(
+    Effect.map((current) => current.enableOutsideAgents),
+    Effect.orElseSucceed(() => false),
+  );
+
+export const awaitOutsideAgentsOff = (settings: ServerSettingsService["Service"]) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const changes = yield* settings.subscribeChanges;
+      if (!(yield* outsideAgentsEnabled(settings))) return;
+      yield* changes.pipe(
+        Stream.filter((current) => !current.enableOutsideAgents),
+        Stream.runHead,
+      );
+    }),
+  );
+
 const makeTest = Effect.fn("serverSettings.makeTest")(function* (
   overrides: DeepPartial<ServerSettings> = {},
   managedPolicy?: ManagedPolicySummary,
@@ -864,7 +882,7 @@ const unreadableSettings = (
   deleteOldToolCalls: false,
   requireConnectDeviceApproval: true,
   enablePreviewTunnel: false,
-  enableOutsideAgents: true,
+  enableOutsideAgents: false,
   enableAgentBrowserAccess: false,
   defaultRuntimeMode: "approval-required",
   sidebarAutoSettleAfterDays: null,

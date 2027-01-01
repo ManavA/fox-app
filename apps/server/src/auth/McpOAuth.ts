@@ -277,10 +277,7 @@ const make = Effect.gen(function* () {
   const digester = yield* Digest.Digest;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const linksDisabled = managedCapabilityDenial(serverSettings.managedPolicy, "linkedEnvironments");
-  const outsideAgentsOn = serverSettings.getSettings.pipe(
-    Effect.map((settings) => settings.enableOutsideAgents),
-    Effect.orElseSucceed(() => false),
-  );
+  const outsideAgentsOn = ServerSettings.outsideAgentsEnabled(serverSettings);
   const signer = yield* PayloadSigner.fromSecret(
     yield* secretStore.getOrCreateRandom(SIGNING_SECRET_NAME, 32).pipe(Effect.orDie),
   );
@@ -516,15 +513,9 @@ const make = Effect.gen(function* () {
       ({ access, pairedSessionId } = yield* environmentAuth
         .consumeMcpApprovalCode(decision.code, decision.access, input.authorization.client.peerLink)
         .pipe(
-          Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (cause) =>
-            Effect.logError("MCP approval code check failed.", { cause }).pipe(
-              Effect.andThen(
-                Effect.fail(
-                  new McpOAuthPageError({
-                    description: "The code could not be checked. Try again.",
-                  }),
-                ),
-              ),
+          Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, () =>
+            Effect.fail(
+              new McpOAuthPageError({ description: "The code could not be checked. Try again." }),
             ),
           ),
         ));
@@ -546,11 +537,7 @@ const make = Effect.gen(function* () {
       approvedAtRevocationCount,
       pairedSessionId,
     );
-    yield* Effect.logInfo("Approved an MCP client sign-in.", {
-      client: input.authorization.client.name,
-      access,
-      method: decision._tag,
-    });
+
     return redirectWith(input.authorization.redirectUri, {
       code,
       state: input.authorization.state,
@@ -618,11 +605,7 @@ const make = Effect.gen(function* () {
           Effect.catch((cause) =>
             cause._tag === "ServerAuthInvalidCredentialError"
               ? Effect.fail(fail("invalid_grant", "The authorization code is invalid or expired."))
-              : Effect.logError("Could not issue an MCP client session.", { cause }).pipe(
-                  Effect.andThen(
-                    Effect.fail(fail("invalid_grant", "The session could not be issued.")),
-                  ),
-                ),
+              : Effect.fail(fail("invalid_grant", "The session could not be issued.")),
           ),
         );
       return {
@@ -697,12 +680,7 @@ export const layerMcpClientAuthenticator = Layer.effect(
                 issuedAt,
               }),
             ),
-            Effect.catch((error) =>
-              (EnvironmentAuth.isServerAuthCredentialError(error)
-                ? Effect.void
-                : Effect.logWarning("MCP client authentication failed.", { cause: error })
-              ).pipe(Effect.as(undefined)),
-            ),
+            Effect.catch(() => Effect.succeed(undefined)),
           );
         },
       ),

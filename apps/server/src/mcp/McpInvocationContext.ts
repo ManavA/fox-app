@@ -40,6 +40,9 @@ export interface McpThreadCaller {
   readonly subagent?: boolean;
 }
 
+export const isOutsideAgent = (client: McpClientCaller | undefined): client is McpClientCaller =>
+  client !== undefined && !client.linked && !client.localTerminal;
+
 export interface McpClientCaller {
   readonly sessionId: string;
   readonly label: string;

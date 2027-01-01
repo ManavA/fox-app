@@ -27,6 +27,8 @@ import * as McpServer from "effect/ai/McpServer";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
 import * as HttpBody from "effect/http/HttpBody";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
@@ -504,15 +506,18 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     client: McpInvocationContext.McpClientCaller | undefined,
   ) => {
     const body = response.body;
-    if (client === undefined || Option.isNone(sessions) || body._tag !== "Stream") return response;
+    if (client === undefined || body._tag !== "Stream") return response;
     if (request.headers["mcp-method"] === "events/stream") return response;
-    const invalidated = sessions.value
-      .awaitInvalidation(AuthSessionId.make(client.sessionId))
-      .pipe(Effect.ignore);
+    const invalidated = Option.isSome(sessions)
+      ? sessions.value.awaitInvalidation(AuthSessionId.make(client.sessionId)).pipe(Effect.ignore)
+      : Effect.never;
+    const ended = McpInvocationContext.isOutsideAgent(client)
+      ? Effect.raceFirst(invalidated, ServerSettings.awaitOutsideAgentsOff(serverSettings))
+      : invalidated;
     return HttpServerResponse.setBody(
       response,
       HttpBody.stream(
-        Stream.interruptWhen(body.stream, invalidated),
+        Stream.interruptWhen(body.stream, ended),
         body.contentType,
         body.contentLength,
       ),
@@ -622,13 +627,11 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       swarmDepthLimit,
       computerControl,
     } = yield* settingsFlags;
-    if (
-      limited.client &&
-      !limited.client.linked &&
-      !limited.client.localTerminal &&
-      !outsideAgents
-    ) {
-      return outsideAgentsOff;
+    if (McpInvocationContext.isOutsideAgent(limited.client)) {
+      if (!outsideAgents) return outsideAgentsOff;
+      if (Option.isSome(sessions)) {
+        yield* sessions.value.recordMcpUse(AuthSessionId.make(limited.client.sessionId));
+      }
     }
     if (limited.client?.linked === true && linksDisabled !== undefined) {
       return linkedEnvironmentsOff;
@@ -698,9 +701,25 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       });
     }
     const linkExpiresAt = admitted.client?.linkExpiresAt;
-    return yield* httpEffect.pipe(
+    let response = httpEffect.pipe(
       Effect.provideService(McpInvocationContext.McpInvocationContext, admitted),
       Effect.map(normalizeMcpHttpResponse),
+    );
+    if (McpInvocationContext.isOutsideAgent(admitted.client)) {
+      const disabled = ServerSettings.awaitOutsideAgentsOff(serverSettings).pipe(
+        Effect.as(outsideAgentsOff),
+      );
+      const revoked = Option.isSome(sessions)
+        ? sessions.value
+            .awaitInvalidation(AuthSessionId.make(admitted.client.sessionId))
+            .pipe(
+              Effect.ignore,
+              Effect.as(unauthorized({ request, presentedToken: true, offerOAuth: true })),
+            )
+        : Effect.never;
+      response = Effect.raceFirst(response, Effect.raceFirst(disabled, revoked));
+    }
+    return yield* response.pipe(
       Effect.map((response) => endWithSession(response, request, admitted.client)),
       Effect.map((response) =>
         linkExpiresAt === undefined
@@ -2346,7 +2365,43 @@ const layerWebhookTransport = Layer.unwrap(
             .pipe(Effect.mapError((error) => new McpServer.CallbackRejected(error)));
         }),
       }),
-      transport.layerClient,
+      Layer.effect(
+        HttpClient.HttpClient,
+        Effect.gen(function* () {
+          const client = yield* HttpClient.HttpClient;
+          const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
+          const settings = yield* ServerSettings.ServerSettingsService;
+          return HttpClient.transform(client, (send, request) =>
+            Effect.gen(function* () {
+              // A termination notice carries no event. Keep sending it when the grant ends.
+              if (request.headers["webhook-id"]?.startsWith("msg_terminated_")) return yield* send;
+              const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
+              const caller = Option.getOrUndefined(scope)?.client;
+              if (caller === undefined) return yield* send;
+
+              // A 410 ends the retry loop. This response stays inside the server.
+              const gone = HttpClientResponse.fromWeb(request, new Response(null, { status: 410 }));
+              const sessionId = AuthSessionId.make(caller.sessionId);
+              const outside = McpInvocationContext.isOutsideAgent(caller);
+              if (outside && !(yield* ServerSettings.outsideAgentsEnabled(settings))) return gone;
+              if (
+                Option.isSome(sessions) &&
+                !(yield* Effect.isSuccess(sessions.value.verifyActive(sessionId)))
+              ) {
+                return gone;
+              }
+
+              const revoked = Option.isSome(sessions)
+                ? sessions.value.awaitInvalidation(sessionId).pipe(Effect.ignore)
+                : Effect.never;
+              const ended = outside
+                ? Effect.raceFirst(revoked, ServerSettings.awaitOutsideAgentsOff(settings))
+                : revoked;
+              return yield* Effect.raceFirst(send, ended.pipe(Effect.as(gone)));
+            }),
+          );
+        }),
+      ).pipe(Layer.provide(transport.layerClient)),
     );
   }).pipe(Effect.orDie),
 );
