@@ -7,6 +7,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Schedule from "effect/Schedule";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as HttpClient from "effect/http/HttpClient";
@@ -941,6 +942,50 @@ export const readTailscaleServePortIsShareable = Effect.fn(
 
 const TAILSCALE_SERVE_REPAIR_INTERVAL = Duration.seconds(30);
 
+const closeOwnServeRoute = (
+  servePort: number,
+  target: { readonly host: string; readonly port: number },
+) =>
+  Effect.all([readTailscaleServeRoutesTo(target), readTailscaleStatus], { concurrency: 2 }).pipe(
+    // Another service may hold the root route by now, or it may sit under a
+    // former name, where `off` would act on the current one; only ours goes.
+    Effect.map(([routes, status]) =>
+      routes.some(
+        (entry) =>
+          entry.servePort === servePort &&
+          entry.mount === "/" &&
+          entry.owner === undefined &&
+          entry.ambiguous === undefined &&
+          entry.host?.toLowerCase() === status.magicDnsName?.toLowerCase(),
+      ),
+    ),
+    Effect.flatMap((ours) =>
+      ours
+        ? disableTailscaleServe({ servePort }).pipe(
+            Effect.tap(() => Effect.logInfo("Tailscale Serve disabled", { servePort })),
+          )
+        : Effect.logInfo("Tailscale Serve left on; its root route is not known to be ours", {
+            servePort,
+          }),
+    ),
+  );
+
+/**
+ * Takes back a route that an earlier server on this port left behind, after the person turned
+ * Tailscale off. Its own release has less than a second on macOS and can miss it.
+ */
+export const closeTailscaleServe = (input: {
+  readonly localPort: number;
+  readonly servePort: number;
+}) =>
+  closeOwnServeRoute(input.servePort, { host: "127.0.0.1", port: input.localPort }).pipe(
+    Effect.timeout("20 seconds"),
+    Effect.retry({ times: 2, schedule: Schedule.spaced("5 seconds") }),
+    Effect.catch((cause) =>
+      Effect.logWarning("Failed to disable Tailscale Serve", { cause, servePort: input.servePort }),
+    ),
+  );
+
 /**
  * Publishes `localHost:localPort` on Tailscale Serve's HTTPS `servePort` for the lifetime of the
  * scope, leaving another live server's route alone, claiming the port once it is empty or holds
@@ -1021,38 +1066,7 @@ export const manageTailscaleServe = Effect.fn("tailscale.manageTailscaleServe")(
     }),
     (active) =>
       active && mayOwnRoute
-        ? Effect.all([readTailscaleServeRoutesTo(target), readTailscaleStatus], {
-            concurrency: 2,
-          }).pipe(
-            // Another service may hold the root route by now, or it may sit under a
-            // former name, where `off` would act on the current one; only ours goes.
-            Effect.map(([routes, status]) =>
-              routes.some(
-                (entry) =>
-                  entry.servePort === active.route.servePort &&
-                  entry.mount === "/" &&
-                  entry.owner === undefined &&
-                  entry.ambiguous === undefined &&
-                  entry.host?.toLowerCase() === status.magicDnsName?.toLowerCase(),
-              ),
-            ),
-            Effect.orElseSucceed(() => false),
-            Effect.flatMap((ours) =>
-              ours
-                ? disableTailscaleServe({ servePort: active.route.servePort }).pipe(
-                    Effect.tap(() =>
-                      Effect.logInfo("Tailscale Serve disabled", {
-                        servePort: active.route.servePort,
-                      }),
-                    ),
-                  )
-                : Effect.logInfo(
-                    "Tailscale Serve left on; its root route is not known to be ours",
-                    {
-                      servePort: active.route.servePort,
-                    },
-                  ),
-            ),
+        ? closeOwnServeRoute(active.route.servePort, target).pipe(
             // Bound the entire macOS cleanup, including "off". Windows needs longer to start the CLI.
             platform === "darwin"
               ? (cleanup) => cleanup.pipe(Effect.interruptible, Effect.timeout("750 millis"))

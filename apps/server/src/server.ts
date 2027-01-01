@@ -329,7 +329,7 @@ import * as OrchestrationHttp from "./orchestration-v2/http.ts";
 import * as ProjectHttp from "./project/http.ts";
 import * as NetService from "@t3tools/shared/Net";
 import * as RelayClient from "@t3tools/shared/relayClient";
-import { manageTailscaleServe, MayUseTailscaleApp } from "@t3tools/tailscale";
+import { closeTailscaleServe, manageTailscaleServe, MayUseTailscaleApp } from "@t3tools/tailscale";
 import * as ServerActivation from "./serverActivation.ts";
 import * as AgentPrograms from "./superAgent/AgentPrograms.ts";
 import * as AgentFolderAccess from "./orchestration-v2/AgentFolderAccess.ts";
@@ -1451,7 +1451,14 @@ export const layerApplication = Layer.unwrap(
             );
           }),
         ).pipe(Layer.provide(NetService.layer))
-      : Layer.empty;
+      : config.tailscaleServeClose === true
+        ? Layer.effectDiscard(
+            closeTailscaleServe({
+              localPort: config.port,
+              servePort: config.tailscaleServePort,
+            }).pipe(Effect.provideService(MayUseTailscaleApp, true), Effect.forkScoped),
+          ).pipe(Layer.provide(NetService.layer))
+        : Layer.empty;
     const layerCloudDesiredLinkReconcile = Layer.effectDiscard(
       Effect.gen(function* () {
         const cloudLink = yield* CloudLink.CloudLink;

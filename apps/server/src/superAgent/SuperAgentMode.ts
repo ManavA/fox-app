@@ -11,15 +11,19 @@ import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import { ServerConfig } from "../config.ts";
 import * as DesktopComputerChannel from "../computerControl/DesktopComputerChannel.ts";
 import * as ServerSettings from "../serverSettings.ts";
 
 const READ_WAIT = "5 seconds";
+/** Written by this server and by the native app. While it exists, no kept yes counts. */
+const OFF_NOTE = "super-agent-off";
 
 export interface SuperAgentModeShape {
   readonly active: Effect.Effect<boolean>;
@@ -94,6 +98,31 @@ export const make = Effect.gen(function* () {
   const state = yield* SubscriptionRef.make(false);
   const known = yield* Deferred.make<void>();
   let untilQuit = false;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const offNote = `${(yield* ServerConfig).stateDir}/${OFF_NOTE}`;
+  let turnedOff = yield* fileSystem.exists(offNote).pipe(Effect.orElseSucceed(() => false));
+  /** A turn off takes the question back, and a yes to it that comes later. */
+  let withdrawn = false;
+
+  const accept = Effect.fnUntraced(function* (event: DesktopComputerEvent) {
+    if (event.type !== "superAgent") return;
+    if (event.on && (event.asked ? withdrawn : turnedOff)) {
+      yield* desktop.send({ type: "forgetSuperAgent" });
+      return;
+    }
+    if (event.on && turnedOff) {
+      turnedOff = false;
+      yield* fileSystem
+        .remove(offNote, { force: true })
+        .pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Super agent mode will be off after a restart", error),
+          ),
+        );
+    }
+    untilQuit = event.untilQuit === true;
+    yield* SubscriptionRef.set(state, event.on);
+  });
 
   if (availabilityNow() === "ready") {
     const events = yield* PubSub.subscribe(desktop.events);
@@ -104,12 +133,16 @@ export const make = Effect.gen(function* () {
           yield* SubscriptionRef.set(state, false);
         }
         if (event.type !== "superAgent") continue;
-        untilQuit = event.untilQuit === true;
-        yield* SubscriptionRef.set(state, event.on);
+        yield* accept(event);
         yield* Deferred.succeed(known, undefined);
       }
     }).pipe(Effect.forkScoped({ startImmediately: true }));
-    yield* desktop.send({ type: "checkSuperAgent", ask: false });
+    if (turnedOff) {
+      yield* desktop.send({ type: "forgetSuperAgent" });
+      yield* Deferred.succeed(known, undefined);
+    } else {
+      yield* desktop.send({ type: "checkSuperAgent", ask: false });
+    }
     yield* Effect.sleep(READ_WAIT).pipe(
       Effect.andThen(Deferred.succeed(known, undefined)),
       Effect.forkScoped,
@@ -141,13 +174,13 @@ export const make = Effect.gen(function* () {
         yield* Effect.scoped(
           Effect.gen(function* () {
             const events = yield* PubSub.subscribe(desktop.events);
+            withdrawn = false;
             yield* desktop.send({ type: "checkSuperAgent", ask: true });
             while (true) {
               const event = yield* PubSub.take(events);
+              if (event.type === "stop" && !desktop.available) return;
               if (event.type !== "superAgent" || !event.asked) continue;
-              untilQuit = event.untilQuit === true;
-              yield* SubscriptionRef.set(state, event.on);
-              return;
+              return yield* accept(event);
             }
           }),
         );
@@ -155,7 +188,16 @@ export const make = Effect.gen(function* () {
       return yield* status;
     }),
     turnOff: Effect.gen(function* () {
+      withdrawn = true;
       yield* SubscriptionRef.set(state, false);
+      turnedOff = true;
+      yield* fileSystem
+        .writeFileString(offNote, "")
+        .pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Super agent mode may be on again after a restart", error),
+          ),
+        );
       if (availabilityNow() === "ready") yield* desktop.send({ type: "forgetSuperAgent" });
       return yield* status;
     }),

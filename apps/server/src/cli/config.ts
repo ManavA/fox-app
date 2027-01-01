@@ -517,6 +517,9 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     logWebSocketEvents,
     tailscaleServeEnabled,
     tailscaleServePort,
+    ...(!tailscaleServeEnabled && bootstrap?.tailscaleServeClose === true
+      ? { tailscaleServeClose: true }
+      : {}),
   };
 
   return config;
