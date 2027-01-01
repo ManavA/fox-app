@@ -18,7 +18,7 @@ struct BackgroundWork: Equatable {
     }
     let programs = terminals.filter {
       $0.hasRunningSubprocess == true && ["running", "starting"].contains($0.status)
-        && !shown.contains(.terminal($0.ref.chatID, $0.ref.terminalID))
+        && !shown.contains($0.isChatProgram ? .chat($0.threadId) : .terminal($0.ref.chatID, $0.ref.terminalID))
     }.map { BackgroundWork(kind: .terminal($0.ref), name: $0.label, computer: ComputerID.computer($0.threadId)) }
     return agents + programs
   }

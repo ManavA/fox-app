@@ -56,9 +56,9 @@ final class ChatFindBar: Surface, NSTextFieldDelegate {
     let s = chat.s
     count = s.label("", -2, s.muted)
     previous = s.button("Previous match", "chevron.up") { [weak chat] in
-      chat?.transcript.stepMatch(-1)
+      chat?.stepFind(-1)
     }
-    next = s.button("Next match", "chevron.down") { [weak chat] in chat?.transcript.stepMatch(1) }
+    next = s.button("Next match", "chevron.down") { [weak chat] in chat?.stepFind(1) }
     close = s.button("Close Find", "xmark") { [weak chat] in chat?.hideFind() }
     retry = s.button("Retry", "arrow.clockwise") { [weak chat] in chat?.transcript.retryFind() }
     super.init(frame: .zero)
@@ -72,8 +72,6 @@ final class ChatFindBar: Surface, NSTextFieldDelegate {
     field.delegate = self
     field.isEditable = true
     field.isSelectable = true
-    field.placeholderString = "Find in chat"
-    field.setAccessibilityLabel("Find in chat")
     count.alignment = .right
     update(index: nil, total: 0)
   }
@@ -81,7 +79,7 @@ final class ChatFindBar: Surface, NSTextFieldDelegate {
   required init?(coder: NSCoder) { fatalError() }
 
   func controlTextDidChange(_ notification: Notification) {
-    chat?.transcript.find((field.currentEditor() as? NSTextView)?.string ?? field.stringValue)
+    chat?.find((field.currentEditor() as? NSTextView)?.string ?? field.stringValue)
   }
 
   func control(
@@ -90,7 +88,7 @@ final class ChatFindBar: Surface, NSTextFieldDelegate {
     switch selector {
     case #selector(NSResponder.cancelOperation(_:)): chat?.hideFind()
     case #selector(NSResponder.insertNewline(_:)):
-      chat?.transcript.stepMatch(
+      chat?.stepFind(
         NSApp.currentEvent?.modifierFlags.contains(.shift) == true ? -1 : 1)
     default: return false
     }
@@ -158,13 +156,28 @@ extension Surface {
 }
 
 extension Conversation {
+  func find(_ text: String) {
+    guard let terminal = program?.terminal else { transcript.find(text); return }
+    terminal.searchText = text
+    if text.isEmpty { findBar.update(index: nil, total: 0) }
+  }
+
+  func stepFind(_ direction: Int) {
+    if let terminal = program?.terminal { terminal.findNext(older: direction < 0) } else { transcript.stepMatch(direction) }
+  }
+
   func showFind() {
     finding = true
+    let name = program == nil ? "Find in chat" : "Find in terminal"
+    findBar.field.placeholderString = name
+    findBar.field.setAccessibilityLabel(name)
+    if program != nil { findBar.setState(.ready) }
+    program?.terminal.onFindStatus = { [weak self] in self?.findBar.update(index: $1 > 0 ? $0 - 1 : nil, total: $1) }
     transcript.matchChanged = { [weak self] in self?.findBar.update(index: $0, total: $1) }
     transcript.searchStateChanged = { [weak self] in self?.findBar.setState($0) }
     needsLayout = true
     layoutSubtreeIfNeeded()
-    transcript.find(findBar.field.stringValue)
+    find(findBar.field.stringValue)
     window?.makeFirstResponder(findBar.field)
     findBar.field.selectText(nil)
   }
@@ -173,8 +186,8 @@ extension Conversation {
     guard finding else { return }
     finding = false
     findBar.removeFromSuperview()
-    transcript.find("")
+    find("")
     needsLayout = true
-    window?.makeFirstResponder(editor)
+    window?.makeFirstResponder(program?.terminal ?? editor)
   }
 }

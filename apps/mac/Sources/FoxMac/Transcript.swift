@@ -797,13 +797,10 @@ final class Transcript: OverlayScroll {
   private var rendering = false
   private var lastWidth: CGFloat = 0
   private var lastHeight: CGFloat = 0
-  private lazy var turnNavigation: TranscriptNavigation = {
-    let navigation = TranscriptNavigation(self)
-    Quiet.attach(self) { [weak navigation] in navigation.map { [$0.previous, $0.marks, $0.next] } ?? [] }
-    return navigation
-  }()
+  private(set) lazy var turnNavigation = TranscriptNavigation(self)
   private lazy var turnPreview = TranscriptTurnPreview(style: style)
-  private var showingTurnPreview = false
+  private var marks = [TranscriptMark]()
+  private var marksAreOld = true
   private lazy var jumpToEnd: ActionButton = {
     let button = style.button("Scroll to end", "chevron.down") { [weak self] in self?.scrollToEnd() }
     button.paint(style.canvas, style.corner(Measures.jumpSize / 2), style.line)
@@ -923,6 +920,7 @@ final class Transcript: OverlayScroll {
   var contentChanged: (() -> Void)?
 
   func accept(_ change: ChatUpdate) {
+    marksAreOld = true
     switch change {
     case .snapshot(let rows):
       if receivedInitialSnapshot, pending.isEmpty, rows == items { return }
@@ -995,6 +993,7 @@ final class Transcript: OverlayScroll {
     flushTask?.cancel()
     flushTask = nil
     guard !pending.isEmpty else { return }
+    marksAreOld = true
     let follow = following
     glides = follow
     var rebuild = false
@@ -1115,13 +1114,24 @@ final class Transcript: OverlayScroll {
     let lane = Measures.chatColumn(in: width, maximum: style.column)
     let column = lane.width
     let edge = lane.minX
-    turnNavigation.isHidden = turnIndices.count < 2 || edge < 40
+    if marksAreOld {
+      marks = TranscriptMark.find(in: items)
+      marksAreOld = false
+    }
+    let crowded = width - lane.maxX < Measures.mediumChatGutter
+    turnNavigation.isHidden = turnIndices.count < 2 || !fillsView || crowded
     let hidden = following || conversation?.finding == true || width < 200
     let beside = width - lane.maxX >= Measures.jumpLane
     jumpToEnd.isHidden = hidden
     jumpStrip.isHidden = hidden || beside
     jumpToEnd.layer?.borderWidth = Measures.hairline(in: window)
-    put(turnNavigation, max(0, edge - 32), max(0, height / 2 - 44), 24, 88)
+    if !turnNavigation.isHidden {
+      if turnNavigation.superview !== self { addSubview(turnNavigation) }
+      turnNavigation.place(marks, edge: width - lane.maxX, width: width, height: height)
+      let top = contentView.bounds.minY, bottom = contentView.bounds.maxY
+      let first = marks.firstIndex { offsets[$0.index + 1] > top } ?? marks.count
+      turnNavigation.see(first..<max(first, marks.firstIndex { offsets[$0.index] >= bottom } ?? marks.count))
+    }
     let size = Measures.jumpSize
     edgeFade.isHidden = following
     edgeFade.color = style.canvas
@@ -1136,36 +1146,56 @@ final class Transcript: OverlayScroll {
       put(jumpStrip, 0, isFlipped ? max(0, height - strip) : 0, width, strip)
       jumpStrip.put(jumpToEnd, (width - size) / 2, Measures.jumpGap, size, size)
     }
-    if showingTurnPreview { positionTurnPreview(width: width, height: height) }
+    if turnPreview.superview != nil { showMark(turnNavigation.isHidden ? nil : turnNavigation.active) }
   }
 
   /// Height at the bottom that the way back to the end takes up in a narrow chat.
   var jumpRoom: CGFloat { jumpStrip.isHidden ? 0 : jumpStrip.frame.height }
 
   func setTurnPreview(_ show: Bool) {
-    showingTurnPreview = show
-    if show { positionTurnPreview(width: contentSize.width, height: contentSize.height) }
-    else { turnPreview.removeFromSuperview() }
+    let middle = contentView.bounds.midY
+    turnNavigation.activate(show ? marks.lastIndex { $0.kind == .prompt && offsets[$0.index] <= middle } ?? 0 : nil)
   }
 
-  private func positionTurnPreview(width: CGFloat, height: CGFloat) {
-    let middle = contentView.bounds.midY
-    guard !turnNavigation.isHidden, let position = turnIndices.lastIndex(where: { offsets[$0] <= middle })
-    else {
-      turnPreview.removeFromSuperview()
-      return
+  func showMark(_ mark: Int?) {
+    guard let mark, marks.indices.contains(mark) else { turnPreview.removeFromSuperview(); return }
+    let words = markWords(mark), edge = turnNavigation.frame.minX - 8
+    let width = min(320, max(1, edge - 12))
+    let height = turnPreview.bind(marks[mark].kind, words.title, more: words.more, width: width)
+    let middle = turnNavigation.frame.minY + turnNavigation.middle(of: mark)
+    put(turnPreview, edge - width, min(max(8, middle - height / 2), max(8, contentSize.height - height - 8)), width, height)
+  }
+
+  func markWords(_ mark: Int) -> (title: String, more: String?) {
+    let mark = marks[mark], item = items[mark.index]
+    func line(_ text: String, _ most: Int = 400) -> String {
+      String(text.prefix(most)).split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
-    let index = turnIndices[position]
-    let end = position + 1 < turnIndices.count ? turnIndices[position + 1] : items.count
-    let item = items[index]
-    let heading = item.promptText.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-    let response = items[index..<end].last(where: { $0.isAnswer && !emptyAnswer($0) })
-      .map { String($0.text.prefix(220)).split(whereSeparator: \.isWhitespace).joined(separator: " ") }
-    let cardWidth = min(280, max(1, width - turnNavigation.frame.maxX - 10))
-    turnPreview.bind(heading.isEmpty ? item.attachments.first?.name ?? "Message" : heading,
-      answer: response, width: cardWidth)
-    put(turnPreview, turnNavigation.frame.maxX + 3, max(0, height / 2 - 32),
-      cardWidth, response == nil ? 37 : 70)
+    switch mark.kind {
+    case .prompt:
+      let end = items[(mark.index + 1)...].firstIndex { $0.role == .user } ?? items.count
+      let heading = line(item.promptText)
+      return (heading.isEmpty ? item.attachments.first?.name ?? NativeStrings.text("Message") : heading,
+        items[mark.index..<end].last { $0.isAnswer && !emptyAnswer($0) }.map { line($0.text) })
+    case .question:
+      let asked: String? = switch item.detail {
+      case .questions(let list): list.first?.text
+      case .approval(let prompt, let command, _, _): command ?? prompt
+      default: nil
+      }
+      return (NativeStrings.text("Question"), line(asked ?? item.text))
+    case .error: return (NativeStrings.text("Error"), line(item.text))
+    case .files:
+      let start = items[..<mark.index].lastIndex { $0.role == .user } ?? 0
+      var names = [String]()
+      for row in items[start...mark.index] where row.role == .diff {
+        let path = if case .diff(let path, _)? = row.detail { path } else { row.text }
+        let name = (path as NSString).lastPathComponent
+        if !names.contains(name) { names.append(name) }
+      }
+      return (names.count == 1 ? NativeStrings.text("1 file changed") : said("%1$@ files changed", String(names.count)),
+        names.joined(separator: ", "))
+    }
   }
   func answered(_ id: String, _ value: String?) {
     answers[id] = value

@@ -860,6 +860,7 @@ import FoxKit
       add("View", "Sidebar: " + filter.rawValue) { _, workspace in workspace.sidebar.filter = filter }
     }
     add("View", "Issues") { _, w in w.openPage(.issues) }
+    add("View", "Workflows") { _, w in w.openPage(.workflows) }
     #if !FOX_STORE
       add("View", "Paired computers") { _, w in w.openWorkLibrary(.paired) }
     #endif
@@ -994,6 +995,8 @@ import FoxKit
         page.focusSearch()
       } else if let browser = w.focusedBrowser {
         browser.showFind()
+      } else if let chat = w.focused, chat.program != nil {
+        chat.showFind()
       } else if let key = w.selected, w.terminal != nil {
         w.panes[key]?.search(true)
       } else {
@@ -1070,10 +1073,16 @@ import FoxKit
     }
     add("Chat", "Focus Composer", "l") { a, w in
       if let browser = w.focusedBrowser { a.main.makeFirstResponder(browser.address) }
-      else { a.main.makeFirstResponder(w.focused?.editor) }
+      else { a.main.makeFirstResponder(w.focused?.program?.terminal ?? w.focused?.editor) }
     }
     add("Chat", "First Message", String(UnicodeScalar(NSUpArrowFunctionKey)!).lowercased()) {
       _, w in w.focused?.transcript.scrollToStart()
+    }
+    add("Chat", "Previous message", String(UnicodeScalar(NSUpArrowFunctionKey)!), [.option, .command]) { _, w in
+      w.focused?.transcript.stepTurn(-1)
+    }
+    add("Chat", "Next message", String(UnicodeScalar(NSDownArrowFunctionKey)!), [.option, .command]) { _, w in
+      w.focused?.transcript.stepTurn(1)
     }
     add("Chat", "Latest Message", String(UnicodeScalar(NSDownArrowFunctionKey)!).lowercased()) {
       _, w in w.focused?.transcript.scrollToEnd()
@@ -1084,6 +1093,9 @@ import FoxKit
     add("Chat", "Stash prompt") { _, w in w.focused?.stashPrompt() }
     add("Chat", "Show stash") { _, w in w.focused?.showStash() }
     add("Chat", "Attach Files…", "o") { _, w in w.focused?.pick() }
+    add("Chat", "Open in program", "o", [.control, .command]) { _, w in
+      if let chat = w.contextChat { w.toggleProgram(of: chat.id) }
+    }
     add("Chat", "Remove Attachments") { _, w in w.focused?.clearFiles() }
     #if !FOX_STORE
       add("Chat", "Dictate or Stop Dictation") { _, w in

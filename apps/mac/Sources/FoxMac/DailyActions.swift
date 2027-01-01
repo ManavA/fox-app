@@ -70,7 +70,7 @@ extension Workspace {
     if let terminal {
       terminal.findNext(older: direction < 0)
     } else if let chat = focused {
-      if chat.finding { chat.transcript.stepMatch(direction) } else { chat.showFind() }
+      if chat.finding { chat.stepFind(direction) } else { chat.showFind() }
     }
   }
 

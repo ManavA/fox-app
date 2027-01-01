@@ -243,11 +243,26 @@ final class PullRequestsPage: WorkspacePage {
       workspace?.report("Add the project of this pull request first.")
       return true
     }
+    openLinked(link, project)
+    return true
+  }
+
+  /// Opens the pull request of a chat with the project, the computer and so the account of that chat.
+  func open(_ url: String, project: String?) -> Bool {
+    guard let project else { return submitted(url) }
+    guard let link = PullRequestQuery.pullRequestURL(url) else { return false }
+    if let entry = listing?.entries.first(where: {
+      $0.host == link.host && $0.repository.lowercased() == link.repository.lowercased() && $0.number == link.number
+        && ComputerID.computer($0.projectId) == ComputerID.computer(project)
+    }) { open(entry.key) } else { openLinked(link, project) }
+    return true
+  }
+
+  private func openLinked(_ link: (host: String, repository: String, number: Int), _ project: String) {
     let key = "\(ComputerID.computer(project) ?? ""):\(link.host):\(link.repository)#\(link.number)"
     linked[key] = ["projectId": .string(project), "host": .string(link.host), "repository": .string(link.repository),
       "number": .number(Double(link.number))]
     open(key)
-    return true
   }
   private var linked = [String: [String: JSONValue]]()
 

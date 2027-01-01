@@ -4,7 +4,7 @@ import Testing
 @testable import FoxKit
 @testable import FoxMac
 
-actor NoticeProbe: FoxServer, ChatNoticeServer, FileNameSource, TeamServer, ComposerServer {
+actor NoticeProbe: FoxServer, ChatNoticeServer, FileNameSource, TeamServer, ComposerServer, ChatProgramServer {
   private(set) var calls = [String]()
   private let inner = FixtureServer()
   var fails = false
@@ -28,6 +28,19 @@ actor NoticeProbe: FoxServer, ChatNoticeServer, FileNameSource, TeamServer, Comp
   func folders(_ partialPath: String) async throws -> [ServerFolder] { [] }
   nonisolated func terminals() -> AsyncThrowingStream<[TerminalInfo], Error> { inner.terminals() }
   nonisolated func terminal(_ ref: TerminalRef, size: TerminalSize) -> any TerminalSession { inner.terminal(ref, size: size) }
+
+  private var programRefusal: String?
+  func refuseProgram(_ reason: String?) { programRefusal = reason }
+  func openProgram(_ chat: String, model: FoxModel?, size: TerminalSize) async throws {
+    if let programRefusal { throw FoxClientError.rejected(programRefusal) }
+    try note("open \(model?.model ?? "")")
+  }
+  private var closeHeld = false
+  func holdClose(_ value: Bool) { closeHeld = value }
+  func closeProgram(_ chat: String) async throws {
+    while closeHeld { try await Task.sleep(for: .milliseconds(10)) }
+    try note("close")
+  }
 
   func setLimitWait(_ chat: String, limit: ChatLimit, waits: Bool) async throws { try note("wait \(limit.runID) \(waits)") }
   func continueAfterLimit(_ chat: String, run: String, with model: FoxModel) async throws { try note("continue \(run) \(model.model)") }

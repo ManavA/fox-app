@@ -3,8 +3,11 @@ import FoxKit
 
 struct PageCheckout: Decodable, Sendable { let branch: String; let worktreePath: String? }
 
-struct ReviewDraftComment: Equatable {
-  let id = UUID()
+/// The comments of a review that was not sent yet, with the commit they were written on.
+struct KeptReview: Codable { let head: String?; let comments: [ReviewDraftComment] }
+
+struct ReviewDraftComment: Codable, Equatable {
+  var id = UUID()
   let path: String
   let anchor: String
   let position: JSONValue
@@ -46,6 +49,16 @@ struct ReviewDraftComment: Equatable {
   var options = ChangesDiffOptions()
   var split = false
   var loaded: Date?
+  var loading = false
+  var sending = false
+  /// Comments from Changes that wait for the newest state of the pull request.
+  var arriving: ArrivingComments?
+}
+
+struct ArrivingComments {
+  let base: String?
+  /// Takes them out of Changes at the moment they arrive.
+  let take: () -> [ReviewDraftComment]
 }
 
 final class PullRequestView: PageDetail {
@@ -84,21 +97,41 @@ final class PullRequestView: PageDetail {
       object: body.contentView)
     if let saved: PullRequestDetail = page.cache?.load(cacheName) { state.detail = saved }
     if let saved: PullRequestActivity = page.cache?.load(cacheName + "-talk") { state.activity = saved }
+    if let kept: KeptReview = reviews?.load(reviewName), !kept.comments.isEmpty {
+      state.pending = kept.comments
+      state.reviewing = true
+      if state.detail?.headSha != kept.head { state.reviewHead = kept.head }
+    }
     rebuild()
   }
   required init?(coder: NSCoder) { fatalError() }
 
   private var cacheName: String { "pull-" + key.map { $0.isLetter || $0.isNumber ? String($0) : "-" }.joined() }
 
+  private var reviewName: String { cacheName + "-review" }
+  private var reviews: PageCache? { page.workspace?.pageDrafts ?? page.cache }
+  func keepReview() {
+    reviews?.save(KeptReview(head: state.reviewHead ?? state.detail?.headSha, comments: state.pending), as: reviewName)
+  }
+
   override func adopt(_ old: PageDetail) {
     guard let old = old as? PullRequestView else { return }
+    drafts = old.drafts
+    for (name, editor) in old.state.editors { drafts[name] = editor.text.string }
     state = old.state
     state.editors = [:]
-    for (name, editor) in old.state.editors where !editor.text.string.isEmpty { drafts[name] = editor.text.string }
+    old.successor = self
     old.tasks.forEach { $0.cancel() }
+    state.diffLoading = false
+    if state.detail == nil || state.loading { state.loaded = nil }
+    showDiff()
     rebuild()
+    if state.tab == "Code" { loadDiff() }
   }
   private var drafts = [String: String]()
+  /// The view that took this place after a change of the theme.
+  private weak var successor: PullRequestView?
+  private var latest: PullRequestView { successor?.latest ?? self }
 
   override func appeared() {
     if state.loaded.map({ Date.now.timeIntervalSince($0) > 30 }) ?? true { load() }
@@ -110,16 +143,28 @@ final class PullRequestView: PageDetail {
 
   func load() {
     state.loaded = .now
+    state.loading = true
     run { view in
       do {
         let next: PullRequestDetail = try await view.host.page("pullRequests.detail", view.ref)
+        guard !Task.isCancelled else { return }
         view.state.problem = nil
         if let old = view.state.detail?.headSha, let new = next.headSha, old != new {
           if view.state.reviewing || !view.state.pending.isEmpty { view.state.reviewHead = view.state.reviewHead ?? old } else { view.clearDiff() }
         }
+        if view.state.reviewHead == next.headSha { view.state.reviewHead = nil }
         view.state.detail = next
+        view.receive(next)
         view.page.cache?.save(next, as: view.cacheName)
-      } catch { view.state.problem = pageMessage(error) }
+      } catch {
+        guard !Task.isCancelled else { return }
+        view.state.problem = pageMessage(error)
+        if view.state.arriving != nil {
+          view.state.arriving = nil
+          view.page.workspace?.report(NativeStrings.text("The pull request could not be loaded. Your comments are still in Changes."))
+        }
+      }
+      view.state.loading = false
       view.rebuild()
       if view.state.tab == "Code" { view.loadDiff() }
       if view.state.detail?.capabilities.artifacts == true, view.state.artifacts == nil { view.loadArtifacts() }
@@ -127,10 +172,14 @@ final class PullRequestView: PageDetail {
     run { view in
       do {
         let next: PullRequestActivity = try await view.host.page("pullRequests.activity", view.ref)
+        guard !Task.isCancelled else { return }
         view.state.activity = next
         view.state.problems["activity"] = nil
         view.page.cache?.save(next, as: view.cacheName + "-talk")
-      } catch { view.state.problems["activity"] = pageMessage(error) }
+      } catch {
+        guard !Task.isCancelled else { return }
+        view.state.problems["activity"] = pageMessage(error)
+      }
       view.rebuild()
     }
     run { view in
@@ -212,6 +261,7 @@ final class PullRequestView: PageDetail {
     let made = PageEditor(s, placeholder, value: drafts[name] ?? value, action: action, cancel: !cancel ? nil : { [weak self] in
       self?.state.editing = nil
       self?.state.editors[name] = nil
+      self?.drafts[name] = nil
       self?.rebuild()
     }, allowsEmpty: allowsEmpty, perform: perform)
     made.lines = lines
@@ -339,6 +389,7 @@ final class PullRequestView: PageDetail {
         PageControl(s, "Load new commits") { [weak self] in
           guard let self else { return }
           state.reviewHead = nil
+          keepReview()
           clearDiff()
           rebuild()
           if state.tab == "Code" { loadDiff() }
@@ -599,7 +650,7 @@ final class PullRequestView: PageDetail {
     let editor = editor("review", prompt, action: "Submit review", lines: 3, allowsEmpty: !(needs || bare)) { [weak self] value in
       try await self?.submitReview(value)
     }
-    editor.question = state.verdict == "approve" ? "Confirm approve?" : nil
+    editor.question = reviewQuestion
     editor.changed = { [weak self] in self?.drafts["review"] = $0 }
     editor.removeFromSuperview()
     reviewCard.add(editor)
@@ -611,20 +662,33 @@ final class PullRequestView: PageDetail {
   }
 
   func submitReview(_ words: String) async throws {
+    guard !state.sending else { throw FoxClientError.rejected("This review is already being sent.") }
+    state.sending = true
+    defer { state.sending = false }
+    let sent = state.pending
     var input: [String: JSONValue] = ["verdict": .string(state.verdict), "body": .string(words.trimmingCharacters(in: .whitespacesAndNewlines))]
     input["expectedHeadSha"] = (state.reviewHead ?? state.detail?.headSha).map(JSONValue.string)
-    input["comments"] = .array(state.pending.map { one in
+    input["comments"] = .array(sent.map { one in
       var fields: [String: JSONValue] = ["path": .string(one.path), "position": one.position, "body": .string(one.body)]
       fields["startPosition"] = one.start
       return .object(fields)
     })
     do { try await host.write("pullRequests.submitReview", ref.merging(input) { $1 }) }
-    catch { throw FoxClientError.rejected("The review could not be submitted. \(pageMessage(error)) Your draft is still here to try again.") }
-    state.pending = []
-    state.reviewing = false
-    state.reviewHead = nil
+    catch {
+      let reason = "The review could not be submitted. \(pageMessage(error)) Your draft is still here to try again."
+      if latest !== self { page.workspace?.report(reason) }
+      throw FoxClientError.rejected(reason)
+    }
+    let view = latest
+    state.pending.removeAll(where: sent.contains)
+    state.reviewing = !state.pending.isEmpty
+    keepReview()
+    if state.pending.isEmpty, state.reviewHead != nil {
+      state.reviewHead = nil
+      view.clearDiff()
+    }
     page.workspace?.report("Review submitted")
-    finished("review")
+    view.finished("review")
   }
 
   private func section(_ title: String, _ controls: [NSView] = []) {
@@ -1073,10 +1137,14 @@ final class PullRequestView: PageDetail {
       input["commit"] = view.state.commit.map(JSONValue.string)
       do {
         let answer: PullRequestDiffPage = try await view.host.page("pullRequests.diff", view.ref.merging(input) { $1 })
+        guard !Task.isCancelled else { return }
         view.state.patches.append(answer.patch)
         view.state.diffCursor = answer.nextCursor
         view.state.diffTruncated = view.state.diffTruncated || answer.truncated && answer.nextCursor == nil
-      } catch { view.state.problems["diff"] = pageMessage(error) }
+      } catch {
+        guard !Task.isCancelled else { return }
+        view.state.problems["diff"] = pageMessage(error)
+      }
       view.state.diffLoading = false
       view.showDiff()
       if view.state.viewed == nil, view.state.detail?.capabilities.viewedFiles != nil,
@@ -1176,11 +1244,9 @@ final class PullRequestView: PageDetail {
   }
 
   func remark(_ path: String, _ old: Bool, _ lines: [ChangesInlineDiff.Line], _ words: String) -> Bool {
-    let words = words.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard let last = lines.last, !words.isEmpty else { return false }
-    let anchor = old ? "-\(last.old ?? 0)" : "+\(last.new ?? 0)"
-    state.pending.append(ReviewDraftComment(path: path, anchor: anchor, position: Self.position(last, old: old),
-      start: lines.count > 1 ? Self.position(lines[0], old: old) : nil, body: words))
+    guard let comment = ReviewDraftComment(path, old: old, lines, words) else { return false }
+    state.pending.append(comment)
+    keepReview()
     diff?.needsLayout = true
     rebuild()
     return true
@@ -1196,6 +1262,7 @@ final class PullRequestView: PageDetail {
       box.add(PageFlow([s.label("Pending. Sent when you submit the review", -2, s.amber),
         PageControl(s, "Discard this comment", look: .quiet) { [weak self] in
           self?.state.pending.removeAll { $0.id == one.id }
+          self?.keepReview()
           self?.diff?.needsLayout = true
           self?.rebuild()
         }], gap: 8), gap: 6)

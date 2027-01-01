@@ -448,6 +448,7 @@ extension Workspace {
   }
 
   func resumeWorkspaceTerminal(chat: String, terminal: String) {
+    if terminal == TerminalRef.chatProgram { showProgram(of: chat); return }
     let pane = Pane.terminal(chat, terminal)
     if !usesWorkspaceTabs {
       open(chat)

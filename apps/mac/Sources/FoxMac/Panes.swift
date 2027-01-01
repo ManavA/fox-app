@@ -482,7 +482,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
   }
   required init?(coder: NSCoder) { fatalError() }
   var responder: NSView {
-    if let chat = content as? Conversation { return chat.finding ? chat.findBar.field : chat.editor }
+    if let chat = content as? Conversation { return chat.program.map(\.terminal) ?? (chat.finding ? chat.findBar.field : chat.editor) }
     return (content as? Browser)?.address as NSView? ?? content
   }
   override func layout() {
@@ -1095,26 +1095,7 @@ extension Workspace {
         }
         else { host?.workspace?.offerTerminalRecovery(key, message: "Process exited (\(code))") }
       }
-      if let remote = server(for: chat) as? RemoteServer {
-        view.usesLocalDropPaths = facts(for: chat).destination?.local == true
-        view.resolveDroppedURL = { url in try await remote.uploadTerminalFile(url, threadID: chat) }
-        view.openFileLink = { [weak host] candidates in
-          guard let workspace = host?.workspace,
-            workspace.allowsWorkspaceOperation("orchestration:operate"),
-            workspace.allowsWorkspaceOperation("filesystem:read"),
-            let cwd = workspace.terminals.first(where: { $0.ref == ref })?.cwd
-              ?? workspace.shell.projects.first(where: { $0.id == project })?.path else { return }
-          let editor = workspace.p.favoriteDraftEditor
-          Task { [weak workspace] in
-            do { try await remote.openTerminalFile(candidates, cwd: cwd, preferredEditor: editor) }
-            catch { workspace?.report(error.localizedDescription) }
-          }
-        }
-      }
-      view.onWebLink = { [weak host] url, external in
-        if let workspace = host?.workspace { workspace.openTerminalWebLink(url, external: external) }
-        else { Outside.open(url) }
-      }
+      linkTerminalFiles(view, ref)
       view.prefixAction = { [weak host] keyName in
         guard let self = host?.workspace, self.selected == key else { return true }
         switch keyName.lowercased() {
@@ -1145,6 +1126,30 @@ extension Workspace {
     }
     bindPane(host, to: key)
     return host
+  }
+
+  func linkTerminalFiles(_ view: TerminalView, _ ref: TerminalRef) {
+    if let remote = server(for: ref.chatID) as? RemoteServer {
+      view.usesLocalDropPaths = facts(for: ref.chatID).destination?.local == true
+      view.resolveDroppedURL = { url in try await remote.uploadTerminalFile(url, threadID: ref.chatID) }
+      view.openFileLink = { [weak self, weak view] candidates in
+        guard let workspace = view?.terminalWorkspace ?? self,
+          workspace.allowsWorkspaceOperation("orchestration:operate"),
+          workspace.allowsWorkspaceOperation("filesystem:read") else { return }
+        let project = workspace.shell.chats.first { $0.id == ref.chatID }?.projectID
+        guard let cwd = workspace.terminals.first(where: { $0.ref == ref })?.cwd
+          ?? workspace.shell.projects.first(where: { $0.id == project })?.path else { return }
+        let editor = workspace.p.favoriteDraftEditor
+        Task { [weak workspace] in
+          do { try await remote.openTerminalFile(candidates, cwd: cwd, preferredEditor: editor) }
+          catch { workspace?.report(error.localizedDescription) }
+        }
+      }
+    }
+    view.onWebLink = { [weak self, weak view] url, external in
+      if let workspace = view?.terminalWorkspace ?? self { workspace.openTerminalWebLink(url, external: external) }
+      else { Outside.open(url) }
+    }
   }
 
   func addTerminalContext(_ text: String, lines: ClosedRange<Int>, from pane: Pane) {
@@ -1562,5 +1567,12 @@ final class TerminalHistoryScroller: NSScroller {
     guard !thumb.isEmpty else { return }
     ink.setFill()
     NSBezierPath(roundedRect: thumb, xRadius: 1.5, yRadius: 1.5).fill()
+  }
+}
+
+extension TerminalView {
+  /// A pane can move to another window after it was made.
+  fileprivate var terminalWorkspace: Workspace? {
+    sequence(first: superview, next: { $0?.superview }).lazy.compactMap { $0 as? Workspace }.first
   }
 }

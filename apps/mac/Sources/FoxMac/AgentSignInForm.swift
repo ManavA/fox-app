@@ -29,7 +29,9 @@
     static let removeKey = "Remove the saved API key of %1$@? This stops its running chats."
     static let changeVendor = "Change your %1$@ key, or pick other models."
     static let asksAgain = "This sign-in asks another question. Open it to answer."
+    static let browser = "Waiting for the browser…"
     static let account = [
+      browser,
       "Other ways to sign in", "Use a terminal", "Sign out", "Change API key…", "Remove API key", "Remove",
       "Couldn’t remove the key. Try again.", "Could not sign out. Try again.", "Change key and models…",
       "Leave empty to keep the saved key", "Couldn’t save the changes. Try again.", "Go subscription", "Pay as you go",

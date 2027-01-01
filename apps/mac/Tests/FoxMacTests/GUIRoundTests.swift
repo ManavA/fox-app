@@ -50,7 +50,7 @@ private func visible(_ view: NSView) -> Bool {
     if visible(workspace.projectMenu), visible(workspace.newTab) {
       #expect(workspace.projectMenu.frame.minX - workspace.newTab.frame.maxX >= 8, "Title bar at \(width)")
     }
-    if Measures.chatInset(for: chat.bounds.width) < 40 && chat.bounds.width < chat.s.column {
+    if Measures.chatInset(for: chat.bounds.width) < Measures.mediumChatGutter && chat.bounds.width < chat.s.column {
       #expect(!descendants(chat.transcript).contains { $0 is TranscriptNavigation && visible($0) }, "Navigation gutter at \(width)")
     }
   }

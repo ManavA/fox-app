@@ -279,6 +279,7 @@ extension Workspace {
     case "Continue on another computer…":
       guard let remote = server as? RemoteServer else { return }
       continueSidebarChat(chats[0], via: remote)
+    case "Open in program", "Continue in Fox view": toggleProgram(of: chats[0].id)
     case "Save as skill…":
       guard let remote = server as? RemoteServer else { return }
       saveChatAsSidebarSkill(chats[0], via: remote)

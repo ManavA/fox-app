@@ -12,6 +12,11 @@ actor SamplePages: PagesHost {
   var empty = false
   var guide = false
   var kept: String?
+  private(set) var held = Set<String>()
+  var head = "aaaaaaaa1111"
+  func hold(_ methods: Set<String>) { held = methods }
+  func push(_ sha: String) { head = sha }
+  private func wait(_ method: String) async throws { while held.contains(method) { try await Task.sleep(for: .milliseconds(10)) } }
   var localFiles = [".env", "data/", "tools/local.db"]
   let lines: Int
 
@@ -27,11 +32,12 @@ actor SamplePages: PagesHost {
 
   func page<T: Decodable & Sendable>(_ method: String, _ input: [String: JSONValue]) async throws -> T {
     log.append((method, input))
+    try await wait(method)
     if let words = refusals[method] { throw FoxClientError.rejected(words) }
     let answer: Any = switch method {
     case "pullRequests.list": Self.pulls(pulls)
     case "pullRequests.listStats": ["stats": [Any]()]
-    case "pullRequests.detail": Self.pull(input["number"])
+    case "pullRequests.detail": Self.pull(input["number"]).merging(["headSha": head]) { $1 }
     case "pullRequests.activity": Self.activity()
     case "pullRequests.diff": ["patch": Self.patch(lines), "truncated": false, "nextCursor": NSNull()]
     case "pullRequests.filesViewed": ["files": [["path": "docs/old.md", "state": "viewed"]], "truncated": false]
@@ -251,6 +257,29 @@ actor SamplePages: PagesHost {
 }
 
 @MainActor @Suite(.serialized) struct PagesTests {
+  @Test(arguments: [640, 900, 1203]) func theTitleStaysClearOfTheSidebarButton(width: Int) async throws {
+    for sidebar in [true, false] {
+      let stage = try await PageStage(size: NSSize(width: width, height: 700)); defer { stage.end() }
+      let w = stage.w
+      w.tabs.sidebar = sidebar
+      w.needsLayout = true
+      for kind in PageKind.allCases {
+        w.openPage(kind)
+        w.layoutSubtreeIfNeeded()
+        let page = try #require(w.page)
+        for view in [page.heading, page.leave] where !view.isHidden {
+          #expect(!page.convert(view.frame, to: w).intersects(w.toggle.frame), "\(kind) \(width) \(sidebar)")
+        }
+        if let folder = ProcessInfo.processInfo.environment["FOX_PARITY_PICTURES"] {
+          let rep = try #require(w.bitmapImageRepForCachingDisplay(in: w.bounds))
+          w.cacheDisplay(in: w.bounds, to: rep)
+          try #require(rep.representation(using: .png, properties: [:]))
+            .write(to: URL(filePath: folder).appending(path: "title-\(kind)-\(width)-\(sidebar ? "open" : "closed").png"))
+        }
+      }
+    }
+  }
+
   @Test func aPageTakesTheChatAreaAndKeepsItsState() async throws {
     let stage = try await PageStage(); defer { stage.end() }
     let w = stage.w, windows = NSApp.windows.count

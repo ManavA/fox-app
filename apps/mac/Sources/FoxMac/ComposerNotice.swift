@@ -34,7 +34,7 @@ extension ChatLimit {
 
 /// What the one line above the message box says.
 struct ChatNotice {
-  enum Kind: String { case unsent, group, signIn, limit, handoff, guest, clash, shared }
+  enum Kind: String { case unsent, group, signIn, limit, handoff, guest, clash, shared, program }
   enum Tone { case calm, clash, failed }
   struct Action {
     let title: String
@@ -282,6 +282,7 @@ extension Conversation {
   var isLeftCopy: Bool { row?.handoff?.state == "departed" }
 
   func refreshNotice() {
+    restoreProgram()
     if notice.superview == nil { addSubview(notice) }
     let before = (notice.isHidden, notice.notice?.face)
     let next = currentNotice()
@@ -315,6 +316,7 @@ extension Conversation {
             self?.refresh()
           }])
     }
+    if let notice = programNotice() { return notice }
     if let notice = signInNotice() { return notice }
     guard let row else { return nil }
     if let limit = row.limit, noticeState.continuedRun != limit.runID { return limitNotice(limit, now: now) }

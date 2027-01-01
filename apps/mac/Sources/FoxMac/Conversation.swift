@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 @MainActor final class Draft {
   var text = ""
   var freshContext = false
+  var showsProgram = false
   var files = [Attachment]()
   var uploadedFiles = [Int: FoxKit.Attachment]()
   var failedUploads = Set<Int>()
@@ -334,6 +335,8 @@ final class Conversation: Surface, NSTextViewDelegate {
   }
   lazy var notice = ComposerNotice(s)
   let noticeState = ChatNoticeState()
+  var program: ChatProgramView?
+  var changingProgram = false
   lazy var dropCover = DropCover(s)
   weak var dropPage: NSView?
   private var textGrowth: CGFloat = 0
@@ -597,6 +600,8 @@ final class Conversation: Surface, NSTextViewDelegate {
     if draft.newChat == nil { Quiet.attach(self) { [weak self] in self.map { $0.isHero ? [] : [$0.draftFolder] } ?? [] } }
     draft.visible = self
   }
+
+  override func accessibilityChildren() -> [Any]? { program.map { [$0] } ?? super.accessibilityChildren() }
 
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
@@ -1163,6 +1168,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       }
     }
     super.layout()
+    program?.frame = bounds
     if let workspace, s.fitColumn(inWindow: workspace.bounds.width) {
       transcript.applyColumn(s)
       awayNotice.applyColumn(s)
@@ -1387,7 +1393,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     composerRequest.isHidden = !hasCard
     if finding {
       let size = Surface.findSize(in: bounds.width)
-      put(findBar, bounds.width - size.width - Measures.findInset, awayBar + Measures.findInset, size.width, size.height)
+      put(findBar, bounds.width - size.width - Measures.findInset, awayBar + Measures.findInset + (program == nil ? 0 : ChatProgramView.bar), size.width, size.height)
       if subviews.last !== findBar { addSubview(findBar, positioned: .above, relativeTo: nil) }
     }
     put(composer, composerX, base, w, h)

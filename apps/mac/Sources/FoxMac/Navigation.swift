@@ -777,6 +777,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   var canMoveChats = false
   var canGroupChats = true
   var canHandOffChats = false
+  var isInProgram: ((Chat) -> Bool)?
   var hasCopyLink = false
   var confirmDelete = true
   var guestShare: ((Chat) -> Void)?
@@ -2326,6 +2327,7 @@ extension SourceList: NSMenuDelegate {
         add("Pop out into window", to: more)
       }
       if canHandOffChats { add("Continue on another computer…", to: more, enabled: canWrite && !running) }
+      if let isInProgram { add(isInProgram(chat) ? "Continue in Fox view" : "Open in program", to: more, enabled: canWrite) }
       if guestShare != nil { add("Share with guest…", to: more, enabled: canWrite) }
       if hasCopyLink, hasLink?(chat) != false { add("Copy link", to: more) }
       addSubmenu("Copy other", copyChatLocation == nil ? ["Chat ID"] : ["Chat ID", "Branch", "Path"], to: more)

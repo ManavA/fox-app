@@ -168,6 +168,11 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     }
   }
 
+  var isAtLatest: Bool {
+    let place = engine.access { $0.scroll(0) }
+    return place.offset + place.len >= place.total
+  }
+
   @objc func jumpToLatest(_ sender: Any?) {
     _ = engine.access { $0.scroll(Int(Int32.max)) }
     clearSelection()
@@ -1390,6 +1395,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     item("Select all", #selector(selectAll(_:)))
     menu.addItem(.separator())
     if onFind != nil { item("Find", #selector(openFind(_:))) }
+    if !isAtLatest { item("Jump to latest", #selector(jumpToLatest(_:))) }
     item("Clear", #selector(clearHistory(_:)), enabled: canWrite())
     if hasRecoverableInput { item("Write message", #selector(writeMessage(_:))) }
     if let places = placeItems?(), !places.isEmpty {

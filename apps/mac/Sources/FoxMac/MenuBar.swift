@@ -17,8 +17,10 @@ enum MenuEntry: ExpressibleByStringLiteral, Sendable {
   static let edit: [MenuEntry] = [
     .system("Undo", "undo:", "z"), .system("Redo", "redo:", "Z"), "-",
     .system("Cut", "cut:", "x"), .system("Copy", "copy:", "c"), .system("Paste", "paste:", "v"),
+    .system("Paste as Text", "pasteAsPlainText:", "v", [.command, .option, .shift]), .system("Delete", "delete:"),
     .system("Select All", "selectAll:", "a"), "-",
-    "Find…", "Find Next", "Find Previous",
+    "Find…", "Find Next", "Find Previous", "-",
+    .sub("Speech", [.system("Start Speaking", "startSpeaking:"), .system("Stop Speaking", "stopSpeaking:")]),
   ]
 
   static let bar: [(title: String, entries: [MenuEntry])] = [
@@ -35,17 +37,17 @@ enum MenuEntry: ExpressibleByStringLiteral, Sendable {
       .sub("Changes", ["Changes", "-"] + ChangesScope.allCases.map { .command("Changes: " + $0.rawValue) }
         + ["-", "Unified Diff", "Side-by-Side Diff", "-", "Changes Actions…"]),
       "Files",
-      .sub("Pages", ["Paired computers", "Pull requests", "Issues", "Project Issues…", "Usage", "FoxDB"]), "-",
+      .sub("Pages", ["Paired computers", "Pull requests", "Issues", "Project Issues…", "Workflows", "Usage", "FoxDB"]), "-",
       "Larger Text", "Smaller Text", "Actual Size",
     ]),
     ("Chat", [
       "Stop", "Next Chat Needing Attention", "-",
-      "Choose Model", "Plan mode", "Attach Files…", "-",
+      "Choose Model", "Plan mode", "Attach Files…", "Open in program", "-",
       "Rename Chat…", "Mark done", "Snooze…", "Archive Chat", "Delete…", "-",
       .sub("Group", ["New Group…", "Add to Group…", "Remove from Group", "-", "Rename Group…", "Dissolve Group", "-",
         "Stop Agent Group…"]),
       .sub("More", ["Choose Thinking", "Dictate or Stop Dictation", "Not done", "Wake", "-", "Chat Outline", "Change Chat Detail", "Keep full history", "Copy Message", "First Message",
-        "Latest Message", "-", "Mark as Read", "Mark as Unread", "Restore Last Archived Chat", "-",
+        "Latest Message", "Previous message", "Next message", "-", "Mark as Read", "Mark as Unread", "Restore Last Archived Chat", "-",
         "Allow Computer Control…", "Turn Off Computer Control", "Stop Computer Control"]),
     ]),
     ("Tab", [
@@ -68,7 +70,7 @@ enum MenuEntry: ExpressibleByStringLiteral, Sendable {
     ("Window", [
       .system("Minimize", "performMiniaturize:", "m"), .system("Zoom", "performZoom:"),
       .system("Enter Full Screen", "toggleFullScreen:", "f", [.command, .control]), "-",
-      "Reopen tabs and panes at launch",
+      "Reopen tabs and panes at launch", "-", .system("Bring All to Front", "arrangeInFront:"),
     ]),
     ("Help", [
       "Keyboard shortcuts", "Set Up Fox…", "-",
@@ -241,8 +243,11 @@ extension Application: NSMenuItemValidation {
     case "Stop": return .init(enabled: chat?.working == true)
     case "Next Chat Needing Attention":
       return .init(enabled: w.shell.chats.contains { $0.status == .needsYou && $0.id != w.current?.id })
-    case "Attach Files…", "Choose Model", "Choose Thinking", "Chat Outline", "Copy Message", "First Message", "Latest Message":
+    case "Attach Files…", "Choose Model", "Choose Thinking", "Chat Outline", "Copy Message", "First Message", "Latest Message",
+      "Previous message", "Next message":
       return .init(enabled: chat != nil)
+    case "Open in program":
+      return .init(enabled: chat != nil, title: NativeStrings.text(chat.map { w.isShownInProgram($0.id) } == true ? "Continue in Fox view" : title))
     case "Rename Chat…", "Archive Chat", "Delete…", "Snooze…", "Mark as Read", "New Group…", "Add to Group…":
       return .init(enabled: !chats.isEmpty)
     case "Mark done": return .init(enabled: chats.contains { $0.settledOverride != "settled" })

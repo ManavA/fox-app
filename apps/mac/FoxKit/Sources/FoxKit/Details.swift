@@ -205,6 +205,7 @@ public struct Provider: Decodable, Sendable {
 
   package var supportsTextGeneration: Bool?
   package var investigatesCheckout: Bool?
+  package var opensInProgram: Bool?
 
   package var acceptsMessages: Bool {
     !models.isEmpty && availability != "unavailable" && installed != false && enabled != false
