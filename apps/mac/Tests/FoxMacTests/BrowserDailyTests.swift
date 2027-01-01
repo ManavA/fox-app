@@ -29,6 +29,10 @@ final class SiteServer: Sendable {
         if path == "/slow" { return held.withLock { $0.append(connection) } }
         var head = "Content-Type: text/html\r\n", body = "<!doctype html><title>Page \(path)</title><h1>Trail map</h1><p>Ridge path</p>"
         switch path {
+        case "/ask": body = "<!doctype html><title>Ask</title><script>while (true) alert(1)</script>"
+        case "/zip":
+          head = "Content-Type: application/zip\r\nContent-Disposition: attachment; filename=\"trails.zip\"\r\n"
+          body = "trail files"
         case "/links":
           body = """
             <!doctype html><title>Links</title><body style='margin:0'>
@@ -239,7 +243,7 @@ final class SiteServer: Sendable {
     defer { site.stop(); stage.window.close() }
     try await stage.load(site.url("/links"))
     let page = try #require(stage.browser.page)
-    _ = try await page.evaluateJavaScript("window.none = window.open('about:blank', 'n', 'width=300,height=300'); 1")
+    #expect(try await page.evaluateJavaScript("window.open('ftp://example.com/', 'n', 'width=300,height=300') === null") as? Bool == true)
     #expect(stage.w.pagePopups.isEmpty)
     _ = try await page.evaluateJavaScript("window.box = window.open('/second', 'sign', 'width=420,height=500'); 1")
     try await until { stage.w.pagePopups.count == 1 }
@@ -578,6 +582,9 @@ final class SiteServer: Sendable {
 }
 
 extension WorkspacePictureServer {
-  func filePage(_ path: String, chat: String) async throws -> String { "/api/assets/key/" + path }
+  func filePage(_ path: String, chat: String) async throws -> String {
+    guard path.hasPrefix("fresh/") else { return "/api/assets/key/" + path }
+    return "/api/assets/key\(FilePages.asked.withLock { $0 += 1; return $0 })/" + path
+  }
 }
 #endif

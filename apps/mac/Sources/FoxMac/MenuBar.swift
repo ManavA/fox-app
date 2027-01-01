@@ -223,6 +223,7 @@ extension Application: NSMenuItemValidation {
   }
 
   func menuState(_ title: String) -> MenuState {
+    if let enabled = popupBrowser?.offers(title) { return .init(enabled: enabled) }
     var state = ownMenuState(title)
     if let command = workspace.commands.first(where: { $0.title == title }), !mayRun(command.group, title) { state.enabled = false }
     return state

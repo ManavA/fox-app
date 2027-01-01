@@ -1984,6 +1984,7 @@ final class Browser: Surface, NSSearchFieldDelegate {
   let recents = BrowserRecents()
   let sound = PageSound()
   private let pageHost = PageHost()
+  private var navigator: PageNavigator?
   private var watches = [NSKeyValueObservation]()
   var loading = false
   var stopped = false { didSet { if stopped != oldValue { showLoading() } } }
@@ -2001,6 +2002,25 @@ final class Browser: Surface, NSSearchFieldDelegate {
   var clearing: Task<Void, Never>?
   var chooseFiles = Browser.chooseWithPanel
   var copyPicture = Browser.copyToPasteboard
+  var saveFile = Browser.saveWithPanel
+  let saveLine = SaveLine()
+  /// How often the page has asked. From the second question on a person can stop them.
+  var questions = 0
+  var quiet = false
+  var leaves = false
+  var leaving: Task<Void, Never>?
+  /// The page that was asked for last, also when it did not answer.
+  var wanted: URL?
+  /// An address that was asked for and is not there yet.
+  var arriving: URL?
+  /// The page that stays out of the list after the person cleared it.
+  var forgotten: URL?
+  var file: PageFile?
+  /// Another page opened this one.
+  private(set) var isChild = false
+  weak var home: Workspace?
+  /// The page comes from another computer through a tunnel. Its address ends with the tunnel.
+  var foreign = false
   #if FOX_STORE
     var allowsChatPreview = false
   #else
@@ -2013,9 +2033,6 @@ final class Browser: Surface, NSSearchFieldDelegate {
     var sendButton: ActionButton?
     var sendToAgent: ((String) -> Void)?
     let picker = PagePointer()
-    private var previewObserver: PreviewObserver?
-    /// The page that was asked for last, also when it did not answer.
-    var wanted: URL?
     var serverWatch: Task<Void, Never>?
     var staleWatch: Task<Void, Never>?
     var keptPlace: CGPoint?
@@ -2055,8 +2072,8 @@ final class Browser: Surface, NSSearchFieldDelegate {
       pageMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: more.bounds.height + 4), in: more)
     }
     reload.isEnabled = false
-    back.run = { [weak self] in self?.page?.goBack() }
-    forward.run = { [weak self] in self?.page?.goForward() }
+    back.run = { [weak self] in self?.step(-1) }
+    forward.run = { [weak self] in self?.step(1) }
     back.isEnabled = false
     forward.isEnabled = false
     findField.placeholderString = NativeStrings.text("Find in Page")
@@ -2130,8 +2147,11 @@ final class Browser: Surface, NSSearchFieldDelegate {
     super.viewDidMoveToWindow()
     if window == nil { servers.reset() } else { needsLayout = true }
   }
-  @objc func loadPage() {
+  @objc func loadPage() { leave { [weak self] in self?.loadAddress() } }
+
+  private func loadAddress() {
     stopped = false
+    if hostWorkspace?.here.destination?.local == false { foreign = true }
     #if FOX_STORE
       guard allowsChatPreview else { return }
       guard let url = webAddress(address.stringValue) else {
@@ -2145,6 +2165,8 @@ final class Browser: Surface, NSSearchFieldDelegate {
       tryAgain.isHidden = true
       page?.isHidden = false
       reload.isEnabled = true
+      wanted = url
+      arriving = url
       page?.load(URLRequest(url: url))
       needsLayout = true
     #else
@@ -2162,20 +2184,41 @@ final class Browser: Surface, NSSearchFieldDelegate {
       page?.isHidden = false
       reload.isEnabled = true
       wanted = url
+      arriving = usesPreviewControls ? url : nil
       page?.load(URLRequest(url: url))
     #endif
   }
   /// A page that another page opened keeps its bond with it, which sign-ins need.
-  func adopt(_ configuration: WKWebViewConfiguration, _ url: URL) -> WKWebView {
+  func adopt(_ configuration: WKWebViewConfiguration, _ url: URL?) -> WKWebView {
+    isChild = true
     let view = startPage(configuration)
-    address.stringValue = url.absoluteString
+    address.stringValue = url?.absoluteString ?? ""
     empty.isHidden = true
     tryAgain.isHidden = true
     reload.isEnabled = true
-    #if !FOX_STORE
-      wanted = url
-    #endif
+    wanted = url
     return view
+  }
+
+  /// Ends the page at once, with its scripts and its sound.
+  func dropPage() {
+    let old = page
+    watches = []
+    sound.reset()
+    #if !FOX_STORE
+      picker.stop()
+      serverWatch?.cancel()
+      staleWatch?.cancel()
+    #endif
+    old?.uiDelegate = nil
+    old?.navigationDelegate = nil
+    old?.removeFromSuperview()
+    navigator = nil
+    page = nil
+    questions = 0
+    quiet = false
+    showLoading()
+    DispatchQueue.main.async { withExtendedLifetime(old) {} }
   }
 
   @discardableResult
@@ -2197,18 +2240,16 @@ final class Browser: Surface, NSSearchFieldDelegate {
     }
     #if !FOX_STORE
       let observer = own ? PreviewObserver() : nil
-      observer?.browser = self
       observer?.configure(settings)
-      previewObserver = observer
+      navigator = observer
+    #else
+      navigator = PageNavigator()
     #endif
+    navigator?.browser = self
     let view = WKWebView(frame: .zero, configuration: settings)
     pageHost.browser = self
     view.uiDelegate = pageHost
-    #if FOX_STORE
-      view.navigationDelegate = pageHost
-    #else
-      view.navigationDelegate = observer
-    #endif
+    view.navigationDelegate = navigator
     let changed: @Sendable () -> Void = { [weak self] in MainActor.assumeIsolated { self?.showLoading() } }
     watches = [
       view.observe(\.isLoading) { _, _ in changed() },

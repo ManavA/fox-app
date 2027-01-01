@@ -815,9 +815,15 @@ import FoxKit
     }
     window.present(over: main)
   }
+  /// A window that a page opened takes the browser keys while it has the keyboard.
+  var popupBrowser: Browser? { (Self.popup() as? PagePopup)?.contentView as? Browser }
+  static func keyPopup() -> NSWindow? { NSApp.keyWindow }
+  static var popup: @MainActor () -> NSWindow? = keyPopup
+
   @objc func command(_ item: NSMenuItem) {
     guard workspace.commands.indices.contains(item.tag) else { return }
     let command = workspace.commands[item.tag]
+    if let browser = popupBrowser, browser.runs(command.title) { return }
     if let event = NSApp.currentEvent, event.type == .keyDown,
       workspace.sharedKeybindings != nil, KeyboardShortcutRows.resolved(workspace.sharedKeybindings).contains(where: {
         workspace.keybindingCommand($0.command) == command.title

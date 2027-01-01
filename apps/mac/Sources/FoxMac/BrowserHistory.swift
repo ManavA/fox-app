@@ -21,8 +21,31 @@ struct BrowserVisit: Codable, Equatable {
   private let save: ([String: [BrowserVisit]]) -> Void
 
   init(_ visits: [String: [BrowserVisit]] = [:], save: @escaping ([String: [BrowserVisit]]) -> Void = { _ in }) {
-    self.visits = visits
+    self.visits = visits.mapValues { list in
+      var seen = Set<String>()
+      return list.compactMap { visit in
+        guard let url = URL(string: visit.url) else { return nil }
+        var visit = visit
+        visit.url = Self.plain(url)
+        return seen.insert(Self.key(visit.url)).inserted ? visit : nil
+      }
+    }
     self.save = save
+    if self.visits != visits { save(self.visits) }
+  }
+
+  static func isNear(_ url: URL) -> Bool {
+    Style.nearbyAddress((url.host ?? "") + (url.port.map { ":\($0)" } ?? "")) != nil
+  }
+
+  /// A query or a fragment of a website can hold a key, so only local pages keep them.
+  static func plain(_ url: URL) -> String {
+    guard !isNear(url), var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url.absoluteString }
+    parts.query = nil
+    parts.fragment = nil
+    parts.user = nil
+    parts.password = nil
+    return parts.string ?? ""
   }
 
   static func kept(live: Bool) -> BrowserHistory {
@@ -40,7 +63,7 @@ struct BrowserVisit: Codable, Equatable {
   }
 
   func add(_ url: URL, title: String?, project: String, at date: Date = .now) {
-    let address = url.absoluteString
+    let address = Self.plain(url)
     guard address.count <= 2048 else { return }
     let key = Self.key(address)
     var list = visits[project] ?? []
@@ -58,6 +81,11 @@ struct BrowserVisit: Codable, Equatable {
   func remove(_ address: String, project: String) {
     visits[project]?.removeAll { $0.url == address }
     if visits[project]?.isEmpty == true { visits[project] = nil }
+    save(visits)
+  }
+
+  func clear() {
+    visits = [:]
     save(visits)
   }
 
@@ -128,7 +156,7 @@ struct BrowserVisit: Codable, Equatable {
 
 extension Browser {
   func showRecents(_ most: Int, force: Bool = false) {
-    guard page == nil, !isPopup, let style = previewStyle, let workspace = hostWorkspace else {
+    guard page == nil, tryAgain.isHidden, !isPopup, let style = previewStyle, let workspace = hostWorkspace else {
       recents.isHidden = true
       return
     }

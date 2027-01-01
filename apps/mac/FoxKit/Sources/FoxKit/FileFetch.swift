@@ -17,9 +17,17 @@ extension ProjectFilesReader {
 }
 
 extension RemoteServer {
+  /// The server does not know a new chat before its first message, only its folder.
+  package func pageResource(_ path: String, chat: String) async -> [String: String] {
+    if let folder = draftFolders.withLock({ $0[chat] }), await link.directory(chat) == nil {
+      return ["_tag": "draft-workspace-file", "cwd": folder, "path": path]
+    }
+    return ["_tag": "workspace-file", "threadId": chat, "path": path]
+  }
+
   package func filePage(_ path: String, chat: String) async throws -> String {
     struct Asset: Decodable, Sendable { let relativeUrl: String }
-    let asset: Asset = try await read("assets.createUrl", ["resource": ["_tag": "workspace-file", "threadId": chat, "path": path]])
+    let asset: Asset = try await read("assets.createUrl", ["resource": pageResource(path, chat: chat)])
     return asset.relativeUrl
   }
 

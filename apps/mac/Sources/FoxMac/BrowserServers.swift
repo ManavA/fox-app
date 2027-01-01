@@ -52,7 +52,7 @@ final class BrowserServers: Surface {
 
 extension Browser {
   var hostWorkspace: Workspace? {
-    sequence(first: self as NSView, next: \.superview).lazy.compactMap { $0 as? PaneView }.first?.workspace
+    sequence(first: self as NSView, next: \.superview).lazy.compactMap { $0 as? PaneView }.first?.workspace ?? home
   }
 
   private var untouched: Bool {
@@ -107,8 +107,8 @@ extension Browser {
     let list = CGFloat(listed) * BrowserServers.rowHeight
     let width = min(listed > 0 ? 320 : 420, bounds.width - 24), x = floor((bounds.width - width) / 2)
     showRecents(Int((room - list - 46 - BrowserRecents.heading) / BrowserRecents.rowHeight))
-    servers.isHidden = page != nil || listed == 0
-    guard page == nil, listed > 0 || !recents.isHidden else { return }
+    servers.isHidden = page != nil || listed == 0 || !tryAgain.isHidden
+    guard page == nil, tryAgain.isHidden, listed > 0 || !recents.isHidden else { return }
     let past = recents.isHidden ? 0 : recents.height + 16
     let words = max(24, ceil(empty.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: bounds.width - 20, height: 400)).height ?? 24))
     let height = past + list + (past > 0 ? words + 6 : 0)

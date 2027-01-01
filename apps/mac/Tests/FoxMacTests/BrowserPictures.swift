@@ -60,6 +60,12 @@
         message: "Give the route a name. Other people see it on the map.", input: "Cedar Ridge")) { _, _ in given = true }
       try await save("prompt")
       stage.browser.dialog?.finish(false)
+      for (scene, lines) in [("again", 1), ("long", 60)] {
+        let text = (1...lines).map { "\($0). Delete this route for everyone? Other people see it on the map." }.joined(separator: "\n")
+        stage.browser.ask(.init(title: NativeStrings.format("Message from %@", "localhost:5173"), message: text, stops: {})) { _, _ in }
+        try await save(scene)
+        stage.browser.dialog?.finish(false)
+      }
       stage.browser.askToClear()
       try await save("clear")
       stage.browser.dialog?.finish(false)
@@ -68,6 +74,11 @@
       for _ in 0..<100 where (stage.browser.page?.estimatedProgress ?? 1) > 0.5 || !stage.browser.loading { try await Task.sleep(for: .milliseconds(20)) }
       try await save("loading")
       stage.browser.stop()
+      stage.browser.open(site.url("/ask"))
+      for _ in 0..<200 where stage.browser.dialog == nil { try await Task.sleep(for: .milliseconds(20)) }
+      stage.browser.stop()
+      for _ in 0..<200 where stage.browser.page != nil { try await Task.sleep(for: .milliseconds(20)) }
+      try await save("trap")
     }
   }
 #endif
