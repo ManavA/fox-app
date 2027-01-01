@@ -205,6 +205,63 @@ private let hook = #"{"id":"hook","title":"Triage","prompt":"Read {{body}}","pro
     }
   }
 
+  @Test func aProjectWithoutGitRunsInItsFolder() async throws {
+    let plain = try value(#"{"refs":[],"isRepo":false}"#)
+    let form = try await ScheduleFormProbe(ScheduleFormProbe.fixture(changes: ["vcs.listRefs": plain]), draft: ScheduleText.examples[0])
+    let place = try form.view("Workspace", NSPopUpButton.self)
+    #expect(place.indexOfSelectedItem == 0 && place.item(at: 1)?.isEnabled == false && place.item(at: 2)?.isEnabled == true)
+    #expect(form.words.contains("This project has no Git repository") && form.found("Base branch") == nil)
+    let sent = try await form.sent()
+    #expect(sent["workspaceStrategy"] == .object(["type": .string("root")]))
+
+    let holder = try ScheduleFormProbe.fixture(changes: ["vcs.listRefs": plain,
+      "workspace.listFolders": value(#"{"folders":[{"name":"app","path":"/sample/trail-map/app","state":"git"}]}"#)])
+    let several = try await ScheduleFormProbe(holder, draft: ScheduleText.examples[0])
+    #expect(try several.view("Workspace", NSPopUpButton.self).indexOfSelectedItem == 1, "A folder that holds repositories can be copied.")
+    #expect(!several.words.contains("This project has no Git repository"))
+
+    let unknown = try ScheduleFormProbe.fixture(changes: ["vcs.listRefs": plain])
+    await unknown.host.failNext("workspace.listFolders")
+    let open = try await ScheduleFormProbe(unknown, draft: ScheduleText.examples[0])
+    #expect(try open.view("Workspace", NSPopUpButton.self).item(at: 1)?.isEnabled == true, "No answer is no reason.")
+  }
+
+  @Test func aSavedTaskSaysThatItCannotMakeItsCopy() async throws {
+    let task = #"{"id":"n","title":"News","prompt":"Read","projectId":"trail-map","enabled":true,"schedule":{"type":"fixed_time","timeOfDay":"09:00"},"workspaceStrategy":{"type":"worktree","baseRef":"main"},"lastRunStatus":"failed","lastRunError":"ERROR"}"#
+    let form = try await ScheduleFormProbe(ScheduleFormProbe.fixture(changes: ["vcs.listRefs": value(#"{"refs":[],"isRepo":false}"#)]), task: task)
+    #expect(try form.view("Workspace", NSPopUpButton.self).indexOfSelectedItem == 1, "The saved choice stays in view.")
+    #expect(form.words.contains("This project has no Git repository, so the task cannot make a folder copy. It runs in the project folder."))
+    #expect(form.found("Base branch") == nil)
+    for (error, words) in [
+      (#"Project \"trail-map\" (/sample/trail-map) is not a Git repository."#, "No folder copy was made: this project has no Git repository."),
+      (#"Base ref \"legend\" does not resolve to a commit in project \"trail-map\" (/sample/trail-map)."#, "No folder copy was made: the branch legend is missing."),
+      ("The agent stopped.", "The agent stopped."),
+    ] {
+      let list = try ScheduleFormProbe.fixture(tasks: [task.replacingOccurrences(of: "ERROR", with: error)])
+      await list.open(.scheduling)
+      #expect(list.texts.contains { $0.contains(words) }, "\(words)")
+    }
+  }
+
+  @Test func theFolderCopyComesBackInAProjectWithGit() async throws {
+    let folder = ScheduleFolder(try value(#"{"type":"worktree","startFromOrigin":true}"#), kept: false, style: Style(Preferences())) {
+      ScheduleFolder.Source(refs: [], copies: $0 != "/plain")
+    }
+    func settle() async throws { try await Task.sleep(for: .milliseconds(30)) }
+    folder.show(.copy, in: "/plain")
+    try await settle()
+    #expect(folder.place == .project && !folder.canCopy)
+    folder.show(folder.place, in: "/git")
+    try await settle()
+    #expect(folder.place == .copy && folder.canCopy)
+    folder.show(.project, in: "/git")
+    folder.show(folder.place, in: "/plain")
+    try await settle()
+    folder.show(folder.place, in: "/git")
+    try await settle()
+    #expect(folder.place == .project, "A choice of the person stays.")
+  }
+
   @Test func aTaskCanUseAnotherFolder() async throws {
     let form = try await ScheduleFormProbe()
     try form.type("Name", "News")

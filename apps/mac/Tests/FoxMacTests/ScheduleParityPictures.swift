@@ -41,6 +41,9 @@ extension DailyPictures {
       try Self.save(form.form, "webhook-task-" + tone)
       let plain = try await ScheduleFormProbe(fixture, draft: ScheduleText.examples[0])
       try Self.save(plain.form, "new-task-" + tone)
+      let bare = try ScheduleFormProbe.fixture(look, changes: ["vcs.listRefs": .object(["refs": .array([]), "isRepo": .bool(false)])])
+      try Self.save(try await ScheduleFormProbe(bare, draft: ScheduleText.examples[0]).form, "no-git-new-" + tone)
+      try Self.save(try await ScheduleFormProbe(bare, task: hook).form, "no-git-saved-" + tone)
       for (read, name) in [(false, "deliveries-"), (true, "delivery-")] {
         let box = SettingsForm(fixture.workspace.s, title: NativeStrings.text("Deliveries") + " · Triage new issues", verb: "Done", language: Self.language)
         let list = WebhookDeliveries("hook", host: fixture.host, style: fixture.workspace.s)

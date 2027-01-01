@@ -1,6 +1,54 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "This project has no Git repository": { "localizations": {
+      "de": { "stringUnit": { "state": "translated", "value": "Dieses Projekt hat kein Git-Repository" } },
+      "es": { "stringUnit": { "state": "translated", "value": "Este proyecto no tiene repositorio Git" } },
+      "fr": { "stringUnit": { "state": "translated", "value": "Ce projet n’a pas de dépôt Git" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "このプロジェクトには Git リポジトリがありません" } },
+      "ko": { "stringUnit": { "state": "translated", "value": "이 프로젝트에는 Git 저장소가 없습니다" } },
+      "pl": { "stringUnit": { "state": "translated", "value": "Ten projekt nie ma repozytorium Git" } },
+      "pt-BR": { "stringUnit": { "state": "translated", "value": "Este projeto não tem repositório Git" } },
+      "ru": { "stringUnit": { "state": "translated", "value": "В этом проекте нет репозитория Git" } },
+      "sv": { "stringUnit": { "state": "translated", "value": "Det här projektet har inget Git-repo" } },
+      "zh": { "stringUnit": { "state": "translated", "value": "此项目没有 Git 仓库" } }
+    } },
+    "This project has no Git repository, so the task cannot make a folder copy. It runs in the project folder.": { "localizations": {
+      "de": { "stringUnit": { "state": "translated", "value": "Dieses Projekt hat kein Git-Repository, daher kann die Aufgabe keine Ordnerkopie anlegen. Sie läuft im Projektordner." } },
+      "es": { "stringUnit": { "state": "translated", "value": "Este proyecto no tiene repositorio Git, así que la tarea no puede crear una copia de la carpeta. Se ejecuta en la carpeta del proyecto." } },
+      "fr": { "stringUnit": { "state": "translated", "value": "Ce projet n’a pas de dépôt Git, la tâche ne peut donc pas créer de copie du dossier. Elle s’exécute dans le dossier du projet." } },
+      "ja": { "stringUnit": { "state": "translated", "value": "このプロジェクトには Git リポジトリがないため、タスクはフォルダのコピーを作成できません。プロジェクトフォルダで実行されます。" } },
+      "ko": { "stringUnit": { "state": "translated", "value": "이 프로젝트에는 Git 저장소가 없어 작업이 폴더 사본을 만들 수 없습니다. 프로젝트 폴더에서 실행됩니다." } },
+      "pl": { "stringUnit": { "state": "translated", "value": "Ten projekt nie ma repozytorium Git, więc zadanie nie może utworzyć kopii folderu. Działa w folderze projektu." } },
+      "pt-BR": { "stringUnit": { "state": "translated", "value": "Este projeto não tem repositório Git, então a tarefa não pode criar uma cópia da pasta. Ela é executada na pasta do projeto." } },
+      "ru": { "stringUnit": { "state": "translated", "value": "В этом проекте нет репозитория Git, поэтому задача не может создать копию папки. Она выполняется в папке проекта." } },
+      "sv": { "stringUnit": { "state": "translated", "value": "Det här projektet har inget Git-repo, så uppgiften kan inte skapa en mappkopia. Den körs i projektmappen." } },
+      "zh": { "stringUnit": { "state": "translated", "value": "此项目没有 Git 仓库，因此任务无法创建文件夹副本，会在项目文件夹中运行。" } }
+    } },
+    "No folder copy was made: this project has no Git repository.": { "localizations": {
+      "de": { "stringUnit": { "state": "translated", "value": "Keine Ordnerkopie angelegt: Dieses Projekt hat kein Git-Repository." } },
+      "es": { "stringUnit": { "state": "translated", "value": "No se creó la copia de la carpeta: este proyecto no tiene repositorio Git." } },
+      "fr": { "stringUnit": { "state": "translated", "value": "Aucune copie du dossier n’a été créée : ce projet n’a pas de dépôt Git." } },
+      "ja": { "stringUnit": { "state": "translated", "value": "フォルダのコピーは作成されませんでした: このプロジェクトには Git リポジトリがありません。" } },
+      "ko": { "stringUnit": { "state": "translated", "value": "폴더 사본을 만들지 못했습니다: 이 프로젝트에는 Git 저장소가 없습니다." } },
+      "pl": { "stringUnit": { "state": "translated", "value": "Nie utworzono kopii folderu: ten projekt nie ma repozytorium Git." } },
+      "pt-BR": { "stringUnit": { "state": "translated", "value": "A cópia da pasta não foi criada: este projeto não tem repositório Git." } },
+      "ru": { "stringUnit": { "state": "translated", "value": "Копия папки не создана: в этом проекте нет репозитория Git." } },
+      "sv": { "stringUnit": { "state": "translated", "value": "Ingen mappkopia skapades: det här projektet har inget Git-repo." } },
+      "zh": { "stringUnit": { "state": "translated", "value": "未创建文件夹副本：此项目没有 Git 仓库。" } }
+    } },
+    "No folder copy was made: the branch %1$@ is missing.": { "localizations": {
+      "de": { "stringUnit": { "state": "translated", "value": "Keine Ordnerkopie angelegt: Der Branch %1$@ fehlt." } },
+      "es": { "stringUnit": { "state": "translated", "value": "No se creó la copia de la carpeta: falta la rama %1$@." } },
+      "fr": { "stringUnit": { "state": "translated", "value": "Aucune copie du dossier n’a été créée : la branche %1$@ est introuvable." } },
+      "ja": { "stringUnit": { "state": "translated", "value": "フォルダのコピーは作成されませんでした: ブランチ %1$@ が見つかりません。" } },
+      "ko": { "stringUnit": { "state": "translated", "value": "폴더 사본을 만들지 못했습니다: %1$@ 브랜치가 없습니다." } },
+      "pl": { "stringUnit": { "state": "translated", "value": "Nie utworzono kopii folderu: brakuje gałęzi %1$@." } },
+      "pt-BR": { "stringUnit": { "state": "translated", "value": "A cópia da pasta não foi criada: o branch %1$@ não existe." } },
+      "ru": { "stringUnit": { "state": "translated", "value": "Копия папки не создана: ветка %1$@ не найдена." } },
+      "sv": { "stringUnit": { "state": "translated", "value": "Ingen mappkopia skapades: grenen %1$@ saknas." } },
+      "zh": { "stringUnit": { "state": "translated", "value": "未创建文件夹副本：找不到分支 %1$@。" } }
+    } },
     "Add filter": { "localizations": {
       "de": { "stringUnit": { "state": "translated", "value": "Filter hinzufügen" } },
       "es": { "stringUnit": { "state": "translated", "value": "Añadir filtro" } },

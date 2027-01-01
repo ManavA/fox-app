@@ -40,9 +40,20 @@ final class FormPicker: ActionButton {
 /// Where the folder of a task comes from: the base branch of a new copy, or the path of a folder.
 final class ScheduleFolder: FormRows {
   enum Place: Int { case project, copy, other }
+  /// `copies` is false when neither the project nor a folder in it is a Git repository, and nil without an answer.
+  struct Source {
+    var refs: [Branch]
+    var copies: Bool?
+  }
+  private(set) var canCopy = true
+  var learned: () -> Void = {}
+  /// The saved choice stays in view, also when the project has no Git repository.
+  private var kept: Bool
+  private var steppedAside = false
+  private var reason: NSTextField?
   private let branch: FormPicker
   private(set) lazy var path = field("Folder path", hint: "/path/to/checkout")
-  private let load: (String) async throws -> [Branch]
+  private let load: (String) async throws -> Source
   private var refs: DraftBranches = .loading
   private var task: Task<Void, Never>?
   private var popover: NSPopover?
@@ -51,14 +62,16 @@ final class ScheduleFolder: FormRows {
   private(set) var place = Place.project
   var startsFromRemote = true
 
-  init(_ strategy: JSONValue?, style: Style, load: @escaping (String) async throws -> [Branch]) {
+  init(_ strategy: JSONValue?, kept: Bool, style: Style, load: @escaping (String) async throws -> Source) {
     branch = FormPicker("Base branch", style: style)
     self.load = load
+    self.kept = kept
     super.init(style)
-    row("Base branch", branch) { [weak self] in self?.place == .copy }
+    row("Base branch", branch) { [weak self] in self.map { $0.place == .copy && $0.canCopy } == true }
     row("Folder path", path) { [weak self] in self?.place == .other }
+    reason = note()
     branch.run = { [weak self] in self?.choose() }
-    restore(strategy)
+    restore(strategy, kept: kept)
   }
   required init?(coder: NSCoder) { fatalError() }
   deinit { task?.cancel() }
@@ -71,7 +84,9 @@ final class ScheduleFolder: FormRows {
     }
   }
 
-  func restore(_ strategy: JSONValue?) {
+  func restore(_ strategy: JSONValue?, kept: Bool) {
+    self.kept = kept
+    steppedAside = false
     base = strategy?["baseRef"]?.string
     startsFromRemote = Self.place(strategy) == .copy ? strategy?["startFromOrigin"]?.bool ?? false : true
     path.stringValue = strategy?["worktreePath"]?.string ?? ""
@@ -79,30 +94,52 @@ final class ScheduleFolder: FormRows {
   }
 
   func forget() {
+    kept = false
     base = nil
     path.stringValue = ""
   }
 
   func show(_ place: Place, in folder: String) {
-    self.place = place
-    if folder != self.folder {
+    let moved = folder != self.folder
+    self.place = steppedAside && moved ? .copy : place
+    steppedAside = false
+    if moved {
       self.folder = folder
       task?.cancel()
       task = nil
       refs = .loading
+      canCopy = true
     }
-    if place == .copy, task == nil, !folder.isEmpty { read() }
+    if task == nil, !folder.isEmpty { read() }
+    settle()
+  }
+
+  private func settle() {
+    if !canCopy, place == .copy, !kept {
+      place = .project
+      steppedAside = true
+    }
+    reason?.stringValue = canCopy ? "" : NativeStrings.text(place == .copy
+      ? "This project has no Git repository, so the task cannot make a folder copy. It runs in the project folder."
+      : "This project has no Git repository")
     name()
     refresh()
+    learned()
   }
 
   private func read() {
     task = Task { [weak self, load, folder] in
       let found: DraftBranches
-      do { found = .ready(try await load(folder)) } catch { found = .failed(error.localizedDescription) }
+      var copies: Bool?
+      do {
+        let source = try await load(folder)
+        found = .ready(source.refs)
+        copies = source.copies
+      } catch { found = .failed(error.localizedDescription) }
       guard let self, !Task.isCancelled else { return }
       refs = found
-      name()
+      canCopy = copies != false
+      settle()
       (popover?.contentViewController as? DraftBranchPicker)?.update(current: nil, state: listed)
     }
   }

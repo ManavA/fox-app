@@ -598,7 +598,7 @@ extension Settings {
       rows.item(title, [NativeStrings.text(ScheduleText.timing(task["schedule"] ?? .null)), project].compactMap { $0 }.joined(separator: " · "),
         details: [!on ? "Paused" : webhook ? "Listening" : next.map { NativeStrings.format("Next run %@", $0) } ?? "Not scheduled",
           state.map { last == nil ? $0 : NativeStrings.format($0 + " %@", last!) } ?? "Never run",
-          task["blockedByPolicy"]?.string ?? task["lastRunError"]?.string].compactMap { $0 },
+          task["blockedByPolicy"]?.string ?? task["lastRunError"]?.string.map(ScheduleText.failure)].compactMap { $0 },
         controls: controls)
     }
     guard tasks.isEmpty else { return }
@@ -662,9 +662,14 @@ extension Settings {
     let place = picker("Workspace", ["Use the project folder", "Create a new folder copy", "Use another folder"],
       ScheduleFolder.place(strategy).rawValue)
     let server = target.host
-    let folder = ScheduleFolder(strategy, style: workspace.s) { path in
+    let folder = ScheduleFolder(strategy, kept: task != nil, style: workspace.s) { path in
       let answer = try await server?.projectSettingsRequest("vcs.listRefs", ["cwd": .string(path)])
-      return answer?["refs"]?.decode([Branch].self) ?? []
+      let refs = answer?["refs"]?.decode([Branch].self) ?? []
+      guard answer?["isRepo"] == .bool(false), let id = projects.first(where: { $0.path == path })?.id else {
+        return ScheduleFolder.Source(refs: refs)
+      }
+      let inside = try? await server?.projectSettingsRequest("workspace.listFolders", ["projectId": .string(id)])
+      return ScheduleFolder.Source(refs: refs, copies: inside.map { $0["folders"]?.elements.contains { $0["state"] == .string("git") } == true })
     }
     func stack(_ rows: FormRows) {
       form.block(rows, height: rows.wanted)
@@ -711,6 +716,16 @@ extension Settings {
       guard let place, let project else { return }
       folder?.show(ScheduleFolder.Place(rawValue: place.indexOfSelectedItem) ?? .project, in: projects[project.indexOfSelectedItem].path)
     }
+    place.autoenablesItems = false
+    let style = workspace.s
+    folder.learned = { [weak folder, weak place] in
+      guard let folder, let place, let copy = place.item(at: ScheduleFolder.Place.copy.rawValue) else { return }
+      copy.isEnabled = folder.canCopy
+      copy.attributedTitle = NSAttributedString(string: copy.title, attributes: [
+        .font: style.settingsRowFont, .foregroundColor: folder.canCopy ? style.text : style.muted])
+      place.selectItem(at: folder.place.rawValue)
+      place.needsDisplay = true
+    }
     folder.show(folder.place, in: first.path)
     var current = first.id
     project.choose = { [weak folder, weak place, weak project, weak destination] _ in
@@ -720,13 +735,11 @@ extension Settings {
       let home = next.id == task?["projectId"]?.string
       let bound = destination?.thread != nil
       destination?.move(to: next.id, saved: home)
-      if home { folder.restore(strategy) } else {
+      if home { folder.restore(strategy, kept: true) } else {
         folder.forget()
         if bound, folder.place == .project { folder.show(.copy, in: next.path) }
       }
       folder.show(folder.place, in: next.path)
-      place.selectItem(at: folder.place.rawValue)
-      place.needsDisplay = true
     }
     options.run = { [weak host = target.host as AnyObject?] input in
       guard let host = host as? any ProjectSettingsHost else { throw FoxClientError.disconnected }
@@ -1317,6 +1330,17 @@ enum ScheduleText {
     Example(title: "Watch flaky tests", prompt: "Rerun the flaky suite and report tests that failed twice.",
       schedule: .object(["type": .string("interval"), "everyMs": .number(21_600_000)])),
   ]
+
+  /// The server names a missing folder copy with the folder and a technical word.
+  @MainActor static func failure(_ error: String) -> String {
+    if error.wholeMatch(of: #/Project ".*" \(.*\) is not a Git repository\./#) != nil {
+      return NativeStrings.text("No folder copy was made: this project has no Git repository.")
+    }
+    if let match = error.wholeMatch(of: #/Base ref "(.*?)" does not resolve to a commit in project .*/#) {
+      return said("No folder copy was made: the branch %1$@ is missing.", String(match.output.1))
+    }
+    return error
+  }
 
   static func base(_ refs: [JSONValue]) -> String {
     let names = refs.compactMap { $0["name"]?.string }
