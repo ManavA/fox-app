@@ -1106,6 +1106,7 @@ enum FirstRunMeasures {
     super.init(frame: .zero)
     stringValue = title
     self.font = font
+    alignment = .center
     textColor = color
     isEditable = false
     isSelectable = false
