@@ -19,8 +19,8 @@ struct SuperAgentState: Equatable {
   var hint: String? {
     if asking { return "Answer the question that Fox shows on this computer." }
     if waiting { return "Waiting for you in System Settings" }
-    if on && untilQuit { return "It turns off when Fox closes. This computer cannot keep it on safely." }
     if let message { return message }
+    if on && untilQuit { return "It turns off when Fox closes. This computer cannot keep it on safely." }
     if usable || !known { return nil }
     if managed { return "Your organization does not allow Full access." }
     if here == true { return "Quit Fox, choose Stop everything, then open it again." }

@@ -673,7 +673,9 @@ enum FirstRunMeasures {
       })
       permissionCard = card
       showPermissions(popping: false)
-      return card
+      let scroll = FirstRunScroll(card)
+      list = scroll
+      return scroll
     }
 
     private func showPermissions(popping: Bool) {
@@ -1009,9 +1011,9 @@ enum FirstRunMeasures {
       // The buttons matter more than the picture when the window is low.
       if step == .permissions, let topPicture {
         topPicture.isHidden = false
-        topPicture.isHidden = group.fittingSize.height > bounds.height - 2 * M.underButtons
+        topPicture.isHidden = group.fittingSize.height + (list?.hiddenHeight ?? 0) > bounds.height - 2 * M.edge
       }
-      func rest(_ part: CGFloat) -> CGFloat { bounds.height - 2 * M.dotRoom - group.fittingSize.height + part }
+      func rest(_ part: CGFloat) -> CGFloat { bounds.height - 2 * (step == .permissions ? M.edge : M.dotRoom) - group.fittingSize.height + part }
       if let list { list.fit(rest(list.shownHeight)) }
       if let height = terminalHeight { height.constant = min(M.terminal, max(160, rest(height.constant))) }
       dots.isHidden = group.fittingSize.height + 2 * M.dotRoom > bounds.height + 1

@@ -281,17 +281,20 @@ extension Settings {
   #if !FOX_STORE
     private func openRoutes(_ host: HostPage, _ app: Application) {
       let shared = app.sharedRoutes
-      for (title, route, on) in [("Devices on your network can reach Fox", PhoneSheet.Route.local, shared.local),
-        ("Your Tailscale devices can reach Fox", .anywhere, shared.tailscale)] where on {
-        host.rows.item(title, "Only devices you pair get in. Turning this off restarts Fox’s server.", controls: [
+      for (title, route, on) in [("Fox is open to your network", PhoneSheet.Route.local, shared.local),
+        ("Fox is open to your Tailscale devices", .anywhere, shared.tailscale)] where on {
+        let closing = app.closingRoutes.contains(route)
+        host.rows.item(title, "Only devices you pair get in. Turning this off restarts Fox’s server.", controls: closing ? [] : [
           host.button("Turn off", for: title, enabled: host.can("access:write")) { [weak self, weak app] in
             Task {
               do { try await app?.closePhoneRoute?(route) } catch {
                 self?.workspace.report(error.localizedDescription)
               }
             }
+            Task { self?.redrawHostPage() }
           },
-        ])
+        ], status: closing ? "Turns off as soon as no agent is working." : app.movedPort
+          ? "Another program took Fox’s usual port. Phones paired before connect again once it is free and Fox restarts." : nil)
       }
     }
   #endif

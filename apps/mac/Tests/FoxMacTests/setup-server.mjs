@@ -146,6 +146,10 @@ sockets.on("connection", (connection) => {
           verificationUri: "https://example.test",
           expiresAt: 0,
         });
+      case "superAgent.turnOn":
+        // A person who reads the whole question.
+        setTimeout(() => exit(id, { on: true, availability: "ready" }), 32_000);
+        return;
       case "sourceControl.signInWait":
         github = payload.provider === "github" && payload.host === "github.com";
         return exit(id, {});

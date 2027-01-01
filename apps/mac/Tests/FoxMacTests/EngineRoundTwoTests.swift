@@ -155,6 +155,7 @@
       if case .ready = state { break }
       if case .failed = state { throw FoxClientError.disconnected }
     }
+    if ProcessInfo.processInfo.environment["FOX_SLOW_TESTS"] != nil { try await server.setMacSuperAgent(true) }
     var updates = server.setupAgents().makeAsyncIterator()
     let rows = try #require(try await updates.next())
     let codex = try #require(rows.first)

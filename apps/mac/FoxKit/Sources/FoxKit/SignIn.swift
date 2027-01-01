@@ -14,8 +14,8 @@ package struct ClientIdentity: Equatable, Sendable {
       os: "iOS", userAgent: "Fox/\(app) (\(model); iOS \(system))")
   }
 
-  package static func mac(system: String, app: String) -> Self {
-    Self(label: "Fox on this Mac", deviceType: "desktop", os: "macOS", userAgent: "Fox/\(app) (Macintosh; macOS \(system))")
+  package static func mac(name: String, system: String, app: String) -> Self {
+    Self(label: "Fox on " + (name.isEmpty ? "a Mac" : name), deviceType: "desktop", os: "macOS", userAgent: "Fox/\(app) (Macintosh; macOS \(system))")
   }
 
   @MainActor package static var current: Self {
@@ -26,7 +26,7 @@ package struct ClientIdentity: Equatable, Sendable {
         system: device.systemVersion, app: app)
     #else
       let system = ProcessInfo.processInfo.operatingSystemVersion
-      return mac(system: "\(system.majorVersion).\(system.minorVersion)", app: app)
+      return mac(name: Host.current().localizedName ?? "", system: "\(system.majorVersion).\(system.minorVersion)", app: app)
     #endif
   }
 }

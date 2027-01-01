@@ -57,11 +57,9 @@
         allowed = false
         stop()
       case "forgetSuperAgent":
-        superApproval?.cancel()
-        superApproval = nil
-        superAgent = false
-        if let kept = ports.superAgent { Task { await kept.forget() } }
-        stop()
+        let kept = ports.superAgent
+        endSuperAgent()
+        Task { await kept?.forget() }
       case "helpWithPermission":
         ports.openPermissions()
       case "showIndicator":
@@ -120,6 +118,15 @@
         answer(superAgent: superAgent, ask: true, approved: approved)
       }
       if superAgent { superApproval = task } else { approval = task }
+    }
+
+    func endSuperAgent() {
+      let asking = superApproval != nil
+      superApproval?.cancel()
+      superApproval = nil
+      superAgent = false
+      answer(superAgent: true, ask: asking, approved: false)
+      stop()
     }
 
     func readSuperAgent() {
@@ -190,6 +197,8 @@
       self.helper = helper
       self.superAgent = superAgent
     }
+
+    func endSuperAgent() { session?.endSuperAgent() }
 
     func allowFromPage(_ yes: ControlYes) { session?.allowFromPage(yes) }
 

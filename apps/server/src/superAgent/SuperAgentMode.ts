@@ -110,7 +110,7 @@ export const make = Effect.gen(function* () {
       yield* desktop.send({ type: "forgetSuperAgent" });
       return;
     }
-    if (event.on && turnedOff) {
+    if (event.on && event.asked) {
       turnedOff = false;
       yield* fileSystem
         .remove(offNote, { force: true })

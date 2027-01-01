@@ -455,7 +455,9 @@ extension RemoteServer {
   }
 
   package func setMacSuperAgent(_ enabled: Bool) async throws {
-    try await link.call(enabled ? "superAgent.turnOn" : "superAgent.turnOff", [String: String]())
+    // Turning on waits for the person, who reads a long question and then touches the sensor.
+    _ = try await link.response(enabled ? "superAgent.turnOn" : "superAgent.turnOff", [String: String](),
+      timeout: enabled ? .seconds(3600) : .seconds(30))
   }
 
   private static let githubInput = ["provider": "github", "host": "github.com"]

@@ -217,6 +217,27 @@ import SwiftUI
     #expect(!allViews(page).contains { $0.accessibilityLabel()?.hasSuffix(": Allowed") == true && !$0.isHiddenOrHasHiddenAncestor })
   }
 
+  @Test(arguments: ["en", "de", "fr", "ru"]) @MainActor func continueStaysInTheSmallestWindow(_ language: String) throws {
+    NativeStrings.choice = language
+    defer { NativeStrings.choice = nil }
+    let (page, _, _) = try setupPage(.permissions)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 530), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    window.contentView = page
+    page.showPermissionPreview(system: .init(majorVersion: 27, minorVersion: 3, patchVersion: 1),
+      superAgent: .init(on: true, available: true, untilQuit: true, here: true))
+    for _ in 0..<4 { page.needsLayout = true; page.layoutSubtreeIfNeeded() }
+    let go = try #require(allViews(page).compactMap { $0 as? SoftButton }.first { $0.title.hasPrefix(NativeStrings.text("Continue")) })
+    let place = go.convert(go.bounds, to: nil)
+    #expect(place.minY >= 8 && place.maxY <= 530)
+    let hint = NativeStrings.text("It turns off when Fox closes. This computer cannot keep it on safely.")
+    let label = try #require(allViews(page).compactMap { $0 as? NSTextField }.first { $0.stringValue == hint })
+    let needed = NSAttributedString(string: hint, attributes: [.font: try #require(label.font)])
+      .boundingRect(with: NSSize(width: label.bounds.width, height: 1000), options: .usesLineFragmentOrigin)
+    #expect(needed.height <= label.bounds.height + 2)
+  }
+
   @Test @MainActor func thePhoneSheetOpensOverThisPage() throws {
     let (page, _, _) = try setupPage(.phone)
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 640), styleMask: [.titled], backing: .buffered, defer: false)

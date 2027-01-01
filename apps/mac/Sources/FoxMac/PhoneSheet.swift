@@ -17,14 +17,16 @@ extension RemoteServer: PhonePairingHost {
     let sessions = clients.filter {
       $0["current"]?.bool != true && $0["pairedComputer"]?.bool != true
     }
+    var waiting = Set<String>()
     let devices = sessions.compactMap { session -> (id: String, name: String)? in
       guard let id = session["sessionId"]?.string else { return nil }
       let client = session["client"]
       let system = [client?["os"]?.string, client?["browser"]?.string].compactMap { $0 }.joined(separator: " · ")
+      if session["connected"]?.bool == false { waiting.insert(id) }
       return (id, client?["label"]?.string ?? (system.isEmpty ? session["subject"]?.string ?? id : system))
     }
     let codes: [JSONValue] = snapshot?["pairingLinks"]?.elements ?? []
-    return PhoneDevices(devices: devices, openCodes: Set(codes.compactMap { $0["id"]?.string }))
+    return PhoneDevices(devices: devices, openCodes: Set(codes.compactMap { $0["id"]?.string }), waiting: waiting)
   }
 }
 
@@ -34,6 +36,8 @@ struct PhoneRoutes {
   var local: () -> URL? = { nil }
   var openLocal: (() async throws -> Void)?
   var openTailscale: ((Int?) async throws -> Void)?
+  /// A phone keeps the address of now.
+  var paired: (() -> Void)?
 }
 
 @MainActor
@@ -53,7 +57,8 @@ final class PhoneSheet {
   private var codeBase: URL?
   private var asking = false, restarting = false
   private var problem: String?
-  private var connected: String?
+  private var device: PhoneDevices.Device?
+  private var connected: Bool { device?.connected == true }
   private var before: Set<String>?
   private weak var countdown: NSTextField?
   private var tasks: [Task<Void, Never>] = []
@@ -100,7 +105,13 @@ final class PhoneSheet {
   }
 
   func step(_ second: Int, now: Date = .now) async {
-    guard connected == nil else { return }
+    guard !connected else { return }
+    if let waiting = device {
+      if second % 2 == 1, let now = try? await host.phoneDevices().devices.first(where: { $0.id == waiting.id }), now.connected {
+        show(now)
+      }
+      return
+    }
     if before == nil { before = (try? await host.phoneDevices()).map { Set($0.devices.map(\.id)) } }
     if second % 3 == 0, routes.local() == nil || route == .anywhere {
       let next = try? await host.phoneAlertsSetup()
@@ -110,19 +121,32 @@ final class PhoneSheet {
         render()
       }
     }
-    if let code, code.expires <= now { drop() }
-    if code == nil { await ask(now) }
-    if second % 2 == 1, let code, let before, let list = try? await host.phoneDevices(),
-      !list.openCodes.contains(code.id), let device = list.devices.first(where: { !before.contains($0.id) }) {
-      connected = device.name
-      self.code = nil
-      render()
-      NSAccessibility.post(element: dialog.panel, notification: .announcementRequested, userInfo: [
-        .announcement: NativeStrings.format("%@ is connected", device.name), .priority: NSAccessibilityPriorityLevel.high.rawValue,
-      ])
-      return
+    if let code, code.expires <= now {
+      if await wasUsed(code) { return }
+      drop()
     }
+    if code == nil { await ask(now) }
+    if second % 2 == 1, let code, await wasUsed(code) { return }
     count(now)
+  }
+
+  /// The code is gone from the server before it expires when a device used it.
+  private func wasUsed(_ code: PhoneCode) async -> Bool {
+    guard let before, let list = try? await host.phoneDevices(), !list.openCodes.contains(code.id),
+      let device = list.devices.first(where: { !before.contains($0.id) }) else { return false }
+    self.code = nil
+    routes.paired?()
+    show(device)
+    return true
+  }
+
+  private func show(_ next: PhoneDevices.Device) {
+    device = next
+    render()
+    NSAccessibility.post(element: dialog.panel, notification: .announcementRequested, userInfo: [
+      .announcement: NativeStrings.format(next.connected ? "%@ is connected" : "%@ is paired", next.name),
+      .priority: NSAccessibilityPriorityLevel.high.rawValue,
+    ])
   }
 
   private var tailscale: URL? {
@@ -167,17 +191,25 @@ final class PhoneSheet {
   }
 
   private func change() {
-    drop()
+    let old = code
+    code = nil
     problem = nil
     render()
-    tasks.append(Task { [weak self] in await self?.step(0) })
+    tasks.append(Task { [weak self, host] in
+      if let old {
+        if await self?.wasUsed(old) == true { return }
+        try? await host.closePhonePairingLink(old.id)
+      }
+      await self?.step(0)
+    })
   }
 
   func render() {
     dialog.clear()
-    if let connected {
-      dialog.icon("checkmark", .green)
-      dialog.note(NativeStrings.format("%@ is connected", connected), heading: true)
+    if let device {
+      dialog.icon(device.connected ? "checkmark" : "iphone", device.connected ? .green : .teal)
+      dialog.note(NativeStrings.format(device.connected ? "%@ is connected" : "%@ is paired", device.name), heading: true)
+      if !device.connected { dialog.note("Waiting for it to connect. Keep Fox open on it.") }
       dialog.note("You can remove it at any time in Settings, under Sharing & access.")
       if let alerts {
         dialog.button("Set up alerts", footer: true) { [weak self] in
@@ -351,7 +383,7 @@ extension Workspace {
       return PhoneRoutes(local: { outside })
     #else
       return PhoneRoutes(local: { [weak app] in app?.phoneNetworkURL?() ?? outside },
-        openLocal: app?.allowPhoneNetwork, openTailscale: app?.allowPhoneTailscale)
+        openLocal: app?.allowPhoneNetwork, openTailscale: app?.allowPhoneTailscale, paired: app?.phonePaired)
     #endif
   }
 }

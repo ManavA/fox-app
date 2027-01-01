@@ -51,6 +51,9 @@ import AppKit
 
   required init?(coder: NSCoder) { fatalError() }
 
+  /// How much taller the page is with all of it shown.
+  var hiddenHeight: CGFloat { min(ceil(content.fittingSize.height), cap) - height.constant }
+
   func fit(_ room: CGFloat) {
     let value = min(ceil(content.fittingSize.height), cap, max(88, floor(room)))
     if height.constant != value { height.constant = value }
@@ -118,7 +121,8 @@ import AppKit
   init(_ style: Style, symbol: String, hue: SoftHue, name: String, reason text: String, trailing: NSView) {
     standard = text
     self.trailing = trailing
-    reason = style.softLabel(text, 11, muted: true)
+    reason = style.softLabel(text, 11, muted: true, wraps: true)
+    reason.maximumNumberOfLines = 2
     super.init(frame: .zero)
     let title = style.softLabel(name, 13, .medium)
     sign.tint = style.accent

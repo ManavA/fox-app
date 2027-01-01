@@ -24,7 +24,7 @@
     }()
     let permissions = EnginePermissions()
     private var resuming: Task<Void, Never>?
-    var forgetSuperAgent: (@MainActor () async -> Void)?
+    var forgetSuperAgent: (@MainActor () async throws -> Void)?
     lazy var superAgent = superAgentFlow()
 
     private func superAgentFlow() -> SuperAgentFlow {
@@ -39,7 +39,8 @@
           (NSApp.keyWindow ?? self?.controller?.main)?.makeKeyAndOrderFront(nil)
         },
         canAsk: { [weak self] in self?.hasComputerChannel == true },
-        forget: { [weak self] in await self?.forgetSuperAgent?() }))
+        forget: { [weak self] in try await self?.forgetSuperAgent?() },
+        keepWish: { [permissions] in permissions.keepWish($0) }))
       permissions.onWalk = { [weak flow] id in
         if let id { flow?.cardMoved(to: id) } else { flow?.cardEnded() }
       }

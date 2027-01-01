@@ -581,6 +581,7 @@ import Testing
     #expect(SuperAgentState(managed: true).hint == "Your organization does not allow Full access.")
     #expect(SuperAgentState(here: true).hint == "Quit Fox, choose Stop everything, then open it again.")
     #expect(SuperAgentState(available: true, waiting: true).hint == "Waiting for you in System Settings")
+    #expect(SuperAgentState(on: true, untilQuit: true, message: "No connection").hint == "No connection")
     #expect(SuperAgentState(available: true, asking: true).hint == "Answer the question that Fox shows on this computer.")
     #if !FOX_STORE_ENGINE
     let (window, _, chat) = try make()

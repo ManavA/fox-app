@@ -633,7 +633,14 @@ final class Workspace: Surface {
       return row
     }()
     var superAgentOn = false { didSet { if superAgentOn != oldValue { needsLayout = true } } }
-    lazy var superAgentRow = SuperAgentPill(s) { [weak self] in self?.owner?.root.localSetup?.superAgent.set(false) }
+    lazy var superAgentRow = SuperAgentPill(s) { [weak self] in
+      guard let flow = self?.owner?.root.localSetup?.superAgent else { return }
+      flow.set(false)
+      Task { @MainActor in
+        await flow.work?.value
+        if let message = flow.message { self?.report(NativeStrings.text(message)) }
+      }
+    }
     var workLibrary: NSWindow?
     var pairedChats = [NSWindow]()
   #endif

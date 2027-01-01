@@ -483,7 +483,7 @@ final class Welcome: Surface {
                 guard let self, let host = localHost else { return nil }
                 return engine.localNetworkURL(for: host)
               }
-              if engine.ownsRunningHost {
+              if engine.mayStopHost {
                 controller.allowPhoneNetwork = { [weak self, weak controller] in
                   guard let self, let controller, app === controller else { throw FoxClientError.disconnected }
                   guard Engine.localNetworkAddress() != nil else {
@@ -491,13 +491,29 @@ final class Welcome: Surface {
                   }
                   try await allowPhonePairing(controller, server: server, destination: destination) { $0.allowLocalNetwork = true }
                 }
-                controller.sharedRoutes = (engine.allowLocalNetwork, engine.tailscalePort != nil)
-                controller.closePhoneRoute = { [weak self, weak controller] route in
-                  guard let self, let controller, app === controller else { throw FoxClientError.disconnected }
-                  try await allowPhonePairing(controller, server: server, destination: destination, pairs: false) {
-                    if route == .local { $0.allowLocalNetwork = false } else { $0.tailscalePort = nil }
+                controller.sharedRoutes = (engine.opened?.localNetwork == true, engine.opened?.tailscalePort != nil)
+                if controller.sharedRoutes.local && !engine.allowLocalNetwork { controller.closingRoutes.insert(.local) }
+                if controller.sharedRoutes.tailscale && engine.tailscalePort == nil { controller.closingRoutes.insert(.anywhere) }
+                controller.movedPort = engine.movedPort
+                controller.phonePaired = { [engine] in engine.keepPort() }
+                let close = { [weak self, weak controller] in
+                  while let self, let controller, app === controller, !Task.isCancelled {
+                    do {
+                      return try await allowPhonePairing(controller, server: server, destination: destination, pairs: false) { _ in }
+                    } catch FoxClientError.rejected {
+                      try await Task.sleep(for: .seconds(15))
+                    }
                   }
                 }
+                controller.closePhoneRoute = { [weak self, weak controller] route in
+                  guard let self, let controller, app === controller else { throw FoxClientError.disconnected }
+                  // The choice holds from now on, also when agents keep this server busy.
+                  try engine.closeRoute(tailscale: route == .anywhere)
+                  let waits = !controller.closingRoutes.isEmpty
+                  controller.closingRoutes.insert(route)
+                  if !waits { try await close() }
+                }
+                if !controller.closingRoutes.isEmpty { Task { try? await close() } }
                 controller.allowPhoneTailscale = { [weak self, weak controller] port in
                   guard let self, let controller, app === controller else { throw FoxClientError.disconnected }
                   try await allowPhonePairing(controller, server: server, destination: destination) { $0.tailscalePort = port ?? 443 }
@@ -508,7 +524,7 @@ final class Welcome: Surface {
                 controller?.workspace.report(NativeStrings.text("It is off now, but it may come back when Fox restarts") + ". "
                   + NativeStrings.text("Fox could not delete your saved permission. Restart Fox and turn it off again."))
               }
-              controller.localSetup?.forgetSuperAgent = { [engine] in await engine.superAgent.forget() }
+              controller.localSetup?.forgetSuperAgent = { [engine] in try await engine.endSuperAgent() }
               controller.localSetup?.superAgent.observe(controller) { $0.superAgentChanged() }
               controller.localSetup?.superAgent.start(server.observeGeneralHostConfiguration())
               controller.localSetup?.permissions.restart = { [weak self] in
@@ -591,12 +607,12 @@ final class Welcome: Surface {
   private func allowPhonePairing(
     _ controller: Application, server: RemoteServer, destination: Destination, pairs: Bool = true, open: (Engine) -> Void
   ) async throws {
-    guard destination.local, engine.ownsRunningHost else { throw FoxClientError.disconnected }
+    guard destination.local, engine.mayStopHost else { throw FoxClientError.disconnected }
     let handoff = UUID()
     guard await server.reserveDesktopHandoff(handoff) else {
       throw FoxClientError.rejected("Fox is busy. Try again after current work finishes.")
     }
-    guard app === controller, engine.ownsRunningHost else {
+    guard app === controller, engine.mayStopHost else {
       await server.releaseDesktopHandoff(handoff)
       throw FoxClientError.disconnected
     }
@@ -711,6 +727,7 @@ final class Welcome: Surface {
     if updatePipe != nil { return .terminateNow }
     // macOS itself quits Fox for some permissions, and opens it again.
     let everything = quitsEverything || app?.localSetup?.permissions.isOpen == true
+      || app?.localSetup?.superAgent.state.asking == true
     quitsEverything = false
     switch QuitStep.next(app?.workspace.p.quitAction ?? .ask, mayStop: engine.mayStopHost, everything: everything,
       work: app?.quitWork ?? QuitWork(known: false)) {
@@ -759,7 +776,11 @@ final class Welcome: Surface {
 
   /// A single "Quit and Stop Everything" is never remembered.
   private func rememberQuit(_ choice: QuitChoice, ticked: Bool, everything: Bool) {
-    if choice == .cancel { permissionRestart = false; return }
+    if choice == .cancel {
+      permissionRestart = false
+      app?.localSetup?.permissions.restartCancelled()
+      return
+    }
     guard !everything else { return }
     let action = choice == .keep ? QuitAction.keep : .stop
     if let kept = action.remembered(ticked: ticked) { app?.rememberQuit(kept) }

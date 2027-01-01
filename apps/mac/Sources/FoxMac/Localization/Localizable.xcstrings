@@ -65436,134 +65436,6 @@
         }
       }
     },
-    "Devices on your network can reach Fox": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Geräte in deinem Netzwerk können Fox erreichen"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Los dispositivos de tu red pueden acceder a Fox"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les appareils de votre réseau peuvent accéder à Fox"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ネットワーク上のデバイスが Fox に接続できます"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "네트워크의 기기가 Fox에 연결할 수 있음"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Urządzenia w Twojej sieci mogą łączyć się z Fox"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dispositivos na sua rede podem acessar o Fox"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Устройства в вашей сети могут подключаться к Fox"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enheter i ditt nätverk kan nå Fox"
-          }
-        },
-        "zh": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "你网络上的设备可以访问 Fox"
-          }
-        }
-      }
-    },
-    "Your Tailscale devices can reach Fox": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Deine Tailscale-Geräte können Fox erreichen"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tus dispositivos de Tailscale pueden acceder a Fox"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vos appareils Tailscale peuvent accéder à Fox"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tailscale のデバイスが Fox に接続できます"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tailscale 기기가 Fox에 연결할 수 있음"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Twoje urządzenia Tailscale mogą łączyć się z Fox"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Seus dispositivos Tailscale podem acessar o Fox"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ваши устройства Tailscale могут подключаться к Fox"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dina Tailscale-enheter kan nå Fox"
-          }
-        },
-        "zh": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "你的 Tailscale 设备可以访问 Fox"
-          }
-        }
-      }
-    },
     "Only devices you pair get in. Turning this off restarts Fox’s server.": {
       "localizations": {
         "de": {
@@ -66712,6 +66584,390 @@
           "stringUnit": {
             "state": "translated",
             "value": "现在已关闭，但 Fox 重启后可能会再次开启"
+          }
+        }
+      }
+    },
+    "Fox is open to your network": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox ist für dein Netzwerk offen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox está abierto a tu red"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox est ouvert à votre réseau"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox はネットワークに公開されています"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox가 네트워크에 열려 있음"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox jest otwarty dla Twojej sieci"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Fox está aberto à sua rede"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox открыт для вашей сети"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox är öppet för ditt nätverk"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox 已向你的网络开放"
+          }
+        }
+      }
+    },
+    "Fox is open to your Tailscale devices": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox ist für deine Tailscale-Geräte offen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox está abierto a tus dispositivos de Tailscale"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox est ouvert à vos appareils Tailscale"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox は Tailscale のデバイスに公開されています"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox가 Tailscale 기기에 열려 있음"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox jest otwarty dla Twoich urządzeń Tailscale"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Fox está aberto aos seus dispositivos Tailscale"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox открыт для ваших устройств Tailscale"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox är öppet för dina Tailscale-enheter"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox 已向你的 Tailscale 设备开放"
+          }
+        }
+      }
+    },
+    "Turns off as soon as no agent is working.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wird ausgeschaltet, sobald kein Agent mehr arbeitet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se desactiva en cuanto ningún agente esté trabajando."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se désactive dès qu’aucun agent ne travaille."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "作業中のエージェントがなくなるとオフになります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "작업 중인 에이전트가 없으면 바로 꺼집니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wyłączy się, gdy żaden agent nie będzie pracować."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Será desativado assim que nenhum agente estiver trabalhando."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выключится, как только ни один агент не будет работать."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stängs av så snart ingen agent arbetar."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有智能体在工作时会立即关闭。"
+          }
+        }
+      }
+    },
+    "Another program took Fox’s usual port. Phones paired before connect again once it is free and Fox restarts.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein anderes Programm belegt den üblichen Port von Fox. Früher gekoppelte Telefone verbinden sich wieder, sobald er frei ist und Fox neu startet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otro programa ocupa el puerto habitual de Fox. Los teléfonos ya vinculados se conectarán cuando quede libre y Fox se reinicie."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un autre programme occupe le port habituel de Fox. Les téléphones déjà associés se reconnecteront quand il sera libre et que Fox aura redémarré."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "別のプログラムが Fox のいつものポートを使っています。空いてから Fox を再起動すると、ペアリング済みの電話が再び接続します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 프로그램이 Fox의 평소 포트를 사용 중입니다. 포트가 비고 Fox가 다시 시작되면 이전에 페어링한 휴대폰이 다시 연결됩니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inny program zajął zwykły port Fox. Sparowane wcześniej telefony połączą się, gdy port się zwolni i Fox uruchomi się ponownie."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outro programa está usando a porta habitual do Fox. Os telefones já emparelhados voltam a conectar quando ela ficar livre e o Fox reiniciar."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Другая программа заняла обычный порт Fox. Ранее сопряжённые телефоны подключатся, когда он освободится и Fox перезапустится."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ett annat program använder Fox vanliga port. Tidigare parkopplade telefoner ansluter igen när den är ledig och Fox startar om."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他程序占用了 Fox 的常用端口。端口空闲且 Fox 重新启动后，之前配对的手机会重新连接。"
+          }
+        }
+      }
+    },
+    "%@ is paired": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ist gekoppelt"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ está vinculado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ est associé"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ をペアリングしました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 페어링됨"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ – sparowano"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ emparelhado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: сопряжено"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ är parkopplad"
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已配对"
+          }
+        }
+      }
+    },
+    "Waiting for it to connect. Keep Fox open on it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wartet auf die Verbindung. Lass Fox dort geöffnet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esperando a que se conecte. Mantén Fox abierto en él."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En attente de connexion. Gardez Fox ouvert dessus."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続を待っています。そのデバイスで Fox を開いたままにしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "연결을 기다리는 중입니다. 그 기기에서 Fox를 열어 두세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oczekiwanie na połączenie. Pozostaw na nim otwarty Fox."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aguardando a conexão. Mantenha o Fox aberto nele."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ожидание подключения. Не закрывайте Fox на нём."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Väntar på anslutning. Håll Fox öppet på den."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在等待它连接。请在该设备上保持 Fox 打开。"
           }
         }
       }

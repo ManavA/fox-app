@@ -39,7 +39,10 @@ import FoxKit
     var allowPhoneTailscale: ((Int?) async throws -> Void)?
     /// Ways into this Mac that the person opened. They stay open until the person closes them.
     var sharedRoutes = (local: false, tailscale: false)
+    var closingRoutes: Set<PhoneSheet.Route> = []
     var closePhoneRoute: ((PhoneSheet.Route) async throws -> Void)?
+    var phonePaired: (() -> Void)?
+    var movedPort = false
   #endif
   private var pendingFirstRun: FirstRunProgress?
   @objc private func rememberComposerActivity() {

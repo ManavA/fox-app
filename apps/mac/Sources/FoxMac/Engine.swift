@@ -63,16 +63,39 @@
       var port: Int?
       var localNetwork: Bool?
       var tailscalePort: Int?
+      /// Turned off by the person. The next server takes back what the last one left in Tailscale.
+      var tailscaleClosing: Int?
+      /// What a running server does, which can differ from the choice until it restarts.
+      var open: Open?
+
+      struct Open: Codable, Equatable {
+        var pid: Int32
+        var port: Int
+        var localNetwork: Bool
+        var tailscalePort: Int?
+      }
+
+      mutating func started(_ now: Open, localNetwork: Bool, tailscalePort: Int?) {
+        // Another program can hold the port for a while. A paired phone still knows the old one.
+        port = port ?? now.port
+        self.localNetwork = localNetwork
+        self.tailscalePort = tailscalePort
+        if tailscalePort != nil { tailscaleClosing = nil }
+        open = now
+      }
+      func openNow(_ pid: Int32) -> Open? { open?.pid == pid ? open : nil }
 
       private static let name = "native-engine-network.json"
       static func read(_ folder: URL) -> Self {
         (try? JSONDecoder().decode(Self.self, from: Data(contentsOf: folder.appending(path: name)))) ?? Self()
       }
-      func save(_ folder: URL) {
-        try? JSONEncoder().encode(self).write(to: folder.appending(path: Self.name), options: .atomic)
+      func save(_ folder: URL) throws {
+        try JSONEncoder().encode(self).write(to: folder.appending(path: Self.name), options: .atomic)
       }
     }
-    private(set) var localNetworkPID: Int32?
+    /// What the running server opened, also one that kept working while Fox was closed.
+    private(set) var opened: Reach.Open?
+    private(set) var movedPort = false
 
     static func localNetworkAddress() -> String? {
       let global = SCDynamicStoreCopyValue(nil, "State:/Network/Global/IPv4" as CFString)
@@ -93,7 +116,7 @@
     }
 
     func localNetworkURL(for host: Host) -> URL? {
-      guard ownsRunningHost, child?.processIdentifier == host.pid, localNetworkPID == host.pid,
+      guard let opened, opened.pid == host.pid, opened.localNetwork,
         let address = Self.localNetworkAddress(), let port = host.base.port else { return nil }
       return URL(string: "http://\(address):\(port)")
     }
@@ -112,6 +135,13 @@
         return try data
       }, secrets: .helper(resources.appending(path: "computer-control/t3-computer-control")))
       func allowControlFromPage(_ yes: ControlYes) { computerChannel?.allowFromPage(yes) }
+
+      /// Works without a connection to the server: this app holds the yes, and the note stops every other one.
+      func endSuperAgent() async throws {
+        defer { computerChannel?.endSuperAgent() }
+        await superAgent.forget()
+        try noteSuperAgentOff()
+      }
     #endif
 
     init(
@@ -236,8 +266,10 @@
       let port = try Self.availablePort(last: reach.port, first: environment["FOX_ENGINE_TEST"] == "1" ? 15301 : 3773)
       let secret = UUID().uuidString + UUID().uuidString
       let readiness = UUID().uuidString + UUID().uuidString
-      let exposing = allowLocalNetwork && Self.localNetworkAddress() != nil
-      let process = try launch(directory, port, secret: secret, readiness: readiness,
+      // Also without a network: nothing opens it later, when the Mac joins one.
+      let exposing = allowLocalNetwork
+      let serving = tailscalePort
+      let process = try launch(directory, port, closing: serving == nil ? reach.tailscaleClosing : nil, secret: secret, readiness: readiness,
         bindHost: exposing ? "0.0.0.0" : "127.0.0.1")
       let cutoff = clock.now + .seconds(35)
       do {
@@ -260,8 +292,12 @@
                 self.onExit?()
               }
             }
-            localNetworkPID = exposing ? process.processIdentifier : nil
-            Reach(port: port, localNetwork: allowLocalNetwork, tailscalePort: tailscalePort).save(directory)
+            let now = Reach.Open(pid: process.processIdentifier, port: port, localNetwork: exposing, tailscalePort: serving)
+            opened = now
+            var saved = Reach.read(directory)
+            saved.started(now, localNetwork: allowLocalNetwork, tailscalePort: tailscalePort)
+            movedPort = saved.port != port
+            do { try saved.save(directory) } catch { NSLog("Fox could not save how devices reach it: \(error)") }
             return Host(
               base: base, environmentID: id, pid: process.processIdentifier,
               credential: .desktopBootstrap { Self.token(secret) })
@@ -286,6 +322,13 @@
       }
       let credential = try await pairingCredential(owner)
       backgroundOwner = (try? nativeOwnerID(owner)) != nil ? owner : nil
+      let reach = (try? data).map(Reach.read)
+      opened = reach?.openNow(owner.pid)
+      if !readReach, let reach {
+        readReach = true
+        allowLocalNetwork = reach.localNetwork == true
+        tailscalePort = reach.tailscalePort
+      }
       watchJoined(owner.pid)
       return Host(
         base: owner.base, environmentID: owner.environmentID, pid: owner.pid,
@@ -379,7 +422,7 @@
       return env
     }
 
-    private func launch(_ directory: URL, _ port: Int, secret: String, readiness: String, bindHost: String) throws
+    private func launch(_ directory: URL, _ port: Int, closing: Int?, secret: String, readiness: String, bindHost: String) throws
       -> Process
     {
       guard FileManager.default.isExecutableFile(atPath: node.path),
@@ -419,7 +462,7 @@
         "desktopReadinessSecret": readiness, "tailscaleServeEnabled": tailscalePort != nil,
         "desktopKeepWorking": Self.outlivesTheApp,
         "shellEnvironmentPrepared": environment["FOX_ENGINE_TEST"] == "1",
-        "tailscaleServePort": tailscalePort ?? port,
+        "tailscaleServePort": tailscalePort ?? closing ?? port, "tailscaleServeClose": closing != nil,
         "resourceMonitorPath": resources.appending(path: "resource-monitor/t3-resource-monitor")
           .path,
       ]
@@ -540,6 +583,33 @@
       child?.terminationHandler = nil
       joinedExit?.cancel()
       joinedExit = nil
+    }
+    func closeRoute(tailscale: Bool) throws {
+      let folder = try data
+      var reach = Reach.read(folder)
+      if tailscale {
+        reach.tailscaleClosing = reach.tailscalePort ?? tailscalePort ?? reach.tailscaleClosing
+        reach.tailscalePort = nil
+        tailscalePort = nil
+      } else {
+        reach.localNetwork = false
+        allowLocalNetwork = false
+      }
+      try reach.save(folder)
+    }
+
+    /// A phone was paired at the address of now.
+    func keepPort() {
+      guard let opened, let folder = try? data else { return }
+      var reach = Reach.read(folder)
+      reach.port = opened.port
+      try? reach.save(folder)
+      movedPort = false
+    }
+
+    /// The server turns Super agent mode off when it starts and finds this, whoever kept a yes.
+    func noteSuperAgentOff() throws {
+      try Data().write(to: data.appending(path: "super-agent-off"), options: .atomic)
     }
     func resetRetryLimit() { starts.removeAll() }
     private nonisolated static func mac(_ secret: String, _ message: String) -> String {

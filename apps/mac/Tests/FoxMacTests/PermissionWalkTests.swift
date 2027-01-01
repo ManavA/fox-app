@@ -25,7 +25,7 @@
   private struct StandInHelper {
     let folder: URL
     var program: URL { folder.appending(path: "helper") }
-    init(granted: String = "", closesAt: String = "none", restartsAt: String = "none") throws {
+    init(granted: String = "", closesAt: String = "none", restartsAt: String = "none", waitsAt: String = "none") throws {
       folder = FileManager.default.temporaryDirectory.appending(path: "fox-walk-" + UUID().uuidString)
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
       let script = """
@@ -44,6 +44,7 @@
           echo "$id" >> log
           [ "$id" = "\(closesAt)" ] && { echo '{"event":"end","done":false}'; exit 0; }
           [ "$id" = "\(restartsAt)" ] && { echo '{"event":"restart"}'; exit 0; }
+          [ "$id" = "\(waitsAt)" ] && [ ! -e waited ] && { touch waited; continue; }
           case "$id" in
             notifications|microphone) echo "{\\"event\\":\\"ask\\",\\"id\\":\\"$id\\"}";;
             *) touch "$id"; echo "{\\"event\\":\\"read\\",\\"id\\":\\"$id\\",\\"granted\\":true}";;
@@ -137,6 +138,64 @@
       #expect(ended)
     }
 
+    @Test func aQuestionWithoutAnAnswerDoesNotBlockTheCard() async throws {
+      let helper = try StandInHelper()
+      defer { helper.remove() }
+      let system = EnginePermissions.System(notifications: { (false, false) }, microphone: { (true, false) },
+        askNotifications: { try? await Task.sleep(for: .seconds(20)) }, askMicrophone: {})
+      let permissions = EnginePermissions(helper: helper.program, defaults: try #require(UserDefaults(suiteName: UUID().uuidString)),
+        system: system, again: .milliseconds(40))
+      permissions.allow("notifications", onward: false)
+      await until { helper.log == ["open", "notifications"] }
+      permissions.leave()
+      await until { !permissions.isOpen }
+      #expect(!permissions.isOpen)
+      permissions.allow("accessibility", onward: false)
+      await until { helper.log.count >= 5 }
+      #expect(helper.log.suffix(3) == ["open", "accessibility", "finish"])
+    }
+
+    @Test func showAgainKeepsTheWayOfSuperAgentMode() async throws {
+      let helper = try StandInHelper(waitsAt: "accessibility")
+      defer { helper.remove() }
+      let (permissions, _) = try make(helper)
+      var ended = false
+      permissions.onEnd = { ended = true }
+      permissions.walk(SuperAgentFlow.needs, superAgent: true)
+      await until { helper.log == ["open", "accessibility"] }
+      permissions.allow("accessibility", onward: false)
+      #expect(permissions.walking?.superAgent == true)
+      await until { ended }
+      #expect(helper.log == ["open", "accessibility", "accessibility", "screen-recording", "full-disk-access", "finish"])
+    }
+
+    @Test func theWishOutlivesARestartDuringTheQuestionOnly() async throws {
+      let helper = try StandInHelper()
+      defer { helper.remove() }
+      let (permissions, _) = try make(helper)
+      var ended = false
+      permissions.onEnd = { ended = true }
+      permissions.walk(SuperAgentFlow.needs, superAgent: true)
+      await until { ended }
+      permissions.keepWish(true)
+      #expect(permissions.takeWalk()?.superAgent == true)
+      permissions.keepWish(true)
+      permissions.keepWish(false)
+      #expect(permissions.takeWalk() == nil)
+    }
+
+    @Test func aCancelledRestartForgetsTheStep() async throws {
+      let helper = try StandInHelper(restartsAt: "screen-recording")
+      defer { helper.remove() }
+      let (permissions, _) = try make(helper)
+      var restarts = 0
+      permissions.restart = { restarts += 1 }
+      permissions.walk(SuperAgentFlow.needs, superAgent: true)
+      await until { restarts == 1 && !permissions.isOpen }
+      permissions.restartCancelled()
+      #expect(permissions.takeWalk() == nil)
+    }
+
     @Test func theNewListsAskForThePlusFromTheStart() {
       #expect(EnginePermissions.listNeedsPlus(.init(majorVersion: 27, minorVersion: 3, patchVersion: 1)))
       #expect(EnginePermissions.listNeedsPlus(.init(majorVersion: 28, minorVersion: 0, patchVersion: 0)))
@@ -150,15 +209,16 @@
       var states = ["accessibility": "Granted", "screen-recording": "Not granted", "full-disk-access": "Not granted"]
       var mode: GeneralHostConfiguration.SuperAgent
       var events = [String]()
-      var yes = true, asks = true
+      var yes = true, asks = true, connected = true
       init() throws { mode = try modeValue(false) }
       func flow() async -> SuperAgentFlow {
         let flow = SuperAgentFlow(.init(mode: { self.mode }, turn: { on in
+          guard self.connected else { throw FoxClientError.disconnected }
           self.events.append(on ? "on" : "off")
           if !on || self.yes { self.mode = try modeValue(on) }
         }, states: { self.states }, walk: { self.events.append("walk " + $0.joined(separator: " ")) },
           leave: { self.events.append("leave") }, front: { self.events.append("front") }, canAsk: { self.asks },
-          forget: { self.events.append("forget") }))
+          forget: { self.events.append("forget") }, keepWish: { self.events.append("wish \($0)") }))
         await flow.refresh()
         return flow
       }
@@ -176,11 +236,12 @@
       flow.cardEnded()
       await flow.work?.value
       await until { flow.state.on }
-      #expect(mac.events == ["walk screen-recording full-disk-access", "front", "on"])
+      #expect(mac.events.filter { !$0.hasPrefix("wish") } == ["walk screen-recording full-disk-access", "front", "on"])
+      #expect(mac.events.contains("wish true") && mac.events.last == "wish false")
       #expect(flow.state.on && !flow.state.asking && flow.state.hint == nil)
       flow.set(false)
       await flow.work?.value
-      #expect(!flow.state.on && mac.events.last == "off")
+      #expect(!flow.state.on && mac.events.contains("forget") && mac.events.contains("off"))
     }
 
     @Test func closingTheCardLeavesItOffAndTheServerUntouched() async throws {
@@ -222,8 +283,29 @@
       let joined = await mac.flow()
       joined.set(true)
       #expect(!joined.state.switched && joined.state.hint == "Quit Fox, choose Stop everything, then open it again.")
-      await until { mac.events.contains("forget") }
-      #expect(mac.events.contains("forget") && !mac.events.contains("on"))
+      try await Task.sleep(for: .milliseconds(50))
+      #expect(!mac.events.contains("forget") && !mac.events.contains("on"))
+    }
+
+    @Test func turnOffWorksWithoutTheServer() async throws {
+      let mac = try Mac()
+      mac.mode = try modeValue(true)
+      let flow = await mac.flow()
+      mac.connected = false
+      flow.set(false)
+      await flow.work?.value
+      #expect(mac.events.contains("forget") && !flow.state.on)
+
+      mac.asks = false
+      let joined = await mac.flow()
+      #expect(joined.state.on)
+      joined.set(false)
+      await joined.work?.value
+      #expect(joined.state.on && joined.state.hint == FoxClientError.disconnected.localizedDescription)
+      mac.connected = true
+      await joined.refresh()
+      await until { !joined.state.on }
+      #expect(!joined.state.on && mac.events.last == "off")
     }
   }
 
@@ -371,13 +453,34 @@
       #expect(try Engine.availablePort(last: free, first: 45200) != free)
     }
 
+    @Test func aTakenPortDoesNotReplaceTheOneThatThePhoneKnows() {
+      var reach = Engine.Reach(port: 3775, localNetwork: true)
+      let now = Engine.Reach.Open(pid: 7, port: 3773, localNetwork: true)
+      reach.started(now, localNetwork: true, tailscalePort: nil)
+      #expect(reach.port == 3775 && reach.openNow(7) == now && reach.openNow(8) == nil)
+    }
+
+    @Test func aClosedRouteIsSavedAtOnce() throws {
+      let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+      defer { try? FileManager.default.removeItem(at: home) }
+      let engine = Engine(resources: home, environment: ["HOME": home.path])
+      let folder = try engine.folder()
+      try Engine.Reach(port: 3775, localNetwork: true, tailscalePort: 8443).save(folder)
+      try engine.closeRoute(tailscale: false)
+      #expect(Engine.Reach.read(folder).localNetwork == false && Engine.Reach.read(folder).tailscalePort == 8443)
+      try engine.closeRoute(tailscale: true)
+      let saved = Engine.Reach.read(folder)
+      #expect(saved.tailscalePort == nil && saved.tailscaleClosing == 8443 && saved.port == 3775)
+    }
+
     @Test func theNextStartKnowsTheAddressThatAPhoneKept() throws {
       let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
       defer { try? FileManager.default.removeItem(at: folder) }
       #expect(Engine.Reach.read(folder) == .init())
       let reach = Engine.Reach(port: 3775, localNetwork: true, tailscalePort: 8443)
-      reach.save(folder)
+      try reach.save(folder)
       #expect(Engine.Reach.read(folder) == reach)
     }
 
@@ -388,6 +491,22 @@
       #expect(ClientIdentity.phone(name: "Kitchen", model: "iPad", tablet: true, system: "27.1", app: "2.0")
         == .init(label: "Kitchen", deviceType: "tablet", os: "iOS", userAgent: "Fox/2.0 (iPad; iOS 27.1)"))
       #expect(ClientIdentity.current.deviceType == "desktop")
+      #expect(ClientIdentity.mac(name: "Kitchen Mac", system: "27.3", app: "2.0").label == "Fox on Kitchen Mac")
     }
+  }
+#endif
+
+#if !FOX_STORE
+  @Test @MainActor func aNewWindowShowsTheMarkOfSuperAgentMode() {
+    let app = Application(server: FixtureServer(), live: false)
+    let child = Application(server: FixtureServer(), live: false)
+    app.workspace.superAgentOn = true
+    app.sync(child)
+    #expect(child.workspace.superAgentOn)
+  }
+
+  @Test @MainActor func oneNameForTheFirstPermissionMode() {
+    #expect(Settings.permissionModes.map(\.0).contains("Supervised"))
+    #expect(Settings.permissionModes.first?.0 == NewChatChoices.permissionNames.first)
   }
 #endif

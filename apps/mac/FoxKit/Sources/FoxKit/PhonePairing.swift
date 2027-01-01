@@ -41,12 +41,15 @@ package struct PhoneCode: Sendable {
 }
 
 package struct PhoneDevices: Sendable {
-  package struct Device: Sendable { package let id, name: String }
+  package struct Device: Sendable {
+    package let id, name: String
+    package let connected: Bool
+  }
   package var devices: [Device]
   package var openCodes: Set<String>
 
-  package init(devices: [(id: String, name: String)], openCodes: Set<String>) {
-    self.devices = devices.map { Device(id: $0.id, name: $0.name) }
+  package init(devices: [(id: String, name: String)], openCodes: Set<String>, waiting: Set<String> = []) {
+    self.devices = devices.map { Device(id: $0.id, name: $0.name, connected: !waiting.contains($0.id)) }
     self.openCodes = openCodes
   }
 }

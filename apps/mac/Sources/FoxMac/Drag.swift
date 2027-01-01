@@ -793,6 +793,9 @@ extension Application: NSWindowDelegate {
     w.providers = workspace.providers
     w.connected = workspace.connected
     w.permissions = workspace.permissions
+    #if !FOX_STORE
+      w.superAgentOn = workspace.superAgentOn
+    #endif
     w.serverInfo = workspace.serverInfo
     w.workspaceCapabilities = workspace.workspaceCapabilities
     w.launchSettings = workspace.launchSettings

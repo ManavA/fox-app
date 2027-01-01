@@ -17,7 +17,10 @@
       var front: @MainActor () -> Void
       /// The app that runs the server can ask the person. Not after it joined a server that was already running.
       var canAsk: @MainActor () -> Bool
-      var forget: @MainActor () async -> Void
+      /// Ends every kept yes for this data folder, without the server.
+      var forget: @MainActor () async throws -> Void
+      /// Keeps the wish over a restart of Fox while the person answers.
+      var keepWish: @MainActor (Bool) -> Void = { _ in }
     }
 
     private enum Stage { case idle, walking, asking }
@@ -25,6 +28,9 @@
     private var stage = Stage.idle
     private var turn = 0
     private var mode: GeneralHostConfiguration.SuperAgent?
+    /// The person turned it off. Until the server says so too, this app repeats it.
+    private var wantsOff = false
+    private var endedHere = false
     private(set) var message: String?
     private(set) var waiting: String?
     private(set) var work: Task<Void, Never>?
@@ -35,7 +41,7 @@
     deinit { follow?.cancel() }
 
     var state: SuperAgentState {
-      SuperAgentState(on: mode?.on == true, available: mode?.availability == "ready" && ports.canAsk(),
+      SuperAgentState(on: mode?.on == true && !endedHere, available: mode?.availability == "ready" && ports.canAsk(),
         managed: mode?.availability == "managed", asking: stage == .asking, untilQuit: mode?.untilQuit == true,
         here: true, known: mode != nil, waiting: stage == .walking, message: message)
     }
@@ -67,11 +73,16 @@
     }
 
     private func accept(_ next: GeneralHostConfiguration.SuperAgent) {
+      if !next.on { (wantsOff, endedHere) = (false, false) }
+      else if wantsOff {
+        Task { [weak self, ports] in
+          try await ports.turn(false)
+          if let now = try await ports.mode(), !now.on { self?.accept(now) }
+        }
+      }
       guard next != mode else { return }
       mode = next
-      if next.on { message = nil }
-      // Somebody turned it off while this app could not hear the server say so.
-      else if !ports.canAsk() { Task { [ports] in await ports.forget() } }
+      if next.on && !wantsOff { message = nil }
       tell()
     }
 
@@ -79,11 +90,25 @@
       if !on {
         cancel()
         guard state.on else { return }
-        send(false)
+        wantsOff = true
+        turn += 1
+        let now = turn
+        work = Task { [weak self, ports] in
+          var problem: String?
+          do { try await ports.forget() } catch { problem = error.localizedDescription }
+          // The server hears it from this app even when the connection for chats is down.
+          self?.endedHere = ports.canAsk()
+          self?.tell()
+          do { try await ports.turn(false) } catch { if !ports.canAsk() { problem = error.localizedDescription } }
+          await self?.refresh()
+          guard let self, turn == now else { return }
+          stop(saying: problem)
+        }
         return
       }
       guard stage == .idle, !state.on, state.available else { return }
       message = nil
+      (wantsOff, endedHere) = (false, false)
       stage = .walking
       turn += 1
       goOn(turn)
@@ -99,6 +124,7 @@
     }
 
     private func stop(saying text: String?) {
+      if stage != .idle { ports.keepWish(false) }
       stage = .idle
       waiting = nil
       message = text
@@ -134,15 +160,12 @@
       waiting = nil
       stage = .asking
       tell()
+      ports.keepWish(true)
       ports.front()
-      send(true)
-    }
-
-    private func send(_ on: Bool) {
       let now = turn
       work = Task { [weak self] in
         var problem: String?
-        do { try await self?.ports.turn(on) } catch { problem = error.localizedDescription }
+        do { try await self?.ports.turn(true) } catch { problem = error.localizedDescription }
         await self?.refresh()
         guard let self, turn == now else { return }
         if stage == .asking, problem == nil, !state.on {

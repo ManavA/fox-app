@@ -23,7 +23,9 @@ actor PhoneSheetHost: PhonePairingHost {
   }
   func closePhonePairingLink(_ id: String) async throws { closed.append(id) }
   func phoneDevices() async throws -> PhoneDevices { list }
-  func join() { list = PhoneDevices(devices: [("old", "Old tablet"), ("new", "Field phone")], openCodes: []) }
+  func join(connected: Bool = true) {
+    list = PhoneDevices(devices: [("old", "Old tablet"), ("new", "Field phone")], openCodes: [], waiting: connected ? [] : ["new"])
+  }
 }
 
 @MainActor
@@ -110,5 +112,30 @@ struct PhoneSheetTests {
       session: PhoneSession(environmentID: "home", threadID: "chat", terminalID: "shell"), permissions: ["access:write"])
     sheet.render()
     #expect(views(sheet).compactMap { $0 as? Choice }.first?.itemTitles == ["Watch only"])
+  }
+
+  @Test func aCodeUsedInItsLastSecondStillNamesTheDevice() async throws {
+    let host = PhoneSheetHost(), sheet = sheet(host, PhoneRoutes(local: { network }))
+    sheet.render()
+    await sheet.step(0, now: Self.start)
+    await host.join()
+    await sheet.step(2, now: Self.start + 300)
+    #expect(texts(sheet).contains("Field phone is connected"))
+    #expect(await host.asked.count == 1)
+  }
+
+  @Test func aDeviceIsConnectedOnlyWhenItIs() async throws {
+    let host = PhoneSheetHost(), sheet = sheet(host, PhoneRoutes(local: { network }))
+    sheet.render()
+    await sheet.step(0, now: Self.start)
+    await host.join(connected: false)
+    await sheet.step(1, now: Self.start + 1)
+    #expect(!texts(sheet).contains("Field phone is connected"))
+    #expect(texts(sheet).contains("Field phone is paired"))
+    await sheet.step(2, now: Self.start + 2)
+    #expect(await host.asked.count == 1)
+    await host.join()
+    await sheet.step(3, now: Self.start + 3)
+    #expect(texts(sheet).contains("Field phone is connected"))
   }
 }

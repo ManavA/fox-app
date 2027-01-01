@@ -136,7 +136,7 @@
         let child = Process()
         let stdin = Pipe(), stdout = Pipe()
         child.executableURL = helper
-        child.arguments = ["--approval", action, "super-agent"]
+        child.arguments = ["--approval", action, "super-agent-native"]
         child.standardInput = stdin
         child.standardOutput = stdout
         child.standardError = FileHandle.nullDevice

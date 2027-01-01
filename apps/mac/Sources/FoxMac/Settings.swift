@@ -119,7 +119,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     weak var remoteSetupServer: RemoteServer?
   #endif
   static let permissionModes = [
-    ("Ask for approval", "approval-required"), ("Accept edits", "auto-accept-edits"),
+    ("Supervised", "approval-required"), ("Accept edits", "auto-accept-edits"),
     ("Automatic", "auto"),
   ]
   let hostState = SettingsHostState()

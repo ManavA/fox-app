@@ -146,7 +146,13 @@
 
     func walk(_ plan: [String], from id: String? = nil, superAgent: Bool) {
       guard let start = id ?? plan.first else { return }
-      walking = Walk(plan: plan, focus: start, superAgent: superAgent)
+      // Show again and Allow on one row point at a step of a longer way. They do not end it.
+      if let now = walking, plan == [start], now.superAgent || now.plan.contains(start) {
+        walking?.plan = now.plan.contains(start) ? now.plan : [start] + now.plan
+        walking?.focus = start
+      } else {
+        walking = Walk(plan: plan, focus: start, superAgent: superAgent)
+      }
       if card == nil || origin == nil { origin = NSApp?.keyWindow }
       if card?.finished == true {
         afterwards = walking
@@ -166,7 +172,12 @@
       afterwards = nil
       opening?.cancel()
       forget()
-      card?.process.terminate()
+      guard let card else { return }
+      card.process.terminate()
+      self.card = nil
+      onEnd?()
+      onWalk?(nil)
+      change()
     }
 
     private func remember(_ id: String) {
@@ -174,6 +185,21 @@
       walking?.at = .now
       if let walking { defaults.set(try? JSONEncoder().encode(walking), forKey: Self.marker) }
     }
+    func restartCancelled() {
+      restarting = false
+      if card == nil { forget() }
+    }
+
+    /// The card is done, and the person still has to say yes to Super agent mode.
+    func keepWish(_ on: Bool) {
+      guard on else {
+        if card == nil { forget() }
+        return
+      }
+      let wish = Walk(plan: SuperAgentFlow.needs, focus: SuperAgentFlow.needs[0], superAgent: true)
+      defaults.set(try? JSONEncoder().encode(wish), forKey: Self.marker)
+    }
+
     private func forget() { defaults.removeObject(forKey: Self.marker) }
 
     /// The card that was open when Fox quit a moment ago, once.
@@ -262,9 +288,12 @@
           focus(id)
         }
       case ("ask", let id?):
-        if id == "notifications" { await system.askNotifications() } else { await system.askMicrophone() }
-        card.states[id] = nil
-        await reread(id, for: card)
+        // macOS can wait for the person for hours. The card goes on hearing meanwhile.
+        Task { [weak self, system] in
+          if id == "notifications" { await system.askNotifications() } else { await system.askMicrophone() }
+          card.states[id] = nil
+          await self?.reread(id, for: card)
+        }
       case ("read", let id?):
         card.states[id] = event.granted == true ? "Granted" : "Not granted"
         change()
@@ -292,8 +321,9 @@
     private func ended(_ card: Card?) {
       guard self.card === card else { return }
       self.card = nil
+      let wish = card?.finished == true && walking?.superAgent == true
       walking = nil
-      if !restarting { forget() }
+      if !restarting && !wish { forget() }
       if let next = afterwards {
         afterwards = nil
         walk(next.plan, from: next.focus, superAgent: next.superAgent)
