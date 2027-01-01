@@ -234,7 +234,7 @@
       NativeStrings.text("Codex comes with this edition of Fox. Use the ChatGPT account you already have.")
     }
     static var limits: String {
-      NativeStrings.text("Codex works only in the folders you choose. Unless you give it full access, it asks before each step.")
+      NativeStrings.text("Codex works in the folders you share with Fox. Choose Ask first to review commands and edits.")
     }
 
     static let noGit =

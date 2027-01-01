@@ -4,6 +4,8 @@ Permission modes control when an agent must ask for your approval before running
 
 Configure the default for new chats in **Settings → Agent defaults → New chats → Permissions** (default: **Full access**; projects can override). Administrators can cap available modes with a [managed policy](./managed-policy.md#permission-modes).
 
+In the Mac App Store edition with the built-in engine, Full access lets agents change files and run commands in the folders you share with Fox without asking. Choose **Ask first** during setup to review their actions.
+
 | Mode                  | Behavior                                 |
 | --------------------- | ---------------------------------------- |
 | **Supervised**        | Asks before each command and change.     |

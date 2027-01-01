@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 
 import { inAppSandbox, NO_TERMINAL_DETAIL } from "./appSandbox.ts";
 import { codexRuntimeModeTurnDefaults } from "./orchestration-v2/Adapters/CodexAdapter.ts";
-import { makeUnmanagedSettings } from "./policy/managedSettings.ts";
+import { unmanagedSettings } from "./policy/managedSettings.ts";
 import { codexAppServerArgs } from "./provider/codexLaunchArgs.ts";
 import { make } from "./terminal/NoPtyAdapter.ts";
 
@@ -28,14 +28,13 @@ it("asks before every step that Codex cannot limit itself", () => {
   );
 });
 
-it("asks first in new chats unless the person chose otherwise", () => {
-  const settings = makeUnmanagedSettings(true);
-  expect(settings.defaults.defaultRuntimeMode).toBe("approval-required");
-  expect(settings.withDefaults({})).toEqual({ defaultRuntimeMode: "approval-required" });
-  expect(settings.withDefaults({ defaultRuntimeMode: "full-access" })).toEqual({
-    defaultRuntimeMode: "full-access",
+it("gives new chats full access and keeps an explicit choice to ask first", () => {
+  const settings = unmanagedSettings;
+  expect(settings.defaults.defaultRuntimeMode).toBe("full-access");
+  expect(settings.withDefaults({})).toEqual({});
+  expect(settings.withDefaults({ defaultRuntimeMode: "approval-required" })).toEqual({
+    defaultRuntimeMode: "approval-required",
   });
-  expect(makeUnmanagedSettings(false).defaults.defaultRuntimeMode).toBe("full-access");
 });
 
 it("keeps Codex from opening terminals", () => {

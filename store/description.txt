@@ -4,4 +4,6 @@ Open agent groups to follow individual workers. Turn on background alerts or che
 
 Choose Try a sample project to explore Trail Atlas offline. Inspect a map fix in Changes, read the saved decision in FoxDB, answer a sample approval and see a recorded test run.
 
-For live projects, connect to a Fox server you run on this Mac, another Mac or a Linux computer. Open Settings → Sharing & access in Fox on the server and create a pairing link. Use HTTPS whenever possible. On your Mac the app appears as Fox-App. It asks before using unencrypted HTTP on a local or private network. Your server runs the commands and connects to the AI providers you configure.
+To use your agents on another computer, connect to a Fox server you run on a Mac or Linux computer. Open Settings → Sharing & access in Fox on the server and create a pairing link. Use HTTPS whenever possible. On your Mac the app appears as Fox-App. It asks before using unencrypted HTTP on a local or private network. Your server runs the commands and connects to the AI providers you configure.
+
+On Apple silicon, choose Use Fox on this Mac to work with the built-in Codex. Share a folder to start. New chats can change files and run commands in the folders you share with Fox. Choose Ask first during setup to review their actions.

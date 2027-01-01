@@ -156,3 +156,24 @@ import Testing
   #expect(usage.maxTokens == 300000)
   #expect(usage.updatedAt == date("2026-01-01T10:33:00Z"))
 }
+
+@Test func terminalWaitShowsTheCommandEnteredInThatTerminal() throws {
+  let snapshot = try JSONDecoder().decode(WireChat.self, from: Data(#"""
+    {"kind":"snapshot","snapshotSequence":20,"projection":{"messages":[],"turnItems":[
+      {"id":"type-a","runId":"run","type":"dynamic_tool","toolName":"t3_terminal_type","status":"completed",
+        "input":{"terminalId":"a","key":"enter","text":"git status --short"},"output":{"cursor":"a:10"}},
+      {"id":"type-b","runId":"run","type":"dynamic_tool","toolName":"t3_terminal_type","status":"completed",
+        "input":{"terminalId":"b","key":"enter","text":"pwd"}},
+      {"id":"later","runId":"run","type":"dynamic_tool","toolName":"t3_terminal_type","status":"completed",
+        "input":{"terminalId":"a","key":"enter","text":"git branch"},"output":{"cursor":"a:15"}},
+      {"id":"wait","runId":"next","type":"dynamic_tool","toolName":"t3_terminal_wait","status":"running",
+        "input":{"terminalId":"a","after":"a:10","text":"On branch"}}]}}
+    """#.utf8))
+  var cursor = Cursor()
+  guard case .snapshot(let rows) = cursor.apply(snapshot) else {
+    Issue.record("Expected terminal rows")
+    return
+  }
+  #expect(rows.first { $0.id == "type-a" }?.stepLine == .fox(tool: "t3_terminal_type", about: "git status --short"))
+  #expect(rows.first { $0.id == "wait" }?.stepLine == .fox(tool: "t3_terminal_wait", about: "git status --short"))
+}

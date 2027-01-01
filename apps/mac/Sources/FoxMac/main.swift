@@ -72,7 +72,7 @@ if CommandLine.arguments.contains("--hidden-self-test") {
       #if FOX_STORE
         try await checkStore()
         #if FOX_STORE_ENGINE
-          try await checkStoreEngine()
+          try await checkStoreEngine(signIn: !CommandLine.arguments.contains("--skip-provider-sign-in"))
         #endif
       #else
         try await checkDirect()

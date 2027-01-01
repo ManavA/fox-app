@@ -270,6 +270,21 @@ extension ChatMessage {
 
   @MainActor var stepWords: String? { words(as: resultFailed == true ? .failed : StepStatus(state)) }
 
+  var terminalCommand: String? {
+    guard case .fox(let tool, let command)? = stepLine,
+      tool == "t3_terminal_type" || tool == "t3_terminal_wait" else { return nil }
+    return command
+  }
+
   /// What the row says: the words of the step, or its verb and what it was about.
-  @MainActor var rowTitle: (verb: String, subject: String?) { stepWords.map { ($0, nil) } ?? activityTitle }
+  @MainActor var rowTitle: (verb: String, subject: String?) {
+    if let command = terminalCommand, case .fox(let tool, _)? = stepLine,
+      let words = StepWords.words(.fox(tool: tool, about: nil), resultFailed == true ? .failed : StepStatus(state)) {
+      return (words, command)
+    }
+    if case .diff(let path, _) = detail, path.isEmpty, activityInProgress, createdFile != true {
+      return (NativeStrings.text("Editing a file"), nil)
+    }
+    return stepWords.map { ($0, nil) } ?? activityTitle
+  }
 }

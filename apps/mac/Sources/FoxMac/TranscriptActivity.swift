@@ -58,7 +58,8 @@ extension ChatMessage {
     let subject = title.subject.map { String($0.prefix { !$0.isNewline }) } ?? ""
     switch detail {
     case .diff(let path, _):
-      return NativeStrings.text("Edits %@", (path as NSString).lastPathComponent)
+      let name = (path as NSString).lastPathComponent
+      return name.isEmpty ? NativeStrings.text("Editing a file") : NativeStrings.text("Editing %@", name)
     case .tool where isCommand == true && !subject.isEmpty: return NativeStrings.text("Runs %@", subject)
     case .thinking: return NativeStrings.text("Thinks")
     default:
@@ -83,7 +84,7 @@ extension ChatMessage {
 
   var stepSymbol: ChromeGlyph.Name {
     if role == .diff { return .squarePen }
-    if isCommand == true || resolvedCommandApproval != nil { return .terminal }
+    if isCommand == true || terminalCommand != nil || resolvedCommandApproval != nil { return .terminal }
     if let step = computerStep { return step.place?.kind == .site ? .globe : .screen }
     if case .thinking = detail { return .brain }
     if text.hasPrefix("<think>") { return .brain }

@@ -23,8 +23,17 @@ const setup = Effect.gen(function* () {
   });
   const launcher = path.join(root, "bin/fox-app");
   yield* place(launcher, "Fox");
+  yield* fs.writeFileString(
+    launcher,
+    '#!/bin/sh\nprintf "Fox %s (%s via %s)\\n" "$*" "$T3CODE_HOME" "$T3CODE_CLI_PATH"\n',
+  );
   yield* place(path.join(root, "t3code/t3"), "T3 Code");
-  return { fs, path, root, stateDir, launcher, t3Code: path.join(root, "t3code") };
+  const oldBin = path.join(root, ".local", "bin");
+  yield* place(path.join(oldBin, "fox-app"), "Older Fox");
+  for (const command of ["codex", "node", "rg"]) {
+    yield* place(path.join(oldBin, command), "User " + command);
+  }
+  return { fs, path, root, stateDir, launcher, oldBin, t3Code: path.join(root, "t3code") };
 });
 
 const provide =
@@ -41,8 +50,9 @@ it.layer(Layer.provideMerge(ProcessRunner.layer, NodeServices.layer))("session c
     Effect.gen(function* () {
       const at = yield* setup;
       const env: NodeJS.ProcessEnv = {
-        PATH: `${at.t3Code}:/usr/bin:/bin`,
+        PATH: `${at.oldBin}:${at.t3Code}:/usr/bin:/bin`,
         SHELL: "/bin/sh",
+        T3CODE_HOME: "/wrong-fox-home",
         T3CODE_CLI_PATH: at.launcher,
       };
       const run = (name: string) =>
@@ -56,14 +66,18 @@ it.layer(Layer.provideMerge(ProcessRunner.layer, NodeServices.layer))("session c
           });
           return result.stdout.trim();
         });
-      yield* installSessionCommands(at.stateDir).pipe(provide(env));
-      expect(yield* run("t3")).toBe("Fox a b");
-      expect(yield* run("fox-app")).toBe("Fox a b");
+      yield* installSessionCommands(at.stateDir, at.root).pipe(provide(env));
+      const currentFox = `Fox a b (${at.root} via ${at.launcher})`;
+      expect(yield* run("t3")).toBe(currentFox);
+      expect(yield* run("fox-app")).toBe(currentFox);
+      for (const command of ["codex", "node", "rg"]) {
+        expect(yield* run(command)).toBe(`User ${command} a b`);
+      }
       expect(yield* at.fs.readDirectory(at.t3Code)).toEqual(["t3"]);
 
       // A later read of the login shell's PATH keeps the session commands first.
       yield* refreshPathFromLoginShell().pipe(provide(env));
-      expect(yield* run("t3")).toBe("Fox a b");
+      expect(yield* run("fox-app")).toBe(currentFox);
     }),
   );
 
@@ -71,7 +85,7 @@ it.layer(Layer.provideMerge(ProcessRunner.layer, NodeServices.layer))("session c
     Effect.gen(function* () {
       const at = yield* setup;
       const env: NodeJS.ProcessEnv = { PATH: "/usr/bin:/bin", T3CODE_CLI_PATH: at.launcher };
-      yield* installSessionCommands(at.stateDir).pipe(provide(env));
+      yield* installSessionCommands(at.stateDir, at.root).pipe(provide(env));
       const suggested = yield* resolveHostCliCommand("pair").pipe(provide(env));
       expect(suggested.command).toContain("/bin/fox-app' pair");
     }),
@@ -81,7 +95,7 @@ it.layer(Layer.provideMerge(ProcessRunner.layer, NodeServices.layer))("session c
     Effect.gen(function* () {
       const at = yield* setup;
       const env: NodeJS.ProcessEnv = { PATH: "C:\\Windows", T3CODE_CLI_PATH: at.launcher };
-      yield* installSessionCommands(at.stateDir).pipe(provide(env, "win32"));
+      yield* installSessionCommands(at.stateDir, at.root).pipe(provide(env, "win32"));
       const directory = at.path.join(at.stateDir, "fox-session-bin");
       expect(env.PATH).toBe(`${directory};C:\\Windows`);
       expect(yield* at.fs.readFileString(at.path.join(directory, "t3.cmd"))).toContain(
@@ -94,7 +108,7 @@ it.layer(Layer.provideMerge(ProcessRunner.layer, NodeServices.layer))("session c
     Effect.gen(function* () {
       const at = yield* setup;
       const env: NodeJS.ProcessEnv = { PATH: "/usr/bin" };
-      yield* installSessionCommands(at.stateDir).pipe(provide(env));
+      yield* installSessionCommands(at.stateDir, at.root).pipe(provide(env));
       expect(env.PATH).toBe("/usr/bin");
       expect(yield* at.fs.exists(at.stateDir)).toBe(false);
     }),

@@ -25,6 +25,9 @@
     let secret = NSSecureTextField()
     #if FOX_STORE_ENGINE
       var useThisMac: (() -> Void)?
+    var offersPermissionChoice = true
+    let askFirst: NSButton
+    private let permissionNote: NSTextField
       private(set) var problem = ""
       let other: SoftButton
     #endif
@@ -54,7 +57,9 @@
       note.isSelectable = false
       start = SoftButton(text("Connect your computer"), .primary, style: s, arrow: true, height: SoftButton.large) {}
       #if FOX_STORE_ENGINE
-        start.title = text("Use Fox on this Mac")
+        askFirst = NSButton(checkboxWithTitle: text("Ask first"), target: nil, action: nil)
+      permissionNote = s.softLabel(text("Agents can change files and run commands in the folders you share with Fox without asking."), 12, muted: true, wraps: true)
+      start.title = text("Use Fox on this Mac")
         other = SoftButton(text("Connect to another computer"), style: s) {}
       #endif
       submit = SoftButton(text("Connect"), .primary, style: s, arrow: true) {}
@@ -84,7 +89,7 @@
         cancel, recent, policy, dots] as [NSView] { addSubview(view) }
       again.isHidden = true
       #if FOX_STORE_ENGINE
-        addSubview(other)
+        for view in [other, askFirst, permissionNote] { addSubview(view) }
         start.run = { [weak self] in self?.useThisMac?() }
         other.run = { [weak self] in self?.show(.connect) }
       #else
@@ -233,6 +238,8 @@
       for view in [fox, start, sample] { view.isHidden = !welcoming }
       #if FOX_STORE_ENGINE
         other.isHidden = !welcoming
+        askFirst.isHidden = !welcoming || !offersPermissionChoice
+        permissionNote.isHidden = askFirst.isHidden
       #endif
       for view in [tile, card, method, secret, submit, back, note] { view.isHidden = !connecting }
       address.isHidden = !connecting || method.selectedSegment == 0
@@ -284,7 +291,10 @@
       if welcoming {
         instructions.stringValue = NativeStrings.text("Your coding agents, in one window. They work on your own computer.")
         #if FOX_STORE_ENGINE
-          let more: CGFloat = 40
+          let checkbox = askFirst.intrinsicContentSize
+          let noteWidth = max(120, width - checkbox.width - 12)
+          let permissionHeight = permissionNote.isHidden ? 0 : max(checkbox.height, tall(permissionNote, noteWidth)) + 12
+          let more: CGFloat = 40 + permissionHeight
           if !problem.isEmpty { instructions.stringValue = problem }
         #else
           let more: CGFloat = 0
@@ -299,7 +309,12 @@
         y += words + M.aboveButtons
         middle(start, y)
         #if FOX_STORE_ENGINE
-          middle(other, y + 36 + M.underButtons)
+          if permissionHeight > 0 {
+            let top = y + 36 + M.underButtons
+            put(permissionNote, x, top, noteWidth, permissionHeight - 12)
+            put(askFirst, x + noteWidth + 12, top, checkbox.width, checkbox.height)
+          }
+          middle(other, y + 36 + M.underButtons + permissionHeight)
         #endif
         middle(sample, y + 36 + M.underButtons + more)
         placePolicy(y + 36 + M.underButtons + 34 + more)

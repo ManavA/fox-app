@@ -45,7 +45,7 @@
 
   #if FOX_STORE_ENGINE
     /// Starts the packaged engine inside the sandbox and talks to it as the window does.
-    @MainActor func checkStoreEngine() async throws {
+    @MainActor func checkStoreEngine(signIn: Bool = true) async throws {
       let access = FolderAccess.shared
       access.restore()
       let engine = Engine()
@@ -66,15 +66,40 @@
         let limit = Task { try await Task.sleep(for: .seconds(40)); codex.cancel() }
         print("Engine ready, Codex \(try await codex.value), \(access.folders.count) open folders")
         limit.cancel()
+        if signIn {
         let answer = try await server.startAgentSignIn("codex", method: "chatgpt")
-        var link = answer.interaction?.url
-        for try await next in server.agentSignInStates("codex") where link == nil {
-          link = next.interaction?.url
-          if link != nil || next.phase == "failed" { break }
-        }
-        guard link?.hasPrefix("https://auth.openai.com/") == true else { throw CheckFailure("No sign-in page") }
-        print("Sign-in page ready")
-        if let folder = access.folders.first {
+          var link = answer.interaction?.url
+          for try await next in server.agentSignInStates("codex") where link == nil {
+            link = next.interaction?.url
+            if link != nil || next.phase == "failed" { break }
+          }
+          guard link?.hasPrefix("https://auth.openai.com/") == true else { throw CheckFailure("No sign-in page") }
+          print("Sign-in page ready")
+        } else {
+        let settings = try await server.projectSettingsRequest("server.getSettings", [:])
+        guard let mode = settings["defaultRuntimeMode"]?.string else { throw CheckFailure("No default permissions") }
+        print("New chat permissions: \(mode)")
+        let status = try await server.projectSettingsRequest("foxdb.status", [:])
+        guard status["selection"]?["source"]?.string == "bundled", status["fox"]?.bool == true,
+          status["foxd"]?.bool == true else { throw CheckFailure("FoxDB bundled programs were unavailable") }
+        _ = try await server.projectSettingsRequest("foxdb.update", [:])
+        print("Bundled FoxDB and Repair passed inside the App Sandbox")
+        let resources = Bundle.main.resourceURL!
+        let command = Process()
+        let output = Pipe()
+        command.executableURL = resources.appending(path: "engine/cli/fox-app")
+        command.arguments = ["plan", "--help"]
+        command.standardOutput = output
+        command.standardError = output
+        command.currentDirectoryURL = URL(filePath: NSHomeDirectory())
+        try command.run()
+        let words = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        command.waitUntilExit()
+        guard command.terminationStatus == 0, words.contains("plan") else { throw CheckFailure("Bundled plan help did not run") }
+        print("Bundled fox-app plan help passed inside the App Sandbox")
+        print("Git found: \(Engine.hasGit(Engine.sandboxPath(resources.appending(path: "engine/bin").path)))")
+      }
+      if let folder = access.folders.first {
           let project = try await server.registerDraftProject(UUID().uuidString, title: "Check", path: folder.path)
           print("Project \(project.name) registered")
         }

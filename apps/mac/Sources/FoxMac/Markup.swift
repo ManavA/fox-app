@@ -1080,7 +1080,7 @@ final class MessageRow: Surface {
       }
       let height = disclosureButton.bind(
         width: w - activityInset, style: s, title: verb, value: shown,
-        trailing: metadata, running: item.activityInProgress, command: item.isCommand == true,
+        trailing: metadata, running: item.activityInProgress, command: item.isCommand == true || item.terminalCommand != nil,
         failed: item.workFailed,
         open: open, step: insideGroup, approval: commandApproval, interrupted: interrupted,
         symbol: item.stepSymbol, toggle: toggle)
@@ -1088,7 +1088,7 @@ final class MessageRow: Surface {
       box.put(disclosureButton, activityInset, y, w - activityInset, height)
       let change: String? = if case .diff(let path, _) = item.detail { path } else { nil }
       disclosureButton.linkSubject(NativeStrings.text("Open diff"), style: s,
-        change.flatMap { path in openDiff.map { open in { open(path) } } })
+        change.flatMap { path in path.isEmpty ? nil : openDiff.map { open in { open(path) } } })
       y += height
       if item.activityVerb == "Subagent" {
         disclosureButton.chevron.isHidden = true

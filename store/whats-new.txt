@@ -1,1 +1,3 @@
 Fox-App brings attachments, optional alerts, worker groups, movable panes, Changes and FoxDB to the Mac. Explore them in the Trail Atlas sample.
+
+New chats with the built-in Codex can act in the folders you share with Fox. Pick Ask first during setup to review commands and edits.

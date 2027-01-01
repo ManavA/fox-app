@@ -1,4 +1,4 @@
-Fox-App is a native client for a user-operated Fox server. The built-in sample uses local project data. No account, network connection or separate computer is needed to explore it.
+Fox-App can work with the built-in Codex on Apple silicon or connect to a Fox server you run. The built-in sample uses local project data. No account, network connection or separate computer is needed to explore it.
 
 1. Launch Fox-App and click Try a sample project. The sidebar identifies Trail Atlas as a sample.
 2. In Pinch to zoom, expand Edited Sources/MapCamera.swift. Review the diff and choose Allow once or Decline. The decision and sample result appear in the conversation.
@@ -8,4 +8,6 @@ Fox-App is a native client for a user-operated Fox server. The built-in sample u
 6. Open Fox-App → Settings → Appearance to change theme and text size.
 7. Choose File → Connect to Server… to return. Starting the sample again resets the project.
 
-Live use requires the user's server. The server supplies a pairing link in Settings → Access. Fox-App displays the destination and asks permission before pairing. Private HTTP connections require explicit confirmation, including when reopening a recent server. This Mac edition does not use the invitation-only publisher relay. It renders project data and terminal output locally. Commands execute on the server, including when the owner hosts it on the same Mac. The client has no listener, installer, updater or local shell. Attachments include files and pictures the user selects, drops or pastes. Background notifications and the global Quick Entry shortcut are optional.
+To use a separate server, create a pairing link in its Settings under Sharing & access. Fox-App displays the destination and asks permission before pairing. Private HTTP connections require explicit confirmation, including when reopening a recent server. This Mac edition does not use the invitation-only publisher relay. It renders project data and terminal output locally. Commands run on the server you choose. Store builds with a built-in engine run Codex locally and limit it to the folders you share. Attachments include files and pictures the user selects, drops or pastes. Background notifications and the global Quick Entry shortcut are optional.
+
+On Apple silicon, choose Use Fox on this Mac and share a project folder. The built-in Codex signs in through the browser. New chats can change files and run commands in shared folders. Choose Ask first during setup to review the actions.

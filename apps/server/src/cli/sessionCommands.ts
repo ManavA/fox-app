@@ -8,11 +8,28 @@ import * as Path from "effect/Path";
 import { pinPath } from "../process/PinnedPath.ts";
 import { resolveInstallLauncher } from "./invocation.ts";
 
-const posixScript = (launcher: string) =>
-  `#!/bin/sh\n# Written by Fox for its own terminals and agents.\nexec '${launcher.replaceAll("'", "'\\''")}' "$@"\n`;
+const posixWord = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
+const cmdValue = (value: string) => value.replaceAll("%", "%%");
 
-const windowsScript = (launcher: string) =>
-  `@echo off\r\nrem Written by Fox for its own terminals and agents.\r\n"${launcher.replaceAll("%", "%%")}" %*\r\n`;
+const posixScript = (launcher: string, baseDir: string) =>
+  [
+    "#!/bin/sh",
+    "# Written by Fox for its terminals and agents.",
+    `export T3CODE_HOME=${posixWord(baseDir)} T3CODE_CLI_PATH=${posixWord(launcher)}`,
+    `exec ${posixWord(launcher)} "$@"`,
+    "",
+  ].join("\n");
+
+const windowsScript = (launcher: string, baseDir: string) =>
+  [
+    "@echo off",
+    "rem Written by Fox for its terminals and agents.",
+    "setlocal DisableDelayedExpansion",
+    `set "T3CODE_HOME=${cmdValue(baseDir)}"`,
+    `set "T3CODE_CLI_PATH=${cmdValue(launcher)}"`,
+    `"${cmdValue(launcher)}" %*`,
+    "",
+  ].join("\r\n");
 
 /**
  * Terminals and agents started by this server run it as `fox-app` and as `t3`, whichever app owns
@@ -21,6 +38,7 @@ const windowsScript = (launcher: string) =>
  */
 export const installSessionCommands = Effect.fn("sessionCommands.install")(function* (
   stateDir: string,
+  baseDir: string,
 ) {
   const launcher = yield* resolveInstallLauncher;
   if (Option.isNone(launcher)) return;
@@ -29,7 +47,9 @@ export const installSessionCommands = Effect.fn("sessionCommands.install")(funct
   const windows = (yield* HostProcess.Platform) === "win32";
   const directory = path.join(stateDir, SESSION_BIN_DIRECTORY);
   yield* fs.makeDirectory(directory, { recursive: true });
-  const script = windows ? windowsScript(launcher.value) : posixScript(launcher.value);
+  const script = windows
+    ? windowsScript(launcher.value, baseDir)
+    : posixScript(launcher.value, baseDir);
   for (const name of [FOX_COMMAND, T3_CODE_COMMAND]) {
     const file = path.join(directory, windows ? `${name}.cmd` : name);
     const staging = `${file}.new`;

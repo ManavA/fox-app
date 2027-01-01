@@ -17,8 +17,9 @@ for required in fox foxd LICENSE skill/SKILL.md; do
   fi
 done
 
-mkdir -p "$resources"/engine/{bin,lib/node_modules} "$resources"/foxdb/skill "$tools"
+mkdir -p "$resources"/engine/{bin,cli,lib/node_modules} "$resources"/foxdb/skill "$tools"
 install -m755 "$runtime/bin/node" "$resources/engine/bin/node"
+xcrun clang -arch arm64 -O2 -Wall -Wextra "$repo/scripts/fox-mac/engine-cli.c" -o "$resources/engine/cli/fox-app"
 # Keep exported N-API symbols for bundled addons.
 xcrun strip -x "$resources/engine/bin/node"
 cp "$runtime/LICENSE" "$resources/engine/Node-LICENSE"

@@ -80,6 +80,11 @@ enum FoxTool {
     return "#\(Int(value))"
   }
 
+  static func enteredCommand(_ input: [String: JSONValue]) -> String? {
+    guard input["key"]?.words == "enter", let text = input["text"]?.words?.trimmed, !text.isEmpty else { return nil }
+    return text
+  }
+
   /// What a call was about: a number, a title or the words looked for. Never a secret's value.
   static func subject(_ tool: String, _ input: [String: JSONValue]) -> String? {
     switch tool {
@@ -102,6 +107,7 @@ enum FoxTool {
     case "create_threads":
       let threads = input["threads"]?.entries ?? []
       return StepLine.short(threads.first?.record?["title"]).map { threads.count < 2 ? $0 : $0 + " +\(threads.count - 1)" }
+    case "t3_terminal_type": return enteredCommand(input["args"]?.record ?? input)
     case "t3_worktree_commit": return StepLine.short(input["message"])
     case "request_secret": return StepLine.short(input["label"])
     default: return nil

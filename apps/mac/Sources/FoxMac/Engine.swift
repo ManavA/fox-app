@@ -168,7 +168,16 @@
     private var node: URL { resources.appending(path: "engine/bin/node") }
     private var entry: URL { resources.appending(path: "engine/server/bin.mjs") }
     #if !FOX_STORE
-      var command: ShellCommand? { (try? data).map { ShellCommand(node: node, entry: entry, data: $0.deletingLastPathComponent()) } }
+      var command: ShellCommand? {
+        guard override == nil, environment["FOX_ENGINE_TEST"] != "1" else { return nil }
+        let bundle = resources.resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent()
+        let parent = bundle.deletingLastPathComponent()
+        let applications = ["/Applications", NSHomeDirectory() + "/Applications"].map {
+          URL(filePath: $0).resolvingSymlinksInPath().path
+        }
+        guard bundle.pathExtension == "app", applications.contains(parent.path), let data = try? data else { return nil }
+        return ShellCommand(node: node, entry: entry, data: data.deletingLastPathComponent())
+      }
     #endif
     private nonisolated var home: URL {
       URL(filePath: environment["HOME"] ?? NSHomeDirectory(), directoryHint: .isDirectory)
@@ -423,16 +432,20 @@
       ] {
         env.removeValue(forKey: key)
       }
-      let usual = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-      env["PATH"] =
-        resources.appending(path: "engine/bin").path + ":"
-        + (env["PATH"].map { $0 + ":" } ?? "")
-        + home.appending(path: ".local/bin").path + ":" + usual
+      let cli = resources.appending(path: "engine/cli")
+      let engineBin = resources.appending(path: "engine/bin").path
+      env["T3CODE_CLI_PATH"] = cli.appending(path: "fox-app").path
+      env["HOME"] = home.path
       #if FOX_STORE
-        env["PATH"] = Self.sandboxPath(resources.appending(path: "engine/bin").path)
+        env["PATH"] = cli.path + ":" + Self.sandboxPath(engineBin)
         env["FOX_APP_SANDBOX"] = "1"
         env["T3CODE_BUNDLED_CODEX_PATH"] = resources.appending(path: "engine/bin/codex").path
-        env["HOME"] = home.path
+      #else
+        let userBins = [".local/bin", "bin", ".npm-global/bin", ".volta/bin", ".local/share/mise/shims", ".bun/bin"]
+          .map { home.appending(path: $0).path }
+        let inherited = env["PATH"]?.split(separator: ":").map(String.init) ?? []
+        let usual = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+        env["PATH"] = ([cli.path] + inherited + userBins + usual + [engineBin]).joined(separator: ":")
       #endif
       env["T3CODE_HOME"] = directory.deletingLastPathComponent().path
       env["T3CODE_NO_BROWSER"] = "1"

@@ -252,7 +252,7 @@ extension WireItem {
     case "file_change":
       row = ChatMessage(
         id: id, role: .diff, text: diffStr ?? fileName ?? "", createdAt: time, runID: runId,
-        state: row.state, detail: .diff(path: fileName ?? "", patch: patch))
+        state: row.state, detail: .diff(path: fileName ?? (changes?.count == 1 ? changes?.first?.path : nil) ?? "", patch: patch))
       let operation = changes.flatMap { $0.isEmpty ? nil : $0.count == 1 ? $0[0].operation : "" } ?? self.operation
       row.changedFiles = changes.flatMap { $0.count > 1 ? $0.compactMap(\.path) : nil }
       row.createdFile = operation.map { ["create", "add", "added"].contains($0) }
@@ -491,6 +491,11 @@ struct Cursor {
   private var compactions: Set<String> = []
   private var compactStops: [String: String] = [:]
   private var steps = ComputerStepReader()
+  private struct TerminalInRun: Hashable { let run: String?; let terminal: String }
+  private var entered = [TerminalInRun: (id: String, time: Date, command: String)]()
+  private struct TerminalCursor: Hashable { let terminal: String; let cursor: String }
+  private var enteredAtCursor = [TerminalCursor: String]()
+  private var waitingOn = [String: String]()
   var sequence: Int?
   var log: String?
   init(sequence: Int? = nil, log: String? = nil) {
@@ -763,12 +768,52 @@ extension Cursor {
       emit(.upsert(reply))
     }
   }
+  private static func terminalCursor(_ result: JSONValue?, depth: Int = 0) -> String? {
+    guard depth < 5, let result else { return nil }
+    if let cursor = result.record?["cursor"]?.words { return cursor }
+    if let wrapped = result.record?["structuredContent"] ?? result.record?["content"] ?? result.record?["text"] {
+      return terminalCursor(wrapped, depth: depth + 1)
+    }
+    if let parts = result.entries {
+      return parts.lazy.compactMap { terminalCursor($0, depth: depth + 1) }.first
+    }
+    if case .string(let text) = result, let nested = try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)) {
+      return terminalCursor(nested, depth: depth + 1)
+    }
+    return nil
+  }
+
   private mutating func project(
     _ item: WireItem, remove: (ChatUpdate) -> Void = { _ in }
   ) -> ChatMessage? {
     guard let run = item.runId, compactPrompts.contains(run) else {
       var row = item.row
       row?.computerStep = steps.read(item)
+      if var step = row, case .fox(let tool, let command)? = step.stepLine,
+        let input = item.input?.record, let terminal = (input["args"]?.record ?? input)["terminalId"]?.words
+      {
+        let fields = input["args"]?.record ?? input
+        let key = TerminalInRun(run: item.runId, terminal: terminal)
+        if tool == "t3_terminal_type", let command, step.state == .completed, step.resultFailed != true {
+          if entered[key].map({ $0.id == step.id || $0.time <= step.createdAt }) ?? true {
+            entered[key] = (step.id, step.createdAt, command)
+          }
+          if let cursor = Self.terminalCursor(item.output) {
+            enteredAtCursor[.init(terminal: terminal, cursor: cursor)] = command
+          }
+        }
+        if tool == "t3_terminal_wait" {
+          if waitingOn[step.id] == nil {
+            if let after = fields["after"]?.words {
+              waitingOn[step.id] = enteredAtCursor[.init(terminal: terminal, cursor: after)]
+            } else if let previous = entered[key], previous.time <= step.createdAt {
+              waitingOn[step.id] = previous.command
+            }
+          }
+          step.stepLine = .fox(tool: tool, about: waitingOn[step.id])
+        }
+        row = step
+      }
       return row
     }
     if item.type == "compaction" {

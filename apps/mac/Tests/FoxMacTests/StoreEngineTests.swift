@@ -44,7 +44,11 @@
     #expect(third.folders.map(\.path) == ["/work/one", "/work/two"])
   }
 
-  @MainActor @Test func theFirstPageOffersThisMacBeforeAnotherComputer() {
+  @MainActor @Test func theLocalFolderPickerCanMakeAFolder() {
+  #expect(FolderAccess.panel().canCreateDirectories)
+}
+
+@MainActor @Test func theFirstPageOffersThisMacBeforeAnotherComputer() {
     let page = StoreWelcome()
     page.frame = NSRect(x: 0, y: 0, width: 680, height: 640)
     var used = 0
@@ -202,15 +206,15 @@
     #expect(w.leaves == [.chat("chat")])
   }
 
-  @MainActor @Test func newChatsAskFirstOnThisMac() throws {
+  @MainActor @Test func newChatsStartWithFullAccessAndHonorAskFirst() throws {
     let app = try storeApp { $0.newChat("trail") }
     defer { app.main.close() }
     let w = app.workspace
-    #expect(w.newChatPermission(w.shell.projects.first) == "approval-required")
+    #expect(w.newChatPermission(w.shell.projects.first) == "full-access")
     let menu = try #require(w.focused).makeDraftPermissions()
     let words = descendants(menu).compactMap { ($0 as? NSTextField)?.stringValue }
     #expect(words.contains(NewChatChoices.sandboxReason) && !words.contains("Super agent mode"))
-    w.projectDefaults = ["defaultRuntimeMode": .string("full-access")]
+    w.projectDefaults = ["defaultRuntimeMode": .string("approval-required")]
     #expect(w.newChatPermission(w.shell.projects.first) == "full-access")
   }
 

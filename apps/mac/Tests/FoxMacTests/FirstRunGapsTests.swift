@@ -472,6 +472,15 @@
       #expect(String(decoding: bytes, as: UTF8.self).components(separatedBy: "# Added by Fox").count == 2)
     }
 
+    @Test func testCopyDoesNotOfferToWriteTheInstalledLauncher() throws {
+      let home = try scratch()
+      defer { try? FileManager.default.removeItem(at: home) }
+      let resources = home.appending(path: "Fox.app/Contents/Resources")
+      let engine = Engine(resources: resources, environment: ["HOME": home.path,
+        "T3CODE_HOME": home.appending(path: "test").path])
+      #expect(engine.command == nil)
+    }
+
     @Test func openingAMovedFoxRepairsItsCommandOnly() throws {
       let home = try scratch()
       defer { try? FileManager.default.removeItem(at: home) }

@@ -31,11 +31,15 @@ final class Transcript: OverlayScroll {
   private var lastActivity: TranscriptActivity?
   private func reportActivity() {
     let step = items.suffix(32).last {
-      $0.activityInProgress && ($0.isCommand == true ? $0.state == .running : $0.isTranscriptWork && $0.stepWords != nil)
+      $0.activityInProgress && ($0.isCommand == true ? $0.state == .running : $0.isTranscriptWork && ($0.role == .diff || $0.stepWords != nil))
     }
     let now: TranscriptActivity? = if step?.isCommand == true, case .tool(let text?, _, _)? = step?.detail {
       .command(ChatMessage.shellCommand(text))
-    } else { step?.stepWords.map(TranscriptActivity.step) }
+    } else if let command = step?.terminalCommand {
+      .command(command)
+    } else {
+      step.map { .step($0.presentActivity) }
+    }
     if now != lastActivity {
       lastActivity = now
       activity?(now)

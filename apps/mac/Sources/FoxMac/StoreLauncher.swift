@@ -32,6 +32,10 @@
       private var recovery = EngineRecovery()
       private var newFolder: URL?
       private var pendingFolders = [URL]()
+      private let localPermissionsKey = "localPermissionsSetUp"
+      private var offersPermissionChoice: Bool {
+        !defaults.bool(forKey: localPermissionsKey) && !recent.contains(where: \.local)
+      }
     #endif
     private let connectJoinNotices = ConnectJoinNotices()
     var pendingPromptLink: URL?
@@ -80,6 +84,7 @@
       welcome.pair = { [weak self] in self?.confirm($0) }
       welcome.cancel.run = { [weak self] in self?.showWelcome() }
       #if FOX_STORE_ENGINE
+        welcome.offersPermissionChoice = offersPermissionChoice
         welcome.useThisMac = { [weak self] in self?.useThisMac() }
       #endif
       welcome.resume = { [weak self] destination in
@@ -223,6 +228,9 @@
       main.appearance = welcome.appearance
       main.contentMinSize = NSSize(width: 500, height: 610)
       main.contentView = welcome
+      #if FOX_STORE_ENGINE
+        welcome.offersPermissionChoice = offersPermissionChoice
+      #endif
       welcome.reset(recent.filter { !$0.local })
       let bar = NSMenu()
       let fox = NSMenu(title: clientName)
@@ -306,6 +314,24 @@
                 await Application.keepPairing(base, of: destination.environmentID, known: recent, store: store)
                 _ = try? await server.changeRoutes(Application.startRoutes(of: destination), environmentID: destination.environmentID, store: store)
               }
+              #if FOX_STORE_ENGINE
+                var localSettings: JSONValue?
+                var permissionProblem: String?
+                if local {
+                  if offersPermissionChoice, welcome.askFirst.state == .on {
+                    do {
+                      localSettings = try await server.projectSettingsRequest("server.updateSettings", [
+                        "patch": .object(["defaultRuntimeMode": .string("approval-required")]),
+                      ])
+                    } catch {
+                      localSettings = try await server.projectSettingsRequest("server.getSettings", [:])
+                      permissionProblem = pageMessage(error)
+                    }
+                  } else {
+                    localSettings = try? await server.projectSettingsRequest("server.getSettings", [:])
+                  }
+                }
+              #endif
               let key = try? await store.workspaceKey(destination)
               try Task.checkCancellation()
               recent = [destination] + recent.filter { $0.base != base && !(local && $0.local) && $0.environmentID != destination.environmentID }.prefix(15)
@@ -334,6 +360,10 @@
               pendingPromptLink = nil
               app = controller
               #if FOX_STORE_ENGINE
+                if local {
+                  if let localSettings { controller.workspace.projectDefaults = localSettings.fields }
+                  defaults.set(true, forKey: localPermissionsKey)
+                }
                 controller.folderAccess = access
                 controller.shellArrived = { [weak self] in
                   guard let self else { return }
@@ -345,7 +375,10 @@
               controller.start()
               controller.offerFirstRun(upgraded: previous != nil)
               #if FOX_STORE_ENGINE
-                if local { addNewFolder(controller) }
+                if local {
+                  addNewFolder(controller)
+                  if let permissionProblem { controller.workspace.report(permissionProblem) }
+                }
               #endif
             }
             if let app {

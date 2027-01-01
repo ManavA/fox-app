@@ -59,7 +59,7 @@
       let panel = NSOpenPanel()
       panel.canChooseFiles = false
       panel.canChooseDirectories = true
-      panel.canCreateDirectories = false
+      panel.canCreateDirectories = true
       panel.message = NativeStrings.text("Choose the folder that holds your projects. Fox and its agents can read and change files only in folders you choose.")
       panel.prompt = NativeStrings.text("Allow")
       return panel
