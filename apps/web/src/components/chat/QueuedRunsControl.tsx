@@ -30,6 +30,7 @@ import {
   ArrowUpIcon,
   CalendarClockIcon,
   ChevronDownIcon,
+  ChevronRightIcon,
   ChevronUpIcon,
   Clock3Icon,
   MessagesSquareIcon,
@@ -76,8 +77,6 @@ export interface EditQueuedRunRequest {
   readonly attachments: ReadonlyArray<ContractChatAttachment>;
 }
 
-// A longer queue shows its first messages and a button that shows the rest.
-const QUEUE_VISIBLE_ROWS = 3;
 export interface QueuedRunsControlHandle {
   steerNext: (repeat: boolean) => boolean;
   editLatest: (repeat: boolean) => boolean;
@@ -136,7 +135,7 @@ export function QueuedRunsControl({
   const join = useAtomCommand(threadEnvironment.joinQueuedRuns);
   const split = useAtomCommand(threadEnvironment.splitQueuedRun);
   const offersJoin = useAtomValue(supportsQueueJoinAtom(props.environmentId));
-  const [showAll, setShowAll] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const queueListId = useId();
   const [busyRunId, setBusyRunId] = useState<RunId | null>(null);
   const steerInFlightRef = useRef(false);
@@ -271,7 +270,7 @@ export function QueuedRunsControl({
         return false;
       }
       if (!repeat) {
-        setShowAll(true);
+        setExpanded(true);
         props.onEditQueuedRun({
           runId: latest.run.id,
           messageId: latest.run.userMessageId,
@@ -294,11 +293,7 @@ export function QueuedRunsControl({
     setBusyRunId(null);
   };
 
-  const collapsible = items.length > QUEUE_VISIBLE_ROWS;
-  const visibleItems = collapsible && !showAll ? items.slice(0, QUEUE_VISIBLE_ROWS - 1) : items;
-
-  const move = async (runId: RunId, beforeRunId: RunId | null, expand: boolean) => {
-    if (expand) setShowAll(true);
+  const move = async (runId: RunId, beforeRunId: RunId | null) => {
     setBusyRunId(runId);
     const result = await reorder({
       environmentId: props.environmentId,
@@ -344,6 +339,27 @@ export function QueuedRunsControl({
     if (joined && workflow?.canSendNow === true) await resumeAll();
   };
   const canMove = props.canOperateThread && queued.length > 1;
+  const head = queued[0];
+  const heldReason = workflow?.heldReason ?? null;
+  const nextText =
+    expanded ||
+    head === undefined ||
+    workflow?.isHeld ||
+    heldReason !== null ||
+    head.run.queueHeld ||
+    head.run.waitsForUpdate ||
+    props.workspaceMissing ||
+    props.editingRunId === head.run.id
+      ? ""
+      : assistantCitationsToPlainText(queuedMessagePreview(head.text)).trim().split(/\r?\n/, 1)[0];
+  const summary =
+    queued.length === 0
+      ? gt`Saving queued messages`
+      : !expanded && heldReason !== null
+        ? gt`${{ count: queued.length }} queued · ${{ reason: heldReason }}`
+        : nextText
+          ? gt`${{ count: queued.length }} queued · Next: ${{ message: nextText }}`
+          : gt`${{ count: queued.length }} queued`;
 
   return (
     <section
@@ -356,7 +372,7 @@ export function QueuedRunsControl({
       )}`}
       data-thread-queue="true"
       // Anchors the sr-only live region; unanchored, it escapes the timeline scroller and makes the chat column scroll.
-      className="relative mx-auto flex w-full max-w-(--chat-content-max-width) flex-col gap-2 pb-4"
+      className="relative mx-auto flex w-full max-w-(--chat-content-max-width) flex-col gap-2 px-1 pb-2"
     >
       <span className="sr-only" aria-live="polite">
         {gt`${plural(
@@ -367,7 +383,23 @@ export function QueuedRunsControl({
           },
         )}`}
       </span>
-      {props.canOperateThread && queued.length > 0 ? (
+      <button
+        type="button"
+        aria-expanded={expanded}
+        aria-controls={queueListId}
+        onPointerDown={(event) => event.preventDefault()}
+        onClick={() => setExpanded((value) => !value)}
+        className="flex min-h-8 w-full min-w-0 items-center justify-between gap-2 rounded-md px-1 text-start text-xs text-muted-foreground hover:bg-muted pointer-coarse:min-h-11"
+      >
+        <span className="min-w-0 truncate" dir="auto">
+          {summary}
+        </span>
+        <ChevronRightIcon
+          aria-hidden
+          className={cn("size-3 shrink-0 rtl:rotate-180", expanded && "rotate-90 rtl:rotate-90")}
+        />
+      </button>
+      {expanded && props.canOperateThread && queued.length > 0 ? (
         <QueueBar
           heldReason={workflow?.heldReason ?? null}
           canSendAll={
@@ -379,20 +411,17 @@ export function QueuedRunsControl({
         />
       ) : null}
       <QueueSorter
-        ids={visibleItems.flatMap(({ runId }) => runId ?? [])}
-        onMove={(runId, from, to) => void move(runId, queuedRunDrop(queued, from, to), false)}
+        ids={items.flatMap(({ runId }) => runId ?? [])}
+        onMove={(runId, from, to) => void move(runId, queuedRunDrop(queued, from, to))}
       >
-        <ol className="flex flex-col items-end gap-3" id={queueListId}>
-          {visibleItems.map((item, position) => {
-            const previewText = isAttachmentOnlyBootstrapPrompt(item.text)
-              ? ""
-              : trimMessageText(
-                  composerFileLinksToPlainText(
-                    replaceComposerContextReferences(item.text, (reference) => reference.label),
-                  ),
-                );
-            const lastCollapsedRow =
-              collapsible && !showAll && position === visibleItems.length - 1;
+        <ol
+          id={queueListId}
+          className={
+            expanded ? "flex max-h-[40dvh] flex-col items-end gap-3 overflow-y-auto" : "hidden"
+          }
+        >
+          {(expanded ? items : []).map((item, position) => {
+            const previewText = queuedMessagePreview(item.text);
             const isEditing = item.runId !== null && item.runId === props.editingRunId;
             // The server decides on the agent's text, and a goal command can stop the turn.
             const sentText = {
@@ -412,7 +441,7 @@ export function QueuedRunsControl({
                     by === -1 ? 0 : 1
                   ];
                   if (item.runId === null || step?.beforeRunId === undefined) return;
-                  void move(item.runId, step.beforeRunId, by === 1 && lastCollapsedRow);
+                  void move(item.runId, step.beforeRunId);
                 }}
                 aria-label={gt`Queued message ${{ position: position + 1 }} of ${{ total: items.length }}, not sent`}
                 aria-posinset={position + 1}
@@ -449,11 +478,7 @@ export function QueuedRunsControl({
                                   disabled={busyRunId !== null || beforeRunId === undefined}
                                   onClick={() => {
                                     if (item.runId === null || beforeRunId === undefined) return;
-                                    void move(
-                                      item.runId,
-                                      beforeRunId,
-                                      id === "moveDown" && lastCollapsedRow,
-                                    );
+                                    void move(item.runId, beforeRunId);
                                   }}
                                 />
                               }
@@ -627,37 +652,18 @@ export function QueuedRunsControl({
           })}
         </ol>
       </QueueSorter>
-      {collapsible ? (
-        <div className="self-end pe-1 text-xs pointer-coarse:[&_[data-slot=inline-button]]:relative pointer-coarse:[&_[data-slot=inline-button]]:after:absolute pointer-coarse:[&_[data-slot=inline-button]]:after:-inset-x-1.5 pointer-coarse:[&_[data-slot=inline-button]]:after:-inset-y-3.5">
-          <InlineButton
-            tone="muted"
-            aria-expanded={showAll}
-            aria-controls={queueListId}
-            // Keep the composer focused; keyboard activation still works.
-            onPointerDown={(event) => event.preventDefault()}
-            onClick={() => setShowAll((value) => !value)}
-          >
-            {showAll
-              ? gt`Show fewer`
-              : gt`${plural(
-                  { count: items.length },
-                  {
-                    one: part`Show all ${{ count: items.length }} queued`,
-                    other: part`Show all ${{ count: items.length }} queued`,
-                  },
-                )}`}
-            <ChevronDownIcon
-              aria-hidden
-              className={cn(
-                "size-3.5 transition-transform motion-move motion-reduce:transition-none",
-                showAll && "rotate-180",
-              )}
-            />
-          </InlineButton>
-        </div>
-      ) : null}
     </section>
   );
+}
+
+function queuedMessagePreview(text: string) {
+  return isAttachmentOnlyBootstrapPrompt(text)
+    ? ""
+    : trimMessageText(
+        composerFileLinksToPlainText(
+          replaceComposerContextReferences(text, (reference) => reference.label),
+        ),
+      );
 }
 
 type QueuedRunMessage = NonNullable<ThreadQueueProjection["messages"][number]>;

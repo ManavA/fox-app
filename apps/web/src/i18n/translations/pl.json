@@ -10291,7 +10291,6 @@
   "a64cd4ce499fb678": "Włączone",
   "a64fc1719e73c34e": "Czytaj od tego miejsca",
   "a65b3d08581f3b91": [["term", "select", { "cr": "Change request", "mr": "Merge request", "other": "Pull request" }], " otwarty ponownie"],
-  "a65ef296dab81f1b": [["count", "plural", { "few": ["Pokaż wszystkie ", ["count"], " w kolejce"], "many": ["Pokaż wszystkie ", ["count"], " w kolejce"], "one": ["Pokaż wszystkie ", ["count"], " w kolejce"], "other": ["Pokaż wszystkie ", ["count"], " w kolejce"] }]],
   "a66251fe1217fca8": "Wył.",
   "a66519f411a1aaa2": ["Nie udało się odczytać ", ["names"], " przy zapisie tego promptu."],
   "a6881a37378baf12": ["Nowe commity zostały wypchnięte. Scalanie lub przegląd nadal dotyczy ", ["sha"], "."],
@@ -16944,5 +16943,13 @@
   "6a0f6f840964ee65": ["Ustawienia: ", ["name"]],
   "f0783478f2650c05": "Szukaj wszędzie",
   "10de62a81746e626": "Szukaj wszędzie",
-  "8255fc321086e525": "Działania i ustawienia"
+  "8255fc321086e525": "Działania i ustawienia",
+  "b29d3f893d916410": ["Projekt ", ["position"], " z ", ["total"], " · ", ["project"], " · ", ["status"]],
+  "e93f131aa1518668": [["project"], " · ", ["status"]],
+  "eca1ca8f9e8fdcc6": ["Aktywne projekty: ", ["count"]],
+  "d13040ef8ab004de": [["progress"], " · Następny: ", ["project"]],
+  "2563f38138b478b1": "Zapisywanie wiadomości w kolejce",
+  "cde6bb8b752b89c2": ["W kolejce: ", ["count"], " · ", ["reason"]],
+  "7d7c338c4c40a08c": ["W kolejce: ", ["count"], " · Następny: ", ["message"]],
+  "da9f94b14e21abcb": ["W kolejce: ", ["count"]]
 }

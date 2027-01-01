@@ -188,3 +188,47 @@ it("gives the walkthrough one mark for each button", async () => {
     .toHaveAttribute("data-tour", "plan-off");
   expect(document.querySelector('[data-tour="plan-on"]')).toBeNull();
 });
+
+it("summarizes the current project and next waiting project from the run", async () => {
+  const body = plan().body;
+  const shown = plan({
+    body: { ...body, limits: { ...body.limits, atOnce: 1 } },
+    runs: [
+      run(
+        [
+          result({}),
+          result({ project: ProjectId.make("mobile"), name: "Mobile", status: "working" }),
+          result({ project: ProjectId.make("web"), name: "Web", status: "waiting" }),
+        ],
+        { kind: "try", state: "running", endedAt: null },
+      ),
+    ],
+  });
+  await using screen = await render(card(shown, { startsOpen: false }));
+  const header = screen.getByRole("button", { name: /Keep the apps/ });
+  await expect
+    .element(header.getByRole("status"))
+    .toHaveTextContent("Project 2 of 3 · Mobile · Agent is working · Next: Web");
+  await header.click();
+  await expect.element(screen.getByRole("heading", { name: "Trial" })).toBeVisible();
+});
+
+it("names simultaneous projects without implying a single current project", async () => {
+  const shown = plan({
+    runs: [
+      run(
+        [
+          result({ status: "checking-before" }),
+          result({ project: ProjectId.make("mobile"), name: "Mobile", status: "working" }),
+          result({ project: ProjectId.make("web"), name: "Web", status: "waiting" }),
+        ],
+        { kind: "try", state: "running", endedAt: null },
+      ),
+    ],
+  });
+  await using screen = await render(card(shown, { startsOpen: false }));
+  const header = screen.getByRole("button", { name: /Keep the apps/ });
+  await expect
+    .element(header.getByRole("status"))
+    .toHaveTextContent("2 projects active · Next: Web");
+});

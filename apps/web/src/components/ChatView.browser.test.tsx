@@ -45,6 +45,7 @@ import {
   EventId,
   MessageId,
   NodeId,
+  PlanId,
   ProjectId,
   ProviderSessionId,
   ProviderThreadId,
@@ -1003,6 +1004,7 @@ it("a send leaves a queued message alone that was opened for an edit before it e
   const draftKey = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, thread.id));
   addPreparingComposerImages(draftKey, [image]);
   await userEvent.keyboard("{Enter}");
+  await userEvent.click(page.getByRole("button", { name: /^1 queued\b/ }));
   await userEvent.click(page.getByLabelText("Edit queued message"));
   // The placeholder of a queued run whose message is not loaded.
   await expect.element(editor).toHaveTextContent("Queued message");
@@ -1020,6 +1022,59 @@ it("a send leaves a queued message alone that was opened for an edit before it e
     ),
   );
 });
+
+it.each([
+  { look: "standard", detail: "brief", width: 390 },
+  { look: "monospace", detail: "normal", width: 900 },
+  { look: "terminal", detail: "everything", width: 900 },
+] as const)(
+  "loads task progress in a $look chat at $width pixels",
+  async ({ look, detail, width }) => {
+    await page.viewport(width, 800);
+    const base = threadWithHistory("task-progress", 1);
+    const run = { ...base.runs[0]!, status: "running" as const, completedAt: null };
+    const thread = {
+      ...base,
+      runs: [run],
+      shell: {
+        activeRunId: run.id,
+        status: "running" as const,
+        todoProgress: { current: 2, total: 3 },
+      },
+      projection: {
+        plans: [
+          {
+            id: PlanId.make("task-progress-plan"),
+            threadId: base.id,
+            nodeId: NodeId.make("task-progress-node"),
+            runId: run.id,
+            reportedByRunId: run.id,
+            kind: "todo_list" as const,
+            status: "active" as const,
+            steps: [
+              { id: "read", text: "Read the map", status: "completed" as const },
+              { id: "draw", text: "Draw the route", status: "running" as const },
+              { id: "check", text: "Check each turn", status: "pending" as const },
+            ],
+          },
+        ],
+      },
+    };
+    using _environment = installFakeEnvironment([thread]);
+    await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`, () => {
+      __setClientSettingsForTests({
+        ...DEFAULT_CLIENT_SETTINGS,
+        onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+        look,
+        chatDetail: detail,
+      });
+    });
+    const progress = page.getByRole("button", { name: /Draw the route.*2 of 3.*Check each turn/ });
+    await expect.element(progress).toBeVisible();
+    await progress.click();
+    await expect.element(page.getByText("Read the map", { exact: false })).toBeVisible();
+  },
+);
 
 it("Enter on an empty prompt resumes an interrupted thread", async () => {
   await page.viewport(1280, 900);

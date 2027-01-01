@@ -3050,6 +3050,14 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   /** Excludes wakes and agent messages that advance latestUserMessageAt through the user role. */
   latestUserAuthoredMessageAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   hasActionableProposedPlan: Schema.Boolean,
+  todoProgress: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        current: PositiveInt,
+        total: PositiveInt,
+      }),
+    ),
+  ),
   pendingBackgroundTasks: Schema.optional(Schema.Array(OrchestrationV2PendingBackgroundTask)).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
@@ -3158,6 +3166,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   latestVisibleMessage: Schema.optionalKey(OrchestrationV2ThreadShell.fields.latestVisibleMessage),
   latestUserMessageAt: Schema.optionalKey(OrchestrationV2ThreadShell.fields.latestUserMessageAt),
   latestUserAuthoredMessageAt: OrchestrationV2ThreadShell.fields.latestUserAuthoredMessageAt,
+  todoProgress: OrchestrationV2ThreadShell.fields.todoProgress,
   hasActionableProposedPlan: Schema.optionalKey(
     OrchestrationV2ThreadShell.fields.hasActionableProposedPlan,
   ),

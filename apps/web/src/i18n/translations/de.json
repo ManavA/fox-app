@@ -9752,7 +9752,6 @@
   "a64cd4ce499fb678": "Aktiviert",
   "a64fc1719e73c34e": "Ab hier vorlesen",
   "a65b3d08581f3b91": [["term", "select", { "cr": "Änderungsanfrage wieder geöffnet", "mr": "Merge Request wieder geöffnet", "other": "Pull Request wieder geöffnet" }]],
-  "a65ef296dab81f1b": [["count", "plural", { "one": ["Alle ", ["count"], " eingereihten anzeigen"], "other": ["Alle ", ["count"], " eingereihten anzeigen"] }]],
   "a66251fe1217fca8": "Aus",
   "a66519f411a1aaa2": [["names"], " konnte beim Speichern dieses Prompts nicht gelesen werden."],
   "a6881a37378baf12": ["Neue Commits wurden gepusht. Ein Merge oder Review gilt weiterhin für ", ["sha"], "."],
@@ -16186,5 +16185,13 @@
   "6a0f6f840964ee65": ["Einstellungen: ", ["name"]],
   "f0783478f2650c05": "Überall suchen",
   "10de62a81746e626": "Überall suchen",
-  "8255fc321086e525": "Aktionen und Einstellungen"
+  "8255fc321086e525": "Aktionen und Einstellungen",
+  "b29d3f893d916410": ["Projekt ", ["position"], " von ", ["total"], " · ", ["project"], " · ", ["status"]],
+  "e93f131aa1518668": [["project"], " · ", ["status"]],
+  "eca1ca8f9e8fdcc6": ["Aktive Projekte: ", ["count"]],
+  "d13040ef8ab004de": [["progress"], " · Als Nächstes: ", ["project"]],
+  "2563f38138b478b1": "Nachrichten für die Warteschlange werden gespeichert",
+  "cde6bb8b752b89c2": [["count"], " in der Warteschlange · ", ["reason"]],
+  "7d7c338c4c40a08c": [["count"], " in der Warteschlange · Als Nächstes: ", ["message"]],
+  "da9f94b14e21abcb": [["count"], " in der Warteschlange"]
 }

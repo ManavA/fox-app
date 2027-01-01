@@ -1,11 +1,12 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type {
-  Plan,
-  PlanAction,
-  PlanAppResult,
-  PlanAppStatus,
-  PlanList,
-  PlanRun,
+import {
+  isPlanAppOpen,
+  type Plan,
+  type PlanAction,
+  type PlanAppResult,
+  type PlanAppStatus,
+  type PlanList,
+  type PlanRun,
 } from "@t3tools/contracts/commander";
 import { goalCheckName } from "@t3tools/client-runtime/state/goals";
 import {
@@ -92,6 +93,24 @@ export function PlanCard({
   const [open, setOpen] = useState(startsOpen && view === "draft");
   const panelId = useId();
   const going = run !== undefined && run.state !== "ended";
+  const runningApps =
+    run?.state === "running" && workflows
+      ? run.apps.filter(({ status }) => status !== "waiting" && isPlanAppOpen(status))
+      : [];
+  const current = runningApps.length === 1 ? runningApps[0] : undefined;
+  const next = going && workflows ? run.apps.find(({ status }) => status === "waiting") : undefined;
+  const hasRunProgress = runningApps.length > 0 || next !== undefined;
+  const currentStatus = current === undefined ? undefined : labels.statuses[current.status];
+  const progress =
+    current !== undefined && currentStatus !== undefined
+      ? run?.version === plan.version && plan.body.limits.atOnce === 1
+        ? gt`Project ${{ position: run.apps.indexOf(current) + 1 }} of ${{ total: run.apps.length }} · ${{ project: current.name }} · ${{ status: currentStatus }}`
+        : gt`${{ project: current.name }} · ${{ status: currentStatus }}`
+      : runningApps.length > 1
+        ? gt`${{ count: runningApps.length }} projects active`
+        : labels.views[view];
+  const summary =
+    next === undefined ? progress : gt`${{ progress }} · Next: ${{ project: next.name }}`;
   const { body } = plan;
   return (
     <section
@@ -110,13 +129,27 @@ export function PlanCard({
         className="flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-1 text-start hover:bg-muted pointer-coarse:min-h-11"
       >
         <WaypointsIcon aria-hidden className="size-3.5 shrink-0" />
-        <span dir="auto" className="min-w-0 flex-1 truncate text-foreground">
+        <span
+          dir="auto"
+          className={cn(
+            "min-w-0 flex-1 truncate text-foreground",
+            hasRunProgress && !open && "max-sm:sr-only",
+          )}
+        >
           {body.title}
         </span>
-        <span role="status" className={cn("shrink-0", VIEW_TONES[view])}>
-          {labels.views[view]}
+        <span
+          role="status"
+          dir="auto"
+          className={cn(
+            "min-w-0 max-w-[75%] truncate tabular-nums",
+            hasRunProgress && (open ? "max-sm:sr-only" : "max-sm:max-w-none max-sm:flex-1"),
+            VIEW_TONES[view],
+          )}
+        >
+          {summary}
         </span>
-        {run === undefined ? null : (
+        {run?.state !== "ended" ? null : (
           <span className="shrink-0 tabular-nums max-sm:sr-only">
             {gt`${{ passed: planPassed(results) }} of ${{ projects: results.length }} passed`}
           </span>

@@ -9531,7 +9531,6 @@
   "a64cd4ce499fb678": "Aktiverad",
   "a64fc1719e73c34e": "Läs upp härifrån",
   "a65b3d08581f3b91": [["term", "select", { "cr": "Ändringsbegäran", "mr": "Merge request", "other": "Pull request" }], " öppnad igen"],
-  "a65ef296dab81f1b": [["count", "plural", { "one": ["Visa alla ", ["count"], " i kö"], "other": ["Visa alla ", ["count"], " i kö"] }]],
   "a66251fe1217fca8": "Av",
   "a66519f411a1aaa2": [["names"], " kunde inte läsas när prompten sparades."],
   "a6881a37378baf12": ["Nya commits har pushats. En merge eller granskning gäller fortfarande ", ["sha"], "."],
@@ -15724,5 +15723,13 @@
   "6a0f6f840964ee65": ["Inställningar: ", ["name"]],
   "f0783478f2650c05": "Sök överallt",
   "10de62a81746e626": "Sök överallt",
-  "8255fc321086e525": "Åtgärder och inställningar"
+  "8255fc321086e525": "Åtgärder och inställningar",
+  "b29d3f893d916410": ["Projekt ", ["position"], " av ", ["total"], " · ", ["project"], " · ", ["status"]],
+  "e93f131aa1518668": [["project"], " · ", ["status"]],
+  "eca1ca8f9e8fdcc6": ["Aktiva projekt: ", ["count"]],
+  "d13040ef8ab004de": [["progress"], " · Nästa: ", ["project"]],
+  "2563f38138b478b1": "Sparar köade meddelanden",
+  "cde6bb8b752b89c2": [["count"], " i kö · ", ["reason"]],
+  "7d7c338c4c40a08c": [["count"], " i kö · Nästa: ", ["message"]],
+  "da9f94b14e21abcb": [["count"], " i kö"]
 }

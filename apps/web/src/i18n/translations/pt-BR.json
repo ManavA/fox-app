@@ -9632,7 +9632,6 @@
   "a64cd4ce499fb678": "Ativado",
   "a64fc1719e73c34e": "Ler a partir daqui",
   "a65b3d08581f3b91": [["term", "select", { "cr": "Solicitação de alteração reaberta", "mr": "Merge request reaberto", "other": "Pull request reaberto" }]],
-  "a65ef296dab81f1b": [["count", "plural", { "one": "Mostrar a mensagem na fila", "other": ["Mostrar todas as ", ["count"], " na fila"] }]],
   "a66251fe1217fca8": "Desativado",
   "a66519f411a1aaa2": ["Não foi possível ler ", ["names"], " quando este prompt foi salvo."],
   "a6881a37378baf12": ["Novos commits foram enviados. Um merge ou uma revisão ainda se aplica a ", ["sha"], "."],
@@ -15995,5 +15994,13 @@
   "6a0f6f840964ee65": ["Configurações: ", ["name"]],
   "f0783478f2650c05": "Pesquisar em tudo",
   "10de62a81746e626": "Pesquisar em tudo",
-  "8255fc321086e525": "Ações e configurações"
+  "8255fc321086e525": "Ações e configurações",
+  "b29d3f893d916410": ["Projeto ", ["position"], " de ", ["total"], " · ", ["project"], " · ", ["status"]],
+  "e93f131aa1518668": [["project"], " · ", ["status"]],
+  "eca1ca8f9e8fdcc6": ["Projetos ativos: ", ["count"]],
+  "d13040ef8ab004de": [["progress"], " · A seguir: ", ["project"]],
+  "2563f38138b478b1": "Salvando mensagens na fila",
+  "cde6bb8b752b89c2": [["count"], " na fila · ", ["reason"]],
+  "7d7c338c4c40a08c": [["count"], " na fila · A seguir: ", ["message"]],
+  "da9f94b14e21abcb": [["count"], " na fila"]
 }

@@ -9363,7 +9363,6 @@
   "a64cd4ce499fb678": "Enabled",
   "a64fc1719e73c34e": "Read from here",
   "a65b3d08581f3b91": [["term", "select", { "cr": "Change request", "mr": "Merge request", "other": "Pull request" }], " reopened"],
-  "a65ef296dab81f1b": [["count", "plural", { "one": ["Show all ", ["count"], " queued"], "other": ["Show all ", ["count"], " queued"] }]],
   "a66251fe1217fca8": "Off",
   "a66519f411a1aaa2": [["names"], " could not be read when this prompt was saved."],
   "a6881a37378baf12": ["New commits were pushed. A merge or review still applies to ", ["sha"], "."],
@@ -15401,5 +15400,13 @@
   "6a0f6f840964ee65": ["Settings: ", ["name"]],
   "f0783478f2650c05": "Search everywhere",
   "10de62a81746e626": "Search everywhere",
-  "8255fc321086e525": "Actions and settings"
+  "8255fc321086e525": "Actions and settings",
+  "b29d3f893d916410": ["Project ", ["position"], " of ", ["total"], " · ", ["project"], " · ", ["status"]],
+  "e93f131aa1518668": [["project"], " · ", ["status"]],
+  "eca1ca8f9e8fdcc6": [["count"], " projects active"],
+  "d13040ef8ab004de": [["progress"], " · Next: ", ["project"]],
+  "2563f38138b478b1": "Saving queued messages",
+  "cde6bb8b752b89c2": [["count"], " queued · ", ["reason"]],
+  "7d7c338c4c40a08c": [["count"], " queued · Next: ", ["message"]],
+  "da9f94b14e21abcb": [["count"], " queued"]
 }

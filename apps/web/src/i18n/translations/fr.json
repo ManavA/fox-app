@@ -9687,7 +9687,6 @@
   "a64cd4ce499fb678": "Activé",
   "a64fc1719e73c34e": "Lire à partir d'ici",
   "a65b3d08581f3b91": [["term", "select", { "cr": "Demande de modification rouverte", "mr": "Merge request rouverte", "other": "Pull request rouverte" }]],
-  "a65ef296dab81f1b": [["count", "plural", { "one": "Afficher le message en file d’attente", "other": ["Afficher les ", ["count"], " messages en file d’attente"] }]],
   "a66251fe1217fca8": "Désactivé",
   "a66519f411a1aaa2": [["names"], " n’a pas pu être lu lors de l’enregistrement de ce prompt."],
   "a6881a37378baf12": ["De nouveaux commits ont été poussés. Une fusion ou une revue s’applique toujours à ", ["sha"], "."],
@@ -16061,5 +16060,13 @@
   "6a0f6f840964ee65": ["Réglages : ", ["name"]],
   "f0783478f2650c05": "Rechercher partout",
   "10de62a81746e626": "Rechercher partout",
-  "8255fc321086e525": "Actions et réglages"
+  "8255fc321086e525": "Actions et réglages",
+  "b29d3f893d916410": ["Projet ", ["position"], " sur ", ["total"], " · ", ["project"], " · ", ["status"]],
+  "e93f131aa1518668": [["project"], " · ", ["status"]],
+  "eca1ca8f9e8fdcc6": ["Projets actifs : ", ["count"]],
+  "d13040ef8ab004de": [["progress"], " · À suivre : ", ["project"]],
+  "2563f38138b478b1": "Enregistrement des messages en attente",
+  "cde6bb8b752b89c2": [["count"], " en attente · ", ["reason"]],
+  "7d7c338c4c40a08c": [["count"], " en attente · À suivre : ", ["message"]],
+  "da9f94b14e21abcb": [["count"], " en attente"]
 }

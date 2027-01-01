@@ -1,9 +1,22 @@
 import { AgentInlineMarkdown } from "./AgentInlineMarkdown";
 import type { RaceAction, Swarm, SwarmWorker } from "@t3tools/contracts/swarm";
-import { part, plural, T, useGT } from "gt-react";
+import { part, plural, T, useGT, useMessages } from "gt-react";
 import { CheckIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "../ui/button";
+import { formatWholeSecondsDuration } from "@t3tools/shared/orchestrationTimingCopy";
+import { useNowSecond } from "../../hooks/useNowSecond";
+
+export function WorkingAgentTime({ startedAt }: { readonly startedAt: string }) {
+  const m = useMessages();
+  const elapsed = useNowSecond() - Date.parse(startedAt);
+  if (!Number.isFinite(elapsed) || elapsed < 0) return null;
+  return (
+    <span className="shrink-0 text-muted-foreground tabular-nums">
+      {formatWholeSecondsDuration(elapsed, m)}
+    </span>
+  );
+}
 
 export function RaceCard({
   group,
@@ -158,6 +171,8 @@ export function RaceCard({
                 ) : null}
                 {seconds !== null ? (
                   <span className="text-muted-foreground">{gt`${{ seconds }} s`}</span>
+                ) : active && worker.startedAt !== null ? (
+                  <WorkingAgentTime startedAt={worker.startedAt} />
                 ) : null}
                 {fastestId === worker.workerId ? (
                   <span>

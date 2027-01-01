@@ -133,6 +133,8 @@ async function renderQueue(props: Partial<ComponentProps<typeof QueuedRunsContro
   return renderUi(<QueuedRunsControl {...baseProps} {...props} />);
 }
 
+const queueDisclosure = () => page.getByRole("button", { name: /^\d+ queued/ });
+
 it("does not re-render while assistant text streams into the thread", async () => {
   setup();
   state.workflow = {
@@ -181,6 +183,7 @@ it("does not re-render while assistant text streams into the thread", async () =
       </Profiler>
     </RegistryContext.Provider>,
   );
+  await queueDisclosure().click();
   await expect.element(page.getByText("Run the tests next", { exact: true })).toBeVisible();
   const settled = renders;
 
@@ -217,6 +220,7 @@ it("keeps the send shortcut without sending while editing the first queued messa
   const ref = createRef<QueuedRunsControlHandle>();
   await using screen = await renderQueue({ ref, editingRunId: firstRunId });
 
+  await queueDisclosure().click();
   await expect.element(page.getByText("First follow up", { exact: true })).toBeVisible();
   expect(ref.current?.steerNext(false)).toBe(true);
   expect(state.commandCalls).toBe(0);
@@ -249,6 +253,7 @@ it("shows a queued code fragment with its first line's indentation", async () =>
   };
   await using _screen = await renderQueue();
 
+  await queueDisclosure().click();
   const bubble = page.getByText("retries: 3", { exact: false });
   await expect.element(bubble).toBeVisible();
   expect(bubble.element().textContent).toBe(fragment);
@@ -270,6 +275,7 @@ it("shows model mentions in a queued message as chips", async () => {
   };
   await using _screen = await renderQueue();
 
+  await queueDisclosure().click();
   await expect
     .element(page.getByRole("button", { name: "Model GPT-6.1. Show details" }))
     .toBeVisible();
@@ -287,6 +293,8 @@ it("says that a message runs after the update, and lets the person run it now", 
   });
   state.workflow = { activeRun: null, canSendNow: true, queuedRuns: [queued("run:held", true)] };
   await using screen = await renderQueue();
+  await expect.element(page.getByRole("button", { name: "1 queued", exact: true })).toBeVisible();
+  await queueDisclosure().click();
   await expect.element(page.getByText("Runs after the update", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Run now, update later" }).click();
   expect(state.commandCalls).toBe(1);
@@ -295,4 +303,35 @@ it("says that a message runs after the update, and lets the person run it now", 
   await screen.rerender(<QueuedRunsControl {...baseProps} editingRunId={null} />);
   await expect.element(page.getByRole("button", { name: "Send now" })).toBeVisible();
   await expect.element(page.getByText("Runs after the update")).not.toBeInTheDocument();
+});
+
+it("shows the confirmed next message in the collapsed queue", async () => {
+  setup();
+  state.workflow = {
+    activeRun: { id: "run:active" },
+    queuedRuns: [
+      {
+        run: { id: "run:queued", userMessageId: "message:queued" },
+        text: "Run the tests",
+        attachments: [],
+      },
+    ],
+  };
+  await using _screen = await renderQueue({
+    optimisticMessages: [
+      {
+        id: "message:optimistic" as never,
+        inputIntent: "queued_turn",
+        text: "Draft being saved",
+        attachments: [],
+      },
+    ],
+  });
+  const summary = page.getByRole("button", { name: "1 queued · Next: Run the tests" });
+  await expect.element(summary).toHaveAttribute("aria-expanded", "false");
+  await expect
+    .element(page.getByText("Draft being saved", { exact: true }))
+    .not.toBeInTheDocument();
+  await summary.click();
+  await expect.element(page.getByText("Draft being saved", { exact: true })).toBeVisible();
 });
