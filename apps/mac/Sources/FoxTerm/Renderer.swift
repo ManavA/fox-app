@@ -9,6 +9,8 @@ struct Paint {
 }
 
 struct Viewport {
+  /// How much taller a line is than its letters.
+  var lineStretch: Float = 1
   var block = false
   var hideCursor = false
   var highlightInput = false
@@ -68,6 +70,12 @@ struct Viewport {
     var result = [Paint]()
     var backgrounds = [Paint]()
     func fill(_ x: Float, _ y: Float, _ w: Float, _ h: Float, _ color: UInt32, _ g: Glyph? = nil) {
+      // Letters keep their shape in a taller line. Frames and blocks still meet.
+      if let g, lineStretch > 1, !g.fillsCell {
+        let tall = h / lineStretch
+        result.append(Paint(rect: [x, y + (h - tall) / 2, w, tall], color: color, glyph: g))
+        return
+      }
       result.append(Paint(rect: [x, y, w, h], color: color, glyph: g))
     }
     var rows = screen.cells
