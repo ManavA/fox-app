@@ -26,6 +26,8 @@ import {
   type DispatchModeRefusal,
 } from "../orchestration-v2/DispatchModeLimit.ts";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
+import * as BotChats from "../bots/BotChats.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as ToolFailures from "./ToolFailures.ts";
 import {
@@ -166,6 +168,22 @@ const liveCaller = Effect.fn("McpToolAccess.liveCaller")(function* <E, R>(
   );
   yield* assertLiveCaller(current);
   return current;
+});
+
+/** For work that runs apart from the chat that started it. */
+export const refuseBots = Effect.gen(function* () {
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  const bot = yield* BotChats.callingBot(yield* BotChats.BotChats, (threadId) =>
+    threads.getThreadShell(threadId).pipe(
+      Effect.mapError(unavailable),
+      Effect.map((shell) => shell ?? { id: threadId }),
+    ),
+  );
+  if (bot !== null)
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: BotChats.STARTS_NO_RUNS,
+    });
 });
 
 const writingCaller = refuseReadOnlyClient.pipe(Effect.andThen(liveCaller(loadCaller())));
@@ -584,7 +602,9 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
         const target = PeerForwarding.remoteTarget(scope, environmentId);
         if (target === undefined) return yield* here(params);
         if (scope.linkedEnvironments === false) return yield* PeerForwarding.linkedEnvironmentsOff;
-        yield* (remote as RemoteCheck<typeof params>)(params);
+        const checked = yield* (remote as RemoteCheck<typeof params>)(params);
+        // A read checks nothing. Work that a Bot starts there would escape its limits here.
+        if (checked !== undefined) yield* refuseBots;
         if (Option.isNone(forwarding)) return yield* linksUnavailable;
         const result = yield* forwarding.value.call(scope, tool, target, {
           ...params,

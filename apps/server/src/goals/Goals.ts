@@ -48,6 +48,7 @@ import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as OrchestratorMcpService from "../mcp/OrchestratorMcpService.ts";
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
+import * as BotChats from "../bots/BotChats.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { ProcessRunner } from "../processRunner.ts";
 import * as Project from "../project/ProjectService.ts";
@@ -166,6 +167,7 @@ const usedUpLimit = (
 const make = Effect.gen(function* () {
   const store = yield* GoalStore.GoalStore;
   const threads = yield* ThreadManagement.ThreadManagementService;
+  const bots = yield* BotChats.BotChats;
   const orchestrator = yield* OrchestratorMcpService.OrchestratorMcpService;
   const providers = yield* ProviderRegistry;
   const projects = yield* Project.ProjectService;
@@ -981,6 +983,9 @@ const make = Effect.gen(function* () {
         const shell = yield* threads.getThreadShell(input.threadId);
         if (shell === null || shell.deletedAt !== null || shell.archivedAt !== null) {
           return yield* refuse("This chat was not found.");
+        }
+        if ((yield* bots.of(shell)) !== null) {
+          return yield* refuse("This chat belongs to a Bot. Give a goal to a chat of your own.");
         }
         const [current] = yield* store.ofThread(input.threadId);
         if (current !== undefined && !isGoalOver(current.goal.status)) {

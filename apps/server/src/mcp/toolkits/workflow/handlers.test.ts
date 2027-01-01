@@ -10,6 +10,7 @@ import * as Stream from "effect/Stream";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
 
+import { BotChats } from "../../../bots/BotChats.ts";
 import * as WorkflowOffers from "../../../workflows/WorkflowOffers.ts";
 import * as WorkflowRuntime from "../../../workflows/WorkflowRuntime.ts";
 import * as Workflows from "../../../workflows/Workflows.ts";
@@ -364,4 +365,43 @@ it.effect(
       expect(yield* watch()).toMatchObject({ message: Workflows.OFF });
       expect(offered).toEqual(["chat"]);
     }),
+);
+
+it.effect("a Bot's agent starts no workflow, which would run apart from the Bot's limits", () =>
+  Effect.gen(function* () {
+    const started: Array<string> = [];
+    const bot = {
+      botId: "bot:one",
+      kind: "own",
+      name: "Reviewer",
+      role: "",
+      notes: "",
+      mode: "full-access",
+      taskId: null,
+      own: true,
+    } as const;
+    const result = yield* call(changes[0]!).pipe(
+      Effect.provide(
+        handlersWith(
+          {
+            start: (name) =>
+              Effect.sync(() => {
+                started.push(name);
+                return { runId: "run-1" };
+              }),
+          },
+          {
+            client: undefined,
+            thread: {
+              threadId: ThreadId.make("thread:bot"),
+              providerSessionId: "session",
+              providerInstanceId: ProviderInstanceId.make("codex"),
+            },
+          },
+        ).pipe(Layer.provideMerge(Layer.succeed(BotChats, { of: () => Effect.succeed(bot) }))),
+      ),
+    );
+    expect(result).toMatchObject({ _tag: "OrchestratorMcpFailure", code: "capability_denied" });
+    expect(started).toEqual([]);
+  }),
 );

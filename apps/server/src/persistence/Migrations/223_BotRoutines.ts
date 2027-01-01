@@ -17,7 +17,8 @@ export default Effect.gen(function* () {
     CREATE INDEX idx_scheduled_tasks_bot ON scheduled_tasks (bot_id) WHERE bot_id IS NOT NULL
   `;
 
-  // The chat that was the Commander by its name becomes the Commander by record.
+  // The chat that was the Commander by its name becomes the Commander by record. A Bot has Full
+  // access only once the person chooses it on its page.
   const named = sql`
     FROM orchestration_v2_projection_threads
     WHERE title = 'Commander' AND archived_at IS NULL AND deleted_at IS NULL
@@ -31,7 +32,9 @@ export default Effect.gen(function* () {
       created_at, updated_at
     )
     SELECT 'commander', 'commander', 'Commander', 'branch', '', '',
-      json_extract(payload_json, '$.modelSelection'), runtime_mode, project_id,
+      json_extract(payload_json, '$.modelSelection'),
+      CASE runtime_mode WHEN 'full-access' THEN 'approval-required' ELSE runtime_mode END,
+      project_id,
       thread_id, 4, 30, 'on', 1, 'Fox', created_at, updated_at
     ${named}
   `;

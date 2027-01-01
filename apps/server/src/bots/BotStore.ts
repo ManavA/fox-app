@@ -17,6 +17,8 @@ import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { hasRoot, isOpen, isWorker } from "./botRuns.ts";
+
 const ModelJson = Schema.fromJsonString(Schema.toCodecJson(ModelSelection));
 const encodeModel = Schema.encodeSync(ModelJson);
 const decodeModel = Schema.decodeSync(ModelJson);
@@ -26,6 +28,7 @@ const decodeWhen = Schema.decodeSync(WhenJson);
 const decodeIcon = Schema.decodeUnknownSync(BotIcon);
 
 const NOTES_SHOWN = 20;
+const FAILED: ReadonlySet<string> = new Set(["start_failed", "check_failed"]);
 
 interface BotRow {
   readonly bot_id: string;
@@ -76,6 +79,15 @@ const make = Effect.gen(function* () {
   const announce = PubSub.publish(changed, undefined);
   const now = Effect.map(DateTime.now, DateTime.formatIso);
 
+  /** Each chat of a Bot, and beside it the chats of its workers. */
+  const family = sql`(
+    SELECT thread_id AS chat_id, thread_id FROM bot_chats
+    UNION ALL
+    SELECT h.thread_id AS chat_id, p.thread_id FROM bot_chats AS h
+    JOIN orchestration_v2_projection_threads AS p ON ${hasRoot(sql)} = h.thread_id
+    WHERE ${isWorker(sql)}
+  )`;
+
   const list = sql<BotRow>`
     SELECT b.* FROM bots AS b WHERE b.state <> 'deleted'
     ORDER BY b.kind = 'commander' DESC, b.created_at, b.bot_id
@@ -122,25 +134,35 @@ const make = Effect.gen(function* () {
         .pipe(Effect.orDie);
       yield* announce;
     }),
-    /** False when the Bot has another version by now. */
+    /** The notes as they are now become what `notesOf` makes of them. Null from it writes nothing. */
     change: Effect.fn("BotStore.change")(function* (
       botId: string,
       version: number,
       profile: BotProfile,
-      notes: string,
+      notesOf: (now: string) => string | null,
       by: string,
     ) {
-      const rows = yield* sql`
-        UPDATE bots SET name = ${profile.name}, icon = ${profile.icon}, role = ${profile.role},
-          notes = ${notes}, model_json = ${encodeModel(profile.agent)},
-          runtime_mode = ${profile.mode}, runs_per_day = ${profile.runsPerDay},
-          minutes_per_run = ${profile.minutesPerRun}, version = version + 1,
-          changed_by = ${by}, updated_at = ${yield* now}
-        WHERE bot_id = ${botId} AND version = ${version} AND state <> 'deleted'
-        RETURNING bot_id
-      `.pipe(Effect.orDie);
+      const changed = yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            const bot = yield* get(botId);
+            if (bot?.version !== version) return "other-version" as const;
+            const notes = notesOf(bot.notes);
+            if (notes === null) return "no-room" as const;
+            yield* sql`
+              UPDATE bots SET name = ${profile.name}, icon = ${profile.icon}, role = ${profile.role},
+                notes = ${notes}, model_json = ${encodeModel(profile.agent)},
+                runtime_mode = ${profile.mode}, runs_per_day = ${profile.runsPerDay},
+                minutes_per_run = ${profile.minutesPerRun}, version = version + 1,
+                changed_by = ${by}, updated_at = ${yield* now}
+              WHERE bot_id = ${botId}
+            `;
+            return "changed" as const;
+          }),
+        )
+        .pipe(Effect.orDie);
       yield* announce;
-      return rows.length > 0;
+      return changed;
     }),
     setState: Effect.fn("BotStore.setState")(function* (botId: string, state: "on" | "paused") {
       yield* sql`
@@ -184,27 +206,58 @@ const make = Effect.gen(function* () {
       return rows.map((row) => row.bot_id);
     }),
     forgetChats: (botId: string) =>
-      sql`DELETE FROM bot_chats WHERE bot_id = ${botId}`.pipe(Effect.orDie, Effect.asVoid),
-    /** The Bot's chats that are not in the archive, with what goes on in them. */
+      // A run that starts meanwhile names its chat before the chat is there. That one is next.
+      sql`
+        DELETE FROM bot_chats WHERE bot_id = ${botId} AND thread_id IN (
+          SELECT thread_id FROM orchestration_v2_projection_threads
+        )
+      `.pipe(Effect.orDie, Effect.asVoid),
+    /** The Bot's chats, with what goes on in them and in those of their workers. */
     chats: Effect.fn("BotStore.chats")(function* (botId: string) {
       const rows = yield* sql<{
         readonly thread_id: string;
-        readonly task_id: string | null;
-        readonly title: string;
+        readonly runtime_mode: RuntimeMode;
+        readonly model_json: string;
+        readonly archived: number;
         readonly busy: number;
       }>`
-        SELECT c.thread_id, c.task_id, p.title, EXISTS (
-          SELECT 1 FROM orchestration_v2_projection_runs AS r WHERE r.thread_id = c.thread_id
-            AND r.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
-        ) AS busy
+        SELECT c.thread_id, p.runtime_mode, p.archived_at IS NOT NULL AS archived,
+          json_extract(p.payload_json, '$.modelSelection') AS model_json,
+          EXISTS (
+            SELECT 1 FROM ${family} AS f
+            JOIN orchestration_v2_projection_runs AS r ON r.thread_id = f.thread_id
+            WHERE f.chat_id = c.thread_id AND ${isOpen(sql)}
+          ) AS busy
         FROM bot_chats AS c
         JOIN orchestration_v2_projection_threads AS p ON p.thread_id = c.thread_id
-        WHERE c.bot_id = ${botId} AND p.archived_at IS NULL AND p.deleted_at IS NULL
+        WHERE c.bot_id = ${botId} AND p.deleted_at IS NULL
       `.pipe(Effect.orDie);
       return rows.map((row) => ({
         threadId: ThreadId.make(row.thread_id),
-        taskId: row.task_id,
-        title: row.title,
+        mode: row.runtime_mode,
+        agent: decodeModel(row.model_json),
+        archived: row.archived === 1,
+        busy: row.busy === 1,
+      }));
+    }),
+    /** The chats of the workers that the Bot started. */
+    workers: Effect.fn("BotStore.workers")(function* (botId: string) {
+      const rows = yield* sql<{
+        readonly thread_id: string;
+        readonly runtime_mode: RuntimeMode;
+        readonly busy: number;
+      }>`
+        SELECT p.thread_id, p.runtime_mode, EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_runs AS r
+          WHERE r.thread_id = p.thread_id AND ${isOpen(sql)}
+        ) AS busy
+        FROM bot_chats AS c
+        JOIN orchestration_v2_projection_threads AS p ON ${hasRoot(sql)} = c.thread_id
+        WHERE c.bot_id = ${botId} AND ${isWorker(sql)} AND p.deleted_at IS NULL
+      `.pipe(Effect.orDie);
+      return rows.map((row) => ({
+        threadId: ThreadId.make(row.thread_id),
+        mode: row.runtime_mode,
         busy: row.busy === 1,
       }));
     }),
@@ -238,31 +291,39 @@ const make = Effect.gen(function* () {
       `.pipe(Effect.orDie);
       return Number(row?.runs ?? 0);
     }),
-    /** Runs of routines that work now. One that waits for its person does not. */
+    /**
+     * Routines at work, with all that works for them: the chat itself or a worker. What waits for
+     * the person does not, nor does a chat whose worker waits. A report of a worker goes on with
+     * the occurrence that started it.
+     */
     working: sql<{
       readonly run_id: string;
-      readonly thread_id: string;
+      readonly chat_id: string;
       readonly minutes_per_run: number;
+      readonly occurrence: string | null;
     }>`
-      SELECT r.run_id, r.thread_id, b.minutes_per_run
+      SELECT r.run_id, f.chat_id, b.minutes_per_run, (
+        SELECT m.message_id FROM orchestration_v2_projection_messages AS m
+        WHERE m.thread_id = f.chat_id AND (
+          json_extract(m.payload_json, '$.scheduledTaskId') IS NOT NULL
+          OR (json_extract(m.payload_json, '$.createdBy') = 'user'
+            AND json_extract(m.payload_json, '$.role') = 'user'
+            AND json_extract(m.payload_json, '$.notification') IS NULL
+            AND json_extract(m.payload_json, '$.delegatedCompletion') IS NULL)
+        ) ORDER BY m.created_at DESC, m.message_id DESC LIMIT 1
+      ) AS occurrence
       FROM bot_chats AS c
       JOIN bots AS b ON b.bot_id = c.bot_id
-      JOIN orchestration_v2_projection_runs AS r ON r.thread_id = c.thread_id
+      JOIN ${family} AS f ON f.chat_id = c.thread_id
+      JOIN orchestration_v2_projection_runs AS r ON r.thread_id = f.thread_id
       WHERE c.task_id IS NOT NULL AND r.status IN ('preparing', 'starting', 'running', 'waiting')
         AND NOT EXISTS (
           SELECT 1 FROM orchestration_v2_projection_runtime_requests AS q
-          WHERE q.thread_id = c.thread_id AND q.status = 'pending'
+          JOIN ${family} AS w ON w.thread_id = q.thread_id
+          WHERE w.chat_id = f.chat_id AND q.status = 'pending'
+            AND (q.thread_id = f.thread_id OR f.thread_id = f.chat_id)
         )
     `.pipe(Effect.orDie),
-    waiting: Effect.map(
-      sql`
-        SELECT 1 FROM bot_chats AS c
-        JOIN orchestration_v2_projection_runs AS r ON r.thread_id = c.thread_id
-        WHERE c.task_id IS NOT NULL
-          AND r.status IN ('queued', 'preparing', 'starting', 'running', 'waiting') LIMIT 1
-      `.pipe(Effect.orDie),
-      (rows) => rows.length > 0,
-    ),
     routines: Effect.fn("BotStore.routines")(function* (botId: string) {
       const rows = yield* sql<{
         readonly task_id: string;
@@ -274,13 +335,14 @@ const make = Effect.gen(function* () {
         readonly next_run_at: string | null;
         readonly last_run_at: string | null;
         readonly last_run_status: string;
+        readonly last_run_error: string | null;
         readonly kind: string | null;
         readonly last_at: string | null;
         readonly detail: string | null;
       }>`
         SELECT t.task_id, t.title, t.prompt, t.enabled, t.thread_id, t.bot_when_json,
-          t.next_run_at, t.last_run_at, t.last_run_status, h.kind, h.last_at,
-          COALESCE(h.detail, t.last_run_error) AS detail
+          t.next_run_at, t.last_run_at, t.last_run_status, t.last_run_error,
+          h.kind, h.last_at, h.detail
         FROM scheduled_tasks AS t
         LEFT JOIN scheduled_task_history AS h ON h.entry_id = (
           SELECT MAX(entry_id) FROM scheduled_task_history WHERE task_id = t.task_id
@@ -296,11 +358,19 @@ const make = Effect.gen(function* () {
         threadId: row.thread_id === null ? null : ThreadId.make(row.thread_id),
         nextRunAt: row.next_run_at,
         lastRunAt: row.last_run_at,
-        lastRunFailed: row.last_run_status === "failed",
+        lastRunFailed:
+          row.kind === null || row.kind === "started" || FAILED.has(row.kind)
+            ? row.last_run_status === "failed"
+            : false,
         last:
           row.kind === null || row.last_at === null
             ? null
-            : { kind: row.kind, at: row.last_at, detail: row.detail },
+            : {
+                kind: row.kind,
+                at: row.last_at,
+                // How a started run ended stands on the task alone.
+                detail: row.detail ?? (row.kind === "started" ? row.last_run_error : null),
+              },
       }));
     }),
     /** Another event to wait for starts from what is there now. */
@@ -353,7 +423,7 @@ const make = Effect.gen(function* () {
             const notes = bot.notes.trim() === "" ? note.line : `${bot.notes}\n${note.line}`;
             if (!fits(notes)) return false;
             yield* sql`
-              UPDATE bots SET notes = ${notes}, version = version + 1 WHERE bot_id = ${botId}
+              UPDATE bots SET notes = ${notes} WHERE bot_id = ${botId}
             `;
             yield* sql`
               INSERT INTO bot_notes (bot_id, thread_id, line, text, written_at)
@@ -379,7 +449,7 @@ const make = Effect.gen(function* () {
             const at = lines.lastIndexOf(row.line);
             if (at === -1) return;
             yield* sql`
-              UPDATE bots SET notes = ${lines.toSpliced(at, 1).join("\n")}, version = version + 1
+              UPDATE bots SET notes = ${lines.toSpliced(at, 1).join("\n")}
               WHERE bot_id = ${botId}
             `;
           }),

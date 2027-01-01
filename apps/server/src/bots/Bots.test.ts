@@ -1,101 +1,35 @@
 import { expect, it } from "@effect/vitest";
-import {
-  CommandId,
-  EnvironmentId,
-  MessageId,
-  ScheduledTaskId,
-  ThreadId,
-} from "@t3tools/contracts/baseSchemas";
-import type { Bot, BotAction, BotWhen } from "@t3tools/contracts/bots";
+import { CommandId, ScheduledTaskId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { BotAction } from "@t3tools/contracts/bots";
 import type { OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
-import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import {
   act,
-  createProject,
+  asAgentOf,
+  asPerson,
+  commits,
+  dispatch,
   finishRuns,
+  made,
+  message,
+  now,
   pass,
-  layerBots,
-  outputs,
   profile,
   projectId,
+  remoteAt,
   sentPrompts,
+  sha,
+  turnOn,
   unknownApp,
+  why,
+  withBots,
 } from "../../testkit/BotFixtures.ts";
-import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
-import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
-import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { ScheduledTaskService } from "../scheduledTasks/ScheduledTaskService.ts";
 import { BotChats } from "./BotChats.ts";
 import * as Bots from "./Bots.ts";
-
-const withBots = <A, E, R>(use: Effect.Effect<A, E, R>) =>
-  Effect.gen(function* () {
-    // Before anything waits, or every wait since 1970 would run.
-    yield* TestClock.setTime(Date.parse("2026-12-30T08:00:00.000Z"));
-    const sql = yield* SqlClient.SqlClient;
-    return yield* Effect.gen(function* () {
-      yield* createProject;
-      return yield* use;
-    }).pipe(Effect.provide(layerBots(sql)), Effect.scoped);
-  }).pipe(Effect.provide(SqlitePersistence.layerMemory));
-
-const commits: BotWhen = { type: "commit", branch: "main" as never, commits: "pushed" };
-const made = (when?: BotWhen) =>
-  act({
-    action: "make",
-    key: "one",
-    profile,
-    ...(when === undefined
-      ? {}
-      : { routine: { title: "New commits", prompt: "Look at the change.", when } }),
-  }).pipe(Effect.map((bot) => bot!));
-const sha = (digit: string) => digit.repeat(40);
-const remoteAt = (commit: string, more = "") => {
-  outputs.current = `${commit}\trefs/heads/main\n${more}`;
-};
-const now = (bot: Bot) =>
-  Effect.gen(function* () {
-    const bots = yield* (yield* Bots.Bots).list;
-    return bots.find(({ botId }) => botId === bot.botId)!;
-  });
-const turnOn = (bot: Bot) =>
-  act({ action: "turn-routine-on", botId: bot.botId, taskId: bot.routines[0]!.taskId });
-
-const asAgentOf = (threadId: string) =>
-  Effect.provideService(McpInvocationContext.McpInvocationContext, {
-    environmentId: EnvironmentId.make("environment:bots"),
-    requestNamespace: "agent",
-    thread: {
-      threadId: ThreadId.make(threadId),
-      providerSessionId: "session",
-      providerInstanceId: ProviderInstanceId.make("codex"),
-    },
-    client: undefined,
-    capabilities: new Set(["orchestration"] as const),
-    issuedAt: 0,
-  });
-const dispatch = (command: OrchestrationV2Command) =>
-  Effect.flatMap(ThreadManagementService.ThreadManagementService, (threads) =>
-    threads.dispatch(command),
-  );
-const why = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.flip(effect).pipe(Effect.map((error) => userFacingDispatchErrorMessage(error)));
-const message = (threadId: ThreadId, id: string): OrchestrationV2Command => ({
-  type: "message.dispatch",
-  createdBy: "user",
-  creationSource: "web",
-  commandId: CommandId.make(id),
-  messageId: MessageId.make(id),
-  threadId,
-  text: "Take full access.",
-  attachments: [],
-  dispatchMode: { type: "queue_after_active" },
-});
 
 it.effect("a made Bot has one lasting chat and its routine is off", () =>
   withBots(
@@ -226,6 +160,7 @@ it.effect("an app Fox does not know can only pause and stop", () =>
           version: 1,
           profile: { ...profile, mode: "full-access" },
           notes: "",
+          notesFrom: "",
         },
         { action: "save-routine", botId, routine },
         { action: "turn-routine-on", botId, taskId },
@@ -294,7 +229,7 @@ it.effect("the person writes to a Bot, but sets its permission on its page alone
     Effect.gen(function* () {
       const bot = yield* made();
       const threadId = bot.homeThreadId;
-      yield* dispatch(message(threadId, "from-the-person"));
+      yield* asPerson(dispatch(message(threadId, "from-the-person")));
       expect(yield* sentPrompts).toHaveLength(1);
       const inChat = dispatch({
         type: "thread.runtime-mode.set",
@@ -310,9 +245,18 @@ it.effect("the person writes to a Bot, but sets its permission on its page alone
         version: 9,
         profile: changed,
         notes: "",
+        notesFrom: "",
       });
       expect((yield* Effect.flip(stale)).code).toBe("other-version");
-      yield* act({ action: "change", botId: bot.botId, version: 1, profile: changed, notes: "" });
+      yield* finishRuns;
+      yield* act({
+        action: "change",
+        botId: bot.botId,
+        version: 1,
+        profile: changed,
+        notes: "",
+        notesFrom: "",
+      });
       expect((yield* now(bot)).mode).toBe("full-access");
       const chats = yield* BotChats;
       expect(yield* chats.of({ id: threadId })).toMatchObject({ mode: "full-access", own: true });
@@ -355,6 +299,7 @@ it.effect("a note has its source and date, and undoing it leaves the rest of the
         version: 1,
         profile,
         notes: "- Shop ships on Mondays.",
+        notesFrom: "",
       });
       yield* bots.note(bot.homeThreadId, "The last version\nI reported is 1.4.");
       const noted = yield* now(bot);

@@ -32,6 +32,7 @@ import * as Toolkit from "effect/ai/Toolkit";
 
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 
+import { BotChats } from "../bots/BotChats.ts";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -697,6 +698,33 @@ it.layer(makeLinkedProbeServer())("linked tool access", (it) => {
     ],
   ] as const)("a linked %s from %o with %o: %s", ([tool, scope, args, expected]) =>
     call(tool, scope, args).pipe(Effect.map((outcome) => expect(outcome).toBe(expected))),
+  );
+});
+
+const supervisedBot = {
+  botId: "bot:one",
+  kind: "own",
+  name: "Reviewer",
+  role: "",
+  notes: "",
+  mode: "approval-required",
+  taskId: null,
+  own: true,
+} as const;
+it.layer(
+  makeLinkedProbeServer().pipe(
+    Layer.provide(Layer.succeed(BotChats, { of: () => Effect.succeed(supervisedBot) })),
+  ),
+)("the tools of a Bot", (it) => {
+  it.effect.each([
+    ["reads", { environmentId: box }, "reads in environment-box"],
+    // Work there would know neither Pause nor the Bot's limits.
+    ["starts_threads", { environmentId: box }, "capability_denied"],
+    ["writes", { environmentId: box }, "capability_denied"],
+    // Its page lowered the permission, whatever the chat was saved with.
+    ["starts_threads", { runtimeMode: "full-access" }, "runtime_mode_escalation_denied"],
+  ] as const)("%s with %o: %s", ([tool, args, expected]) =>
+    call(tool, fullAccess, args).pipe(Effect.map((outcome) => expect(outcome).toBe(expected))),
   );
 });
 

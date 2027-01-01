@@ -11,7 +11,9 @@ import {
   type BotRoutineDraft,
   botTextFits,
 } from "@t3tools/contracts/bots";
+import { isRuntimeModeAbove } from "@t3tools/contracts/providerPolicy";
 import type { ChatUsage } from "@t3tools/contracts/chatUsage";
+import { isAutomaticModel } from "@t3tools/shared/model";
 import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Context from "effect/Context";
@@ -33,7 +35,7 @@ import { ScheduledTaskService } from "../scheduledTasks/ScheduledTaskService.ts"
 import * as ChatUsageService from "../usage/ChatUsageService.ts";
 import { BotChats, ByBots } from "./BotChats.ts";
 import { botCheck, botSchedule } from "./botEvents.ts";
-import { noteLine } from "./botInstructions.ts";
+import { mergedNotes, noteLine } from "./botInstructions.ts";
 import { runsSince, startOfDay } from "./botRuns.ts";
 import * as BotStore from "./BotStore.ts";
 
@@ -100,6 +102,7 @@ const make = Effect.gen(function* () {
       recentNotes: yield* store.notes(bot),
       runsToday: yield* runsSince(bot.botId, startOfDay(yield* localNow)).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.map((runs) => runs.length),
         Effect.orDie,
       ),
       usage: yield* usageOf(bot.botId, read),
@@ -149,6 +152,9 @@ const make = Effect.gen(function* () {
   });
 
   const checkProfile = Effect.fnUntraced(function* (profile: BotProfile) {
+    if (isAutomaticModel(profile.agent.model)) {
+      return yield* failed("invalid", "A Bot needs a model by name. Choose one instead of Auto.");
+    }
     yield* commander
       .checkAgent(profile)
       .pipe(Effect.mapError((error) => failed("invalid", error.detail)));
@@ -184,6 +190,41 @@ const make = Effect.gen(function* () {
     return yield* shownAt(botId);
   });
 
+  /**
+   * The Bot's row decides what its next answer runs with. This moves what its chats show. What a
+   * busy chat refuses, the next change of the Bot repeats.
+   */
+  const matchChats = Effect.fn("Bots.matchChats")(function* (bot: BotStore.BotRecord) {
+    const chats = yield* store.chats(bot.botId);
+    const workers = yield* store.workers(bot.botId);
+    const send = (command: Parameters<typeof threads.dispatch>[0]) =>
+      threads
+        .dispatch(command)
+        .pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Could not match a Bot's chat with its page", { error }),
+          ),
+        );
+    const lower = workers.filter(({ mode }) => isRuntimeModeAbove(mode, bot.mode));
+    for (const { threadId } of [...chats.filter(({ mode }) => mode !== bot.mode), ...lower]) {
+      yield* send({
+        type: "thread.runtime-mode.set",
+        commandId: yield* commandId,
+        threadId,
+        runtimeMode: bot.mode,
+      });
+    }
+    for (const { threadId, agent, archived } of chats) {
+      if (threadId !== bot.homeThreadId || archived || Equal.equals(agent, bot.agent)) continue;
+      yield* send({
+        type: "thread.model-selection.set",
+        commandId: yield* commandId,
+        threadId,
+        modelSelection: bot.agent,
+      });
+    }
+  });
+
   const makeCommander = Effect.fn("Bots.makeCommander")(function* (threadId: ThreadId, by: string) {
     const existing = (yield* store.list).find(({ kind }) => kind === "commander");
     if (existing !== undefined) return yield* shownAt(existing.botId);
@@ -202,7 +243,8 @@ const make = Effect.gen(function* () {
         icon: "branch",
         role: "",
         agent: chat.modelSelection,
-        mode: chat.runtimeMode,
+        // Full access is a choice on the Bot's page, not what the chat happened to start with.
+        mode: chat.runtimeMode === "full-access" ? "approval-required" : chat.runtimeMode,
         projectId: chat.projectId,
         homeThreadId: threadId,
         runsPerDay: BOT_RUNS_PER_DAY,
@@ -210,11 +252,12 @@ const make = Effect.gen(function* () {
       },
       by,
     );
+    yield* matchChats(yield* botAt("commander"));
     return yield* shownAt("commander");
   });
 
   const change = Effect.fn("Bots.change")(function* (
-    { botId, version, profile, notes }: Extract<BotAction, { action: "change" }>,
+    { botId, version, profile, notes, notesFrom }: Extract<BotAction, { action: "change" }>,
     by: string,
   ) {
     const before = yield* botAt(botId);
@@ -222,36 +265,40 @@ const make = Effect.gen(function* () {
       return yield* failed("invalid", "A Bot stays in its project. Make another one there.");
     }
     yield* checkProfile(profile);
-    if (!(yield* store.change(botId, version, profile, notes, by))) {
+    if (before.version !== version) {
       return yield* failed("other-version", "The Bot changed. Look at it again first.");
+    }
+    const moves = before.mode !== profile.mode || !Equal.equals(before.agent, profile.agent);
+    const works = [...(yield* store.chats(botId)), ...(yield* store.workers(botId))].some(
+      ({ busy }) => busy,
+    );
+    if (moves && works) {
+      return yield* failed(
+        "invalid",
+        "The Bot works now. Stop it first, then change its agent or permission.",
+      );
+    }
+    const changed = yield* store.change(
+      botId,
+      version,
+      profile,
+      (now) => {
+        const merged = mergedNotes(notesFrom, notes, now);
+        return botTextFits(merged) ? merged : null;
+      },
+      by,
+    );
+    if (changed === "other-version") {
+      return yield* failed("other-version", "The Bot changed. Look at it again first.");
+    }
+    if (changed === "no-room") {
+      return yield* failed("invalid", "The Bot added notes meanwhile. Shorten the notes first.");
     }
     const after = yield* botAt(botId);
     for (const routine of yield* store.routines(botId)) {
       yield* saveRoutine(after, routine, routine.taskId);
     }
-    // The Bot's row decides what its next answer runs with. This moves what its chats show.
-    for (const { threadId } of yield* store.chats(botId)) {
-      if (before.mode !== after.mode) {
-        yield* threads
-          .dispatch({
-            type: "thread.runtime-mode.set",
-            commandId: yield* commandId,
-            threadId,
-            runtimeMode: after.mode,
-          })
-          .pipe(Effect.mapError(told));
-      }
-    }
-    if (!Equal.equals(before.agent, after.agent)) {
-      yield* threads
-        .dispatch({
-          type: "thread.model-selection.set",
-          commandId: yield* commandId,
-          threadId: after.homeThreadId,
-          modelSelection: after.agent,
-        })
-        .pipe(Effect.mapError(told));
-    }
+    yield* matchChats(after);
     if (before.name !== after.name) {
       yield* threads
         .dispatch({
@@ -270,9 +317,13 @@ const make = Effect.gen(function* () {
       .dispatch({ type: "thread.stop", commandId: yield* commandId, threadId, reason })
       .pipe(Effect.mapError(told));
   });
-  const stop = Effect.fn("Bots.stop")(function* (botId: string) {
+  const stop = Effect.fn("Bots.stop")(function* (botId: string, reason: string) {
     for (const chat of yield* store.chats(botId)) {
-      if (chat.busy) yield* stopThread(chat.threadId, "You stopped the Bot.");
+      if (chat.busy) yield* stopThread(chat.threadId, reason);
+    }
+    // Stopping a chat stops what it delegated. This gets those that it no longer knows.
+    for (const worker of yield* store.workers(botId)) {
+      if (worker.busy) yield* stopThread(worker.threadId, reason);
     }
   });
 
@@ -280,7 +331,9 @@ const make = Effect.gen(function* () {
     for (const { taskId } of yield* store.routines(botId)) {
       yield* tasks.delete({ id: taskId }).pipe(Effect.mapError(told));
     }
-    for (const { threadId } of yield* store.chats(botId)) {
+    yield* stop(botId, "The Bot was deleted.");
+    for (const { threadId, archived } of yield* store.chats(botId)) {
+      if (archived) continue;
       yield* threads
         .dispatch({ type: "thread.archive", commandId: yield* commandId, threadId })
         .pipe(Effect.mapError(told));
@@ -343,7 +396,7 @@ const make = Effect.gen(function* () {
           yield* store.setState(bot.botId, "on");
           break;
         case "stop":
-          yield* stop(bot.botId);
+          yield* stop(bot.botId, "You stopped the Bot.");
           break;
         case "delete":
           yield* remove(bot.botId);
@@ -406,33 +459,36 @@ const make = Effect.gen(function* () {
       }),
     );
 
-  /** Time each run worked so far. One that waits for its person gets no older here. */
-  const worked = new Map<string, number>();
+  /** What each routine's chat worked on last, and for how long. Waiting for the person is no work. */
+  const worked = new Map<string, { occurrence: string | null; time: number; ended: Set<string> }>();
+  let lookedAt: number | undefined;
   const endLongRuns = Effect.gen(function* () {
-    let before = yield* Clock.currentTimeMillis;
-    while (yield* store.waiting) {
-      yield* Effect.sleep(LOOK_EVERY);
-      const now = yield* Clock.currentTimeMillis;
-      // A computer that slept did not work meanwhile.
-      const passed = Math.min(now - before, 2 * Duration.toMillis(LOOK_EVERY));
-      before = now;
-      const working = yield* store.working;
-      for (const run of working) {
-        const time = (worked.get(run.run_id) ?? 0) + passed;
-        worked.set(run.run_id, time);
-        if (time < Number(run.minutes_per_run) * 60_000) continue;
-        worked.delete(run.run_id);
-        yield* stopThread(
-          ThreadId.make(run.thread_id),
-          `This run reached the limit of ${run.minutes_per_run} minutes.`,
-        ).pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("Could not end a Bot's long run", { detail: error.detail }),
-          ),
-        );
-      }
+    const now = yield* Clock.currentTimeMillis;
+    // A computer that slept did not work meanwhile.
+    const passed = Math.min(now - (lookedAt ?? now), 2 * Duration.toMillis(LOOK_EVERY));
+    lookedAt = now;
+    for (const [chat, runs] of Map.groupBy(yield* store.working, ({ chat_id }) => chat_id)) {
+      const { occurrence, minutes_per_run: minutes } = runs[0]!;
+      const known = worked.get(chat);
+      const entry =
+        known?.occurrence === occurrence
+          ? known
+          : { occurrence, time: 0, ended: new Set<string>() };
+      worked.set(chat, entry);
+      entry.time += passed;
+      // One that starts after the limit, such as the answer to a worker's report, ends at once.
+      const fresh = runs.filter(({ run_id }) => !entry.ended.has(run_id));
+      if (entry.time < Number(minutes) * 60_000 || fresh.length === 0) continue;
+      for (const { run_id } of fresh) entry.ended.add(run_id);
+      yield* stopThread(
+        ThreadId.make(chat),
+        `This run reached the limit of ${minutes} minutes.`,
+      ).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("Could not end a Bot's long run", { detail: error.detail }),
+        ),
+      );
     }
-    worked.clear();
   });
   const finishLeftovers = Effect.gen(function* () {
     for (const botId of yield* store.leftovers()) yield* remove(botId);
@@ -449,10 +505,10 @@ const make = Effect.gen(function* () {
     watch,
     note,
     list,
-    start: tasks.subscribeList().pipe(
-      Stream.buffer({ capacity: 1, strategy: "sliding" }),
-      Stream.runForEach(() => Effect.andThen(finishLeftovers, endLongRuns)),
-      Effect.catchCause((cause) => Effect.logWarning("Bots do not watch their runs", { cause })),
+    start: Effect.andThen(finishLeftovers, endLongRuns).pipe(
+      Effect.catchCause((cause) => Effect.logWarning("Could not look after the Bots", { cause })),
+      Effect.andThen(Effect.sleep(LOOK_EVERY)),
+      Effect.forever,
     ),
   };
 });

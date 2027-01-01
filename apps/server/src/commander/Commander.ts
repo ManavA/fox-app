@@ -10,6 +10,7 @@ import {
   type PlanList,
   type PlanLook,
 } from "@t3tools/contracts/commander";
+import { isAutomaticModel } from "@t3tools/shared/model";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -52,7 +53,6 @@ const NOT_A_PERSON =
 const NO_ANSWER: ReadonlySet<PlanAppStatus> = new Set(["not-finished", "unreachable"]);
 const sameStart = (one: PlanBody["when"], other: PlanBody["when"]) =>
   one.project === other.project && one.branch === other.branch && one.commits === other.commits;
-const isAutomatic = (name: string) => /^auto(?:matic)?$/iu.test(name.trim());
 const short = (error: PlanGitError) => failed("failed", error.detail);
 
 const make = Effect.gen(function* () {
@@ -90,7 +90,7 @@ const make = Effect.gen(function* () {
     readonly agent: { readonly instanceId: string; readonly model: string };
     readonly mode: PlanBody["mode"];
   }) {
-    if (isAutomatic(agent.instanceId) || isAutomatic(agent.model)) {
+    if (isAutomaticModel(agent.instanceId) || isAutomaticModel(agent.model)) {
       return yield* failed("invalid", 'A plan names its agent and model. "Automatic" is neither.');
     }
     const known = yield* providers.getProviders;
@@ -109,7 +109,7 @@ const make = Effect.gen(function* () {
         "invalid",
         `${agent.instanceId} has no model ${agent.model}. It has: ${provider.models
           .map(({ slug }) => slug)
-          .filter((slug) => !isAutomatic(slug))
+          .filter((slug) => !isAutomaticModel(slug))
           .join(", ")}.`,
       );
     }

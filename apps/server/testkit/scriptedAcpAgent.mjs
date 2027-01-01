@@ -1,4 +1,4 @@
-// Logs every prompt it gets. "[work]" runs until the release file exists, "[approve]" and "[ask]" wait for the person.
+// Logs every prompt it gets, and the tool servers of its newest session. "[work]" runs until the release file exists, "[approve]" and "[ask]" wait for the person.
 import * as NodeFS from "node:fs";
 import * as NodeReadline from "node:readline";
 
@@ -11,11 +11,13 @@ NodeReadline.createInterface({ input: process.stdin }).on("line", (line) => {
   const { id, method, params } = JSON.parse(line);
   if (id === undefined || method === undefined) return;
   const reply = (result) => send({ id, result });
+  if (params?.mcpServers?.length > 0)
+    NodeFS.writeFileSync(`${logFile}.servers`, JSON.stringify(params.mcpServers));
   if (method === "initialize") {
     reply({
       protocolVersion: 1,
       agentInfo: { name: "scripted", version: "1.0.0" },
-      agentCapabilities: { loadSession: true },
+      agentCapabilities: { loadSession: true, mcpCapabilities: { http: true } },
       authMethods: [],
     });
   } else if (method === "session/new") {
