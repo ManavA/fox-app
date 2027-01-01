@@ -1133,7 +1133,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       return
     }
     if let edit = draft.queueEdit { submitQueueEdit(edit); return }
-    if saveRepeat() || sendToTeam() { return }
+    if saveRepeat() || askAside() || sendToTeam() { return }
     if holdForSignIn() { return }
     draft.notSent = nil
     if draft.loadingFiles > 0 {

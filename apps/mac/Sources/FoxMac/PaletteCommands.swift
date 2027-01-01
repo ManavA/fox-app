@@ -74,12 +74,12 @@ extension Workspace {
   }
 
   func terminalResults(_ phrase: String) -> [Command] {
-    terminals.filter { PaletteMatch.rank($0.label, phrase) != nil }.map(terminalRow)
+    terminals.filter { PaletteMatch.rank($0.label, phrase) != nil }.map { terminalRow($0) }
   }
 
-  func terminalRow(_ info: TerminalInfo) -> Command {
-    let chat = shell.chats.first { $0.id == info.threadId }
-    return Command("Terminals", info.label, icon: "terminal", subtitle: chat?.title ?? (info.cwd as NSString).lastPathComponent) { [weak self] in
+  func terminalRow(_ info: TerminalInfo, subtitle: String? = nil, searchTerms: String = "") -> Command {
+    let detail = subtitle ?? shell.chats.first { $0.id == info.threadId }?.title ?? (info.cwd as NSString).lastPathComponent
+    return Command("Terminals", info.label, icon: "terminal", subtitle: detail, searchTerms: searchTerms) { [weak self] in
       guard let self else { return }
       guard terminals.contains(where: { $0.threadId == info.threadId && $0.terminalId == info.terminalId }) else {
         report("The terminal has ended.")

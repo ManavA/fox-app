@@ -156,9 +156,15 @@ final class PaneView: Surface, NSSearchFieldDelegate {
   private var dropAction: ActionButton?
   private var copyDroppedPath: ActionButton?
   private var gridConflict = false
-  private lazy var useMySize = palette?.button("Use my size") { [weak self] in
-    (self?.content as? TerminalView)?.useMySize(nil)
+  private var terminalSizeBlock: String? {
+    guard let ref = pane?.terminalRef, let workspace else { return NativeStrings.text("This computer is not connected") }
+    return workspace.terminalOperationBlock(ref)
   }
+  private(set) lazy var sizeNote: TerminalSizeNote? = palette.map { TerminalSizeNote($0) { [weak self] in
+    guard let self, terminalSizeBlock == nil else { return }
+    sizeNote?.failed = false
+    (content as? TerminalView)?.useMySize(nil)
+  } }
   private weak var renameField: WorkspaceNameField?
   private let hints = MaskingLabel(wrappingLabelWithString: "")
   private(set) var finding = false
@@ -203,9 +209,11 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     term.cursorBlink = prefs.terminalCursorBlink != false
     term.cursorTrail = prefs.terminalCursorTrail == true
     term.smoothScrolling = prefs.terminalSmoothScroll == true
+    term.scrollSpeed = Double(prefs.terminalScrollSpeed ?? 100) / 100
     term.copyFlash = prefs.terminalCopyFlash != false
     term.animates = { [weak term] in term.map { Motion.runs(in: $0) } ?? false }
-    term.setTypography(family: s.terminalFont().fontName, size: Int(s.terminalSize))
+    term.setTypography(family: s.terminalFont().fontName, size: Int(s.terminalSize),
+      lineHeight: prefs.terminalLineHeight ?? 100)
     term.messageSendOnReturn = prefs.sendReturn
     term.messageColors = (s.panel, s.text, s.line, s.muted)
     term.asksPaste { s }
@@ -268,7 +276,14 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     historyScroller.action = #selector(scrollHistory(_:))
     historyScroller.setAccessibilityLabel("Terminal scrollback")
     term.onScrollbackChanged = { [weak self] in self?.updateHistoryScroller() }
-    term.onGridConflict = { [weak self] conflict in self?.gridConflict = conflict; self?.needsLayout = true }
+    term.onGridConflict = { [weak self] conflict in self?.gridConflict = conflict
+      if !conflict { self?.sizeNote?.failed = false }
+      self?.needsLayout = true
+    }
+    term.onSizeRefused = { [weak self] in
+      guard let self, terminalSizeBlock == nil else { return }
+      sizeNote?.failed = true
+    }
     term.onDropStatus = { [weak self, weak term] status, running, path in
       guard let self, let palette else { return }
       dropBanner.isHidden = status == nil
@@ -559,9 +574,11 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     if let terminalEditor { put(terminalEditor, 0, bounds.height - editorHeight, w, editorHeight) }
     put(historyScroller, w - 12, terminalTop, 12, max(0, bounds.height - terminalTop - 2 - editorHeight))
     updateHistoryScroller()
-    if let useMySize {
-      useMySize.isHidden = !gridConflict || (!focused && !hovered) || copying || finding
-      put(useMySize, max(0, w - 102), start + 4, 94, 25)
+    if let sizeNote {
+      sizeNote.allowTakeover(blockedBy: terminalSizeBlock)
+      sizeNote.isHidden = !gridConflict || copying || finding
+      let wide = sizeNote.width(max(0, w - 24))
+      put(sizeNote, max(0, w - wide - 16), start + 4, wide, 28)
     }
     if !dropBanner.isHidden {
       let width = max(0, w - 16)
@@ -880,7 +897,7 @@ extension Workspace {
     return host
   }
 
-  func showPanel(_ value: Pane?, down: Bool = false, beside anchor: Pane? = nil) {
+  func showPanel(_ value: Pane?, down: Bool = false, beside anchor: Pane? = nil, in tab: String? = nil) {
     motion.begin()
     defer { motion.end() }
     if !usesWorkspaceTabs {
@@ -892,7 +909,10 @@ extension Workspace {
       }
       return
     }
-    guard let id = tabs.active, let tree = tabs.layout, let target = anchor ?? selected else { return }
+    guard let id = tab ?? tabs.active, let tree = tabs.layouts[id],
+      let target = anchor ?? tabs.focused(in: id) else { return }
+    if tab != nil, !tree.leaves.contains(target) { return }
+    let foreground = tabs.active == id
     guard let value else {
       requestPaneClose(target)
       return
@@ -906,8 +926,11 @@ extension Workspace {
       }
       return
     }
-    if value.dockSurface != nil || value.isBrowser,
-      let beside = workspaceBesideSurface
+    if foreground, value.dockSurface != nil || value.isBrowser,
+      let beside = tree.leaves.first(where: { pane in
+        if pane.isBrowser { return true }
+        return pane.dockSurface != nil && (value.isBrowser || pane.chatID == value.chatID)
+      })
     {
       tabs.replace(id, with: tree.replacing(beside, with: .pane(value)))
       tabs.remember(value, in: id)
@@ -916,8 +939,18 @@ extension Workspace {
       focus(value)
       return
     }
-    guard leaves.count < Layout.limit else {
-      tabs.insert(.pane(value), at: tabs.ids.firstIndex(of: id).map { $0 + 1 })
+    guard tree.leaves.count < Layout.limit else {
+      let index = tabs.ids.firstIndex(of: id).map { $0 + 1 }
+      if !foreground {
+        var updated = tabs
+        updated.insert(.pane(value), at: index)
+        updated.active = tabs.active
+        tabs = updated
+        rebuildStrip()
+        changed?()
+        return
+      }
+      tabs.insert(.pane(value), at: index)
       zoomed = nil
       displayTab()
       focus(value)
@@ -938,6 +971,11 @@ extension Workspace {
     #endif
     if tree.leaves.count > 1 { updated = updated.balanced(around: value, down: vertical, keeping: tabs.placedDividers) }
     tabs.replace(id, with: updated)
+    if !foreground {
+      rebuildStrip()
+      changed?()
+      return
+    }
     tabs.remember(value, in: id)
     zoomed = nil
     displayTab()
@@ -952,6 +990,7 @@ extension Workspace {
       closeTabs([id])
       return
     }
+    discardUnusedSideChat(value)
     let beside = tree.neighbor(of: value)
     let hadFocus = tabs.focused(in: id) == value
     tabs.replace(id, with: beside.map {
@@ -1025,7 +1064,7 @@ extension Workspace {
       host = PaneView(conversation(id), "Chat", s)
     case .dock(let surface, _):
       let content: NSView = mountedInspector(key, surface: surface) ?? s.label(waitingWords(for: key.chatID), -2, s.muted)
-      host = PaneView(content, surface.title, s)
+      host = PaneView(content, NativeStrings.text(surface.title), s)
     case .web, .browser:
       let browser = Browser(s)
       browser.keepsData = live

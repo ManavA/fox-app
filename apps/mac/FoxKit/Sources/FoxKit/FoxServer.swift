@@ -132,6 +132,12 @@ package struct SidebarPullRequest: Codable, Sendable, Equatable {
   package let url: String
   package let source: String?
   package var snapshot: Snapshot? = nil
+  package var host: String? = nil
+  package var repository: String? = nil
+  package var linkedAt: String? = nil
+  package var watch: Watch? = nil
+
+  package struct Watch: Codable, Sendable, Equatable { package let startedAt: String? }
 }
 
 package struct SidebarIssue: Codable, Sendable, Equatable {

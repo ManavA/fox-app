@@ -57,6 +57,12 @@ extension RemoteServer {
 
 package struct ReviewCommit: Decodable, Sendable {
   package let sha, subject: String
+  package var committedAt: String? = nil
+}
+
+package struct ReviewCommitList: Decodable, Sendable {
+  package let commits: [ReviewCommit]
+  package var truncated: Bool? = nil
 }
 
 package enum CompletedTurnChanges: Sendable {
@@ -83,6 +89,7 @@ package struct ReviewCheckpoint: Decodable, Sendable {
   package let appRunOrdinal: Int?
   package let status: String
   package let runId: String?
+  package var capturedAt: String? = nil
 }
 
 package struct ReviewTurnPatch: Decodable, Sendable {
@@ -99,7 +106,7 @@ package struct ReviewRef: Decodable, Sendable {
 }
 
 package protocol ChangesReader: ProjectReader {
-  func reviewCommits(cwd: String, base: String?) async throws -> [ReviewCommit]
+  func reviewCommits(cwd: String, base: String?) async throws -> ReviewCommitList
   func reviewPatch(cwd: String, base: String?, commit: String?, workingTree: Bool,
     ignoreWhitespace: Bool) async throws -> ReviewPatchSource?
   func reviewFilePatch(cwd: String, source: ReviewPatchSource, file: ReviewFileStat,
@@ -124,11 +131,9 @@ extension RemoteServer: ChangesReader {
     return result.refs
   }
 
-  package func reviewCommits(cwd: String, base: String?) async throws -> [ReviewCommit] {
+  package func reviewCommits(cwd: String, base: String?) async throws -> ReviewCommitList {
     struct Input: Encodable, Sendable { let cwd: String; let baseRef: String? }
-    struct Result: Decodable, Sendable { let commits: [ReviewCommit] }
-    let result: Result = try await read("review.getBranchCommits", Input(cwd: cwd, baseRef: base))
-    return result.commits
+    return try await read("review.getBranchCommits", Input(cwd: cwd, baseRef: base))
   }
 
   /// Files and lines of the same set: commits of the branch, open changes and new files.

@@ -35,6 +35,11 @@ extension NSMenuItem {
     get { objc_getAssociatedObject(self, &Self.tintKey) as? NSColor }
     set { objc_setAssociatedObject(self, &Self.tintKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
   }
+  /// Quiet words at the right end of a row: a time, an age or a short name.
+  @MainActor var detailWords: String? {
+    get { badge?.stringValue }
+    set { badge = newValue.flatMap { $0.isEmpty ? nil : NSMenuItemBadge(string: $0) } }
+  }
   @MainActor var stateWords: String? {
     get { objc_getAssociatedObject(self, &Self.stateKey) as? String }
     set { objc_setAssociatedObject(self, &Self.stateKey, newValue, .OBJC_ASSOCIATION_COPY_NONATOMIC) }
@@ -54,9 +59,19 @@ enum WorkspaceSplitSurface: String, CaseIterable, Codable {
   case preview = "Preview"
   case output = "Live output"
   case plan = "Plan and tasks"
+  case pullRequest = "Pull request"
+  case linked = "Linked items"
+  case helpers = "Subagents"
 
   /// The word on the screen. The raw value stays as it is in saved layouts.
-  var title: String { self == .ready ? "FoxDB" : self == .preview ? "Browser" : rawValue }
+  var title: String {
+    switch self {
+    case .ready: "FoxDB"
+    case .preview: "Browser"
+    case .helpers: "Helpers"
+    default: rawValue
+    }
+  }
 
   var symbol: String {
     switch self {
@@ -67,6 +82,9 @@ enum WorkspaceSplitSurface: String, CaseIterable, Codable {
     case .preview: "globe"
     case .output: "apple.terminal"
     case .plan: "doc.text"
+    case .pullRequest: "arrow.triangle.pull"
+    case .linked: "link"
+    case .helpers: "person.2"
     }
   }
 }
@@ -558,8 +576,27 @@ extension Workspace {
         return reachable && workspaceCommandOutput != nil
           && (capabilities?.commandOutputStreaming == true || !live)
       case .plan: return reachable && workspacePlan != nil
+      case .pullRequest: return reachable && savedContextChat.flatMap(mainPullRequest) != nil
+      case .linked: return reachable && savedContextChat != nil
+      case .helpers: return reachable && savedContextChat.map { id in shell.chats.contains { $0.parentID == id } } == true
       }
     }
+  }
+
+  private var savedContextChat: String? {
+    guard !standaloneTerminal, let id = contextChat?.id, shell.chats.contains(where: { $0.id == id }) else { return nil }
+    return id
+  }
+  private var standaloneTerminal: Bool { leaves.first?.terminalRef != nil }
+
+  /// What a saved chat can open later, with the reason why not now.
+  private var waitingSplitRows: [(title: String, symbol: String, reason: String)] {
+    guard let chat = savedContextChat else { return [] }
+    let offered = workspaceSplitSurfaces
+    return [(WorkspaceSplitSurface.pullRequest, "No pull request is linked to this chat."), (.helpers, "No helpers yet")]
+      .filter { !offered.contains($0.0) && here.connected }
+      .map { ($0.0.title, $0.0.symbol, NativeStrings.text($0.1)) }
+      + (sideChatRefusal(chat).map { [("Side chat", "bubble.left.and.bubble.right", $0)] } ?? [])
   }
 
   var workspaceQuickActions: [WorkspaceSplitSurface] { quickActions() }
@@ -596,13 +633,38 @@ extension Workspace {
   func workspaceSplitMenu() -> NSMenu {
     let menu = NSMenu()
     menu.appearance = appearance
+    let tab = tabs.active, anchor = selected
     for surface in workspaceSplitSurfaces {
       menu.chatAction(surface.title, enabled: canPresentWorkspaceSurface(surface)) { [weak self] in
-        self?.toggleWorkspaceSplit(surface)
+        guard let self, returnToSplitTarget(tab, anchor: anchor) else { return }
+        toggleWorkspaceSplit(surface)
       }
       let item = menu.items.last
       item?.state = isWorkspaceSplitOpen(surface) ? .on : .off
       item?.image = NSImage(systemSymbolName: surface.symbol, accessibilityDescription: nil)?
+        .withSymbolConfiguration(.init(pointSize: 14, weight: .regular))
+    }
+    if let source = savedContextChat, sideChatRefusal(source) == nil {
+      menu.chatAction("Side chat", enabled: leaves.count < Layout.limit) { [weak self] in
+        guard let self, returnToSplitTarget(tab, anchor: anchor) else { return }
+        startSideChat(from: source)
+      }
+      menu.items.last?.image = NSImage(systemSymbolName: "bubble.left.and.bubble.right", accessibilityDescription: nil)?
+        .withSymbolConfiguration(.init(pointSize: 14, weight: .regular))
+    }
+    for side in savedContextChat.map(closedSideChats) ?? [] {
+      menu.chatAction(ScreenMask.plain(side.title), enabled: leaves.count < Layout.limit) { [weak self] in
+        guard let self, let source = side.sideChatParentID, returnToSplitTarget(tab, anchor: .chat(source)) else { return }
+        showPanel(.chat(side.id), beside: .chat(source))
+      }
+      menu.items.last?.detailWords = NativeStrings.menuAge(side.updatedAt)
+      menu.items.last?.image = NSImage(systemSymbolName: "arrow.turn.down.right", accessibilityDescription: nil)?
+        .withSymbolConfiguration(.init(pointSize: 14, weight: .regular))
+    }
+    for row in waitingSplitRows {
+      menu.chatAction(row.title, enabled: false) {}
+      menu.items.last?.toolTip = row.reason
+      menu.items.last?.image = NSImage(systemSymbolName: row.symbol, accessibilityDescription: nil)?
         .withSymbolConfiguration(.init(pointSize: 14, weight: .regular))
     }
     if case .terminal = leaves.first, allowsWorkspaceOperation("terminal:operate") {
@@ -673,18 +735,26 @@ extension Workspace {
     return leaves.contains { (tabs.layout?.frame(of: $0, in: room)?.width ?? room.width) < room.width }
   }
 
-  func isWorkspaceSplitOpen(_ surface: WorkspaceSplitSurface) -> Bool {
+  private func returnToSplitTarget(_ tab: String?, anchor: Pane?) -> Bool {
+    guard let tab, let layout = tabs.layouts[tab], anchor.map(layout.leaves.contains) != false else { return false }
+    if tabs.active != tab { selectTab(tab) }
+    if let anchor, selected != anchor { focus(anchor) }
+    return true
+  }
+
+  private func openWorkspaceSplitPane(_ surface: WorkspaceSplitSurface) -> Pane? {
     switch surface {
     case .terminal:
-      return tabs.active.map { !tabs.hiddenStandaloneTerminals.contains($0) } == true
-        && leaves.contains { $0.terminalRef != nil }
-    case .preview: return leaves.contains(where: \.isBrowser)
-    default: return leaves.contains { pane in
-      if case .dock(let value, _) = pane { return value == surface }
-      return false
-    }
+      guard tabs.active.map({ !tabs.hiddenStandaloneTerminals.contains($0) }) == true else { return nil }
+      return leaves.first { $0.terminalRef != nil }
+    case .preview: return leaves.first(where: \.isBrowser)
+    default:
+      guard let id = contextChat?.id ?? draftWithProject?.id else { return nil }
+      return leaves.first { $0 == .dock(surface, id) }
     }
   }
+
+  func isWorkspaceSplitOpen(_ surface: WorkspaceSplitSurface) -> Bool { openWorkspaceSplitPane(surface) != nil }
 
   func toggleWorkspaceSplit(_ surface: WorkspaceSplitSurface) {
     motion.begin()
@@ -700,7 +770,7 @@ extension Workspace {
       changed?()
       return
     }
-    if isWorkspaceSplitOpen(surface) {
+    if let open = openWorkspaceSplitPane(surface) {
       switch surface {
       case .terminal:
         guard let id = tabs.active, let layout = tabs.layout else { return }
@@ -710,14 +780,8 @@ extension Workspace {
           tabs.hiddenTerminalFocus[id] = selected
           arrangePanes(remaining)
         }
-      case .preview:
-        if let pane = leaves.first(where: \.isBrowser) { closePane(pane) }
-      default:
-        if let pane = leaves.first(where: {
-          if case .dock(let value, _) = $0 { return value == surface }
-          return false
-        }) { (panes[pane]?.content as? Inspector)?.dismiss() }
-
+      case .preview: closePane(open)
+      default: (panes[open]?.content as? Inspector)?.dismiss()
       }
       return
     }
@@ -751,19 +815,13 @@ extension Workspace {
   /// The panes for the search panel. One that is open gets the keys.
   func paneCommands(_ group: String) -> [Command] {
     let offered = workspaceSplitSurfaces
+    let tab = tabs.active, anchor = selected
     let ofDraft = draftSurfaces.filter { !offered.contains($0) }
     return (offered + ofDraft).filter(canPresentWorkspaceSurface).map { surface in
       Command(group, surface.title, icon: surface.symbol, searchTerms: "open show pane panel split beside"
-        + (surface == .ready ? " fox ready check callers tests code graph memory decisions index map" : "")) { [weak self] in
-        guard let self else { return }
-        let open = leaves.first { pane in
-          switch surface {
-          case .terminal: pane.terminalRef != nil
-          case .preview: pane.isBrowser
-          default: pane.dockSurface == surface
-          }
-        }
-        if isWorkspaceSplitOpen(surface), let open { focus(open) }
+        + (surface == .ready ? " fox ready check callers tests code graph memory decisions index map" : surface == .helpers ? " subagents workers agents group" : surface == .linked || surface == .pullRequest ? " pr issue github link" : "")) { [weak self] in
+        guard let self, returnToSplitTarget(tab, anchor: anchor) else { return }
+        if let open = openWorkspaceSplitPane(surface) { focus(open) }
         else if ofDraft.contains(surface) { openWorkspaceSurface(surface) }
         else { toggleWorkspaceSplit(surface) }
       }
@@ -784,6 +842,9 @@ extension Workspace {
     case .preview: showBrowser()
     case .terminal: break
     case .output, .plan: inspectWorkspaceItem(surface)
+    case .pullRequest: showPullRequest()
+    case .linked: showLinkedItems()
+    case .helpers: if let chat = restoringInspector?.chatID ?? contextChat?.id { showSubagents(of: chat) }
     }
   }
 
@@ -927,6 +988,7 @@ final class WorkspaceMenuView: Surface {
       let rowActions = item.representedObject as? WorkspaceMenuRowActions
       row.drop = rowActions?.drop
       row.toolTip = item.toolTip
+      row.setAccessibilityHelp(item.toolTip)
       row.menu = rowActions?.menu ?? item.representedObject as? NSMenu
       row.title = ""
       row.setAccessibilityLabel([item.title, item.stateWords].compactMap { $0 }.joined(separator: ", "))

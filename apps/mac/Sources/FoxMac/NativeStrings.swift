@@ -51,6 +51,18 @@ enum NativeStrings {
     return Locale.current.identifier(.bcp47).hasPrefix(language) ? .current : Locale(identifier: language)
   }
 
+  static func menuAge(_ date: Date) -> String {
+    if date == .distantPast { return "" }
+    let now = Date.now
+    if now.timeIntervalSince(date) >= 7 * 24 * 60 * 60 {
+      return date.formatted(.dateTime.month(.abbreviated).day().locale(locale))
+    }
+    let formatter = RelativeDateTimeFormatter()
+    formatter.locale = locale
+    formatter.unitsStyle = .abbreviated
+    return formatter.localizedString(for: min(date, now), relativeTo: now)
+  }
+
   static func text(_ source: String) -> String { text(source, language: choice) }
 
   static func parts(_ source: String) -> String {

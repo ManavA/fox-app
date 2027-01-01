@@ -1044,7 +1044,9 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       children[parent, default: []].append(chat)
       nested.insert(chat.id)
     }
-    let roots = sorted.filter { !nested.contains($0.id) }
+    // A side chat belongs to its chat and is reached there. One that works, has news or is open also stands here.
+    let roots = sorted.filter { !nested.contains($0.id)
+      && ($0.sideChatParentID == nil || $0.needsYou || $0.unread || $0.status == .working || $0.id == active || visibleChats.contains($0.id) || !query.isEmpty) }
     let snoozed = roots.filter { shelves[$0.id] == .snoozed }
     let settled = settledOrder.sorted(roots.filter { shelves[$0.id] == .settled }, "settled") { .newest($0.settledAt ?? $0.updatedAt) }
     let older = shell.olderSettled

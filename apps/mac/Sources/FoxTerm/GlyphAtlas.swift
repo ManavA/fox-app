@@ -7,6 +7,12 @@ struct Glyph: Hashable {
   let text: String
   let width: Int
   let traits: UInt16
+
+  /// Lines, blocks and prompt arrows that have to touch their neighbours.
+  var fillsCell: Bool {
+    guard let value = text.unicodeScalars.first?.value else { return false }
+    return 0x2500...0x259F ~= value || 0xE0B0...0xE0D7 ~= value || 0x1FB00...0x1FBAF ~= value
+  }
 }
 
 final class GlyphAtlas {

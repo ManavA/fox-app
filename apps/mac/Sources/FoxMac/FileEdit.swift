@@ -89,6 +89,17 @@ import FoxKit
     write(over: base)
   }
 
+  func saveBeforeOpening() async throws {
+    save()
+    while let saving = work {
+      await saving.value
+      if state == .waiting { save() }
+    }
+    guard state == .saved else {
+      throw FoxClientError.rejected(NativeStrings.format("Your text in %@ is not saved.", path))
+    }
+  }
+
   private func write(over known: String?) {
     let sending = onDisk
     guard sending != known else { state = .saved; return }

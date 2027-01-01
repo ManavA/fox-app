@@ -135,21 +135,30 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     }
   }
   public private(set) var fontSize = 14
+  package private(set) var lineHeight = 100
+  package var scrollSpeed = 1.0
+  package var clipboard = NSPasteboard.general
+  package var onSizeRefused: (() -> Void)?
   private var fontFamily = "Menlo"
   private var cell = NSSize(width: 9, height: 19)
   private var cellScale: SIMD2<Float> { [Float(cell.width / 9), Float(cell.height / 19)] }
   private var commandGutterWidth: CGFloat { CGFloat(viewport.commandGutter) / 18 * cell.width }
 
-  public func setTypography(family: String, size: Int) {
+  public func setTypography(family: String, size: Int, lineHeight: Int = 100) {
+    let percent = min(200, max(100, lineHeight))
     let points = min(32, max(8, size))
     let requested = NSFont(name: family, size: CGFloat(points))
     let face = requested?.isFixedPitch == true ? requested!.fontName : "Menlo"
-    guard face != fontFamily || points != fontSize else { return }
+    guard face != fontFamily || points != fontSize || percent != self.lineHeight else { return }
     let font = NSFont(name: face, size: CGFloat(points))
       ?? NSFont.monospacedSystemFont(ofSize: CGFloat(points), weight: .regular)
     let width = ("M" as NSString).size(withAttributes: [.font: font]).width
     cell = NSSize(width: max(1, ceil(width)), height: ceil(font.ascender - font.descender + font.leading + 2))
     if face == "Menlo", points == 14 { cell = NSSize(width: 9, height: 19) }
+    let base = cell.height
+    cell.height = ceil(base * CGFloat(percent) / 100)
+    viewport.lineStretch = Float(cell.height / base)
+    self.lineHeight = percent
     fontFamily = face
     fontSize = points
     renderer = nil
@@ -323,7 +332,9 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     exited = false
     onGridConflict?(false)
     copyMode = false
+    let stretch = viewport.lineStretch
     viewport = Viewport()
+    viewport.lineStretch = stretch
     viewport.commandMarks = commandMarks
     viewport.commandGutter = reservesCommandGutter ? 14 : 0
     viewport.cursorIsActive = cursorIsActive
@@ -362,7 +373,8 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
             if !Task.isCancelled { self?.finishMessage(accepted) }
           case .reply(let data):
             if let grid { try await grid.reply(data) } else { try await session.write(data) }
-          case .takeOver(let size): try await grid?.takeOver(size)
+          case .takeOver(let size):
+            do { try await grid?.takeOver(size) } catch { if !Task.isCancelled { self?.onSizeRefused?() } }
           case .resize(let size): try await session.resize(size)
           case .clearHistory:
             if let history = session as? any TerminalHistorySession { try await history.clearHistory() }
@@ -884,7 +896,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     _ = writeSelection(to: .general, types: [.string])
   }
   @objc public func paste(_ sender: Any?) {
-    paste(from: .general)
+    paste(from: clipboard)
   }
   private func paste(from pasteboard: NSPasteboard) {
     paste(text: pasteboard.string(forType: .string)) {
@@ -1340,8 +1352,8 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
 
   @objc private func copyCommandOutput(_ sender: NSMenuItem) {
     guard let output = sender.representedObject as? String, !output.isEmpty else { return }
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(output, forType: .string)
+    clipboard.clearContents()
+    clipboard.setString(output, forType: .string)
   }
 
   @objc private func sendCommandToChat(_ sender: NSMenuItem) {
@@ -1397,7 +1409,10 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     if onFind != nil { item("Find", #selector(openFind(_:))) }
     if !isAtLatest { item("Jump to latest", #selector(jumpToLatest(_:))) }
     item("Clear", #selector(clearHistory(_:)), enabled: canWrite())
-    if hasRecoverableInput { item("Write message", #selector(writeMessage(_:))) }
+    let maySend = messageSession != nil && canWrite() && !exited
+    if messageSession != nil || hasRecoverableInput {
+      item("Write message", #selector(writeMessage(_:)), enabled: maySend || hasRecoverableInput)
+    }
     if let places = placeItems?(), !places.isEmpty {
       menu.addItem(.separator())
       places.forEach(menu.addItem)
@@ -1617,7 +1632,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
       }
     }
     if report(event, 0, dy > 0 ? 4 : 5) { return }
-    if event.hasPreciseScrollingDeltas { scrollPixels(Float(dy) * 2) } else { scrollSmoothly(by: Float(dy) * 38) }
+    if event.hasPreciseScrollingDeltas { scrollPixels(Float(dy * scrollSpeed) * 2) } else { scrollSmoothly(by: Float(dy * scrollSpeed) * 38) }
   }
 
   func scrollPixels(_ amount: Float) {

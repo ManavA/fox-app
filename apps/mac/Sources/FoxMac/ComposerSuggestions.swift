@@ -246,6 +246,11 @@ extension Conversation {
         dismissSuggestions()
         continueInCopy()
         return
+      } else if value == "/side" {
+        replaceSuggestion("", range: range)
+        dismissSuggestions()
+        workspace?.startSideChat(from: id)
+        return
       } else if value == "/clear" {
         replaceSuggestion("", range: range)
         draft.freshContext = true
@@ -292,6 +297,7 @@ extension Conversation {
       if !skillOnly {
         if !working { entries.insert(("/clear", NativeStrings.text("Start with fresh context")), at: 0) }
         if mayRepeat { entries.insert(("/schedule", NativeStrings.text("Repeat a task, for example every weekday 9:00")), at: 0) }
+        if online, draft.newChat == nil, maySideChat { entries.insert(("/side", NativeStrings.text("Ask beside this chat")), at: 0) }
         if lastAnswer != nil, online, draft.newChat == nil { entries.insert(("/fork", NativeStrings.text("Continue in a copy of this chat")), at: 0) }
         if savedPrompts != nil { entries.append(("/save-prompt", NativeStrings.text("Save this message as a prompt"))) }
         if !modelControl.isHidden && modelControl.isEnabled { entries.insert(("/model", NativeStrings.text("Choose a model")), at: 0) }

@@ -13,10 +13,14 @@ extension Workspace {
     let files = ProjectFilesView(remote, chat: panel.chat, style: s,
       local: facts(for: target).destination?.local == true, writer: fileWriter(remote, chat: target))
     files.favorite = p.favoriteDraftEditor
-    files.showInBrowser = filePageOpener(chat: panel.chat)
+    let chat = panel.chat
+    files.showInBrowser = filePageOpener(chat: chat)
+    files.editorWriteBlock = { [weak self] in self?.fileEditorWriteBlock(chat) }
+    files.addToChat = { [weak self] in self?.addFileToChat($0, chat: chat) }
     panel.files = files
     panel.addSubview(files)
     panel.status.isHidden = true
+    panel.needsLayout = true
     panel.reloadAction = { [weak files] in files?.reload() }
     if !panel.waitsForConnection() { files.reload(path: path, line: line) }
   }
@@ -43,13 +47,22 @@ extension Workspace {
     return inspector?.openPointedFile() ?? false
   }
 
+  func fileEditorWriteBlock(_ chat: String?) -> String? {
+    guard live, facts(for: chat).destination?.local != true else { return nil }
+    return chat.flatMap { chatWriteBlock($0) } ?? (mayOperate(chat) ? nil : waitingWords(for: chat))
+  }
+
   func openInEditor(_ path: String, line: Int?, cwd: String, chat: String?) {
     guard let server = server(for: chat) as? any ProjectFilesReader else { return }
+    if let block = fileEditorWriteBlock(chat) { report(block); return }
     let local = facts(for: chat).destination?.local == true, favorite = p.favoriteDraftEditor
+    let edit = chat.flatMap { FileEdit.pending(path, chat: $0) }
     Task { [weak self] in
       var editor = EditorChoice.remembered(server, favorite: favorite)
       if editor == nil, let remote = server as? RemoteServer { editor = await EditorChoice.ask(remote, favorite: favorite) }
       do {
+        try await edit?.saveBeforeOpening()
+        if let block = self?.fileEditorWriteBlock(chat) { self?.report(block); return }
         if editor == nil, local {
           let url = URL(filePath: cwd, directoryHint: .isDirectory).appending(path: path)
           if !Outside.open(url) { self?.report(NativeStrings.text("Could not open this file.")) }
@@ -80,20 +93,20 @@ private final class FileNode: NSObject {
 
 final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDelegate, NSSearchFieldDelegate, NSTextViewDelegate {
   static let referenceType = NSPasteboard.PasteboardType("com.foxapp.workspace-file")
-  private let remote: any ProjectFilesReader
-  private let chat: String
-  private let local: Bool
+  let remote: any ProjectFilesReader
+  let chat: String
+  let local: Bool
   private let writer: (any ProjectFileWriter)?
   private let contentsOnly: Bool
   private var style: Style
-  private var cwd = ""
+  private(set) var cwd = ""
   private var root = [FileNode]()
   private var changed = Set<String>()
   private var staged = Set<String>()
   private(set) var load: Task<Void, Never>?
   private(set) var preview: Task<Void, Never>?
   private var expansions = [String: Task<Void, Never>]()
-  private var selectedPath: String?
+  private(set) var selectedPath: String?
   private var selectedLine: Int?
   private var displayedSource: (text: String, language: String)?
   private(set) var edit: FileEdit?
@@ -109,7 +122,26 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
   private(set) var disconnected = false
   private let listing = OverlayScroll()
   let source = SourceText()
-  private lazy var detail = OverlayScroll.forText(source, wrap: style.wordWrap)
+  /// The choice for this pane. Without one the setting of the app counts.
+  var wrapChoice: Bool?
+  var wraps: Bool { wrapChoice ?? style.wordWrap }
+  var folded = false
+  var clipboard = NSPasteboard.general
+  var addToChat: ((String) -> Void)?
+  var editorWriteBlock: () -> String? = { nil }
+  var choosePlace: (([String]) -> URL?)?
+  private(set) lazy var more: ActionButton = style.button(NativeStrings.text("File actions"), "ellipsis") { [weak self] in
+    guard let self else { return }
+    toolbarFileMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: more.bounds.maxY), in: more)
+  }
+  func toolbarFileMenu() -> NSMenu {
+    let selected = tree.selectedRowIndexes
+    if !selected.isEmpty, !(alone && reading) { return fileMenu(selected.compactMap(path(atRow:))) }
+    return fileMenu(selectedPath.map { [$0] } ?? [])
+  }
+
+  lazy var editors: () -> [EditorChoice] = { [remote] in EditorChoice.offered(remote) }
+  private(set) lazy var detail = OverlayScroll.forText(source, wrap: style.wordWrap)
   let image = NSImageView()
   private let status: NSTextField
   private let open: ActionButton
@@ -149,6 +181,8 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
     tree.action = #selector(clickedRow)
     tree.look = { [weak self] in self?.lookAtRow() }
     tree.setAccessibilityLabel("Project files")
+    tree.allowsMultipleSelection = true
+    tree.menu = FileListMenu(self)
     tree.setDraggingSourceOperationMask(.copy, forLocal: true)
     listing.documentView = tree
     listing.hasVerticalScroller = true
@@ -181,7 +215,7 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
     }
     back.imagePosition = .imageLeading
     back.run = { [weak self] in self?.leaveFile() }
-    subviews = [search, back, listing, detail, image, viewer, status, open, globe, keep, take]
+    subviews = [search, back, listing, detail, image, viewer, status, open, globe, keep, take, more]
     image.isHidden = true
     viewer.isHidden = true
     apply(style)
@@ -191,8 +225,10 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
   deinit { load?.cancel(); preview?.cancel(); paints?.cancel(); expansions.values.forEach { $0.cancel() } }
 
   func apply(_ style: Style) {
-    if self.style.wordWrap != style.wordWrap { detail.setWordWrap(style.wordWrap) }
+    let before = wraps
     self.style = style
+    if wraps != before { detail.setWordWrap(wraps) }
+    more.contentTintColor = style.muted
     viewer.apply(style)
     back.contentTintColor = style.text
     tree.backgroundColor = style.panel
@@ -331,11 +367,18 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
     if selectedPath != node.entry.path { showFile(node.entry.path) } else { reading = true; needsLayout = true }
   }
 
+  func path(atRow row: Int) -> String? {
+    guard let node = tree.item(atRow: row) as? FileNode, node.entry.kind == "file" else { return nil }
+    return node.entry.path
+  }
+
+  func say(_ words: String) { status.stringValue = words; status.toolTip = words }
+
   @objc private func clickedRow() { if tree.clickedRow >= 0 { lookAtRow() } }
 
   private func leaveFile() {
     edit?.save()
-    reading = false
+    if folded, bounds.width >= 640 { folded = false } else { reading = false }
     needsLayout = true
     window?.makeFirstResponder(tree)
   }
@@ -343,7 +386,7 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
   override func cancelOperation(_ sender: Any?) { if alone, reading { leaveFile() } }
 
   func outlineViewSelectionDidChange(_ notification: Notification) {
-    guard !alone, let node = tree.item(atRow: tree.selectedRow) as? FileNode, node.entry.kind == "file" else { return }
+    guard !alone, tree.selectedRowIndexes.count == 1, let node = tree.item(atRow: tree.selectedRow) as? FileNode, node.entry.kind == "file" else { return }
     showFile(node.entry.path)
   }
 
@@ -437,19 +480,22 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
 
   func openFile() { if let selectedPath { openFile(selectedPath, line: line) } }
 
-  private func openFile(_ path: String, line: Int?) {
+  func openFile(_ path: String, line: Int?, editor: EditorChoice? = nil) {
     guard !cwd.isEmpty else { return }
-    edit?.save()
-    if local, editor == nil || !Self.isText(path) {
-      let url = URL(filePath: cwd, directoryHint: .isDirectory).appending(path: path)
-      if !Outside.open(url) { status.stringValue = NativeStrings.text("Could not open this file.") }
-      return
-    }
-    let saved = edit?.work, id = editor?.id ?? "vscode"
-    Task { [weak self, remote, cwd] in
-      await saved?.value
-      do { try await remote.openProjectFile(cwd: cwd, path: path, line: line, editor: id) }
-      catch { self?.status.stringValue = error.localizedDescription }
+    if let block = editorWriteBlock() { say(block); return }
+    let choice = editor ?? self.editor
+    let edit = fileEdit(path)
+    Task { [weak self, remote, cwd, local] in
+      do {
+        try await edit?.saveBeforeOpening()
+        if let block = self?.editorWriteBlock() { self?.say(block); return }
+        if local, choice == nil || !Self.isText(path) {
+          let url = URL(filePath: cwd, directoryHint: .isDirectory).appending(path: path)
+          if !Outside.open(url) { self?.say(NativeStrings.text("Could not open this file.")) }
+        } else {
+          try await remote.openProjectFile(cwd: cwd, path: path, line: line, editor: choice?.id ?? "vscode")
+        }
+      } catch { self?.say(error.localizedDescription) }
     }
   }
 
@@ -472,7 +518,7 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
     return source.lineNumber(at: source.selectedRange().location)
   }
 
-  private static func isText(_ path: String) -> Bool {
+  static func isText(_ path: String) -> Bool {
     if FileViewer.shows(path) { return false }
     return UTType(filenameExtension: (path as NSString).pathExtension).map { !$0.conforms(to: .image) || $0.conforms(to: .svg) } ?? true
   }
@@ -656,7 +702,7 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
   }
 
   /// A narrow panel shows the list or the file, never both.
-  private var alone: Bool { !contentsOnly && bounds.width < 640 }
+  private var alone: Bool { !contentsOnly && (bounds.width < 640 || folded && reading) }
 
   override func layout() {
     super.layout()
@@ -667,11 +713,16 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
     back.isHidden = !file
     let split = contentsOnly ? 12 : alone ? (file ? 7 : w) : min(260, floor(w * 0.32))
     let top: CGFloat = contentsOnly ? 12 : 36
-    put(search, 12, 3, w - 24, 26)
+    more.isHidden = contentsOnly
+    put(search, 12, 3, w - 50, 26)
+    put(more, w - 34, 3, 26, 26)
     put(back, 8, 3, back.intrinsicContentSize.width + 8, 26)
     put(listing, 6, top, (alone ? w - 6 : split) - 6, h - top - 36)
     put(viewer, split + 4, top + 3, max(0, w - split - 15), h - top - 42)
     let asks = !keep.isHidden
+    let block = editorWriteBlock()
+    open.isEnabled = selectedPath != nil && block == nil
+    open.toolTip = block
     open.isHidden = asks || alone && !reading
     globe.isHidden = open.isHidden || showInBrowser == nil || !Self.isPage(selectedPath)
     let side: CGFloat = globe.isHidden ? 0 : 30

@@ -1401,10 +1401,10 @@ func pressKey(_ text: String, code: UInt16, flags: NSEvent.ModifierFlags, in win
   let menu = workspace.tabMenu(id)
   #if FOX_STORE
     #expect(menu.items.filter { !$0.isSeparatorItem }.map(\.title)
-      == ["Rename", "Mark as unread", "Mute", "Move to new window", "Close", "Close others"])
+      == ["Rename", "Mark as unread", "Mute", "Move to new window", "Close", "Close others", "Close to the right"])
   #else
     #expect(menu.items.filter { !$0.isSeparatorItem }.map(\.title)
-      == ["Rename", "Mark as unread", "Mute", "Chat actions", "Move to new window", "Close", "Close others"])
+      == ["Rename", "Mark as unread", "Mute", "Chat actions", "Move to new window", "Close", "Close others", "Close to the right"])
   #endif
   #expect(menu.items.last?.isEnabled == false)
 }

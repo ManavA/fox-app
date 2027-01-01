@@ -137,6 +137,16 @@ extension Workspace {
         let steer = menuAction("Steer Queued Message", matching: "Steer Queued Message", icon: "arrow.turn.up.right")
       { items.append(steer) }
     }
+    if let side = sideChatCommand(group) { items.append(side) }
+    if leaves.count > 1, let tab = tabs.active, let keep = selected {
+      items.append(Command(group, NativeStrings.text("Close other panes"), icon: "xmark.rectangle", searchTerms: "close all panels") {
+        [weak self] in
+        guard let self, tabs.layouts[tab]?.leaves.contains(keep) == true else { return }
+        if tabs.active != tab { selectTab(tab) }
+        focus(keep)
+        closeOtherPanes()
+      })
+    }
     if selected != nil, leaves.count > 1 || here.permissions.contains("terminal:operate") {
       items.append(Command(group, "Split down", icon: "rectangle.split.1x2") { [weak self] in
         self?.splitPaletteWorkspaceDown()
@@ -207,9 +217,8 @@ extension Workspace {
       })
     }
     if !terminals.isEmpty {
-      items.append(Command(group, "Terminals", icon: "terminal", next: { [weak self] in
-        let items = self.map { $0.terminals.map($0.terminalRow) } ?? []
-        return Palette.Level(prompt: "Search terminals…", commands: items)
+      items.append(Command(group, "Terminals", icon: "terminal", searchTerms: "blocked working idle done all computers", next: { [weak self] in
+        self?.terminalListLevel() ?? Palette.Level(prompt: "Search terminals…", commands: [])
       }))
     }
     if let chat = commandChat, !chat.id.isEmpty, facts(for: chat.id).connected, let remote = commandServer(for: chat.id) as? RemoteServer {

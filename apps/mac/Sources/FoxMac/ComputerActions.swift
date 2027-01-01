@@ -255,6 +255,7 @@ extension Application {
   func computersChanged() {
     for app in [self] + children where app.workspace.hasShell {
       app.workspace.displayTab()
+      app.workspace.refreshLinkedItems()
       app.workspace.needsLayout = true
       app.workspace.panes.values.forEach { $0.needsLayout = true }
     }

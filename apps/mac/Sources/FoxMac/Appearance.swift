@@ -184,6 +184,8 @@ struct Preferences: Codable {
   var motion: String?
   var terminalCursorTrail: Bool?
   var terminalSmoothScroll: Bool?
+  var terminalLineHeight: Int?
+  var terminalScrollSpeed: Int?
   var terminalCopyFlash: Bool?
   var environmentIdentificationMode: String?
   var sidebarRowLayout: [String: [String]]?
@@ -306,6 +308,7 @@ struct Preferences: Codable {
       || effortDisplay != other.effortDisplay || mathRenderingEnabled != other.mathRenderingEnabled
       || terminalCursorTrail != other.terminalCursorTrail || terminalSmoothScroll != other.terminalSmoothScroll
       || terminalCopyFlash != other.terminalCopyFlash
+      || terminalLineHeight != other.terminalLineHeight || terminalScrollSpeed != other.terminalScrollSpeed
       || environmentIdentificationMode != other.environmentIdentificationMode
       || sidebarRowLayout != other.sidebarRowLayout || fontSmoothing != other.fontSmoothing
       || fontFamilySans != other.fontFamilySans || fontSizeInterface != other.fontSizeInterface

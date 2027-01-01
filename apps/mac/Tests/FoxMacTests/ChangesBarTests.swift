@@ -22,6 +22,15 @@ import Testing
   var thrown = [[String]]()
   var broughtBack = 0
   var turns = [ReviewCheckpoint]()
+  var commits = ReviewCommitList(commits: [])
+  var extras = [String]()
+  var extraFailure: Error?
+  var sendFailure: Error?
+  var waitAfterSideChatFork: (() async -> Void)?
+  var waitAfterSideChatSend: (() async -> Void)?
+  var sideChatMessage: String?
+  var confirmedMessages: [String] = []
+  var confirmsSideChat = false
   var turnPatches = [Int: ReviewTurnPatch]()
 
   init(_ patches: [String: String]) { self.patches = patches }
@@ -31,6 +40,7 @@ import Testing
   nonisolated func chat(_ id: ChatID) -> AsyncThrowingStream<ChatUpdate, Error> { base.chat(id) }
   func send(_ command: FoxCommand) async throws {
     if case .deliver(_, let text, _, let mode, _, _) = command { sent.append((text, mode.wire["type"] ?? "")) }
+    if let sendFailure { throw sendFailure }
   }
   func providers() async throws -> [Provider] { [] }
   func folders(_ partialPath: String) async throws -> [ServerFolder] { [] }
@@ -64,7 +74,7 @@ import Testing
     return try JSONDecoder().decode(Checkout.self, from: JSONSerialization.data(withJSONObject: value))
   }
   func patch(_ cwd: String, path: String) async throws -> String { patches[path] ?? "" }
-  func reviewCommits(cwd: String, base: String?) async throws -> [ReviewCommit] { [] }
+  func reviewCommits(cwd: String, base: String?) async throws -> ReviewCommitList { commits }
   func reviewPatch(cwd: String, base: String?, commit: String?, workingTree: Bool, ignoreWhitespace: Bool) async throws -> ReviewPatchSource? {
     let list = files.map { ["path": $0["path"]!, "additions": $0["insertions"]!, "deletions": $0["deletions"]!] }
     return try JSONDecoder().decode(ReviewPatchSource.self, from: JSONSerialization.data(withJSONObject: [

@@ -533,7 +533,7 @@ extension Workspace {
         ?? (panes[pane] ?? parked[pane])?.program
         ?? TerminalRef(chatID: chat, terminalID: id).agent?.rawValue.capitalized
         ?? TerminalRef(chatID: chat, terminalID: id).shellNumber.map { "Terminal \($0)" } ?? "Shell"
-    case .dock(let surface, _): return surface.title
+    case .dock(let surface, _): return NativeStrings.text(surface.title)
     case .web, .browser: return (panes[pane] ?? parked[pane])?.browserTitle ?? "Browser"
     }
   }
@@ -949,11 +949,21 @@ extension Workspace {
   func requestPaneClose(_ pane: Pane) {
     guard tabs.containing(pane) != nil else { return }
     guard pane.terminalRef != nil else { closePane(pane); return }
-    if tabs.terminalLaunchFailures.removeValue(forKey: pane) != nil || lacksTerminals(pane.chatID) {
-      removeTerminalPane(pane)
-      return
-    }
-    closeTerminalGroup([pane])
+    if !removeUnlaunchedTerminalPane(pane) { closeTerminalGroup([pane]) }
+  }
+
+  private func removeUnlaunchedTerminalPane(_ pane: Pane) -> Bool {
+    guard tabs.terminalLaunchFailures.removeValue(forKey: pane) != nil || lacksTerminals(pane.chatID) else { return false }
+    removeTerminalPane(pane)
+    return true
+  }
+
+  /// Everything beside the chosen pane. Running terminals ask as they do alone.
+  func closeOtherPanes() {
+    guard let selected else { return }
+    let others = leaves.filter { $0 != selected }
+    others.filter { $0.terminalRef == nil }.forEach(closePane)
+    closeTerminalGroup(others.filter { $0.terminalRef != nil && !removeUnlaunchedTerminalPane($0) })
   }
 
   func closeTerminalFromList(_ pane: Pane) {
@@ -1083,16 +1093,16 @@ extension Workspace {
         if let active = tabs.active, closing.contains(where: { $0.id == active }) { selectTab(id) }
         let live = canEndSessions ? running.intersection(closing.flatMap(\.refs))
           .subtracting(closingTerminals) : []
-        let snapshots = closing.compactMap { candidate -> (id: String, layout: Layout, index: Int, focus: Pane?)? in
+        let snapshots = closing.compactMap { candidate -> (id: String, layout: Layout, index: Int, focus: Pane?, refs: Set<TerminalRef>)? in
           guard !candidate.refs.isDisjoint(with: live), let layout = candidate.layout,
             let index = tabs.ids.firstIndex(of: candidate.id) else { return nil }
-          return (candidate.id, layout, index, tabs.focused(in: candidate.id))
+          return (candidate.id, layout, index, tabs.focused(in: candidate.id), candidate.refs)
         }
         closeTabs(closing.map(\.id))
         for snapshot in snapshots { tabs.forgetClosedTab(snapshot.id) }
-        offerTerminalClose(live) { [weak self] in
+        offerTerminalClose(live) { [weak self] restored in
           guard let self else { return false }
-          for snapshot in snapshots where !tabs.ids.contains(snapshot.id) {
+          for snapshot in snapshots where !snapshot.refs.isDisjoint(with: restored) && !tabs.ids.contains(snapshot.id) {
             tabs.insert(snapshot.layout, at: snapshot.index, id: snapshot.id, focused: snapshot.focus)
           }
           displayTab()
@@ -1292,7 +1302,7 @@ extension Workspace {
     let menu = NSMenu()
     menu.appearance = appearance
     let pane = tabSubject(id)
-    for action: TabAction in [.rename, .unread, .mute, .detach, .close, .closeOthers, .closeUnused] {
+    for action: TabAction in [.rename, .unread, .mute, .detach, .close, .closeOthers, .closeRight, .closeUnused] {
       if action == .closeUnused && !canPerform(action, on: id) { continue }
       if action == .detach {
         guard let owner else { continue }
