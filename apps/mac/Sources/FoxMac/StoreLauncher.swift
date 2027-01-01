@@ -3,16 +3,17 @@
   import FoxKit
 
   @MainActor final class Launcher: NSObject, NSApplicationDelegate {
-    let main = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 680, height: 640),
-      styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
-    )
+    let main: NSWindow
     private(set) var welcome: StoreWelcome
     private var dress: Data?
     let store: PatientKeys
     private let defaults: UserDefaults
 
-    init(store: any WorkspaceKeyStore = NativeKeychain(), defaults: UserDefaults = .standard) {
+    init(store: any WorkspaceKeyStore = NativeKeychain(), defaults: UserDefaults = .standard,
+      window: NSWindow? = nil
+    ) {
+      main = window ?? NSWindow(contentRect: NSRect(x: 0, y: 0, width: 680, height: 640),
+        styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
       self.store = PatientKeys(store)
       self.defaults = defaults
       dress = defaults.data(forKey: "appearance")
@@ -288,7 +289,7 @@
               let screen = LastScreen.load(destination, store: store)?.1
               let controller = Application(
                 server: server, window: main,
-                destination: destination, workspaceKey: key, lastScreen: screen)
+                destination: destination, workspaceKey: key, defaults: defaults, lastScreen: screen)
               controller.connectJoinNotices = connectJoinNotices
               controller.pairedEnvironments = recent.filter { !$0.local }
               controller.pairedSessionStore = store
@@ -342,7 +343,8 @@
             case .failed:
               welcome.note.stringValue = NativeStrings.text("Couldn’t connect. Check the address and pairing code.")
               return
-            case .waiting: welcome.note.stringValue = NativeStrings.text("Server unavailable. Retrying…")
+            case .waiting:
+              welcome.note.stringValue = NativeStrings.waitingForComputer(at: base)
             case .connecting, .ready: break
             }
           }

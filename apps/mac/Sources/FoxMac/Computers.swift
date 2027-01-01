@@ -9,6 +9,7 @@ struct ComputerFacts {
   var connected = false
   var permissions = Set<String>() { didSet { if !permissions.isEmpty { offeredPermissions = permissions } } }
   var offeredPermissions = Set<String>()
+  var guestLinksEnabled: Bool?
   var serverInfo: ServerInfo?
   var providers = [Provider]()
   var launchSettings: WorkspaceLaunchSettings?
@@ -183,6 +184,13 @@ extension Workspace {
 
   func environment(of id: String?) -> String {
     ComputerID.computer(id) ?? owner?.root.homeID ?? serverInfo?.environmentID ?? ""
+  }
+
+  func chatWriteBlock(_ id: String) -> String? {
+    guard live else { return nil }
+    let rights = facts(for: id).permissions
+    return rights.isEmpty || rights.contains("orchestration:operate")
+      ? nil : NativeStrings.text("This device may only read here.")
   }
 
   func mayOperate(_ id: String?) -> Bool {

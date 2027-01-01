@@ -104,6 +104,8 @@ final class PhoneSheet {
   private var code: PhoneCode?
   private var codeBase: URL?
   private var asking = false, restarting = false
+  private var stopped = false
+  private var codeChoice = 0
   private var problem: String?
   private var device: PhoneDevices.Device?
   private var connected: Bool { device?.connected == true }
@@ -147,6 +149,7 @@ final class PhoneSheet {
   }
 
   func stop() {
+    stopped = true
     tasks.forEach { $0.cancel() }
     drop()
   }
@@ -162,9 +165,10 @@ final class PhoneSheet {
   }
 
   func step(_ second: Int, now: Date = .now) async {
-    guard !connected else { return }
+    guard !stopped, !connected else { return }
     if let waiting = device {
-      if second % 2 == 1, let now = try? await host.phoneDevices().devices.first(where: { $0.id == waiting.id }), now.connected {
+      if second % 2 == 1, let now = try? await host.phoneDevices().devices.first(where: { $0.id == waiting.id }),
+        device == waiting, !stopped, !Task.isCancelled, now.connected {
         show(now)
       }
       return
@@ -188,6 +192,7 @@ final class PhoneSheet {
     }
     if let code, code.expires <= now {
       if await wasUsed(code) { return }
+      guard self.code?.id == code.id else { return }
       drop()
     }
     if code == nil { await ask(now) }
@@ -201,8 +206,9 @@ final class PhoneSheet {
     return list.devices.filter { before?.contains($0.id) != true }.max { $0.added < $1.added }
   }
 
-  private func wasUsed(_ code: PhoneCode) async -> Bool {
-    guard let device = await user(of: code) else { return false }
+  private func wasUsed(_ code: PhoneCode, for previousChoice: Int? = nil) async -> Bool {
+    let choice = previousChoice ?? codeChoice
+    guard codeChoice == choice, let device = await user(of: code), !stopped, !Task.isCancelled, codeChoice == choice else { return false }
     self.code = nil
     routes.paired?(device)
     show(device)
@@ -238,18 +244,18 @@ final class PhoneSheet {
   }
 
   private func ask(_ now: Date) async {
-    guard !asking, problem == nil, let base, permissions.contains("access:write") else { return }
+    guard !stopped, !Task.isCancelled, !asking, problem == nil, let base, permissions.contains("access:write") else { return }
     asking = true
     let wanted = session
     do {
       let next = try await host.phoneCode(at: base, for: wanted)
-      if self.base == base, session == wanted, !tasks.contains(where: \.isCancelled) {
+      if !stopped, self.base == base, session == wanted, !Task.isCancelled {
         code = next
         codeBase = base
       } else { try? await host.closePhonePairingLink(next.id) }
     } catch { problem = "Could not create the pairing code. Try again." }
     asking = false
-    render()
+    if !stopped { render() }
   }
 
   private func count(_ now: Date) {
@@ -266,12 +272,14 @@ final class PhoneSheet {
 
   private func change() {
     let old = code
+    codeChoice += 1
+    let choice = codeChoice
     code = nil
     problem = nil
     render()
     tasks.append(Task { [weak self, host] in
       if let old {
-        if await self?.wasUsed(old) == true { return }
+        if await self?.wasUsed(old, for: choice) == true { return }
         try? await host.closePhonePairingLink(old.id)
       }
       await self?.step(0)
@@ -299,10 +307,12 @@ final class PhoneSheet {
           alerts()
         }
       }
-      dialog.button("Pair another", footer: true) { [weak self] in
-        self?.device = nil
-        self?.before = nil
-        self?.change()
+      if device.connected {
+        dialog.button("Pair another", footer: true) { [weak self] in
+          self?.device = nil
+          self?.before = nil
+          self?.change()
+        }
       }
       let done = dialog.button("Done", primary: true, footer: true) { [weak self] in self?.dialog.close() }
       done.keyEquivalent = "\r"

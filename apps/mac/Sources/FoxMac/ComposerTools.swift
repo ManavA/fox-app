@@ -45,11 +45,8 @@ enum ComposerAvailability: Equatable {
 
 extension Conversation {
   /// A computer that has not named its rights yet counts as one that allows replies.
-  var mayReply: Bool {
-    guard let workspace, workspace.live else { return true }
-    let rights = workspace.facts(for: id).permissions
-    return rights.isEmpty || rights.contains("orchestration:operate")
-  }
+  var mayReply: Bool { replyBlock == nil }
+  var replyBlock: String? { workspace?.chatWriteBlock(id) }
 
   var composerAvailability: ComposerAvailability? {
     if !online { return .disconnected }
@@ -86,21 +83,21 @@ extension Conversation {
     }
     let mode = draft.newChat?.interactionMode ?? existingCheckout?.interactionMode ?? "default"
     for (title, value) in [("Normal mode", "default"), ("Plan mode", "plan")] {
-      menu.chatAction(title, enabled: online && !working && !draft.sending) { [weak self] in
+      menu.chatAction(title, enabled: online && !working && !draft.sending, reason: replyBlock) { [weak self] in
         self?.selectComposerMode(value)
       }
       menu.items.last?.state = value == mode ? .on : .off
     }
     menu.addItem(.separator())
-    menu.chatAction("Fresh session", enabled: draft.newChat == nil && !working && !draft.sending) { [weak self] in
+    menu.chatAction("Fresh session", enabled: draft.newChat == nil && !working && !draft.sending, reason: replyBlock) { [weak self] in
       self?.draft.freshContext = true
       self?.refresh()
     }
     menu.chatAction("Compact and send", enabled: draft.newChat == nil && !working && send.isEnabled
-      && !draft.freshContext && draft.queueEdit == nil) { [weak self] in
+      && !draft.freshContext && draft.queueEdit == nil, reason: replyBlock) { [weak self] in
         self?.compactAndSend()
       }
-    menu.chatAction("Keep full history") { [weak self] in
+    menu.chatAction("Keep full history", reason: replyBlock) { [weak self] in
       self?.toggleComposerFullHistory()
     }
     menu.items.last?.state = draft.keepFullHistory ? .on : .off
@@ -258,7 +255,7 @@ extension Conversation {
   }
 
   func beginQueueEdit(_ entry: ChatMessage) {
-    guard online, !draft.sending, !draft.sendHeld, let run = entry.runID, entry.state == .queued else { return }
+    guard mayReply, online, !draft.sending, !draft.sendHeld, let run = entry.runID, entry.state == .queued else { return }
     guard draft.queueEdit?.run != run else { return }
     cancelQueueEdit(preserveChanges: true)
     draft.queueEdit = QueuedPromptEdit(run: run, previousText: draft.text, text: entry.text)
@@ -276,7 +273,7 @@ extension Conversation {
   }
 
   func submitQueueEdit(_ edit: QueuedPromptEdit) {
-    guard !draft.sending, !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+    guard mayReply, !draft.sending, !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
     let text = draft.text
     draft.sending = true
     refresh()
@@ -345,13 +342,13 @@ extension Conversation {
     let menu = NSMenu()
     menu.appearance = appearance
     guard let run = item.runID else { return menu }
-    menu.chatAction("Send now", enabled: online) { [weak self] in self?.changeQueuedRun(run, action: .start) }
-    menu.chatAction("Edit queued message", enabled: online) { [weak self] in self?.beginQueueEdit(item) }
-    menu.chatAction("Remove queued message", enabled: online) { [weak self] in self?.changeQueuedRun(run, action: .remove) }
+    menu.chatAction("Send now", enabled: online, reason: replyBlock) { [weak self] in self?.changeQueuedRun(run, action: .start) }
+    menu.chatAction("Edit queued message", enabled: online, reason: replyBlock) { [weak self] in self?.beginQueueEdit(item) }
+    menu.chatAction("Remove queued message", enabled: online, reason: replyBlock) { [weak self] in self?.changeQueuedRun(run, action: .remove) }
     guard queuedComposerItems.count > 1, let index = queuedComposerItems.firstIndex(where: { $0.runID == run }) else { return menu }
     menu.addItem(.separator())
-    menu.chatAction(NativeStrings.text("Move up"), enabled: online && index > 0) { [weak self] in self?.stepQueued(run, by: -1) }
-    menu.chatAction(NativeStrings.text("Move down"), enabled: online && index + 1 < queuedComposerItems.count) { [weak self] in
+    menu.chatAction(NativeStrings.text("Move up"), enabled: online && index > 0, reason: replyBlock) { [weak self] in self?.stepQueued(run, by: -1) }
+    menu.chatAction(NativeStrings.text("Move down"), enabled: online && index + 1 < queuedComposerItems.count, reason: replyBlock) { [weak self] in
       self?.stepQueued(run, by: 1)
     }
     return menu
@@ -382,7 +379,7 @@ extension Conversation {
   }
 
   private func sendQueue(_ command: FoxCommand, then next: FoxCommand? = nil) {
-    guard online, !draft.changesQueue else { return }
+    guard mayReply, online, !draft.changesQueue else { return }
     draft.changesQueue = true
     queueList.update()
     Task {
@@ -395,7 +392,7 @@ extension Conversation {
   }
 
   func changeQueuedRun(_ run: String, action: QueuedRunAction) {
-    guard online else { return }
+    guard mayReply, online else { return }
     Task {
       do {
         try await server.send(.changeQueued(id, runID: run, action: action))

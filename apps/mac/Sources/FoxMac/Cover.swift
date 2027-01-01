@@ -11,6 +11,7 @@ extension Application {
   }
 
   func mayRun(_ group: String, _ title: String) -> Bool {
+    if workspace.chatCommandBlock(title) != nil { return false }
     if Self.sending.contains(title), let key = NSApp.keyWindow, key !== main { return false }
     if root.firstRun != nil, ["Show the walkthrough", "See what else Fox can do"].contains(title) { return false }
     switch cover {
@@ -43,6 +44,25 @@ extension Application {
 }
 
 extension Workspace {
+  func chatCommandBlock(_ title: String) -> String? {
+    if Self.sidebarChatWrites.contains(title) {
+      return sidebarActionChats.lazy.compactMap { self.chatWriteBlock($0.id) }.first
+    }
+    if title == "Restore Last Archived Chat" { return archived.last.flatMap(chatWriteBlock) }
+    if title == "Steer Queued Message or Zoom Terminal", terminal != nil { return nil }
+    guard Self.focusedChatWrites.contains(title), let id = focused?.id ?? contextChat?.id else { return nil }
+    return chatWriteBlock(id)
+  }
+
+  private static let sidebarChatWrites: Set<String> = ["Archive Chat", "Mark as Read", "New Group…", "Add to Group…",
+    "Remove from Group", "Rename Group…", "Dissolve Group", "Snooze…", "Wake", "Mark done", "Not done", "Delete…"]
+  private static let focusedChatWrites = Set(["Stop", "Stop Run", "Stop Agent Group…", "Steer Message",
+    "Steer Queued Message", "Steer Queued Message or Zoom Terminal", "Rename Chat…", "Mark as Unread", "Open Worker Request", "Open in program",
+    "Resume Chat", "Normal mode", "Plan mode", "Keep full history", "Attach Files…", "Remove Attachments",
+    "Dictate or Stop Dictation", "Choose Agent", "Choose Model", "Choose Thinking", "Send", "Queue Message",
+    "Edit Queued Message…", "Stash prompt", "Show stash"])
+    .union(ModelPickerShortcut.allCases.map(\.title))
+
   /// A shortcut of the shared list may act on the chat directly. Behind a page only those with a guarded command remain.
   func coveredKeyboardCommand(_ id: String) -> Bool? {
     guard let app = owner, let cover = app.cover else { return nil }

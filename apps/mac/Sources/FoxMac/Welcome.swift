@@ -45,6 +45,12 @@ final class Welcome: Surface {
   let progress = MaskingLabel(labelWithString: NativeStrings.text("Starting Fox…"))
   let logo = NSImageView()
   var pairing = false { didSet { needsLayout = true } }
+  func labelLocal(_ source: String) {
+    let name = NativeStrings.text(source)
+    local.title = name
+    local.setAccessibilityLabel(name)
+    local.toolTip = name
+  }
   init(_ s: Style, iconFile: String? = nil) {
     local = s.button(NativeStrings.text("Use Fox on this Mac")) {}
     pair = s.button(NativeStrings.text("Connect to another computer")) {}
@@ -336,7 +342,7 @@ final class Welcome: Surface {
     welcome.showLog = false
     welcome.stalled = false
     welcome.starting = false
-    welcome.local.title = NativeStrings.text("Use Fox on this Mac")
+    welcome.labelLocal("Use Fox on this Mac")
     main.styleMask.remove(.fullSizeContentView)
     main.titleVisibility = .visible
     main.title = clientName
@@ -378,7 +384,7 @@ final class Welcome: Surface {
     welcome.pairing = true
     welcome.stalled = false
     welcome.starting = false
-    welcome.local.title = NativeStrings.text("Use Fox on this Mac")
+    welcome.labelLocal("Use Fox on this Mac")
     welcome.note.stringValue = NativeStrings.text("Paste a fresh pairing link from the other computer.")
     welcome.layoutSubtreeIfNeeded()
     main.makeFirstResponder(welcome.field)
@@ -642,8 +648,7 @@ final class Welcome: Surface {
             waitingApp?.connection(state)
             welcome.stalled = true
             welcome.note.stringValue = local ? NativeStrings.text("Server unavailable. Retrying…")
-              : NativeStrings.format("%@ can’t be reached. Check that it is on and that this Mac is on its network.",
-                Destination(base: base, environmentID: "", local: false).name)
+              : NativeStrings.waitingForComputer(at: base)
           case .connecting, .ready: break
           }
         }
@@ -689,7 +694,7 @@ final class Welcome: Surface {
   func showEngineError(_ message: String) {
     showConnectionError(message)
     welcome.starting = false
-    welcome.local.title = NativeStrings.text("Try again")
+    welcome.labelLocal("Try again")
     welcome.showLog = true
   }
   private func showConnectionError(_ message: String) {

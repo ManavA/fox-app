@@ -175,6 +175,7 @@ extension Workspace {
   }
 
   func archive(_ chat: Chat) {
+    if let reason = chatWriteBlock(chat.id) { report(reason); return }
     dispatch(.archive(chat.id)) { [weak self] in self?.archived.append(chat.id) }
   }
   func restoreLast() {
@@ -182,6 +183,7 @@ extension Workspace {
       report("No chats archived in this session.")
       return
     }
+    if let reason = chatWriteBlock(id) { report(reason); return }
     dispatch(.unarchive(id)) { [weak self] in
       self?.archived.removeAll { $0 == id }
       self?.open(id)
@@ -270,6 +272,7 @@ extension Workspace {
 
   func stopGroup(_ id: String) {
     let team = shell.team(id)
+    if let reason = team.lazy.compactMap({ self.chatWriteBlock($0.id) }).first { report(reason); return }
     guard here.connected, let window, let lead = team.first else {
       report("Select an agent group first.")
       return

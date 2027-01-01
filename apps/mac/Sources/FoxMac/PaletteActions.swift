@@ -106,8 +106,10 @@ extension Workspace {
     let projects = orderedSettingsProjects
     let active = projects.first { $0.id == contextChat?.projectID } ?? projects.first
     func menuAction(_ title: String, matching name: String, icon: String) -> Command? {
-      commands.first { $0.title == name }.map {
-        Command(group, title, $0.key, $0.flags, icon: icon, $0.run)
+      commands.first { $0.title == name }.map { command in
+        var item = Command(group, title, command.key, command.flags, icon: icon, command.run)
+        item.writeBlock = { [weak self] in self?.chatCommandBlock(name) }
+        return item
       }
     }
 
@@ -121,6 +123,10 @@ extension Workspace {
       items.append(zoom)
     }
     items += paneCommands(group)
+    if focused != nil {
+      items += [menuAction("Stop", matching: "Stop", icon: "stop.fill"),
+        menuAction("Steer Queued Message", matching: "Steer Queued Message", icon: "arrow.turn.up.right")].compactMap { $0 }
+    }
     if selected != nil, leaves.count > 1 || here.permissions.contains("terminal:operate") {
       items.append(Command(group, "Split down", icon: "rectangle.split.1x2") { [weak self] in
         self?.splitPaletteWorkspaceDown()
@@ -163,17 +169,6 @@ extension Workspace {
       items.append(Command(group, "Clone repository…", icon: "arrow.down.to.line") { [weak self] in
         self?.showProjectPanel(step: .repository)
       })
-      if let chat = contextChat, !chat.id.isEmpty {
-        items.append(Command(group, "Share with guest", icon: "person.badge.plus") { [weak self] in
-          self?.sharePaletteChat(chat, via: remote)
-        })
-        if here.permissions.contains("orchestration:operate") {
-          items.append(Command(group, "Restart agent session", icon: "arrow.counterclockwise",
-            searchTerms: "restart reset reload agent session skills plugins mcp") { [weak self] in
-            self?.restartPaletteAgent(chat, server: remote, project: active)
-          })
-        }
-      }
       if let active, here.permissions.contains("orchestration:operate") {
         let pinned = active.pinnedAt != nil
         items.append(Command(group, pinned ? "Unpin project" : "Pin project",
@@ -207,6 +202,21 @@ extension Workspace {
         } ?? []
         return Palette.Level(prompt: "Search terminals…", commands: items)
       }))
+    }
+    if let chat = contextChat, facts(for: chat.id).connected, let remote = server(for: chat.id) as? RemoteServer {
+      var share = Command(group, "Share with guest", icon: "person.badge.plus") { [weak self] in
+        self?.sharePaletteChat(chat)
+      }
+      share.writeBlock = { [weak self] in self?.guestLinkBlock(chat.id) }
+      if facts(for: chat.id).guestLinksEnabled != false { items.append(share) }
+
+      var restart = Command(group, "Restart agent session", icon: "arrow.counterclockwise",
+        searchTerms: "restart reset reload agent session skills plugins mcp") { [weak self] in
+        guard let self, chatWriteBlock(chat.id) == nil else { return }
+        restartPaletteAgent(chat, server: remote, project: active)
+      }
+      restart.writeBlock = { [weak self] in self?.chatWriteBlock(chat.id) }
+      items.append(restart)
     }
     if here.connected, contextChat != nil, hereServer is RemoteServer {
       items += [
@@ -265,7 +275,11 @@ extension Workspace {
         searchTerms: "new chat computer host remote") { [weak self] in self?.askWhereToRun() })
     }
     items += sidebarViewCommands(group)
-    items += conversationLookActions + [speedAction].compactMap { $0 }
+    items += conversationLookActions
+    if var speed = speedAction, let chat = focused {
+      speed.writeBlock = { [weak self, weak chat] in chat.flatMap { self?.chatWriteBlock($0.id) } }
+      items.append(speed)
+    }
     items.append(Command(group,
       p.paneHeadersOnHover == true ? "Always show pane headers" : "Show pane headers on hover",
       icon: "rectangle.topthird.inset.filled", searchTerms: "pane header title bar hover") { [weak self] in
@@ -504,10 +518,12 @@ extension Workspace {
       entry.available && entry.model.isLegacy != true && (agent == nil || entry.provider.instanceId == agent)
         && (PaletteMatch.rank(entry.model.name, phrase) ?? PaletteMatch.last) < 5
     }.map { entry in
-      Command("Actions", NativeStrings.text("Model") + ": " + entry.model.name, icon: "cpu", subtitle: entry.provider.title,
+      var item = Command("Actions", NativeStrings.text("Model") + ": " + entry.model.name, icon: "cpu", subtitle: entry.provider.title,
         checked: chat.draft.selection.map { $0.instanceId == entry.provider.instanceId && $0.model == entry.model.slug } ?? false) {
         [weak chat] in chat?.changeModel(FoxModel(instanceId: entry.provider.instanceId, model: entry.model.slug))
       }
+      item.writeBlock = { [weak self, weak chat] in chat.flatMap { self?.chatWriteBlock($0.id) } }
+      return item
     }
   }
 
@@ -636,25 +652,65 @@ extension Workspace {
     return prefix + (prefix.hasSuffix("/") ? "" : "/") + relative.joined(separator: "/")
   }
 
-  func sharePaletteChat(_ chat: Chat, via remote: RemoteServer) {
+  func guestLinkBlock(_ id: String) -> String? {
+    if let reason = chatWriteBlock(id) { return reason }
+    guard live, !facts(for: id).permissions.isSuperset(of: ["access:write", "orchestration:read"]) else { return nil }
+    return NativeStrings.text("This connection cannot create guest links.")
+  }
+
+  func sharePaletteChat(_ chat: Chat) {
+    guard facts(for: chat.id).guestLinksEnabled != false, let remote = server(for: chat.id) as? RemoteServer else { return }
+    sharePaletteChat(chat, via: remote)
+  }
+
+  func sharePaletteChat(_ chat: Chat, via remote: RemoteServer, copy: ((URL) -> Void)? = nil) {
+    guard guestLinkBlock(chat.id) == nil else { return }
+    let id = ComputerID.local(chat.id)
+    func status() async -> GuestLinkStatus {
+      do { return try await remote.guestShare(id) == nil ? .closed : .open }
+      catch { return .unknown }
+    }
     Task { [weak self] in
-      let share = try? await remote.guestShare(chat.id)
-      self?.askToShare(chat, shared: share != nil, copy: Self.copyLink) { try await remote.createGuestLink(for: chat.id) }
+      let current = await status()
+      self?.askToShare(chat, status: current, check: status, copy: copy ?? Self.copyLink) {
+        try await remote.createGuestLink(for: id)
+      }
     }
   }
 
-  func askToShare(_ chat: Chat, shared: Bool, copy: @escaping (URL) -> Void, create: @escaping () async throws -> URL) {
+  enum GuestLinkStatus {
+    case closed, open, unknown
+
+    var warning: String {
+      switch self {
+      case .closed: "The link works once and expires in 24 hours."
+      case .open: "A new link ends the current one."
+      case .unknown: "Could not check the guest link. A link may already be open. A new link ends it."
+      }
+    }
+  }
+
+  func askToShare(_ chat: Chat, status: GuestLinkStatus, check: @escaping () async -> GuestLinkStatus,
+    copy: @escaping (URL) -> Void, create: @escaping () async throws -> URL
+  ) {
     guard let window, window.attachedSheet == nil else { return }
     let message = ["The guest sees the chat as you do, including command output and the agent's reasoning. Each message they send waits for you.",
-      shared ? "A new link ends the current one." : "The link works once and expires in 24 hours."].map { said($0) }.joined(separator: " ")
+      status.warning].map { said($0) }.joined(separator: " ")
     GeneralDialog.ask(s, title: said("Share “%1$@” with a guest?", chat.title), message: message, symbol: "person.badge.plus",
       buttons: [("Cancel", .cancel), ("Create link", .primary)]) { [weak self] pressed in
       guard pressed == 1 else { return }
       Task { [weak self] in
+        guard let self, guestLinkBlock(chat.id) == nil else { return }
+        let current = await check()
+        guard guestLinkBlock(chat.id) == nil else { return }
+        if current != status, current == .unknown || status == .closed {
+          askToShare(chat, status: current, check: check, copy: copy, create: create)
+          return
+        }
         do {
           copy(try await create())
-          self?.report("Guest link copied.")
-        } catch { self?.report(error.localizedDescription) }
+          report("Guest link copied.")
+        } catch { report(error.localizedDescription) }
       }
     }.present(on: window)
   }

@@ -5,7 +5,10 @@ import FoxTerm
 extension Workspace {
   func runKeyboardCommand(_ id: String) -> Bool {
     if let answer = coveredKeyboardCommand(id) { return answer }
+    if let title = keybindingCommand(id), chatCommandBlock(title) != nil { return false }
     let chat = focused
+    if let idToWrite = chat?.id ?? contextChat?.id, chatWriteBlock(idToWrite) != nil,
+      Self.chatWriteShortcuts.contains(id) { return false }
     if id.hasPrefix("thread.jump."), let number = Int(id.dropFirst("thread.jump.".count)) {
       let chats = sidebar.entries.compactMap(\.chat)
       guard chats.indices.contains(number - 1) else { return false }
@@ -86,7 +89,7 @@ extension Workspace {
       guard let contextChat else { return false }
       performSidebarAction("Save as skill…", chats: [contextChat])
     case "thread.undo":
-      guard sidebarUndo != nil else { return false }
+      guard sidebarUndo != nil, sidebarUndoBlock == nil else { return false }
       Task { await undoSidebarAction() }
     case "threadPanel.toggle": togglePinnedChatPane()
     case "preview.toggle": toggleChatPreview()
@@ -132,6 +135,11 @@ extension Workspace {
     }
     return true
   }
+
+  private static let chatWriteShortcuts: Set<String> = ["chat.citeSelection", "thread.pin", "thread.toggleRead",
+    "thread.regenerateTitle", "thread.saveAsSkill", "composer.mode", "composer.stash",
+    "composer.sendAlternate", "composer.sendBackground", "composer.sendAndNewThread", "composer.sendAndNextThread",
+    "composer.effort", "composer.increaseEffort", "composer.decreaseEffort", "composer.dictation"]
 
   private static let keyboardTabActions: [String: TabAction] = [
     "workspace.closeTab": .close, "workspace.closeOtherTabs": .closeOthers,

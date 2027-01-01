@@ -36,9 +36,17 @@ import Testing
       #if FOX_STORE
         for page in [StoreWelcome.Page.welcome, .connect] {
           let view = StoreWelcome(style)
-          view.frame.size = words == nil ? size : NSSize(width: 500, height: 610)
+          view.frame.size = NSSize(width: size.width, height: max(610, size.height))
           view.show(page)
           try save("store-\(name)-\(page)", view, style.appearance)
+          if page == .connect {
+            let host = try #require(URL(string: "https://host.example.com"))
+            view.reset([Destination(base: host, environmentID: "host", local: false)])
+            view.method.selectedSegment = 1
+            view.change()
+            view.note.stringValue = NativeStrings.waitingForComputer(at: host)
+            try save("store-\(name)-retry", view, style.appearance)
+          }
         }
       #else
         for state in ["start", "link", "stalled", "stopped"] {
@@ -51,6 +59,7 @@ import Testing
             view.note.stringValue = NativeStrings.format("%@ can’t be reached. Check that it is on and that this Mac is on its network.", "192.168.1.20:3773")
           case "stopped":
             view.showLog = true
+            view.labelLocal("Try again")
             view.note.stringValue = EngineError.missingBundle.words
           default: break
           }
@@ -85,6 +94,10 @@ import Testing
         control.move(to: .permissions)
         try await Task.sleep(for: .milliseconds(200))
         try save("control-\(name)", control, style.appearance)
+        control.macControl?.status = { .init(enabled: false, availability: "no-helper") }
+        control.checkPermissions()
+        try await Task.sleep(for: .milliseconds(200))
+        try save("control-missing-helper-\(name)", control, style.appearance)
         let work = try setup(.work), off = #"{"instanceId":"codex","driver":"codex","displayName":"Codex","enabled":false,"installed":true,"auth":{"status":"authenticated"}}"#
         let agents = [try JSONDecoder().decode(SetupAgent.self, from: Data(off.utf8))]
         work.showAgentPreview(agents)
@@ -100,9 +113,22 @@ import Testing
         permissions: ["access:write", "orchestration:operate"], alerts: {}, devices: {})
       sheet.render()
       await sheet.step(0, now: PhoneSheetTests.start)
-      await host.join()
+      await host.join(connected: false)
       await sheet.step(1, now: PhoneSheetTests.start + 1)
+      try save("phone-waiting-\(name)", try #require(sheet.dialog.panel.contentView), style.appearance)
+      await host.join()
+      await sheet.step(3, now: PhoneSheetTests.start + 3)
       try save("phone-\(name)", try #require(sheet.dialog.panel.contentView), style.appearance)
+      let fixture = try SettingsPagesFixture(preferences), window = SheetWindow(fixture.workspace)
+      window.setContentSize(size)
+      defer { window.close() }
+      let chat = try #require(fixture.workspace.shell.chats.first)
+      fixture.workspace.askToShare(chat, status: .unknown, check: { .unknown }, copy: { _ in }) {
+        throw FoxClientError.disconnected
+      }
+      let dialog = try #require(window.attachedSheet)
+      try save("guest-\(name)", try #require(dialog.contentView), style.appearance)
+      window.endSheet(dialog)
     }
   }
 }

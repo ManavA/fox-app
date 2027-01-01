@@ -176,10 +176,11 @@ import Testing
   }
 
   @Test(arguments: [false, true]) func aGuestLinkIsMadeAfterTheWarning(_ shared: Bool) async throws {
+    let status: Workspace.GuestLinkStatus = shared ? .open : .closed
     let fixture = try SettingsPagesFixture(), window = SheetWindow(fixture.workspace)
     let chat = try #require(fixture.workspace.shell.chats.first), link = try #require(URL(string: "https://fox.example.com/guest#token=sample"))
     var made = 0, copied = [URL]()
-    func ask() { fixture.workspace.askToShare(chat, shared: shared, copy: { copied.append($0) }) { made += 1; return link } }
+    func ask() { fixture.workspace.askToShare(chat, status: status, check: { status }, copy: { copied.append($0) }) { made += 1; return link } }
     ask()
     #expect(window.texts.contains("Share “\(chat.title)” with a guest?"))
     let words = window.texts.joined(separator: " ")
@@ -195,10 +196,50 @@ import Testing
     #expect(made == 1 && fixture.workspace.chatNotices.values.contains("Guest link copied."))
   }
 
+  @Test(.enabled(if: ComputerServer.node != nil)) func aGuestLinkWarnsWhenStatusCannotBeRead() async throws {
+    let server = try await ComputerServer("guest-host", "Host")
+    defer { server.stop() }
+    try await server.ask("guest-unknown")
+    let remote = try server.client()
+    try await ready(remote)
+    let fixture = try SettingsPagesFixture(), window = SheetWindow(fixture.workspace)
+    defer { window.close() }
+    let chat = try #require(fixture.workspace.shell.chats.first)
+    fixture.workspace.sharePaletteChat(chat, via: remote) { _ in Issue.record("Cancelled link was copied") }
+    try await wait("the question") { window.attachedSheet != nil }
+    let words = window.texts.joined(separator: " ")
+    #expect(words.contains("Could not check the guest link."))
+    #expect(words.contains("A link may already be open. A new link ends it."))
+    try window.press("Cancel")
+  }
+
+  @Test(.enabled(if: ComputerServer.node != nil)) func startingAShareWhileTheQuestionIsOpenPromptsAgain() async throws {
+    let server = try await ComputerServer("guest-host", "Host")
+    defer { server.stop() }
+    let remote = try server.client()
+    try await ready(remote)
+    let fixture = try SettingsPagesFixture(), window = SheetWindow(fixture.workspace)
+    defer { window.close() }
+    let chat = try #require(fixture.workspace.shell.chats.first)
+    var copied = [URL]()
+    fixture.workspace.sharePaletteChat(chat, via: remote) { copied.append($0) }
+    try await wait("the first question") { window.texts.contains { $0.contains("The link works once") } }
+    try await server.ask("guest-open")
+    try window.press("Create link")
+    try await wait("the second question") { window.texts.contains { $0.contains("A new link ends the current one.") } }
+    #expect(try await server.requests("orchestration.getThreadProjection").count == 2)
+    #expect(try await server.requests("guestShare.create").isEmpty)
+    try window.press("Create link")
+    try await wait("the link was copied") { copied.count == 1 }
+    #expect(copied.first?.absoluteString == "https://example.com/guest#token=sample")
+    #expect(try await server.requests("guestShare.create").count == 1)
+    #expect(try await server.requests("orchestration.getThreadProjection").count == 3)
+  }
+
   @Test func aRefusedGuestLinkSaysWhy() async throws {
     let fixture = try SettingsPagesFixture(), window = SheetWindow(fixture.workspace)
     let chat = try #require(fixture.workspace.shell.chats.first)
-    fixture.workspace.askToShare(chat, shared: false, copy: { _ in Issue.record("nothing to copy") }) { throw FoxClientError.rejected("Sharing is off.") }
+    fixture.workspace.askToShare(chat, status: .closed, check: { .closed }, copy: { _ in Issue.record("nothing to copy") }) { throw FoxClientError.rejected("Sharing is off.") }
     try window.press("Create link")
     try await wait("the reason") { fixture.workspace.chatNotices.values.contains { $0.contains("Sharing is off.") } }
   }

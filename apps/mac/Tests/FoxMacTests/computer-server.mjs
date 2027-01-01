@@ -115,7 +115,7 @@ const provider = {
 const config = () => ({
   environment: { environmentId: environment, label, capabilities: {} },
   providers: [provider],
-  settings: { projectSettingsOverrides: {} },
+  settings: { projectSettingsOverrides: {}, guestSharingEnabled: true },
   keybindings: [],
   availableEditors: [],
 });
@@ -133,6 +133,8 @@ const device = (id, name) => ({
   current: false,
 });
 let revoked = false;
+let guestShare = null;
+let badDescriptor = false;
 let quiet = false;
 let index = "ready";
 let indexing = null;
@@ -144,6 +146,18 @@ const http = NodeHttp.createServer((incoming, response) => {
     response.writeHead(status, { "Content-Type": "application/json" });
     response.end(JSON.stringify(body));
   };
+  if (path === "/test/guest-open") {
+    guestShare = { id: "already-open", expiresAt: "2030-01-01T00:00:00.000Z", messages: [] };
+    return reply(200, {});
+  }
+  if (path === "/test/guest-unknown") {
+    guestShare = "unavailable";
+    return reply(200, {});
+  }
+  if (path === "/test/bad-descriptor") {
+    badDescriptor = true;
+    return reply(200, {});
+  }
   if (path === "/test/log") return reply(200, log);
   if (path === "/test/unindexed") {
     index = "missing";
@@ -173,6 +187,7 @@ const http = NodeHttp.createServer((incoming, response) => {
     return reply(200, {});
   }
   if (quiet) return incoming.socket.destroy();
+  if (path === "/.well-known/t3/environment" && badDescriptor) return reply(200, {});
   if (path === "/.well-known/t3/environment")
     return reply(200, {
       environmentId: environment,
@@ -237,6 +252,11 @@ sockets.on("connection", (connection) => {
     }
     if (!tag.startsWith("subscribe") && !tag.startsWith("server.get")) log.push({ tag, payload });
     switch (tag) {
+      case "orchestration.getThreadProjection":
+        return exit(id, guestShare === "unavailable" ? {} : { thread: { guestShare } });
+      case "guestShare.create":
+        return exit(id, { url: "https://example.com/guest#token=sample" });
+
       case "orchestration.subscribeShell":
         watch(shells, { chunk, id });
         return chunk(id, {

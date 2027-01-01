@@ -9,11 +9,12 @@ extension Workspace {
     sidebar.canMoveChats = capabilities?.environment.capabilities.threadWorkspaceMoves == true
     sidebar.canHandOffChats = capabilities?.environment.capabilities.peerLinks == true
       && capabilities?.managedPolicy?.limits?.linkedEnvironments != false
-    if let remote = server as? RemoteServer, capabilities?.settings?.guestSharingEnabled == true,
-      capabilities?.managedPolicy?.limits?.connect != false {
-      sidebar.guestShare = { [weak self] in self?.sharePaletteChat($0, via: remote) }
-    } else {
-      sidebar.guestShare = nil
+    let guestLinksHere = capabilities?.settings?.guestSharingEnabled == true && capabilities?.managedPolicy?.limits?.connect != false
+    sidebar.guestShare = { [weak self] in self?.sharePaletteChat($0) }
+    sidebar.showsGuestShare = { [weak self] chat in
+      guard let self, server(for: chat.id) is RemoteServer else { return false }
+      if let peer = computer(for: chat.id) { return peer.facts.guestLinksEnabled == true }
+      return guestLinksHere
     }
   }
 
@@ -29,7 +30,7 @@ extension Workspace {
     let dialog = GeneralDialog.ask(s, title: "Move to project",
       message: targets.isEmpty ? "No other projects are available." : "Choose a project for this chat.", symbol: "folder",
       buttons: [("Cancel", .cancel), ("Move chat", .primary)]) { [weak self] pressed in
-      guard let self, pressed == 1, targets.indices.contains(picker.indexOfSelectedItem) else { return }
+      guard let self, pressed == 1, chatWriteBlock(chat.id) == nil, targets.indices.contains(picker.indexOfSelectedItem) else { return }
       runSidebarRequest {
         try await remote.moveSidebarChat(chat.id, to: targets[picker.indexOfSelectedItem].project)
         self.report("Chat workspace updated")
@@ -48,7 +49,8 @@ extension Workspace {
       self.report("")
       guard let window = self.window else { return }
       self.moveChatDialog(options, preferring: computer) { [weak self] machine, project in
-        self?.runSidebarRequest {
+        guard let self, chatWriteBlock(chat.id) == nil else { return }
+        runSidebarRequest {
           try await remote.handOffSidebarChat(chat.id, to: machine.environmentId, project: project)
         }
       }.present(on: window)

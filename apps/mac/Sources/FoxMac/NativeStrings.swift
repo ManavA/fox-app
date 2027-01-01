@@ -1,4 +1,5 @@
 import Foundation
+import FoxKit
 
 @MainActor
 enum NativeStrings {
@@ -58,6 +59,11 @@ enum NativeStrings {
 
   static func format(_ source: String, _ values: CVarArg...) -> String {
     String(format: text(source), arguments: values)
+  }
+
+  static func waitingForComputer(at base: URL) -> String {
+    format("%@ can’t be reached. Check that it is on and that this Mac is on its network.",
+      Destination(base: base, environmentID: "", local: false).name)
   }
 
   static func text(_ source: String, language: String?) -> String {

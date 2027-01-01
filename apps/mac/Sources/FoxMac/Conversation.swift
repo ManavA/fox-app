@@ -974,6 +974,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   }
   /// The first Escape asks, the second one within two seconds stops.
   func escapeRun() {
+    guard mayReply else { return }
     if escapeArmed {
       disarmEscape()
       stopRun()
@@ -999,7 +1000,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   }
   @discardableResult
   func stopRun() -> Task<Void, Never>? {
-    guard online, working, !stoppingRun else { return nil }
+    guard mayReply, online, working, !stoppingRun else { return nil }
     stoppingRun = true
     refresh()
     return Task {
@@ -1018,7 +1019,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     }
   }
   func steerQueue() {
-    guard online, let target = activeRunID,
+    guard mayReply, online, let target = activeRunID,
       let run = transcript.items.first(where: { $0.state == .queued && $0.role == .user })?.runID
     else { return }
     Task {
@@ -1037,6 +1038,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     return true
   }
   func submit(queue: Bool = false, delivery: Delivery? = nil, afterSend: (() -> Void)? = nil) {
+    guard mayReply else { return }
     if composerRequest.questionActive { composerRequest.advance(); return }
     #if !FOX_STORE
       if speech.active {

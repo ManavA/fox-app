@@ -146,6 +146,8 @@ private actor KeptSignIns: WorkspaceKeyStore {
         #expect(place(launcher).heading.stringValue == "Fox couldn’t start" && !launcher.welcome.log.isHidden)
         #expect(launcher.welcome.note.stringValue == "Fox is missing files. Install a complete copy of Fox.")
         #expect(launcher.welcome.local.title == "Try again" && !launcher.welcome.local.isHidden)
+        #expect(launcher.welcome.local.accessibilityLabel() == "Try again")
+        #expect(launcher.welcome.local.toolTip == "Try again")
       }
     }
 
@@ -181,6 +183,22 @@ private actor KeptSignIns: WorkspaceKeyStore {
         enter(link(server), launcher)
         try await wait("the reason") { launcher.welcome.note.stringValue.hasPrefix("That link") }
         #expect(launcher.welcome.note.stringValue == "That link couldn’t be used. Create a fresh pairing link.")
+        #expect(launcher.welcome.pairing && launcher.app == nil)
+      }
+    }
+
+    @Test(arguments: ["de", "es", "fr", "ja", "ko", "pl", "pt-BR", "ru", "sv", "zh"])
+    func anInvalidServerResponseIsTranslated(_ language: String) {
+      #expect(NativeStrings.text("Invalid server response", language: language) != "Invalid server response")
+    }
+
+    @Test(.enabled(if: ComputerServer.node != nil)) func aBrokenServerResponseShowsTheTranslatedError() async throws {
+      let server = try await ComputerServer("computer-a", "Studio")
+      defer { server.stop() }
+      try await server.ask("bad-descriptor")
+      try await launch(appearance: try look(.light, .standard, "de")) { launcher in
+        enter(link(server), launcher)
+        try await wait("the German error") { launcher.welcome.note.stringValue == "Ungültige Antwort vom Server" }
         #expect(launcher.welcome.pairing && launcher.app == nil)
       }
     }
@@ -222,7 +240,8 @@ private actor KeptSignIns: WorkspaceKeyStore {
       try await launch(appearance: try look(.dark, .terminal, "de")) { launcher in
         let page = place(launcher)
         #expect(page.appearance?.name == .darkAqua && launcher.main.appearance?.name == .darkAqua)
-        #expect(page.local.squareCorners && page.local.title == "Fox auf diesem Mac verwenden" || page.local.title != "Use Fox on this Mac")
+        #expect(page.local.squareCorners)
+        #expect(page.local.title != "Use Fox on this Mac")
         #expect(page.note.stringValue.hasPrefix("Arbeite mit Programmieragenten"))
         UserDefaults.standard.set(try look(.light, .standard, "fr"), forKey: "appearance")
         launcher.showWelcome()
@@ -262,21 +281,32 @@ private actor KeptSignIns: WorkspaceKeyStore {
   }
 #else
   @MainActor @Suite(.serialized) struct StoreWindowTests {
-    private func launch(appearance: Data? = nil, servers: [Destination] = [], _ body: @MainActor (Launcher, UserDefaults) async throws -> Void) async throws {
+    private final class UnseenWindow: SheetWindow {
+      override func makeKeyAndOrderFront(_ sender: Any?) {}
+      override func orderFront(_ sender: Any?) {}
+    }
+    private func launch(appearance: Data? = nil, servers: [Destination] = [], resume: Bool = false,
+      store: KeptSignIns = KeptSignIns(), _ body: @MainActor (Launcher, UserDefaults) async throws -> Void) async throws {
       _ = NSApplication.shared
       let suite = "store-window-\(UUID().uuidString)", language = NativeStrings.choice
       let defaults = try #require(UserDefaults(suiteName: suite))
       defaults.set(appearance, forKey: "appearance")
       defaults.set(try JSONEncoder().encode(servers), forKey: "servers")
-      let launcher = Launcher(store: KeptSignIns(), defaults: defaults)
+      let window = UnseenWindow(NSView(frame: NSRect(x: 0, y: 0, width: 680, height: 640)))
+      let launcher = Launcher(store: store, defaults: defaults, window: window)
       let stored = try #require(UserDefaults(suiteName: suite))
-      launcher.main.isReleasedWhenClosed = false
-      launcher.wireWelcome()
-      launcher.showWelcome()
-      launcher.welcome.show(.connect)
+      stored.set("complete", forKey: "nativeFirstRun")
+      if resume, let destination = servers.first { PlainAddress.accept(destination.base, in: stored) }
+      if resume || servers.isEmpty {
+        launcher.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+      } else {
+        launcher.wireWelcome()
+        launcher.showWelcome()
+      }
+      if !resume { launcher.welcome.show(.connect) }
       var failure: (any Error)?
       do { try await body(launcher, stored) } catch { failure = error }
-      launcher.task?.cancel()
+      launcher.showWelcome()
       launcher.main.close()
       stored.removePersistentDomain(forName: suite)
       NativeStrings.choice = language
@@ -320,16 +350,52 @@ private actor KeptSignIns: WorkspaceKeyStore {
     }
 
     @Test(.enabled(if: ComputerServer.node != nil)) func aRefusedCodeAsksForAFreshOneAndAGoodOneOpens() async throws {
-      let server = try await ComputerServer("computer-a", "Studio")
-      defer { server.stop() }
-      let link = try #require(URL(string: server.base.absoluteString + "/pair#token=sample"))
+      let server = try await ComputerServer("computer-a", "Studio"), other = try await ComputerServer("computer-b", "Laptop")
+      defer { server.stop(); other.stop() }
       try await server.ask("revoke")
       try await launch { launcher, _ in
-        launcher.connect(link: link)
+        let window = try #require(launcher.main as? UnseenWindow)
+        @MainActor func enterCode(for host: ComputerServer) throws {
+          choose(1, launcher.welcome)
+          launcher.welcome.address.stringValue = host.base.absoluteString
+          launcher.welcome.secret.stringValue = "ABCD2345"
+          launcher.welcome.submit.performClick(nil)
+          #expect(window.texts.contains { $0.contains(host.base.absoluteString) })
+          try window.press("Allow and Connect")
+        }
+        try enterCode(for: server)
         #expect(launcher.welcome.note.stringValue == "Connecting…")
         try await wait("the reason") { launcher.welcome.note.stringValue != "Connecting…" }
         #expect(launcher.welcome.note.stringValue == "Create a fresh pairing link on this server and try again.")
         #expect(launcher.app == nil && launcher.welcome.page == .connect && !launcher.welcome.submit.isHidden)
+        try enterCode(for: other)
+        try await wait("the good code opens the workspace") { launcher.app?.workspace.hasShell == true }
+        #expect(launcher.app?.destination?.environmentID == "computer-b")
+      }
+    }
+
+    @Test(.enabled(if: ComputerServer.node != nil)) func storeStartupReconnectsToTheLastComputer() async throws {
+      let server = try await ComputerServer("computer-a", "Studio"), store = KeptSignIns()
+      defer { server.stop() }
+      let link = try #require(URL(string: server.base.absoluteString + "/pair#token=sample"))
+      try await launch(store: store) { launcher, _ in
+        launcher.connect(link: link)
+        try await wait("paired") { launcher.app?.workspace.hasShell == true }
+      }
+      let last = Destination(base: server.base, environmentID: "computer-a", local: false)
+      try await launch(servers: [last], resume: true, store: store) { launcher, _ in
+        try await wait("reconnected on launch") { launcher.app?.workspace.hasShell == true }
+        #expect(launcher.app?.destination == last)
+      }
+    }
+
+    @Test func aFreshStoreRetryNamesTheComputer() async throws {
+      try await launch(appearance: try look(.light, .standard, "de")) { launcher, _ in
+        let link = try #require(URL(string: "http://127.0.0.1:9/pair#token=sample"))
+        launcher.connect(link: link)
+        try await wait("the retry") { launcher.welcome.note.stringValue != NativeStrings.text("Connecting…") }
+        #expect(launcher.welcome.note.stringValue.contains("127.0.0.1:9"))
+        #expect(!launcher.welcome.note.stringValue.contains("can’t be reached"))
       }
     }
 
@@ -373,15 +439,33 @@ private actor KeptSignIns: WorkspaceKeyStore {
     }
 
     @Test(arguments: ["en", "de", "fr", "ja", "ru"]) func aSmallStoreWindowKeepsItsButtonsApart(_ language: String) async throws {
-      try await launch(appearance: try look(.light, .standard, language)) { launcher, _ in
+      let recent = Destination(base: try #require(URL(string: "https://example.com")), environmentID: "host", local: false)
+      try await launch(appearance: try look(.light, .standard, language), servers: [recent]) { launcher, _ in
         let page = launcher.welcome
         page.frame.size = launcher.main.contentMinSize
         for step in [StoreWelcome.Page.welcome, .connect] {
           page.show(step)
-          page.needsLayout = true
           page.layoutSubtreeIfNeeded()
           #expect(page.bounds.contains(page.policy.frame), "\(language) \(step)")
           #expect(!page.dots.isHidden && !page.dots.frame.intersects(page.policy.frame), "\(language) \(step)")
+        }
+        choose(1, page)
+        page.note.stringValue = NativeStrings.waitingForComputer(at: recent.base)
+        page.needsLayout = true
+        page.layoutSubtreeIfNeeded()
+        let controls: [NSView] = [page.address, page.secret, page.note, page.recent, page.policy, page.dots]
+        #expect(controls.allSatisfy { !$0.isHidden && page.bounds.contains($0.frame) })
+        for (i, control) in controls.enumerated() {
+          #expect(controls.dropFirst(i + 1).allSatisfy { !$0.frame.intersects(control.frame) }, "\(language) \(control)")
+        }
+        for step in [StoreWelcome.Page.welcome, .connect] {
+          page.show(step)
+          for height in stride(from: 330, through: 610, by: 4) {
+            page.frame.size.height = CGFloat(height)
+            page.needsLayout = true
+            page.layoutSubtreeIfNeeded()
+            #expect(!page.dots.isHidden && !page.policy.frame.intersects(page.dots.frame), "\(language) \(step) \(height)")
+          }
         }
       }
     }

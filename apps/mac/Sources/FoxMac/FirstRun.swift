@@ -140,11 +140,12 @@ enum FirstRunMeasures {
     private var controlAvailable = false
     private var controlBusy = false
     private var controlProblem: String?
-    private var controlUnknown = false
+    private var controlStatusProblem: String?
     private var controlHint: String? {
       if let controlProblem { return controlProblem }
       guard permissionsRead, !controlAvailable else { return nil }
-      return text(controlUnknown ? "Could not check permissions" : "Quit Fox, choose Stop everything, then open it again.")
+      if let controlStatusProblem { return controlStatusProblem }
+      return text("Quit Fox, choose Stop everything, then open it again.")
     }
     private var controlYes: ControlYes?
     /// Computer control on the server. A test replaces it.
@@ -165,7 +166,7 @@ enum FirstRunMeasures {
     }
     private var permissionCard: FirstRunPermissionCard?
     /// The terminal look that the Ghostty look replaced. Undo brings it back.
-    private var lookBefore: GhosttyLook?
+    private var undoLook: (() -> Void)?
     lazy var ghostty = preview ? nil : GhosttyLook.local()
     private var permissionTest: Task<Void, Never>?
     private var testResult: String?
@@ -600,13 +601,20 @@ enum FirstRunMeasures {
       swatches.spacing = 3
       let space = Surface()
       space.setContentHuggingPriority(.init(1), for: .horizontal)
-      let row = NSStackView(views: [swatches, style.softLabel(text("Terminal colors from Ghostty"), 13), space,
-        button(active ? "Undo" : "Use my Ghostty look", height: 24) { [weak self] in
+      let row = NSStackView(views: [swatches, style.softLabel(text("Terminal colors from Ghostty"), 13), space])
+      if active, let undoLook {
+        row.addArrangedSubview(button("Undo", height: 24) { [weak self] in
+          self?.undoLook = nil
+          undoLook()
+        })
+      } else if !active {
+        row.addArrangedSubview(button("Use my Ghostty look", height: 24) { [weak self] in
           guard let self else { return }
-          let next = active ? lookBefore : ghostty
-          lookBefore = active ? nil : app?.workspace.p.importedTerminalLook
-          applyLook { $0.importedTerminalLook = next }
-        }])
+          let before = app?.workspace.p.importedTerminalLook
+          undoLook = { [weak self] in self?.applyLook { $0.importedTerminalLook = before } }
+          applyLook { $0.importedTerminalLook = ghostty }
+        })
+      }
       row.alignment = .centerY
       return row
     }
@@ -870,7 +878,7 @@ enum FirstRunMeasures {
         refreshPermissions()
         return
       }
-      guard !controlBusy else { return }
+      guard controlAvailable, !controlBusy else { return }
       controlBusy = true
       controlProblem = nil
       Task {
@@ -911,7 +919,15 @@ enum FirstRunMeasures {
       permissionRefresh?.cancel()
       permissionRefresh = Task { [weak self] in
         let state = await permissionHelper.states()
-        let controls = try? await self?.macControl?.status()
+        let controls: RemoteServer.MacControlStatus?
+        let statusProblem: String?
+        do {
+          controls = try await self?.macControl?.status()
+          statusProblem = nil
+        } catch {
+          controls = nil
+          statusProblem = error.localizedDescription
+        }
         guard let self, !Task.isCancelled, step == .permissions else { return }
         let first = !permissionsRead
         permissionsRead = true
@@ -919,9 +935,18 @@ enum FirstRunMeasures {
         if state["notifications"] != "Granted" { trial = .none }
         if cameBack { (cameBack, permissionWaiting) = (false, nil) }
         if let macControl, !controlBusy {
-          controlOn = controls?.computerApproved == true
-          controlUnknown = controls == nil && macControl.hasChannel()
-          controlAvailable = controls != nil && macControl.hasChannel()
+          let availability = controls?.availability
+          controlAvailable = macControl.hasChannel() && controls != nil && (availability == nil || availability == "ready")
+          controlOn = controlAvailable && controls?.computerApproved == true
+          if let statusProblem {
+            controlStatusProblem = text("Could not check permissions") + ". " + statusProblem
+          } else {
+            controlStatusProblem = switch availability {
+            case "no-helper": text("The computer control helper is missing.")
+            case "no-desktop-app": text("Computer control needs the desktop app.")
+            default: nil
+            }
+          }
         }
         if first { showPermissions(popping: false) }
         refreshPermissions()

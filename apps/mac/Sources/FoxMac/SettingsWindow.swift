@@ -1,7 +1,7 @@
 import AppKit
 
 @MainActor
-final class SettingsWindow: NSWindow {
+class SettingsWindow: NSWindow {
   static let initialSize = NSSize(width: 1080, height: 760)
   static let minimumSize = NSSize(width: 500, height: 510)
 

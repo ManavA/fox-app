@@ -446,7 +446,7 @@ extension Conversation {
   }
 
   @discardableResult func applyModelShortcut(_ shortcut: ModelPickerShortcut) -> Bool {
-    guard online, !draft.sending, let selection = pendingPickerModel ?? requestedPickerModel ?? draft.selection,
+    guard mayReply, online, !draft.sending, let selection = pendingPickerModel ?? requestedPickerModel ?? draft.selection,
       let agent = modelProvider(selection.instanceId),
       let model = agent.pickerModel(selection.model), ModelPickerEntry(provider: agent, model: model).available,
       let option = shortcut == .fast ? model.speedOption : model.thinkingOption
@@ -585,7 +585,7 @@ extension Conversation {
   }
 
   func changeModel(_ value: FoxModel) {
-    guard online, !draft.sending, !draft.pendingLaunch else { return }
+    guard mayReply, online, !draft.sending, !draft.pendingLaunch else { return }
     let value = rememberedModel(value)
     if let models = draft.newChat?.selectedModels {
       selectDraftModels(models.contains { $0.pickerKey == value.pickerKey }

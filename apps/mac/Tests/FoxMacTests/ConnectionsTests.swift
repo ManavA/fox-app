@@ -413,7 +413,7 @@ extension JSONValue {
 }
 
 /// Holds a sheet without showing it.
-@MainActor final class SheetWindow: NSWindow {
+@MainActor class SheetWindow: NSWindow {
   private var held: NSWindow?
   private var ended: ((NSApplication.ModalResponse) -> Void)?
   init(_ view: NSView) {

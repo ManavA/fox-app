@@ -26,7 +26,19 @@ actor PhoneSheetHost: PhonePairingHost {
     return PhoneCode(id: id, url: base.appending(path: "pair"), expires: PhoneSheetTests.start + 300 * Double(asked.count))
   }
   func closePhonePairingLink(_ id: String) async throws { closed.append(id) }
-  func phoneDevices() async throws -> PhoneDevices { list }
+  private var shouldHoldDevices = false
+  private var heldDevices: CheckedContinuation<PhoneDevices, Never>?
+  var hasHeldDevices: Bool { heldDevices != nil }
+  func holdNextDevices() { shouldHoldDevices = true }
+  func releaseDevices(_ response: PhoneDevices? = nil) {
+    heldDevices?.resume(returning: response ?? list)
+    heldDevices = nil
+  }
+  func phoneDevices() async throws -> PhoneDevices {
+    guard shouldHoldDevices else { return list }
+    shouldHoldDevices = false
+    return await withCheckedContinuation { heldDevices = $0 }
+  }
   func join(_ id: String = "new", name: String = "Field phone", connected: Bool = true) {
     list = PhoneDevices(devices: [("old", "Old tablet"), (id, name)], openCodes: [], waiting: connected ? [] : [id])
   }

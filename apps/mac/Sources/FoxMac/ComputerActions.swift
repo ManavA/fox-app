@@ -167,6 +167,7 @@ extension Application {
     } else {
       computer.facts.connected = false
       computer.facts.permissions = []
+      computer.facts.guestLinksEnabled = nil
       computer.facts.canStoreComposerSecret = false
       pairedPermissions[computer.id] = nil
       computer.terminals = []
@@ -200,6 +201,12 @@ extension Application {
       computer.facts.launchSettings = config.settings
     }
     update { $0.facts.workspaceCapabilities = try? await marked.workspaceCapabilities() }
+    update { computer in
+      guard let capabilities = try? await marked.sidebarCapabilities(),
+        computer.facts.connected, computer.facts.serverInfo?.sessionID == session else { return }
+      computer.facts.guestLinksEnabled = capabilities.settings?.guestSharingEnabled == true
+        && capabilities.managedPolicy?.limits?.connect != false
+    }
     update { $0.facts.scratchRoot = (try? await marked.scratchWorkspaceRoot()) ?? $0.facts.scratchRoot }
     update { computer in
       guard computer.facts.permissions.contains("orchestration:operate") else { return }

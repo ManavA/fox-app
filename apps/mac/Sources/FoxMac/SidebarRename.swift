@@ -57,6 +57,7 @@ extension SourceList {
 extension Workspace {
   /// In the row when it can be seen, else on the tab.
   func rename(_ chat: Chat) {
+    if let reason = chatWriteBlock(chat.id) { report(reason); return }
     if !sidebarFolded, page == nil, sidebar.beginRename(chat.id) { return }
     if let tab = tabs.containing(.chat(chat.id)), tabSubject(tab) == .chat(chat.id), canPerform(.rename, on: tab) {
       if tab != tabs.active { selectTab(tab) }
@@ -70,6 +71,7 @@ extension Workspace {
   }
 
   func saveName(_ chat: Chat, _ name: String) {
+    if let reason = chatWriteBlock(chat.id) { report(reason); return }
     let notice = noticeChat
     let server = server(for: chat.id)
     report("", in: notice)

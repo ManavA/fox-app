@@ -110,6 +110,17 @@
       }
     }
 
+    @Test func aResumedLookPageCannotUndoAnImportFromAnEarlierPage() throws {
+      let (page, _, _) = try setupPage(.look)
+      let app = try #require(page.app)
+      let look = try #require(GhosttyLook(config: "background = #202020\nforeground = #eeeeee\n"))
+      app.workspace.p.importedTerminalLook = look
+      page.ghostty = look
+      page.render()
+      #expect(button("Undo", on: page) == nil)
+      #expect(app.workspace.p.importedTerminalLook == look)
+    }
+
     @Test func theLastPageNamesTheKeysAndTheUsageData() throws {
       let (page, progress, _) = try setupPage(.done)
       #expect(shown("All set", on: page) && shown("Three keys worth knowing.", on: page))
@@ -275,10 +286,11 @@
       var turn: Result<Bool, FoxClientError> = .success(true)
       var test: Result<String?, FoxClientError> = .success("Fox test")
       var channel = true
+      var availability = "ready"
       var turned = [Bool]()
       var ports: FirstRunPage.MacControl {
         .init(hasChannel: { self.channel }, status: {
-          .init(enabled: true, computerApproved: try self.status.get(), availability: "ready", platform: "darwin", controller: nil,
+          .init(enabled: true, computerApproved: try self.status.get(), availability: self.availability, platform: "darwin", controller: nil,
             ownComputerControl: [], superAgentOn: false, superAgentAvailable: false)
         }, turn: { on in
           self.turned.append(on)
@@ -328,15 +340,27 @@
     @Test func aFailedCheckAndAMissingHelperHaveTheirOwnWords() async throws {
       let control = Control()
       control.status = .failure(.rejected("No answer."))
+      control.channel = false
       let (page, _) = try permissions(control)
       try await wait("the failed check") { shown("Could not check permissions", on: page) }
       #expect(try !controlSwitch(page).isEnabled)
+      #expect(shown("No answer.", on: page))
       #expect(!shown("choose Stop everything", on: page))
       control.status = .success(false)
+      control.availability = "no-helper"
+      control.channel = true
+      page.checkPermissions()
+      try await wait("the missing helper") { shown("The computer control helper is missing.", on: page) }
+      #expect(!shown("Could not check permissions", on: page))
+      #expect(try !controlSwitch(page).isEnabled)
+      control.availability = "no-desktop-app"
+      page.checkPermissions()
+      try await wait("desktop required") { shown("Computer control needs the desktop app.", on: page) }
+      #expect(try !controlSwitch(page).isEnabled)
+      control.availability = "ready"
       control.channel = false
       page.checkPermissions()
-      try await wait("the missing helper") { shown("Quit Fox, choose Stop everything, then open it again.", on: page) }
-      #expect(!shown("Could not check permissions", on: page))
+      try await wait("restart for the channel") { shown("Quit Fox, choose Stop everything, then open it again.", on: page) }
       control.channel = true
       page.checkPermissions()
       try await wait("ready") { (try? controlSwitch(page).isEnabled) == true }
@@ -557,11 +581,18 @@
     }
 
     @Test func anotherDeviceCanPairAndDoneCloses() async throws {
-      let host = PhoneSheetHost()
-      var listed = 0
-      let sheet = PhoneSheet(Style(Preferences()), language: nil, host: host, routes: PhoneRoutes(local: { network }),
-        permissions: ["access:write"], devices: { listed += 1 })
-      sheet.render()
+      final class UnseenSettings: SettingsWindow {
+        override func present(over parent: NSWindow) {}
+      }
+      let (page, _, _) = try setupPage(.phone)
+      let app = try #require(page.app), host = PhoneSheetHost()
+      let view = SheetWindow(page)
+      let settings = UnseenSettings(app.workspace)
+      settings.isReleasedWhenClosed = false
+      app.preferences = settings
+      defer { view.close(); settings.close() }
+      app.workspace.presentPhone(host, permissions: ["access:write"], routes: PhoneRoutes(local: { network }), on: view)
+      let sheet = try #require(app.workspace.phoneSheet)
       await sheet.step(0, now: Self.start)
       await host.join()
       await sheet.step(1, now: Self.start + 1)
@@ -574,10 +605,65 @@
       await host.join("second", name: "Second phone")
       await sheet.step(3, now: Self.start + 3)
       #expect(sheet.shownDevice == "second")
+      #expect(button(sheet, "Done")?.keyEquivalent == "\r")
       try #require(button(sheet, "Connections")).performClick(nil)
-      #expect(listed == 1)
-      let done = try #require(button(sheet, "Done"))
-      #expect(done.keyEquivalent == "\r")
+      #expect(app.workspace.phoneSheet == nil && view.attachedSheet == nil)
+      #expect(app.preferences === settings && settings.settings.page == .computers)
+    }
+
+    @Test func anOldPhoneCannotTakeOverANewPairing() async throws {
+      let host = PhoneSheetHost(), sheet = sheet(host, PhoneRoutes(local: { network }))
+      await sheet.step(0, now: Self.start)
+      await host.join(connected: false)
+      await sheet.step(1, now: Self.start)
+      await host.holdNextDevices()
+      let checking = Task { await sheet.step(3, now: Self.start) }
+      for _ in 0..<200 where await !host.hasHeldDevices { await Task.yield() }
+      let pair = button(sheet, "Pair another")
+      #expect(pair == nil || pair?.isEnabled == false)
+      if pair?.isEnabled == true { pair?.performClick(nil) }
+      await host.join()
+      await host.releaseDevices()
+      await checking.value
+      #expect(sheet.shownDevice == "new")
+    }
+
+    @Test func aLateStatusDoesNotReturnToThePreviousPhone() async throws {
+      let host = PhoneSheetHost(), sheet = sheet(host, PhoneRoutes(local: { network }))
+      await sheet.step(0, now: Self.start)
+      await host.join(connected: false)
+      await sheet.step(1, now: Self.start)
+      await host.holdNextDevices()
+      let older = Task { await sheet.step(3, now: Self.start) }
+      for _ in 0..<200 where await !host.hasHeldDevices { await Task.yield() }
+      #expect(await host.hasHeldDevices)
+      await host.join()
+      let oldStatus = try await host.phoneDevices()
+      await sheet.step(5, now: Self.start)
+      try #require(button(sheet, "Pair another")).performClick(nil)
+      await host.releaseDevices(oldStatus)
+      await older.value
+      #expect(sheet.shownDevice == nil)
+    }
+
+    @Test func closingDuringThePairCheckOnlyRemembersThePhoneOnce() async throws {
+      let host = PhoneSheetHost()
+      var paired = [String]()
+      var routes = PhoneRoutes(local: { network })
+      routes.paired = { paired.append($0.id) }
+      let sheet = sheet(host, routes)
+      await sheet.step(0, now: Self.start)
+      await host.join()
+      await host.holdNextDevices()
+      let checking = Task { await sheet.step(1, now: Self.start) }
+      for _ in 0..<200 where await !host.hasHeldDevices { await Task.yield() }
+      #expect(await host.hasHeldDevices)
+      sheet.stop()
+      await host.releaseDevices()
+      await checking.value
+      for _ in 0..<200 where paired.isEmpty { await Task.yield() }
+      #expect(paired == ["new"])
+      #expect(sheet.shownDevice == nil)
     }
 
     @Test func doneReturnsToTheSetup() async throws {

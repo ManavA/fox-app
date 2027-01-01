@@ -257,6 +257,12 @@
       let dotsWidth = 4 * M.dot + 3 * M.dotGap
       put(dots, floor(bounds.midX - dotsWidth / 2), bounds.height - 26, dotsWidth, M.dot)
       dots.isHidden = reconnecting
+      func placePolicy(_ y: CGFloat) {
+        middle(policy, y)
+        if dots.frame.intersects(policy.frame) {
+          put(dots, policy.frame.minX - dotsWidth - 12, dots.frame.minY, dotsWidth, M.dot)
+        }
+      }
       dots.subviews.forEach { $0.removeFromSuperview() }
       for index in 0..<4 {
         let dot = Surface()
@@ -296,7 +302,7 @@
           middle(other, y + 36 + M.underButtons)
         #endif
         middle(sample, y + 36 + M.underButtons + more)
-        middle(policy, y + 36 + M.underButtons + 34 + more)
+        placePolicy(y + 36 + M.underButtons + 34 + more)
         return
       }
       instructions.stringValue = hint
@@ -340,7 +346,7 @@
         put(recent, floor(bounds.midX - 130), y, 260, 28)
         y += 34
       }
-      middle(policy, y)
+      placePolicy(y)
     }
   }
 #endif
