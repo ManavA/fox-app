@@ -156,7 +156,7 @@
     @Published var savedVendor: SavedVendor?
     private var method: String?
     var runCommand: ((SetupCommand, SetupRow) -> Void)?
-    var openURL: (URL) -> Bool = { NSWorkspace.shared.open($0) }
+    var openURL: (URL) -> Bool = { Outside.open($0) }
     /// The person pressed Sign in and has not seen the page yet.
     var wantsPage = false
     @Published private(set) var openedPage: URL?

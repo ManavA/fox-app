@@ -111,12 +111,12 @@ final class GeneralPhoneDialog {
       switch address?.state {
       case "no-tailscale":
         dialog.note("Fox has no HTTPS address yet. Tailscale, a free app, gives this computer one that only your own devices can open. Install it here and on the phone, and sign in to the same account on both.")
-        dialog.button("Get Tailscale") { NSWorkspace.shared.open(URL(string: "https://tailscale.com/download")!) }
+        dialog.button("Get Tailscale") { Outside.open(URL(string: "https://tailscale.com/download")!) }
       case "tailscale-off":
         dialog.note("Tailscale is on this computer but not connected. Open it, sign in and turn it on. This page notices by itself.")
       case "no-certificates":
         dialog.note("Tailscale is connected, but HTTPS is off for your network. On its DNS page, turn on MagicDNS and HTTPS Certificates.")
-        dialog.button("Open Tailscale’s DNS page") { NSWorkspace.shared.open(URL(string: "https://login.tailscale.com/admin/dns")!) }
+        dialog.button("Open Tailscale’s DNS page") { Outside.open(URL(string: "https://login.tailscale.com/admin/dns")!) }
       case .some:
         dialog.note("Tailscale is ready. Now let it share Fox with your own devices.")
         dialog.button("Share through Tailscale") { [weak self, weak settings, server] in

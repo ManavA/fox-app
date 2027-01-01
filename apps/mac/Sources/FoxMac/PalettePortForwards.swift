@@ -96,7 +96,7 @@
               prompt: "Port \(remote) · " + address,
               commands: [
                 Command(address, "Open in browser", icon: "arrow.up.right.square") {
-                  NSWorkspace.shared.open(url)
+                  Outside.open(url)
                 },
                 Command(address, "Copy address", icon: "doc.on.doc") { () -> Void in
                   NSPasteboard.general.clearContents()

@@ -41,7 +41,7 @@ extension NSMenu {
 }
 
 @MainActor func openWeb(_ address: String) {
-  if let url = URL(string: address), ["https", "http"].contains(url.scheme) { NSWorkspace.shared.open(url) }
+  if let url = URL(string: address), ["https", "http"].contains(url.scheme) { Outside.open(url) }
 }
 
 @MainActor func pageProjects(_ workspace: Workspace?) -> [Project] {

@@ -167,7 +167,7 @@ final class PageMarkdown: NSTextView, NSTextViewDelegate, Fitted {
 
   func textView(_ textView: NSTextView, clickedOnLink link: Any, at index: Int) -> Bool {
     if let url = (link as? URL) ?? (link as? String).flatMap(URL.init), ["https", "http"].contains(url.scheme) {
-      NSWorkspace.shared.open(url)
+      Outside.open(url)
     }
     return true
   }

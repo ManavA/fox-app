@@ -180,7 +180,7 @@ extension Settings {
     let editor = SourceHostTokenEditor(style: workspace.s, login: login, tokens: tokens, secrets: secrets,
       instructions: instructions, summary: caption, writable: writable, initialHost: sourceControl.tokenHosts[editorKey],
       check: sourceSecretCheck(host, supported: canCheck), open: { [weak self] address in
-        if let url = self?.sourceWebURL("https://" + address + login.tokenPath) { NSWorkspace.shared.open(url) }
+        if let url = self?.sourceWebURL("https://" + address + login.tokenPath) { Outside.open(url) }
       }, save: { [weak self, weak rows] address, value, controls, status in
         guard let self, let rows else { return }
         var updated = tokens

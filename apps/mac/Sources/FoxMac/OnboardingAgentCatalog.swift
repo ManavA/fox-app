@@ -202,7 +202,7 @@
     }
 
     @ViewBuilder private func link(_ title: String, _ page: String?) -> some View {
-      if let page = AgentSetupModel.webPage(page) { Link(NativeStrings.text(title), destination: page) }
+      if let page = AgentSetupModel.webPage(page) { Button(NativeStrings.text(title)) { Outside.open(page) }.buttonStyle(.link) }
     }
 
     private func work(_ failure: String, run: @escaping @MainActor (RemoteServer) async throws -> Void) {

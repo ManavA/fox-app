@@ -40,7 +40,7 @@ extension Settings {
         ("Manage on GitHub", "https://github.com/settings/apps/authorizations")]
       rows.item("Reaches repositories in accounts and organizations that installed the app.", icon: "", controls: links.map { label, url in
         rows.action(label, for: "T3 Code for GitHub") { [weak self] in
-          if let url = self?.sourceWebURL(url) { NSWorkspace.shared.open(url) }
+          if let url = self?.sourceWebURL(url) { Outside.open(url) }
         }
       })
     }
@@ -69,7 +69,7 @@ extension Settings {
         dialog.button("Copy code", footer: true, copy)
         dialog.button("Copy code & open GitHub", primary: true, footer: true) { [weak self] in
           copy()
-          if let url = self?.sourceWebURL(code.verificationUri) { NSWorkspace.shared.open(url) }
+          if let url = self?.sourceWebURL(code.verificationUri) { Outside.open(url) }
         }
       }
       dialog.layout()

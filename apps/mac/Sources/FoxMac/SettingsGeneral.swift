@@ -311,7 +311,7 @@ extension Settings {
       rows.item("macOS blocks Fox’s notifications.", controls: [
         rows.action("Open System Settings", for: "Notifications") {
           let page = "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=" + (Bundle.main.bundleIdentifier ?? "")
-          if let url = URL(string: page) { NSWorkspace.shared.open(url) }
+          if let url = URL(string: page) { Outside.open(url) }
         },
       ])
     }

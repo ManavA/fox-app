@@ -557,7 +557,7 @@ final class Inspector: Surface {
     }
   }
   static func openPR(_ raw: String) {
-    if let url = webAddress(raw) { NSWorkspace.shared.open(url) }
+    if let url = webAddress(raw) { Outside.open(url) }
   }
   func toggleDiff(_ path: String) {
     if showingChanges {
