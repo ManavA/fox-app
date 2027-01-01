@@ -554,13 +554,13 @@
         if project.title == "trail" { throw FoxClientError.rejected("The folder is gone.") }
         return (2, 0)
       }
-      try pressSetup("Bring them in", on: page)
+      try pressSetup("Import 3 projects", on: page)
       for _ in 0..<60 where !shown("trail: The folder is gone.", on: page) { try await Task.sleep(for: .milliseconds(20)) }
       #expect(tried == ["trail", "maple", "river"])
       #expect(shown("trail: The folder is gone.", on: page))
       #expect(shown("4 chats are in the sidebar now. 1 project did not come in.", on: page))
       page.bringProject = { tried.append($0.title); return (1, 0) }
-      try pressSetup("Bring them in", on: page)
+      try pressSetup("Import 1 project", on: page)
       for _ in 0..<60 where tried.count < 4 { try await Task.sleep(for: .milliseconds(20)) }
       await settle()
       #expect(tried.last == "trail" && tried.count == 4)

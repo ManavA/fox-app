@@ -969,7 +969,7 @@ func messageCopyFitsTheReservedFooter(_ role: ChatMessage.Role) throws {
   page.showImportPreview(candidates)
   func canImport() -> Bool {
     allViews(page).compactMap { $0 as? ActionButton }
-      .first { $0.title == "Bring them in" }?.isEnabled == true
+      .first { $0.title == "Import 1 project" }?.isEnabled == true
   }
   page.frame.size = NSSize(width: 1440, height: 900)
   page.layoutSubtreeIfNeeded()
@@ -988,7 +988,7 @@ func messageCopyFitsTheReservedFooter(_ role: ChatMessage.Role) throws {
   page.showImportPreview(try JSONDecoder().decode([AgentImportCandidate].self, from: Data(
     #"[{"path":"/sample/trail","title":"trail","sources":["codex"],"threadCount":1,"alreadyImported":false}]"#.utf8)), open: false)
   #expect(allViews(page).contains { ($0 as? NSTextField)?.stringValue == "1 project found" })
-  #expect(!allViews(page).contains { ($0 as? ActionButton)?.title == "Bring them in" })
+  #expect(!allViews(page).contains { ($0 as? ActionButton)?.title == "Import 1 project" })
   try pressSetup("Continue", on: page)
   #expect(progress.step == .phone)
   try pressSetup("Continue", on: page)

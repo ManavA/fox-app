@@ -490,6 +490,16 @@
       #expect(!shown(words, on: page) && shown("1 project found", on: page))
     }
 
+    @Test func importingIntoExistingProjectsNamesTheChats() throws {
+      let (page, _, _) = try setupPage(.work)
+      let existing = try JSONDecoder().decode(AgentImportCandidate.self, from: Data(
+        #"{"path":"/sample/known","title":"known","projectId":"existing","sources":["codex"],"threadCount":3,"alreadyImported":false}"#.utf8))
+      page.showImportPreview([existing])
+      #expect(button("Import chats", on: page)?.isEnabled == true)
+      page.showImportPreview([existing, try project("new")])
+      #expect(button("Import 1 project", on: page)?.isEnabled == true)
+    }
+
     @Test func bringingInHoldsThePageAndThenSaysTheTotal() async throws {
       let (page, _, _) = try setupPage(.work)
       page.showImportPreview([try project("trail"), try project("maple")])
@@ -498,10 +508,11 @@
         if project.title == "trail" { await withCheckedContinuation { go = $0 } }
         return project.title == "trail" ? (3, 1) : (1, 2)
       }
-      try pressSetup("Bring them in", on: page)
+      try pressSetup("Import 2 projects", on: page)
       try await wait("started") { go != nil }
       #expect(shown("Bringing them in…", on: page))
-      for title in ["Bring them in", "Choose", "Open"] { #expect(button(title, on: page)?.isEnabled != true, "\(title)") }
+      #expect(button("Importing…", on: page)?.isEnabled == false)
+      for title in ["Choose", "Open"] { #expect(button(title, on: page)?.isEnabled != true, "\(title)") }
       page.move(to: .done)
       #expect(page.step == .work)
       go?.resume()

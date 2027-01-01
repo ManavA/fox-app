@@ -241,11 +241,15 @@ import Testing
           try press("Choose", work)
           try await shot("5-work-none", work)
           work.showImportPreview(try projects(), truncated: true)
+          var finishImport: CheckedContinuation<Void, Never>?
           work.bringProject = { project in
             if project.path == (try? projects().first?.path) { throw FoxClientError.rejected("The folder is gone.") }
+            if finishImport == nil { await withCheckedContinuation { finishImport = $0 } }
             return (2, 1)
           }
           work.importWork()
+          try await shot("5-work-importing", work)
+          try #require(finishImport).resume()
           try await shot("5-work-failed", work)
           try await shot("6-phone", page(.phone))
           let pairingHost = PhoneSheetHost()

@@ -525,8 +525,8 @@ enum FirstRunMeasures {
       views.append(back)
     }
     let next: SoftButton
-    if step == .work, !importSelection.isEmpty {
-      next = button("Bring them in", .primary) { [weak self] in self?.importWork() }
+    if step == .work, let title = importActionTitle {
+      next = button(title, .primary) { [weak self] in self?.importWork() }
     } else if step == .done {
       next = button("Start using Fox", .primary) { [weak self] in self?.finish() }
     } else {
@@ -536,6 +536,23 @@ enum FirstRunMeasures {
     next.isEnabled = !importBusy
     views.append(next)
     return views
+  }
+
+  private var importActionTitle: String? {
+    if importBusy { return "Importing…" }
+    let chosen = selectedImportProjects
+    guard !chosen.isEmpty else { return nil }
+    let new = chosen.filter { importProjectID($0) == nil }.count
+    if new == 0 { return "Import chats" }
+    return text(new == 1 ? "Import 1 project" : "Import %d projects").replacingOccurrences(of: "%d", with: String(new))
+  }
+
+  private var selectedImportProjects: [AgentImportCandidate] {
+    (importCandidates ?? []).filter { !$0.alreadyImported && importSelection.contains($0.path) }
+  }
+
+  private func importProjectID(_ candidate: AgentImportCandidate) -> String? {
+    candidate.projectId ?? app?.workspace.ownShell.projects.first { $0.path == candidate.path }?.id
   }
 
   private var waitsForPhone: Bool {
@@ -562,7 +579,7 @@ enum FirstRunMeasures {
         later.isHidden = permissionsRead && controlOn && missingPermissions.isEmpty
         return later
       #endif
-    case .work where !importSelection.isEmpty && !importBusy:
+    case .work where !selectedImportProjects.isEmpty && !importBusy:
       return button("Not now", .plain) { [weak self] in self?.goOn() }
     default: return nil
     }
@@ -1062,8 +1079,8 @@ enum FirstRunMeasures {
       func count(_ number: Int, _ one: String, _ many: String) -> String {
         text(number == 1 ? one : many).replacingOccurrences(of: "%d", with: "\(number)")
       }
-      if !importCandidates.isEmpty, workOpen || !importSelection.isEmpty {
-        return NativeStrings.format("%1$@ of %2$@ projects selected", String(importSelection.count),
+      if !importCandidates.isEmpty, workOpen || !selectedImportProjects.isEmpty {
+        return NativeStrings.format("%1$@ of %2$@ projects selected", String(selectedImportProjects.count),
           String(importCandidates.filter { !$0.alreadyImported }.count))
       }
       if importCandidates.isEmpty, needsImportAgent {
@@ -1095,7 +1112,7 @@ enum FirstRunMeasures {
       let projects = FirstRunRow(style, symbol: "folder.fill", hue: .blue,
         name: text("Codex and Claude Code projects"), reason: "", trailing: choose)
       projects.hint = workState
-      projects.waits = importCandidates == nil && !importFailed
+      projects.waits = importBusy || (importCandidates == nil && !importFailed)
       card.add(projects, height: M.permissionRow)
       for failure in importFailures {
         let label = style.softLabel(failure.title + ": " + failure.reason, 11, wraps: true)
@@ -1227,7 +1244,7 @@ enum FirstRunMeasures {
   func importWork() {
     #if !FOX_STORE
       guard !importBusy, let candidates = importCandidates, let bring = bringProject ?? liveImport() else { return }
-      let chosen = candidates.filter { importSelection.contains($0.path) }
+      let chosen = selectedImportProjects
       let left = candidates.filter { !$0.alreadyImported }.count - chosen.count
       guard !chosen.isEmpty else { return }
       importBusy = true
@@ -1277,7 +1294,7 @@ enum FirstRunMeasures {
     private func liveImport() -> ((AgentImportCandidate) async throws -> (imported: Int, skipped: Int))? {
       guard let app, let server = app.workspace.server as? RemoteServer else { return nil }
       return { [weak self] candidate in
-        let existing = candidate.projectId ?? app.workspace.ownShell.projects.first { $0.path == candidate.path }?.id
+        let existing = self?.importProjectID(candidate) ?? candidate.projectId
         let id = existing ?? UUID().uuidString
         if existing == nil { try await server.send(.newProject(id: id, title: candidate.title, path: candidate.path)) }
         let result = try await server.importAgentChats(project: id, root: candidate.path)
