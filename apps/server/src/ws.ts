@@ -1559,26 +1559,38 @@ const layerGoalWsRpc = GoalWsRpcGroup.toLayer(
     });
   }),
 );
-const PLAN_WS_RPC_TAGS = [WS_METHODS.planAction, WS_METHODS.planSubscribe] as const;
+const PLAN_WS_RPC_TAGS = [
+  WS_METHODS.planAction,
+  WS_METHODS.planAccess,
+  WS_METHODS.planSubscribe,
+] as const;
 const PlanWsRpcGroup = pickServerWsRpcGroup(PLAN_WS_RPC_TAGS);
 export const layerPlanWsRpc = (session: EnvironmentAuth.AuthenticatedSession) =>
   PlanWsRpcGroup.toLayer(
     Effect.gen(function* () {
       const commander = yield* Commander.Commander;
       const auth = yield* EnvironmentAuth.EnvironmentAuth;
-      const label = auth.listClientSessions(session.sessionId).pipe(
-        Effect.map((sessions) =>
-          EnvironmentAuth.clientSessionLabel(
-            sessions.find(({ sessionId }) => sessionId === session.sessionId)?.client,
-          ),
-        ),
-        Effect.orElseSucceed(() => "Fox"),
+      const client = auth.listClientSessions(session.sessionId).pipe(
+        Effect.map((sessions) => {
+          const found = sessions.find(({ sessionId }) => sessionId === session.sessionId)?.client;
+          return {
+            label: EnvironmentAuth.clientSessionLabel(found),
+            address: found?.ipAddress ?? null,
+          };
+        }),
+        Effect.orElseSucceed(() => ({ label: "Fox", address: null })),
       );
       return PlanWsRpcGroup.of({
-        [WS_METHODS.planAction]: (action) => commander.act(action, session, label),
+        [WS_METHODS.planAction]: (action) =>
+          commander.act(
+            action,
+            session,
+            Effect.map(client, ({ label }) => label),
+          ),
+        [WS_METHODS.planAccess]: (input) => commander.access(input, session, client),
         [WS_METHODS.planSubscribe]: ({ threadId }) =>
           commander
-            .watch(threadId, EnvironmentAuth.mayApprovePlans(session))
+            .watch(threadId, session)
             .pipe(Stream.changesWith((previous, next) => sameJsonValue(previous, next))),
       });
     }),

@@ -14,7 +14,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { editedTestFiles, failureSignature, runCheck } from "../goals/GoalChecks.ts";
 import { ProcessRunner } from "../processRunner.ts";
 import { checkEnvironment } from "./checkEnvironment.ts";
-import { makePlanGit, type PlanGitError } from "./planGit.ts";
+import { makePlanGit, PlanGitError } from "./planGit.ts";
 import { appPrompt } from "./planPrompts.ts";
 import * as PlanStore from "./PlanStore.ts";
 
@@ -54,6 +54,21 @@ export const AgentEnd = Schema.Struct({
 });
 export type AgentEnd = typeof AgentEnd.Type;
 
+/** Parts of a settings file that say how checks run. The rest is versions and the like. */
+const TOOL_SETTINGS =
+  /^\[+tool\.(?:pytest|coverage|ruff|mypy|pyright|black|isort|pylint|tox|nox|hatch\.envs)[^\]]*\]/u;
+const PYPROJECT = /(?:^|\/)pyproject\.toml$/u;
+const toolSettings = (text: string) => {
+  let kept = false;
+  return text
+    .split("\n")
+    .filter((line) => {
+      if (line.startsWith("[")) kept = TOOL_SETTINGS.test(line);
+      return kept && line.trim() !== "";
+    })
+    .join("\n");
+};
+
 const PACKAGE_JSON = /(?:^|\/)package\.json$/u;
 const CHECK_FIELDS = ["scripts", "jest", "vitest", "mocha", "ava", "tap", "babel", "nyc", "c8"];
 const readPackage = Schema.decodeUnknownOption(
@@ -65,6 +80,28 @@ const checksIn = (text: string) =>
     onNone: () => text,
     onSome: (found) => JSON.stringify(CHECK_FIELDS.map((field) => found[field] ?? null)),
   });
+
+/** The package scripts that a command starts, and those that they start in turn. */
+const scriptsBehind = (commands: ReadonlyArray<string>, packageJson: string) => {
+  const scripts = Option.match(readPackage(packageJson), {
+    onNone: () => ({}) as Record<string, unknown>,
+    onSome: (found) => (found.scripts ?? {}) as Record<string, unknown>,
+  });
+  const found = new Map<string, string>();
+  const visit = (command: string) => {
+    for (const word of command.split(/[\s"';&|()]+/u)) {
+      for (const name of [`pre${word}`, word, `post${word}`]) {
+        const script = scripts[name];
+        if (found.has(name) || typeof script !== "string") continue;
+        found.set(name, script);
+        visit(script);
+      }
+    }
+  };
+  if (commands.some((command) => /\b(?:npm|npx|pnpm|yarn|bun|node)\b/u.test(command)))
+    commands.forEach(visit);
+  return [...found.values()];
+};
 
 const allPassed = (results: ReadonlyArray<GoalCheckResult>) =>
   results.length > 0 && results.every(({ status }) => status === "passed");
@@ -89,11 +126,17 @@ export const makePlanRuns = Effect.fn("PlanRuns.make")(function* (
       : { ...found, body, app, result };
   });
 
-  const runChecks = Effect.fnUntraced(function* (cwd: string, app: PlanApp) {
+  const runChecks = Effect.fnUntraced(function* (
+    cwd: string,
+    app: PlanApp,
+    restore: Effect.Effect<void, PlanGitError>,
+  ) {
     const variables = checkEnvironment(environment, app.env);
     const results: Array<GoalCheckResult> = [];
     for (const command of [...(app.prepare === undefined ? [] : [app.prepare]), ...app.checks]) {
       const result = yield* runCheck(cwd, { type: "command", command }, variables);
+      // What a command wrote into the commit's files is not in the commit.
+      yield* restore;
       const prepares = results.length === 0 && app.prepare !== undefined;
       if (prepares && result.status === "passed") {
         results.push(result);
@@ -161,8 +204,8 @@ export const makePlanRuns = Effect.fn("PlanRuns.make")(function* (
     function* (runId: string, project: string) {
       const found = yield* planOf(runId, project);
       if (found === undefined) return { start: null } satisfies Prepared;
-      const { body, app, run, row } = found;
-      const folder = yield* git.folderOf(ProjectId.make(project));
+      const { body, app, run } = found;
+      const folder = yield* git.folderOf(ProjectId.make(project), app.folder);
       const base = found.result.base ?? (yield* git.commitOf(folder, "HEAD"));
       if (base === "") {
         yield* store.saveResult(
@@ -171,11 +214,26 @@ export const makePlanRuns = Effect.fn("PlanRuns.make")(function* (
         );
         return { start: null } satisfies Prepared;
       }
-      const libraryFolder = yield* git.bring(row.plan_id, body.when);
+      // The library was there when the run started. Without it nothing is wrong with this project.
+      const libraryFolder = yield* git
+        .folderOf(body.when.project, body.when.folder)
+        .pipe(
+          Effect.mapError((error) => new PlanGitError({ problem: "git", detail: error.detail })),
+        );
+      const from = found.result.from ?? run.from;
+      const history =
+        (yield* git.commitOf(libraryFolder, from)) === ""
+          ? "gone"
+          : (yield* git.isBasedOn(libraryFolder, from, run.to))
+            ? "before"
+            : "beside";
       const started: PlanAppResult = { ...found.result, status: "checking-before", base };
       yield* store.saveResult(runId, started);
-      const before = yield* git.inCleanCopy(folder, base, `${runId}/${project}-before`, (cwd) =>
-        runChecks(cwd, app),
+      const before = yield* git.inCleanCopy(
+        folder,
+        base,
+        `${runId}/${project}-before`,
+        (cwd, restore) => runChecks(cwd, app, restore),
       );
       yield* store.saveResult(runId, { ...started, status: "working", before });
       return {
@@ -185,7 +243,9 @@ export const makePlanRuns = Effect.fn("PlanRuns.make")(function* (
             plan: body,
             app,
             libraryFolder,
-            from: run.from,
+            from,
+            history,
+            earlier: found.result.earlier,
             to: run.to,
             kind: run.kind,
           }),
@@ -209,15 +269,45 @@ export const makePlanRuns = Effect.fn("PlanRuns.make")(function* (
   ) {
     const { files, added } = yield* git.changedFiles(folder, from, to);
     const commands = [...(app.prepare === undefined ? [] : [app.prepare]), ...app.checks];
-    const checks = commands.map((command): GoalCheck => ({ type: "command", command }));
-    const tests = yield* Effect.filter(editedTestFiles(files, checks, added), (file) =>
-      PACKAGE_JSON.test(file)
-        ? Effect.zipWith(
-            git.fileAt(folder, from, file),
-            git.fileAt(folder, to, file),
-            (before, after) => checksIn(before) !== checksIn(after),
-          )
-        : Effect.succeed(true),
+    const { prefix } = yield* git.placeOf(folder);
+    const manifest = `${prefix}package.json`;
+    const behind = [
+      ...scriptsBehind(commands, yield* git.fileAt(folder, from, manifest)),
+      ...scriptsBehind(commands, yield* git.fileAt(folder, to, manifest)),
+    ];
+    const checks = [...commands, ...behind].map((command): GoalCheck => ({
+      type: "command",
+      command,
+    }));
+    // A command names files from the project's folder, Git from the repository's.
+    const inProject = new Map(
+      files.map((file) => [file.startsWith(prefix) ? file.slice(prefix.length) : file, file]),
+    );
+    const suspects = new Set(
+      editedTestFiles(
+        [...inProject.keys()],
+        checks,
+        new Set(
+          [...added].map((file) => (file.startsWith(prefix) ? file.slice(prefix.length) : file)),
+        ),
+      ),
+    );
+    const differsIn = (file: string, part: (text: string) => string) =>
+      Effect.zipWith(
+        git.fileAt(folder, from, file),
+        git.fileAt(folder, to, file),
+        (before, after) => part(before) !== part(after),
+      );
+    const tests = yield* Effect.filter(
+      [...inProject].flatMap(([name, file]) =>
+        suspects.has(name) || PYPROJECT.test(name) ? [file] : [],
+      ),
+      (file) =>
+        PACKAGE_JSON.test(file)
+          ? differsIn(file, checksIn)
+          : PYPROJECT.test(file)
+            ? differsIn(file, toolSettings)
+            : Effect.succeed(true),
     );
     return { tests, files: files.length };
   });
@@ -236,7 +326,7 @@ export const makePlanRuns = Effect.fn("PlanRuns.make")(function* (
       if (report.outcome === "stuck") {
         return yield* save(unfinished(result, "agent-stuck", report.summary));
       }
-      const folder = yield* git.folderOf(ProjectId.make(project));
+      const folder = yield* git.folderOf(ProjectId.make(project), app.folder);
       const base = result.base!;
       const copy = threadId === null ? null : yield* copyOf(threadId);
       if (copy === null) return yield* save(unfinished(result, "no-commit", report.summary));
@@ -246,7 +336,7 @@ export const makePlanRuns = Effect.fn("PlanRuns.make")(function* (
         return yield* save(unfinished(result, "uncommitted", report.summary));
       }
       if (report.outcome === "nothing-to-do" || report.commit === null || head === base) {
-        if (head !== base) return yield* save(unfinished(result, "other-commit", report.summary));
+        if (head !== base) return yield* save(unfinished(result, "unnamed-commit", report.summary));
         if (report.outcome === "done") {
           return yield* save(unfinished(result, "no-commit", report.summary));
         }
@@ -277,8 +367,11 @@ export const makePlanRuns = Effect.fn("PlanRuns.make")(function* (
         changedTests: tests,
       };
       yield* save(checking);
-      const after = yield* git.inCleanCopy(folder, commit, `${runId}/${project}-after`, (cwd) =>
-        runChecks(cwd, app),
+      const after = yield* git.inCleanCopy(
+        folder,
+        commit,
+        `${runId}/${project}-after`,
+        (cwd, restore) => runChecks(cwd, app, restore),
       );
       yield* save({
         ...checking,
@@ -307,14 +400,20 @@ export const makePlanRuns = Effect.fn("PlanRuns.make")(function* (
     const failure =
       failed.length === 0
         ? null
-        : failed.map((app) => `${app.project}\n${failureSignature(app.after)}`).join("\n\n");
+        : failed
+            .map(
+              ({ project, before, after }) =>
+                // Without a commit it failed as the project was.
+                `${project}\n${failureSignature(after.length === 0 ? before : after)}`,
+            )
+            .join("\n\n");
     yield* store.endRun(runId, failure, reason);
     if (
       failure !== null &&
       found.row.kind === "run" &&
       (yield* store.failureBefore(found.row)) === failure
     ) {
-      yield* store.setState(found.row.plan_id, "paused");
+      yield* store.pause(found.row.plan_id, Number(found.row.approval_id));
     }
   });
 

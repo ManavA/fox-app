@@ -441,7 +441,8 @@ const requiredScopesForRpcCall = (
   if (
     method === WS_METHODS.goalStart ||
     method === WS_METHODS.goalAction ||
-    method === WS_METHODS.planAction
+    method === WS_METHODS.planAction ||
+    method === WS_METHODS.planAccess
   ) {
     return [AuthOrchestrationOperateScope, AuthTerminalOperateScope];
   }

@@ -1147,6 +1147,10 @@ it("times and addresses do not make the same failure look new", () => {
       { check: command("npm test"), status: "failed", exitCode: 1, output, durationMs: 1 },
     ]);
   expect(failed("1 failed in 1.24s at 10:11:12")).toBe(failed("1 failed in 9.5s at 11:00:01"));
+  const copy = (id: string) => failed(`/home/me/.fox/plan-checks/${id}/shop-after failed`);
+  expect(copy("0b1d2c3e-609d-47c8-bec4-0123456789ab")).toBe(
+    copy("9f8e7d6c-dbcb-449d-8dbd-ba9876543210"),
+  );
   expect(failed("1 failed")).not.toBe(failed("2 failed"));
 });
 
@@ -1159,11 +1163,13 @@ it("only files that decide a check count as edited tests", () => {
   ).toEqual(["src/a.test.ts", "tests/b.py", "scripts/verify.sh", "vitest.config.ts"]);
   expect(
     editedTestFiles(
-      ["src/new.test.ts", "vitest.config.ts"],
+      ["src/new.test.ts", "vitest.config.ts", "conftest.py"],
       [command("npm test")],
-      new Set(["src/new.test.ts", "vitest.config.ts"]),
+      new Set(["src/new.test.ts", "vitest.config.ts", "conftest.py"]),
     ),
-  ).toEqual(["vitest.config.ts"]);
+  ).toEqual(["vitest.config.ts", "conftest.py"]);
+  const settings = ["vitest.workspace.ts", "jest.setup.ts", "biome.json"];
+  expect(editedTestFiles(settings, [command("npm test")])).toEqual(settings);
 });
 
 it.each([

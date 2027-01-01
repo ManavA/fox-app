@@ -30,6 +30,7 @@ export function usePlanLabels() {
     "agent-failed": gt`The agent stopped early.`,
     "agent-stuck": gt`The agent needs you.`,
     "no-commit": gt`The agent said it was done, but there is no such commit.`,
+    "unnamed-commit": gt`The agent made a commit but did not name it.`,
     "other-commit": gt`The agent named another commit than the one in its folder copy.`,
     uncommitted: gt`The agent left changes that are not committed.`,
     "not-based": gt`The commit does not build on the project as it was.`,

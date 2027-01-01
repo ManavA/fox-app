@@ -13,6 +13,7 @@ export default Effect.gen(function* () {
       version INTEGER NOT NULL,
       approval_id INTEGER,
       seen_commit TEXT,
+      start_position INTEGER NOT NULL DEFAULT 0,
       look_json TEXT,
       updated_at TEXT NOT NULL
     )
@@ -37,5 +38,14 @@ export default Effect.gen(function* () {
       label TEXT NOT NULL,
       given_at TEXT NOT NULL
     )
+  `;
+  // Apps of unknown origin that the person allowed in the Fox window.
+  yield* sql`
+    CREATE TABLE commander_approvers (
+      session_id TEXT PRIMARY KEY,
+      proof_key TEXT,
+      label TEXT NOT NULL,
+      allowed_at TEXT NOT NULL
+    ) WITHOUT ROWID
   `;
 });

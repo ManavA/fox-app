@@ -5,7 +5,7 @@ export type PlanView =
   | "trying"
   | "running"
   | "on"
-  /** On, but workflows are off, its branch cannot be read or its runs are used up. */
+  /** On or started, but workflows are off, its branch cannot be read or its runs are used up. */
   | "blocked"
   | "paused"
   | "off";
@@ -15,7 +15,9 @@ const MISSES_TO_TELL = 2;
 
 export function planView(plan: Plan, workflows = true): PlanView {
   const run = plan.runs[0];
-  if (run !== undefined && run.state !== "ended") return run.kind === "try" ? "trying" : "running";
+  if (run !== undefined && run.state !== "ended") {
+    return !workflows ? "blocked" : run.kind === "try" ? "trying" : "running";
+  }
   if (plan.state !== "on") return plan.state;
   return !workflows || planProblem(plan) !== null || plan.look?.held === true ? "blocked" : "on";
 }

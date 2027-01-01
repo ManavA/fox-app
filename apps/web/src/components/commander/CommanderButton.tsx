@@ -17,7 +17,7 @@ export function CommanderButton({ environmentId }: { readonly environmentId: Env
       onClick={() => void open(environmentId)}
     >
       <WaypointsIcon />
-      <span className="hidden sm:inline">{COMMANDER}</span>
+      {COMMANDER}
     </Button>
   ) : null;
 }

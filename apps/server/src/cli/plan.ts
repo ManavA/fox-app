@@ -35,7 +35,7 @@ const EXAMPLE = `{
 const FILE_HELP = [
   "The plan as a JSON file:",
   EXAMPLE,
-  "`project` is a project's folder or id. `commits` is pushed (the branch on origin) or local (the branch in the folder). `prepare` runs before the checks in each clean copy. An app can also have `env`, names of variables its checks need, and `note`, one more thing the agent must know there. `mode` is approval-required, auto-accept-edits, auto or full-access. A wrong agent or model is answered with the ones there are.",
+  "`project` is a project's folder or id. Fox replaces `name` by the project's own name. `commits` is pushed (the branch on origin) or local (the branch in the folder). `prepare` runs before the checks in each clean copy. An app can also have `env`, names of variables its checks need, and `note`, one more thing the agent must know there. `mode` is approval-required, auto-accept-edits, auto or full-access. A wrong agent or model is answered with the ones there are.",
 ].join("\n");
 
 const appLine = (app: PlanAppResult) =>

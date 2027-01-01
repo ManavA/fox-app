@@ -73,11 +73,9 @@ export function WatchPageDialog({
         }
       }}
     >
-      <DialogTrigger render={<Button size="sm" variant="outline" aria-label={gt`Watch a page`} />}>
+      <DialogTrigger render={<Button size="sm" variant="outline" />}>
         <EyeIcon />
-        <span className="hidden sm:inline">
-          <T>Watch a page</T>
-        </span>
+        <T>Watch a page</T>
       </DialogTrigger>
       <DialogPopup>
         <DialogHeader>

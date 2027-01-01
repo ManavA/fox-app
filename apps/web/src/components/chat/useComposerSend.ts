@@ -1,3 +1,4 @@
+import { useNameCommander } from "../commander/useCommanderChat";
 import type { EnvironmentUnavailableState } from "./useSystemComposerBanners";
 import { unsentMessageReason } from "./unsentMessageReason";
 import type { RaceStart } from "@t3tools/contracts/swarm";
@@ -354,6 +355,7 @@ interface ComposerSendInput {
  */
 export function useComposerSend(input: ComposerSendInput) {
   const m = useStableCallback(useMessages());
+  const nameCommander = useNameCommander();
   const {
     environmentId,
     routeThreadKey,
@@ -1880,6 +1882,9 @@ export function useComposerSend(input: ComposerSendInput) {
       } else {
         turnStartSucceeded = true;
         flushPendingInterrupt(threadIdForSend);
+        if (isLocalDraftThread && activeProjectIsScratch) {
+          nameCommander(scopeThreadRef(environmentId, threadIdForSend), messageTextForSend);
+        }
         if (goal !== undefined) {
           goal.onStarted();
           void beginGoal(threadIdForSend, messageTextForSend, goal.settings);

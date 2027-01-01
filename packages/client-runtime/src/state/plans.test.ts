@@ -35,6 +35,7 @@ it("shows what a plan does now before what it is set to", () => {
   expect(planView(plan({ runs: [run("run", "ended")] }))).toBe("on");
   expect(planView(plan({ state: "paused" }))).toBe("paused");
   expect(planView(plan({}), false)).toBe("blocked");
+  expect(planView(plan({ runs: [run("run", "running")] }), false)).toBe("blocked");
 });
 
 it("tells of a branch that cannot be read from the second miss on, and only while on", () => {
