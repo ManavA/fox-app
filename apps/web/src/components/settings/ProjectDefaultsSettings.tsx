@@ -3,7 +3,12 @@ import type { WorktreeSubmodules } from "@t3tools/contracts/environment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import {
+  resolveProjectSettings,
+  WORK_PLACE_SETTINGS,
+  type WorkPlace,
+  workPlace,
+} from "@t3tools/shared/projectSettings";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 
@@ -29,9 +34,7 @@ import { toastManager } from "../ui/toast";
 import { Switch } from "../ui/switch";
 import {
   resolveDefaultModelSettingsPresentation,
-  WORK_PLACES,
-  type WorkPlace,
-  workPlace,
+  WORK_PLACE_LABELS,
 } from "./ProjectDefaultsSettings.logic";
 import type { ProjectSettingsCategory } from "./ProjectSettingsPanel";
 import { ProjectSourceControlAccountRow } from "./SourceControlAccountSettings";
@@ -273,14 +276,14 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
         <Select
           value={mixedWorkspace ? null : place}
           onValueChange={(value) => {
-            if (value !== null) updateSettings(WORK_PLACES[value].settings);
+            if (value !== null) updateSettings(WORK_PLACE_SETTINGS[value]);
           }}
         >
           <SelectTrigger size="sm" aria-label={gt`Work in`}>
             <SelectValue>
               {(value: WorkPlace | null) =>
                 value !== null
-                  ? m(WORK_PLACES[value].label)
+                  ? m(WORK_PLACE_LABELS[value])
                   : unavailable
                     ? gt({ context: "setting value cannot be read" })`Unavailable`
                     : gt({ context: "values differ across targets" })`Mixed`
@@ -288,9 +291,9 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
             </SelectValue>
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>
-            {(Object.keys(WORK_PLACES) as WorkPlace[]).map((value) => (
+            {(Object.keys(WORK_PLACE_LABELS) as WorkPlace[]).map((value) => (
               <SelectItem key={value} value={value}>
-                {m(WORK_PLACES[value].label)}
+                {m(WORK_PLACE_LABELS[value])}
               </SelectItem>
             ))}
           </SelectPopup>

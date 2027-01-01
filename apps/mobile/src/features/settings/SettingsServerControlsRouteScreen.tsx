@@ -1,3 +1,4 @@
+import { WORK_PLACE_SETTINGS, type WorkPlace, workPlace } from "@t3tools/shared/projectSettings";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { ENVIRONMENT_MACHINE_SYMBOLS } from "../../components/EnvironmentMachineSymbol";
 import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react-native";
@@ -5,7 +6,7 @@ import { useNavigation } from "@react-navigation/native";
 import { SettingsRow } from "./components/SettingsRow";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { ThreadEnvMode, WorktreeSubmodules } from "@t3tools/contracts/environment";
+import type { WorktreeSubmodules } from "@t3tools/contracts/environment";
 import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import {
   codexMcpToolApprovalKey,
@@ -72,6 +73,7 @@ const PAGE_TITLES: Record<SettingsPage, string | Msg> = {
 const PAGE_PROJECT_KEYS: Record<SettingsPage, readonly ProjectScopedServerSettingKey[]> = {
   threads: [
     "defaultThreadEnvMode",
+    "secondChatOwnCopy",
     "defaultRuntimeMode",
     "responseStreamingMode",
     "enableAgentBrowserAccess",
@@ -116,8 +118,14 @@ const SUBMODULE_CHOICES: ReadonlyArray<{
   },
 ];
 
+/** null while the computer's own default decides. */
+const placeOf = (settings: ServerSettings | undefined): WorkPlace | null =>
+  settings === undefined || settings.defaultThreadEnvMode === null
+    ? null
+    : workPlace({ ...settings, defaultThreadEnvMode: settings.defaultThreadEnvMode });
+
 const WORKSPACE_CHOICES: ReadonlyArray<{
-  readonly mode: ThreadEnvMode | null;
+  readonly mode: WorkPlace | null;
   readonly label: string | Msg;
   readonly description: string;
 }> = [
@@ -127,12 +135,17 @@ const WORKSPACE_CHOICES: ReadonlyArray<{
     description: msg("Use the repository's t3.json, or the current folder."),
   },
   {
-    mode: "local",
+    mode: "folder",
     label: msg("Project folder"),
     description: msg("Start new chats in the existing workspace."),
   },
   {
-    mode: "worktree",
+    mode: "copyWhenTaken",
+    label: msg("Project folder, a copy when another agent works there"),
+    description: msg("The copy starts with the files as they are now."),
+  },
+  {
+    mode: "copy",
     label: msg("New folder copy"),
     description: msg("Give each new chat a separate folder."),
   },
@@ -235,6 +248,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
   const isMixed = (key: keyof ServerSettings) =>
     reference === null ||
     displayTargets.some((entry) => entry.settings[key] !== reference.settings[key]);
+  const mixedPlace = isMixed("defaultThreadEnvMode") || isMixed("secondChatOwnCopy");
   const writeSettings = useSettingsWriter();
   const [approvalsOpen, setApprovalsOpen] = useState(false);
   const rememberedApprovals =
@@ -346,10 +360,10 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
             {props.page === "threads" ? (
               <>
                 <SettingsSection
-                  title={gt`Default workspace`}
+                  title={gt`Work in`}
                   footer={managed("defaultThreadEnvMode")}
                   trailing={
-                    pendingWrites === 0 && isMixed("defaultThreadEnvMode") ? (
+                    pendingWrites === 0 && mixedPlace ? (
                       <MixedValuesLabel projectSelected={projectSelected} />
                     ) : null
                   }
@@ -361,13 +375,16 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                       key={choice.mode ?? "inherit"}
                       label={m(choice.label)}
                       description={m(choice.description)}
-                      selected={
-                        !isMixed("defaultThreadEnvMode") &&
-                        uniform("defaultThreadEnvMode") === choice.mode
-                      }
+                      selected={!mixedPlace && placeOf(reference?.settings) === choice.mode}
                       separated={index > 0}
                       disabled={disabledFor("defaultThreadEnvMode")}
-                      onPress={() => write({ defaultThreadEnvMode: choice.mode })}
+                      onPress={() =>
+                        write(
+                          choice.mode === null
+                            ? { defaultThreadEnvMode: null }
+                            : WORK_PLACE_SETTINGS[choice.mode],
+                        )
+                      }
                     />
                   ))}
                 </SettingsSection>

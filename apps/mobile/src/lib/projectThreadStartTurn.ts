@@ -33,6 +33,7 @@ export interface ProjectThreadStartTurnSpec {
   readonly branch: string | null;
   readonly worktreePath: string | null;
   readonly startFromOrigin: boolean;
+  readonly includeChanges?: boolean;
   /** Tracked repositories a new worktree takes, by path; absent leaves the choice to the server. */
   readonly worktreeRepositories?: ReadonlyArray<string>;
   /** The group the new thread starts in. */
@@ -82,6 +83,7 @@ export function buildProjectThreadStartTurnInput(
               // The launch needs a base ref; the server ignores it for a plain project folder.
               baseBranch: spec.branch ?? "HEAD",
               ...(spec.startFromOrigin ? { startFromOrigin: true } : {}),
+              ...(spec.includeChanges ? { includeChanges: true } : {}),
               ...(spec.worktreeRepositories === undefined
                 ? {}
                 : { repositories: spec.worktreeRepositories.map((path) => ({ path })) }),

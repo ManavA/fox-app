@@ -20,6 +20,7 @@ import {
   createEnvironmentThreadStateAtoms,
   startIdleThreadPageSaver,
   createOlderSettledThreadAtoms,
+  createFolderTakenAtom,
   createProjectHasThreadsAtom,
   createThreadEnvironmentAtoms,
   createThreadFamilyAtoms,
@@ -153,6 +154,10 @@ export const projectHasThreadsAtom = createProjectHasThreadsAtom({
   threadRefsByProject: environmentThreadShells.environmentThreadRefsByProjectAtom,
   olderSettled: olderSettledThreads.olderSettledAtom,
 });
+
+export const folderTakenAtom = createFolderTakenAtom(
+  environmentThreadShells.threadShellsForProjectRefsAtom,
+);
 
 // Kept outside the atom, so a rebuild of it does not look like a return to the steady rows.
 let foregroundReturns = 0;

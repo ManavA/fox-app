@@ -1,3 +1,4 @@
+import { WORK_PLACE_SETTINGS, type WorkPlace, workPlace } from "@t3tools/shared/projectSettings";
 import { resolveAtUsageLimit } from "@t3tools/contracts/settings";
 import { useEnvironmentSymbol } from "../../state/environmentSymbol.ts";
 import {
@@ -10,7 +11,7 @@ import {
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { ThreadEnvMode, WorktreeSubmodules } from "@t3tools/contracts/environment";
+import type { WorktreeSubmodules } from "@t3tools/contracts/environment";
 import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import {
@@ -75,6 +76,7 @@ export const SERVER_SETTINGS_TITLES: Record<ServerSettingsPage, string | Msg> = 
 const PAGE_PROJECT_KEYS: Record<ServerSettingsPage, readonly ProjectScopedServerSettingKey[]> = {
   threads: [
     "defaultThreadEnvMode",
+    "secondChatOwnCopy",
     "defaultRuntimeMode",
     "responseStreamingMode",
     "enableAgentBrowserAccess",
@@ -98,19 +100,30 @@ interface Choice<T> {
   readonly description: string | Msg;
 }
 
-const WORKSPACE_CHOICES: ReadonlyArray<Choice<ThreadEnvMode | null>> = [
+/** null while the computer's own default decides. */
+const placeOf = (settings: ServerSettings | undefined): WorkPlace | null =>
+  settings === undefined || settings.defaultThreadEnvMode === null
+    ? null
+    : workPlace({ ...settings, defaultThreadEnvMode: settings.defaultThreadEnvMode });
+
+const WORKSPACE_CHOICES: ReadonlyArray<Choice<WorkPlace | null>> = [
   {
     value: null,
     title: msg({ context: "use the inherited value" })`Inherit`,
     description: msg("Use the repository's t3.json, or the current folder."),
   },
   {
-    value: "local",
+    value: "folder",
     title: msg("Project folder"),
     description: msg("Start new chats in the existing workspace."),
   },
   {
-    value: "worktree",
+    value: "copyWhenTaken",
+    title: msg("Project folder, a copy when another agent works there"),
+    description: msg("The copy starts with the files as they are now."),
+  },
+  {
+    value: "copy",
     title: msg("New folder copy"),
     description: msg("Give each new chat a separate folder."),
   },
@@ -573,6 +586,7 @@ export function ServerSettingsScreen() {
     uniformMobileSetting(displayTargets, key);
   const isMixed = (key: keyof ServerSettings) =>
     displayTargets.some((entry) => entry.settings[key] !== reference.settings[key]);
+  const mixedPlace = isMixed("defaultThreadEnvMode") || isMixed("secondChatOwnCopy");
   const managed = (...keys: ReadonlyArray<keyof ServerSettings>) =>
     managedSettingReason(displayTargets, keys, m);
   const disabledFor = (key: keyof ServerSettings) =>
@@ -719,7 +733,33 @@ export function ServerSettingsScreen() {
 
         {page === "threads" ? (
           <>
-            {choices("defaultThreadEnvMode", m(msg("Default workspace")), WORKSPACE_CHOICES, true)}
+            <GroupedSection
+              title={
+                mixedPlace && !pending
+                  ? `${m(msg("Work in"))} · ${m(msg("Mixed"))}`
+                  : m(msg("Work in"))
+              }
+              {...footerOf(managed("defaultThreadEnvMode"))}
+            >
+              {WORKSPACE_CHOICES.filter(({ value }) => value !== null || !projectSelected).map(
+                ({ value, title, description }) => (
+                  <ChoiceRow
+                    key={String(value)}
+                    title={m(title)}
+                    description={m(description)}
+                    selected={!mixedPlace && placeOf(reference.settings) === value}
+                    disabled={disabledFor("defaultThreadEnvMode")}
+                    onPress={() =>
+                      write(
+                        value === null
+                          ? { defaultThreadEnvMode: null }
+                          : WORK_PLACE_SETTINGS[value],
+                      )
+                    }
+                  />
+                ),
+              )}
+            </GroupedSection>
             {choices("defaultRuntimeMode", m(msg("Default permissions")), RUNTIME_MODE_CHOICES)}
             {choices("responseStreamingMode", m(msg("Response streaming")), STREAMING_CHOICES)}
             {projectSelected ? null : (

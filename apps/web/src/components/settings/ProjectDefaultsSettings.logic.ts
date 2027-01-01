@@ -2,6 +2,7 @@ import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
+import type { WorkPlace } from "@t3tools/shared/projectSettings";
 import { mSource, msg } from "gt-react";
 
 import { resolveEffectiveDefaultModelSelection } from "../../modelSelection";
@@ -64,29 +65,8 @@ function providerNote(entry: ProviderInstanceEntry | undefined, resolve: Message
   return resolve(msg`${{ provider: entry.displayName }} is unavailable.`);
 }
 
-/** The one question behind two settings: where a new chat works. */
-export const WORK_PLACES = {
-  folder: {
-    label: msg("Project folder"),
-    settings: { defaultThreadEnvMode: "local", secondChatOwnCopy: false },
-  },
-  copyWhenTaken: {
-    label: msg("Project folder, a copy when another agent works there"),
-    settings: { defaultThreadEnvMode: "local", secondChatOwnCopy: true },
-  },
-  copy: {
-    label: msg("New folder copy"),
-    settings: { defaultThreadEnvMode: "worktree", secondChatOwnCopy: true },
-  },
-} as const;
-export type WorkPlace = keyof typeof WORK_PLACES;
-
-export const workPlace = (settings: {
-  readonly defaultThreadEnvMode: "local" | "worktree";
-  readonly secondChatOwnCopy: boolean;
-}): WorkPlace =>
-  settings.defaultThreadEnvMode === "worktree"
-    ? "copy"
-    : settings.secondChatOwnCopy
-      ? "copyWhenTaken"
-      : "folder";
+export const WORK_PLACE_LABELS: Record<WorkPlace, string> = {
+  folder: msg("Project folder"),
+  copyWhenTaken: msg("Project folder, a copy when another agent works there"),
+  copy: msg("New folder copy"),
+};
