@@ -259,10 +259,18 @@ final class PullRequestsPage: WorkspacePage {
   }
 
   private func openLinked(_ link: (host: String, repository: String, number: Int), _ project: String) {
+    open(note(link, project))
+  }
+  private func note(_ link: (host: String, repository: String, number: Int), _ project: String) -> String {
     let key = "\(ComputerID.computer(project) ?? ""):\(link.host):\(link.repository)#\(link.number)"
     linked[key] = ["projectId": .string(project), "host": .string(link.host), "repository": .string(link.repository),
       "number": .number(Double(link.number))]
-    open(key)
+    return key
+  }
+
+  /// A view of its own for a pane beside a chat. The page keeps its own tabs.
+  func beside(_ url: String, project: String) -> PullRequestView? {
+    PullRequestQuery.pullRequestURL(url).flatMap { detail(note($0, project)) as? PullRequestView }
   }
   private var linked = [String: [String: JSONValue]]()
 

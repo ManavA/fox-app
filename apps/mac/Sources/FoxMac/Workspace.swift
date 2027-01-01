@@ -274,6 +274,8 @@ final class Workspace: Surface {
   var offeredPullRequests: [String: Set<ChatPullRequestRef>] = [:]
   var externalChatLinkOpen: ((URL) -> Void)?
   var lastProactiveChat: String?
+  var sideChatStarts: [String: Task<Bool, Never>] = [:]
+  var unconfirmedSideChats: [String: String] = [:]
   var proactiveTurnRead: ((String, String) async throws -> CompletedTurnChanges)?
   var proactiveTurnTask: Task<Void, Never>?
   var proactiveTurnSeen: [String: String] = [:]
@@ -1327,6 +1329,7 @@ final class Workspace: Surface {
     askForInterruptedWork()
     defer {
       peek?.refresh()
+      refreshLinkedItems()
       readFrontChat()
       loadProjectPictures()
     }

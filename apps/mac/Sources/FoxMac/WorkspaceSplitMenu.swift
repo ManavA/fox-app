@@ -35,6 +35,11 @@ extension NSMenuItem {
     get { objc_getAssociatedObject(self, &Self.tintKey) as? NSColor }
     set { objc_setAssociatedObject(self, &Self.tintKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
   }
+  /// Quiet words at the right end of a row: a time, an age or a short name.
+  @MainActor var detailWords: String? {
+    get { badge?.stringValue }
+    set { badge = newValue.flatMap { $0.isEmpty ? nil : NSMenuItemBadge(string: $0) } }
+  }
   @MainActor var stateWords: String? {
     get { objc_getAssociatedObject(self, &Self.stateKey) as? String }
     set { objc_setAssociatedObject(self, &Self.stateKey, newValue, .OBJC_ASSOCIATION_COPY_NONATOMIC) }
@@ -54,9 +59,19 @@ enum WorkspaceSplitSurface: String, CaseIterable, Codable {
   case preview = "Preview"
   case output = "Live output"
   case plan = "Plan and tasks"
+  case pullRequest = "Pull request"
+  case linked = "Linked items"
+  case helpers = "Subagents"
 
   /// The word on the screen. The raw value stays as it is in saved layouts.
-  var title: String { self == .ready ? "FoxDB" : self == .preview ? "Browser" : rawValue }
+  var title: String {
+    switch self {
+    case .ready: "FoxDB"
+    case .preview: "Browser"
+    case .helpers: "Helpers"
+    default: rawValue
+    }
+  }
 
   var symbol: String {
     switch self {
@@ -67,6 +82,9 @@ enum WorkspaceSplitSurface: String, CaseIterable, Codable {
     case .preview: "globe"
     case .output: "apple.terminal"
     case .plan: "doc.text"
+    case .pullRequest: "arrow.triangle.pull"
+    case .linked: "link"
+    case .helpers: "person.2"
     }
   }
 }
@@ -550,8 +568,27 @@ extension Workspace {
         return reachable && workspaceCommandOutput != nil
           && (capabilities?.commandOutputStreaming == true || !live)
       case .plan: return reachable && workspacePlan != nil
+      case .pullRequest: return reachable && savedContextChat.flatMap(mainPullRequest) != nil
+      case .linked: return reachable && savedContextChat != nil
+      case .helpers: return reachable && savedContextChat.map { id in shell.chats.contains { $0.parentID == id } } == true
       }
     }
+  }
+
+  private var savedContextChat: String? {
+    guard !standaloneTerminal, let id = contextChat?.id, shell.chats.contains(where: { $0.id == id }) else { return nil }
+    return id
+  }
+  private var standaloneTerminal: Bool { leaves.first?.terminalRef != nil }
+
+  /// What a saved chat can open later, with the reason why not now.
+  private var waitingSplitRows: [(title: String, symbol: String, reason: String)] {
+    guard let chat = savedContextChat else { return [] }
+    let offered = workspaceSplitSurfaces
+    return [(WorkspaceSplitSurface.pullRequest, "No pull request is linked to this chat."), (.helpers, "No helpers yet")]
+      .filter { !offered.contains($0.0) && here.connected }
+      .map { ($0.0.title, $0.0.symbol, NativeStrings.text($0.1)) }
+      + (sideChatRefusal(chat).map { [("Side chat", "bubble.left.and.bubble.right", $0)] } ?? [])
   }
 
   var workspaceQuickActions: [WorkspaceSplitSurface] { quickActions() }
@@ -595,6 +632,25 @@ extension Workspace {
       let item = menu.items.last
       item?.state = isWorkspaceSplitOpen(surface) ? .on : .off
       item?.image = NSImage(systemSymbolName: surface.symbol, accessibilityDescription: nil)?
+        .withSymbolConfiguration(.init(pointSize: 14, weight: .regular))
+    }
+    if let source = savedContextChat, sideChatRefusal(source) == nil {
+      menu.chatAction("Side chat", enabled: leaves.count < Layout.limit) { [weak self] in self?.startSideChat(from: source) }
+      menu.items.last?.image = NSImage(systemSymbolName: "bubble.left.and.bubble.right", accessibilityDescription: nil)?
+        .withSymbolConfiguration(.init(pointSize: 14, weight: .regular))
+    }
+    for side in savedContextChat.map(closedSideChats) ?? [] {
+      menu.chatAction(side.title, enabled: leaves.count < Layout.limit) { [weak self] in
+        self?.showPanel(.chat(side.id), beside: self?.leaves.first { $0.chatID == side.sideChatParentID })
+      }
+      menu.items.last?.detailWords = SourceList.age(side.updatedAt)
+      menu.items.last?.image = NSImage(systemSymbolName: "arrow.turn.down.right", accessibilityDescription: nil)?
+        .withSymbolConfiguration(.init(pointSize: 14, weight: .regular))
+    }
+    for row in waitingSplitRows {
+      menu.chatAction(row.title, enabled: false) {}
+      menu.items.last?.toolTip = row.reason
+      menu.items.last?.image = NSImage(systemSymbolName: row.symbol, accessibilityDescription: nil)?
         .withSymbolConfiguration(.init(pointSize: 14, weight: .regular))
     }
     if case .terminal = leaves.first, allowsWorkspaceOperation("terminal:operate") {
@@ -746,7 +802,7 @@ extension Workspace {
     let ofDraft = draftSurfaces.filter { !offered.contains($0) }
     return (offered + ofDraft).filter(canPresentWorkspaceSurface).map { surface in
       Command(group, surface.title, icon: surface.symbol, searchTerms: "open show pane panel split beside"
-        + (surface == .ready ? " fox ready check callers tests code graph memory decisions index map" : "")) { [weak self] in
+        + (surface == .ready ? " fox ready check callers tests code graph memory decisions index map" : surface == .helpers ? " subagents workers agents group" : surface == .linked || surface == .pullRequest ? " pr issue github link" : "")) { [weak self] in
         guard let self else { return }
         let open = leaves.first { pane in
           switch surface {
@@ -776,6 +832,9 @@ extension Workspace {
     case .preview: showBrowser()
     case .terminal: break
     case .output, .plan: inspectWorkspaceItem(surface)
+    case .pullRequest: showPullRequest()
+    case .linked: showLinkedItems()
+    case .helpers: if let chat = restoringInspector?.chatID ?? contextChat?.id { showSubagents(of: chat) }
     }
   }
 
@@ -919,6 +978,7 @@ final class WorkspaceMenuView: Surface {
       let rowActions = item.representedObject as? WorkspaceMenuRowActions
       row.drop = rowActions?.drop
       row.toolTip = item.toolTip
+      row.setAccessibilityHelp(item.toolTip)
       row.menu = rowActions?.menu ?? item.representedObject as? NSMenu
       row.title = ""
       row.setAccessibilityLabel([item.title, item.stateWords].compactMap { $0 }.joined(separator: ", "))

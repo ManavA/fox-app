@@ -142,6 +142,10 @@ extension Settings {
       \.terminalReadableColors, default: false, resettable: false)
     appearanceToggle(rows, "Cursor trail", "The terminal cursor leaves a short trail when it jumps.",
       \.terminalCursorTrail, default: false)
+    appearanceSlider(rows, "Terminal line height", "Space between the lines.", \.terminalLineHeight, default: 100,
+      values: 100...160, step: 10, unit: "%")
+    appearanceSlider(rows, "Terminal scroll speed", "How far one turn of the wheel or swipe goes.", \.terminalScrollSpeed,
+      default: 100, values: 50...300, step: 25, unit: "%")
     appearanceToggle(rows, "Smooth scrolling", "Scroll terminal history in small steps with a mouse wheel.",
       \.terminalSmoothScroll, default: false)
     appearanceToggle(rows, "Flash copied text", "A band of light passes once over terminal text you copy.",

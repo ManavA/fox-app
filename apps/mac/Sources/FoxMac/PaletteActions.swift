@@ -121,6 +121,12 @@ extension Workspace {
       items.append(zoom)
     }
     items += paneCommands(group)
+    if let side = sideChatCommand(group) { items.append(side) }
+    if leaves.count > 2 {
+      items.append(Command(group, NativeStrings.text("Close other panes"), icon: "xmark.rectangle", searchTerms: "close all panels") {
+        [weak self] in self?.closeOtherPanes()
+      })
+    }
     if selected != nil, leaves.count > 1 || here.permissions.contains("terminal:operate") {
       items.append(Command(group, "Split down", icon: "rectangle.split.1x2") { [weak self] in
         self?.splitPaletteWorkspaceDown()
@@ -199,13 +205,8 @@ extension Workspace {
       })
     }
     if !terminals.isEmpty {
-      items.append(Command(group, "Terminals", icon: "terminal", next: { [weak self] in
-        let items = self?.terminals.map { info in
-          Command("Terminals", info.label, icon: "terminal") { [weak self] in
-            self?.resumeWorkspaceTerminal(chat: info.threadId, terminal: info.terminalId)
-          }
-        } ?? []
-        return Palette.Level(prompt: "Search terminals…", commands: items)
+      items.append(Command(group, "Terminals", icon: "terminal", searchTerms: "blocked working idle done all computers", next: { [weak self] in
+        return Palette.Level(prompt: "Search terminals…", commands: self?.terminalListCommands ?? [])
       }))
     }
     if here.connected, contextChat != nil, hereServer is RemoteServer {
@@ -320,11 +321,6 @@ extension Workspace {
       if let active, contextChat != nil, let app = owner?.root {
         items.append(Command(group, "Project settings", icon: "folder.badge.gearshape") { [weak app] in
           app?.openSettings(.projects, project: active.id)
-        })
-      }
-      if let chat = contextChat, shell.chats.contains(where: { $0.parentID == chat.id }) {
-        items.append(Command(group, "Show helpers", icon: "person.2", searchTerms: "subagents workers agents group") { [weak self] in
-          self?.showSubagents(of: chat.id)
         })
       }
     #endif

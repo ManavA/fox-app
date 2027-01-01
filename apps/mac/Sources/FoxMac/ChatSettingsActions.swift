@@ -219,8 +219,9 @@ extension Workspace {
   @discardableResult
   func showForgeLink(_ url: URL, chat: String) -> Bool {
     let project = shell.chats.first { $0.id == chat }?.projectID
-    guard let reference = forgeTarget(url, projectID: project, projects: shell.projects),
-      let panel = inspector(reference.title, chatID: chat) else { return false }
+    guard let reference = forgeTarget(url, projectID: project, projects: shell.projects) else { return false }
+    if case .pullRequest = reference, showPullRequest(url.absoluteString, chat: chat) { return true }
+    guard let panel = inspector(reference.title, chatID: chat) else { return false }
     configureForgePanel(panel, ref: reference, url: url, reader: panel.remote as? any ChatLinkSourceControl)
     return true
   }
@@ -286,7 +287,15 @@ extension Workspace {
       else { return nil }
       return (url, reference)
     } ?? []
-    if inspector == nil {
+    if inspector == nil, workspaceBesideSurface == nil {
+      // What opens by itself never takes the keys from a message that a person writes.
+      let chosen = selected, keys = window?.firstResponder
+      defer {
+        if let chosen, inspector != nil, leaves.contains(chosen), selected != chosen {
+          focus(chosen)
+          if let keys { window?.makeFirstResponder(keys) }
+        }
+      }
       if activeChildren {
         if offeredChatPanels[chat.id, default: []].insert(.subagents).inserted { showSubagents(of: chat.id) }
       } else {

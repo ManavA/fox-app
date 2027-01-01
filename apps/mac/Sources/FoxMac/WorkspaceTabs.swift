@@ -533,7 +533,7 @@ extension Workspace {
         ?? (panes[pane] ?? parked[pane])?.program
         ?? TerminalRef(chatID: chat, terminalID: id).agent?.rawValue.capitalized
         ?? TerminalRef(chatID: chat, terminalID: id).shellNumber.map { "Terminal \($0)" } ?? "Shell"
-    case .dock(let surface, _): return surface.title
+    case .dock(let surface, _): return NativeStrings.text(surface.title)
     case .web, .browser: return (panes[pane] ?? parked[pane])?.browserTitle ?? "Browser"
     }
   }
@@ -944,6 +944,15 @@ extension Workspace {
     closeTerminalGroup([pane])
   }
 
+  /// Everything beside the chosen pane. Running terminals ask as they do alone.
+  func closeOtherPanes() {
+    guard let selected else { return }
+    let others = leaves.filter { $0 != selected }
+    others.filter { $0.terminalRef == nil }.forEach(closePane)
+    let terminals = others.filter { $0.terminalRef != nil }
+    if !terminals.isEmpty { closeTerminalGroup(terminals) }
+  }
+
   func closeTerminalFromList(_ pane: Pane) {
     closeTerminalGroup([pane])
   }
@@ -1277,7 +1286,7 @@ extension Workspace {
     let menu = NSMenu()
     menu.appearance = appearance
     let pane = tabSubject(id)
-    for action: TabAction in [.rename, .unread, .mute, .detach, .close, .closeOthers, .closeUnused] {
+    for action: TabAction in [.rename, .unread, .mute, .detach, .close, .closeOthers, .closeRight, .closeUnused] {
       if action == .closeUnused && !canPerform(action, on: id) { continue }
       if action == .detach {
         guard let owner else { continue }

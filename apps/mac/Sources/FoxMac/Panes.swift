@@ -156,9 +156,10 @@ final class PaneView: Surface, NSSearchFieldDelegate {
   private var dropAction: ActionButton?
   private var copyDroppedPath: ActionButton?
   private var gridConflict = false
-  private lazy var useMySize = palette?.button("Use my size") { [weak self] in
+  private(set) lazy var sizeNote: TerminalSizeNote? = palette.map { TerminalSizeNote($0) { [weak self] in
+    self?.sizeNote?.failed = false
     (self?.content as? TerminalView)?.useMySize(nil)
-  }
+  } }
   private weak var renameField: WorkspaceNameField?
   private let hints = NSTextField(wrappingLabelWithString: "")
   private(set) var finding = false
@@ -203,9 +204,11 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     term.cursorBlink = prefs.terminalCursorBlink != false
     term.cursorTrail = prefs.terminalCursorTrail == true
     term.smoothScrolling = prefs.terminalSmoothScroll == true
+    term.scrollSpeed = Double(prefs.terminalScrollSpeed ?? 100) / 100
     term.copyFlash = prefs.terminalCopyFlash != false
     term.animates = { [weak term] in term.map { Motion.runs(in: $0) } ?? false }
-    term.setTypography(family: s.terminalFont().fontName, size: Int(s.terminalSize))
+    term.setTypography(family: s.terminalFont().fontName, size: Int(s.terminalSize),
+      lineHeight: prefs.terminalLineHeight ?? 100)
     term.messageSendOnReturn = prefs.sendReturn
     term.messageColors = (s.panel, s.text, s.line, s.muted)
     term.asksPaste { s }
@@ -268,7 +271,11 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     historyScroller.action = #selector(scrollHistory(_:))
     historyScroller.setAccessibilityLabel("Terminal scrollback")
     term.onScrollbackChanged = { [weak self] in self?.updateHistoryScroller() }
-    term.onGridConflict = { [weak self] conflict in self?.gridConflict = conflict; self?.needsLayout = true }
+    term.onGridConflict = { [weak self] conflict in self?.gridConflict = conflict
+      if !conflict { self?.sizeNote?.failed = false }
+      self?.needsLayout = true
+    }
+    term.onSizeRefused = { [weak self] in self?.sizeNote?.failed = true }
     term.onDropStatus = { [weak self, weak term] status, running, path in
       guard let self, let palette else { return }
       dropBanner.isHidden = status == nil
@@ -559,9 +566,10 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     if let terminalEditor { put(terminalEditor, 0, bounds.height - editorHeight, w, editorHeight) }
     put(historyScroller, w - 12, terminalTop, 12, max(0, bounds.height - terminalTop - 2 - editorHeight))
     updateHistoryScroller()
-    if let useMySize {
-      useMySize.isHidden = !gridConflict || (!focused && !hovered) || copying || finding
-      put(useMySize, max(0, w - 102), start + 4, 94, 25)
+    if let sizeNote {
+      sizeNote.isHidden = !gridConflict || copying || finding
+      let wide = sizeNote.width(max(0, w - 24))
+      put(sizeNote, max(0, w - wide - 16), start + 4, wide, 28)
     }
     if !dropBanner.isHidden {
       let width = max(0, w - 16)
@@ -950,6 +958,7 @@ extension Workspace {
       closeTabs([id])
       return
     }
+    discardUnusedSideChat(value)
     let beside = tree.neighbor(of: value)
     let hadFocus = tabs.focused(in: id) == value
     tabs.replace(id, with: beside.map {
@@ -1023,7 +1032,7 @@ extension Workspace {
       host = PaneView(conversation(id), "Chat", s)
     case .dock(let surface, _):
       let content: NSView = mountedInspector(key, surface: surface) ?? s.label(waitingWords(for: key.chatID), -2, s.muted)
-      host = PaneView(content, surface.title, s)
+      host = PaneView(content, NativeStrings.text(surface.title), s)
     case .web, .browser:
       let browser = Browser(s)
       #if FOX_STORE

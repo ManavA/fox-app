@@ -42,6 +42,7 @@ extension Workspace {
     let pane = Pane.dock(surface, chat)
     let panel = Inspector(surface.rawValue, chat, remote, self)
     if surface == .ready { panel.titleLabel.stringValue = surface.title }
+    if surface == .helpers { panel.titleLabel.stringValue = NativeStrings.text(surface.title) }
     panel.dockPane = pane
     pendingInspector = panel
     if restoringInspector == nil {
@@ -206,6 +207,7 @@ final class Inspector: Surface {
   var checkoutStatus: Checkout?
   var refTask: Task<Void, Never>?
   var scopeTask: Task<Void, Never>?
+  private(set) var scopeLists: (turns: NSMenu?, commits: NSMenu?)
   var contextTasks = [String: Task<Void, Never>]()
   lazy var diffNotice = s.label("", -2, s.muted)
   lazy var diffHeader = Surface()
@@ -327,6 +329,14 @@ final class Inspector: Surface {
     status.textColor = s.muted
     status.font = s.font(-2)
     files?.apply(style)
+    (customContent as? LinkedItemsPanel)?.apply(style)
+    if let old = customContent as? PullRequestView, let dockPane, let url = workspace?.tabs.outputItems[dockPane],
+      let next = workspace?.pullRequestView(url, chat: chat)
+    {
+      next.adopt(old)
+      customContent = next
+      next.appeared()
+    }
     if let prefs = workspace?.p { classicPane?.configure(style, prefs) }
     for button in [close, refresh] { button.contentTintColor = s.text }
     refreshInlineDiffStyle()
@@ -678,6 +688,7 @@ final class Inspector: Surface {
     }
     if let content = customContent ?? files {
       put(content, 0, start, w, h - start)
+      for view in [list, detail, controls, status] { view.isHidden = true }
       return
     }
     if let workspaceBody {
@@ -933,10 +944,15 @@ final class Inspector: Surface {
     }
     let turns = NSMenu()
     let commits = NSMenu()
+    scopeLists = (turns, commits)
     for (title, submenu) in [("Turn", turns), ("Commits", commits)] {
-      let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+      let item = NSMenuItem(title: NativeStrings.text(title), action: nil, keyEquivalent: "")
       item.submenu = submenu
       menu.addItem(item)
+    }
+    if changesScope == .commit, let sha = selectedCommit, let page = commitPage(sha) {
+      menu.chatAction("Open commit in browser") { Outside.open(page) }
+      menu.items.last?.detailWords = String(sha.prefix(7))
     }
     guard let remote = remote as? any ChangesReader, !cwd.isEmpty else {
       turns.chatAction("No completed turns yet.", enabled: false) {}
@@ -956,10 +972,12 @@ final class Inspector: Surface {
         turns.removeAllItems()
         for checkpoint in checkpoints {
           guard let ordinal = checkpoint.appRunOrdinal else { continue }
-          turns.chatAction("Turn \(ordinal)") { [weak self] in
+          turns.chatAction(NativeStrings.text("Turn %@").replacingOccurrences(of: "%@", with: "\(ordinal)")) { [weak self] in
             self?.selectedTurn = ordinal
             self?.setScope(.turn)
           }
+          turns.items.last?.detailWords = checkpoint.capturedAt.map(Self.moment)
+          turns.items.last?.state = self?.changesScope == .turn && self?.selectedTurn == ordinal ? .on : .off
         }
         if turns.items.isEmpty { turns.chatAction("No completed turns yet.", enabled: false) {} }
       } catch {
@@ -971,19 +989,50 @@ final class Inspector: Surface {
         let list = try await history
         guard !Task.isCancelled else { return }
         commits.removeAllItems()
-        for commit in list {
-          commits.chatAction(commit.subject) { [weak self] in
+        for commit in list.commits {
+          let subject = commit.subject.count > 64 ? String(commit.subject.prefix(62)) + "…" : commit.subject
+          commits.chatAction(subject) { [weak self] in
             self?.selectedCommit = commit.sha
             self?.selectedCommitTitle = commit.subject
             self?.setScope(.commit)
           }
+          commits.items.last?.detailWords = [commit.committedAt.map(Self.age), String(commit.sha.prefix(7))]
+            .compactMap { $0 }.joined(separator: " · ")
+          commits.items.last?.toolTip = commit.subject
         }
-        if list.isEmpty { commits.chatAction("No commits on this branch.", enabled: false) {} }
+        if list.truncated == true {
+          commits.addItem(.separator())
+          commits.chatAction(said("Showing the latest %1$@ commits", String(list.commits.count)), enabled: false) {}
+        }
+        if list.commits.isEmpty { commits.chatAction("No commits on this branch.", enabled: false) {} }
       } catch {
         commits.removeAllItems()
         commits.chatAction(error.localizedDescription, enabled: false) {}
       }
     }
+  }
+
+  private static func moment(_ text: String) -> String {
+    guard let date = PageText.date(text) else { return "" }
+    return Calendar.current.isDateInToday(date) ? date.formatted(date: .omitted, time: .shortened)
+      : date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
+  }
+  private static func age(_ text: String) -> String { PageText.date(text).map(SourceList.age) ?? "" }
+
+  /// The page of a commit on the host of this project.
+  func commitPage(_ sha: String) -> URL? {
+    guard let workspace, let project = workspace.shell.chats.first(where: { $0.id == chat })?.projectID,
+      let key = workspace.shell.projects.first(where: { $0.id == project })?.repositoryKey else { return nil }
+    let parts = key.split(separator: "/", maxSplits: 1).map(String.init)
+    guard parts.count == 2, parts[1].contains("/") else { return nil }
+    let middle: String
+    switch parts[0] {
+    case "github.com": middle = "commit"
+    case "bitbucket.org": middle = "commits"
+    case _ where parts[0].contains("gitlab"): middle = "-/commit"
+    default: return nil
+    }
+    return webAddress("https://\(key)/\(middle)/\(sha)")
   }
 
   /// The menu bar opens what the arrow of the bottom bar holds.
@@ -992,9 +1041,11 @@ final class Inspector: Surface {
     showLandingChoices(bar.isHidden ? more : bar)
   }
 
-  private func showDiffOptions() {
-    guard let workspace else { return }
+  private func showDiffOptions() { workspace?.showWorkspaceMenu(diffOptions(), at: more, trailing: true, width: 214) }
+
+  func diffOptions() -> NSMenu {
     let menu = NSMenu()
+    guard let workspace else { return menu }
     menu.chatAction(NativeStrings.text("Find in changes")) { [weak self] in self?.showFind() }
     menu.chatAction(NativeStrings.text("Side by side")) { [weak self] in if let self { setSideBySide(!sideBySide) } }
     menu.items.last?.state = sideBySide ? .on : .off
@@ -1033,7 +1084,7 @@ final class Inspector: Surface {
         self?.inlineDiff.setCollapsed(!collapsed)
       }
     }
-    workspace.showWorkspaceMenu(menu, at: more, trailing: true, width: 214)
+    return menu
   }
 
   private func layoutDiff(at y: CGFloat) {

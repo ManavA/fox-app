@@ -20,6 +20,11 @@ import FoxKit
     (server as? RemoteServer).flatMap { pick(known[ObjectIdentifier($0)], favorite: favorite) }
   }
 
+  static func offered(_ server: any ProjectFilesReader) -> [EditorChoice] {
+    ((server as? RemoteServer).flatMap { known[ObjectIdentifier($0)] } ?? [])
+      .filter { $0 != "finder" && $0 != "file-manager" }.map(EditorChoice.init)
+  }
+
   static func ask(_ server: RemoteServer, favorite: String?) async -> EditorChoice? {
     if let offered = try? await server.composerProjectTools().availableEditors { known[ObjectIdentifier(server)] = offered }
     return remembered(server, favorite: favorite)

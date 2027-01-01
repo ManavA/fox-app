@@ -1404,7 +1404,7 @@ final class PullRequestView: PageDetail {
 
   /// The title leaves with the page, the tabs stay.
   @objc private func placeHead() {
-    let gone = body.isHidden ? 0 : min(max(0, body.contentView.bounds.minY + body.contentInsets.top), head.lead(bounds.width))
+    let gone = body.isHidden || state.detail == nil ? 0 : min(max(0, body.contentView.bounds.minY + body.contentInsets.top), head.lead(bounds.width))
     put(head, 0, -gone, bounds.width, head.height(for: bounds.width))
   }
 }

@@ -360,7 +360,7 @@ package struct WorkspaceCapabilities: Decodable, Sendable {
   private let nativeTerminalAgents: [String]?
   package let dshInstalled: Bool?
   package let threadContinueInTerminal: Bool?
-  package let queueJoin, savedPrompts, resultHome, scheduledTaskWhenAsleep, scheduledTaskCheckChoice, samplePlan: Bool?
+  package let queueJoin, savedPrompts, resultHome, scheduledTaskWhenAsleep, scheduledTaskCheckChoice, samplePlan, sideChats, threadPullRequestWatch: Bool?
   package var terminalAgents: Set<NativeAgent> {
     Set((nativeTerminalAgents ?? []).compactMap(NativeAgent.init(rawValue:)))
   }

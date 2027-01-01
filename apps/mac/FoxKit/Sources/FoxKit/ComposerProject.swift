@@ -285,6 +285,10 @@ extension SidebarPullRequest {
     package let isDraft: Bool?
     package let mergeability, checksState, reviewDecision: String?
     package let rebaseRequired: Bool?
+    package var title: String? = nil
+    package var headBranch: String? = nil
+    package var baseBranch: String? = nil
+    package var updatedAt: String? = nil
   }
   package var readyToMerge: Bool {
     guard let snapshot else { return false }

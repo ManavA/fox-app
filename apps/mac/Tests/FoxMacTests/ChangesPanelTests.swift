@@ -201,7 +201,7 @@ private actor ChangesReviewFixture: ChangesReader {
   }
   func asset(_ resource: [String: String]) async throws -> Data { try await server.asset(resource) }
 
-  func reviewCommits(cwd: String, base: String?) async throws -> [ReviewCommit] { [] }
+  func reviewCommits(cwd: String, base: String?) async throws -> ReviewCommitList { .init(commits: []) }
 
   func reviewPatch(cwd: String, base: String?, commit: String?, workingTree: Bool,
     ignoreWhitespace: Bool) async throws -> ReviewPatchSource?
