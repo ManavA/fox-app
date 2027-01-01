@@ -93295,6 +93295,70 @@
           }
         }
       }
+    },
+    "Press “Search” and type a word from a chat. Press ⌘K to find settings and guide pages.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drücke auf „Suchen“ und gib ein Wort aus einem Chat ein. Mit ⌘K findest du Einstellungen und Seiten der Anleitung."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pulsa «Buscar» y escribe una palabra de un chat. Pulsa ⌘K para encontrar ajustes y páginas de la guía."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appuyez sur « Rechercher » et saisissez un mot du chat. Appuyez sur ⌘K pour trouver des réglages et des pages du guide."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「検索」を押して、チャット内の言葉を入力します。設定やガイドのページを探すには ⌘K を押します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "‘검색’을 누르고 채팅에 나온 단어를 입력하세요. 설정과 안내 페이지는 ⌘K를 눌러 찾을 수 있습니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Naciśnij „Szukaj” i wpisz słowo z czatu. Naciśnij ⌘K, aby znaleźć ustawienia i strony przewodnika."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pressione “Buscar” e digite uma palavra da conversa. Pressione ⌘K para encontrar ajustes e páginas do guia."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нажмите «Поиск» и введите слово из чата. Чтобы найти настройки и страницы справки, нажмите ⌘K."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tryck på ”Sök” och skriv ett ord från en chatt. Tryck på ⌘K för att hitta inställningar och sidor i guiden."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按“搜索”，输入聊天中的词。按 ⌘K 查找设置和指南页面。"
+          }
+        }
+      }
     }
 
   },

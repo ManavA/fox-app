@@ -1,7 +1,7 @@
 import Foundation
 
 extension Tour {
-  static let find = TourStep("Press \"Search\" and type what you want, for example \"text size\". It finds chats, settings and pages of the guide.", .search)
+  static let find = TourStep("Press “Search” and type a word from a chat. Press ⌘K to find settings and guide pages.", .search)
   static let end = TourStep("Write your own task here. Or press “%1$@” to look at the rest.", .end, names: ["See what else Fox can do"])
   private static let agent = "For your own work: an agent that is set up."
   private static let connected = "For your own work: a computer with Fox that is connected."

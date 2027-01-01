@@ -319,6 +319,17 @@ private struct WorkTerminal: TerminalSession {
           try await Task.sleep(for: .milliseconds(300))
         }
 
+        if wants("tour-find") {
+          let (app, window) = try stage()
+          defer { window.close() }
+          let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
+          let tour = Tour(app, defaults)
+          tour.progress.walk = .changes
+          tour.walkOn()
+          for _ in 0..<4 { tour.guide?.tick(); app.workspace.layoutSubtreeIfNeeded() }
+          try await shot("tour-find", app.workspace)
+          tour.escape()
+        }
         if wants("tour-start") {
           let (app, window) = try stage()
           defer { window.close() }

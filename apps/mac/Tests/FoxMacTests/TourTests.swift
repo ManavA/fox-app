@@ -37,6 +37,10 @@ import Testing
     }
   }
 
+  @Test func searchWalkthroughNamesBothSearches() {
+    #expect(Tour.find.text == "Press “Search” and type a word from a chat. Press ⌘K to find settings and guide pages.")
+  }
+
   private let everything = Set(TourCard.Offer.allCases)
   private func defaults() throws -> UserDefaults { try #require(UserDefaults(suiteName: "tour-" + UUID().uuidString)) }
   private func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
