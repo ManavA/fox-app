@@ -12,6 +12,11 @@ actor SamplePages: PagesHost {
   var empty = false
   var guide = false
   var kept: String?
+  private(set) var held = Set<String>()
+  var head = "aaaaaaaa1111"
+  func hold(_ methods: Set<String>) { held = methods }
+  func push(_ sha: String) { head = sha }
+  private func wait(_ method: String) async throws { while held.contains(method) { try await Task.sleep(for: .milliseconds(10)) } }
   var localFiles = [".env", "data/", "tools/local.db"]
   let lines: Int
 
@@ -27,11 +32,12 @@ actor SamplePages: PagesHost {
 
   func page<T: Decodable & Sendable>(_ method: String, _ input: [String: JSONValue]) async throws -> T {
     log.append((method, input))
+    try await wait(method)
     if let words = refusals[method] { throw FoxClientError.rejected(words) }
     let answer: Any = switch method {
     case "pullRequests.list": Self.pulls(pulls)
     case "pullRequests.listStats": ["stats": [Any]()]
-    case "pullRequests.detail": Self.pull(input["number"])
+    case "pullRequests.detail": Self.pull(input["number"]).merging(["headSha": head]) { $1 }
     case "pullRequests.activity": Self.activity()
     case "pullRequests.diff": ["patch": Self.patch(lines), "truncated": false, "nextCursor": NSNull()]
     case "pullRequests.filesViewed": ["files": [["path": "docs/old.md", "state": "viewed"]], "truncated": false]

@@ -140,4 +140,66 @@ import Testing
     try await ChangesBarTests.settle { panel.reviewComments.count == 1 }
     #expect(panel.reviewComments.first?.terminalContext?.text == "Why?")
   }
+
+  private func view(_ app: Application) -> PullRequestView? {
+    (app.workspace.page as? PullRequestsPage)?.details.first?.view as? PullRequestView
+  }
+  private func changeTheme(_ app: Application) {
+    var preferences = app.workspace.p
+    preferences.mode = preferences.mode == .light ? .dark : .light
+    app.workspace.apply(preferences)
+  }
+  private func reviewed(_ stage: (Application, Inspector, SamplePages)) async throws -> PullRequestView {
+    try Self.comment(stage.1, 11...11, "Sort by name.")
+    stage.1.addCommentsToReview()
+    try await ChangesBarTests.settle { self.view(stage.0)?.state.pending.count == 1 && self.view(stage.0)?.diff != nil }
+    return try #require(view(stage.0))
+  }
+
+  @Test func typedWordsStayWhenTheThemeChanges() async throws {
+    let stage = try await Self.stage()
+    defer { stage.0.main.close() }
+    let first = try await reviewed(stage)
+    let editor = try #require(first.state.editors["review"])
+    editor.text.string = "A long summary"
+    editor.text.didChangeText()
+    changeTheme(stage.0)
+    changeTheme(stage.0)
+    let after = try #require(view(stage.0))
+    #expect(after !== first && after.state.editors["review"]?.text.string == "A long summary")
+  }
+
+  @Test func onlyTheSentCommentsLeaveAndNothingGoesOutTwice() async throws {
+    let stage = try await Self.stage()
+    defer { stage.0.main.close() }
+    let first = try await reviewed(stage), host = stage.2
+    await host.hold(["pullRequests.submitReview"])
+    let sending = Task { try await first.submitReview("Good.") }
+    try await ChangesBarTests.settle { first.state.editors["review"] != nil }
+    try await Task.sleep(for: .milliseconds(50))
+    changeTheme(stage.0)
+    let after = try #require(view(stage.0))
+    #expect(after.remark("src/legend.ts", false, [.init(kind: "+", old: nil, new: 12, text: "x")], "One more"))
+    let again = Task { (try? await after.submitReview("Good.")) != nil }
+    try await Task.sleep(for: .milliseconds(50))
+    await host.hold([])
+    #expect(await again.value == false)
+    try await sending.value
+    #expect(after.state.pending.map(\.body) == ["One more"] && after.state.reviewing)
+    #expect(await host.calls("pullRequests.submitReview").count == 1)
+  }
+
+  @Test func aLoadThatTheThemeEndedLeavesNoError() async throws {
+    let stage = try await Self.stage()
+    defer { stage.0.main.close() }
+    let first = try await reviewed(stage), host = stage.2
+    await host.hold(["pullRequests.detail", "pullRequests.activity"])
+    first.load()
+    try await Task.sleep(for: .milliseconds(50))
+    changeTheme(stage.0)
+    try await Task.sleep(for: .milliseconds(100))
+    let after = try #require(view(stage.0))
+    #expect(after.state.problem == nil && after.state.problems["activity"] == nil)
+    await host.hold([])
+  }
 }
