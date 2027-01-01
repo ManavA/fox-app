@@ -800,7 +800,7 @@ export function EnvironmentProviderSettings({
             <div className="min-h-0 border-b border-border/60 @min-[48rem]/providers:border-r @min-[48rem]/providers:border-b-0">
               <ScrollArea scrollFade chainVerticalScroll hideScrollbars radius="none">
                 <nav
-                  aria-label={gt`Providers`}
+                  aria-label={gt`Agents & accounts`}
                   className="flex w-max gap-0.5 p-1.5 @min-[48rem]/providers:w-full @min-[48rem]/providers:flex-col"
                 >
                   {rows.map(renderRow)}
@@ -1222,9 +1222,8 @@ function ProviderInstanceEntry({
         enabled={enabled}
         readOnly={readOnly}
       />
-    ) : readOnly ? (
-      keyRow
-    ) : liveProvider?.setup?.canInstall &&
+    ) : !readOnly &&
+      liveProvider?.setup?.canInstall &&
       // OpenCode has no account row, and its guided setup also installs it.
       !(
         driver === "opencode" &&
@@ -1235,7 +1234,7 @@ function ProviderInstanceEntry({
     ) : keyRow ? (
       keyRow
     ) : liveProvider &&
-      canManageProviderAccount(liveProvider) &&
+      (canManageProviderAccount(liveProvider) || liveProvider.auth.status !== "unknown") &&
       // While Grok Build is off, its guided row has the button that turns it on and signs in.
       !(isDefault && isBundledAgent(driver) && !enabled) ? (
       <ProviderAuthenticationSection

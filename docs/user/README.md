@@ -35,7 +35,7 @@ Fox is open source. It gives the coding agents already installed on your compute
 ## Quickstart
 
 1. **Install Fox** on the computer where your agents will run ([Install Fox](./install.md)).
-2. **Set up at least one agent** via the [Welcome page](./welcome-page.md) or **Settings → Providers** (for example, `claude auth login` or `codex login`).
+2. **Set up at least one agent** via the [Welcome page](./welcome-page.md) or **Settings → Agents & accounts** (for example, `claude auth login` or `codex login`).
 3. **Open or clone a project** and start a chat ([Working with chats](./thread-sidebar.md)).
 4. **Optional — connect your phone or another computer**: Run `fox-app up` on the host or enable **T3 Connect** in **Settings → Sharing & access** ([Remote access](./remote-access.md)).
 
@@ -98,7 +98,7 @@ Fox is open source. It gives the coding agents already installed on your compute
 - [Keybindings](./keybindings.md) — Shortcuts, `keybindings.json` syntax, `when` conditions, and hardware keyboards.
 - [Keyboard focus](./keyboard-focus.md) — Full keyboard workspace navigation (`F6`, sidebar, and settings).
 
-### Providers
+### Agents & accounts
 
 - [Codex](./providers-codex.md) — ChatGPT sign-in, multiple CLI accounts, image generation, async questions, Daybreak.
 - [Claude](./providers-claude.md) — Multi-account `CLAUDE_CONFIG_DIR`, idle compaction, skills, MCP OAuth, Claude in Chrome, OpenRouter, DeepSeek models.

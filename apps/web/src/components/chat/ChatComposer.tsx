@@ -336,7 +336,7 @@ import { ArrowRightIcon, BuildingIcon, PlayIcon, ReplyIcon } from "lucide-react"
 import { useNavigate } from "@tanstack/react-router";
 import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
 import { openAssistantCitation, sideChatParentId } from "../../lib/assistantCitationNavigation";
-import { Button } from "../ui/button";
+import { Button, InlineButton } from "../ui/button";
 import { closeOpenPopups } from "../ui/open-popups";
 import { Spinner } from "../ui/spinner";
 import { useManagedPolicy } from "../../state/managedPolicy";
@@ -1369,11 +1369,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     selectedProviderEntry === undefined && multipleModelSelections === null;
   const providerCatalogPending = noProviderAvailable && !providerCatalogKnown;
   const showProviderUnavailable = noProviderAvailable && !providerCatalogPending;
-  const providerSetupInstanceId = noProviderAvailable
-    ? lockedProvider === null
-      ? undefined
-      : (unavailableProviderInstanceId ?? undefined)
-    : undefined;
+  const providerSetupInstanceId =
+    noProviderAvailable &&
+    (lockedProvider !== null ||
+      providerStatuses.some(
+        (provider) =>
+          provider.instanceId === unavailableProviderInstanceId &&
+          provider.auth.status === "unauthenticated",
+      ))
+      ? (unavailableProviderInstanceId ?? undefined)
+      : undefined;
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   // One object per open, so a late close from an earlier wizard cannot clear a newer one.
   const [addProviderRequest, setAddProviderRequest] = useState<{
@@ -6100,6 +6105,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             <ComposerPromptLengthValidation
               message={providerInputSubmissionError?.message ?? composerSubmissionError}
             />
+            {!isComposerCollapsedMobile &&
+            multipleModelSelections === null &&
+            providerSendBlockReason !== null &&
+            selectedProviderStatus?.auth.status === "unauthenticated" ? (
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 px-3 pb-1 text-xs text-muted-foreground">
+                <span>{providerSendBlockReason}</span>
+                <InlineButton
+                  onClick={() => onOpenProviderSetup(selectedProviderStatus.instanceId)}
+                >
+                  <T>Open agent settings</T>
+                </InlineButton>
+              </div>
+            ) : null}
 
             {isComposerCollapsedMobile &&
             speechInput.state.phase === "idle" &&

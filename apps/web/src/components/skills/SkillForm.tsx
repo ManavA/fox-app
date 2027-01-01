@@ -89,7 +89,7 @@ export function SkillForm({ environmentId, draft, editing, project, onClose }: S
         toastManager.add({
           type: "success",
           title: gt`Skill saved`,
-          description: gt`Agents find it in new chats. Edit or remove it in Settings, Providers.`,
+          description: gt`Agents find it in new chats. Edit or remove it in Settings → Agents & accounts.`,
         });
         onClose();
     }

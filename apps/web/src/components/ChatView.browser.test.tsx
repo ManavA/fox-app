@@ -1546,6 +1546,54 @@ it("configures a race from the model picker with an effort for each selected mod
   await expect.element(page.getByText("Race: GPT-5.4, GPT-5.5")).toBeVisible();
 });
 
+it("opens the signed-out agent from its chat notice", async () => {
+  const thread = threadWithHistory("signed-out-agent", 1);
+  using _environment = installFakeEnvironment([thread], {
+    providers: [
+      {
+        ...CODEX_PROVIDER,
+        status: "error",
+        auth: { status: "unauthenticated" },
+        setup: { canInstall: false, canAuthenticate: true },
+      },
+    ],
+  });
+  await using app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const notice = page.getByRole("status").filter({ hasText: /Codex is not signed in/ });
+  await expect.element(notice).toBeVisible();
+  await notice.getByRole("button", { name: "Open agent settings", exact: true }).click();
+  await expect
+    .poll(() => app.router.state.location)
+    .toMatchObject({
+      pathname: "/settings/providers",
+      search: { environmentId: ENVIRONMENT_ID, instanceId: CODEX_PROVIDER.instanceId },
+    });
+});
+
+it("opens the matching agent from a signed-out model picker result", async () => {
+  const thread = threadWithHistory("model-agent-sign-in", 0);
+  using _environment = installFakeEnvironment([thread], {
+    providers: [
+      CODEX_PROVIDER,
+      { ...CLAUDE_PROVIDER, status: "error", auth: { status: "unauthenticated" }, models: [] },
+    ],
+  });
+  await using app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const trigger = document.querySelector<HTMLElement>("[data-chat-provider-model-picker]");
+  if (!trigger) throw new Error("composer model picker trigger missing");
+  await userEvent.click(trigger);
+  const picker = page.getByRole("dialog", { name: "Choose model" });
+  await userEvent.type(picker.getByPlaceholder("Search models..."), "Claude");
+  await expect.element(picker.getByText(/^Sign in to Claude/)).toBeVisible();
+  await picker.getByRole("button", { name: "Open agent settings", exact: true }).click();
+  await expect
+    .poll(() => app.router.state.location)
+    .toMatchObject({
+      pathname: "/settings/providers",
+      search: { environmentId: ENVIRONMENT_ID, instanceId: CLAUDE_PROVIDER.instanceId },
+    });
+});
+
 it("the race picker lists an agent that is not ready, and opens its settings", async () => {
   const thread = threadWithHistory("race-unready", 1);
   using _environment = installFakeEnvironment([thread], {

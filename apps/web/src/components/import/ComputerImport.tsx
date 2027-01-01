@@ -252,7 +252,7 @@ export function ComputerImport({
       <DialogPanel>
         {sourceCount === 0 ? (
           <p className="text-sm text-muted-foreground">
-            <T>Turn on Codex or Claude Code in Settings, under Providers, to import from it.</T>
+            <T>Turn on Codex or Claude Code in Settings → Agents & accounts to import from it.</T>
           </p>
         ) : (
           <>

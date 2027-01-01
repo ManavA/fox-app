@@ -4,7 +4,7 @@ Fox runs OpenAI's Codex CLI on your computer and uses the CLI's own sign-in.
 
 ## Set up Codex
 
-Click **Set up** next to Codex on the Welcome page, or select Codex in **Settings → Providers** and choose **Sign in**. Fox installs the Codex CLI if it is missing, then signs you in.
+Click **Set up** next to Codex on the Welcome page, or select Codex in **Settings → Agents & accounts** and choose **Sign in**. Fox installs the Codex CLI if it is missing, then signs you in.
 
 - **Same computer**: OpenAI's sign-in page opens in your browser. Sign in with your ChatGPT account and Fox updates.
 - **Another device**: Fox shows a code. Open the link, enter the code, and sign in. The first time, turn on device code sign-in in your ChatGPT security settings.
@@ -27,7 +27,7 @@ CODEX_HOME=~/.codex_personal codex login
 | Codex Work     | `~/.codex`    | _(leave empty)_     |
 | Codex Personal | `~/.codex`    | `~/.codex_personal` |
 
-![Settings → Providers with a Codex instance selected; its Config folder and Account folder fields are highlighted](./images/provider-instance-card.webp)
+![Settings → Agents & accounts with a Codex instance selected; its Config folder and Account folder fields are highlighted](./images/provider-instance-card.webp)
 
 - Both instances must share the same **Config folder**. Keep the account folder fresh—don't copy your full Codex home into it.
 - The second account needs file-based credential storage (`auth.json`); see [OpenAI's credential storage guide](https://learn.chatgpt.com/docs/auth#credential-storage).
@@ -39,14 +39,14 @@ To switch accounts mid-chat, pick another compatible Codex instance sharing the 
 
 Use the Codex CLI sign-in above for a better experience. It gives you Fast and Ultrafast speeds, image generation, audio input on models that support audio, Codex subagents, and your 5-hour and weekly usage limits in Fox, all with your same ChatGPT subscription. A ChatGPT account connection runs Fox's own copy of Codex without those features. Connections you made earlier keep working.
 
-To move a connection to the Codex CLI on web or desktop, open it in **Settings → Providers** and choose **Switch** under **Switch to Codex CLI**:
+To move a connection to the Codex CLI on web or desktop, open it in **Settings → Agents & accounts** and choose **Switch** under **Switch to Codex CLI**:
 
 - Finish running chats first. Switching stops them, keeps chat history, and continues each chat in a new session from a summary.
 - The main Codex provider uses the Codex CLI sign-in on that computer. It may be a different account or an API key, so check the account on the page before you start a turn. If the CLI is missing or signed out, install it and sign in on the same page.
 - Other connections keep their own account folder and CLI sign-in.
 - Choose **Switch back** on the same page to return to the ChatGPT connection.
 
-To add a connection anyway, open **Settings → Providers → Add provider → Codex** and choose **Connect a ChatGPT account instead**. On mobile, choose **ChatGPT** in **Add provider**.
+To add a connection anyway, open **Settings → Agents & accounts → Add provider → Codex** and choose **Connect a ChatGPT account instead**. On mobile, choose **ChatGPT** in **Add provider**.
 
 - **Usage limits**: **Manage usage** opens shared usage and credits in ChatGPT.
 - **Remote sign-in**: If sign-in doesn't return automatically, paste the full `localhost` redirect URL into the sign-in panel.

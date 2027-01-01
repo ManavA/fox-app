@@ -2688,7 +2688,7 @@ export function ThreadsSettingsPanel() {
           serverScoped
           settingKeys={["textGenerationModelSelection"]}
           {...setting("text-generation-model")}
-          description={gt`For chat titles and other generated text. Source control has its own setting. Text generators from Providers also appear here.`}
+          description={gt`For chat titles and other generated text. Source control has its own setting. Text generators from Agents & accounts also appear here.`}
           resetAction={
             hasServerTargets && isTextGenerationModelDirty ? (
               <SettingResetButton

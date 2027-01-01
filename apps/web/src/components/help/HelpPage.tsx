@@ -63,7 +63,7 @@ export default function HelpPage({
               <li key={entry.id}>
                 {query.trim() === "" && entry.part && entry.part !== rows[index - 1]?.page.part ? (
                   <p className="px-2 pt-4 pb-1 text-xs font-medium text-muted-foreground">
-                    {entry.part}
+                    {entry.part === "Agents & accounts" ? gt`Agents & accounts` : entry.part}
                   </p>
                 ) : null}
                 <button

@@ -1,4 +1,5 @@
 import { createContext, use, type ComponentProps, type ReactNode } from "react";
+import { useGT } from "gt-react";
 
 import { createMarkdownRenderer } from "../chat/markdownRenderer";
 import { FILE_MARKDOWN } from "../../markdown/wordsHast";
@@ -62,10 +63,14 @@ const renderer = createMarkdownRenderer({
 });
 
 export function HelpText({ text, onOpen }: { readonly text: string; readonly onOpen: OpenPage }) {
+  const gt = useGT();
+  const localizedText = text
+    .replaceAll("Settings → Agents & accounts", () => `${gt`Settings`} → ${gt`Agents & accounts`}`)
+    .replaceAll("**Agents & accounts**", () => `**${gt`Agents & accounts`}**`);
   return (
     <OpenPageContext value={onOpen}>
       <div className="chat-markdown w-full min-w-0 text-sm leading-relaxed text-foreground/90">
-        {renderer.element(renderer.parse(text))}
+        {renderer.element(renderer.parse(localizedText))}
       </div>
     </OpenPageContext>
   );

@@ -40,7 +40,7 @@ Every step on the computer or in a browser says what was done and where, for exa
 
 Show Fox a task once on a Mac, and Fox can repeat it.
 
-1. Choose **Teach a task** in **Settings → Providers → Saved skills**, or in the command palette. It is there in the Fox desktop app on a Mac.
+1. Choose **Teach a task** in **Settings → Agents & accounts → Saved skills**, or in the command palette. It is there in the Fox desktop app on a Mac.
 2. Do the task as you always do. A sign on the screen and in the menu bar says that Fox is recording, with **Pause** and **Stop**. A line at the top of Fox has both too. **Ctrl+Shift+Esc** also stops it. You can take as long as you want.
 3. Read the steps. Change what a step writes, move or delete steps, or turn on **Ask me first**. Dates, file names and lists that Fox found stand under **Changes each time**. Press **Changes each time** in any other step that writes a text to make it a value too.
 4. Press **Try it**. Fox waits before each step. A line at the top of Fox shows the step, with **Do this step** and **Stop**.

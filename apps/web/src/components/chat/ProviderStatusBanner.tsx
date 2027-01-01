@@ -139,9 +139,7 @@ export function getProviderStatusMessage(
   }
   if (status.auth.status === "unauthenticated") {
     if (hasProviderSetup(status)) {
-      return status.driver === "antigravity"
-        ? resolve(msg("Open provider setup to sign in with Google."))
-        : resolve(msg("Open provider setup to sign in."));
+      return resolve(msg("Sign in to use it here."));
     }
     return resolve(msg("Sign in via the CLI to authenticate again."));
   }
@@ -194,8 +192,14 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
 
   const providerName = status.displayName?.trim() || formatProviderDriverKindLabel(status.driver);
   const setup = canManageProviders ? welcomeSetupFor(status) : null;
-  // Welcome sets up only its first-class rows; another instance opens its own provider settings.
-  const openSetup = () => {
+  const isSignedOut = status.auth.status === "unauthenticated";
+  const openAgentSettings = () => {
+    void navigate({
+      to: "/settings/providers",
+      search: { environmentId, instanceId: status.instanceId },
+    });
+  };
+  const openInstall = () => {
     const policy = appAtomRegistry.get(
       serverEnvironment.configValueAtom(environmentId),
     )?.managedPolicy;
@@ -210,10 +214,10 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
         hash: `agents:${environmentId}`,
       });
     } else {
-      void navigate({ to: "/settings/providers", search: { environmentId, instanceId } });
+      openAgentSettings();
     }
   };
-  if (setup !== null) {
+  if (setup !== null || (status.installed && isSignedOut)) {
     const computer =
       environments.find((environment) => environment.environmentId === environmentId)?.label ??
       gt`this computer`;
@@ -231,10 +235,14 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
               <span>
                 {setup === "install"
                   ? gt`Install it and sign in. It takes about a minute.`
-                  : gt`Sign in to use it here.`}
+                  : setup === "signIn"
+                    ? gt`Sign in to use it here.`
+                    : getProviderStatusMessage(status, messages)}
               </span>
-              <Button size="xs" onClick={openSetup}>
-                {gt`Set up ${{ provider: providerName }}`}
+              <Button size="xs" onClick={setup === "install" ? openInstall : openAgentSettings}>
+                {setup === "install"
+                  ? gt`Set up ${{ provider: providerName }}`
+                  : gt`Open agent settings`}
               </Button>
             </div>
           </AlertDescription>
@@ -252,7 +260,7 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
       </div>
     );
   }
-  const isUnauthenticated = status.status === "error" && status.auth.status === "unauthenticated";
+  const isUnauthenticated = status.status === "error" && isSignedOut;
   const incompatible = getIncompatibleVersion(status);
   const title = isUnauthenticated
     ? gt`${{ provider: providerName }} is unauthenticated`
@@ -285,7 +293,11 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
               {message}
             </SharedTooltipTrigger>
             <div className="flex flex-wrap items-center justify-end gap-3">
-              {onOpenProviderSetup && hasProviderSetup(status) ? (
+              {isSignedOut ? (
+                <InlineButton onClick={openAgentSettings}>
+                  <T>Open agent settings</T>
+                </InlineButton>
+              ) : onOpenProviderSetup && hasProviderSetup(status) ? (
                 <InlineButton onClick={() => onOpenProviderSetup(status.instanceId)}>
                   <T>Open provider setup</T>
                 </InlineButton>

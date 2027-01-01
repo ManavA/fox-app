@@ -23,6 +23,7 @@ import { CheckIcon, CopyIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { isWebUrl } from "@t3tools/shared/url";
+import { useBroadcastModeEnabled } from "../../hooks/useBroadcastMode";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { ensureLocalApi } from "../../localApi";
 import { cn } from "../../lib/utils";
@@ -53,6 +54,8 @@ import { waitForQuerySettled } from "../../state/waitForQuerySettled";
 import { CommandBlock } from "../CommandBlock";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import {
+  AccountEmail,
+  ProviderAuthenticationSection,
   ProviderAuthCredentialsForm,
   ProviderAuthPlaintextChoice,
 } from "../settings/ProviderAuthenticationSection";
@@ -158,14 +161,13 @@ export function useWelcomeSetup({
   environmentId,
   setupModeLocked,
   turnOn,
-  finished,
+  shouldDropFromQueue,
   onCancel,
 }: {
   readonly environmentId: EnvironmentId;
   readonly setupModeLocked: (provider: ServerProvider) => boolean;
   readonly turnOn: (provider: ServerProvider) => Promise<boolean>;
-  // Whether the agent's setup is done, which drops it from the queue.
-  readonly finished: (instanceId: ProviderInstanceId) => boolean;
+  readonly shouldDropFromQueue: (instanceId: ProviderInstanceId) => boolean;
   readonly onCancel: (instanceId: ProviderInstanceId) => void;
 }) {
   const m = useMessages();
@@ -176,8 +178,9 @@ export function useWelcomeSetup({
   const cancelAuth = useAtomCommand(serverEnvironment.cancelProviderAuth, QUIET);
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, QUIET);
   const [queue, setQueue] = useState<ReadonlyArray<ProviderInstanceId>>([]);
-  // A finished agent leaves the queue, so a later status change offers Set up instead of reopening it.
-  if (queue.some(finished)) setQueue(queue.filter((id) => !finished(id)));
+  if (queue.some(shouldDropFromQueue)) {
+    setQueue(queue.filter((id) => !shouldDropFromQueue(id)));
+  }
   const [preparing, setPreparing] = useState<ReadonlySet<ProviderInstanceId>>(() => new Set());
   const [startingSignIn, setStartingSignIn] = useState<ReadonlySet<ProviderInstanceId>>(
     () => new Set(),
@@ -380,6 +383,14 @@ export function useWelcomeSetup({
     for (const id of instanceIds) runPrepare(id);
   };
 
+  const openAccount = (instanceId: ProviderInstanceId) =>
+    setQueue((current) => [instanceId, ...current.filter((id) => id !== instanceId)]);
+
+  const nextAgent = (instanceId: ProviderInstanceId) => {
+    setQueue((current) => current.filter((id) => id !== instanceId));
+    onCancel(instanceId);
+  };
+
   /** Tries the install again after it failed or stopped. */
   const retryInstall = (instanceId: ProviderInstanceId) => runPrepare(instanceId);
 
@@ -501,6 +512,8 @@ export function useWelcomeSetup({
     installErrors,
     methods,
     start,
+    openAccount,
+    nextAgent,
     cancel,
     retryInstall,
     beginSignIn,
@@ -580,13 +593,25 @@ export function SetupAgentRow({
   const state = welcomeAgentState(provider, settings);
   const note = welcomeAgentNote(provider.driver);
   const bundled = isBundledAgent(provider.driver);
+  const broadcasting = useBroadcastModeEnabled();
+  const [observedFlow, setObservedFlow] = useState<string | null>(null);
+  const activeFlow = open && isAuthRunning(auth) ? (auth?.flowId ?? null) : null;
+  if ((activeFlow !== null && activeFlow !== observedFlow) || (!open && observedFlow !== null)) {
+    setObservedFlow(activeFlow);
+  }
+  const justSignedIn =
+    open && observedFlow !== null && auth?.flowId === observedFlow && auth.phase === "succeeded";
+  const signedIn = provider.enabled && (provider.auth.status === "authenticated" || justSignedIn);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const showAccount = open && (accountOpen || signedIn);
+  if (showAccount !== accountOpen) setAccountOpen(showAccount);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the server's sign-in flow when its step becomes current, so the vendor's link is ready before the user presses Open
   useEffect(() => {
-    if (open && phase === "signIn" && authQuery.isSuccess && !isAuthRunning(auth)) {
+    if (open && !showAccount && phase === "signIn" && authQuery.isSuccess && !isAuthRunning(auth)) {
       setup.beginSignIn(provider);
     }
-  }, [open, phase, authQuery.isSuccess, auth, setup, provider]);
+  }, [open, phase, authQuery.isSuccess, auth, setup, provider, showAccount]);
 
   if (!open) {
     const installing = isInstallRunning(install);
@@ -594,47 +619,94 @@ export function SetupAgentRow({
       phase === "signIn" || phase === "terminalSignIn"
         ? gt`Installed · up next`
         : gt({ context: "agent setup status" })`Up next`;
-    const detail =
-      state === "ready" ? (
-        provider.auth.label
-      ) : installing ? (
-        <InstallProgressText install={install} />
-      ) : phase === "done" ? (
-        (provider.compatibilityAdvisory?.message ??
-        provider.unavailableReason ??
-        provider.message ??
-        null)
-      ) : phase === "wait" ? (
-        gt`Checking…`
-      ) : waiting ? (
-        installedLine
-      ) : (
-        ((state === "attention" && !isBrokenVersion(provider) ? provider.message : null) ??
-        (note === null ? gt`Not set up` : messages(note)))
-      );
-    const trailing =
-      state === "ready" ? (
-        <ReadyMark />
-      ) : waiting ? null : phase === "done" ? (
-        settingsLink(
-          provider.installed && provider.compatibilityAdvisory?.status === "broken"
-            ? gt({ context: "verb, updates an agent CLI" })`Update`
-            : gt`Details`,
-        )
-      ) : phase === "wait" ? null : (
-        <Button
-          size="xs"
-          variant={primary ? "default" : "outline"}
-          aria-label={bundled ? gt`Sign in to ${{ agent: name }}` : gt`Set up ${{ agent: name }}`}
-          disabled={!canSetUp}
-          onClick={() => setup.start([instanceId])}
-        >
-          {bundled ? gt`Sign in` : <T>Set up</T>}
-        </Button>
-      );
+    const detail = signedIn ? (
+      <>
+        <T>Signed in</T>
+        {provider.auth.label ? <> · {provider.auth.label}</> : null}
+        {provider.auth.email && !broadcasting ? (
+          <>
+            {" · "}
+            <AccountEmail email={provider.auth.email} />
+          </>
+        ) : null}
+      </>
+    ) : state === "ready" ? (
+      provider.auth.label
+    ) : installing ? (
+      <InstallProgressText install={install} />
+    ) : phase === "done" ? (
+      (provider.compatibilityAdvisory?.message ??
+      provider.unavailableReason ??
+      provider.message ??
+      null)
+    ) : phase === "wait" ? (
+      gt`Checking…`
+    ) : waiting ? (
+      installedLine
+    ) : provider.auth.status === "unauthenticated" ? (
+      gt`Not signed in`
+    ) : (
+      ((state === "attention" && !isBrokenVersion(provider) ? provider.message : null) ??
+      (note === null ? gt`Not set up` : messages(note)))
+    );
+    const trailing = signedIn ? (
+      <Button
+        size="xs"
+        variant="outline"
+        aria-label={gt`Manage the ${{ agent: name }} account`}
+        onClick={() => setup.openAccount(instanceId)}
+      >
+        <T>Account</T>
+      </Button>
+    ) : state === "ready" ? (
+      <ReadyMark />
+    ) : waiting ? null : phase === "done" ? (
+      settingsLink(
+        provider.installed && provider.compatibilityAdvisory?.status === "broken"
+          ? gt({ context: "verb, updates an agent CLI" })`Update`
+          : gt`Details`,
+      )
+    ) : phase === "wait" ? null : (
+      <Button
+        size="xs"
+        variant={primary ? "default" : "outline"}
+        aria-label={bundled ? gt`Sign in to ${{ agent: name }}` : gt`Set up ${{ agent: name }}`}
+        disabled={!canSetUp}
+        onClick={() => setup.start([instanceId])}
+      >
+        {bundled ? gt`Sign in` : <T>Set up</T>}
+      </Button>
+    );
     return <AgentRowLayout provider={provider} detail={detail} trailing={trailing} />;
   }
 
+  if (showAccount) {
+    return (
+      <div>
+        <AgentRowLayout
+          provider={provider}
+          detail={signedIn ? provider.auth.label : null}
+          trailing={
+            setup.queue.length > 1 ? (
+              <Button size="xs" variant="outline" onClick={() => setup.nextAgent(instanceId)}>
+                <T>Next agent</T>
+              </Button>
+            ) : null
+          }
+        />
+        <div className="ml-8">
+          <ProviderAuthenticationSection
+            environmentId={environmentId}
+            environmentLabel={environmentLabel}
+            instanceId={instanceId}
+            provider={provider}
+            readOnly={!canSetUp}
+            completedDuringSetup={justSignedIn}
+          />
+        </div>
+      </div>
+    );
+  }
   return (
     <OpenAgentSetup
       key={auth?.flowId ?? "no-flow"}

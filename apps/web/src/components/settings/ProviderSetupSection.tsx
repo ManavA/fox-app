@@ -76,7 +76,15 @@ export function ProviderSetupSection(
     useMessages(),
   ).data?.phase;
   if (props.readOnly) {
-    return (
+    return props.provider ? (
+      <ProviderAuthenticationSection
+        environmentId={props.environmentId}
+        environmentLabel={props.environmentLabel}
+        instanceId={props.instanceId}
+        provider={props.provider}
+        readOnly
+      />
+    ) : (
       <SettingsRow title={gt`Setup unavailable`} description={gt`Provider setup is read-only.`} />
     );
   }
@@ -92,7 +100,7 @@ export function ProviderSetupSection(
     <Fragment key={`${props.environmentId}:${props.instanceId}`}>
       <ProviderInstallationRow {...props} provider={props.provider} />
       {props.keyRow ??
-        (canManageProviderAccount(props.provider) ? (
+        (canManageProviderAccount(props.provider) || props.provider.auth.status !== "unknown" ? (
           <ProviderAuthenticationSection
             environmentId={props.environmentId}
             environmentLabel={props.environmentLabel}

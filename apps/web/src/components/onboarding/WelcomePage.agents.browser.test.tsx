@@ -36,6 +36,7 @@ const state = vi.hoisted(() => ({
   respondProviderAuth: vi.fn(),
   completeProviderAuth: vi.fn(),
   cancelProviderAuth: vi.fn(),
+  logoutProviderAuth: vi.fn(),
   openTerminal: vi.fn(),
   writeTerminal: vi.fn(),
   closeTerminal: vi.fn(),
@@ -73,7 +74,10 @@ vi.mock(import("../../state/environments"), async (original) => ({
 }));
 vi.mock(import("../../localApi"), async (original) => ({
   ...(await original()),
-  ensureLocalApi: (() => ({ shell: { openExternal: state.openExternal } })) as never,
+  ensureLocalApi: (() => ({
+    shell: { openExternal: state.openExternal },
+    persistence: { getClientSettings: async () => null },
+  })) as never,
 }));
 // Each instance's install and sign-in stream, which a test drives by setting its atom.
 function liveAtom(map: Map<string, unknown>, instanceId: string) {
@@ -107,6 +111,7 @@ vi.mock(import("../../state/server"), async (original) => {
       respondProviderAuth: "respondProviderAuth" as never,
       completeProviderAuth: "completeProviderAuth" as never,
       cancelProviderAuth: "cancelProviderAuth" as never,
+      logoutProviderAuth: "logoutProviderAuth" as never,
     },
   };
 });
@@ -244,12 +249,12 @@ function screenInput(label: string) {
 }
 
 async function setUpEach() {
-  const count = [...document.querySelectorAll("button")].filter((item) =>
-    item.textContent?.trim().startsWith("Set up"),
+  const count = [...document.querySelectorAll("button")].filter(
+    (item) => item.textContent?.trim() === "Set up",
   ).length;
   for (let index = 0; index < count; index += 1) {
-    const next = [...document.querySelectorAll("button")].find((item) =>
-      item.textContent?.trim().startsWith("Set up"),
+    const next = [...document.querySelectorAll("button")].find(
+      (item) => item.textContent?.trim() === "Set up",
     );
     if (next) await act(async () => next.click());
   }
@@ -535,7 +540,7 @@ it("offers a copyable sign-in link when the browser blocks the pop-up", async ()
   expect(pageText()).not.toContain("claude.ai opened");
 });
 
-it("opens the next agent once one is ready: a device code for Codex", async () => {
+it("keeps the completed browser sign-in selected until Next agent is pressed", async () => {
   setup([
     agent("claudeAgent", "Claude Code", signedOut),
     agent("codex", "Codex", signedOut),
@@ -544,7 +549,7 @@ it("opens the next agent once one is ready: a device code for Codex", async () =
   signInsStartWith({ claudeAgent: claudeBrowser(true), codex: codexDeviceCode });
   await using _screen = await mountWelcome();
 
-  await setUpEach();
+  await click("Set up all");
   await vi.waitFor(() => expect(pageText()).toContain("Sign in at claude.ai"));
   expect(pageText()).toContain("Installed · up next");
   expect(state.startProviderAuth).toHaveBeenCalledOnce();
@@ -557,6 +562,9 @@ it("opens the next agent once one is ready: a device code for Codex", async () =
       agent("antigravity", "Antigravity"),
     ]);
   });
+  await vi.waitFor(() => expect(pageText()).toContain("Signed in"));
+  expect(state.startProviderAuth).toHaveBeenCalledOnce();
+  await click("Next agent");
   await vi.waitFor(() => expect(state.startProviderAuth).toHaveBeenCalledTimes(2));
   await vi.waitFor(() => expect(pageText()).toContain("K7QF-2MXD"));
   expect(pageText()).toContain("Copy your code");
@@ -570,6 +578,35 @@ it("opens the next agent once one is ready: a device code for Codex", async () =
   expect(state.openExternal).toHaveBeenCalledWith("https://auth.openai.com/codex/device");
   expect(pageText()).toContain("This page updates when you are done.");
   expect(pageText()).not.toMatch(NO_CHATGPT_CONNECTION);
+});
+
+it("keeps one selected agent signed in when switching accounts fails", async () => {
+  setup([agent("claudeAgent", "Claude Code", signedOut), agent("codex", "Codex")]);
+  signInsStartWith({ claudeAgent: claudeBrowser(true) });
+  state.logoutProviderAuth
+    .mockReset()
+    .mockResolvedValue(AsyncResult.failure(Cause.fail(new Error("The agent could not sign out."))));
+  await using _screen = await mountWelcome();
+  await click("Set up Claude Code");
+  await vi.waitFor(() => expect(pageText()).toContain("Sign in at claude.ai"));
+  await act(async () => setAuth("claudeAgent", signIn("claudeAgent", { phase: "succeeded" })));
+  await click("Switch account");
+  expect(pageText()).toContain("Sign out of Claude Code?");
+  expect(pageText()).toContain(
+    "This may also sign you out of Claude Code in the command line on this computer.",
+  );
+  await click("Cancel");
+  expect(state.logoutProviderAuth).not.toHaveBeenCalled();
+  await click("Switch account");
+  const dialog = document.querySelector('[role="alertdialog"]');
+  const confirm = [...(dialog?.querySelectorAll("button") ?? [])].find(
+    (button) => button.textContent?.trim() === "Switch account",
+  );
+  expect(confirm).toBeDefined();
+  await act(async () => confirm?.click());
+  await vi.waitFor(() => expect(pageText()).toContain("The agent could not sign out."));
+  expect(pageText()).toContain("Signed in");
+  expect(state.startProviderAuth).toHaveBeenCalledOnce();
 });
 
 it("has two steps when the sign-in page finishes the sign-in on this machine", async () => {
@@ -764,6 +801,7 @@ it("offers Set up again for a finished agent whose status changes, keeping the o
       agent("antigravity", "Antigravity"),
     ]),
   );
+  await click("Next agent");
   await vi.waitFor(() => expect(pageText()).toContain("K7QF-2MXD"));
   await act(async () =>
     setProviders([
@@ -1167,7 +1205,7 @@ it("sets OpenCode up with one button: turns it on, installs it and says Ready", 
 it.each([
   { had: false, target: "new-chat" },
   { had: true, target: undefined },
-])("leads from Done to a new chat only for the first agent ($had)", async ({ had, target }) => {
+])("leads from Continue to a new chat only for the first agent ($had)", async ({ had, target }) => {
   setup([agent("codex", "Codex", had ? {} : notInstalled)]);
   const onDone = vi.fn();
   const onCancel = vi.fn();
@@ -1183,15 +1221,15 @@ it.each([
     </RegistryContext.Provider>,
   );
   if (!had) {
-    await expect.element(screen.getByRole("button", { name: "Done" })).toBeDisabled();
+    await expect.element(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
     await act(async () => setProviders([agent("codex", "Codex")]));
   }
-  await screen.getByRole("button", { name: "Done" }).click();
+  await screen.getByRole("button", { name: "Continue" }).click();
   if (target === undefined) expect(onCancel).toHaveBeenCalledOnce();
   else await vi.waitFor(() => expect(onDone).toHaveBeenCalledExactlyOnceWith(target));
 });
 
-it("goes back from Done when the agent was only still being checked on arrival", async () => {
+it("goes back from Continue when the agent was only still being checked on arrival", async () => {
   setup([
     agent("codex", "Codex", { installed: false, status: "warning", auth: { status: "unknown" } }),
   ]);
@@ -1208,9 +1246,9 @@ it("goes back from Done when the agent was only still being checked on arrival",
       />
     </RegistryContext.Provider>,
   );
-  await expect.element(screen.getByRole("button", { name: "Done" })).toBeDisabled();
+  await expect.element(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
   await act(async () => setProviders([agent("codex", "Codex")]));
-  await screen.getByRole("button", { name: "Done" }).click();
+  await screen.getByRole("button", { name: "Continue" }).click();
   expect(onCancel).toHaveBeenCalledOnce();
   expect(onDone).not.toHaveBeenCalled();
 });

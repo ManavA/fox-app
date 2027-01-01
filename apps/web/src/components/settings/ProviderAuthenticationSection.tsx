@@ -6,6 +6,7 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import { signInChoices } from "@t3tools/client-runtime/chatgpt-accounts";
+import * as Option from "effect/Option";
 import {
   isDiscoveringSignInMethods,
   isProviderSignedIn,
@@ -15,7 +16,6 @@ import {
   providerAccountStatus,
   providerNames,
   providerSignOutBlocked,
-  providerSignOutNote,
   providerUsesCredentials,
   signsInOutsideApp,
 } from "@t3tools/client-runtime/provider-sign-in";
@@ -33,32 +33,27 @@ import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
 import { CheckIcon, ChevronDownIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
 
+import { useBroadcastModeEnabled } from "../../hooks/useBroadcastMode";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useFinishedToast } from "../../hooks/useFinishedToast";
 import { isWebUrl } from "@t3tools/shared/url";
 import { ensureLocalApi } from "../../localApi";
-import { useEnvironments } from "../../state/environments";
+import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
 import { textDirection } from "../../textDirection";
 import { serverEnvironment } from "../../state/server";
+import { usePreparedConnection } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import {
-  Menu,
-  MenuGroup,
-  MenuGroupLabel,
-  MenuItem,
-  MenuPopup,
-  MenuSeparator,
-  MenuTrigger,
-} from "../ui/menu";
+import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { SettingsRow } from "./settingsLayout";
-import { RedactedSensitiveText } from "./RedactedSensitiveText";
+import { ProviderAccountActions } from "./ProviderAccountActions";
+import { RedactedSensitiveText, redactedPlaceholder } from "./RedactedSensitiveText";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { readProviderAuthCallbackMode } from "./providerSignInRouting";
+import { isLocalConnection, readProviderAuthCallbackMode } from "./providerSignInRouting";
 
 const ProviderAuthTerminal = lazy(() => import("./ProviderAuthTerminal"));
 
@@ -80,6 +75,13 @@ export function useSignInPlace(environmentId: EnvironmentId): string | null {
   return environments.find((entry) => entry.environmentId === environmentId)?.label ?? null;
 }
 
+function useSignOutComputer(environmentId: EnvironmentId, label: string): string | null {
+  const primaryId = usePrimaryEnvironmentId();
+  const connection = Option.getOrNull(usePreparedConnection(environmentId));
+  const local = connection === null ? environmentId === primaryId : isLocalConnection(connection);
+  return local ? null : label;
+}
+
 /** The account row of a provider's page. Null where `providerAccountHasContent` says so. */
 export function ProviderAuthenticationSection({
   environmentId,
@@ -88,6 +90,7 @@ export function ProviderAuthenticationSection({
   provider,
   readOnly,
   justInstalled = false,
+  completedDuringSetup = false,
   signInKey,
 }: {
   readonly environmentId: EnvironmentId;
@@ -98,11 +101,17 @@ export function ProviderAuthenticationSection({
   /** The program was installed, which the provider's own next check has yet to report. */
   readonly justInstalled?: boolean;
   readonly signInKey?: SignInKeyChoice | undefined;
+  readonly completedDuringSetup?: boolean;
 }) {
   const m = useMessages();
   const gt = useGT();
   const target = { environmentId, input: { instanceId } };
-  const query = useEnvironmentQuery(serverEnvironment.providerAuthState(target), useMessages());
+  const query = useEnvironmentQuery(
+    readOnly || provider.setup?.canAuthenticate === false
+      ? null
+      : serverEnvironment.providerAuthState(target),
+    m,
+  );
   const commands = { reportFailure: false, reportDefect: false };
   const start = useAtomCommand(serverEnvironment.startProviderAuth, commands);
   const respond = useAtomCommand(serverEnvironment.respondProviderAuth, commands);
@@ -112,13 +121,33 @@ export function ProviderAuthenticationSection({
   const [draft, setDraft] = useState({ id: "", values: {} as Record<string, string> });
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<AccountAction | null>(null);
+  const [choosingSwitchMethod, setChoosingSwitchMethod] = useState(false);
+  const titleRef = useRef<HTMLSpanElement>(null);
+  const signOutComputer = useSignOutComputer(environmentId, environmentLabel);
   const pendingRef = useRef(false);
   const terminalQueue = useRef<ProviderAuthRespondInput[]>([]);
   const terminalSending = useRef(false);
+  const [setupSignIn, setSetupSignIn] = useState(completedDuringSetup);
+  const [observedFlow, setObservedFlow] = useState<string | null>(null);
+  const [signedOutFlow, setSignedOutFlow] = useState<{ readonly id: string | null } | null>(null);
+  const broadcasting = useBroadcastModeEnabled();
   const auth = query.data;
   const interaction = auth?.interaction;
   const active = isProviderSignInActive(auth);
-  const signedIn = isProviderSignedIn(provider, auth);
+  if (active && auth?.flowId && auth.flowId !== observedFlow) {
+    setObservedFlow(auth.flowId);
+  }
+  if (observedFlow !== null && auth?.phase === "succeeded" && auth.flowId === observedFlow) {
+    setObservedFlow(null);
+    setSetupSignIn(true);
+  }
+  if (setupSignIn && provider.auth.status === "authenticated") setSetupSignIn(false);
+  const newSignIn = auth?.phase === "succeeded" && auth.flowId !== signedOutFlow?.id;
+  if (signedOutFlow !== null && (provider.auth.status === "unauthenticated" || newSignIn)) {
+    setSignedOutFlow(null);
+  }
+  const signedIn =
+    signedOutFlow === null ? setupSignIn || isProviderSignedIn(provider, auth) : newSignIn;
   const isDiscovering = !query.error && isDiscoveringSignInMethods(provider, auth);
   const needsExternalSetup = signsInOutsideApp(provider, auth);
   const usesCredentials = providerUsesCredentials(provider);
@@ -130,12 +159,21 @@ export function ProviderAuthenticationSection({
   );
   const canStart = provider.enabled && provider.installed;
   const methods = signInChoices(auth?.methods ?? []);
-  const keyMethod = methods.length === 2 ? methods.find(({ id }) => id === "apiKey") : undefined;
+  const keyMethod =
+    !choosingSwitchMethod && methods.length === 2
+      ? methods.find(({ id }) => id === "apiKey")
+      : undefined;
   const keyText =
     keyMethod === undefined
       ? signInKey
       : { action: gt`Use API key`, choice: gt`Sign in, or use an API key.` };
-  const signInMethods = methods.filter((method) => method !== keyMethod);
+  const signInMethods = methods
+    .filter((method) => method !== keyMethod)
+    .map((method) =>
+      broadcasting && method.id.startsWith("chatgpt-profile:")
+        ? { ...method, name: redactedPlaceholder(method.name) }
+        : method,
+    );
   const waitsForBrowser =
     active &&
     auth?.phase === "waiting" &&
@@ -159,21 +197,25 @@ export function ProviderAuthenticationSection({
               : interaction?.type === "credentials"
                 ? gt`Enter your credentials below.`
                 : gt`Choose how to save your sign-in below.`))
-    : canStart &&
-        keyText &&
-        provider.auth.status === "unauthenticated" &&
-        (signInPlace === null || needsExternalSetup)
-      ? keyText.choice
-      : providerAccountStatus(
-          provider,
-          auth,
-          {
-            discovering: isDiscovering,
-            checking: justInstalled && !provider.installed,
-            environment: signInPlace,
-          },
-          m,
-        );
+    : signedIn
+      ? gt`Signed in`
+      : signedOutFlow !== null
+        ? gt`Not signed in`
+        : canStart &&
+            keyText &&
+            provider.auth.status === "unauthenticated" &&
+            (signInPlace === null || needsExternalSetup)
+          ? keyText.choice
+          : providerAccountStatus(
+              provider,
+              auth,
+              {
+                discovering: isDiscovering,
+                checking: justInstalled && !provider.installed,
+                environment: signInPlace,
+              },
+              m,
+            );
   const problem = error ?? query.error ?? (auth?.phase === "failed" ? auth.message : null);
   const disabled = readOnly || pending !== null || query.error !== null || isDiscovering;
   const draftId = `${auth?.flowId ?? ""}:${interaction?.id ?? ""}`;
@@ -253,7 +295,8 @@ export function ProviderAuthenticationSection({
   }
 
   function startSignIn(methodId?: string) {
-    void run("start", () =>
+    setChoosingSwitchMethod(false);
+    return run("start", () =>
       start({
         environmentId,
         input: {
@@ -265,26 +308,30 @@ export function ProviderAuthenticationSection({
     );
   }
 
-  async function signOut() {
-    const question = gt`Sign out of ${{ provider: name }} on ${{ environment: environmentLabel }}? This stops running chats that share this sign-in. Chat history is kept.`;
-    const note = providerSignOutNote(provider, environmentLabel);
-    const confirmed = await ensureLocalApi().dialogs.confirm(
-      note === null ? question : `${question} ${m(note)}`,
-    );
-    if (confirmed && (await run("signOut", () => logout(target)))) {
+  async function signOut(switchAccount: boolean) {
+    if (!(await run("signOut", () => logout(target)))) return;
+    setSetupSignIn(false);
+    setSignedOutFlow({ id: auth?.flowId ?? null });
+    if (switchAccount) {
+      if (!titleRef.current?.getClientRects().length || titleRef.current.closest("[hidden]"))
+        return;
+      if (methods.length > 1) setChoosingSwitchMethod(true);
+      else await startSignIn();
+    } else {
       toastManager.add({ type: "success", title: gt`Signed out of ${{ provider: name }}` });
     }
   }
-
   // What went wrong with an action taken here stays, even once the row has nothing else to say.
   if (!providerAccountHasContent(provider, auth) && error === null) return null;
 
   const documentationUrl = needsExternalSetup ? provider.setup?.documentationUrl : undefined;
-  const email = signedIn && !active ? provider.auth.email?.trim() : undefined;
+  const email = signedIn && !active && !broadcasting ? provider.auth.email?.trim() : undefined;
+  const canSignOut =
+    !signOutBlocked && (provider.auth.canLogout ?? provider.setup?.canAuthenticate);
 
   return (
     <SettingsRow
-      title={gt`Account`}
+      title={<span ref={titleRef}>{gt`Account`}</span>}
       description={
         email ? (
           <span className="flex min-w-0 items-baseline gap-1 whitespace-nowrap">
@@ -361,26 +408,18 @@ export function ProviderAuthenticationSection({
         ) : (
           <>
             {signedIn ? (
-              <ProviderAccountMenu
-                switchLabel={
-                  provider.setup?.canAuthenticate !== false && canStart
-                    ? usesCredentials
-                      ? gt`Reconnect`
-                      : gt`Switch account`
-                    : null
-                }
-                methods={methods}
-                signInKey={signInKey}
-                pending={pending === "start" || pending === "signOut"}
-                disabled={disabled || !auth}
-                onSwitch={startSignIn}
-                onSignOut={
-                  (provider.auth.canLogout ?? provider.setup?.canAuthenticate)
-                    ? () => void signOut()
-                    : null
-                }
-                signOutBlocked={signOutBlocked && m(signOutBlocked)}
-              />
+              canSignOut ? (
+                <ProviderAccountActions
+                  name={name}
+                  computer={signOutComputer}
+                  sharedCopilot={provider.driver === "githubCopilot"}
+                  disabled={readOnly || pending !== null}
+                  canSwitch={canStart && provider.setup?.canAuthenticate !== false}
+                  onSignOut={(switchAccount) => void signOut(switchAccount)}
+                />
+              ) : signOutBlocked ? (
+                <span className="text-xs text-muted-foreground">{m(signOutBlocked)}</span>
+              ) : null
             ) : provider.setup?.canAuthenticate !== false ? (
               <>
                 {keyText ? (
@@ -405,6 +444,8 @@ export function ProviderAuthenticationSection({
                         : gt`Sign in`
                   }
                   methods={signInMethods}
+                  openAfterSwitch={choosingSwitchMethod}
+                  closeSwitchMenu={() => setChoosingSwitchMethod(false)}
                   // Only the next step stands out: not one that waits for another row, or may be done.
                   primary={
                     canStart &&
@@ -642,6 +683,8 @@ export function CopySignInLinkButton({
 function StartSignInButton({
   label,
   methods,
+  openAfterSwitch,
+  closeSwitchMenu,
   primary,
   pending,
   disabled,
@@ -649,12 +692,15 @@ function StartSignInButton({
 }: {
   readonly label: string;
   readonly methods: ReadonlyArray<ProviderAuthMethod>;
+  readonly openAfterSwitch: boolean;
+  readonly closeSwitchMenu: () => void;
   readonly primary: boolean;
   readonly pending: boolean;
   readonly disabled: boolean;
   readonly onStart: (methodId?: string) => void;
 }) {
   const gt = useGT();
+  const [menuOpen, setMenuOpen] = useState(false);
   const variant = primary ? "default" : "outline";
   if (methods.length <= 1) {
     return (
@@ -665,7 +711,13 @@ function StartSignInButton({
     );
   }
   return (
-    <Menu>
+    <Menu
+      open={openAfterSwitch || menuOpen}
+      onOpenChange={(open) => {
+        setMenuOpen(open);
+        if (!open) closeSwitchMenu();
+      }}
+    >
       <MenuTrigger disabled={disabled} render={<Button size="sm" variant={variant} />}>
         {label}
         {pending ? <Spinner aria-hidden /> : <ChevronDownIcon />}
@@ -702,97 +754,6 @@ function SignInMethodItems({
         </MenuItem>
       ))}
     </MenuGroup>
-  );
-}
-
-/** Switches or signs out of the account that is signed in. */
-export function ProviderAccountMenu({
-  switchLabel,
-  methods = [],
-  signInKey,
-  pending,
-  disabled,
-  signOutDisabled = disabled,
-  onSwitch,
-  onSignOut,
-  signOutBlocked = null,
-}: {
-  /** Null where another account can't be chosen. */
-  readonly switchLabel: string | null;
-  readonly methods?: ReadonlyArray<ProviderAuthMethod>;
-  readonly signInKey?: SignInKeyChoice | undefined;
-  readonly pending: boolean;
-  readonly disabled: boolean;
-  readonly signOutDisabled?: boolean;
-  readonly onSwitch: (methodId?: string) => void;
-  readonly onSignOut: (() => void) | null;
-  /** Why a sign-out that is missing here is, which shows it disabled. */
-  readonly signOutBlocked?: string | null;
-}) {
-  const gt = useGT();
-  if (switchLabel === null && onSignOut === null) return null;
-  if (
-    switchLabel === null ||
-    (onSignOut === null && signOutBlocked === null && methods.length <= 1 && !signInKey)
-  ) {
-    return (
-      <Button
-        size="sm"
-        variant="outline"
-        disabled={switchLabel === null ? signOutDisabled : disabled}
-        onClick={() => (switchLabel === null ? onSignOut?.() : onSwitch())}
-      >
-        {pending ? <Spinner aria-hidden /> : null}
-        {switchLabel ?? gt`Sign out`}
-      </Button>
-    );
-  }
-  return (
-    <Menu>
-      <MenuTrigger
-        disabled={disabled && signOutDisabled}
-        render={<Button size="sm" variant="outline" aria-label={gt`Manage account`} />}
-      >
-        {gt({ context: "button, opens a menu for the signed-in account" })`Manage`}
-        {pending ? <Spinner aria-hidden /> : <ChevronDownIcon />}
-      </MenuTrigger>
-      <MenuPopup align="end" className="max-w-72">
-        {methods.length > 1 ? (
-          <SignInMethodItems label={switchLabel} methods={methods} onStart={onSwitch} />
-        ) : (
-          <MenuItem disabled={disabled} onClick={() => onSwitch()}>
-            {switchLabel}
-          </MenuItem>
-        )}
-        {signInKey ? <MenuItem onClick={signInKey.onUse}>{signInKey.action}</MenuItem> : null}
-        {onSignOut ? (
-          <>
-            <MenuSeparator />
-            <MenuItem variant="destructive" disabled={signOutDisabled} onClick={onSignOut}>
-              {gt`Sign out`}
-            </MenuItem>
-          </>
-        ) : signOutBlocked ? (
-          <>
-            <MenuSeparator />
-            <SharedTooltipTrigger
-              label={signOutBlocked}
-              side="bottom"
-              disabled={false}
-              render={
-                <MenuItem
-                  variant="destructive"
-                  className="data-disabled:pointer-events-auto"
-                  disabled
-                >
-                  {gt`Sign out`}
-                </MenuItem>
-              }
-            />
-          </>
-        ) : null}
-      </MenuPopup>
-    </Menu>
   );
 }
 

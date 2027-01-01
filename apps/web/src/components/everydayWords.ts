@@ -81,7 +81,7 @@ export const EVERYDAY_WORDS: Readonly<Record<string, ReadonlyArray<string>>> = {
   "delete-confirmation": ["ask before deleting"],
   archive: ["deleted chat", "old chats", "lost chat", "find old chat", "hidden chats"],
   "app-version": ["update", "new version", "which version"],
-  providers: ["log in", "login", "sign in", "account", "add agent", "claude", "codex"],
+  providers: ["providers", "log in", "login", "sign in", "account", "add agent", "claude", "codex"],
   "storage-artifacts": ["disk space", "free space", "clean up"],
   "fox-db-agents": ["memory for agents"],
   keybindings: ["keys", "hotkeys", "shortcuts"],

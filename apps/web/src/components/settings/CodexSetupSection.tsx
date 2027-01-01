@@ -11,6 +11,7 @@ import type {
 } from "@t3tools/contracts/providerSetup";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { useEnvironmentScope, usePreparedConnection } from "../../state/session";
+import { useEnvironmentLabel } from "../../state/environments";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -51,10 +52,12 @@ import { ChatGptAccountPicker } from "./ChatGptAccountPicker";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
+import { ProviderAccountActions } from "./ProviderAccountActions";
+import { redactedPlaceholder } from "./RedactedSensitiveText";
+import { useBroadcastModeEnabled } from "../../hooks/useBroadcastMode";
 import {
   AccountEmail,
   CopySignInLinkButton,
-  ProviderAccountMenu,
   SignInStatus,
   useSignInPlace,
 } from "./ProviderAuthenticationSection";
@@ -181,6 +184,8 @@ function ManagedCodexSetup({
   );
   const auth = handoffQuery.data?.phase === "auth" ? handoffQuery.data.state : authQuery.data;
   const [accountPickerOpen, setAccountPickerOpen] = useState(false);
+  const accountTitle = useRef<HTMLSpanElement>(null);
+  const environmentLabel = useEnvironmentLabel(environmentId);
   const [requestedMethodId, setRequestedMethodId] = useState(CHATGPT_METHOD);
   const reconnectEmail = auth?.methods?.find(
     (method) => method.id === CHATGPT_METHOD,
@@ -534,15 +539,19 @@ function ManagedCodexSetup({
     else void setup(authenticated ? OTHER_CHATGPT_ACCOUNT_METHOD : CHATGPT_METHOD);
   };
 
-  const signOut = async () => {
-    const confirmed = await ensureLocalApi().dialogs.confirm(
-      gt`Sign out of ${{ provider: name }}? This stops running chats that share this sign-in. Chat history is kept.`,
-    );
-    if (confirmed && (await run("signOut", () => logoutAuth(target)))) {
+  const signOut = async (switchAccount: boolean) => {
+    if (!(await run("signOut", () => logoutAuth(target)))) return;
+    if (switchAccount) {
+      if (
+        accountTitle.current?.getClientRects().length &&
+        !accountTitle.current.closest("[hidden]")
+      ) {
+        chooseAccount();
+      }
+    } else {
       toastManager.add({ type: "success", title: gt`Signed out of ${{ provider: name }}` });
     }
   };
-
   const removeMethod = async (methodId: string) => {
     const connection = auth?.methods?.find((method) => method.id === methodId)?.name;
     if (connection === undefined) return;
@@ -560,7 +569,8 @@ function ManagedCodexSetup({
   const signInPageUrl = authActive && !finishingSignIn && auth?.phase === "waiting" ? url : null;
   const handedOffProfile =
     handoffQuery.data?.phase === "finished" ? handoffQuery.data.profile : null;
-  const email = provider?.auth.email?.trim();
+  const broadcasting = useBroadcastModeEnabled();
+  const email = broadcasting ? undefined : provider?.auth.email?.trim();
   const signInPlace = useSignInPlace(environmentId);
   const accountDescription = authActive ? (
     <SignInStatus busy={!transferFailed}>
@@ -586,11 +596,11 @@ function ManagedCodexSetup({
         </T>
       </span>
     ) : (
-      gt`Signed in with ChatGPT.`
+      gt`Signed in`
     )
   ) : !enabled ? (
     gt`Turn on ${{ provider: name }} to sign in.`
-  ) : reconnectEmail ? (
+  ) : reconnectEmail && !broadcasting ? (
     <span className="flex min-w-0 items-baseline gap-1 whitespace-nowrap">
       <T>
         Previously signed in as <AccountEmail email={reconnectEmail} />
@@ -695,7 +705,15 @@ function ManagedCodexSetup({
   const accountPicker = (
     <ChatGptAccountPicker
       open={accountPickerOpen}
-      methods={auth?.methods ?? []}
+      methods={
+        broadcasting
+          ? (auth?.methods ?? []).map(({ accountEmail: _accountEmail, ...method }) =>
+              method.id.startsWith("chatgpt-profile:")
+                ? { ...method, name: redactedPlaceholder(method.name) }
+                : method,
+            )
+          : (auth?.methods ?? [])
+      }
       onClose={() => setAccountPickerOpen(false)}
       disabled={unavailable || busy}
       canRemove={canRemoveAuthMethod}
@@ -738,7 +756,7 @@ function ManagedCodexSetup({
   return (
     <>
       <SettingsRow
-        title={gt`ChatGPT account`}
+        title={<span ref={accountTitle}>{gt`ChatGPT account`}</span>}
         description={accountDescription}
         status={
           downloadPercent !== null || installNote || logoutWarning || problem ? (
@@ -858,13 +876,12 @@ function ManagedCodexSetup({
                     <T>Update Codex</T>
                   </Button>
                 ) : null}
-                <ProviderAccountMenu
-                  switchLabel={enabled ? gt`Switch account` : null}
-                  pending={pending === "signOut"}
-                  disabled={unavailable || busy}
-                  signOutDisabled={readOnly === true || busy}
-                  onSwitch={chooseAccount}
-                  onSignOut={() => void signOut()}
+                <ProviderAccountActions
+                  name={name}
+                  computer={local ? null : (environmentLabel ?? environmentId)}
+                  canSwitch={enabled}
+                  disabled={readOnly === true || busy}
+                  onSignOut={(switchAccount) => void signOut(switchAccount)}
                 />
               </>
             ) : (

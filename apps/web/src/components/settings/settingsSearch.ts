@@ -122,7 +122,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
   "/settings/chat": msg("Chat"),
   "/settings/keybindings": msg("Keyboard shortcuts"),
   "/settings/snap-shot": msg("Snapshots"),
-  "/settings/providers": msg("Providers"),
+  "/settings/providers": msg("Agents & accounts"),
   "/settings/threads": msg("Agent defaults"),
   "/settings/browser": msg("Browser & devices"),
   "/settings/computer-control": msg("Computer control"),
@@ -165,6 +165,10 @@ type SettingsNavGroup = {
 /** Sidebar order. */
 const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   {
+    heading: msg("Agents"),
+    paths: ["/settings/providers", "/settings/threads", "/settings/tools"],
+  },
+  {
     heading: msg({ context: "settings group about the person" })`You`,
     paths: [
       "/settings/general",
@@ -173,10 +177,6 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
       "/settings/keybindings",
       "/settings/voice",
     ],
-  },
-  {
-    heading: msg("Agents"),
-    paths: ["/settings/providers", "/settings/threads", "/settings/tools"],
   },
   {
     heading: "Fox",
@@ -1616,9 +1616,10 @@ const SETTINGS_ROWS = [
   ...PROVIDER_SEARCH_ITEMS,
   {
     id: "providers",
-    title: msg("Providers"),
+    title: SETTINGS_SECTION_LABELS["/settings/providers"],
     to: "/settings/providers",
     searchTerms: [
+      msg("providers login sign in account"),
       msg("Show in Usage"),
       msg("Native sessions"),
       msg({ context: "settings field, the program a provider runs" })`Command`,

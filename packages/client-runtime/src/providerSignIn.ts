@@ -89,7 +89,7 @@ export function providerAccountStatus(
   resolve: M = mSource,
 ): string {
   const { name, program } = providerNames(provider);
-  if (isProviderSignedIn(provider, auth)) return resolve(msg("Signed in."));
+  if (isProviderSignedIn(provider, auth)) return resolve(msg("Signed in"));
   if (!provider.enabled) return resolve(msg`Turn on ${{ provider: name }} to sign in.`);
   if (checking || isProviderCheckPending(provider)) {
     return resolve(msg`Checking ${{ provider: name }}…`);
@@ -114,33 +114,36 @@ export function providerAccountStatus(
   );
 }
 
-/** What signing out reaches beyond T3 Code, for a login the provider shares with its own CLI. */
-export const providerSignOutNote = (
-  provider: Pick<ServerProvider, "driver">,
-  environment: string,
-): Msg | string | null =>
-  provider.driver === "githubCopilot"
-    ? msg`This also signs out Copilot in the terminal and every other GitHub Copilot provider that uses this login on ${{ environment }}.`
-    : null;
-
-/**
- * Why an account the provider borrows from another program can't be signed out. T3 Code ignores
- * inherited GitHub tokens and an instance's own token can't sign in here, so a login that isn't
- * Copilot's to remove is the GitHub CLI's.
- */
+/** What the person can do when this agent shares credentials the app cannot remove. */
 export const providerSignOutBlocked = ({
   driver,
   auth,
   setup,
-}: Pick<ServerProvider, "driver" | "auth" | "setup">): string | null =>
-  driver === "githubCopilot" &&
-  auth.status === "authenticated" &&
-  auth.canLogout === false &&
-  setup?.canAuthenticate !== false
-    ? msg(
-        "Copilot is using your GitHub CLI login, so you can't sign out here. Use Switch account to give Copilot its own login.",
-      )
-    : null;
+  vendor,
+}: Pick<ServerProvider, "driver" | "auth" | "setup" | "vendor">): string | null => {
+  if (driver === "githubCopilot" && auth.canLogout === false && setup?.canAuthenticate !== false) {
+    return msg("GitHub manages this sign-in. Switch accounts in GitHub.");
+  }
+  if (
+    ((driver === "cursor" || driver === "githubCopilot") && auth.canLogout === false) ||
+    (vendor !== undefined && setup?.canAuthenticate === false) ||
+    auth.type === "apiKey" ||
+    auth.type === "api-key" ||
+    auth.type === "gemini-api-key"
+  ) {
+    return msg("Remove or replace the API key to switch accounts.");
+  }
+  if (
+    auth.canLogout === false ||
+    (auth.canLogout === undefined && setup?.canAuthenticate !== true) ||
+    auth.type === "agent-platform" ||
+    auth.type === "amazonBedrock" ||
+    auth.type === "gcp"
+  ) {
+    return msg("Manage this sign-in in the agent’s command line.");
+  }
+  return null;
+};
 
 /** Asks before a provider keeps a login unencrypted, on a computer without a keychain. */
 export const plaintextStorageQuestion = (provider: string, environment: string): Msg | string =>
