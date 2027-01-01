@@ -376,6 +376,44 @@ it.layer(layerTest)("CodexDriver", (it) => {
     checkManagedAccount,
   );
 
+  it.effect.skipIf(windowsHost)("uses the Store bundle when a different Codex is configured", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped();
+      const bundledPath = path.join(root, "codex");
+      yield* fs.writeFileString(
+        bundledPath,
+        "#!/bin/sh\n[ \"$1\" = --version ] || exit 1\nprintf 'codex-cli 0.177.3\\n'\n",
+      );
+      yield* fs.chmod(bundledPath, 0o755);
+      const instance = yield* CodexDriver.create({
+        instanceId: ProviderInstanceId.make("store-bundled"),
+        displayName: "Codex in Fox",
+        enabled: true,
+        environment: [],
+        config: {
+          ...CodexDriver.defaultConfig(),
+          binaryPath: path.join(root, "missing"),
+          homePath: path.join(root, "codex-home"),
+        },
+      }).pipe(
+        Effect.provideService(HostProcess.Environment, {
+          HOME: root,
+          FOX_APP_SANDBOX: "1",
+          T3CODE_BUNDLED_CODEX_PATH: bundledPath,
+        }),
+      );
+      const snapshot = yield* instance.snapshot.refresh;
+      expect(snapshot).toMatchObject({
+        installed: true,
+        version: "0.177.3",
+        executable: { path: bundledPath, source: "bundled" },
+        setup: { canInstall: false },
+      });
+    }).pipe(Effect.scoped),
+  );
+
   // regression: the sidebar Update button and "Check for updates" read versionAdvisory.
   it.effect("an outdated managed Codex reports the offered release as an update", () =>
     Effect.gen(function* () {
@@ -429,6 +467,10 @@ it.layer(layerTest)("CodexDriver", (it) => {
 
       const snapshot = yield* instance.snapshot.refresh;
       expect(snapshot.version).toBe("0.166.0");
+      expect(snapshot.executable).toMatchObject({
+        path: executable.executablePath,
+        source: "local",
+      });
       expect(snapshot.versionAdvisory).toMatchObject({
         status: "behind_latest",
         currentVersion: "0.166.0",

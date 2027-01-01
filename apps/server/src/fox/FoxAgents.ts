@@ -111,22 +111,6 @@ const RETRY_AFTER_MS = 60_000;
 const ASK_AGAIN_AFTER_MS = 5 * 60_000;
 const PROMPT_MAX_CHARS = 8_000;
 
-const ASK_FOR_TOOLS = [
-  {
-    id: 1,
-    method: "initialize",
-    params: {
-      protocolVersion: "2025-06-18",
-      capabilities: {},
-      clientInfo: { name: "fox", version: "1" },
-    },
-  },
-  { method: "notifications/initialized" },
-  { id: 2, method: "tools/list" },
-]
-  .map((message) => `${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`)
-  .join("");
-
 const decodeNote = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({ hookSpecificOutput: Schema.Struct({ additionalContext: Schema.String }) }),
@@ -193,12 +177,12 @@ const make = Effect.gen(function* () {
         args: ["mcp"],
         cwd: stateDir,
         env: foxEnv(),
-        stdin: ASK_FOR_TOOLS,
+        stdin: Foxdb.FOXDB_MCP_TOOL_REQUEST,
         timeout: "5 seconds",
         maxOutputBytes: 262_144,
       })
       .pipe(Effect.orElseSucceed(() => undefined));
-    const works = result?.code === 0 && result.stdout.includes('"fox_find"');
+    const works = result?.code === 0 && Foxdb.foxdbMcpAnswers(result.stdout);
     if (!works) {
       yield* Effect.logWarning("fox-db does not answer, so agents run without it.", {
         code: result?.code,
@@ -225,7 +209,8 @@ const make = Effect.gen(function* () {
   const check = Effect.fnUntraced(function* (again: boolean) {
     if (yield* folderIsAway) return { command: undefined, state: "away" as const };
     const command = yield* fox;
-    if (command === undefined) return { command, state: "missing" as const };
+    if (command === undefined)
+      return { command, state: install ? ("broken" as const) : ("missing" as const) };
     const known = checked;
     if (again || known === undefined) {
       yield* checking.withPermits(1)(

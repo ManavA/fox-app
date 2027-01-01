@@ -40,6 +40,8 @@ import {
   probeCodexSkillsForCwd,
 } from "../CodexProvider.ts";
 import { makeManagedServerProvider } from "@t3tools/provider-core/server/managedProvider";
+import { resolveProviderExecutable } from "../providerExecutable.ts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import {
   type ProviderDriverCreateInput,
@@ -69,11 +71,13 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
   const path = yield* Path.Path;
   const host = yield* ProviderHost.ProviderHost;
   const providerScope = yield* Scope.Scope;
+  const environment = yield* mergeProviderInstanceEnvironment(input.environment);
+  const bundledPath = (yield* HostProcess.Environment).T3CODE_BUNDLED_CODEX_PATH;
   const runtime = yield* makeCodexManagedRuntime({
     instanceId,
     enabled,
     config,
-    environment: yield* mergeProviderInstanceEnvironment(input.environment),
+    environment,
   });
   const continuationIdentity = codexContinuationIdentity(runtime.homeLayout);
   const stamp = withInstanceIdentity({
@@ -177,7 +181,15 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
       };
     if (executable.value.source === "managed" && (yield* updateChecksEnabled))
       yield* Effect.forkIn(installation.checkForUpdate, providerScope);
-    const advise = withVersionAdvisory(executable.value);
+    const resolvedExecutable = executable.value.executablePath;
+    const executableIdentity = (yield* resolveProviderExecutable({
+      command: resolvedExecutable,
+      defaultCommand: "codex",
+      env: environment,
+      bundledPath,
+    })) ?? { path: resolvedExecutable, source: "local" as const };
+    const advise = (snapshot: ServerProvider) =>
+      withVersionAdvisory(executable.value)({ ...snapshot, executable: executableIdentity });
     const saved = yield* runtime.auth.read.pipe(Effect.orElseSucceed(() => Option.none()));
     if (Option.isSome(saved) && !saved.value.scopes.includes("chatgpt.tokens.use.direct"))
       return yield* advise({

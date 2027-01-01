@@ -744,7 +744,7 @@ describe("DesktopShellEnvironment", () => {
   // The inherited PATH already holds the platform's absolute fallback dirs, so each
   // case only depends on whether the fixture HOME has ~/.local/bin, not on this host.
   it.effect.each([{ platform: "darwin", brewBin: "/opt/homebrew/bin" }] as const)(
-    "falls back to existing CLI dirs when probes return no PATH on $platform",
+    "keeps existing CLI dirs after inherited and probed PATH on $platform",
     ({ platform, brewBin }) =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -773,7 +773,7 @@ describe("DesktopShellEnvironment", () => {
             localBin: true,
             inherited: () => "/usr/bin",
             probe: envOutput({ PATH: "/opt/tools/bin:/usr/bin" }),
-            expected: () => "/opt/tools/bin:/usr/bin",
+            expected: (home: string) => `/opt/tools/bin:/usr/bin:${home}/.local/bin`,
           },
         ];
 

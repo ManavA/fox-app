@@ -44,10 +44,15 @@ it("offers another build of the installed version, and says that the store may c
 });
 
 it("installs with one button, and shows the command only where it may not run one", async () => {
+  const repair = vi.fn();
   await using bundled = await render(
-    <FoxdbInstallText bundled onInstall={null} onCheck={() => {}} />,
+    <FoxdbInstallText bundled onInstall={null} onCheck={() => {}} onRepair={repair} />,
   );
-  await expect.element(bundled.getByText(/Restart Fox/)).toBeVisible();
+  await expect
+    .element(bundled.getByText(/could not start the FoxDB that comes with it/))
+    .toBeVisible();
+  await bundled.getByRole("button", { name: "Repair" }).click();
+  expect(repair).toHaveBeenCalledOnce();
   await expect.element(bundled.getByText(/curl/)).not.toBeInTheDocument();
   await using remote = await render(
     <FoxdbInstallText bundled={false} onInstall={null} onCheck={() => {}} />,

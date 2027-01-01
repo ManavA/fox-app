@@ -226,6 +226,19 @@ export type ProviderRuntimeModeLimitsResult = typeof ProviderRuntimeModeLimitsRe
 export const ServerProviderAvailability = Schema.Literals(["available", "unavailable"]);
 export type ServerProviderAvailability = typeof ServerProviderAvailability.Type;
 
+export const ServerProviderExecutable = Schema.Struct({
+  path: TrimmedNonEmptyString,
+  source: Schema.Literals(["local", "bundled"]),
+  alternatives: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        path: TrimmedNonEmptyString,
+        version: Schema.NullOr(TrimmedNonEmptyString),
+      }),
+    ),
+  ),
+});
+
 export const ServerProviderContinuation = Schema.Struct({
   groupKey: TrimmedNonEmptyString,
 });
@@ -349,12 +362,14 @@ export const ServerProvider = Schema.Struct({
   // Version reported by the installed CLI for a local provider with a separate
   // server. Null means unknown; absence keeps legacy snapshots on `version`.
   installedVersion: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
+  executable: Schema.optionalKey(ServerProviderExecutable),
   status: ServerProviderState,
   auth: ServerProviderAuth,
   checkedAt: IsoDateTime,
   message: Schema.optional(TrimmedNonEmptyString),
   availability: Schema.optional(ServerProviderAvailability),
   unavailableReason: Schema.optional(TrimmedNonEmptyString),
+  limitedByAppEdition: Schema.optionalKey(Schema.Boolean),
   models: Schema.Array(ServerProviderModel),
   // Pickers group `models` under these, in order, by `subProvider`.
   subProviders: Schema.optional(Schema.Array(ServerProviderSubProvider)),

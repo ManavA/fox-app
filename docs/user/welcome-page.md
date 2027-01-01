@@ -29,7 +29,7 @@ This page has one card for each part of Fox, with a picture. Open it from the la
 
 - **Show me** opens the real place in Fox, lights the button and says what it does. **Skip** or **Escape** goes back to the list. In a terminal, **Escape** goes to the terminal. Take the cards in any order. A check mark shows what you have seen to the end.
 - **Without an agent, a phone or a permission** you can still look. The card uses a recorded example or only explains. The list says what your own work needs.
-- **Cards that cannot work here**: The cards about the split view, the changes, terminals and web pages need tabs. In the Classic layout they say so and open the setting. A card that needs a computer says so when this app has none of its own. Without FoxDB, the card about shared memory starts with what is missing, then shows a recorded example.
+- The cards about the split view, changes, terminals and web pages need tabs. In the Classic layout they open the setting. A card that needs a computer says so when this app has none of its own. If FoxDB is unavailable, the shared memory card points to Settings and shows a recorded example.
 - **A message first**: Some cards need a chat with an answer, or one that changed a file. Until there is one, the card opens a chat with the message ready. If the error in the sample is fixed already, Fox asks before it puts it back.
 - **Commander** makes two more small projects, `fox-sample-prices` and `fox-sample-shop`, and a plan between them. Turn on Workflows if they are off, try the plan once, turn it on and change the prices. A recorded agent does the work in a copy of the shop. Fox runs the check itself. Only you can turn a plan on. If one of the two projects is gone when you open the card again, Fox makes only that one again and leaves the other as it is. **Change the prices** stops when `prices.js` has changes that you did not commit, or when another branch than `main` is open. See [Plans](./plans.md).
 - **Bots** shows where a Bot is made. Nothing is made until you press **Make**, and its routine stays off until you turn it on. Making one needs a project and an agent. See [Bots](./bots.md).
@@ -55,7 +55,7 @@ Codex on another device shows a code instead: copy it, then enter it on the page
 
 After sign-in, the same agent stays open. Check the account, then choose **Continue** or, after **Set up all**, **Next agent**. Use **Switch account** or **Sign out** if you used the wrong account. Fox asks first because signing out may also affect the agent’s command line on this computer. You can manage the same accounts in **Settings → Agents & accounts**. **Skip this step** goes on without an agent.
 
-Every supported agent gets FoxDB and the Fox skills by itself, with no question and no change to the agent's own configuration files. This also holds after **Skip setup**. If FoxDB is not on this computer, **Install FoxDB** installs it. If Fox could not save its skills, **Settings → Agents & accounts** says so and tells you what to do. Turn either off in **Settings → Agents & accounts**.
+FoxDB comes with the desktop app and helps supported agents find project code and use saved notes. Ask in chat as usual. **Settings → Agents & accounts** has the FoxDB and Fox skills switches, and shows what to do if either one has a problem.
 
 ## Permissions of this Mac
 

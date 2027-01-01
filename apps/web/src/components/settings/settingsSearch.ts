@@ -962,7 +962,7 @@ const SETTINGS_ROWS = [
   },
   {
     id: "fox-db-agents",
-    title: msg("fox-db for every agent"),
+    title: msg("FoxDB for agents"),
     to: "/settings/providers",
     scope: "environment-defaults",
     searchTerms: [msg("fox foxdb mcp server code index memory Claude Codex dsh OpenCode")],

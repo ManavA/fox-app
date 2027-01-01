@@ -58,7 +58,7 @@ eval "$2"
 it.effect("hydrates PATH when the desktop handoff is absent", () =>
   Effect.gen(function* () {
     let calls = 0;
-    const env: NodeJS.ProcessEnv = { SHELL: "/bin/bash", PATH: "/usr/bin" };
+    const env: NodeJS.ProcessEnv = { HOME: "/home/user", SHELL: "/bin/bash", PATH: "/usr/bin" };
 
     yield* fixPath().pipe(
       Effect.provideService(HostProcess.Platform, "linux"),
@@ -79,7 +79,7 @@ it.effect("hydrates PATH when the desktop handoff is absent", () =>
 
 // The inherited PATH already holds the absolute fallback dirs, so each case only
 // depends on whether the fixture HOME has ~/.local/bin, not on this host.
-it.effect("falls back to existing CLI dirs when probes return no PATH", () =>
+it.effect("keeps existing CLI dirs after inherited and probed PATH", () =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const cases = [
@@ -101,7 +101,7 @@ it.effect("falls back to existing CLI dirs when probes return no PATH", () =>
         localBin: true,
         inherited: () => "/usr/bin",
         probe: "__T3CODE_ENV_PATH_START__\n/opt/tools/bin\n__T3CODE_ENV_PATH_END__\n",
-        expected: () => "/opt/tools/bin:/usr/bin",
+        expected: (home: string) => `/opt/tools/bin:/usr/bin:${home}/.local/bin`,
       },
     ];
 
@@ -129,7 +129,7 @@ it.effect("falls back to existing CLI dirs when probes return no PATH", () =>
 
 it.effect("waits longer for a login shell that times out at startup", () =>
   Effect.gen(function* () {
-    const env: NodeJS.ProcessEnv = { SHELL: "/bin/zsh", PATH: "/usr/bin" };
+    const env: NodeJS.ProcessEnv = { HOME: "/home/user", SHELL: "/bin/zsh", PATH: "/usr/bin" };
 
     yield* fixPath().pipe(
       Effect.provideService(HostProcess.Platform, "linux"),
@@ -145,6 +145,39 @@ it.effect("waits longer for a login shell that times out at startup", () =>
 
     assert.equal(env.PATH, "/opt/tools/bin:/usr/bin");
   }),
+);
+
+it.effect("finds common local agent directories from desktop PATH", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const home = yield* fileSystem.makeTempDirectoryScoped();
+    const localDirs = [
+      ".local/bin",
+      ".npm-global/bin",
+      ".bun/bin",
+      ".local/share/mise/shims",
+      ".volta/bin",
+    ];
+    for (const directory of localDirs) {
+      yield* fileSystem.makeDirectory(`${home}/${directory}`, { recursive: true });
+    }
+    const env = {
+      HOME: home,
+      SHELL: "/bin/sh",
+      PATH: "/usr/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin",
+    };
+    yield* fixPath().pipe(
+      Effect.provideService(HostProcess.Platform, "linux"),
+      Effect.provideService(HostProcess.Environment, env),
+      Effect.provideService(PosixShellProbe, () =>
+        Effect.succeed("__T3CODE_ENV_PATH_START__\n/usr/bin\n__T3CODE_ENV_PATH_END__\n"),
+      ),
+    );
+    assert.deepEqual(
+      env.PATH.split(":").slice(3),
+      localDirs.map((directory) => `${home}/${directory}`),
+    );
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 // WSL launches the server without SHELL; terminals must still open the account's shell.

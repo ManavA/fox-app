@@ -161,6 +161,8 @@ const makeTildeProviderFixtures = Effect.fn(
 
   const asTildePath = (filePath: string) => `~/${path.relative(homePath, filePath)}`;
   return {
+    codexPath,
+    claudePath,
     codexBinaryPath: asTildePath(codexPath),
     claudeBinaryPath: asTildePath(claudePath),
     claudeHomePath,
@@ -465,22 +467,27 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
-  it.effect("lists a blocked driver's instances as unavailable without running them", () =>
-    Effect.gen(function* () {
-      const instanceId = ProviderInstanceId.make("codex");
-      const reason = "Example Corp's policy does not allow the Codex provider.";
-      const { registry } = yield* makeProviderInstanceRegistry({
-        drivers: [CodexDriver],
-        configMap: { [instanceId]: { driver: ProviderDriverKind.make("codex") } },
-        blockedReason: (driver) => (driver === "codex" ? reason : undefined),
-      });
+  it.effect.each([{}, { limitedByAppEdition: true }] as const)(
+    "lists a blocked driver as unavailable and preserves app edition restrictions (%j)",
+    (restriction) =>
+      Effect.gen(function* () {
+        const instanceId = ProviderInstanceId.make("codex");
+        const reason = "Example Corp's policy does not allow the Codex provider.";
+        const { registry } = yield* makeProviderInstanceRegistry({
+          drivers: [CodexDriver],
+          configMap: { [instanceId]: { driver: ProviderDriverKind.make("codex") } },
+          blockedReason: (driver) => (driver === "codex" ? { reason, ...restriction } : undefined),
+        });
 
-      expect(yield* registry.getInstance(instanceId)).toBeUndefined();
-      const [unavailable] = yield* registry.listUnavailable;
-      expect(unavailable?.instanceId).toBe(instanceId);
-      expect(unavailable?.availability).toBe("unavailable");
-      expect(unavailable?.unavailableReason).toBe(reason);
-    }).pipe(Effect.provide(layerTest)),
+        expect(yield* registry.getInstance(instanceId)).toBeUndefined();
+        const [unavailable] = yield* registry.listUnavailable;
+        expect(unavailable?.instanceId).toBe(instanceId);
+        expect(unavailable?.availability).toBe("unavailable");
+        expect(unavailable?.unavailableReason).toBe(reason);
+        expect(unavailable?.limitedByAppEdition).toBe(
+          "limitedByAppEdition" in restriction ? true : undefined,
+        );
+      }).pipe(Effect.provide(layerTest)),
   );
 
   it.live("runs Codex and Claude readiness probes from configured tilde paths", () =>
@@ -528,11 +535,17 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         [codex!.snapshot.refresh, claude!.snapshot.refresh],
         { concurrency: "unbounded" },
       );
-      expect(codexSnapshot).toMatchObject({ status: "ready", installed: true, version: "0.0.0" });
+      expect(codexSnapshot).toMatchObject({
+        status: "ready",
+        installed: true,
+        version: "0.0.0",
+        executable: { path: fixtures.codexPath, source: "local" },
+      });
       expect(claudeSnapshot).toMatchObject({
         status: "ready",
         installed: true,
         version: "2.1.219",
+        executable: { path: fixtures.claudePath, source: "local" },
       });
     }).pipe(Effect.provide(layerTest)),
   );

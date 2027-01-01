@@ -2,7 +2,7 @@
 import * as NodeFS from "node:fs";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { expect, it, vi } from "@effect/vitest";
+import { assert, expect, it, vi } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
@@ -24,7 +24,7 @@ import * as FoxWorkspace from "./FoxWorkspace.ts";
 import { exited, layerFoxWorkspace, projectId, statusJson } from "./FoxWorkspace.testkit.ts";
 
 /** A stand-in for fox: prints its version, the store it was given and the store's state. */
-const fakeFox = (version: string, store: string, build = "") => `#!/bin/sh
+const fakeFox = (version: string, store: string, build = "", mcpReady = true) => `#!/bin/sh
 # ${build}
 case "$0 $1 $2" in
   *"/foxd  ") echo "$FOXDB_HOME ${build}" > "$FOXDB_HOME/foxd.sock"; exit ;;
@@ -35,6 +35,7 @@ case "$1" in
   --version) echo "fox ${version}" ;;
   status) echo '{"version":1,"fox_version":"${version}","indexed":false,"root":null,"store":${store},"daemon":{"running":false}}' ;;
   home) echo "$FOXDB_HOME" ;;
+mcp) ${mcpReady ? `echo '{"result":{"tools":[{"name":"fox_find"}]}}'` : "exit 1"} ;;
 esac
 `;
 const OLD_STORE = '{"schema":43,"migration_needed":true}';
@@ -44,6 +45,7 @@ const setup = Effect.fnUntraced(function* (options: {
   readonly installed?: string;
   readonly onPath?: string;
   readonly store?: string;
+  readonly sandbox?: boolean;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -65,6 +67,7 @@ const setup = Effect.fnUntraced(function* (options: {
   const other = path.join(root, "other bin");
   if (options.onPath) yield* place(other, options.onPath);
   const env: NodeJS.ProcessEnv = { PATH: `${other}:/usr/bin:/bin` };
+  if (options.sandbox) env.FOX_APP_SANDBOX = "1";
   const stateDir = path.join(root, "state");
   const run = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(
@@ -127,6 +130,36 @@ it.layer(services)("FoxdbInstall", (it) => {
       // No copy, and nothing in the home directory.
       expect(yield* at.fs.exists(at.path.join(at.stateDir, "foxdb/app"))).toBe(false);
       expect(yield* at.fs.exists(at.path.join(at.root, "home"))).toBe(false);
+    }),
+  );
+
+  it.effect("runs the signed bundle directly in the Store and repairs only its own store", () =>
+    Effect.gen(function* () {
+      const at = yield* setup({ sandbox: true, installed: "0.6.0", onPath: "0.7.0" });
+      const install = yield* at.prepare;
+      expect(yield* install.current).toMatchObject({
+        source: "bundled",
+        store: "separate",
+        version: "0.4.0",
+      });
+      expect(yield* at.run(Foxdb.findExecutable("fox"))).toBe(at.path.join(at.bundle, "fox"));
+      expect(yield* at.run(Foxdb.findExecutable("foxd"))).toBe(at.path.join(at.bundle, "foxd"));
+      expect(yield* at.active("home")).toBe(at.path.join(at.stateDir, "foxdb/store"));
+
+      yield* install.update;
+      expect(yield* at.active("--version")).toBe("fox 0.4.0");
+      expect(yield* at.fs.readFileString(at.path.join(at.home, "bin/fox"))).toContain("fox 0.6.0");
+      expect(yield* at.fs.readFileString(at.path.join(at.other, "fox"))).toContain("fox 0.7.0");
+
+      yield* at.fs.writeFileString(
+        at.path.join(at.bundle, "fox"),
+        fakeFox("0.4.0", CURRENT_STORE, "", false),
+      );
+      const result = yield* Effect.result(install.update);
+      expect(result._tag).toBe("Failure");
+      if (result._tag === "Failure") {
+        expect(result.failure.message).toBe("The bundled FoxDB did not answer the tool check.");
+      }
     }),
   );
 
@@ -434,6 +467,7 @@ it.layer(services)("FoxdbInstall", (it) => {
         yield* at.fs.writeFileString(at.path.join(at.home, "skill/SKILL.md"), "old skill");
         const install = yield* at.prepare;
         const { backup } = yield* at.run(install.update);
+        assert(backup !== undefined);
 
         expect(yield* at.fs.readFileString(at.path.join(backup, "fox"))).toContain("fox 0.3.0");
         expect(yield* at.fs.readFileString(at.path.join(backup, "foxd"))).toContain("fox 0.3.0");
@@ -563,6 +597,7 @@ it.layer(services)("FoxdbInstall", (it) => {
       expect(yield* at.fs.readFileString(fox)).not.toContain("# second");
 
       const { backup } = yield* at.run(install.update);
+      assert(backup !== undefined);
       expect(yield* at.fs.exists(at.path.join(backup, "fox"))).toBe(true);
       expect(yield* at.fs.readFileString(fox)).toContain("# second");
       expect(yield* install.current).not.toHaveProperty("otherBuild");
@@ -609,6 +644,7 @@ it.layer(services)("FoxdbInstall", (it) => {
       yield* at.place(at.other, "0.3.0", "my other build");
       yield* at.ship("build 2100", 2100);
       const { backup } = yield* at.run((yield* at.prepare).update);
+      assert(backup !== undefined);
       // A backup marked by the first version of this check, which did not compare the files.
       const early = at.path.join(at.home, "backup/1969-01-01T00-00-00-000Z");
       yield* at.place(early, "0.4.0", "my first build");
@@ -632,6 +668,7 @@ it.layer(services)("FoxdbInstall", (it) => {
       yield* at.ship("build 2105", 2105);
       const install = yield* at.prepare;
       const { backup: mixed } = yield* at.run(install.update);
+      assert(mixed !== undefined);
       for (const year of [2106, 2107, 2108]) {
         yield* TestClock.adjust("1 hour");
         yield* at.ship(`build ${year}`, year);

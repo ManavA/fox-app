@@ -206,12 +206,20 @@ export function NewProjectForm({
         </Button>
       </div>
       {denied && computer ? (
-        <p role="alert" data-broadcast-private className="wrap-anywhere text-destructive-foreground text-sm">
+        <p
+          role="alert"
+          data-broadcast-private
+          className="wrap-anywhere text-destructive-foreground text-sm"
+        >
           {gt`Fox cannot create folders in ${{ folder: parentPath ?? config?.newProjectsRoot ?? place }} on ${{ computer: computer.label }}.`}
         </p>
       ) : null}
       {problem === null && !folderMissing ? null : (
-        <p role="alert" data-broadcast-private className="wrap-anywhere text-destructive-foreground text-sm">
+        <p
+          role="alert"
+          data-broadcast-private
+          className="wrap-anywhere text-destructive-foreground text-sm"
+        >
           {folderMissing ? m(missingFolderProblem) : problem?.text}
         </p>
       )}

@@ -347,17 +347,19 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
       {
         id: "memory",
         title: msg("Shared memory"),
-        text: msg("Save a note once. Later chats can read it, whichever agent answers."),
-        needs: msg("For your own work: FoxDB, which setup installs with one button."),
+        text: msg(
+          "FoxDB helps agents find code and read notes saved for a project. Ask in chat as usual.",
+        ),
+        needs: msg("FoxDB comes with the desktop app. Turn it on in Settings → Providers."),
         help: "memory",
         since: 6,
         steps: [
           {
             text: msg(
-              'Press "New note" and save one, such as on which day invoices are sent. Every agent can read it in later chats.',
+              'Press "New note" and save one, such as on which day invoices are sent. Next, ask a question about it in chat.',
             ),
             withoutNotes: msg(
-              'Install FoxDB first, this page says how. "Next" shows a recorded example that works without it.',
+              'Check FoxDB in Settings → Providers. "Next" shows a recorded example.',
             ),
             place: {
               kind: "page",

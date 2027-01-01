@@ -24,6 +24,7 @@ import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import { inAppSandbox } from "../appSandbox.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as Foxdb from "./Foxdb.ts";
 import { pinPath } from "../process/PinnedPath.ts";
@@ -73,17 +74,24 @@ const decodeRecord = Schema.decodeUnknownEffect(InstallRecord);
 
 export class FoxdbUpdateFailure extends Schema.TaggedError<FoxdbUpdateFailure>()(
   "FoxdbUpdateFailure",
-  { directory: Schema.String, cause: Schema.optional(Schema.Defect()) },
+  {
+    directory: Schema.String,
+    detail: Schema.optionalKey(Schema.String),
+    cause: Schema.optional(Schema.Defect()),
+  },
 ) {
   override get message(): string {
-    return `Could not replace foxdb in ${this.directory}. Check that your user may write there, then try again.`;
+    return (
+      this.detail ??
+      `Could not replace foxdb in ${this.directory}. Check that your user may write there, then try again.`
+    );
   }
 }
 
 export interface FoxdbInstallShape {
   readonly current: Effect.Effect<FoxdbSelection>;
   /** Replaces every other copy that is not newer with the bundled one and keeps the old files in `backup`. */
-  readonly update: Effect.Effect<{ readonly backup: string }, FoxdbUpdateFailure>;
+  readonly update: Effect.Effect<{ readonly backup?: string }, FoxdbUpdateFailure>;
 }
 
 /** Undefined on a server that has no bundled foxdb. */
@@ -103,9 +111,14 @@ export const bundledDirectory = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const resources = /^(.*)[\\/]app\.asar[\\/]/.exec(import.meta.dirname)?.[1];
-  if (resources === undefined) return undefined;
-  const directory = path.join(resources, "foxdb");
-  return (yield* fs.exists(path.join(directory, "fox"))) ? directory : undefined;
+  const environment = yield* HostProcess.Environment;
+  const directory =
+    environment.T3CODE_BUNDLED_FOXDB_DIR ??
+    (resources === undefined ? undefined : path.join(resources, "foxdb"));
+  if (directory === undefined || !path.isAbsolute(directory)) return undefined;
+  return inAppSandbox(environment) || (yield* fs.exists(path.join(directory, "fox")))
+    ? directory
+    : undefined;
 }).pipe(Effect.orElseSucceed(() => undefined));
 
 const shellWord = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
@@ -151,15 +164,20 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
     Effect.promise(async () => resolve(name, platform, { ...env, PATH: searchPath })).pipe(
       Effect.catchCause(() => Effect.undefined),
     );
-  const run = (command: string, args: ReadonlyArray<string>, directory = home) =>
+  const run = (command: string, args: ReadonlyArray<string>, directory = home, stdin?: string) =>
     runner
       .run({
         command,
         args,
         cwd: stateDir,
-        env: { ...env, FOXDB_HOME: directory },
+        env: {
+          ...env,
+          FOXDB_HOME: directory,
+          ...(stdin === undefined ? {} : { FOXDB_NO_GLOBAL: "1" }),
+        },
+        ...(stdin === undefined ? {} : { stdin }),
         timeout: "5 seconds",
-        maxOutputBytes: 65_536,
+        maxOutputBytes: stdin === undefined ? 65_536 : 262_144,
         outputMode: "truncate",
       })
       .pipe(
@@ -195,6 +213,82 @@ export const make = Effect.fn("FoxdbInstall.make")(function* ({
   const versionOf = (fox: string) =>
     run(fox, ["--version"]).pipe(Effect.map((output) => Foxdb.readVersion(fox, output).version));
 
+  if (inAppSandbox(env)) {
+    const activateBundle = Effect.gen(function* () {
+      yield* fs.makeDirectory(separateStore, { recursive: true });
+      env.FOXDB_HOME = separateStore;
+      pinPath(env, bundle);
+      const version = Foxdb.readVersion(
+        path.join(bundle, "fox"),
+        yield* run(path.join(bundle, "fox"), ["--version"], separateStore),
+      ).version;
+      return {
+        source: "bundled",
+        store: "separate",
+        version,
+        outdated: null,
+        repairable: true,
+      } satisfies FoxdbSelection;
+    });
+    const selection = yield* Ref.make<FoxdbSelection>(
+      yield* activateBundle.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not set up foxdb in this Fox.", cause).pipe(
+            Effect.as({
+              source: "none",
+              store: "separate",
+              version: null,
+              outdated: null,
+              repairable: true,
+            } as const),
+          ),
+        ),
+      ),
+    );
+    const permit = yield* Semaphore.make(1);
+    const repairBundle: FoxdbInstallShape["update"] = Effect.gen(function* () {
+      const latest = yield* activateBundle;
+      yield* Ref.set(selection, latest);
+      const failed = (detail: string) =>
+        new FoxdbUpdateFailure({ directory: separateStore, detail });
+      if (latest.version === null) return yield* failed("Could not start the bundled fox program.");
+      const daemon = yield* run(path.join(bundle, "foxd"), ["--version"], separateStore);
+      if (!daemon?.trim()) return yield* failed("Could not start the bundled foxd program.");
+      const daemonStatus = yield* run(
+        path.join(bundle, "fox"),
+        ["daemon", "status"],
+        separateStore,
+      );
+      if (!/^foxd (?:running at \S|not running(?:\s|$))/.test(daemonStatus ?? "")) {
+        return yield* failed("The bundled FoxDB did not answer the daemon check.");
+      }
+      const reply = yield* run(
+        path.join(bundle, "fox"),
+        ["mcp"],
+        separateStore,
+        Foxdb.FOXDB_MCP_TOOL_REQUEST,
+      );
+      if (!Foxdb.foxdbMcpAnswers(reply)) {
+        return yield* failed("The bundled FoxDB did not answer the tool check.");
+      }
+      return {};
+    }).pipe(
+      Effect.catchTags({
+        PlatformError: (cause) =>
+          Effect.fail(
+            new FoxdbUpdateFailure({
+              directory: separateStore,
+              detail: "Fox could not open its FoxDB store.",
+              cause,
+            }),
+          ),
+      }),
+    );
+    return {
+      current: Ref.get(selection),
+      update: permit.withPermits(1)(repairBundle),
+    } satisfies FoxdbInstallShape;
+  }
   /** Installed copies, newest first. One that cannot say its version counts as the oldest. */
   const installed = Effect.gen(function* () {
     // The usual folder comes first: a link to it elsewhere on PATH is the same copy.

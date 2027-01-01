@@ -595,9 +595,9 @@ const installPosixEnvironment = Effect.fn("desktop.shellEnvironment.installPosix
     const mergedPath = mergePaths(config.platform, [
       probedPath,
       readEnvPath(config.env),
-      Option.isNone(probedPath)
-        ? nonEmptyPath(listExistingPosixCliDirs(config.env, config.platform).join(":"))
-        : Option.none(),
+      nonEmptyPath(
+        listExistingPosixCliDirs(config.env, config.platform, Option.isNone(probedPath)).join(":"),
+      ),
     ]);
 
     if (Option.isSome(mergedPath)) {
