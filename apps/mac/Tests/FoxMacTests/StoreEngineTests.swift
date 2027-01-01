@@ -215,7 +215,7 @@
     let words = descendants(menu).compactMap { ($0 as? NSTextField)?.stringValue }
     #expect(words.contains(NewChatChoices.sandboxReason) && !words.contains("Super agent mode"))
     w.projectDefaults = ["defaultRuntimeMode": .string("approval-required")]
-    #expect(w.newChatPermission(w.shell.projects.first) == "full-access")
+    #expect(w.newChatPermission(w.shell.projects.first) == "approval-required")
   }
 
   @MainActor @Test func anUnsentChatAndItsSecondPaneComeBack() throws {

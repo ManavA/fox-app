@@ -169,8 +169,12 @@ import Testing
     talk.workspace.providers = []
     talk.chat.configureModels([], nil)
     talk.settle()
-    if !talk.chat.chooseAgent.isHidden { #expect(talk.chat.chooseAgent.title == "Connect an agent") }
     #expect(!talk.chat.chooseAgent.isHidden)
+    #expect(talk.chat.chooseAgent.title == "Open agent settings")
+    talk.chat.rememberedModel = nil
+    talk.chat.draft.selection = nil
+    talk.chat.refresh()
+    #expect(!talk.chat.chooseAgent.isHidden && talk.chat.chooseAgent.title == "Connect an agent")
   }
 
   @Test func theTerminalStyleShowsHowFullTheContextIs() throws {
