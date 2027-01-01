@@ -1001,6 +1001,28 @@ extension ComputersTests {
 }
 
 extension ComputersTests {
+  @MainActor @Test(.timeLimit(.minutes(1))) func accessShowsTheDeviceAndItsRemovalAction() async throws {
+    let site = try await ComputerServer("computer-a", "Studio")
+    defer { site.stop() }
+    try await site.ask("devices")
+    let window = try OneWindow(site, "computer-a")
+    defer { window.close() }
+    let app = window.app
+    try await eventually("phone access received") { app.workspace.connected && app.connections.devices.count == 1 }
+    let settings = Settings(app.workspace)
+    settings.select(.access)
+    let sheet = SheetWindow(settings)
+    let details = try #require(lookViews(settings).compactMap { $0 as? NSButton }
+      .first { $0.accessibilityLabel() == "Details Studio phone" })
+    details.performClick(nil)
+    let remove = try #require(lookViews(settings).compactMap { $0 as? NSButton }
+      .first { $0.accessibilityLabel() == "Remove Studio phone" })
+    remove.performClick(nil)
+    #expect(sheet.texts.contains("Remove Studio phone?"))
+    try sheet.press("Cancel")
+    #expect(try await site.requests("auth.revoke").isEmpty)
+  }
+
   @MainActor @Test(.timeLimit(.minutes(2))) func connectionsShowTheDevicesOfEveryComputer() async throws {
     let a = try await ComputerServer("computer-a", "Studio"), b = try await ComputerServer("computer-b", "Laptop")
     defer { a.stop(); b.stop() }

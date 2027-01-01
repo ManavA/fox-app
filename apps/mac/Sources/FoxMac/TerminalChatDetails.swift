@@ -397,21 +397,24 @@ extension Workspace {
     let facts = facts(for: target)
     let mayPreview = facts.connected && (!live || facts.permissions.contains("preview:operate"))
     let terminalLink = port == nil
+    let host = url.host?.lowercased()
+    let loopback = ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host)
     let canPreview: Bool
     #if FOX_STORE
       canPreview = false
     #else
-      canPreview = mayPreview && (facts.destination?.local != false || facts.workspaceCapabilities?.serverBrowser == true)
+      canPreview = !loopback || mayPreview && (facts.destination?.local != false || facts.workspaceCapabilities?.serverBrowser == true)
     #endif
     if terminalLink, !canPreview || external {
-      Outside.open(url)
+      openExternalChatURL(url)
       return
     }
+    let prefersOutside = external || terminalLink && (p.browserLinkTarget ?? .system) == .system
     let open: @MainActor @Sendable (URL) -> Void = { [weak workspace = self] url in
       guard let workspace else { return }
       guard !forwardOnly else { return }
       #if !FOX_STORE
-        if !external, (terminalLink ? canPreview : mayPreview),
+        if !prefersOutside, (terminalLink ? canPreview : mayPreview),
           let browser = workspace.showBrowser()
         {
           browser.address.stringValue = url.absoluteString
@@ -419,10 +422,10 @@ extension Workspace {
           return
         }
       #endif
-      Outside.open(url)
+      if terminalLink { workspace.openExternalChatURL(url) }
+      else { Outside.open(url) }
     }
-    let host = url.host?.lowercased()
-    guard host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]" else {
+    guard loopback else {
       if !forwardOnly { open(url) }
       return
     }
@@ -441,19 +444,19 @@ extension Workspace {
         Task { [weak workspace = self] in
           guard let workspace else { return }
           guard (try? await remote.previewTunnelAllowed()) == true else {
-            if terminalLink { Outside.open(url) }
+            if terminalLink { workspace.openExternalChatURL(url) }
             else { workspace.report("The preview tunnel is unavailable on this computer.", in: target) }
             return
           }
           forwards.start(port, server: remote, ready: useLocal) { [weak workspace] message in
-            if terminalLink { Outside.open(url) }
+            if terminalLink { workspace?.openExternalChatURL(url) }
             else { workspace?.report(message, in: target) }
           }
         }
         return
       }
     #endif
-    if terminalLink { Outside.open(url) }
+    if terminalLink { openExternalChatURL(url) }
     else { report("This server runs on another computer.") }
   }
 }

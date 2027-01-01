@@ -666,6 +666,19 @@ actor Link {
     }
   #endif
 
+  func directRouteState() async -> RouteState {
+    let current = auth
+    let eligible = await current.canPairDirectly
+    var state = routeState
+    state.canPairDirectly = eligible && current === auth && state.active != nil
+    return state
+  }
+
+  func pairDirectly(at base: URL, environmentID: String, store: any SessionStore) async throws {
+    guard socket != nil else { throw FoxClientError.disconnected }
+    try await auth.pairDirectly(at: base, environmentID: environmentID, store: store)
+  }
+
   func pairingToken() async throws -> String { try await auth.pairingToken() }
   func setDeviceTelemetry(_ choice: DeviceTelemetry) async {
     telemetry = choice

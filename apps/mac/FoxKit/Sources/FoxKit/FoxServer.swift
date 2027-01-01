@@ -126,6 +126,7 @@ public struct Chat: Codable, Sendable, Identifiable, Equatable {
   package var need: Need?
   package var todoProgress: SidebarTaskProgress?
   package var workflowRun: WorkflowOrigin?
+  package var runningHelperCount: Int?
   public var needsYou: Bool { status == .needsYou }
 }
 

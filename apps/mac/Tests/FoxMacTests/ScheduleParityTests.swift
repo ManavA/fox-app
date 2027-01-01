@@ -254,6 +254,76 @@ private let hook = #"{"id":"hook","title":"Triage","prompt":"Read {{body}}","pro
     #expect(sent["modelSelection"]?["model"]?.string.map { models.itemTitles.last?.contains($0) == true || !$0.isEmpty } == true)
   }
 
+  @Test func schedulingDistinguishesAnEmptyProjectAndAnUnavailableComputer() async throws {
+    let fixture = try ScheduleFormProbe.fixture(tasks: [
+      #"{"id":"nightly","title":"Nightly dependency check","projectId":"trail-map","enabled":true,"schedule":{"type":"fixed_time","timeOfDay":"09:00"}}"#
+    ])
+    await fixture.open(.scheduling)
+    let projects = fixture.workspace.ownShell.projects
+    let empty = try #require(projects.first { $0.id != "trail-map" })
+    let rows = try fixture.rows
+    let filter = try #require(pageViews(rows).compactMap { $0 as? Choice }
+      .first { $0.accessibilityLabel() == "Project" })
+    filter.selectItem(withTitle: empty.name)
+    filter.change()
+    #expect(fixture.texts.contains("No tasks in this project"))
+    #expect(!fixture.texts.contains("Nightly dependency check"))
+    fixture.settings.sourceControl.environment = "removed"
+    fixture.settings.redrawHostPage()
+    #expect(fixture.texts.contains("Unavailable selection"))
+    #expect(!fixture.texts.contains("No tasks in this project"))
+  }
+
+  @Test func aNewTaskKeepsItsDraftWhenSwitchingComputers() async throws {
+    let fixture = try ScheduleFormProbe.fixture()
+    await fixture.open(.scheduling)
+    let here = fixture.settings.hostPage(try fixture.rows)
+    let first = try #require(here.target)
+    let desk = ProjectSettingsTestHost(configuration: ["environment": .object([:])])
+    let project = Project(id: "harbour", name: "harbour", path: "/sample/harbour")
+    let target = Settings.SourceTarget(id: "desk", label: "Desk", shell: ShellState(projects: [project]),
+      host: desk, server: desk, permissions: first.permissions)
+    fixture.settings.hostState.configs["desk"] = fixture.settings.hostState.configs[first.id]
+    let host = HostPage(page: fixture.settings, rows: here.rows, scope: here.scope, target: first, environments: [first, target])
+    let (form, save) = try #require(fixture.settings.scheduleForm(host, task: nil, draft: nil))
+    form.finish(save)
+    let content = try #require(form.dialog.panel.contentView)
+    let name = try #require(pageViews(content).compactMap { $0 as? NSTextField }.first { $0.accessibilityLabel() == "Name" })
+    let prompt = try #require(pageViews(content).compactMap { $0 as? NSTextView }.first { $0.accessibilityLabel() == "Prompt" })
+    name.stringValue = "Check notes"
+    prompt.string = "Read the map."
+    let runsOn = try #require(pageViews(content).compactMap { $0 as? Choice }.first { $0.accessibilityLabel() == "Runs on" })
+    let time = try #require(pageViews(content).compactMap { $0 as? ScheduleTime }.first)
+    time.kind.selectItem(at: 1)
+    time.kind.change()
+    time.count.stringValue = "0"
+    runsOn.selectItem(withTitle: "Desk")
+    runsOn.change()
+    #expect(runsOn.titleOfSelectedItem != "Desk")
+    #expect(!form.problemText.isEmpty)
+    fixture.settings.hostState.answers[HostQuery("server.getConfig").key("desk")] = .object([
+      "managedPolicy": .object(["limits": .object(["webhookTasks": .bool(false)])]),
+    ])
+    time.kind.selectItem(at: 3)
+    time.kind.change()
+    runsOn.selectItem(withTitle: "Desk")
+    runsOn.change()
+    #expect(runsOn.titleOfSelectedItem != "Desk")
+    #expect(form.problemText == "Webhooks are unavailable on this computer.")
+    time.kind.selectItem(at: 1)
+    time.kind.change()
+    time.count.stringValue = "2"
+    runsOn.selectItem(withTitle: "Desk")
+    runsOn.change()
+    #expect(form.dialog.panel.contentView === content)
+    form.submit()
+    await form.work?.value
+    let sent = try #require(await desk.requests("scheduledTasks.upsert").last)
+    #expect(sent["title"] == .string("Check notes") && sent["prompt"] == .string("Read the map."))
+    #expect(sent["projectId"] == .string("harbour"))
+    #expect(await fixture.host.requests("scheduledTasks.upsert").isEmpty)
+  }
+
   @Test func aNewTaskGoesToTheChosenComputer() async throws {
     let fixture = try ScheduleFormProbe.fixture()
     await fixture.open(.scheduling)

@@ -418,6 +418,38 @@ extension ChatSettingsTests {
 
 
 extension ChatSettingsTests {
+  #if !FOX_STORE
+    @Test func generalLinksFollowTheBrowserSettingAndCanStillOpenOutside() throws {
+      let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+      workspace.frame.size = NSSize(width: 1200, height: 760)
+      workspace.connected = true
+      let chat = Chat(id: "trail", projectID: "", title: "Trail", status: .idle, updatedAt: .now)
+      workspace.update(.init(projects: [], chats: [chat]))
+      workspace.open(chat.id)
+      let settings = Settings(workspace)
+      settings.select(.browser)
+      let route = try #require(pageViews(settings).compactMap { $0 as? Choice }
+        .first { $0.accessibilityLabel() == "Open links in" })
+      let address = try #require(URL(string: "http://127.0.0.1:9/guide"))
+      var outside = [URL]()
+      workspace.externalChatLinkOpen = { outside.append($0) }
+      workspace.openChatLink(.web(address), in: chat.id)
+      #expect(outside == [address])
+      route.selectItem(withTitle: "Fox")
+      route.change()
+      workspace.openChatLink(.web(address), in: chat.id)
+      #expect(workspace.focusedBrowser?.wanted == address)
+      #expect(outside == [address])
+      workspace.openChatLink(.web(address), in: chat.id, alternate: true)
+      #expect(outside == [address, address])
+      let publicLink = try #require(URL(string: "https://handbook.example.test/guide"))
+      workspace.connected = false
+      workspace.openChatLink(.web(publicLink), in: chat.id)
+      #expect(workspace.focusedBrowser?.wanted == publicLink)
+      #expect(outside == [address, address])
+    }
+  #endif
+
   @Test func supportedForgeLinksOpenInFoxUnlessModifiedOrDisabled() throws {
     let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
     workspace.frame.size = NSSize(width: 1440, height: 900)
@@ -835,6 +867,46 @@ extension ChatSettingsTests {
     workspace.openChatLink(.web(issue), in: chat.id)
     #expect(external == [origin, group, issue, issue])
     #expect(workspace.inspector == nil)
+  }
+
+  @Test func projectedHelpersOpenThePanelBeforeTheirChatsArrive() throws {
+    var preferences = Preferences()
+    preferences.proactivePanelsEnabled = true
+    let workspace = Workspace(FixtureServer(), preferences, Tabs(), live: false)
+    workspace.connected = true
+    let project = Project(id: "trail-map", name: "Trail map", path: "/sample/trail-map")
+    let base = """
+      {"id":"lead","projectId":"trail-map","title":"Check the trail",
+      "status":"running","updatedAt":"2026-01-01T00:00:00Z","lineage":{},
+      "pendingBackgroundTasks":[{"kind":"subagent","description":"Read the map"}],
+      "runningSubagentCount":2}
+      """
+    let shell = try JSONDecoder().decode(WireThread.self, from: Data(base.utf8))
+    workspace.update(.init(projects: [project], chats: [shell.row]))
+    let panel = try #require(workspace.inspector)
+    #expect(panel.titleLabel.stringValue == "Helpers")
+    #expect(panel.status.stringValue != "No helpers yet")
+    #if !FOX_STORE
+    #expect(workspace.commandPaletteActions().contains { $0.title == "Show helpers" })
+    #endif
+  }
+
+  @Test func proactivePullRequestsOfferEachLinkedRequest() throws {
+    var preferences = Preferences()
+    preferences.proactivePanelsEnabled = true
+    let workspace = Workspace(FixtureServer(), preferences, Tabs(), live: false)
+    workspace.connected = true
+    let project = Project(id: "trail-map", name: "Trail map", path: "/sample/trail-map")
+    var chat = Chat(id: "lead", projectID: project.id, title: "Check the trail", status: .working, updatedAt: .now)
+    chat.sidebarPullRequests = [
+      .init(number: 2, url: "https://example.com/maps/trail/pull/2", source: "manual"),
+      .init(number: 7, url: "https://example.com/maps/trail/pull/7", source: "manual"),
+    ]
+    workspace.update(.init(projects: [project], chats: [chat]))
+    let panel = try #require(workspace.inspector)
+    let list = try #require(panel.customContent as? LinkedItemsPanel)
+    #expect(list.rows.map { $0.accessibilityLabel()?.contains("#2") == true } == [true, false])
+    #expect(list.rows.last?.accessibilityLabel()?.contains("#7") == true)
   }
 
   @Test func chatProactiveSubagentsFollowTheRosterAndMiddleClickSwitchesDestination() throws {

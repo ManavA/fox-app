@@ -6,7 +6,7 @@ final class SettingsForm {
   private let style: Style
   private let verb: String
   private weak var done: NSButton?
-  private let problem: NSTextField
+  private var problem: NSTextField
   private weak var first: NSView?
   private var save: () -> String? = { nil }
   private var saveAsync: (() async -> String?)?
@@ -14,6 +14,7 @@ final class SettingsForm {
   private(set) var saved = false
   private(set) var work: Task<Void, Never>?
   private var sending = false
+  var isSaving: Bool { sending }
   /// Set by the save: the form stays open until this is done, and shows why it was refused.
   var send: (() async throws -> Void)?
   var second: (title: String, run: () -> Void)?
@@ -26,6 +27,17 @@ final class SettingsForm {
     problem = MaskingLabel(wrappingLabelWithString: "")
     problem.font = style.font(-1)
     problem.textColor = style.red
+  }
+
+  func rebuild(_ title: String) {
+    dialog.clear()
+    first = nil
+    send = nil
+    save = { nil }
+    problem = MaskingLabel(wrappingLabelWithString: "")
+    problem.font = style.font(-1)
+    problem.textColor = style.red
+    dialog.note(title, heading: true)
   }
 
   @discardableResult

@@ -18484,6 +18484,7 @@
       "sv": {"stringUnit": {"state": "translated", "value": "Öppna chattar vid ditt senaste meddelande"}},
       "es": {"stringUnit": {"state": "translated", "value": "Abrir los chats en tu último mensaje"}}
     } },
+    "Open links in": {"localizations":{"de":{"stringUnit":{"state":"translated","value":"Links öffnen in"}},"es":{"stringUnit":{"state":"translated","value":"Abrir enlaces en"}},"fr":{"stringUnit":{"state":"translated","value":"Ouvrir les liens dans"}},"ja":{"stringUnit":{"state":"translated","value":"リンクの開き先"}},"ko":{"stringUnit":{"state":"translated","value":"링크를 열 앱"}},"pl":{"stringUnit":{"state":"translated","value":"Otwieraj linki w"}},"pt-BR":{"stringUnit":{"state":"translated","value":"Abrir links em"}},"ru":{"stringUnit":{"state":"translated","value":"Открывать ссылки в"}},"sv":{"stringUnit":{"state":"translated","value":"Öppna länkar i"}},"zh":{"stringUnit":{"state":"translated","value":"打开链接的位置"}}}},
     "Open file links in": { "localizations": {
       "zh": {"stringUnit": {"state": "translated", "value": "文件链接的打开位置"}},
       "ja": {"stringUnit": {"state": "translated", "value": "ファイルリンクを開く場所"}},
@@ -61803,6 +61804,9 @@
         "zh": { "stringUnit": { "state": "translated", "value": "成功" } }
       }
     },
+    "Runs on": {"localizations":{"de":{"stringUnit":{"state":"translated","value":"Läuft auf"}},"es":{"stringUnit":{"state":"translated","value":"Se ejecuta en"}},"fr":{"stringUnit":{"state":"translated","value":"Exécuter sur"}},"ja":{"stringUnit":{"state":"translated","value":"実行するコンピュータ"}},"ko":{"stringUnit":{"state":"translated","value":"실행할 컴퓨터"}},"pl":{"stringUnit":{"state":"translated","value":"Uruchom na"}},"pt-BR":{"stringUnit":{"state":"translated","value":"Executar em"}},"ru":{"stringUnit":{"state":"translated","value":"Запуск на"}},"sv":{"stringUnit":{"state":"translated","value":"Körs på"}},"zh":{"stringUnit":{"state":"translated","value":"运行设备"}}}},
+    "No tasks in this project": {"localizations":{"de":{"stringUnit":{"state":"translated","value":"Keine Aufgaben in diesem Projekt"}},"es":{"stringUnit":{"state":"translated","value":"No hay tareas en este proyecto"}},"fr":{"stringUnit":{"state":"translated","value":"Aucune tâche dans ce projet"}},"ja":{"stringUnit":{"state":"translated","value":"このプロジェクトにタスクはありません"}},"ko":{"stringUnit":{"state":"translated","value":"이 프로젝트에 작업이 없습니다"}},"pl":{"stringUnit":{"state":"translated","value":"Brak zadań w tym projekcie"}},"pt-BR":{"stringUnit":{"state":"translated","value":"Nenhuma tarefa neste projeto"}},"ru":{"stringUnit":{"state":"translated","value":"В этом проекте нет задач"}},"sv":{"stringUnit":{"state":"translated","value":"Inga uppgifter i det här projektet"}},"zh":{"stringUnit":{"state":"translated","value":"此项目没有任务"}}}},
+    "Webhooks are unavailable on this computer.": {"localizations":{"de":{"stringUnit":{"state":"translated","value":"Webhooks sind auf diesem Computer nicht verfügbar."}},"es":{"stringUnit":{"state":"translated","value":"Los webhooks no están disponibles en este equipo."}},"fr":{"stringUnit":{"state":"translated","value":"Les webhooks ne sont pas disponibles sur cet ordinateur."}},"ja":{"stringUnit":{"state":"translated","value":"このコンピュータではWebhookを利用できません。"}},"ko":{"stringUnit":{"state":"translated","value":"이 컴퓨터에서는 웹훅을 사용할 수 없습니다."}},"pl":{"stringUnit":{"state":"translated","value":"Webhooki są niedostępne na tym komputerze."}},"pt-BR":{"stringUnit":{"state":"translated","value":"Webhooks não estão disponíveis neste computador."}},"ru":{"stringUnit":{"state":"translated","value":"Вебхуки недоступны на этом компьютере."}},"sv":{"stringUnit":{"state":"translated","value":"Webhooks är inte tillgängliga på den här datorn."}},"zh":{"stringUnit":{"state":"translated","value":"此电脑不支持 Webhook。"}}}},
     "No scheduled tasks yet": {
       "localizations": {
         "de": { "stringUnit": { "state": "translated", "value": "Noch keine geplanten Aufgaben" } },
@@ -83269,6 +83273,7 @@
         }
       }
     },
+    "Pair directly": {"localizations":{"de":{"stringUnit":{"state":"translated","value":"Direkt koppeln"}},"es":{"stringUnit":{"state":"translated","value":"Emparejar directamente"}},"fr":{"stringUnit":{"state":"translated","value":"Associer directement"}},"ja":{"stringUnit":{"state":"translated","value":"直接ペアリング"}},"ko":{"stringUnit":{"state":"translated","value":"직접 페어링"}},"pl":{"stringUnit":{"state":"translated","value":"Sparuj bezpośrednio"}},"pt-BR":{"stringUnit":{"state":"translated","value":"Parear diretamente"}},"ru":{"stringUnit":{"state":"translated","value":"Связать напрямую"}},"sv":{"stringUnit":{"state":"translated","value":"Parkoppla direkt"}},"zh":{"stringUnit":{"state":"translated","value":"直接配对"}}}},
     "Add route": {
       "localizations": {
         "de": {

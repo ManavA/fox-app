@@ -13,6 +13,7 @@ final class SettingsHostState {
   var offersEngine = true
   var archivedLimit = 100
   var archiveQuery = ""
+  var scheduleProject: String?
   var permissions: [String: String] = [:]
   var provider: String?
   var optionModel: String?
@@ -315,7 +316,8 @@ extension Settings {
       repeat {
         guard let self, let rows else { return }
         var work: [(ProjectSettingsState.Target, HostQuery)] = []
-        for target in hostScope == .none ? projectTargets.filter({ $0.host != nil }) : connected {
+        let sources = hostScope == .none || section == .scheduling ? projectTargets.filter { $0.host != nil } : connected
+        for target in sources {
           work.append((target, HostQuery("server.getConfig")))
           let queries = hostQueries(target)
           if hostScope != .projects || target.id == host.target?.id {

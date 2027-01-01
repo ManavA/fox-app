@@ -103,7 +103,7 @@ private final class DraftRepositoryMenu: Surface, NSSearchFieldDelegate {
     let header: CGFloat = repositories.count > 8 ? 74 : 37
     let footer: CGFloat = base == nil ? 44 : 101
     super.init(frame: NSRect(x: 0, y: 0, width: 352, height: header + listHeight + footer))
-    paintChrome(style.overlaySurface, radius: style.corner(Overlay.corner), edge: style.overlayEdge)
+    paintChrome(style.glassSurface(style.overlaySurface), radius: style.corner(Overlay.corner), edge: style.overlayEdge)
     if header > 37 {
       filter.delegate = self
       Overlay.searchField(filter, "Filter repositories", in: self, style: style)

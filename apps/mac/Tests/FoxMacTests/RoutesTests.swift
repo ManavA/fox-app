@@ -397,6 +397,54 @@ private let dead = URL(string: "http://127.0.0.1:9")!
     try await eventually("removed") { app.routes(of: "computer-b") == [b.base] }
   }
 
+  @Test(.timeLimit(.minutes(1))) func aReportedAddressCanStartAddingARouteWithoutRetypingIt() async throws {
+    let peer = try await ComputerServer("computer-b", "Laptop")
+    let window = try Window()
+    defer { peer.stop(); window.close() }
+    _ = try await window.add(peer)
+    let settings = Settings(window.app.workspace)
+    let sheet = SheetWindow(settings)
+    settings.select(.computers)
+    let address = "https://laptop.example.test"
+    func endpoint(_ url: String) -> JSONValue { .object(["httpBaseUrl": .string(url)]) }
+    settings.hostState.answers[HostQuery("server.getConfig").key("computer-b")] = .object([
+      "directEndpoints": .array([endpoint(address), endpoint(address + "/"), endpoint(peer.base.absoluteString), endpoint("http://public.example.test")]),
+    ])
+    settings.showConnection("computer-b")
+    let suggested = lookViews(settings).compactMap { $0 as? NSButton }
+      .filter { $0.accessibilityLabel() == "Add route laptop.example.test, " + address }
+    #expect(suggested.count == 1)
+    try #require(suggested.first).performClick(nil)
+    let fields = lookViews(try #require(sheet.attachedSheet?.contentView)).compactMap { $0 as? NSTextField }
+    #expect(fields.first { $0.accessibilityLabel() == "Address or pairing link" }?.stringValue == address)
+    #expect(window.app.routes(of: "computer-b") == [peer.base])
+  }
+
+  @Test(.timeLimit(.minutes(1))) func aPairedComputerOffersDirectPairingForItsAdvertisedAddress() async throws {
+    let peer = try await ComputerServer("computer-b", "Laptop")
+    let window = try Window()
+    defer { peer.stop(); window.close() }
+    _ = try await window.add(peer)
+    let settings = Settings(window.app.workspace)
+    settings.select(.computers)
+    let sheet = SheetWindow(settings)
+    let address = peer.other.absoluteString
+    settings.hostState.answers[HostQuery("server.getConfig").key("computer-b")] = .object([
+      "environment": .object(["capabilities": .object([
+        "sessionKeyPairing": .bool(true), "accessTokenRenewal": .bool(true),
+      ])]),
+      "directEndpoints": .array([.object(["httpBaseUrl": .string(address)])]),
+    ])
+    settings.showConnection("computer-b")
+    let direct = try #require(lookViews(settings).compactMap { $0 as? NSButton }
+      .first { $0.accessibilityLabel() == "Pair directly This device, " + address })
+    direct.performClick(nil)
+    #expect(sheet.attachedSheet == nil)
+    try await eventually("paired directly") { window.app.routes(of: "computer-b") == [peer.other, peer.base] }
+    #expect(try await peer.requests("route.pairing").first?["bound"] as? Bool == true)
+    #expect(await window.store.has(peer.other))
+  }
+
   @Test(.timeLimit(.minutes(1))) func cancelAddsNothing() async throws {
     let b = try await ComputerServer("computer-b", "Laptop"), slow = try await ComputerServer("computer-b", "Laptop"), window = try Window()
     defer { b.stop(); slow.stop(); window.close() }

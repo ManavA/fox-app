@@ -301,6 +301,7 @@ extension Settings {
     #else
       return common + host + [
         .row(.browser, "Search engine", "browser address search terms"),
+        .row(.browser, "Open links in", "browser system app links"),
         .row(.browser, "Default browser zoom", "browser percent zoom"),
         .row(.browser, "Default browser appearance", "browser theme dark light"),
         .row(.snapshots, "Include app text in snapshots", "captured accessibility text controls"),
@@ -405,6 +406,7 @@ extension Settings {
       DeviceSetting("browserDefaultZoomFactor", "Default browser zoom", \.browserDefaultZoomFactor),
       DeviceSetting(
         "browserDefaultAppearance", "Default browser appearance", \.browserDefaultAppearance),
+      DeviceSetting("browserLinkTarget", "Open links in", \.browserLinkTarget, default: .system),
       DeviceSetting("browserSearchEngine", "Search engine", \.browserSearchEngine),
       DeviceSetting("browserCustomSearchUrl", "Custom search URL", \.browserCustomSearchUrl),
       DeviceSetting("needsYouAlert", "Needs you", \.needsYouAlert, default: .sound),
@@ -413,7 +415,7 @@ extension Settings {
       DeviceSetting("hostRequestNotificationsEnabled", "When a computer asks to join", \.hostRequestNotificationsEnabled, default: true),
       DeviceSetting("sidebarProjectGroupingMode", "Project Grouping", \.sidebarProjectGroupingMode, default: .repository),
       DeviceSetting("sidebarProjectSortOrder", "Project order", \.sidebarProjectSortOrder, default: .updated),
-      DeviceSetting("sidebarWorkingShelfEnabled", "Own section for working chats", \.sidebarWorkingShelfEnabled, default: false),
+      DeviceSetting("sidebarWorkingShelfEnabled", "Own section for working chats", \.sidebarWorkingShelfEnabled, default: true),
       DeviceSetting("confirmThreadUnpin", "Ask before unpinning", \.confirmThreadUnpin, default: false),
       DeviceSetting("confirmThreadArchive", "Ask before archiving", \.confirmThreadArchive, default: false),
       DeviceSetting("optionMeta", "Option as Meta", \.optionMeta, default: false),

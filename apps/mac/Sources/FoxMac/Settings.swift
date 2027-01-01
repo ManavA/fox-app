@@ -85,7 +85,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
   var appearanceTypographyAdvanced = false
   var appearanceTerminalAdvanced = false
   var generalAdvanced = Set<String>()
-  private(set) static var alertsBlocked = false
+  private(set) static var alertPermission: UNAuthorizationStatus?
   var appearanceTerminalEnvironment: String?
   var appearanceTerminalProject: String?
   var appearanceTerminalHosts: [String: AppearanceTerminalSettings] = [:]
@@ -195,6 +195,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
       keyboardWhenPopover?.close()
     }
     page = item
+    if item == .scheduling, target?.hasPrefix("scheduled-task:") == true { hostState.scheduleProject = nil }
     if target == "Show skills in the / menu" { composerAdvancedExpanded = true }
     if item == .appearance {
       if ["Themes", "Search themes"].contains(target ?? "") { appearanceGalleryOpen = true }
@@ -762,9 +763,8 @@ final class Settings: Surface, NSSearchFieldDelegate {
   }
 
   func acceptAlertPermission(_ status: UNAuthorizationStatus) {
-    let blocked = status == .denied
-    guard blocked != Self.alertsBlocked else { return }
-    Self.alertsBlocked = blocked
+    guard status != Self.alertPermission else { return }
+    Self.alertPermission = status
     if page == .general { render() }
   }
 

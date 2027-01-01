@@ -31,6 +31,20 @@ private actor Refusals: FoxServer {
   return w
 }
 
+@Test @MainActor func splitDownOpensChangesWithReadOnlyFileAccess() throws {
+  let workspace = stage()
+  workspace.connected = true
+  workspace.permissions = ["filesystem:read"]
+  let split = try #require(workspace.commandPaletteActions().first { $0.title == "Split down" })
+  split.run()
+  guard case .split(_, true, _, let top, let bottom) = workspace.tabs.layout else {
+    Issue.record("Expected the chat above Changes.")
+    return
+  }
+  #expect(top.leaves == [.chat("a")])
+  #expect(bottom.leaves == [.dock(.changes, "a")])
+}
+
 private let shell = Pane.terminal("a", "term-1")
 
 @Test(.timeLimit(.minutes(1))) @MainActor func aRefusedShellStartsAgainInItsPane() async throws {

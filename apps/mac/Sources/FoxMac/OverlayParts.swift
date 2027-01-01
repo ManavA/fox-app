@@ -26,7 +26,7 @@ import SwiftUI
   }
 
   static func paint(_ view: Surface, _ style: Style) {
-    view.paintChrome(style.overlaySurface, radius: style.corner(corner), edge: style.overlayEdge)
+    view.paintChrome(style.glassSurface(style.overlaySurface), radius: style.corner(corner), edge: style.overlayEdge)
     view.layer?.masksToBounds = false
     view.shadow = shadow(style)
   }
@@ -51,6 +51,9 @@ extension Style {
   var overlaySurface: NSColor {
     guard dark, menuSurface.contrast(with: canvas) < 1.12 else { return menuSurface }
     return canvas.mixed(toward: text, amount: 0.09)
+  }
+  func glassSurface(_ fill: NSColor) -> NSColor {
+    fill.withAlphaComponent(glassSurfaceOpacity)
   }
   var overlayEdge: NSColor { text.withAlphaComponent(dark ? 0.13 : 0.1) }
   var overlayMuted: NSColor { muted.readable(on: [overlaySurface]) }

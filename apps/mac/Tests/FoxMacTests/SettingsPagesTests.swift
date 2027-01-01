@@ -167,6 +167,8 @@ struct SettingsPagesTests {
     #expect(place < (try #require(texts.firstIndex(of: AttentionKind.allCases[0].settingTitle))))
     fixture.settings.acceptAlertPermission(.notDetermined)
     #expect(!fixture.texts.contains(line))
+    #expect(pageViews(fixture.settings).compactMap { $0 as? NSButton }
+      .contains { $0.accessibilityLabel() == "Allow Notifications" })
   }
 
   @Test func theNextRunSkipsPastTimesAndDaysOff() throws {

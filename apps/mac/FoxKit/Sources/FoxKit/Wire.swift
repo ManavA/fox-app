@@ -211,6 +211,7 @@ struct WireThread: Codable, Sendable {
   let snoozedAt: String?
   let archivedAt: String?
   let pendingBackgroundTasks: [WireBackgroundTask]?
+  let runningSubagentCount: Int?
   let pinnedAt: String?
   let pinOrderKey: String?
   let activeOrderKey: String?

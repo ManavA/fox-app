@@ -1,5 +1,16 @@
 import AppKit
 
+enum BrowserLinkTarget: String, Codable, CaseIterable {
+  case system, app
+
+  var title: String {
+    switch self {
+    case .system: "System"
+    case .app: "Fox"
+    }
+  }
+}
+
 enum BrowserSearchEngine: String, Codable, CaseIterable {
   case duckduckgo, google, bing, brave, kagi, ecosia, custom
 

@@ -1,4 +1,5 @@
 import AppKit
+import UserNotifications
 import FoxKit
 
 enum ProjectSortOrder: String, Codable, CaseIterable {
@@ -317,12 +318,17 @@ extension Settings {
   func generalSettings(_ rows: SettingsRows) {
     let p = workspace.p
     rows.section("Alerts")
-    if Self.alertsBlocked {
+    if Self.alertPermission == .denied {
       rows.item("macOS blocks Fox’s notifications.", controls: [
         rows.action("Open System Settings", for: "Notifications") {
           let page = "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=" + (Bundle.main.bundleIdentifier ?? "")
           if let url = URL(string: page) { Outside.open(url) }
         },
+      ])
+    }
+    if Self.alertPermission == .notDetermined {
+      rows.item("Notifications", controls: [
+        rows.action("Allow", for: "Notifications") { [weak self] in self?.requestBackgroundAlerts() },
       ])
     }
     for kind in AttentionKind.allCases {
@@ -436,7 +442,7 @@ extension Settings {
       key: \.sidebarProjectSortOrder, title: \.title)
     generalToggle(rows, "Own section for working chats",
       "Working chats go to their own section and come back to the top when they need you. It shows only in One list.",
-      value: p.sidebarWorkingShelfEnabled == true, key: \.sidebarWorkingShelfEnabled, defaultValue: false)
+      value: p.sidebarWorkingShelfEnabled != false, key: \.sidebarWorkingShelfEnabled, defaultValue: true)
 
     rows.section("Confirmations")
     generalToggle(rows, "Ask before unpinning", "Ask before unpinning a chat from the pinned section.",

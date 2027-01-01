@@ -60,7 +60,7 @@ final class WindowFrameMenu: Surface, NSSearchFieldDelegate {
     self.width = width
     super.init(frame: .zero)
     appearance = style.appearance
-    paintChrome(style.overlaySurface, radius: style.corner(Overlay.corner), edge: style.overlayEdge)
+    paintChrome(style.glassSurface(style.overlaySurface), radius: style.corner(Overlay.corner), edge: style.overlayEdge)
     scroll.documentView = list
     scroll.drawsBackground = false
     scroll.automaticallyAdjustsContentInsets = false

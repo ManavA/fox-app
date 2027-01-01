@@ -11,6 +11,7 @@ import FoxKit
   var image: NSImage?
   var checked = false
   var valueName = ""
+  var replacesPalette = false
   var writeBlock: (() -> String?)?
   let run: () -> Void
   init(
@@ -474,7 +475,7 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
       changeLevel()
     } else {
       used?(item)
-      dismiss?()
+      if !item.replacesPalette { dismiss?() }
       item.run()
     }
   }

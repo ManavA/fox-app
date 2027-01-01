@@ -75,6 +75,51 @@ import WebKit
     }
   }
 
+  @Test(.enabled(if: ComputerServer.node != nil)) func fileSearchBackAndEscapeRestoreTheCommandQuery() async throws {
+    let site = try await ComputerServer("studio", "Studio")
+    defer { site.stop() }
+    let server = try site.client()
+    try await ready(server)
+    let app = stage(server)
+    defer { app.main.close() }
+    let workspace = app.workspace
+    for (command, query, useBack) in [("Go to file", "go to file", true),
+      ("Search project contents", "search project contents", false)] {
+      workspace.showCommandPalette()
+      let parent = try #require(workspace.palette)
+      parent.field.stringValue = query
+      parent.search?(query)
+      let index = try #require(parent.choices.firstIndex { $0.title == command })
+      parent.select(index)
+      parent.performSelection()
+      let child = try #require(workspace.palette)
+      #expect(child !== parent)
+      if useBack {
+        child.layoutSubtreeIfNeeded()
+        let back = try #require(pageViews(child).compactMap { $0 as? NSButton }
+          .first { $0.accessibilityLabel() == "Back" })
+        back.performClick(nil)
+      } else {
+        child.escape()
+      }
+      let restored = try #require(workspace.palette)
+      #expect(restored.field.stringValue == query)
+      #expect(restored.choices.indices.contains(restored.table.selectedRow))
+      #expect(restored.choices[restored.table.selectedRow].title == command)
+    }
+  }
+
+  @Test func thePaletteCyclesChatDetailUsingTheExistingShortcutAction() throws {
+    let app = stage()
+    defer { app.main.close() }
+    let workspace = app.workspace
+    let chat = try #require(workspace.current?.id)
+    let start = workspace.p.detail(of: chat)
+    let command = try #require(workspace.commandPaletteActions().first { $0.title == "Change Chat Detail" })
+    command.run()
+    #expect(workspace.p.detail(of: chat) == start.next)
+  }
+
   @Test(.enabled(if: ComputerServer.node != nil)) func addProjectOpensTheRemoteProjectPicker() async throws {
     let site = try await ComputerServer("studio", "Studio")
     defer { site.stop() }

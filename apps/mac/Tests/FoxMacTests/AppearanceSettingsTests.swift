@@ -148,6 +148,23 @@ extension AppearanceSettingsTests {
     #expect(control("High contrast") is AppearanceCard)
   }
 
+  @Test func customGlassSurfacesFollowTheOpacitySetting() throws {
+    for amount in [40, 100] {
+      var preferences = Preferences()
+      preferences.glassOpacity = amount
+      let style = Style(preferences, offscreen: true)
+      let palette = Palette(style, [], "Search")
+      let menu = draftMenuSurface(style, width: 300, height: 220)
+      let dialog = GeneralDialog(style)
+      let usage = UsageSheet(style, workspace: nil, places: { [] }, cache: nil)
+      let surfaces = [palette, menu, try #require(dialog.panel.contentView), try #require(usage.subviews.first)]
+      for view in surfaces {
+        let alpha = try #require(view.layer?.backgroundColor?.alpha)
+        #expect(abs(alpha - CGFloat(amount) / 100) < 0.001)
+      }
+    }
+  }
+
   @Test func nativeAppearanceConsumersReadSavedValues() {
     var p = Preferences()
     p.mode = .light

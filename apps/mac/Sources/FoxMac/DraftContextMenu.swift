@@ -9,7 +9,7 @@ struct DraftPermissionTarget: Equatable {
 func draftMenuSurface(_ style: Style, width: CGFloat, height: CGFloat) -> Surface {
   let surface = Surface(frame: NSRect(x: 0, y: 0, width: width, height: height))
   surface.appearance = style.appearance
-  surface.paintChrome(style.overlaySurface, radius: style.corner(Overlay.corner), edge: style.overlayEdge)
+  surface.paintChrome(style.glassSurface(style.overlaySurface), radius: style.corner(Overlay.corner), edge: style.overlayEdge)
   return surface
 }
 
