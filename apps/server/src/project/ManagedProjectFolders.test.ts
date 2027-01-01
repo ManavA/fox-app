@@ -554,7 +554,11 @@ it.effect("starts a named project as a committed repository, and suffixes a take
         const icon = yield* fileSystem.readFileString(
           path.join(first.workspaceRoot, "assets", "icon.svg"),
         );
-        assert.include(icon, ">PS</text>");
+        // AppKit ignores a dy in em, so the baseline is a plain y.
+        assert.match(
+          icon,
+          /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 64 64">\n {2}<rect width="64" height="64" rx="14" fill="#[0-9a-f]{6}"\/>\n {2}<text x="32" y="41\.1" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="26" font-weight="600" fill="#ffffff">PS<\/text>\n<\/svg>\n$/,
+        );
         assert.equal(
           yield* gitOutput(first.workspaceRoot, ["log", "--format=%s"]),
           "Initial commit",
