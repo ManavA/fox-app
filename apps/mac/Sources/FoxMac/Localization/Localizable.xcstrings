@@ -1,6 +1,42 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Could not load changes": { "localizations": {
+      "de": {"stringUnit": {"state": "translated","value": "Änderungen konnten nicht geladen werden"}},
+      "es": {"stringUnit": {"state": "translated","value": "No se pudieron cargar los cambios"}},
+      "fr": {"stringUnit": {"state": "translated","value": "Impossible de charger les modifications"}},
+      "ja": {"stringUnit": {"state": "translated","value": "変更を読み込めませんでした"}},
+      "ko": {"stringUnit": {"state": "translated","value": "변경 사항을 불러올 수 없습니다"}},
+      "pl": {"stringUnit": {"state": "translated","value": "Nie udało się wczytać zmian"}},
+      "pt-BR": {"stringUnit": {"state": "translated","value": "Não foi possível carregar as alterações"}},
+      "ru": {"stringUnit": {"state": "translated","value": "Не удалось загрузить изменения"}},
+      "sv": {"stringUnit": {"state": "translated","value": "Det gick inte att läsa in ändringarna"}},
+      "zh": {"stringUnit": {"state": "translated","value": "无法加载更改"}}
+    } },
+    "Describe what you want to plan…": { "localizations": {
+      "de": {"stringUnit": {"state": "translated","value": "Beschreibe, was du planen möchtest …"}},
+      "es": {"stringUnit": {"state": "translated","value": "Describe lo que quieres planificar…"}},
+      "fr": {"stringUnit": {"state": "translated","value": "Décrivez ce que vous souhaitez planifier…"}},
+      "ja": {"stringUnit": {"state": "translated","value": "計画したいことを書いてください…"}},
+      "ko": {"stringUnit": {"state": "translated","value": "계획하고 싶은 내용을 적어 주세요…"}},
+      "pl": {"stringUnit": {"state": "translated","value": "Opisz, co chcesz zaplanować…"}},
+      "pt-BR": {"stringUnit": {"state": "translated","value": "Descreva o que você quer planejar…"}},
+      "ru": {"stringUnit": {"state": "translated","value": "Опишите, что вы хотите спланировать…"}},
+      "sv": {"stringUnit": {"state": "translated","value": "Beskriv vad du vill planera …"}},
+      "zh": {"stringUnit": {"state": "translated","value": "描述你想规划的内容…"}}
+    } },
+    "What should Commander plan?": { "localizations": {
+      "de": {"stringUnit": {"state": "translated","value": "Was soll Commander planen?"}},
+      "es": {"stringUnit": {"state": "translated","value": "¿Qué debe planificar Commander?"}},
+      "fr": {"stringUnit": {"state": "translated","value": "Que doit planifier Commander ?"}},
+      "ja": {"stringUnit": {"state": "translated","value": "Commander に何を計画してもらいますか？"}},
+      "ko": {"stringUnit": {"state": "translated","value": "Commander에게 어떤 계획을 맡길까요?"}},
+      "pl": {"stringUnit": {"state": "translated","value": "Co ma zaplanować Commander?"}},
+      "pt-BR": {"stringUnit": {"state": "translated","value": "O que o Commander deve planejar?"}},
+      "ru": {"stringUnit": {"state": "translated","value": "Что должен спланировать Commander?"}},
+      "sv": {"stringUnit": {"state": "translated","value": "Vad ska Commander planera?"}},
+      "zh": {"stringUnit": {"state": "translated","value": "Commander 应该规划什么？"}}
+    } },
     "Name, address or code": {"localizations": {"de": {"stringUnit": {"state": "translated", "value": "Name, Adresse oder Code"}}, "es": {"stringUnit": {"state": "translated", "value": "Nombre, dirección o código"}}, "fr": {"stringUnit": {"state": "translated", "value": "Nom, adresse ou code"}}, "ja": {"stringUnit": {"state": "translated", "value": "名前、アドレス、またはコード"}}, "ko": {"stringUnit": {"state": "translated", "value": "이름, 주소 또는 코드"}}, "pl": {"stringUnit": {"state": "translated", "value": "Nazwa, adres lub kod"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Nome, endereço ou código"}}, "ru": {"stringUnit": {"state": "translated", "value": "Имя, адрес или код"}}, "sv": {"stringUnit": {"state": "translated", "value": "Namn, adress eller kod"}}, "zh": {"stringUnit": {"state": "translated", "value": "名称、地址或代码"}}}},
     "Choose a computer.": {"localizations": {"de": {"stringUnit": {"state": "translated", "value": "Wähle einen Computer."}}, "es": {"stringUnit": {"state": "translated", "value": "Elige un ordenador."}}, "fr": {"stringUnit": {"state": "translated", "value": "Choisissez un ordinateur."}}, "ja": {"stringUnit": {"state": "translated", "value": "コンピュータを選んでください。"}}, "ko": {"stringUnit": {"state": "translated", "value": "컴퓨터를 선택하세요."}}, "pl": {"stringUnit": {"state": "translated", "value": "Wybierz komputer."}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Escolha um computador."}}, "ru": {"stringUnit": {"state": "translated", "value": "Выберите компьютер."}}, "sv": {"stringUnit": {"state": "translated", "value": "Välj en dator."}}, "zh": {"stringUnit": {"state": "translated", "value": "请选择一台电脑。"}}}},
     "No computer found.": {"localizations": {"de": {"stringUnit": {"state": "translated", "value": "Kein Computer gefunden."}}, "es": {"stringUnit": {"state": "translated", "value": "No se encontró ningún ordenador."}}, "fr": {"stringUnit": {"state": "translated", "value": "Aucun ordinateur trouvé."}}, "ja": {"stringUnit": {"state": "translated", "value": "コンピュータが見つかりません。"}}, "ko": {"stringUnit": {"state": "translated", "value": "컴퓨터를 찾을 수 없습니다."}}, "pl": {"stringUnit": {"state": "translated", "value": "Nie znaleziono komputera."}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Nenhum computador encontrado."}}, "ru": {"stringUnit": {"state": "translated", "value": "Компьютер не найден."}}, "sv": {"stringUnit": {"state": "translated", "value": "Ingen dator hittades."}}, "zh": {"stringUnit": {"state": "translated", "value": "未找到电脑。"}}}},

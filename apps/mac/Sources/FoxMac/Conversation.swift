@@ -35,6 +35,8 @@ import UniformTypeIdentifiers
   var pendingQueueEdit: QueuedPromptEdit?
   weak var visible: Conversation?
   var reading = [Transcript.ReadingMark]()
+  var readsTail = false
+  var rebuildScreen: LastScreen.Screen?
   init(_ p: Preferences) {
 
   }
@@ -510,6 +512,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   var working = false {
     didSet {
       guard oldValue != working else { return }
+      transcript.workingChanged()
       stop.isHidden = !working
       if working, !oldValue {
         workingSince = .now
@@ -962,6 +965,8 @@ final class Conversation: Surface, NSTextViewDelegate {
     if isMovedAway || lacksAgent && !draft.pendingLaunch { send.isEnabled = false }
     if draft.newChat != nil, isSignedOut, online, !draft.sending, !draft.pendingLaunch, draft.loadingFiles == 0,
       !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { send.isEnabled = true }
+    hint.stringValue = NativeStrings.text(draft.newChat?.commander == true ? "Describe what you want to plan…"
+      : s.terminal ? "Ask \(clientName)…" : "Message \(clientName)…")
     let approval = composerRequest.canDecline
     if approval {
       hint.stringValue = composerRequest.message?.supportsFeedback == true
@@ -1325,8 +1330,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       transcript.applyColumn(s)
       awayNotice.applyColumn(s)
     }
-    let column = isHero ? Measures.column : s.column
-    let lane = Measures.chatColumn(in: bounds.width, maximum: column)
+    let lane = Measures.chatColumn(in: bounds.width, maximum: s.column)
     let w = lane.width
     let editingQueueHeight: CGFloat = draft.queueEdit != nil && !taskProgressLine.expanded ? queueList.height : 0
     let sessionHeight = (draft.freshContext ? Measures.composerSessionHeight : 0) + editingQueueHeight
@@ -1365,10 +1369,12 @@ final class Conversation: Surface, NSTextViewDelegate {
     var raised = false
     if isHero {
       let triage = draft.newChat?.triage != nil
-      let inline = !triage && !isScratchChat && hasDraftProject && bounds.width >= 650
-      let chooseProject = !triage && draft.newChat != nil && !hasDraftProject && !isScratchChat
+      let commander = draft.newChat?.commander == true
+      let inline = !triage && !commander && !isScratchChat && hasDraftProject && bounds.width >= 650
+      let chooseProject = !triage && !commander && draft.newChat != nil && !hasDraftProject && !isScratchChat
       let inlineChoice = chooseProject && bounds.width >= 650
-      heroHeading.stringValue = NativeStrings.text(triage ? "What went wrong?" : inline ? "What should we build in"
+      heroHeading.stringValue = NativeStrings.text(commander ? "What should Commander plan?"
+        : triage ? "What went wrong?" : inline ? "What should we build in"
         : hasDraftProject ? "What should we build?" : inlineChoice ? "to start"
         : chooseProject ? (hasPickableDraftProject ? "Choose a project to start" : "Add a project to start")
         : "What should we work on?")

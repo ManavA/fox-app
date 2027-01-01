@@ -23,6 +23,7 @@ struct NewChatChoices: Codable, Equatable {
   var includeChanges: Bool?
   var repositories: [String]?
   var scratch: Bool?
+  var commander: Bool?
   var group: NamedChatGroup?
   var triage: TriageDraft?
   var interactionMode: String?
@@ -372,7 +373,8 @@ extension Conversation {
     triageMachine.stringValue = triage?.label(connected: online) ?? ""
     triageMachine.isHidden = !empty || triage == nil
     triageCommand.isHidden = triageMachine.isHidden
-    heroHeading.stringValue = NativeStrings.text(hasDraftProject ? "What should we build?" : "Add a project to start")
+    heroHeading.stringValue = NativeStrings.text(draft.newChat?.commander == true ? "What should Commander plan?"
+      : hasDraftProject ? "What should we build?" : "Add a project to start")
     let title = draftProject?.name ?? draft.newChat?.folder.map { ($0 as NSString).lastPathComponent }
     heroProject.title = isScratchChat ? NativeStrings.text("No project") : title ?? NativeStrings.text("Open Folder…")
     scratchLink.isHidden = triage != nil || !empty || isScratchChat || !offersScratch
@@ -387,7 +389,7 @@ extension Conversation {
     draftGroupLabel.isHidden = !empty || draftGroupLabel.stringValue.isEmpty
     let pending = draft.pendingMessage?.initialMessage
     let frozenPrompt = pending.map { message in
-      let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+      let text = ChatMessage.words(message.text).promptText.trimmingCharacters(in: .whitespacesAndNewlines)
       let files = message.attachments.map(\.name).joined(separator: ", ")
       return [text, files].filter { !$0.isEmpty }.joined(separator: "\n")
     }
@@ -739,7 +741,8 @@ extension Conversation {
         message = FirstMessage(
           commandID: choices.commandID, chat: id, project: project, model: model,
           permission: NewChatChoices.permissions[draftPermissionIndex], workspace: launchChoices.launchWorkspace(defaultBranch: branch),
-          messageID: choices.messageID, text: text, attachments: attachments, group: choices.group,
+          messageID: choices.messageID, text: choices.commander == true ? Workspace.commanderPrompt + text : text,
+        attachments: attachments, group: choices.group,
           interaction: choices.interactionMode ?? "default", context: context)
         draft.pendingFirstMessage = message
         workspace.owner?.root.save()
@@ -758,7 +761,7 @@ extension Conversation {
       draft.pendingFirstMessage = nil
       draft.newChat = nil
       workspace.rememberPlace(message.projectId, of: id)
-      workspace.nameCommander(id, sent: text)
+      workspace.nameCommander(id, sent: message.initialMessage.text)
       draft.visible?.showDraftFailure(nil)
       draft.launched = true
       let defaults = workspace.owner?.root.workspace ?? workspace

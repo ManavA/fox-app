@@ -53,7 +53,8 @@ extension Inspector {
   }
 
   func connectionArrived() {
-    guard waiting || files?.disconnected == true, workspace?.access(for: chat) != .unknown else { return }
+    guard showingChanges || waiting || files?.disconnected == true,
+      workspace?.access(for: chat) != .unknown else { return }
     waiting = false
     reload()
   }

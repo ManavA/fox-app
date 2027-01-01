@@ -217,7 +217,7 @@ final class TranscriptText: MaskingText, NSTextViewDelegate {
 
 extension Style {
   var readingMeasure: CGFloat {
-    min(column, ceil(85 * ("0" as NSString).size(withAttributes: [.font: font()]).width))
+    column
   }
 }
 

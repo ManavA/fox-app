@@ -10,7 +10,11 @@ final class Transcript: OverlayScroll {
   var openLink: ((ChatLink, Bool) -> Void)?
   var openWeb: (() -> Void)?
   weak var remote: (any ProjectReader)?
-  var root: String?
+  var root: String? {
+    didSet {
+      if root != oldValue, !items.isEmpty { rebuildForSettings() }
+    }
+  }
   var clipboardWriter: @MainActor (NSPasteboardItem) -> Bool = MessageRow.writeClipboard
   private(set) var agent = "Agent"
   private var agentLogo = ""
@@ -160,12 +164,21 @@ final class Transcript: OverlayScroll {
   }
 
   private func rebuildForSettings() {
-    let marks = readingMarks()
+    let follow = following
+    let marks = follow ? [] : readingMarks()
     resetRows()
-    if query.isEmpty { refresh(follow: false, anchor: place(marks)) } else { indexMatches() }
+    if query.isEmpty { refresh(follow: follow, anchor: place(marks)) } else { indexMatches() }
+  }
+
+  func workingChanged() {
+    guard let run = items.last(where: { $0.runID != nil })?.runID else { return }
+    let follow = following
+    if let dirty = regroup([.run(run)]) { reindex(dirty) }
+    refresh(follow: follow)
   }
 
   var carriedMarks = [ReadingMark]()
+  var carriesTail = false
 
   struct ReadingMark: Codable {
     let id: String
@@ -242,13 +255,19 @@ final class Transcript: OverlayScroll {
   private var ruledAnswers = Set<Int>()
   lazy var speech: TranscriptSpeech = {
     let value = TranscriptSpeech()
-    value.changed = { [weak self] id in self?.invalidate(id) }
+    value.changed = { [weak self] id in
+      guard let self else { return }
+      let tail = indices[id].flatMap { items[$0].runID }.flatMap { proofRows[$0] }
+      invalidate(id)
+      if let tail, items.indices.contains(tail), items[tail].id != id { invalidate(items[tail].id) }
+    }
     return value
   }()
   private var details = Set<String>()
   private var proofs = [String: TranscriptProof]()
   /// The last answer of a run, which alone carries its result.
   private var proofAnswers = [String: String]()
+  private var proofRows = [String: Int]()
   private var openProofs = Set<String>()
   private var questionDrafts = [String: TranscriptQuestionDraft]()
   private var latestAnswerID: String?
@@ -399,6 +418,8 @@ final class Transcript: OverlayScroll {
       }
 
       var answer: Date?
+      var answerRow: Int?
+      var runEnded = false
       var proof = TranscriptProof()
       var start: Date?
       var active = false
@@ -429,14 +450,13 @@ final class Transcript: OverlayScroll {
         }
         active = active || row.activityInProgress || row.streaming
         waiting = waiting || row.awaitsPerson
-        if row.isTranscriptWork { proof.record(row) }
+        if row.isTranscriptWork { proof.record(row, root: root) }
         if row.isAnswer, !row.streaming, !row.text.isEmpty || !row.attachments.isEmpty {
           answer = row.createdAt
-          if let run = scope.run { proofAnswers[run] = row.id }
+          answerRow = i
         }
       }
-      if let run = scope.run {
-        proofs[run] = proof.files.isEmpty ? nil : proof
+      if scope.run != nil {
         if active && completed == nil {
           for i in rows where !items[i].streaming && emptyAnswer(items[i]) { foldedRows.insert(i) }
         }
@@ -446,6 +466,11 @@ final class Transcript: OverlayScroll {
       if let run = scope.run {
         mergeCommandApprovals(in: rows)
         let ended = finished && !(run == lastRun && completed == nil && stopped == nil && conversation?.working == true)
+        runEnded = ended
+        if let previous = proofRows.removeValue(forKey: run) { changed.insert(previous) }
+        proofAnswers[run] = ended ? answerRow.map { items[$0].id } : nil
+        proofs[run] = ended && (!proof.files.isEmpty || !proof.checks.isEmpty) ? proof : nil
+        if let answerRow { changed.insert(answerRow) }
         if ended, liveRuns.remove(run) != nil, !following, runChoices[run] == nil { runChoices[run] = true }
         if !ended { liveRuns.insert(run) }
         let expanded = runChoices[run] ?? (chatDetail.showsSteps || !ended) || matchingRuns.contains(run)
@@ -465,8 +490,8 @@ final class Transcript: OverlayScroll {
           let started = start ?? items[first].createdAt
           let ended = stopped ?? completed ?? answer ?? Date()
           runs[first] = TranscriptRun(id: run, started: started, elapsed: max(0, ended.timeIntervalSince(started)),
-            finished: finished, expanded: expanded, ended: ended, stopped: stopped != nil, waiting: waiting,
-            activity: finished ? nil : activity(in: rows),
+            finished: !liveRuns.contains(run), expanded: expanded, ended: ended, stopped: stopped != nil, waiting: waiting,
+            activity: liveRuns.contains(run) ? activity(in: rows) : nil,
             steps: !expanded ? rows.count { items[$0].isTranscriptWork && !suppress(items[$0]) } : 0)
           changed.insert(first)
         }
@@ -538,6 +563,13 @@ final class Transcript: OverlayScroll {
           if items[i].isTranscriptWork { work = work || !foldedRows.contains(i) && !suppress(items[i]) }
           else if items[i].isAnswer, work { ruledAnswers.insert(i) }
         }
+      }
+      if runEnded, let run = scope.run, answerRow != nil || proofs[run] != nil,
+        let last = rows.last(where: {
+          items[$0].role != .user && !suppress(items[$0]) && !hiddenAnswers.contains($0) && !foldedRows.contains($0)
+        }) {
+        proofRows[run] = last
+        changed.insert(last)
       }
       for i in rows {
         let hidden = suppress(items[i]) || hiddenAnswers.contains(i) || foldedRows.contains(i)
@@ -921,6 +953,7 @@ final class Transcript: OverlayScroll {
     groupSymbols.removeAll()
     proofs.removeAll()
     proofAnswers.removeAll()
+    proofRows.removeAll()
     indentedRows.removeAll()
     foldedRows.removeAll()
     groupRows.removeAll()
@@ -951,10 +984,14 @@ final class Transcript: OverlayScroll {
     case .snapshot(let rows):
       if receivedInitialSnapshot, pending.isEmpty, rows == items { return }
       let carried = carriedMarks
-      if !rows.isEmpty, contentSize.width > 100, contentSize.height > 0 { carriedMarks = [] }
-      let follow = carried.isEmpty && (items.isEmpty || following)
+      let followsTail = carriesTail
+      if !rows.isEmpty {
+        carriesTail = false
+        if contentSize.width > 100, contentSize.height > 0 { carriedMarks = [] }
+      }
+      let follow = followsTail || carried.isEmpty && (items.isEmpty || following)
       let marks = follow ? [] : carried.isEmpty ? readingMarks() : carried
-      if !receivedInitialSnapshot, carried.isEmpty, openAtLastUserMessage, destinationMessage == nil {
+      if !followsTail, !receivedInitialSnapshot, carried.isEmpty, openAtLastUserMessage, destinationMessage == nil {
         destinationMessage = rows.last { $0.role == .user && $0.state != .queued }?.id
         openingAnchor = destinationMessage
       }
@@ -1330,14 +1367,19 @@ final class Transcript: OverlayScroll {
           row.remote = remote
           row.extraActions.removeAll()
           row.activityActions.removeAll()
-          row.proof = item.isAnswer ? item.runID.flatMap { proofAnswers[$0] == items[i].id ? proofs[$0] : nil } : nil
-          row.proofOpened = openProofs.contains(id)
+          let footerRun = item.runID.flatMap { proofRows[$0] == i ? $0 : nil }
+          let footerAnswer = footerRun.flatMap { proofAnswers[$0] }.flatMap { indices[$0] }.map { items[$0] }
+          row.showsAnswerActions = item.isAnswer && !item.streaming && (item.runID == nil || footerAnswer?.id == id)
+          row.proof = footerRun.flatMap { proofs[$0] }
+          let proofID = footerAnswer?.id ?? id
+          row.proofOpened = openProofs.contains(proofID)
           row.toggleProof = { [weak self] in
-            self?.openProofs.formSymmetricDifference([id])
+            self?.openProofs.formSymmetricDifference([proofID])
             self?.invalidate(id)
           }
           row.detailsOpened = details.contains(id)
-          row.toggleDetails = item.id == latestAnswerID ? { [weak self] in
+          let finalAnswer = item.runID.map { proofAnswers[$0] == id } ?? row.showsAnswerActions
+          row.toggleDetails = finalAnswer && item.id == latestAnswerID ? { [weak self] in
             self?.details.formSymmetricDifference([id])
             self?.invalidate(id)
           } : nil
@@ -1403,22 +1445,22 @@ final class Transcript: OverlayScroll {
           if item.role == .user || item.role == .assistant {
             menu.chatAction("Copy Message") { [weak row] in row?.copyMessage() }
           }
-          if item.isAnswer, !item.text.isEmpty, !item.streaming {
-            let speaking = speech.message == id
+          if let answer = footerAnswer ?? (row.showsAnswerActions ? item : nil), !answer.text.isEmpty {
+            let speaking = speech.message == answer.id
             let speechTitle = speaking ? speech.paused ? "Resume reading" : "Pause reading" : "Read aloud"
             row.extraActions.append((speechTitle, speaking ? "pause" : "speaker.wave.2", { [weak self] in
-              self?.speech.read(id, text: item.text)
+              self?.speech.read(answer.id, text: answer.text)
             }))
             if speaking {
               row.extraActions.append(("Stop reading", "stop", { [weak self] in self?.speech.stop() }))
             }
-            if item.runID != nil, conversation?.server is RemoteServer {
+            if answer.runID != nil, conversation?.server is RemoteServer {
               row.extraActions.append((copying ? NativeStrings.text("Copying chat…") : "Fork from this response", "arrow.triangle.branch", { [weak self] in
-                self?.forkResponse(item)
+                self?.forkResponse(answer)
               }))
             }
             row.extraActions.append(("Reply to this response", "arrowshape.turn.up.left", { [weak self] in
-              self?.replyToResponse(item)
+              self?.replyToResponse(answer)
             }))
           }
           if let url = TranscriptRecovery.verificationURL(item.verificationURL) {
@@ -1487,8 +1529,10 @@ final class Transcript: OverlayScroll {
             toggle: { [weak self] in self?.toggle(id) },
             respond: { [weak self] value in self?.answer?(id, value) }, topGap: gap)
           let own = editing?.message.id == items[i].id ? editing.map { row.place($0, width: w, top: gap, style: style) } : nil
-          let height = own ?? bound + row.place((racesByRow[items[i].id] ?? []).compactMap { raceCards[$0] },
+          let withRaces = bound + row.place((racesByRow[items[i].id] ?? []).compactMap { raceCards[$0] },
             below: bound, width: w, style: style)
+          let height = own ?? (footerRun != nil && !row.showsAnswerActions
+            ? row.appendTurnEnd(footerAnswer, below: withRaces, width: w, style: style, root: root) : withRaces)
           if height != heights[i] {
             heights[i] = height
             dirty = dirty ?? i

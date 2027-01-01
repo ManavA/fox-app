@@ -526,6 +526,8 @@ final class Workspace: Surface {
   var noticeTimes = [String: Date]()
   var noticeTimers = [String: Task<Void, Never>]()
   var noticeLifetime = Duration.seconds(8)
+  var walkthroughNotice = ""
+  var walkthroughNoticeTimer: Task<Void, Never>?
   var sidebar: SourceList
   let header = WorkspaceTitleBar(), headerRule = Surface()
   lazy var toggle = s.button("Toggle Sidebar", "sidebar.left") { [weak self] in
@@ -1266,7 +1268,11 @@ final class Workspace: Surface {
     for host in Array(panes.values) + Array(parked.values) { host.configure(s, appearancePreview ?? p) }
     for host in Array(panes.values) + Array(parked.values) {
       guard let chat = host.content as? Conversation, chat.transcript.receivedInitialSnapshot else { continue }
-      chat.draft.reading = chat.transcript.readingMarks()
+      chat.draft.readsTail = chat.transcript.following
+      chat.draft.reading = chat.draft.readsTail ? [] : chat.transcript.readingMarks()
+      if chat.draft.newChat == nil {
+        chat.draft.rebuildScreen = .init(chat, changes: changeCounts[chat.id])
+      }
     }
     for (key, host) in panes where host.content is Conversation {
       host.removeFromSuperview()
@@ -1590,13 +1596,13 @@ final class Workspace: Surface {
     }
   }
 
-  func newChat(on computer: String?) {
+  func newChat(on computer: String?, prepare: ((Draft) -> Void)? = nil) {
     let last = (root.p.lastProjects ?? [:])[computer ?? ""]
     let projects = orderedSettingsProjects.filter {
       ComputerID.computer($0.id) == computer && $0.archivedAt == nil && !isScratch($0)
     }
     let project = projects.first { $0.id == last } ?? projects.first
-    openNewChat(project?.id, on: computer, group: nil)
+    openNewChat(project?.id, on: computer, group: nil, prepare: prepare)
   }
 
   func newChat(_ project: String? = nil, group: NamedChatGroup? = nil, prepare: ((Draft) -> Void)? = nil) {
@@ -1643,9 +1649,14 @@ final class Workspace: Surface {
     let draft = chatDraft(id)
     let view = Conversation(id, draft, p, server(for: id), live: live)
     view.transcript.carriedMarks = draft.reading
+    view.transcript.carriesTail = draft.readsTail
     draft.reading = []
+    draft.readsTail = false
     bindConversation(view)
-    if !facts(for: id).connected, let rows = root.seenChats[id] { view.acceptChatUpdate(.snapshot(rows)) }
+    if let screen = draft.rebuildScreen {
+      draft.rebuildScreen = nil
+      view.recall(screen)
+    } else if !facts(for: id).connected, let rows = root.seenChats[id] { view.acceptChatUpdate(.snapshot(rows)) }
     else { recallChat(view) }
     return view
   }
@@ -1672,8 +1683,9 @@ final class Workspace: Surface {
       updateSidebar()
     }
     view.transcript.workspaceChanged = { [weak self] in
-      guard let self, contextChat?.id == id else { return }
-      updateChromeChanges(for: id, refresh: true)
+      guard let self else { return }
+      changesMoved(in: id)
+      if contextChat?.id == id { updateChromeChanges(for: id, refresh: true) }
     }
     view.transcript.openWeb = { [weak self] in
       guard let self, let destination = facts(for: id).destination else { return }
@@ -2358,6 +2370,9 @@ final class Workspace: Surface {
       : overlayInspector == nil ? 0 : min(preferredInspectorWidth, max(330, room - 320))
     put(canvas, sw, top, room - panelWidth, h - top)
     canvas.isHidden = inspectorFillsCanvas
+    if palette != nil || overlayInspector != nil || foxPanelOpen || page != nil || window?.attachedSheet != nil {
+      if !walkthroughNotice.isEmpty { reportWalkthrough("") }
+    }
     let noticeArrives = notice.isHidden && !warning.isEmpty
     if warning.isEmpty { Motion.vanish(notice) }
     notice.place(warning, in: NSRect(x: sw, y: top, width: page != nil || inspectorFillsCanvas ? room : room - panelWidth, height: h - top),

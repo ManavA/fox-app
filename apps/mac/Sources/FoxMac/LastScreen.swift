@@ -159,7 +159,7 @@ extension Conversation {
     checkoutIsRemembered = true
     pendingComposerRequests = saved.requests
     hasSnapshot = true
-    if transcript.carriedMarks.isEmpty { transcript.carriedMarks = saved.reading ?? [] }
+    if !transcript.carriesTail, transcript.carriedMarks.isEmpty { transcript.carriedMarks = saved.reading ?? [] }
     transcript.accept(.snapshot(saved.rows))
     refresh()
   }

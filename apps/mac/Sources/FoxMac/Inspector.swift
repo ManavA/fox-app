@@ -151,6 +151,7 @@ final class Inspector: Surface {
   let doc = Surface()
   let controls = NSStackView()
   lazy var inlineDiff = ChangesInlineDiff(s)
+  private lazy var changesErrorScroll = OverlayScroll()
   lazy var bar = ChangesBar(s)
   let landingState = ChangesLanding()
   var branchLabel = ""
@@ -470,9 +471,12 @@ final class Inspector: Surface {
         refresh.isEnabled = true
       }
       do { try await block() } catch {
-        waiting = error as? FoxClientError == .disconnected
-        status.stringValue = NativeStrings.text(error.localizedDescription)
-        status.toolTip = status.stringValue
+        if showingChanges { showChangesFailure(error) }
+        else {
+          waiting = error as? FoxClientError == .disconnected
+          status.stringValue = NativeStrings.text(error.localizedDescription)
+          status.toolTip = status.stringValue
+        }
       }
     }
   }
@@ -524,7 +528,8 @@ final class Inspector: Surface {
     }
     reset()
     run { [self] in
-      guard let root = await remote.directory(chat) else { throw FoxClientError.disconnected }
+      let folder = showingChanges ? await changesDirectory() : await remote.directory(chat)
+      guard let root = folder else { throw FoxClientError.disconnected }
       cwd = root
       refreshCheckMarks()
       let checkout = try await remote.checkout(root)
@@ -890,6 +895,21 @@ final class Inspector: Surface {
       status.alignment = .center
       put(status, 12, y + max(0, (height - y - 22) / 2), width - 24, 22)
     }
+    if let problem {
+      status.isHidden = true
+      inlineDiff.isHidden = true
+      bar.isHidden = true
+      let room = max(0, height - y)
+      let tall = problem.height(for: width)
+      let visible = min(tall, room)
+      changesErrorScroll.hasVerticalScroller = tall > room
+      if changesErrorScroll.documentView !== problem { changesErrorScroll.documentView = problem }
+      put(changesErrorScroll, 0, y + (room - visible) / 2, width, visible)
+      problem.frame = NSRect(x: 0, y: 0, width: width, height: tall)
+      return
+    }
+    changesErrorScroll.removeFromSuperview()
+    changesErrorScroll.documentView = nil
     var options = workspace?.tabs.changesDiffOptions ?? .init()
     options.hideWhitespace = hidesWhitespace
     inlineDiff.options = options

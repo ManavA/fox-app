@@ -187,6 +187,7 @@ final class PageControl: ActionButton, Fitted {
   private var over = false, down = false
   private var disarm: Task<Void, Never>?
   private(set) var armed = false
+  var rounded = false
   private var plain = ""
 
   init(_ style: Style, _ caption: String, symbol: String? = nil, look: Look = .outline, _ run: @escaping () -> Void) {
@@ -266,7 +267,7 @@ final class PageControl: ActionButton, Fitted {
   func height(for width: CGFloat) -> CGFloat { 28 }
 
   override func draw(_ dirtyRect: NSRect) {
-    let radius = Measures.rowRadius
+    let radius = rounded ? bounds.height / 2 : Measures.rowRadius
     let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: style.corner(radius), yRadius: style.corner(radius))
     let strength: CGFloat = isEnabled ? 1 : 0.5
     switch look {
@@ -531,7 +532,8 @@ final class PageEditor: Surface, NSTextViewDelegate, Fitted {
 }
 
 final class PageEmpty: Surface, Fitted {
-  func work(_ style: Style) { icon.showsWorking(true, tint: style.muted) }
+  func work(_ style: Style) { icon.showsWorking(true, tint: style.onAccent); icon.isHidden = false }
+  private let tile: SoftTile
   private let icon = NSImageView()
   private let heading, words: PageNote
   private let actions: PageFlow
@@ -539,27 +541,29 @@ final class PageEmpty: Surface, Fitted {
     heading = .make(title, style.font(1, .semibold), style.text, alignment: .center)
     words = .make(text, style.font(-1), style.muted, alignment: .center)
     actions = PageFlow(buttons, gap: 8)
+    tile = SoftTile(symbol, .blue, side: 52, style: style)
     super.init(frame: .zero)
-    icon.image = style.mark(symbol, size: 26)
-    icon.contentTintColor = style.muted
+    buttons.forEach { $0.rounded = true }
+    icon.isHidden = true
     icon.setAccessibilityElement(false)
-    [icon, heading, words, actions].forEach(addSubview)
+    [tile, icon, heading, words, actions].forEach(addSubview)
   }
   required init?(coder: NSCoder) { fatalError() }
-  private func text(_ width: CGFloat) -> CGFloat { min(420, width - 32) }
+  private func text(_ width: CGFloat) -> CGFloat { max(1, min(420, width - 32)) }
   func height(for width: CGFloat) -> CGFloat {
     let wide = text(width)
-    return 48 + heading.height(for: wide) + 6 + words.height(for: wide) + (actions.items.isEmpty ? 0 : 44)
+    return 64 + heading.height(for: wide) + 6 + words.height(for: wide) + (actions.items.isEmpty ? 0 : 44)
   }
   override func layout() {
     super.layout()
     let wide = text(bounds.width), x = (bounds.width - wide) / 2
-    put(icon, (bounds.width - 36) / 2, 0, 36, 36)
+    put(tile, (bounds.width - 52) / 2, 0, 52, 52)
+    put(icon, (bounds.width - 36) / 2, 8, 36, 36)
     let title = heading.height(for: wide), body = words.height(for: wide)
-    put(heading, x, 48, wide, title)
-    put(words, x, 54 + title, wide, body)
-    let row = actions.items.reduce(CGFloat(-8)) { $0 + $1.intrinsicContentSize.width + 8 }
-    put(actions, (bounds.width - row) / 2, 70 + title + body, row, 28)
+    put(heading, x, 64, wide, title)
+    put(words, x, 70 + title, wide, body)
+    let row = max(0, actions.items.reduce(CGFloat(-8)) { $0 + $1.intrinsicContentSize.width + 8 })
+    put(actions, (bounds.width - row) / 2, 86 + title + body, row, 28)
   }
 }
 

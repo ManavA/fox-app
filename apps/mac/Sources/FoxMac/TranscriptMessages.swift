@@ -16,7 +16,9 @@ extension ChatMessage {
   @MainActor var automation: Bool { automationID != nil }
 
   @MainActor var promptText: String {
-    automation && scheduledTaskID == nil ? text.replacing(Self.schedulePrefix, with: "") : text
+    let instruction = Workspace.commanderPrompt
+    if text.hasPrefix(instruction) { return String(text.dropFirst(instruction.count)) }
+    return automation && scheduledTaskID == nil ? text.replacing(Self.schedulePrefix, with: "") : text
   }
 
   var deliveryLabel: String? {
