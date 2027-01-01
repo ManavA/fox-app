@@ -560,6 +560,29 @@ import Testing
     #expect(right > 0 && right <= Measures.sidebarTitleOffset)
   }
 
+  @Test func theTitleControlRenamesTheChatWhenTabsAreOff() async throws {
+    var preferences = Preferences()
+    preferences.showTabs = false
+    let talk = try Talk(preferences)
+    defer { talk.window.close() }
+    talk.workspace.permissions = ["orchestration:operate"]
+    talk.settle()
+    let title = talk.workspace.compactTabs
+    #expect(!title.isHidden && title.isEnabled)
+    #expect(title.title == talk.workspace.paneTitle(.chat(talk.chat.id)))
+    if !title.isHidden { title.run?() }
+    let field = try #require(lookViews(talk.workspace).compactMap { $0 as? WorkspaceNameField }.first)
+    #expect(field.accessibilityLabel() == NativeStrings.text("Chat name"))
+    field.stringValue = "Trail notes"
+    #expect(field.control(field, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:))))
+    for _ in 0..<50 where await talk.server.sent.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    guard case .rename(let id, let name)? = await talk.server.sent.last else {
+      Issue.record("Expected a chat rename.")
+      return
+    }
+    #expect(id == talk.chat.id && name == "Trail notes")
+  }
+
   @Test func aTabIsRenamedByADoubleClickAndCarriesTheChatActions() throws {
     let box = try MessageBox()
     defer { box.window.close() }

@@ -668,6 +668,27 @@ extension Workspace {
     compactTabs.isHidden = true
     let newTabSlot = showNewTab ? Measures.chromeControl : 0
     let budget = max(0, available - newTabSlot)
+    if !usesWorkspaceTabs, page == nil, case .chat? = selected, let selected, let tab = tabs.active {
+      let title = paneTitle(selected)
+      compactTabs.title = title
+      compactTabs.toolTip = NativeStrings.text("Rename Chat…")
+      compactTabs.setAccessibilityLabel(title)
+      compactTabs.setAccessibilityHelp(compactTabs.toolTip)
+      compactTabs.imagePosition = .noImage
+      compactTabs.contentTintColor = s.text
+      compactTabs.alignment = .left
+      compactTabs.lineBreakMode = .byTruncatingTail
+      compactTabs.isEnabled = canPerform(.rename, on: tab, pane: selected)
+      compactTabs.isHidden = false
+      put(bar, left, Measures.tabInset, 0, Measures.tabHeight)
+      put(compactTabs, left, Measures.tabInset, min(available, max(120, ceil(compactTabs.intrinsicContentSize.width) + 16), 280),
+        Measures.tabHeight)
+      return
+    }
+    compactTabs.isEnabled = true
+    compactTabs.toolTip = NativeStrings.text("Workspace tabs")
+    compactTabs.setAccessibilityLabel(compactTabs.toolTip)
+    compactTabs.setAccessibilityHelp(nil)
     if hasTabs, compact, tabs.active != nil, dragSession?.moving != true {
       bar.isHidden = true
       tabCells.values.forEach { $0.isHidden = true }
@@ -924,7 +945,8 @@ extension Workspace {
       if !bar.isHidden, tabCells[id]?.isHidden == false {
         tabCells[id]?.editName(s, initial: paneTitle(pane)) { [weak self] name in self?.renameTab(id, pane: pane, to: name) }
       } else {
-        let field = WorkspaceNameField(paneTitle(pane), label: "Tab name", style: s,
+        let label = NativeStrings.text(usesWorkspaceTabs ? "Tab name" : "Chat name")
+        let field = WorkspaceNameField(paneTitle(pane), label: label, style: s,
           returnFocus: compactTabs) { [weak self] name in self?.renameTab(id, pane: pane, to: name) }
         addSubview(field, positioned: .above, relativeTo: compactTabs)
         field.frame = bar.frame.union(compactTabs.frame)

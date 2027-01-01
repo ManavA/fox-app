@@ -542,7 +542,9 @@ final class Workspace: Surface {
     self?.showMoreChrome()
   }
   lazy var compactTabs: ActionButton = s.button("Workspace tabs", "chevron.down") { [weak self] in
-    self?.showCompactTabMenu()
+    guard let self else { return }
+    if usesWorkspaceTabs { showCompactTabMenu() }
+    else if let selected, let tab = tabs.active { perform(.rename, on: tab, pane: selected) }
   }
 
   private func showMoreChrome() {
