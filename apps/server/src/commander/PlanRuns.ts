@@ -262,7 +262,7 @@ export const makePlanRuns = Effect.fn("PlanRuns.make")(function* (
       yield* store.saveResult(runId, started);
       const before = yield* unlessStopped(
         runId,
-        git.inCleanCopy(folder, base, `${runId}/${project}-before`, (cwd, restore) =>
+        git.inCleanCopy(folder, base, `${runId}-${project}-before`, (cwd, restore) =>
           runChecks(cwd, app, restore),
         ),
       );
@@ -358,7 +358,7 @@ export const makePlanRuns = Effect.fn("PlanRuns.make")(function* (
     yield* store.saveResult(runId, checking);
     const after = yield* unlessStopped(
       runId,
-      git.inCleanCopy(folder, commit, `${runId}/${app.project}-after`, (cwd, restore) =>
+      git.inCleanCopy(folder, commit, `${runId}-${app.project}-after`, (cwd, restore) =>
         runChecks(cwd, app, restore),
       ),
     );
