@@ -318,32 +318,19 @@ final class ProjectSettingsMark: Surface {
     self.size = size
     super.init(frame: .zero)
     let value = project.projectIcon?.fields ?? [:]
-    let fallback = project.name.split(whereSeparator: { $0 == "-" || $0 == " " }).prefix(2).compactMap(\.first)
-    let color = ProjectMark.color(project, style: style)
-    if let image, value.isEmpty {
-      let view = NSImageView(image: image)
-      view.imageScaling = .scaleProportionallyUpOrDown
+    let defaultScratch = scratch && image == nil && (value.isEmpty || project.projectIcon == ProjectSettingsValues.scratchIcon)
+    guard defaultScratch else {
+      let view = NSImageView(image: ProjectMark.image(project, style: style, fileImage: image, size: size))
       put(view, 0, 0, size, size)
       return
     }
-    let defaultScratch = scratch && (value.isEmpty || project.projectIcon == ProjectSettingsValues.scratchIcon)
-    if defaultScratch || value["kind"]?.string == "lucide" {
-      let symbol = ProjectLucideArtwork.image(value["name"]?.string ?? "message-square-dashed", size: size - 4)
-        ?? NSImage(systemSymbolName: "square.dashed", accessibilityDescription: nil)
-      if let symbol {
-        let view = NSImageView(image: symbol)
-        view.contentTintColor = defaultScratch ? style.muted : color
-        put(view, 1, 1, size - 2, size - 2)
-      }
-    } else {
-      let label = style.label(value["emoji"]?.string ?? value["text"]?.string ?? String(fallback).uppercased(),
-        size == 16 ? -6 : -3, color, .semibold)
-      label.alignment = .center
-      label.lineBreakMode = .byClipping
-      label.font = .systemFont(ofSize: size == 16 ? 8 : 11, weight: .semibold)
-      put(label, 0, (size - label.intrinsicContentSize.height) / 2, size, label.intrinsicContentSize.height)
+    let symbol = ProjectLucideArtwork.image("message-square-dashed", size: size - 4)
+      ?? NSImage(systemSymbolName: "square.dashed", accessibilityDescription: nil)
+    if let symbol {
+      let view = NSImageView(image: symbol)
+      view.contentTintColor = style.muted
+      put(view, 1, 1, size - 2, size - 2)
     }
-    if !defaultScratch && value["kind"] != .string("emoji") { paint(color.withAlphaComponent(style.dark ? 0.22 : 0.16), style.corner(size / 4)) }
   }
 
   static func palette(_ style: Style) -> [String: NSColor] {

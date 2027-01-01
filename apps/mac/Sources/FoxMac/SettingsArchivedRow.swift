@@ -28,7 +28,7 @@ final class ArchivedChatRow: ActionButton {
       label.lineBreakMode = .byTruncatingTail
       label.setAccessibilityElement(false)
     }
-    self.mark.image = mark ?? style.symbol("square.dashed")
+    self.mark.image = mark ?? ProjectMark.none(style)
     self.mark.contentTintColor = style.muted
     self.mark.setAccessibilityElement(false)
     subviews = [self.mark, name, self.detail, back, more]

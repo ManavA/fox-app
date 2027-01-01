@@ -105,16 +105,17 @@ import Testing
       let row = try #require(w.sidebar.tableView(w.sidebar.table, viewFor: w.sidebar.table.tableColumns.first, row: index))
       return try #require(lookViews(row).compactMap { $0 as? NSImageView }.first { $0.accessibilityLabel() == name }?.image)
     }
-    #expect(try shown("picture").size.height == 14, "letters first")
-    for _ in 0..<100 where try shown("picture").size.height == 14 { try await Task.sleep(for: .milliseconds(20)) }
-    #expect(try shown("picture").size.height == 16)
-    #expect(try shown("guarded").size.height == 14 && shown("chosen").size.height == 14)
+    let pictures = ProjectPictures.shared
+    #expect(pictures.image(plain) == nil, "letters first")
+    for _ in 0..<100 where pictures.image(plain) == nil { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(try strongest(shown("picture")) == strongest(#require(pictures.image(plain))))
+    #expect(pictures.image(guarded) == nil && pictures.image(chosen) == nil)
     w.update(state)
     try await Task.sleep(for: .milliseconds(100))
     #expect(isMissingProjectPicture("/a/project-favicon-missing?x=1") && !isMissingProjectPicture("/a/favicon.png"))
     let asked = await host.requests("assets.createUrl").compactMap { $0["cwd"]?.string }
     #expect(asked == [plain.path])
-    #expect(w.recentChatRows().first { $0.title == "picture" }?.mark?.size.height == 16)
+    #expect(try strongest(#require(w.recentChatRows().first { $0.title == "picture" }?.mark)) == strongest(#require(pictures.image(plain))))
   }
 
   @Test func everyColorCanBeReadInEveryTheme() {

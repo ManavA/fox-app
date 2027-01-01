@@ -128,10 +128,16 @@ private final class ChatCell: NSTableCellView {
 final class SidebarSurface: FileDropSurface {}
 
 @MainActor enum ProjectMark {
-  static func image(_ project: Project, style: Style, fileImage: NSImage? = nil) -> NSImage {
+  /// Every kind of mark stands in the middle of this square.
+  static let box: CGFloat = 16
+
+  static func image(_ project: Project, style: Style, fileImage: NSImage? = nil, size: CGFloat = box) -> NSImage {
     let icon = project.projectIcon?.fields ?? [:]
-    if let picture = fileImage ?? ProjectPictures.shared.image(project), icon.isEmpty { return picture }
-    if let name = icon["name"]?.string, let shape = ProjectLucideArtwork.image(name) {
+    if icon.isEmpty {
+      if let fileImage, let picture = ProjectPictures.fitted(fileImage, size: size) { return picture }
+      if size == box, let picture = ProjectPictures.shared.image(project) { return picture }
+    }
+    if let name = icon["name"]?.string, let shape = ProjectLucideArtwork.image(name, size: size) {
       let ink = color(project, style: style)
       let image = NSImage(size: shape.size, flipped: false) { rect in
         shape.draw(in: rect)
@@ -143,24 +149,42 @@ final class SidebarSurface: FileDropSurface {}
       return image
     }
     if let emoji = icon["emoji"]?.string {
-      return NSImage(size: NSSize(width: 16, height: 16), flipped: true) { rect in
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.alignment = .center
-        (emoji as NSString).draw(in: rect.offsetBy(dx: 0, dy: 1), withAttributes: [
-          .font: NSFont.systemFont(ofSize: 12), .paragraphStyle: paragraph,
-        ])
+      return NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
+        draw(emoji, in: rect, font: .systemFont(ofSize: size * 0.75), color: .black)
         return true
       }
     }
-    return image(project.name, style: style, text: icon["text"]?.string, color: icon["color"]?.string)
+    return image(project.name, style: style, text: icon["text"]?.string, color: icon["color"]?.string, size: size)
   }
 
-  static func image(_ name: String, style: Style, text: String? = nil, color override: String? = nil) -> NSImage {
+  /// A chat without a project.
+  static func none(_ style: Style) -> NSImage {
+    guard let symbol = style.symbol("square.dashed", size: 15) else { return NSImage() }
+    let image = NSImage(size: NSSize(width: box, height: box), flipped: false) { rect in
+      let size = symbol.size
+      symbol.draw(in: NSRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2, width: size.width, height: size.height))
+      return true
+    }
+    image.isTemplate = true
+    return image
+  }
+
+  static func image(_ name: String, style: Style, text: String? = nil, color override: String? = nil, size: CGFloat = box) -> NSImage {
+    let ink = color(name, chosen: override, style: style)
+    let letters = text ?? initials(name)
+    return NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
+      ink.withAlphaComponent(tile).setFill()
+      NSBezierPath(roundedRect: rect, xRadius: size / 4, yRadius: size / 4).fill()
+      draw(letters, in: rect, font: .systemFont(ofSize: size / 2, weight: .semibold), color: ink)
+      return true
+    }
+  }
+
+  private static func initials(_ name: String) -> String {
     let normalized = name.precomposedStringWithCompatibilityMapping
       .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    let ink = color(name, chosen: override, style: style)
     let words = normalized.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
-    let initials = text ?? words.first.map { word in
+    return words.first.map { word in
       let first = word.first ?? "P"
       guard let scalar = first.unicodeScalars.first else { return "PR" }
       let singleGlyph = (0x3040...0x30FF).contains(scalar.value)
@@ -170,17 +194,23 @@ final class SidebarSurface: FileDropSurface {}
         ?? (words.count > 1 ? words.last?.first : word.last) ?? first
       return String(first.uppercased().first ?? first) + String(last.uppercased().first ?? last)
     } ?? "PR"
-    return NSImage(size: NSSize(width: 16, height: 14), flipped: true) { rect in
-      ink.withAlphaComponent(tile).setFill()
-      NSBezierPath(roundedRect: rect, xRadius: 3, yRadius: 3).fill()
-      let paragraph = NSMutableParagraphStyle()
-      paragraph.alignment = .center
-      (initials as NSString).draw(in: rect.offsetBy(dx: 0, dy: 2), withAttributes: [
-        .font: NSFont.systemFont(ofSize: 8, weight: .semibold),
-        .paragraphStyle: paragraph, .foregroundColor: ink,
-      ])
-      return true
-    }
+  }
+
+  /// Centers what is seen of the glyphs, not their line, and makes wide letters fit.
+  nonisolated private static func draw(_ text: String, in rect: NSRect, font: NSFont, color: NSColor) {
+    guard let context = NSGraphicsContext.current?.cgContext else { return }
+    let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color]))
+    context.textMatrix = .identity
+    context.textPosition = .zero
+    let seen = CTLineGetImageBounds(line, context)
+    guard !seen.isNull, seen.width > 0, seen.height > 0 else { return }
+    let scale = min(1, rect.width * 0.8 / seen.width)
+    context.saveGState()
+    context.translateBy(x: rect.midX, y: rect.midY)
+    context.scaleBy(x: scale, y: scale)
+    context.textPosition = CGPoint(x: -seen.midX, y: -seen.midY)
+    CTLineDraw(line, context)
+    context.restoreGState()
   }
 
   private static let tile: CGFloat = 0.14
@@ -1478,7 +1508,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       cell.put(b, 0, 0, w, h)
       let badge = NSImageView(image: ProjectMark.image(project, style: s))
       badge.setAccessibilityElement(false)
-      b.put(badge, SidebarAction.iconX, floor((h - 14) / 2), 16, 14)
+      b.put(badge, SidebarAction.iconX, floor((h - ProjectMark.box) / 2), ProjectMark.box, ProjectMark.box)
       let chevron = NSImageView()
       chevron.image = s.symbol(open ? "chevron.down" : "chevron.right", size: Measures.disclosureSymbol)
       chevron.contentTintColor = s.sidebarMuted
@@ -1562,7 +1592,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         let project = projectRows[chat.projectID].flatMap { $0.path == scratchRoot ? nil : $0 }
         let icon = NSImageView()
         if let project { cell.show(ProjectMark.image(project, style: s), in: icon) }
-        else { icon.image = s.symbol("square.dashed") }
+        else { icon.image = ProjectMark.none(s) }
         icon.contentTintColor = s.sidebarMuted
         icon.setAccessibilityLabel(project?.name ?? "No project")
         cell.put(icon, SidebarAction.iconX + indent, y + 2, 16, 16)
@@ -1742,7 +1772,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
           let icon = NSImageView()
           cell.show(ProjectMark.image(project, style: s), in: icon)
           view = icon
-          preferred = 15
+          preferred = ProjectMark.box
         case "agents":
           guard let provider else { continue }
           view = ProviderLogo.view(provider.icon(s), standaloneName: provider.title)
