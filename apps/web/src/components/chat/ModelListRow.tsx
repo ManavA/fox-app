@@ -147,7 +147,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
           ) : null}
           {props.isFree ? (
             <Badge variant="outline" size="sm" className="shrink-0">
-              <T context="a model that costs nothing">Free</T>
+              {gt({ context: "a model that costs nothing" })`Free`}
             </Badge>
           ) : null}
           {props.unavailable ? (

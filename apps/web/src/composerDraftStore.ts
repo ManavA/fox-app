@@ -2815,6 +2815,11 @@ function normalizeCurrentPersistedComposerDraftStoreState(
   };
 }
 
+const withoutExample = ({
+  [EXAMPLE_AGENT_INSTANCE_ID]: _example,
+  ...own
+}: Partial<Record<ProviderInstanceId, ModelSelection>>) => own;
+
 function readPersistedAttachmentsFromStorage(
   threadKey: string,
 ): ReadonlyArray<PersistedComposerImageAttachment> {
@@ -3747,7 +3752,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             let nextStickyMap = state.stickyModelSelectionByProvider;
             let nextOptionsByModel = state.stickyOptionsByModelByProvider;
             let nextStickyActiveProvider = state.stickyActiveProvider;
-            if (options?.persistSticky === true) {
+            if (options?.persistSticky === true && instanceKey !== EXAMPLE_AGENT_INSTANCE_ID) {
               nextStickyMap = { ...state.stickyModelSelectionByProvider };
               const stickyBase =
                 nextStickyMap[instanceKey] ??
@@ -4982,9 +4987,15 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
           draftThreadsByThreadKey,
           logicalProjectDraftThreadKeyByLogicalProjectKey:
             normalizedPersisted.logicalProjectDraftThreadKeyByLogicalProjectKey,
-          stickyModelSelectionByProvider: normalizedPersisted.stickyModelSelectionByProvider ?? {},
+          // Older versions saved a picked example, which would play it in place of a real agent.
+          stickyModelSelectionByProvider: withoutExample(
+            normalizedPersisted.stickyModelSelectionByProvider ?? {},
+          ),
           stickyOptionsByModelByProvider: normalizedPersisted.stickyOptionsByModelByProvider ?? {},
-          stickyActiveProvider: normalizedPersisted.stickyActiveProvider ?? null,
+          stickyActiveProvider:
+            normalizedPersisted.stickyActiveProvider === EXAMPLE_AGENT_INSTANCE_ID
+              ? null
+              : (normalizedPersisted.stickyActiveProvider ?? null),
         };
       },
     },

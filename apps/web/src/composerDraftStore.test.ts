@@ -2021,6 +2021,40 @@ describe("composerDraftStore sticky composer settings", () => {
   });
 });
 
+it("forgets an example choice that an older version saved", () => {
+  const example = ProviderInstanceId.make("foxExample");
+  const merged = useComposerDraftStore.persist.getOptions().merge!(
+    {
+      draftsByThreadKey: {},
+      draftThreadsByThreadKey: {},
+      logicalProjectDraftThreadKeyByLogicalProjectKey: {},
+      stickyModelSelectionByProvider: {
+        [example]: createModelSelection(example, "fix"),
+        [CODEX_INSTANCE]: modelSelection(CODEX_DRIVER, "gpt-5.4"),
+      },
+      stickyActiveProvider: example,
+    },
+    useComposerDraftStore.getInitialState(),
+  );
+  expect(merged.stickyActiveProvider).toBeNull();
+  expect(Object.keys(merged.stickyModelSelectionByProvider)).toEqual([CODEX_INSTANCE]);
+});
+
+it("keeps the options of the example out of new chats", () => {
+  resetComposerDraftStore();
+  const example = ProviderInstanceId.make("foxExample");
+  useComposerDraftStore
+    .getState()
+    .setProviderModelOptions(
+      scopeThreadRef(TEST_ENVIRONMENT_ID, ThreadId.make("thread-example")),
+      ProviderDriverKind.make("foxExample"),
+      toSelections({ reasoningEffort: "high" }),
+      { instanceId: example, model: "fix", persistSticky: true },
+    );
+  expect(useComposerDraftStore.getState().stickyActiveProvider).toBeNull();
+  expect(useComposerDraftStore.getState().stickyModelSelectionByProvider).toEqual({});
+});
+
 describe("composerDraftStore model seed migration", () => {
   const staleDraftId = DraftId.make("draft-legacy-stale-model");
   const explicitDraftId = DraftId.make("draft-legacy-explicit-model");

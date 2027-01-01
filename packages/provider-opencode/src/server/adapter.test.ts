@@ -1373,9 +1373,19 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
   it.effect("ends a turn while OpenCode still reads its list of models", () =>
     Effect.gen(function* () {
       const asked = gate<void>();
+      const listed = gate<void>();
+      const catalog = limitCatalog();
       const { harness, thread, push, promptIds } = yield* openHarness({
         suffix: "slow-catalog",
-        sdk: { provider: { list: () => (asked.resolve(), new Promise<never>(() => {})) } },
+        sdk: {
+          provider: {
+            list: async () => {
+              asked.resolve();
+              await listed.promise;
+              return catalog.list();
+            },
+          },
+        },
       });
       const turn = yield* thread.startTurn("hello");
       yield* push(
@@ -1394,6 +1404,13 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
       yield* TestClock.adjust(0);
       yield* TestClock.adjust("1 second");
       assert.equal((yield* Fiber.join(terminal)).status, "completed");
+      listed.resolve();
+      // The run is over, so only an update of the session itself is still saved.
+      const late = yield* harness.awaitEventOf(
+        "provider_thread.updated",
+        ({ sessionScoped }) => sessionScoped === true,
+      );
+      assert.deepInclude(late.providerThread.contextUsage, { maxTokens: 200_000 });
     }),
   );
 

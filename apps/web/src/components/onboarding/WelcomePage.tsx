@@ -87,11 +87,13 @@ export function WelcomePage({
   const label =
     environments.find((environment) => environment.environmentId === environmentId)?.label ??
     gt`this computer`;
-  const { readyCount, firstClass, found, available, serverConfig } =
+  const { readyCount, checking, firstClass, found, available, serverConfig } =
     useWelcomeAgents(environmentId);
   const offersOpenCode = [...found, ...available].some(({ driver }) => driver === "opencode");
   const agentReady = readyCount > 0;
-  const [hadAgent] = useState(agentReady);
+  // Undefined until this computer has said which agents it has.
+  const [hadAgent, setHadAgent] = useState<boolean>();
+  if (hadAgent === undefined && (agentReady || !checking)) setHadAgent(agentReady);
   const { count: sourceCount } = useImportSourcesLabel(environmentId);
   // `fox-app` on PATH belongs to the primary computer, so only it offers that.
   const isPrimary = usePrimaryEnvironmentId() === environmentId;
@@ -416,7 +418,9 @@ export function WelcomePage({
           : {
               label: gt({ context: "button, ends agent setup" })`Done`,
               onClick:
-                startsChat && !hadAgent ? () => leave("new-chat") : (close ?? (() => leave())),
+                startsChat && hadAgent === false
+                  ? () => leave("new-chat")
+                  : (close ?? (() => leave())),
               disabled: !agentReady,
             },
       ...(agentReady || !sampleOffered || (onlyStep !== null && wasSampleTried)

@@ -15,14 +15,12 @@ import * as Option from "effect/Option";
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { useSampleTour } from "../components/tour/useSampleTour";
 import { WelcomePage } from "../components/onboarding/WelcomePage";
+import { resolveFirstChatProject } from "../onboarding/firstChatProject";
 import { readProjects } from "../state/entities";
+import { readSampleProjectId } from "../state/sample";
 import { useUiStateStore } from "../uiStateStore";
 import { openCommandPalette } from "../commandPaletteBus";
-import {
-  readLastUsedProjectKey,
-  resolveDefaultProjectRef,
-  useNewThreadHandler,
-} from "../hooks/useHandleNewThread";
+import { readLastUsedProjectKey, useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { useScratchProject } from "../hooks/useScratchProject";
 import {
   useEnvironmentCatalogReady,
@@ -113,11 +111,13 @@ function WelcomeRouteView() {
         setDismissed(true);
         const project =
           target === "new-chat"
-            ? resolveDefaultProjectRef(
-                readProjects().filter((candidate) => candidate.environmentId === environmentId),
-                useUiStateStore.getState().projectOrder,
-                readLastUsedProjectKey(),
-              )
+            ? resolveFirstChatProject({
+                projects: readProjects(),
+                projectOrder: useUiStateStore.getState().projectOrder,
+                lastUsedProjectKey: readLastUsedProjectKey(),
+                environmentId,
+                sampleProjectId: await readSampleProjectId(environmentId),
+              })
             : null;
         if (project !== null) {
           await openNewThread(project, { replace: true }).catch(() =>
