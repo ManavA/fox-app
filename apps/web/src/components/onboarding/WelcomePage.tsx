@@ -249,7 +249,7 @@ export function WelcomePage({
     importWhenReadRef.current = false;
     if (scan.error === null && selected.length > 0) runImport();
   }, [isLooking, runImport, scan, selected.length]);
-  const { make } = useSampleTour();
+  const { make, withError } = useSampleTour();
   const [sampleParent, setSampleParent] = useState<string | null>(null);
   const [sampleProblem, setSampleProblem] = useState<string | null>(null);
   const [isMakingSample, setIsMakingSample] = useState(false);
@@ -265,8 +265,11 @@ export function WelcomePage({
       if (onlyStep === null) goTo("try");
       else toastManager.add({ type: "error", title: gt`Sample project`, description: sample });
     } else {
-      keepUnreadChoices();
-      await finish({ sample });
+      const ready = await withError(environmentId, sample);
+      if (ready !== null) {
+        keepUnreadChoices();
+        await finish({ sample: ready });
+      }
     }
     setIsMakingSample(false);
   });

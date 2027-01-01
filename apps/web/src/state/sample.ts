@@ -42,6 +42,9 @@ export const useSampleOffered = (environmentId: EnvironmentId | null) =>
 const REASONS = {
   "no-permission": msg("Fox may not write in this folder. Choose another one."),
   "no-parent": msg("This folder does not exist."),
+  "prices-in-use": msg(
+    "prices.js has changes that are in no commit, or another branch than main is open there. Put that right, then try again.",
+  ),
   failed: msg("The sample project could not be made."),
 } as const satisfies Record<SampleProjectError["reason"], unknown>;
 

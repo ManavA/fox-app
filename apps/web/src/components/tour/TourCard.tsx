@@ -75,6 +75,22 @@ function usePlace({ step, chat, projectId }: Tour) {
   return { isAway, isReadyToSend, isMissing: isAway || (step === "ask" && !isReadyToSend) };
 }
 
+const CHANGES_ARRIVE_MS = 3_000;
+/** The changes of a run arrive a moment after its end. */
+function useSettled(hasEnded: boolean) {
+  const [isSettled, setIsSettled] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only time tells that no change is on its way
+  useEffect(() => {
+    if (!hasEnded) return;
+    const timer = window.setTimeout(() => setIsSettled(true), CHANGES_ARRIVE_MS);
+    return () => {
+      window.clearTimeout(timer);
+      setIsSettled(false);
+    };
+  }, [hasEnded]);
+  return isSettled;
+}
+
 interface Content {
   readonly title: string;
   readonly text: ReactNode;
@@ -102,6 +118,8 @@ function useContent(
     draftId === null ? null : (state.getComposerDraft(draftId)?.activeProvider ?? null),
   );
   const chatId = tour.chat;
+  const isWorking = threadRuntimeIsActive(chat?.runtime);
+  const hasEnded = useSettled(!isWorking && chat?.latestRun?.completedAt != null);
   const playInstead = { label: gt`Play an example instead`, run: () => playExample(tour) };
 
   switch (tour.step) {
@@ -159,7 +177,7 @@ function useContent(
           text: gt`Green lines are new, red lines are gone. The arrow beside the file takes the change back.`,
         };
       }
-      const isWorking = threadRuntimeIsActive(chat?.runtime);
+      const changedNothing = target === null && !isWorking && (hasEnded || !tour.example);
       if (chat?.latestRun?.status === "failed" && !tour.example) {
         return {
           title: gt`The agent could not finish`,
@@ -177,10 +195,14 @@ function useContent(
                   ? gt`The sample does not ask. Your own agents follow your choice: ${{ choice: chosen.label }}.`
                   : "",
               ].join(" ")
-            : isWorking || tour.example
-              ? gt`The agent is still working. A button for its changes comes when a file changed.`
-              : gt`This chat changed no file.`,
-        ...(target === null && !isWorking && !tour.example ? { actions: [playInstead] } : {}),
+            : changedNothing
+              ? gt`This chat changed no file.`
+              : gt`The agent is still working. A button for its changes comes when a file changed.`,
+        ...(changedNothing
+          ? {
+              actions: [tour.example ? { ...playInstead, label: gt`Start again` } : playInstead],
+            }
+          : {}),
       };
     }
     case "find": {

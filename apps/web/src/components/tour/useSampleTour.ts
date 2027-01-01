@@ -35,7 +35,6 @@ import {
   markTourOffered,
   openTour,
   rememberTourDraft,
-  readSample,
   readTour,
   saveTour,
   type Tour,
@@ -202,33 +201,45 @@ export function useSampleTour() {
   const showProblem = (title: string, description: string) =>
     toastManager.add({ type: "error", title, description });
 
-  /** Goes on where the person left, or begins, after a question when the error has to come back. */
+  /** Puts the planted error back, after a question, when the sample has none to find. */
+  const withError = async (
+    environmentId: EnvironmentId,
+    sample: SampleProject,
+    example?: boolean,
+  ) => {
+    if (!sample.isFixed) return sample;
+    const confirmed = await requestConfirmDialog(
+      gt`Start the sample again? This puts the error back in src/totals.js. Other files stay as they are.`,
+      { confirmLabel: gt`Start again` },
+    );
+    if (!confirmed) return null;
+    const again = await make(environmentId, {
+      ...(example === undefined ? {} : { example }),
+      putErrorBack: true,
+    });
+    if (typeof again !== "string") return again;
+    showProblem(gt`Sample project`, again);
+    return null;
+  };
+
+  /** Goes on where the person left, or begins. */
   const start = whilePreparing(async (environmentId: EnvironmentId) => {
     const tour = readTour();
-    if (tour?.environmentId === environmentId && tour.step !== "more") {
-      const sample = await make(environmentId, { example: tour.example });
-      if (typeof sample === "string") return showProblem(gt`Sample project`, sample);
-      if (sample.projectId === tour.projectId) {
-        showFeature(null);
-        openTour();
-        if (tour.step === "ask") rememberTourDraft(await askAgent(tour));
-        return;
-      }
-      return begin(environmentId, sample);
+    const before = tour?.environmentId === environmentId && tour.step !== "more" ? tour : null;
+    const example = before?.example ?? readReadyAgents(environmentId) === 0;
+    const made = await make(environmentId, { example });
+    if (typeof made === "string") return showProblem(gt`Sample project`, made);
+    const goesOn = before !== null && before.projectId === made.projectId;
+    if (goesOn && before.step !== "ask") {
+      showFeature(null);
+      return openTour();
     }
-    const again = readSample()?.environmentId === environmentId;
-    if (
-      again &&
-      !(await requestConfirmDialog(
-        gt`Start the sample again? This puts the error back in src/totals.js. Other files stay as they are.`,
-        { confirmLabel: gt`Start again` },
-      ))
-    ) {
-      return;
-    }
-    const sample = await make(environmentId, { putErrorBack: again });
-    if (typeof sample === "string") return showProblem(gt`Sample project`, sample);
-    await begin(environmentId, sample);
+    const sample = await withError(environmentId, made, example);
+    if (sample === null) return;
+    if (!goesOn) return begin(environmentId, sample);
+    showFeature(null);
+    openTour();
+    rememberTourDraft(await askAgent(before));
   });
 
   /** Plays the recorded run where the agent of the person cannot answer. */
@@ -255,6 +266,7 @@ export function useSampleTour() {
     forgetSample();
     showFeature(null);
     const { projectId, keptFolder } = result.value;
+    const keptFolders = result.value.keptFolders ?? (keptFolder === null ? [] : [keptFolder]);
     if (projectId !== null) {
       useComposerDraftStore
         .getState()
@@ -263,13 +275,15 @@ export function useSampleTour() {
     toastManager.add({
       type: "success",
       title: gt`Sample project removed`,
-      ...(keptFolder === null
+      ...(keptFolders.length === 0
         ? {}
-        : { description: gt`Files that were added are still in ${{ folder: keptFolder }}.` }),
+        : {
+            description: gt`Work that Fox did not make is still in ${{ folder: keptFolders.join(", ") }}.`,
+          }),
     });
     await router.navigate({ to: "/" });
     return true;
   };
 
-  return { openMessage, openOwnProject, make, begin, start, playExample, removeSample };
+  return { openMessage, openOwnProject, make, withError, begin, start, playExample, removeSample };
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { searchableSettingPlace } from "../settings/settingsSearch";
-import { FEATURES } from "./features";
+import { featureOf, FEATURES, type Here, missingFor } from "./features";
 import { THIS_BETA } from "./walkthroughStore";
 
 const PAGES = import.meta.glob("../../../../../docs/user/*.md");
@@ -23,6 +23,7 @@ const ROUTES = import.meta.glob<string>("../../routeTree.gen.ts", {
 /** The buttons of the panes carry the kind of their pane. */
 const isInSource = (mark: string) =>
   SOURCES.includes(mark) ||
+  SOURCES.includes(mark.replace(/^data-tour=(".+")$/u, 'data-tour={plan.state === "on" ? $1')) ||
   (mark.startsWith('data-tour="pane-') &&
     SOURCES.includes("data-tour={`pane-${kind}`}") &&
     SOURCES.includes(`kind="${mark.slice('data-tour="pane-'.length, -1)}"`));
@@ -53,5 +54,40 @@ describe("the cards of the walkthrough", () => {
       if (place.kind === "page") expect(ROUTES).toContain(`'${place.to}': typeof`);
       for (const mark of marksOf(place.anchor ?? "")) expect(isInSource(mark), mark).toBe(true);
     }
+  });
+
+  it("are offered only where their places are", () => {
+    const here: Here = {
+      hasSample: true,
+      hasMemory: true,
+      hasTabs: true,
+      settings: new Set(
+        FEATURES.flatMap(({ steps }) => steps.map(({ place }) => place)).flatMap((place) =>
+          place.kind === "setting" ? [place.id] : [],
+        ),
+      ),
+    };
+    const without = (change: Partial<Here>) =>
+      Object.fromEntries(
+        FEATURES.flatMap((feature) => {
+          const missing = missingFor(feature, { ...here, ...change });
+          return missing === null ? [] : [[feature.id, missing]];
+        }),
+      );
+    expect(without({})).toEqual({});
+    expect(Object.keys(without({ hasTabs: false }))).toEqual([
+      "beside",
+      "changes",
+      "terminals",
+      "browser",
+    ]);
+    expect(Object.keys(without({ hasMemory: false }))).toEqual(["memory"]);
+    expect(without({ hasSample: false })).toMatchObject({
+      commander: "computer",
+      terminals: "computer",
+      race: "computer",
+    });
+    const settings = new Set([...here.settings].filter((id) => id !== "phone-pairing"));
+    expect(missingFor(featureOf("phone")!, { ...here, settings })).toBe("computer");
   });
 });

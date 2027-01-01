@@ -1,5 +1,7 @@
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { create } from "zustand";
 
 import {
   readLocalStorageValue,
@@ -32,10 +34,9 @@ const Walkthrough = Schema.Struct({
   knownBeta: Schema.Number,
   /** The beta that ran last. */
   lastBeta: Schema.Number,
-  shown: Schema.NullOr(Shown),
 });
 type Walkthrough = typeof Walkthrough.Type;
-const START: Walkthrough = { done: [], knownBeta: 0, lastBeta: 0, shown: null };
+const START: Walkthrough = { done: [], knownBeta: 0, lastBeta: 0 };
 
 const read = () => readLocalStorageValue(KEY, START, Walkthrough);
 const save = (value: Walkthrough) =>
@@ -51,14 +52,36 @@ export function noteBeta(beta: number, usedFoxBefore: boolean) {
   save({ ...value, knownBeta: before, lastBeta: beta });
 }
 
-export const showFeature = (shown: Shown | null) => save({ ...read(), shown });
+const SHOWN_KEY = "fox:walkthrough-shown:v1";
+const ShownJson = Schema.fromJsonString(Shown);
+const decodeShown = Schema.decodeUnknownOption(ShownJson);
+const encodeShown = Schema.encodeSync(ShownJson);
+const readShown = () => {
+  try {
+    return Option.getOrNull(decodeShown(sessionStorage.getItem(SHOWN_KEY)));
+  } catch {
+    return null;
+  }
+};
+/** The open card belongs to one window, and is still there after that window loads again. */
+const useShownStore = create<{ readonly shown: Shown | null }>(() => ({ shown: readShown() }));
+export const useShown = () => useShownStore((state) => state.shown);
+
+export const showFeature = (shown: Shown | null) => {
+  useShownStore.setState({ shown });
+  try {
+    if (shown === null) sessionStorage.removeItem(SHOWN_KEY);
+    else sessionStorage.setItem(SHOWN_KEY, encodeShown(shown));
+  } catch {}
+};
 export const changeShown = (change: Partial<Shown>) => {
-  const value = read();
-  if (value.shown !== null) save({ ...value, shown: { ...value.shown, ...change } });
+  const { shown } = useShownStore.getState();
+  if (shown !== null) showFeature({ ...shown, ...change });
 };
 export const finishFeature = (id: string) => {
   const value = read();
-  save({ ...value, done: [...value.done.filter((other) => other !== id), id], shown: null });
+  save({ ...value, done: [...value.done.filter((other) => other !== id), id] });
+  showFeature(null);
 };
 
 export const isFeatureNew = (

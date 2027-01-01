@@ -12,8 +12,11 @@ export type FeaturePlace =
   | { readonly kind: "page"; readonly to: keyof FileRoutesByTo; readonly anchor?: string }
   /** The chat of the sample, or a new one. */
   | { readonly kind: "chat"; readonly anchor?: string }
-  /** A chat of the sample with an answer. Without one, the person sends the message first. */
-  | { readonly kind: "answer"; readonly anchor?: string }
+  /**
+   * A chat of the sample with an answer, or with one that changed files. Without one, the person
+   * sends the message first.
+   */
+  | { readonly kind: "answer"; readonly hasChanges?: true; readonly anchor?: string }
   /** A new chat with a message that is ready to send. */
   | { readonly kind: "message"; readonly run: ExampleRun; readonly anchor?: string }
   /** The sample plan, and a part of it. */
@@ -23,6 +26,10 @@ export interface FeatureStep {
   readonly text: Text;
   /** What to do when the control of this step is not on the page. */
   readonly otherwise?: Text;
+  /** What it says when this control is there instead. Both are in the anchor. */
+  readonly instead?: { readonly mark: string; readonly text: Text };
+  /** What it says while this computer cannot keep notes. */
+  readonly withoutNotes?: Text;
   readonly place: FeaturePlace;
   readonly action?: "note" | "race" | "change-prices";
 }
@@ -39,6 +46,8 @@ export interface Feature {
   readonly since: number;
   /** Not for the edition of an app store, which may not run other programs or control the computer. */
   readonly onlyDirect?: true;
+  /** The Classic layout does not have its buttons. */
+  readonly onlyTabs?: true;
   readonly steps: readonly [FeatureStep, ...ReadonlyArray<FeatureStep>];
 }
 
@@ -65,18 +74,19 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
         text: msg("Put a terminal, the changes or a web page beside a chat."),
         help: "activity-log",
         since: 6,
+        onlyTabs: true,
         steps: [
           {
             text: msg(
               'Press the marked button and choose what opens beside the chat, for example "Files". Drag the line between the two to change their size.',
             ),
-            place: { kind: "chat", anchor: tourMark("split") },
+            place: { kind: "answer", anchor: tourMark("split") },
           },
           {
             text: msg(
               "Each chat and terminal is a tab at the top. Drag a tab to move it, and press + for a new one. On a narrow screen the tabs are a menu.",
             ),
-            place: { kind: "chat", anchor: `[data-workspace-tab-strip], ${tourMark("tabs")}` },
+            place: { kind: "answer", anchor: `[data-workspace-tab-strip], ${tourMark("tabs")}` },
           },
         ],
       },
@@ -87,13 +97,16 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
         needs: AGENT,
         help: "diffs",
         since: 6,
+        onlyTabs: true,
         steps: [
           {
             text: msg(
               '"Changes" at the top right shows what this chat changed. Green lines are new, red lines are gone.',
             ),
+            otherwise: msg("The button comes as soon as the agent has changed a file."),
             place: {
               kind: "answer",
+              hasChanges: true,
               anchor: `${tourMark("pane-changes")}, ${tourMark("undo")}`,
             },
           },
@@ -102,7 +115,7 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
               'Press the arrow beside the file, then "Undo this file". "Restore" brings the change back.',
             ),
             otherwise: msg('First open "Changes" at the top right.'),
-            place: { kind: "answer", anchor: tourMark("undo") },
+            place: { kind: "answer", hasChanges: true, anchor: tourMark("undo") },
           },
         ],
       },
@@ -155,11 +168,17 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
               'Press "Turn on". Only you can do that: an agent can write a plan, but not turn it on.',
             ),
             otherwise: PLAN_BUTTONS,
-            place: { kind: "plan", anchor: tourMark("plan-on") },
+            instead: {
+              mark: "plan-off",
+              text: msg(
+                'The plan is on. Leave it on for the next step. "Turn off" stops it at any time.',
+              ),
+            },
+            place: { kind: "plan", anchor: `${tourMark("plan-on")}, ${tourMark("plan-off")}` },
           },
           {
             text: msg(
-              "Now change the prices. The plan starts by itself and shows its result. Nothing is added to the shop until you do it.",
+              "Now change the prices. If the plan is on, it starts by itself and shows its result. Nothing is added to the shop until you do it.",
             ),
             place: { kind: "plan", anchor: tourMark("plan") },
             action: "change-prices",
@@ -213,7 +232,7 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
             text: msg(
               'Point at the answer and press "Go through the steps". Drag the bar to see the files after each step.',
             ),
-            place: { kind: "answer" },
+            place: { kind: "answer", hasChanges: true },
           },
         ],
       },
@@ -233,6 +252,9 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
           {
             text: msg(
               "All notes are here. Save one now, for example on which day invoices are sent.",
+            ),
+            withoutNotes: msg(
+              "To save a note you need FoxDB first. This page says what is missing. The next step shows a recorded example, which works without it.",
             ),
             place: { kind: "page", to: "/memory", anchor: tourMark("new-note") },
             action: "note",
@@ -337,11 +359,12 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
         text: msg("A terminal beside your chat, on the same computer and in the same folder."),
         help: "terminal",
         since: 6,
+        onlyTabs: true,
         onlyDirect: true,
         steps: [
           {
             text: msg('Press the marked button and choose "Terminal". Then type a command.'),
-            place: { kind: "chat", anchor: tourMark("split") },
+            place: { kind: "answer", anchor: tourMark("split") },
           },
         ],
       },
@@ -393,10 +416,11 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
         text: msg("Open the page you build beside the chat, and point at what should change."),
         help: "browser",
         since: 6,
+        onlyTabs: true,
         steps: [
           {
             text: msg('Press the marked button and choose "Preview".'),
-            place: { kind: "chat", anchor: tourMark("split") },
+            place: { kind: "answer", anchor: tourMark("split") },
           },
         ],
       },
@@ -505,3 +529,29 @@ export const FEATURE_GROUPS: ReadonlyArray<FeatureGroup> = [
 
 export const FEATURES: ReadonlyArray<Feature> = FEATURE_GROUPS.flatMap(({ features }) => features);
 export const featureOf = (id: string) => FEATURES.find((feature) => feature.id === id);
+
+export const needsSample = ({ place }: FeatureStep) =>
+  ["chat", "answer", "message", "plan"].includes(place.kind);
+
+/** What this person has now. */
+export interface Here {
+  readonly hasSample: boolean;
+  readonly hasMemory: boolean;
+  readonly hasTabs: boolean;
+  readonly settings: ReadonlySet<string>;
+}
+
+/** Why a card cannot show its place now, or null when every place is there. */
+export const missingFor = (
+  { onlyTabs, steps }: Pick<Feature, "onlyTabs" | "steps">,
+  { hasSample, hasMemory, hasTabs, settings }: Here,
+): "computer" | "tabs" | null => {
+  const isThere = (step: FeatureStep) =>
+    step.place.kind === "setting"
+      ? settings.has(step.place.id)
+      : step.place.kind === "page"
+        ? step.place.to !== "/memory" || hasMemory
+        : hasSample;
+  if (!steps.every(isThere)) return "computer";
+  return onlyTabs && !hasTabs ? "tabs" : null;
+};

@@ -212,7 +212,7 @@ export function PlanCard({
                   )}
                   {plan.state === "on" || going ? (
                     <Button
-                      data-tour="plan-on"
+                      data-tour={plan.state === "on" ? "plan-off" : undefined}
                       size="sm"
                       variant="outline"
                       disabled={busy}

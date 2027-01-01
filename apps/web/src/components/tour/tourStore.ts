@@ -34,7 +34,7 @@ const Tour = Schema.NullOr(
 );
 export type Tour = NonNullable<typeof Tour.Type>;
 
-/** The first walk was longer. Where it is now, its steps are gone. */
+/** A sample without a walk: from a card, or from the longer first walk, whose steps are gone. */
 const OLD_TOUR_KEY = "fox:sample-tour:v1";
 const OldTour = Schema.NullOr(
   Schema.Struct({ environmentId: EnvironmentId, projectId: ProjectId }),
@@ -48,6 +48,18 @@ export const readSample = () => readTour() ?? readLocalStorageValue(OLD_TOUR_KEY
 export const useSample = () => {
   const [old] = useLocalStorage(OLD_TOUR_KEY, null, OldTour);
   return useTour() ?? old;
+};
+/** Keeps in mind a sample that a card made, so that it can be removed everywhere. */
+export const rememberSample = ({
+  environmentId,
+  projectId,
+}: Pick<Tour, "environmentId" | "projectId">) => {
+  const tour = readTour();
+  if (tour?.environmentId === environmentId && tour.projectId === projectId) return;
+  saveTour(null);
+  writeLocalStorageValue(OLD_TOUR_KEY, { environmentId, projectId }, null, OldTour, {
+    keepRejected: true,
+  });
 };
 export const forgetSample = () => {
   saveTour(null);

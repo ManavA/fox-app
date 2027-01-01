@@ -175,3 +175,16 @@ it("says that only the checks were tried when the agent had nothing to do", asyn
   await using screen = await render(card(shown));
   await expect.element(screen.getByText(/so only the checks were tried/)).toBeVisible();
 });
+
+it("gives the walkthrough one mark for each button", async () => {
+  const on = plan({
+    state: "on",
+    approved: { version: 1, kind: "run", label: "Fox", at } as never,
+  });
+  await using screen = await render(card(on));
+  await screen.getByRole("button", { name: /newest price library/u }).click();
+  await expect
+    .element(screen.getByRole("button", { name: "Turn off" }))
+    .toHaveAttribute("data-tour", "plan-off");
+  expect(document.querySelector('[data-tour="plan-on"]')).toBeNull();
+});

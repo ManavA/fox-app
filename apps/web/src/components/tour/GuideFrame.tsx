@@ -10,6 +10,7 @@ import {
 
 import { useCommandPaletteStore } from "../../commandPaletteStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { isTerminalFocused } from "../../lib/terminalFocus";
 import { cn } from "../../lib/utils";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { Button } from "../ui/button";
@@ -71,6 +72,8 @@ export const findTarget = (selector: string | undefined): HTMLElement | null =>
 
 export interface Seen {
   readonly target: Box | null;
+  /** The name of the marked control. */
+  readonly mark: string | null;
   /** Null shows a bar at the lower edge. */
   readonly place: Pick<Box, "left" | "top"> | null;
   readonly isCovered: boolean;
@@ -125,7 +128,8 @@ export function useSeen(
       const isTargetCovered = findTarget(SIDE_MENU) !== null;
       const isCovered =
         findTarget(ASKS_FIRST) !== null || (!isBar && (place === null || isTargetCovered));
-      const next: Seen = { target, place, isCovered, isTargetCovered };
+      const mark = element?.dataset.tour ?? null;
+      const next: Seen = { target, mark, place, isCovered, isTargetCovered };
       setSeen((last) => (JSON.stringify(last) === JSON.stringify(next) ? last : next));
       document.documentElement.style.setProperty(
         "--tour-bar",
@@ -155,11 +159,11 @@ export interface CardAction {
   readonly run: () => unknown;
 }
 
-/** Escape leaves the walk, unless something on top of the page closes first. */
+/** Escape leaves the walk, unless something on top of the page closes first or a terminal has the keys. */
 function useEscape(leave: () => void, isHidden: boolean) {
   const onKey = useStableCallback((event: KeyboardEvent) => {
     if (event.key !== "Escape" || event.isComposing || event.repeat || isHidden) return;
-    if (document.querySelector(ON_TOP) !== null) return;
+    if (document.querySelector(ON_TOP) !== null || isTerminalFocused()) return;
     event.preventDefault();
     event.stopPropagation();
     leave();

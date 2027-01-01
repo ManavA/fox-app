@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect } from "react";
 
 import { useClientSettings, useClientSettingsHydrated } from "../../hooks/useSettings";
 import { useTour } from "./tourStore";
-import { noteBeta, THIS_BETA, useWalkthrough } from "./walkthroughStore";
+import { noteBeta, THIS_BETA, useShown } from "./walkthroughStore";
 
 const LazyTour = lazy(() => import("./TourCard").then((module) => ({ default: module.OpenTour })));
 const LazyFeature = lazy(() =>
@@ -11,7 +11,7 @@ const LazyFeature = lazy(() =>
 
 export function TourHost() {
   const isOpen = useTour()?.isOpen === true;
-  const isFeatureShown = useWalkthrough().shown !== null;
+  const isFeatureShown = useShown() !== null;
   const isHydrated = useClientSettingsHydrated();
   const setupDone = useClientSettings((settings) => settings.onboardingCompletedAt !== null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes down once which beta runs, so that an update can mark what is new

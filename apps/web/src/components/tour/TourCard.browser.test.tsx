@@ -241,3 +241,30 @@ it("opens the sample with one press, and offers no other start on the way", asyn
   observer.disconnect();
   expect(seen.filter((text) => text.includes("Start a project"))).toEqual([]);
 });
+
+it("says so when a recorded run ended without a change", async () => {
+  await page.viewport(1280, 800);
+  await using _app = await open();
+  openSampleTour({ step: "changes", chat: chat.id, chats: [chat.id], example: true });
+  await expect.element(card.getByText("This chat changed no file.")).toBeVisible();
+  await expect.element(inCard("Start again")).toBeVisible();
+});
+
+it("puts the error back before the walk when a card had it fixed", async () => {
+  await page.viewport(1280, 800);
+  const asked: unknown[] = [];
+  using _create = answerRpc(WS_METHODS.sampleCreate, (input) => {
+    asked.push(input);
+    return Effect.succeed({
+      projectId: PROJECT_ID,
+      workspaceRoot: "/sample",
+      hasGit: true,
+      isFixed: asked.length === 1,
+    });
+  });
+  await using _app = await open("/walkthrough");
+  await page.getByRole("button", { name: "Show the short walkthrough" }).click();
+  await page.getByRole("button", { name: "Start again" }).click();
+  await expect.element(card.getByText("Ask an agent")).toBeVisible();
+  expect(asked.at(-1)).toMatchObject({ putErrorBack: true });
+});

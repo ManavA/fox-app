@@ -9,7 +9,11 @@ import { AppPageWindow } from "../AppPageWindow";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
-import { FEATURE_GROUPS, FEATURES, type Feature } from "./features";
+import { useClientSettings } from "../../hooks/useSettings";
+import { useMemoryOffered } from "../../state/memory";
+import { searchableSettingPlace } from "../settings/settingsSearch";
+import { useAvailableSettingsSearchItems } from "../settings/useAvailableSettingsSearchItems";
+import { FEATURE_GROUPS, FEATURES, type Feature, type Here, missingFor } from "./features";
 import { useSampleTour } from "./useSampleTour";
 import { useWalkthroughActions } from "./useWalkthrough";
 import { isFeatureNew, showFeature, useWalkthrough } from "./walkthroughStore";
@@ -27,6 +31,12 @@ export default function WalkthroughPage() {
   const environmentId = usePrimaryEnvironmentId();
   const isSampleOffered = useSampleOffered(environmentId);
   const walkthrough = useWalkthrough();
+  const here: Here = {
+    hasSample: environmentId !== null && isSampleOffered,
+    hasMemory: useMemoryOffered(environmentId),
+    hasTabs: useClientSettings((settings) => settings.windowLayout === "tabs"),
+    settings: new Set(useAvailableSettingsSearchItems().map(({ id }) => id)),
+  };
   const { start } = useSampleTour();
   const { open } = useWalkthroughActions();
   const [opening, setOpening] = useState<string | null>(null);
@@ -74,6 +84,7 @@ export default function WalkthroughPage() {
                     feature={feature}
                     isDone={walkthrough.done.includes(feature.id)}
                     isNew={isFeatureNew(walkthrough, feature)}
+                    missing={missingFor(feature, here)}
                     isOpening={opening === feature.id}
                     disabled={opening !== null}
                     onShow={() => run(feature.id, () => open(feature))}
@@ -92,6 +103,7 @@ function FeatureItem({
   feature,
   isDone,
   isNew,
+  missing,
   isOpening,
   disabled,
   onShow,
@@ -99,6 +111,7 @@ function FeatureItem({
   readonly feature: Feature;
   readonly isDone: boolean;
   readonly isNew: boolean;
+  readonly missing: ReturnType<typeof missingFor>;
   readonly isOpening: boolean;
   readonly disabled: boolean;
   readonly onShow: () => void;
@@ -134,17 +147,36 @@ function FeatureItem({
         ) : null}
       </h3>
       <p className="text-sm text-pretty text-muted-foreground">{m(feature.text)}</p>
+      {missing === null ? null : (
+        <p className="text-sm text-pretty text-muted-foreground">
+          {missing === "tabs" ? (
+            <T>This needs tabs, which are off.</T>
+          ) : (
+            <T>To see this, open Fox on your computer.</T>
+          )}
+        </p>
+      )}
       <div className="-ms-2 mt-auto flex flex-wrap items-center gap-1">
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={disabled}
-          aria-label={gt`Show me: ${{ title }}`}
-          onClick={onShow}
-        >
-          {isOpening ? <Spinner className="size-3.5" /> : null}
-          <T context="button, shows a feature in the app">Show me</T>
-        </Button>
+        {missing === null ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={disabled}
+            aria-label={gt`Show me: ${{ title }}`}
+            onClick={onShow}
+          >
+            {isOpening ? <Spinner className="size-3.5" /> : null}
+            <T context="button, shows a feature in the app">Show me</T>
+          </Button>
+        ) : missing === "tabs" ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            render={<Link {...searchableSettingPlace("window-layout")} />}
+          >
+            <T>Open the setting</T>
+          </Button>
+        ) : null}
         <Button
           size="sm"
           variant="ghost-muted"

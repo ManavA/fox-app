@@ -49,7 +49,7 @@ function RemoveSample({ environmentId }: { readonly environmentId: EnvironmentId
   const status = useEnvironmentQuery(sampleStatus({ environmentId, input: {} }));
   const { removeSample } = useSampleTour();
   const [isBusy, setIsBusy] = useState(false);
-  return status.data?.sample ? (
+  return status.data?.sample || status.data?.hasPlan ? (
     <Button
       size="sm"
       variant="ghost-muted"

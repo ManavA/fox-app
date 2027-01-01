@@ -21,15 +21,17 @@ The Welcome page sets up Fox in four short screens on a fresh local installation
 - **Your agent account**: The walkthrough sends nothing by itself. When a step uses your agent, the card says so before you press send. Without a ready agent, a recorded run answers. It is marked "Example" and costs nothing. It cannot answer your own questions. If you ask one, the chat says so and offers **Connect an agent**.
 - **Skip**: **Skip** is on every step, and **Escape** does the same. A skipped walkthrough does not come back by itself. Open it again with **Show the walkthrough** in **Help**, in the command palette, or in **Settings → About**. On the keyboard, **F6** moves to the card.
 - **Steps that cannot work here**: Without Git, and in the Classic layout, the step about changes is left out.
-- **Remove it**: **Remove the sample**, on the last card, in **Help**, in the menu of the sample project or in the command palette, deletes the sample projects, their chats, the sample plan and the files that Fox made. Files that you added stay. Notes that you saved stay in **Memory**.
+- **Remove it**: **Remove the sample**, on the last card, in **Help**, in the menu of the sample project or in the command palette, deletes the sample projects, their chats, the sample plan and the files that Fox made. Files that you added stay. So does a copy of a project with changes or commits of yours, together with its Git history. Fox tells you which folders stay. Notes that you saved stay in **Memory**.
 
 ## See what else Fox can do
 
 This page has one card for each part of Fox, with a picture. Open it from the last card of the walkthrough, **Help**, the command palette or **Settings → About**.
 
-- **Show me** opens the real place in Fox, marks the button and says what it does. **Back to the list** or **Escape** leaves it. Take the cards in any order. A check mark shows what you have seen to the end.
+- **Show me** opens the real place in Fox, marks the button and says what it does. **Back to the list** or **Escape** leaves it. In a terminal, **Escape** goes to the terminal. Take the cards in any order. A check mark shows what you have seen to the end.
 - **Without an agent, a phone or a permission** you can still look. The card uses a recorded example or only explains, and says what your own work needs.
-- **Commander** makes two more small projects, `fox-sample-prices` and `fox-sample-shop`, and a plan between them. Turn on Workflows if they are off, try the plan once, turn it on and change the prices. A recorded agent does the work in a copy of the shop. Fox runs the check itself. Only you can turn a plan on. See [Plans](./plans.md).
+- **Cards that cannot work here**: The cards about the split view, the changes, terminals and web pages need tabs. In the Classic layout they say so and open the setting. A card that needs a computer says so when this app has none of its own. Without FoxDB, the card about shared memory starts with what is missing, then shows a recorded example.
+- **A message first**: Some cards need a chat with an answer, or one that changed a file. Until there is one, the card opens a chat with the message ready. If the error in the sample is fixed already, Fox asks before it puts it back.
+- **Commander** makes two more small projects, `fox-sample-prices` and `fox-sample-shop`, and a plan between them. Turn on Workflows if they are off, try the plan once, turn it on and change the prices. A recorded agent does the work in a copy of the shop. Fox runs the check itself. Only you can turn a plan on. If one of the two projects is gone when you open the card again, Fox makes only that one again and leaves the other as it is. **Change the prices** stops when `prices.js` has changes that you did not commit, or when another branch than `main` is open. See [Plans](./plans.md).
 - **Super agent mode** is only explained. The walkthrough never turns it on.
 - **After an update**, cards for new parts say **New**. No window opens by itself.
 

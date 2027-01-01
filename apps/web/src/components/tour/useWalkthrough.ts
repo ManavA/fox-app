@@ -10,22 +10,36 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { searchableSettingPlace } from "../settings/settingsSearch";
 import { toastManager } from "../ui/toast";
-import { type Feature, type FeaturePlace, featureOf } from "./features";
-import { chatsOf, closeTour, useTour } from "./tourStore";
+import { EXAMPLE_AGENT_INSTANCE_ID } from "@t3tools/contracts/sampleProject";
+import { type Feature, type FeaturePlace, featureOf, needsSample } from "./features";
+import { chatsOf, closeTour, rememberSample, useTour } from "./tourStore";
 import { useExampleWords } from "./useExampleWords";
 import { useSampleTour } from "./useSampleTour";
 import { changeShown, finishFeature, type Shown, showFeature } from "./walkthroughStore";
 
-const needsSample = ({ place }: Feature["steps"][number]) =>
-  ["chat", "answer", "message", "plan"].includes(place.kind);
-
 /** The chats of the sample in which somebody asked something, newest first. */
-export const answeredChats = (shown: Pick<Shown, "environmentId" | "projectId">) =>
+const answeredChats = (shown: Pick<Shown, "environmentId" | "projectId">) =>
   shown.environmentId === null || shown.projectId === null
     ? []
     : chatsOf({ environmentId: shown.environmentId, projectId: shown.projectId })
         .filter(({ latestUserMessageAt }) => latestUserMessageAt !== null)
         .toSorted((a, b) => b.latestUserMessageAt!.localeCompare(a.latestUserMessageAt!));
+
+/** The chat of the sample that can show this place. Undefined when the person has to ask first. */
+export function chatFor(
+  shown: Pick<Shown, "environmentId" | "projectId">,
+  place: FeaturePlace,
+  tourChat: string | null | undefined,
+) {
+  const chats = answeredChats(shown);
+  const walked = chats.find(({ id }) => id === tourChat);
+  if (place.kind !== "answer" || !place.hasChanges) return walked ?? chats[0];
+  const isFix = ({ modelSelection }: (typeof chats)[number]) =>
+    modelSelection.instanceId === EXAMPLE_AGENT_INSTANCE_ID && modelSelection.model === "fix";
+  const ownWalk =
+    walked !== undefined && walked.latestRun?.status !== "failed" ? walked : undefined;
+  return ownWalk ?? chats.find(isFix);
+}
 
 export function useWalkthroughActions() {
   const gt = useGT();
@@ -33,7 +47,7 @@ export function useWalkthroughActions() {
   const router = useRouter();
   const environmentId = usePrimaryEnvironmentId();
   const words = useExampleWords();
-  const { make, openMessage } = useSampleTour();
+  const { make, openMessage, withError } = useSampleTour();
   const runPlan = useAtomCommand(samplePlan, { reportFailure: false });
   const tourChat = useTour()?.chat;
 
@@ -52,7 +66,7 @@ export function useWalkthroughActions() {
     if (result._tag === "Success") return result.value.planId;
     toastManager.add({
       type: "error",
-      title: gt`The sample plan could not be made`,
+      title: change ? gt`The prices were not changed` : gt`The sample plan could not be made`,
       description: m(sampleProblem(squashAtomCommandFailure(result))),
     });
     return null;
@@ -94,8 +108,7 @@ export function useWalkthroughActions() {
       case "chat":
       case "answer": {
         if (shown.environmentId === null) return;
-        const chats = answeredChats(shown);
-        const chat = chats.find(({ id }) => id === tourChat) ?? chats[0];
+        const chat = chatFor(shown, place, tourChat);
         if (chat === undefined) return openDraft(shown, "fix");
         await router.navigate({
           to: "/$environmentId/$threadId",
@@ -117,18 +130,35 @@ export function useWalkthroughActions() {
       planId: null,
     };
     if (environmentId !== null && feature.steps.some(needsSample)) {
-      const sample = await make(environmentId, { example: true });
-      if (typeof sample === "string") {
-        toastManager.add({ type: "error", title: gt`Sample project`, description: sample });
+      const made = await make(environmentId, { example: true });
+      const places = feature.steps.map(({ place }) => place);
+      const needsGit = places.some(
+        (place) => place.kind === "plan" || (place.kind === "answer" && place.hasChanges),
+      );
+      const problem =
+        typeof made === "string"
+          ? made
+          : needsGit && !made.hasGit
+            ? gt`This needs Git, which is not on this computer.`
+            : null;
+      if (typeof made === "string" || problem !== null) {
+        toastManager.add({ type: "error", title: gt`Sample project`, description: problem });
         return;
       }
-      const { projectId } = sample;
+      const { projectId } = made;
+      rememberSample({ environmentId, projectId });
       await waitForProject(scopeProjectRef(environmentId, projectId));
       shown = {
         ...shown,
         projectId,
         chats: chatsOf({ environmentId, projectId }).map(({ id }) => id),
       };
+      const asksToFix = places.some(
+        (place) =>
+          (place.kind === "message" && place.run === "fix") ||
+          (place.kind === "answer" && chatFor(shown, place, tourChat) === undefined),
+      );
+      if (asksToFix && (await withError(environmentId, made, true)) === null) return;
     }
     showFeature(shown);
     await goTo(shown, feature.steps[0].place);
