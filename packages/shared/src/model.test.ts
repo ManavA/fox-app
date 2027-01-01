@@ -3,6 +3,9 @@ import type { ModelCapabilities } from "@t3tools/contracts/model";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 
 import {
+  findDefaultChatModel,
+  isFreeModel,
+  withoutFreeInName,
   applyClaudePromptEffortPrefix,
   buildExplicitProviderOptionSelectionsFromDescriptors,
   createModelCapabilities,
@@ -235,5 +238,31 @@ describe("withImplicitFastModeDefault", () => {
     expect(withImplicitFastModeDefault(caps, [{ id: "fastMode", value: true }])).toEqual([
       { id: "fastMode", value: true },
     ]);
+  });
+});
+
+describe("findDefaultChatModel", () => {
+  it("passes over the recorded example, also when it is marked as the default", () => {
+    const example = { instanceId: "foxExample", slug: "fix", isDefault: true };
+    const real = { instanceId: "opencode", slug: "opencode/free", isDefault: false };
+    const identity = (model: { instanceId: string; slug: string }) => ({
+      ...model,
+      driver: "opencode",
+    });
+    expect(findDefaultChatModel([example, real], identity)).toBe(real);
+    expect(findDefaultChatModel([example], identity)).toBeUndefined();
+  });
+});
+
+describe("isFreeModel", () => {
+  it.each([
+    [{ name: "DeepSeek V4.1 Flash 1214 Free" }, true, "DeepSeek V4.1 Flash 1214"],
+    [{ name: "Beam (free)" }, true, "Beam"],
+    [{ name: "Big Pickle", inputPrice: 0, outputPrice: 0 }, true, "Big Pickle"],
+    [{ name: "Big Pickle", inputPrice: 0, outputPrice: 2 }, false, "Big Pickle"],
+    [{ name: "Freeform" }, false, "Freeform"],
+  ])("reads %o", (model, free, name) => {
+    expect(isFreeModel(model)).toBe(free);
+    expect(withoutFreeInName(model.name)).toBe(name);
   });
 });

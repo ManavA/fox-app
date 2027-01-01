@@ -40,6 +40,10 @@ import * as Predicate from "effect/Predicate";
 import * as OpenCodeServerOwner from "./OpenCodeServerOwner.ts";
 import { openCodeModelName } from "./usage.ts";
 
+// OpenCode also reports a cost of zero for plans that are paid elsewhere and for own endpoints
+// without a price, so only its own models are free at zero.
+const OPENCODE_OWN_PROVIDER = "opencode";
+
 const OPENCODE_PRESENTATION = {
   displayName: "OpenCode",
   showInteractionModeToggle: false,
@@ -397,6 +401,11 @@ function flattenOpenCodeModels(
         model: {
           slug: `${provider.id}/${model.id}`,
           name: openCodeModelName(provider.id, model.id, name),
+          ...(provider.id === OPENCODE_OWN_PROVIDER &&
+          model.cost?.input === 0 &&
+          model.cost.output === 0
+            ? { inputPrice: 0, outputPrice: 0 }
+            : {}),
           ...(subProvider ? { subProvider } : {}),
           isCustom: false,
           capabilities: openCodeCapabilitiesForModel({
@@ -953,6 +962,10 @@ export function openCode2ProviderModels(
           model: {
             slug: `${model.providerID}/${model.id}`,
             name: openCodeModelName(model.providerID, model.id, model.name),
+            ...(model.providerID === OPENCODE_OWN_PROVIDER &&
+            model.price === openCodePrice({ input: 0, output: 0 })
+              ? { inputPrice: 0, outputPrice: 0 }
+              : {}),
             ...(subProvider ? { subProvider } : {}),
             isCustom: false,
             ...(model === defaultModel ? { isDefault: true } : {}),

@@ -1,4 +1,4 @@
-import type { ThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
+import type { NeedsYouReason } from "@t3tools/client-runtime/state/needs-you";
 import { needsApprovalOn } from "@t3tools/client-runtime/state/agent-list";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
@@ -6,21 +6,7 @@ import { type TerminalSummary } from "@t3tools/contracts/terminal";
 import { msg, type M } from "gt-react";
 import { goalStopReasons, type GoalStopReason } from "../components/goal/goalStopReasons";
 
-export type AttentionReason = "permission" | "question" | "auth" | "goal" | "failed";
-
-export function chatAttentionReason(status: ThreadListStatus): AttentionReason | null {
-  switch (status) {
-    case "approval":
-      return "permission";
-    case "input":
-    case "action":
-      return "question";
-    case "failed":
-      return status;
-    default:
-      return null;
-  }
-}
+export type AttentionReason = NeedsYouReason | "auth";
 
 type AttentionTerminal = Pick<TerminalSummary, "terminalId" | "status"> & {
   readonly programStatus?: Pick<NonNullable<TerminalSummary["programStatus"]>, "state" | "kind">;
@@ -52,7 +38,11 @@ export function orderAttention<T extends { readonly reason: AttentionReason }>(
   entries: ReadonlyArray<{ readonly item: T; readonly holdsUp: number }>,
 ): ReadonlyArray<T> {
   const rank = ({ reason }: T) =>
-    reason === "permission" || reason === "auth" ? 0 : reason === "question" ? 1 : 2;
+    reason === "permission" || reason === "auth"
+      ? 0
+      : reason === "question" || reason === "guest"
+        ? 1
+        : 2;
   return entries
     .toSorted((a, b) => rank(a.item) - rank(b.item) || b.holdsUp - a.holdsUp)
     .map(({ item }) => item);
@@ -96,6 +86,14 @@ export function attentionReasonLabel(
       return stopReason === "changed"
         ? m(msg("Goal changed since it was reached"))
         : m(msg`Goal not reached: ${{ reason: m(goalStopReasons[stopReason]) }}`);
+    case "guest":
+      return m(msg("A guest sent a message"));
+    case "choice":
+      return m(msg("Choose a result"));
+    case "plan":
+      return m(msg`${{ name }}: Plan ready`);
+    case "limit":
+      return m(msg`${{ name }} reached its usage limit`);
     case "failed":
       return m(msg`${{ name }} failed`);
   }

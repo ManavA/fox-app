@@ -1,3 +1,4 @@
+import * as DateTime from "effect/DateTime";
 import { expect, it } from "vite-plus/test";
 import { advanceFoxActivity, awayThreadCandidate, selectAwayThreads } from "./awayThreads.ts";
 
@@ -72,3 +73,21 @@ it.each([undefined, null, "failing", "pending", "passing"] as const)(
     );
   },
 );
+
+it.each([-2, 2])("follows the computer's clock when this device is %i hours off", (hours) => {
+  const clockOffsetMs = -hours * 60 * 60_000;
+  const window = { since: start - clockOffsetMs, until: returnAt - clockOffsetMs };
+  const shown = (visitedAt: string | undefined, requestedAt: string) =>
+    selectAwayThreads([{ key: "chat", clockOffsetMs, requestedAt, visitedAt }], window);
+  const [request] = shown(undefined, during);
+  expect(request?.at).toBe(Date.parse(during));
+  const acknowledged = DateTime.formatIso(DateTime.makeUnsafe(request!.at));
+  expect(shown(acknowledged, during)).toEqual([]);
+  expect(shown(acknowledged, "2026-12-27T12:20:00Z")).toHaveLength(1);
+});
+
+it("starts over after the device clock was set back", () => {
+  const ahead = advanceFoxActivity(null, start + 2 * 60 * 60_000);
+  expect(advanceFoxActivity(ahead, start)).toEqual({ lastUsedAt: start, window: null });
+  expect(advanceFoxActivity(ahead, ahead.lastUsedAt - 1_000)).toBe(ahead);
+});

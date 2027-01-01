@@ -1,3 +1,4 @@
+import { EXAMPLE_AGENT_INSTANCE_ID } from "@t3tools/contracts/sampleProject";
 import * as Function from "effect/Function";
 import { type M, msg } from "gt-react";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
@@ -247,9 +248,11 @@ export function resolveSelectableProviderInstanceEntry(
       return requested;
     }
   }
+  // The recorded example answers only in the chat that the tour opens for it.
+  const agents = entries.filter((entry) => entry.instanceId !== EXAMPLE_AGENT_INSTANCE_ID);
   return (
-    entries.find(isProviderInstanceHealthy) ??
-    entries.find((entry) => isSelectableProviderInstanceEntry(entry) && entry.status !== "error")
+    agents.find(isProviderInstanceHealthy) ??
+    agents.find((entry) => isSelectableProviderInstanceEntry(entry) && entry.status !== "error")
   );
 }
 

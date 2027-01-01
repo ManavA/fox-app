@@ -526,3 +526,15 @@ function pullRequestWatchTasks(
         ],
   );
 }
+
+/** When the first piece of work began to wait for something only the person can do. */
+export const firstWaitAt = (
+  tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask> | undefined,
+): string | undefined =>
+  tasks?.reduce<string | undefined>(
+    (first, { needsUserAction, needsUserActionAt: at }) =>
+      needsUserAction === true && at !== undefined && (first === undefined || at < first)
+        ? at
+        : first,
+    undefined,
+  );

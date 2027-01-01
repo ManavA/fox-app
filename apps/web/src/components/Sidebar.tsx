@@ -1,3 +1,4 @@
+import { sidebarRaceStatusesAtom } from "../state/raceStatuses";
 import { workspaceLayoutStore } from "../workspaceLayoutStore";
 import { openAskingWorker } from "../lib/askingWorker";
 import { useShallow } from "zustand/react/shallow";
@@ -41,7 +42,6 @@ import { discardComposerDraft } from "../lib/discardComposerDraft";
 import {
   describeAgentRow,
   readNextAgentNeedingYou,
-  sidebarRaceStatusesAtom,
   useAgentSections,
   useAttentionThreadKeys,
   useListHold,
@@ -516,6 +516,7 @@ interface SidebarThreadPartitionInput {
   readonly renamingRow: SidebarRenamingRow | null;
   readonly workingShelfEnabled: boolean;
   readonly raceStatuses: ReadonlyMap<string, RaceStatus>;
+  readonly attentionKeys: ReadonlySet<string>;
   /** Boring mode: folders list active threads by the user's latest message. */
   readonly sortActiveBySend: boolean;
   // Snooze wakes and the Working shelf's exit grace depend on the clock, so the
@@ -742,6 +743,7 @@ function useSidebarThreads(input: {
     renamingRow,
     workingShelfEnabled,
     raceStatuses,
+    attentionKeys,
     sortActiveBySend: folderGroups !== null,
     clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
@@ -1006,6 +1008,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     sortActiveBySend,
     isWorking: inboxObservation.isWorking,
     raceStatus: (key) => input.raceStatuses.get(key),
+    needsYou: (key) => input.attentionKeys.has(key),
     inboxReturnAt: inboxObservation.returnedAt,
     sortSettled,
     heldRow: renamingRow,

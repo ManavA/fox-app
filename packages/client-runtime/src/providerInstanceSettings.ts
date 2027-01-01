@@ -312,6 +312,7 @@ const ALWAYS_LISTED_DRIVERS: ReadonlySet<string> = new Set([
   "claudeAgent",
   "cursor",
   "antigravity",
+  "opencode",
 ]);
 
 export interface ProviderInstanceRow {

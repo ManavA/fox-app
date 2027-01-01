@@ -25,14 +25,13 @@ export function useTrackFoxActivity(view: Window) {
     const record = (force = false) => {
       const now = Date.now();
       const local = useFoxActivity.getState().activity;
-      if (local !== null && !force && now - local.lastUsedAt < 15_000) return;
+      if (local !== null && !force && Math.abs(now - local.lastUsedAt) < 15_000) return;
       // A focus event can arrive before this window receives the storage event.
       void useFoxActivity.persist.rehydrate();
       const { activity } = useFoxActivity.getState();
-      if (activity !== null && !force && now - activity.lastUsedAt < 15_000) return;
-      if (activity === null || activity.lastUsedAt < now) {
-        useFoxActivity.setState({ activity: advanceFoxActivity(activity, now) });
-      }
+      if (activity !== null && !force && Math.abs(now - activity.lastUsedAt) < 15_000) return;
+      const next = advanceFoxActivity(activity, now);
+      if (next !== activity) useFoxActivity.setState({ activity: next });
     };
     const onInput = (event: Event) => {
       if (event.isTrusted) record();

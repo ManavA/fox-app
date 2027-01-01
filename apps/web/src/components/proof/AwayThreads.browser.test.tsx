@@ -15,7 +15,7 @@ it("shows a single line that opens the chat and hides the list when empty", asyn
   );
   await expect.element(screen.getByRole("heading", { name: "While you were away" })).toBeVisible();
   await screen.getByRole("button", { name: /Fix menu.*Needs an answer/ }).click();
-  expect(open).toHaveBeenCalledWith(threadRef);
+  expect(open).toHaveBeenCalledWith(expect.objectContaining({ threadRef, at: 1 }));
   await screen.rerender(<AwayThreadsList entries={[]} onOpen={open} />);
   await expect
     .element(screen.getByRole("heading", { name: "While you were away" }))

@@ -695,6 +695,23 @@ const completeAndSnoozeThread = Effect.fn("test.completeAndSnoozeThread")(functi
   return { threadId, completedAt, snoozedUntil };
 });
 
+it.effect("never stores a visit later than the server's own time", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const { threadId } = yield* completeAndSnoozeThread("visit-clock-ahead", 60);
+    yield* TestClock.adjust("1 minute");
+    const now = yield* DateTime.now;
+    yield* orchestrator.dispatch({
+      type: "thread.visit",
+      commandId: CommandId.make("visit-clock-ahead"),
+      threadId,
+      visitedAt: DateTime.formatIso(DateTime.add(now, { hours: 2 })),
+    });
+    assert.deepEqual((yield* projections.getThread(threadId)).lastVisitedAt, now);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("mark unread leaves a future snooze untouched", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;

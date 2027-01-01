@@ -257,6 +257,7 @@
     "./state/thread-relationships": "./src/state/threadRelationships.ts",
     "./state/thread-checkpoints": "./src/state/threadCheckpoints.ts",
     "./state/turn-proof": "./src/state/turnProof.ts",
+    "./state/needs-you": "./src/state/needsYou.ts",
     "./state/goals": "./src/state/goals.ts",
     "./state/plans": "./src/state/plans.ts",
     "./state/away-threads": "./src/state/awayThreads.ts",

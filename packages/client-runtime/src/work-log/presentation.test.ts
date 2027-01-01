@@ -11,6 +11,7 @@ import {
   liveThoughtLine,
   resolveWorkEntryToolPresentation,
   summarizeToolGroup,
+  workEntryFileLabel,
   toolItemForDisplay,
   type WorkLogPresentationEntry,
   workEntryIndicatesToolFailure,
@@ -322,6 +323,14 @@ describe("summarizeToolGroup steps that did not happen", () => {
     ["Ran 1 command", [command("failed", { exitCode: 1 }), command("declined")]],
   ])("says %s", (summary, entries) => {
     expect(summarizeToolGroup(entries).summary).toBe(summary);
+  });
+
+  it.each<[string, Status, ReadonlyArray<string>]>([
+    ["Changed a.ts and b.ts", "completed", ["src/a.ts", "src/b.ts"]],
+    ["Changing a.ts, b.ts and 2 more", "inProgress", ["src/a.ts", "b.ts", "c.ts", "d.ts"]],
+    ["Failed to change a.ts and b.ts", "failed", ["a.ts", "b.ts"]],
+  ])("names more than the first file: %s", (label, status, changedFiles) => {
+    expect(workEntryFileLabel(step("file_change", status, { changedFiles }), mSource)).toBe(label);
   });
 });
 

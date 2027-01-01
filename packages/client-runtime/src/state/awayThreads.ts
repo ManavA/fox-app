@@ -14,7 +14,10 @@ export interface FoxActivity {
   readonly window: AwayWindow | null;
 }
 export function advanceFoxActivity(previous: FoxActivity | null, now: number): FoxActivity {
-  if (previous !== null && now <= previous.lastUsedAt) return previous;
+  if (previous !== null && now <= previous.lastUsedAt) {
+    // A corrected clock would otherwise hold every later window back until it catches up.
+    return previous.lastUsedAt - now >= AWAY_MIN_MS ? { lastUsedAt: now, window: null } : previous;
+  }
   return {
     lastUsedAt: now,
     window:
@@ -27,6 +30,8 @@ export function advanceFoxActivity(previous: FoxActivity | null, now: number): F
 export type AwayStatus = "answer" | "failed" | "ready" | "done";
 interface AwayCandidate {
   readonly key: string;
+  /** How far the computer's clock runs ahead of this device's, which timed the window. */
+  readonly clockOffsetMs?: number | undefined;
   readonly requestedAt?: string | null | undefined;
   readonly completedAt?: string | null | undefined;
   readonly visitedAt?: string | null | undefined;
@@ -43,7 +48,9 @@ export function selectAwayThreads<T extends AwayCandidate>(
       const requested = Date.parse(candidate.requestedAt ?? "");
       const completed = Date.parse(candidate.completedAt ?? "");
       const visited = Date.parse(candidate.visitedAt ?? "");
-      const isNew = (at: number) => at > window.since && at <= window.until && !(visited >= at);
+      const offset = candidate.clockOffsetMs ?? 0;
+      const isNew = (at: number) =>
+        at > window.since + offset && at <= window.until + offset && !(visited >= at);
       return isNew(requested)
         ? [{ ...candidate, status: "answer", at: requested }]
         : isNew(completed)
@@ -88,11 +95,8 @@ export function awayThreadCandidate(
       snapshot.reviewDecision !== "review-required" &&
       snapshot.rebaseRequired !== true,
   );
-  const visitedAt =
-    localVisit !== undefined &&
-    (thread.lastVisitedAt == null || Date.parse(localVisit) > Date.parse(thread.lastVisitedAt))
-      ? localVisit
-      : thread.lastVisitedAt;
+  // Only servers that keep no visits leave the word to this device.
+  const visitedAt = thread.lastVisitedAt === undefined ? localVisit : thread.lastVisitedAt;
   return {
     key,
     requestedAt,

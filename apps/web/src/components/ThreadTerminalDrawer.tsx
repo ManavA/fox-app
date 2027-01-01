@@ -2623,6 +2623,8 @@ export default function ThreadTerminalDrawer({
     useTerminalRenameStore((state) => state.key) ===
     terminalRenameKey(threadRef, resolvedActiveTerminalId);
   const hasSeveral = normalizedTerminalIds.length > 1;
+  // The buttons have a row of their own, so they never cover the first line.
+  const showHeaders = hasSeveral || !inWorkspace;
   const activeLayout = activeTerminalGroup && terminalPaneLayout(activeTerminalGroup);
   const showPinnedList = hasSeveral && listPinned && hasListRoom && activeLayout?.zoomed !== true;
   const resolveTerminalLaunchLocation = (terminalId: string): TerminalLaunchLocation =>
@@ -2863,7 +2865,7 @@ export default function ThreadTerminalDrawer({
           {terminalList}
         </TerminalListButton>
       ) : null}
-      {!hasSeveral && isRenamingOnlyTerminal ? (
+      {!showHeaders && isRenamingOnlyTerminal ? (
         <TabNameInput
           label={gt`Terminal name`}
           name={onlyTerminalLabel}
@@ -2922,10 +2924,7 @@ export default function ThreadTerminalDrawer({
     >
       {resizeHandle}
 
-      {titleMount
-        ? visible && createPortal(toolbar, titleMount)
-        : !hasSeveral &&
-          !inWorkspace && <FloatingTerminalToolbar>{toolbar}</FloatingTerminalToolbar>}
+      {titleMount && visible ? createPortal(toolbar, titleMount) : null}
 
       <div ref={measureListRoom} className="flex min-h-0 w-full flex-1 bg-(--terminal-background)">
         <div className="min-w-0 flex-1">
@@ -2939,7 +2938,7 @@ export default function ThreadTerminalDrawer({
               onMovePaneToTab={onMovePaneToTab}
               activeTerminalId={resolvedActiveTerminalId}
               names={names}
-              showHeaders={hasSeveral}
+              showHeaders={showHeaders}
               headerActions={titleMount ? null : toolbar}
               detailById={terminalDetailsById}
               onDragStart={() => setListOpen(false)}

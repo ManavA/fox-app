@@ -89,7 +89,7 @@ test(
 
       await t3.open("/settings/connections");
       await screen.getByRole("button", "Add a computer").tap();
-      await screen.getByRole("menuitem", "With an address or SSH").tap();
+      await screen.getByRole("menuitem", "With an address").tap();
       const dialog = screen.getByRole("dialog");
       await dialog.getByPlaceholder("backend.example.com").fill(`http://127.0.0.1:${port}`);
       await dialog.getByPlaceholder("PAIRCODE").fill(token);

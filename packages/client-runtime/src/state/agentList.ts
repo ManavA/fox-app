@@ -1,14 +1,15 @@
 import type { RaceStatus } from "@t3tools/contracts/swarm";
 import type { TerminalProgramStatus } from "@t3tools/contracts/terminal";
+import { redactSecrets } from "@t3tools/shared/redactSecrets";
 import { workersAskingThere } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { type Msg, msg } from "gt-i18n";
 
 import type { EnvironmentThreadShell, PendingSubagentAsk } from "./models.ts";
+import { needsYouReason, needsYouSince, planWaits, type NeedsYouThread } from "./needsYou.ts";
 import {
   hasUnseenCompletion,
   resolveThreadListRowStatus,
   resolveThreadListStatus,
-  type ThreadListRowStatusInput,
   type ThreadListStatus,
 } from "./threadStatus.ts";
 
@@ -16,8 +17,8 @@ import {
 export const AGENT_LIST_STATES = ["needs-you", "done", "working", "idle"] as const;
 export type AgentListState = (typeof AGENT_LIST_STATES)[number];
 
-type AgentThreadInput = ThreadListRowStatusInput &
-  Partial<Pick<EnvironmentThreadShell, "limitRecovery" | "pendingSubagentAsk">> & {
+type AgentThreadInput = NeedsYouThread &
+  Partial<Pick<EnvironmentThreadShell, "pendingSubagentAsk">> & {
     readonly terminalProgram?: Pick<TerminalProgramStatus, "state" | "message"> | undefined;
   };
 
@@ -27,22 +28,20 @@ type AgentThreadInput = ThreadListRowStatusInput &
  */
 export function resolveAgentListState(
   thread: AgentThreadInput,
-  input: { readonly woke?: boolean; readonly raceStatus?: RaceStatus | undefined } = {},
+  input: {
+    readonly woke?: boolean;
+    readonly now?: string | undefined;
+    readonly raceStatus?: RaceStatus | undefined;
+    readonly goalNeedsPerson?: boolean | undefined;
+  } = {},
 ): AgentListState {
-  if (input.raceStatus !== undefined)
-    return input.raceStatus === "working" ? "working" : "needs-you";
-  if (thread.terminalProgram?.state === "blocked") return "needs-you";
+  if (thread.terminalProgram?.state === "blocked" || needsYouReason(thread, input) !== null)
+    return "needs-you";
+  if (input.raceStatus === "working") return "working";
   const status = resolveThreadListRowStatus({ ...thread, connectionPhase: "connected" });
   switch (status) {
-    case "approval":
-    case "input":
-    case "action":
-    case "request":
-    case "failed":
-      return "needs-you";
     case "limited":
-      if (thread.limitRecovery?.autoResume !== true) return "needs-you";
-      return "working";
+      return thread.limitRecovery?.autoResume === true ? "working" : "idle";
     case "preparing":
     case "working":
     case "waiting":
@@ -166,11 +165,13 @@ export function describeAgentRequest(
     case "request":
       return msg("A guest sent a message");
     case "failed": {
-      const error = firstTextLine(thread.runtime?.lastError);
+      const error = firstTextLine(redactSecrets(thread.runtime?.lastError ?? ""));
       return error === null ? msg("Stopped with an error") : msg`Stopped: ${{ error }}`;
     }
     case "limited":
       return describeUsageLimit(thread, limitUntil);
+    case "ready":
+      return terminalRequest ?? (planWaits(thread) ? msg("Plan ready. Start or change it") : null);
     default:
       return terminalRequest;
   }
@@ -245,13 +246,10 @@ export function nextAgentNeedingYou(
 
 /** When the thread entered its state, for ordering. */
 export function agentStateSince(
-  thread: Pick<EnvironmentThreadShell, "latestRun" | "updatedAt"> & {
-    readonly source?: Pick<EnvironmentThreadShell["source"], "pendingRuntimeRequest"> | undefined;
-  },
+  thread: Parameters<typeof needsYouSince>[0],
   state: AgentListState,
 ): number {
-  const asked = thread.source?.pendingRuntimeRequest?.createdAt;
-  if (state === "needs-you" && asked !== undefined) return asked.epochMilliseconds;
+  if (state === "needs-you") return needsYouSince(thread) ?? Date.parse(thread.updatedAt);
   const run = thread.latestRun;
   const at =
     state === "working"

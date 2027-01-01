@@ -43,9 +43,22 @@ export const DecisionTrial = Schema.Struct({
 });
 export type DecisionTrial = typeof DecisionTrial.Type;
 
+/** Why a model did not start, for clients that word it themselves. */
+export const LocalModelStartProblem = Schema.Union([
+  Schema.Struct({
+    reason: Schema.Literal("low-memory"),
+    neededBytes: NonNegativeInt,
+    freeBytes: NonNegativeInt,
+  }),
+  Schema.Struct({ reason: Schema.Literal("failed") }),
+]);
+export type LocalModelStartProblem = typeof LocalModelStartProblem.Type;
+
 export const DecisionStatus = Schema.Struct({
   canManage: Schema.Boolean,
   trialError: Schema.NullOr(Schema.String),
+  /** Set with `trialError` when the trial's model did not start. */
+  trialStartProblem: Schema.optionalKey(LocalModelStartProblem),
   settings: DecisionSettings,
   hardware: LocalModelHardware,
   models: Schema.Array(

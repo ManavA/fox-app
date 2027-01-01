@@ -176,7 +176,9 @@ export function deriveLatestContextWindowSnapshot(
 
   if (liveUsage != null) {
     const usedTokens = Math.max(0, liveUsage.usedTokens);
-    const maxTokens = liveUsage.maxTokens ?? null;
+    // A turn can end before its limit is known; the thread then gets it later.
+    const maxTokens =
+      liveUsage.maxTokens ?? asFiniteNumber(providerThread?.contextUsage?.maxTokens) ?? null;
     const usedPercentage =
       maxTokens !== null && maxTokens > 0 ? Math.min(100, (usedTokens / maxTokens) * 100) : null;
     const remainingTokens =

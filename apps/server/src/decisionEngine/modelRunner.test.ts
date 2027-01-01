@@ -245,6 +245,20 @@ createServer((request, response) => {
       }),
     }),
   ).toBe(false);
+  expect(runner.startProblem).toEqual({ reason: "failed" });
+  expect(
+    await runner.start({
+      id: "fake",
+      programPath: fake,
+      memoryBytes: 3,
+      freeMemory: async () => 2,
+      acquire: async () => ({
+        files: [{ role: "weights", path: fake }],
+        release: () => {},
+      }),
+    }),
+  ).toBe(false);
+  expect(runner.startProblem).toEqual({ reason: "low-memory", neededBytes: 3, freeBytes: 2 });
 });
 
 test("stopping during acquisition aborts verification before the memory check or spawn", async ({

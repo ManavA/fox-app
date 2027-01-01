@@ -10,6 +10,7 @@ import {
   CircleIcon,
   LaptopIcon,
   MinusIcon,
+  RotateCcwIcon,
   TerminalIcon,
   XIcon,
   ChevronDownIcon,
@@ -34,6 +35,8 @@ interface WorktreeSetupCardProps {
   onCancel: (() => void) | null;
   onWorkLocally: (() => void) | null;
   onOpenTerminal: (() => void) | null;
+  /** Set while the message that waits for this setup can be started again. */
+  onRetry?: (() => void) | null;
 }
 
 /** A finished duration, or a ticking one while setup is still running. */
@@ -385,6 +388,7 @@ export function WorktreeSetupCard({
   onCancel,
   onWorkLocally,
   onOpenTerminal,
+  onRetry = null,
   embedded = false,
 }: WorktreeSetupCardProps & {
   embedded?: boolean;
@@ -449,6 +453,12 @@ export function WorktreeSetupCard({
           <Button type="button" size="xs" variant="ghost-muted" onClick={onOpenTerminal}>
             <TerminalIcon aria-hidden />
             <T>Open terminal</T>
+          </Button>
+        ) : null}
+        {onRetry && !running ? (
+          <Button type="button" size="xs" variant="ghost-muted" onClick={onRetry}>
+            <RotateCcwIcon aria-hidden />
+            <T>Retry</T>
           </Button>
         ) : null}
         {onWorkLocally && !checkingProject ? (

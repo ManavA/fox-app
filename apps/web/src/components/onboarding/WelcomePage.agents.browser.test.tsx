@@ -45,6 +45,11 @@ const state = vi.hoisted(() => ({
   updateServerSettings: vi.fn(),
 }));
 
+vi.mock(import("../../onboarding/firstRun"), async (original) => ({
+  ...(await original()),
+  completeOnboarding: async () => {},
+}));
+
 vi.mock(import("../../env"), () => ({ isElectron: true }));
 
 vi.mock(import("@t3tools/client-runtime/state/session"), async (original) => {
@@ -1157,6 +1162,57 @@ it("sets OpenCode up with one button: turns it on, installs it and says Ready", 
   expect(pageText()).not.toContain("Step 1 of 1");
   expect(state.startProviderAuth).not.toHaveBeenCalled();
   expect(pageText()).toContain("Some free models may learn from what you send.");
+});
+
+it.each([
+  { had: false, target: "new-chat" },
+  { had: true, target: undefined },
+])("leads from Done to a new chat only for the first agent ($had)", async ({ had, target }) => {
+  setup([agent("codex", "Codex", had ? {} : notInstalled)]);
+  const onDone = vi.fn();
+  const onCancel = vi.fn();
+  await using screen = await render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <WelcomePage
+        environmentId={primaryId}
+        connectAgent
+        startsChat
+        onDone={onDone}
+        onCancel={onCancel}
+      />
+    </RegistryContext.Provider>,
+  );
+  if (!had) {
+    await expect.element(screen.getByRole("button", { name: "Done" })).toBeDisabled();
+    await act(async () => setProviders([agent("codex", "Codex")]));
+  }
+  await screen.getByRole("button", { name: "Done" }).click();
+  if (target === undefined) expect(onCancel).toHaveBeenCalledOnce();
+  else await vi.waitFor(() => expect(onDone).toHaveBeenCalledExactlyOnceWith(target));
+});
+
+it("goes back from Done when the agent was only still being checked on arrival", async () => {
+  setup([
+    agent("codex", "Codex", { installed: false, status: "warning", auth: { status: "unknown" } }),
+  ]);
+  const onDone = vi.fn();
+  const onCancel = vi.fn();
+  await using screen = await render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <WelcomePage
+        environmentId={primaryId}
+        connectAgent
+        startsChat
+        onDone={onDone}
+        onCancel={onCancel}
+      />
+    </RegistryContext.Provider>,
+  );
+  await expect.element(screen.getByRole("button", { name: "Done" })).toBeDisabled();
+  await act(async () => setProviders([agent("codex", "Codex")]));
+  await screen.getByRole("button", { name: "Done" }).click();
+  expect(onCancel).toHaveBeenCalledOnce();
+  expect(onDone).not.toHaveBeenCalled();
 });
 
 it("opens OpenCode's setup from Add more agents while another agent is ready", async () => {

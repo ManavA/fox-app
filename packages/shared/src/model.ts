@@ -1,3 +1,4 @@
+import { EXAMPLE_AGENT_INSTANCE_ID } from "@t3tools/contracts/sampleProject";
 import {
   type CustomModelSetting,
   type ProviderOptionDescriptor,
@@ -423,16 +424,19 @@ export function findDefaultChatModel<T extends { readonly isDefault?: boolean | 
     readonly instanceId?: string;
   },
 ): T | undefined {
-  const marked = models.find((model) => model.isDefault);
+  const agents = models.filter(
+    (model) => modelIdentity(model).instanceId !== EXAMPLE_AGENT_INSTANCE_ID,
+  );
+  const marked = agents.find((model) => model.isDefault);
   if (marked) return marked;
-  const first = models[0];
+  const first = agents[0];
   if (!first) return undefined;
   const identity = modelIdentity(first);
   if (identity.driver !== "codex" || !CODEX_ASTRA_MODEL.test(codexModelFamily(identity.slug))) {
     return first;
   }
   return (
-    models.find((model) => {
+    agents.find((model) => {
       const candidate = modelIdentity(model);
       return (
         candidate.driver === "codex" &&
@@ -710,3 +714,17 @@ export function applyClaudePromptEffortPrefix(
   }
   return `Ultrathink:\n${trimmed}`;
 }
+
+const FREE_IN_NAME = /\s+\(?free\)?$/iu;
+
+/** Whether the provider asks nothing for the model, by its prices or by the name it gives it. */
+export function isFreeModel(model: {
+  readonly name: string;
+  readonly inputPrice?: number | undefined;
+  readonly outputPrice?: number | undefined;
+}): boolean {
+  return (model.inputPrice === 0 && model.outputPrice === 0) || FREE_IN_NAME.test(model.name);
+}
+
+/** The name without a closing "Free", for places that show it as a mark. */
+export const withoutFreeInName = (name: string): string => name.replace(FREE_IN_NAME, "");

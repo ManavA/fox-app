@@ -36,6 +36,7 @@ import type * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 
 import * as DesktopSshPasswordPrompts from "./DesktopSshPasswordPrompts.ts";
+import { hasSshServerArchive } from "./sshServerArchive.ts";
 
 export type DesktopSshEnvironmentRuntimeServices =
   | ChildProcessSpawner.ChildProcessSpawner
@@ -63,6 +64,7 @@ export class DesktopSshEnvironment extends Context.Service<
     readonly discoverHosts: (input?: {
       readonly homeDir?: string;
     }) => Effect.Effect<readonly DesktopDiscoveredSshHost[], DesktopSshEnvironmentDiscoverError>;
+    readonly canSetUpServer: Effect.Effect<boolean>;
     readonly resolveHost: (
       alias: string,
     ) => Effect.Effect<DesktopSshEnvironmentTarget, SshCommandError | SshInvalidTargetError>;
@@ -180,7 +182,7 @@ const makePasswordPrompt = (
 });
 
 /** @public */
-export const make = Effect.gen(function* () {
+export const make = Effect.fnUntraced(function* (options: DesktopSshEnvironmentLayerOptions) {
   const manager = yield* SshTunnel.SshEnvironmentManager;
   const prompts = yield* DesktopSshPasswordPrompts.DesktopSshPasswordPrompts;
   const runtimeContext = yield* Effect.context<DesktopSshEnvironmentRuntimeServices>();
@@ -195,6 +197,10 @@ export const make = Effect.gen(function* () {
     discoverHosts: Effect.fn("desktop.ssh.discoverHosts")(function* (input) {
       return yield* discoverDesktopSshHostsEffect(input);
     }, Effect.provide(runtimeContext)),
+    canSetUpServer: (options.resolveCliRunner ?? Effect.succeed({})).pipe(
+      Effect.flatMap(hasSshServerArchive),
+      Effect.provide(runtimeContext),
+    ),
     resolveHost: Effect.fn("desktop.ssh.resolveHost")(function* (alias) {
       return yield* resolveSshTarget(alias.trim());
     }, Effect.provide(runtimeContext)),
@@ -218,7 +224,7 @@ export const make = Effect.gen(function* () {
 });
 
 export const layer = (options: DesktopSshEnvironmentLayerOptions = {}) =>
-  Layer.effect(DesktopSshEnvironment, make).pipe(
+  Layer.effect(DesktopSshEnvironment, make(options)).pipe(
     Layer.provide(
       SshTunnel.SshEnvironmentManager.layer({
         ...(options.resolveCliRunner === undefined

@@ -1004,7 +1004,18 @@ interface ProviderInstanceRowActions {
 
 const NO_MODELS: ReadonlyArray<string> = [];
 
-/** One button that starts the Welcome page's guided setup, for a provider that still needs one. */
+/** The step that the Welcome page's guided setup starts with, or null when nothing is left for it. */
+function guidedSetupStep(
+  provider: ServerProvider,
+  settings: Pick<UnifiedSettings, "providerInstances" | "projectSettingsOverrides">,
+) {
+  const step = welcomeSetupStep(provider, settings, true);
+  return welcomeAgentNote(provider.driver) === null || step === "wait" || step === "done"
+    ? null
+    : step;
+}
+
+/** One link that starts the Welcome page's guided setup, for a provider that still needs one. */
 function GuidedSetupRow({
   environmentId,
   provider,
@@ -1017,10 +1028,10 @@ function GuidedSetupRow({
   const gt = useGT();
   const m = useMessages();
   const note = welcomeAgentNote(provider.driver);
-  const step = welcomeSetupStep(provider, settings, true);
+  const step = guidedSetupStep(provider, settings);
   // Once Grok Build is on, its own Account row has the only step left.
   const bundled = isBundledAgent(provider.driver);
-  if (note === null || step === "wait" || step === "done" || (bundled && step !== "turnOn")) {
+  if (note === null || step === null || (bundled && step !== "turnOn")) {
     return null;
   }
   const name = providerClients.get(provider.driver)?.label ?? String(provider.driver);
@@ -1035,8 +1046,14 @@ function GuidedSetupRow({
           render={
             <Link
               to="/welcome"
-              search={{ setup: provider.instanceId }}
+              search={{ setup: provider.instanceId, chat: true }}
               hash={`agents:${environmentId}`}
+              onKeyDown={(event) => {
+                // It looks like a button, so Space presses it as well.
+                if (event.key !== " ") return;
+                event.preventDefault();
+                event.currentTarget.click();
+              }}
             />
           }
         >
@@ -1208,8 +1225,11 @@ function ProviderInstanceEntry({
     ) : readOnly ? (
       keyRow
     ) : liveProvider?.setup?.canInstall &&
-      // Installed, an OpenCode has no account row.
-      !(driver === "opencode" && liveProvider.installed) ? (
+      // OpenCode has no account row, and its guided setup also installs it.
+      !(
+        driver === "opencode" &&
+        (liveProvider.installed || (isDefault && guidedSetupStep(liveProvider, settings) !== null))
+      ) ? (
       // The server offers install only for the default command, so no binary path is custom here.
       <ProviderSetupSection {...setupProps} signInKey={signInKey} keyRow={keyRow} />
     ) : keyRow ? (

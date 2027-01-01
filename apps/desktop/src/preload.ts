@@ -227,6 +227,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       sshTunnelClaim === undefined ? catalog : { catalog, sshTunnelClaim },
     ),
   discoverSshHosts: () => ipcRenderer.invoke(IpcChannels.DISCOVER_SSH_HOSTS_CHANNEL),
+  canSetUpSshServer: () => ipcRenderer.invoke(IpcChannels.CAN_SET_UP_SSH_SERVER_CHANNEL),
   resolveSshHost: (alias) => ipcRenderer.invoke(IpcChannels.RESOLVE_SSH_HOST_CHANNEL, alias),
   ensureSshEnvironment: async (target, options) =>
     unwrapEnsureSshEnvironmentResult(

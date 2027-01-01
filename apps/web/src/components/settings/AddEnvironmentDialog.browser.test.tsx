@@ -1,6 +1,8 @@
 import * as Atom from "effect/reactivity/Atom";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { desktopSshSetupAtom } from "../../state/desktopSshHosts";
 import { useState } from "react";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -67,10 +69,12 @@ function Owner({ prefill = null }: { readonly prefill?: AddEnvironmentPrefill | 
   );
 }
 
-function setup() {
+function setup(canSetUpSshServer = true) {
   mocks.connectSshEnvironment.mockClear();
   mocks.connectPairing.mockClear();
-  return stubGlobal("desktopBridge", {});
+  const bridge = stubGlobal("desktopBridge", { canSetUpSshServer: async () => canSetUpSshServer });
+  appAtomRegistry.refresh(desktopSshSetupAtom);
+  return bridge;
 }
 
 const remoteCard = () => page.getByRole("button", { name: /Remote link/ });
@@ -120,6 +124,15 @@ describe("AddEnvironmentDialog", () => {
     expect(mocks.connectSshEnvironment.mock.calls[0]![0]).toMatchObject({
       expectedEnvironmentId: vm,
     });
+  });
+
+  it("leaves SSH out while the release has no server to set up", async () => {
+    using _bridge = setup(false);
+    await using _screen = await render(<Owner />);
+
+    await userEvent.click(page.getByRole("button", { name: "Add computer" }));
+    await expect.element(page.getByPlaceholder("backend.example.com")).toBeVisible();
+    await expect.element(sshCard()).not.toBeInTheDocument();
   });
 
   it("reopens on Remote link after adding an SSH environment", async () => {

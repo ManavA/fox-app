@@ -1,5 +1,10 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { toServerClock } from "@t3tools/client-runtime/clock";
+import {
+  parseScopedThreadKey,
+  scopedThreadKey,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 import { awayGoals } from "@t3tools/client-runtime/state/goals";
 import type { Goal } from "@t3tools/contracts/goal";
 import { useAtomValue } from "@effect/atom-react";
@@ -43,5 +48,8 @@ export const allGoalsAtom = Atom.make((get): ReadonlyMap<string, Goal> => {
 });
 
 export function useAwayGoals(window: { readonly since: number; readonly until: number }) {
-  return awayGoals(useAtomValue(allGoalsAtom), window);
+  return awayGoals(useAtomValue(allGoalsAtom), window, (key) => {
+    const ref = parseScopedThreadKey(key);
+    return ref === null ? 0 : toServerClock(ref.environmentId, 0);
+  });
 }

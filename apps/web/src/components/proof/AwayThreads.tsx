@@ -1,3 +1,4 @@
+import { toServerClock } from "@t3tools/client-runtime/clock";
 import { describeAgentRow } from "../../state/agentList";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
@@ -69,6 +70,7 @@ function UnreadAwayThreads({
       return [
         {
           ...awayThreadCandidate(thread, key, localVisits[key]),
+          clockOffsetMs: toServerClock(thread.environmentId, 0),
           goal: goals.get(key),
           threadRef,
           title: thread.title,
@@ -82,11 +84,9 @@ function UnreadAwayThreads({
   return (
     <AwayThreadsList
       entries={entries}
-      onOpen={(threadRef) => {
-        const key = scopedThreadKey(threadRef);
-        const now = Date.now();
-        setOpened((previous) => new Map(previous).set(key, now));
-        markVisited(threadRef, new Date(now).toISOString());
+      onOpen={({ key, threadRef, at }) => {
+        setOpened((previous) => new Map(previous).set(key, at));
+        markVisited(threadRef, new Date(at).toISOString());
         if (onOpen !== undefined) onOpen(threadRef);
         else
           void navigate({
@@ -103,7 +103,7 @@ export function AwayThreadsList({
   onOpen,
 }: {
   readonly entries: ReadonlyArray<AwayEntry>;
-  readonly onOpen: (ref: ScopedThreadRef) => void;
+  readonly onOpen: (entry: AwayEntry) => void;
 }) {
   const gt = useGT();
   const goalLabels = useGoalLabels();
@@ -123,33 +123,36 @@ export function AwayThreadsList({
         <T>While you were away</T>
       </h2>
       <ul>
-        {entries.map(({ key, title, detail, status, threadRef, runId, goal }) => (
-          <li key={key}>
-            <button
-              type="button"
-              className="flex w-full items-baseline gap-2 rounded px-2 py-1 text-start text-xs hover:bg-muted"
-              onClick={() => onOpen(threadRef)}
-            >
-              <span className="min-w-0 flex-1 truncate text-sm" dir="auto">
-                {title}
-              </span>
-              {goal === undefined || status === "answer" ? (
-                <span className="max-w-[60%] shrink-0 truncate text-muted-foreground" dir="auto">
-                  {(status === "answer" || status === "failed" ? detail : null) ?? labels[status]}
+        {entries.map((entry) => {
+          const { key, title, detail, status, threadRef, runId, goal } = entry;
+          return (
+            <li key={key}>
+              <button
+                type="button"
+                className="flex w-full items-baseline gap-2 rounded px-2 py-1 text-start text-xs hover:bg-muted"
+                onClick={() => onOpen(entry)}
+              >
+                <span className="min-w-0 flex-1 truncate text-sm" dir="auto">
+                  {title}
                 </span>
-              ) : null}
-              {goal !== undefined ? (
-                <span className="min-w-0 shrink truncate text-muted-foreground">
-                  {[goalLabels.states[goalState(goal)], goalLabels.proof(goal), goal.missing[0]]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </span>
-              ) : runId === undefined ? null : (
-                <AwayProof threadRef={threadRef} runId={runId} />
-              )}
-            </button>
-          </li>
-        ))}
+                {goal === undefined || status === "answer" ? (
+                  <span className="max-w-[60%] shrink-0 truncate text-muted-foreground" dir="auto">
+                    {(status === "answer" || status === "failed" ? detail : null) ?? labels[status]}
+                  </span>
+                ) : null}
+                {goal !== undefined ? (
+                  <span className="min-w-0 shrink truncate text-muted-foreground">
+                    {[goalLabels.states[goalState(goal)], goalLabels.proof(goal), goal.missing[0]]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                ) : runId === undefined ? null : (
+                  <AwayProof threadRef={threadRef} runId={runId} />
+                )}
+              </button>
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

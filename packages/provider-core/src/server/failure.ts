@@ -1,3 +1,4 @@
+import { redactSecrets } from "@t3tools/shared/redactSecrets";
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 
 import type {
@@ -352,21 +353,6 @@ function stringField(
   }
 }
 
-function redactUrl(match: string): string {
-  const trailing = /[),.;!?]+$/u.exec(match)?.[0] ?? "";
-  const candidate = trailing.length === 0 ? match : match.slice(0, -trailing.length);
-  try {
-    const url = new URL(candidate);
-    url.username = "";
-    url.password = "";
-    url.search = "";
-    url.hash = "";
-    return `${url.toString()}${trailing}`;
-  } catch {
-    return "[REDACTED_URL]";
-  }
-}
-
 function replaceUnsafeControlCharacters(value: string): string {
   const sanitized: Array<string> = [];
   for (const character of value) {
@@ -384,19 +370,7 @@ function replaceUnsafeControlCharacters(value: string): string {
 }
 
 export function redactProviderFailureText(value: string): string {
-  return replaceUnsafeControlCharacters(value)
-    .replace(/\bhttps?:\/\/[^\s<>"']+/giu, redactUrl)
-    .replace(/\b(Bearer|Basic)\s+[^\s,;]+/giu, "$1 [REDACTED]")
-    .replace(
-      /(["'][\w-]*(?:access[_-]?token|api[_-]?key|authorization|credential|password|secret|token)["']\s*:\s*["'])[^"']*(["'])/giu,
-      "$1[REDACTED]$2",
-    )
-    .replace(
-      /((?<![\w-])[\w-]*(?:access[_-]?token|api[_-]?key|authorization|credential|password|secret|token)\b\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/giu,
-      "$1[REDACTED]",
-    )
-    .replace(/\bsk-[A-Za-z0-9_-]{16,}\b/gu, "[REDACTED]")
-    .trim();
+  return redactSecrets(replaceUnsafeControlCharacters(value)).trim();
 }
 
 function boundedText(value: string, maxLength: number): string {

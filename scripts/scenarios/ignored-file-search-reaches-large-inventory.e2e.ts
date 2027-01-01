@@ -38,7 +38,7 @@ test(
       const { host, token } = await second.ready;
       await t3.open("/settings/connections");
       await screen.getByRole("button", "Add a computer").tap();
-      await screen.getByRole("menuitem", "With an address or SSH").tap();
+      await screen.getByRole("menuitem", "With an address").tap();
       const pairing = screen.getByRole("dialog");
       await pairing.getByPlaceholder("backend.example.com").fill(host);
       await pairing.getByPlaceholder("PAIRCODE").fill(token);

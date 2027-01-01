@@ -168,6 +168,7 @@ import {
   SavedBackendListRow,
 } from "./SavedEnvironmentRows";
 import { AddEnvironmentDialog } from "./AddEnvironmentDialog";
+import { desktopSshSetupAtom } from "~/state/desktopSshHosts";
 
 const DEFAULT_TAILSCALE_SERVE_PORT = 443;
 const EMPTY_ADVERTISED_ENDPOINTS: ReadonlyArray<AdvertisedEndpoint> = [];
@@ -407,6 +408,7 @@ function ConnectionsSettingsContent({
     setCreatedPairingCredentials((current) => new Map(current).set(created.id, created.credential));
     if (watched) setNewestPairingLinkId(created.id);
   };
+  const offersSsh = useAtomValue(desktopSshSetupAtom);
   const [addBackendDialogOpen, setAddBackendDialogOpen] = useState(false);
   const [routeTarget, setRouteTarget] = useState<EnvironmentPresentation | null>(null);
   const [savedBackendError, setSavedBackendError] = useState<string | null>(null);
@@ -1722,7 +1724,7 @@ This forgets its pairing, credentials, and cached chats here. Switch it off inst
                   </MenuItem>
                 )}
                 <MenuItem onClick={() => handleAddBackendDialogOpenChange(true)}>
-                  <T>With an address or SSH</T>
+                  {offersSsh ? <T>With an address or SSH</T> : <T>With an address</T>}
                 </MenuItem>
               </MenuPopup>
             </Menu>
