@@ -477,11 +477,11 @@ extension Conversation {
       if draft.files.indices.contains(index), draft.files[index] == file {
         draft.uploadedFiles[index] = result
         draft.uploadDates[result.id] = .now
-        draft.failedUploads.remove(index)
+        draft.failedUploads[index] = nil
       }
       return result
     } catch {
-      if draft.files.indices.contains(index), draft.files[index] == file { draft.failedUploads.insert(index) }
+      if draft.files.indices.contains(index), draft.files[index] == file { draft.failedUploads[index] = error.localizedDescription }
       throw error
     }
   }
@@ -537,7 +537,9 @@ extension Conversation {
     draft.uploadedFiles = draft.uploadedFiles.reduce(into: [:]) { result, entry in
       if entry.key != index { result[entry.key > index ? entry.key - 1 : entry.key] = entry.value }
     }
-    draft.failedUploads = Set(draft.failedUploads.filter { $0 != index }.map { $0 > index ? $0 - 1 : $0 })
+    draft.failedUploads = draft.failedUploads.reduce(into: [:]) { result, entry in
+      if entry.key != index { result[entry.key > index ? entry.key - 1 : entry.key] = entry.value }
+    }
     refresh()
   }
 
@@ -545,12 +547,15 @@ extension Conversation {
     let draft = fileDraft
     files.isHidden = draft.files.isEmpty
     let travelling = draft.files.map(draft.isUploading)
+    let warnsImages = draft === self.draft && isHero && workspace?.owner?.workspaceKey == nil
     guard displayedHolder !== draft || displayed != draft.files
-      || displayedFailedUploads != draft.failedUploads || displayedUploads != travelling else { return }
+      || displayedFailedUploads != draft.failedUploads || displayedUploads != travelling
+      || displayedImageWarning != warnsImages else { return }
     displayedHolder = draft
     displayedUploads = travelling
     displayed = draft.files
     displayedFailedUploads = draft.failedUploads
+    displayedImageWarning = warnsImages
     let doc = Surface()
     let inline = displaysInlineFile
     let side = Measures.composerPicture
@@ -560,7 +565,6 @@ extension Conversation {
       let picture = file.previewKind == .image
       if file.bytes == nil, let sent = file.legacyFile?.upload { loadSent(sent, into: button, picture: picture) }
       else { button.show(file.data) }
-      let failed = draft.failedUploads.contains(i)
       let remove = s.button("Remove " + file.title, "xmark") { [weak self] in self?.removeComposerFile(i, of: draft, file: file) }
       var width = side
       if picture {
@@ -570,6 +574,18 @@ extension Conversation {
         button.paint(s.raised, s.corner(Measures.controlRadius))
         button.layer?.masksToBounds = true
         doc.put(button, x, 6, side, side)
+        if warnsImages {
+          let warning = NativeStrings.text("This image may not be saved with the draft.")
+          button.toolTip = ScreenMask.plain(file.name) + "\n" + warning
+          button.setAccessibilityHelp(warning)
+          if let symbol = s.symbol("exclamationmark.triangle.fill", size: 10) {
+            let marker = NSImageView(image: symbol)
+            marker.contentTintColor = s.text
+            marker.paint(s.raised, s.corner(8), s.line)
+            marker.setAccessibilityElement(false)
+            doc.put(marker, x + 3, side - 13, 16, 16)
+          }
+        }
         remove.image = s.symbol("xmark", size: 9)
         remove.contentTintColor = s.text
         remove.paint(s.raised, s.corner(9), s.line)
@@ -592,10 +608,14 @@ extension Conversation {
         let line = UploadLine(s.accent)
         doc.put(line, x + 4, inline ? 20 : side + 2, width - 8, 2)
       }
-      if failed {
-        let retry = s.button(picture ? "Retry image upload" : "Retry upload", "arrow.clockwise") {
+      if let failure = draft.failedUploads[i] {
+        let title = NativeStrings.text(picture ? "Retry image upload" : "Retry upload")
+        let retry = s.button(title, "arrow.clockwise") {
           [weak self] in self?.retryComposerFile(i, of: draft, file: file)
         }
+        let detail = [file.name, failure].map { ScreenMask.plain($0) }.joined(separator: "\n")
+        retry.toolTip = title + "\n" + detail
+        retry.setAccessibilityHelp(detail)
         retry.contentTintColor = s.red
         doc.put(retry, x + width + 4, 17, 26, 26)
         width += 30

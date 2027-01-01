@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
   var showsProgram = false
   var files = [Attachment]()
   var uploadedFiles = [Int: FoxKit.Attachment]()
-  var failedUploads = Set<Int>()
+  var failedUploads = [Int: String]()
   var runningUploads = [RunningUpload]()
   var uploadDates = [String: Date]()
   var answers = [String: String]()
@@ -440,7 +440,8 @@ final class Conversation: Surface, NSTextViewDelegate {
   }
   weak var displayedHolder: Draft?
   var displayed = [Attachment]()
-  var displayedFailedUploads = Set<Int>()
+  var displayedFailedUploads = [Int: String]()
+  var displayedImageWarning = false
   var displayedUploads = [Bool]()
   var nextPrompt: PromptSuggestion?
   var teamAddresses = [TeamAddress]()
@@ -455,7 +456,6 @@ final class Conversation: Surface, NSTextViewDelegate {
   }
   var workflowProgressTask: Task<Void, Never>?
   var displaysInlineFile = false
-  lazy var attachmentPersistence = s.label("Draft images may not persist.", -2, s.muted)
   lazy var modelControl: ActionButton = {
     let button = s.button("Choose a model") { [weak self] in self?.showModelMenu() }
     button.setAccessibilityLabel("Model, thinking and speed")
@@ -1361,16 +1361,13 @@ final class Conversation: Surface, NSTextViewDelegate {
       displayed = []
       previews()
     }
-    let warnsImage = isHero && workspace?.owner?.workspaceKey == nil && draft.files.contains { $0.mime.hasPrefix("image/") }
-    attachmentPersistence.isHidden = !warnsImage
-    let warningHeight: CGFloat = warnsImage ? Measures.composerWarningHeight : 0
     let attachmentHeight: CGFloat = held.files.isEmpty || canInlineFile ? 0 : Measures.composerAttachmentHeight
     let raceHeight: CGFloat = draft.newChat?.raceAgents == nil ? 0 : 24
     let signSpace = s.terminal ? ceil(2 * ("0" as NSString).size(withAttributes: [.font: s.promptFont()]).width) : 0
     let editorInset = Measures.composerEditorInset + signSpace
-    let resting = raceHeight + warningHeight + sessionHeight + attachmentHeight + (bounds.height < Measures.composerCompactThreshold ? Measures.compactComposerHeight : Measures.composerHeight)
+    let resting = raceHeight + sessionHeight + attachmentHeight + (bounds.height < Measures.composerCompactThreshold ? Measures.compactComposerHeight : Measures.composerHeight)
     let extraText = growth(from: resting, textWidth: w - editorInset - Measures.composerEditorInset,
-      top: raceHeight + warningHeight + sessionHeight
+      top: raceHeight + sessionHeight
         + (attachmentHeight == 0 ? Measures.composerTextTop : Measures.composerAttachmentTextTop) + (isHero ? 0 : Measures.promptTopLead))
     let typed = extraText != textGrowth
     if typed { flight = nil }
@@ -1595,7 +1592,6 @@ final class Conversation: Surface, NSTextViewDelegate {
     freshSessionNote.toolTip = freshSessionNote.stringValue
     composer.put(freshSessionButton, w - 34, 4 + editingQueueHeight, 24, 23)
     if !canInlineFile { composer.put(files, 12, 6 + sessionHeight, w - 24, Measures.composerPicture + 6) }
-    if warnsImage { composer.put(attachmentPersistence, 13, 61 + sessionHeight, w - 26, 17) }
     draftRaceSummary.isHidden = raceHeight == 0
     clearDraftRace.isHidden = raceHeight == 0
     if let agents = draft.newChat?.raceAgents {
@@ -1604,11 +1600,11 @@ final class Conversation: Surface, NSTextViewDelegate {
       }
       draftRaceSummary.stringValue = "Race: " + names.joined(separator: ", ")
       let summaryWidth = min(w - 108, draftRaceSummary.intrinsicContentSize.width)
-      composer.put(draftRaceSummary, 12, warningHeight + sessionHeight + attachmentHeight + 6, summaryWidth, 19)
-      composer.put(clearDraftRace, 18 + summaryWidth, warningHeight + sessionHeight + attachmentHeight + 3, 74, 24)
+      composer.put(draftRaceSummary, 12, sessionHeight + attachmentHeight + 6, summaryWidth, 19)
+      composer.put(clearDraftRace, 18 + summaryWidth, sessionHeight + attachmentHeight + 3, 74, 24)
       clearDraftRace.isEnabled = !draft.sending && !draft.pendingLaunch
     }
-    let textY = raceHeight + warningHeight + sessionHeight
+    let textY = raceHeight + sessionHeight
       + (attachmentHeight == 0 ? Measures.composerTextTop : Measures.composerAttachmentTextTop)
     let textInset = Measures.composerTextInset + signSpace
     let hintY = textY + (isHero ? 2 : Measures.promptTopLead)

@@ -101,11 +101,11 @@ import Testing
     talk.chat.append(["a", "b", "c"].map { TalkOpenTests.file($0) })
     let done = FoxKit.Attachment(type: .file, id: "b-up", name: "b", mimeType: "text/plain", sizeBytes: 1)
     talk.chat.draft.uploadedFiles = [1: done]
-    talk.chat.draft.failedUploads = [2]
+    talk.chat.draft.failedUploads = [2: "Upload failed"]
     talk.chat.previews()
     try #require(Self.button("Remove a", in: talk.chat.files)).performClick(nil)
     #expect(talk.chat.draft.files.map(\.name) == ["b", "c"])
-    #expect(talk.chat.draft.uploadedFiles == [0: done] && talk.chat.draft.failedUploads == [1])
+    #expect(talk.chat.draft.uploadedFiles == [0: done] && talk.chat.draft.failedUploads == [1: "Upload failed"])
   }
 
   @Test func arrowsReturnAndEscapeWorkInTheSuggestions() throws {

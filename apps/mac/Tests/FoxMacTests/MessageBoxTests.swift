@@ -577,7 +577,7 @@ import Testing
     defer { box.window.close() }
     await box.server.failUpload(true)
     box.chat.append([Attachment(name: "route.txt", text: "north")])
-    await box.until { box.chat.draft.failedUploads == [0] }
+    await box.until { box.chat.draft.failedUploads[0] != nil }
     await box.server.failUpload(false)
     box.chat.retryComposerFile(0)
     await box.until { box.chat.draft.uploadedFiles[0] != nil && box.chat.draft.loadingFiles == 0 }

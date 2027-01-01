@@ -190,7 +190,7 @@ import Testing
     _ = try await chat.uploadComposerFile(1) { _ in throw FoxClientError.rejected("Upload failed") }
     Issue.record("The artificial upload should fail")
   } catch {}
-  #expect(draft.failedUploads == [1])
+  #expect(draft.failedUploads[1]?.contains("Upload failed") == true)
   let reference = FoxKit.Attachment(type: .image, id: "saved", name: "two.png", mimeType: "image/png", sizeBytes: 2)
   let restored = try await chat.uploadComposerFile(1) { _ in reference }
   let cached = try await chat.uploadComposerFile(1) { _ in throw FoxClientError.invalidFrame }
@@ -441,7 +441,9 @@ import Testing
   chat.layout()
   #expect(chat.isHero)
   #expect(draft.files.first?.mime == "image/png")
-  #expect(!chat.attachmentPersistence.isHidden)
+  let document = try #require(chat.files.documentView)
+  let image = try #require(lookViews(document).compactMap { $0 as? PreviewButton }.first)
+  #expect(image.accessibilityHelp() == NativeStrings.text("This image may not be saved with the draft."))
   let wav = Data([
     82, 73, 70, 70, 44, 0, 0, 0, 87, 65, 86, 69, 102, 109, 116, 32, 16, 0, 0, 0,
     1, 0, 1, 0, 64, 31, 0, 0, 128, 62, 0, 0, 2, 0, 16, 0,
@@ -1567,4 +1569,39 @@ extension DraftServerProbe: DraftWorktreeSettingsReader {
     """.utf8))
   chat.contextUsage?.updatedAt = Date().addingTimeInterval(-4800)
   #expect(chat.compactOffer == nil)
+}
+
+@Test(arguments: [false, true]) @MainActor func retryUploadNamesTheAttachmentAndCause(image: Bool) async throws {
+  let preferences = Preferences()
+  let chat = Conversation("chat", Draft(preferences), preferences, FixtureServer(), live: false)
+  let file = image ? Attachment(name: "route.png", bytes: LookFixture.picture) : Attachment(name: "route.txt", text: "North")
+  chat.draft.files = [file]
+  let cause = FoxClientError.rejected("There is no room for this file.")
+  do {
+    _ = try await chat.uploadComposerFile(0) { _ in throw cause }
+    Issue.record("The artificial upload should fail.")
+  } catch {}
+  chat.refresh()
+  let document = try #require(chat.files.documentView)
+  let title = NativeStrings.text(image ? "Retry image upload" : "Retry upload")
+  let button = try #require(lookViews(document).compactMap { $0 as? ActionButton }.first { $0.accessibilityLabel() == title })
+  #expect(button.toolTip?.contains(file.name) == true)
+  #expect(button.toolTip?.contains(cause.localizedDescription) == true)
+}
+
+@Test @MainActor func theUnsavedImageWarningBelongsToTheImage() throws {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  let project = Project(id: "trail", name: "Trail", path: "/sample/trail")
+  workspace.update(.init(projects: [project]))
+  workspace.newChat(project.id)
+  let chat = try #require(workspace.focused)
+  chat.draft.files = [Attachment(name: "route.png", bytes: LookFixture.picture), Attachment(name: "route.txt", text: "North")]
+  chat.refresh()
+  let document = try #require(chat.files.documentView)
+  let previews = lookViews(document).compactMap { $0 as? PreviewButton }
+  let image = try #require(previews.first { $0.pictureName == "route.png" })
+  let file = try #require(previews.first { $0.pictureName == "route.txt" })
+  let warning = NativeStrings.text("This image may not be saved with the draft.")
+  #expect(image.accessibilityHelp() == warning)
+  #expect(file.accessibilityHelp() != warning)
 }

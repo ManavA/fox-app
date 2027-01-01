@@ -52192,6 +52192,48 @@
         "zh": { "stringUnit": { "state": "translated", "value": "从未运行" } }
       }
     },
+    "Retry upload": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Upload wiederholen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Reintentar la carga" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Réessayer l’envoi" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "アップロードを再試行" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "업로드 다시 시도" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Ponów przesyłanie" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Tentar enviar novamente" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Повторить загрузку" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Försök ladda upp igen" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "重试上传" } }
+      }
+    },
+    "Retry image upload": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Bild erneut hochladen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Reintentar la carga de la imagen" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Réessayer l’envoi de l’image" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "画像のアップロードを再試行" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "이미지 업로드 다시 시도" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Ponów przesyłanie obrazu" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Tentar enviar a imagem novamente" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Повторить загрузку изображения" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Försök ladda upp bilden igen" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "重试上传图片" } }
+      }
+    },
+    "This image may not be saved with the draft.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Dieses Bild wird möglicherweise nicht mit dem Entwurf gespeichert." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Es posible que esta imagen no se guarde con el borrador." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Cette image pourrait ne pas être enregistrée avec le brouillon." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "この画像は下書きと一緒に保存されないことがあります。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "이 이미지가 초안과 함께 저장되지 않을 수 있습니다." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Ten obraz może nie zostać zapisany razem ze szkicem." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Esta imagem pode não ser salva com o rascunho." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Возможно, это изображение не сохранится вместе с черновиком." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Bilden kanske inte sparas med utkastet." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "此图片可能不会随草稿保存。" } }
+      }
+    },
     "Send now": {
       "localizations": {
         "de": { "stringUnit": { "state": "translated", "value": "Jetzt senden" } },

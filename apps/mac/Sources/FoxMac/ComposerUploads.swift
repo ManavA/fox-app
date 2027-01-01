@@ -38,7 +38,7 @@ extension Conversation {
     guard mayReply, online, let remote = server as? any TeamServer else { return }
     for (index, file) in target.files.enumerated()
     where file.terminalContext == nil && file.legacyFile == nil && target.currentUpload(index) == nil
-      && !target.failedUploads.contains(index) && !target.isUploading(file) {
+      && target.failedUploads[index] == nil && !target.isUploading(file) {
       let task = Task { try await remote.upload(name: file.name, mime: file.mime, data: file.data) }
       target.runningUploads.append(.init(file: file, task: task))
       Task { [draft] in
@@ -50,8 +50,9 @@ extension Conversation {
           case .success(let done):
             target.uploadedFiles[index] = done
             target.uploadDates[done.id] = .now
-            target.failedUploads.remove(index)
-          case .failure: if draft.visible?.online == true { target.failedUploads.insert(index) }
+            target.failedUploads[index] = nil
+          case .failure(let error):
+            if draft.visible?.online == true { target.failedUploads[index] = error.localizedDescription }
           }
         }
         draft.visible?.refresh()

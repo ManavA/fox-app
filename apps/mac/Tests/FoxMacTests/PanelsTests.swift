@@ -403,7 +403,14 @@ extension PanelsTests {
     #expect(try String(contentsOf: single, encoding: .utf8) == "two", "A failed copy must leave the old file")
     #expect(stage.menu(["a.txt"]).contains("Save a copy…"))
     #expect(stage.menu(["a.txt", "b.txt"], inList: true) == ["Save 2 copies…"])
-    #expect(try !FileStage(local: true, [:]).menu(["a.txt"]).contains("Save a copy…"))
+    let local = try FileStage(local: true, ["a.txt": Data("local notes".utf8)])
+    defer { try? FileManager.default.removeItem(at: local.folder) }
+    let localCopy = local.folder.appending(path: "copy.txt")
+    local.view.choosePlace = { _ in localCopy }
+    #expect(local.menu(["a.txt"]).contains("Save a copy…"))
+    #expect(local.menu(["a.txt", "b.txt"], inList: true).contains("Save 2 copies…"))
+    await local.view.saveCopies(["a.txt"]).value
+    #expect(try String(contentsOf: localCopy, encoding: .utf8) == "local notes")
   }
 
   @Test(arguments: [false, true]) func savingACopyKeepsAFileChangedDuringDownload(existing: Bool) async throws {
