@@ -162,6 +162,18 @@ extension RemoteServer {
     try await link.call("server.refreshProviders", Input(instanceId: instanceId))
   }
 
+  /// Asks the agent itself who is signed in and what it offers. Needs no new login.
+  package func checkSetupAgentAccount(_ instanceId: String) async throws {
+    struct Input: Encodable {
+      let instanceId: String
+      let refreshModels = true
+      let fresh = true
+      let workspaceSnapshotsOnDemand = true
+      let providerCatalogsOnDemand = true
+    }
+    _ = try await link.response("server.refreshProviders", Input(instanceId: instanceId), timeout: .seconds(120))
+  }
+
   private func updateSetupInstance(
     _ instanceId: String, driver: String, operation: String = "upsert",
     update: (inout [String: JSONValue]) -> Void
@@ -354,7 +366,8 @@ extension RemoteServer {
   }
 
   package func signOutAgent(_ id: String) async throws {
-    try await link.call("provider.auth.logout", ["instanceId": id])
+    // The server stops the chats first and then waits for the vendor.
+    _ = try await link.response("provider.auth.logout", ["instanceId": id], timeout: .seconds(120))
   }
 
   /// The server checks the key of DeepSeek Harness before it saves it.

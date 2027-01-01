@@ -115,6 +115,9 @@ final class Settings: Surface, NSSearchFieldDelegate {
     @objc private func refreshGitHub() {
       if page == .sourceControl { render() }
     }
+    @objc private func showAgentChecks() {
+      if page == .agents { redrawHostPage() }
+    }
     var remoteSetup: EngineSetup?
     weak var remoteSetupServer: RemoteServer?
   #endif
@@ -313,6 +316,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
       NotificationCenter.default.addObserver(
         self, selector: #selector(refreshGitHub), name: .nativeGitHubStatusNeedsRefresh, object: nil
       )
+      NotificationCenter.default.addObserver(self, selector: #selector(showAgentChecks), name: .nativeAgentCheckChanged, object: nil)
     #endif
     NotificationCenter.default.addObserver(self, selector: #selector(refreshSourceOnActivation),
       name: NSApplication.didBecomeActiveNotification, object: nil)

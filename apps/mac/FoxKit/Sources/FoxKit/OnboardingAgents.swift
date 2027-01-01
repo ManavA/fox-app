@@ -4,6 +4,7 @@ import Foundation
   package struct OnboardingVendor: Decodable, Sendable {
     package struct Model: Decodable, Sendable, Identifiable {
       package let slug, name: String
+      package let contextWindowTokens, inputPrice, outputPrice: Double?
       package var id: String { slug }
     }
     package struct Plan: Decodable, Sendable {

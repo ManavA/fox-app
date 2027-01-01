@@ -72,6 +72,27 @@ struct SettingsPagesTests {
     #expect(sent["instance"]?["usageAccess"] == .string("allowed"))
   }
 
+  @Test func antigravityHasItsOtherWaysToSignIn() async throws {
+    let fixture = try SettingsPagesFixture()
+    await fixture.open(.agents)
+    fixture.settings.hostState.provider = "antigravity"
+    fixture.settings.redrawHostPage()
+    for title in ["Sign-in method", "API key", "Google Cloud project", "Google Cloud region"] {
+      #expect(fixture.texts.contains(title), "\(title)")
+    }
+    #expect(fixture.texts.contains("Hidden") && !fixture.texts.contains("saved"))
+    let choice = try #require(fixture.views(NSPopUpButton.self).first { $0.accessibilityLabel() == "Sign-in method" })
+    #expect(choice.itemTitles == ["Google account", "Gemini Enterprise", "Gemini API key", "Agent Platform (Vertex AI)"])
+    #expect(choice.titleOfSelectedItem == "Agent Platform (Vertex AI)")
+    try fixture.press("Remove API key")
+    await fixture.settings.hostState.write?.value
+    let sent = await fixture.host.requests("server.updateSettings").last?["providerInstanceMutation"]?["instance"]?["config"]
+    #expect(sent == .object(["authMethod": .string("agent-platform"), "gcpProject": .string("trail-map")]))
+    #expect(Settings.antigravityFields("oauth-personal").isEmpty)
+    #expect(Settings.antigravityFields("oauth-business") == ["gcpProject", "gcpLocation"])
+    #expect(Settings.antigravityFields("gemini-api-key") == ["apiKey"])
+  }
+
   @Test func servicesNeedAnAddressAndSendTheirWholeEntry() async throws {
     func problem(_ kind: String, _ address: String, _ secret: String = "", keeps: Bool = false) -> String? {
       Settings.serviceProblem(kind: kind, address: address, secret: secret, keepsKey: keeps, taken: false)
@@ -270,6 +291,21 @@ struct SettingsPagesTests {
   }
 
   #if !FOX_STORE
+    @Test func aCheckThatGoesOnWithoutItsWindowIsNamedInSettings() async throws {
+      let fixture = try SettingsPagesFixture()
+      let remote = try RemoteServer(base: #require(URL(string: "https://example.invalid")), credential: .stored,
+        model: .init(instanceId: "codex", model: "gpt-5.4"))
+      let app = Application(server: FixtureServer(), live: false)
+      let setup = EngineSetup(app, server: remote, local: false)
+      fixture.settings.remoteSetup = setup
+      fixture.settings.remoteSetupServer = remote
+      #expect(fixture.settings.checkNote(remote, "antigravity") == nil)
+      setup.model.checks["antigravity"] = .running
+      #expect(fixture.settings.checkNote(remote, "antigravity") == "Checking your sign-in…")
+      setup.model.checks["antigravity"] = .failed("Sign-in failed. Start again.")
+      #expect(fixture.settings.checkNote(remote, "antigravity") == "Sign-in failed. Start again.")
+    }
+
     @Test func refusedPermissionHasItsOwnAction() async throws {
       let fixture = try SettingsPagesFixture()
       let remote = try RemoteServer(base: #require(URL(string: "https://example.invalid")), credential: .stored,
