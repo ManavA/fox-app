@@ -52,7 +52,7 @@ import {
 import { AgentProgram, AgentProgramsAnswer } from "./agentPrograms.ts";
 import { AuthMcpClientAccess } from "./auth.ts";
 import { AssetImageDimensions } from "./assets.ts";
-import { ChatAttachment } from "./chatAttachment.ts";
+import { ChatAttachment, ChatAttachmentId } from "./chatAttachment.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
 import { ThreadTitleRegenerationOutcome } from "./threadTitle.ts";
@@ -4352,6 +4352,8 @@ export const OrchestrationV2Command = Schema.Union([
     text: Schema.String,
     /** The text when the edit began. Another window may have joined or changed it since. */
     expectedText: Schema.optional(Schema.String),
+    /** Attachment IDs in order when the edit began. Required for an attachment-only edit. */
+    expectedAttachments: Schema.optional(Schema.Array(ChatAttachmentId)),
     // Replaces all attachments; absent preserves them for older clients editing text.
     attachments: Schema.optional(Schema.Array(ChatAttachment)),
   }),

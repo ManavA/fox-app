@@ -1,6 +1,7 @@
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
+  CommandId,
   EnvironmentId,
   MessageId,
   RunId,
@@ -16,6 +17,8 @@ import {
   type TerminalContextRecord,
 } from "@t3tools/contracts/composerContext";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { OrchestrationV2DispatchCommandError } from "@t3tools/contracts/orchestrationV2";
+import * as Cause from "effect/Cause";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { useImperativeHandle, useLayoutEffect, useRef, type RefObject } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -27,6 +30,7 @@ import { toastManager } from "../ui/toast";
 
 import { act, render } from "../../../test/render";
 import {
+  partializeComposerDraftStoreState,
   queuedRunEditDraftId,
   useComposerDraftStore,
   useComposerThreadDraft,
@@ -53,10 +57,19 @@ interface RunStatus {
   readonly userMessageId?: MessageId;
 }
 
+type EditCommandResult =
+  | {
+      readonly _tag: "Success";
+      readonly value?: {
+        readonly editedMessage: { readonly text: string; readonly attachments: readonly [] };
+      };
+    }
+  | { readonly _tag: "Failure"; readonly cause: Cause.Cause<unknown> };
+
 const mocks = await vi.hoisted(async () => {
   const { Atom } = await import("effect/reactivity");
   return {
-    editQueuedRun: vi.fn<(value: unknown) => Promise<{ readonly _tag: "Success" | "Failure" }>>(),
+    editQueuedRun: vi.fn<(value: unknown) => Promise<EditCommandResult>>(),
     promoteQueuedRun: vi.fn<(value: unknown) => Promise<{ readonly _tag: "Success" }>>(),
     promoteCommand: {},
     cancelQueuedRun: vi.fn<(value: unknown) => Promise<{ readonly _tag: "Success" | "Failure" }>>(),
@@ -764,16 +777,139 @@ describe("useQueuedRunEdit", () => {
       const { hook } = setup();
       setRuns(thread, runStatus);
       // A reload keeps the saved edit draft but not the in-memory edit that pointed at it.
-      const editTarget = queuedRunEditDraftId(thread, RUN);
+      const editTarget = queuedRunEditDraftId(thread, RUN, "legacy");
       useComposerDraftStore.getState().setPrompt(editTarget, "changed");
       const message = { id: MessageId.make("message-1"), text: "original", attachments: [] };
       await using _screen = await render(view(thread, runStatus, hook, [message]));
 
       expect(requireHook(hook).editingRunId).toBe(expected.editingRunId);
-      expect(promptOf(editTarget)).toBe(expected.editPrompt);
+      expect(promptOf(editTarget)).toBe("");
+      expect(promptOf(queuedRunEditDraftId(thread, RUN))).toBe(expected.editPrompt);
       expect(promptOf(thread)).toBe(expected.threadPrompt);
     },
   );
+
+  it("resumes an edit with its original server baseline and explicit attachment removals", async () => {
+    const { hook } = setup();
+    const attachment = {
+      type: "image" as const,
+      id: ChatAttachmentId.make("saved-image"),
+      name: "image.png",
+      mimeType: "image/png",
+      sizeBytes: 67,
+    };
+    const file = {
+      type: "file" as const,
+      id: ChatAttachmentId.make("saved-file"),
+      name: "notes.pdf",
+      mimeType: "application/pdf",
+      sizeBytes: 45,
+    };
+    const original = {
+      id: MessageId.make("message-1"),
+      text: "original",
+      attachments: [attachment, file],
+    };
+    const concurrent = {
+      ...original,
+      text: "changed elsewhere",
+      attachments: [{ ...file, id: ChatAttachmentId.make("concurrent-file") }],
+    };
+    await using screen = await render(view(THREAD_A, "queued", hook, [original]));
+    await act(() =>
+      requireHook(hook).beginEdit({
+        runId: RUN,
+        messageId: original.id,
+        text: original.text,
+        attachments: original.attachments,
+      }),
+    );
+    await act(() => {
+      requireHook(hook).removeEditingAttachment(attachment.id);
+      requireHook(hook).removeEditingAttachment(file.id);
+      useComposerDraftStore.getState().setPrompt(requireHook(hook).draftTarget, "my version");
+    });
+    const saved = JSON.parse(
+      JSON.stringify(partializeComposerDraftStoreState(useComposerDraftStore.getState())),
+    ) as unknown;
+    await act(() => requireHook(hook).cancelEdit());
+    await screen.rerender(view(THREAD_A, "queued", hook));
+    await act(() => {
+      const options = useComposerDraftStore.persist.getOptions();
+      useComposerDraftStore.setState(options.merge!(saved, useComposerDraftStore.getState()));
+    });
+    await screen.rerender(view(THREAD_A, "queued", hook, [concurrent]));
+    expect(requireHook(hook).editingAttachments).toEqual([]);
+    expect(
+      requireHook(hook).removedEditingAttachments.map(({ attachment }) => attachment.id),
+    ).toEqual([attachment.id, file.id]);
+    mocks.editQueuedRun.mockResolvedValue({
+      _tag: "Failure",
+      cause: Cause.fail(
+        new OrchestrationV2DispatchCommandError({
+          commandId: CommandId.make("edit-conflict"),
+          commandType: "queued-run.edit",
+          message: "Queued run edit rejected",
+          detail: "This message changed in another window. Open it again to edit it.",
+        }),
+      ),
+    });
+    const setThreadError = vi.fn();
+    await act(() => requireHook(hook).saveEdit(savedContent("my version"), setThreadError));
+    expect(mocks.editQueuedRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        input: expect.objectContaining({
+          expectedText: original.text,
+          expectedAttachments: [attachment.id, file.id],
+          text: "my version",
+          edit: expect.objectContaining({ attachments: [] }),
+        }),
+      }),
+    );
+    expect(promptOf(requireHook(hook).draftTarget)).toBe("my version");
+    expect(setThreadError).toHaveBeenCalledWith(
+      THREAD_A.threadId,
+      expect.stringContaining("This message changed in another window."),
+    );
+  });
+
+  it("blocks restoring an attachment while its removal is saving", async () => {
+    const { hook } = setup();
+    const attachment = {
+      type: "file" as const,
+      id: ChatAttachmentId.make("removed-during-edit"),
+      name: "notes.pdf",
+      mimeType: "application/pdf",
+      sizeBytes: 45,
+    };
+    const message = {
+      id: MessageId.make("message-1"),
+      text: "original",
+      attachments: [attachment],
+    };
+    const pending = Promise.withResolvers<EditCommandResult>();
+    mocks.editQueuedRun.mockReturnValue(pending.promise);
+    await using _screen = await render(view(THREAD_A, "queued", hook, [message]));
+    await act(() =>
+      requireHook(hook).beginEdit({
+        runId: RUN,
+        messageId: message.id,
+        text: message.text,
+        attachments: message.attachments,
+      }),
+    );
+    await act(() => requireHook(hook).removeEditingAttachment(attachment.id));
+    const saving = requireHook(hook).saveEdit(savedContent(message.text), () => {});
+    await vi.waitFor(() => expect(mocks.editQueuedRun).toHaveBeenCalledOnce());
+    await act(() => requireHook(hook).restoreEditingAttachment(attachment));
+    const restoredWhileSaving = requireHook(hook).editingAttachments;
+    pending.resolve({
+      _tag: "Success",
+      value: { editedMessage: { text: "original", attachments: [] } },
+    });
+    await act(() => saving);
+    expect(restoredWhileSaving).toEqual([]);
+  });
 
   const RUN_2 = RunId.make("run-2");
   type MidSave = {
@@ -847,7 +983,7 @@ describe("useQueuedRunEdit", () => {
       { id: RUN, status: "queued" },
       { id: RUN_2, status: "queued" },
     ]);
-    let finishSave: (result: { readonly _tag: "Success" | "Failure" }) => void = () => {};
+    let finishSave: (result: EditCommandResult) => void = () => {};
     mocks.editQueuedRun.mockReturnValue(
       new Promise((resolve) => {
         finishSave = resolve;
@@ -862,7 +998,11 @@ describe("useQueuedRunEdit", () => {
     await vi.waitFor(() => expect(mocks.editQueuedRun).toHaveBeenCalledOnce());
     // The server applied the edit; the projection or the user moves on before its acknowledgement.
     await scenario.act({ hook, screen });
-    finishSave({ _tag: scenario.reply ?? "Success" });
+    finishSave(
+      scenario.reply === "Failure"
+        ? { _tag: "Failure", cause: Cause.fail(new Error("Edit failed")) }
+        : { _tag: "Success", value: { editedMessage: { text: "changed", attachments: [] } } },
+    );
     await act(() => saved);
 
     expect(setThreadError.mock.calls).toEqual(
@@ -870,6 +1010,20 @@ describe("useQueuedRunEdit", () => {
     );
     expect(requireHook(hook).editingRunId).toBe(scenario.editingRunId);
     expect(promptOf(THREAD_A)).toBe(scenario.threadPrompt);
+    if (scenario.editingRunId === RUN && scenario.reply !== "Failure") {
+      const draft = useComposerDraftStore
+        .getState()
+        .getComposerDraft(requireHook(hook).draftTarget);
+      expect(draft?.queuedEditBaseline?.text).toBe("changed");
+      expect(draft?.prompt).toBe("newer");
+      mocks.editQueuedRun.mockResolvedValue({ _tag: "Success" });
+      await act(() => requireHook(hook).saveEdit(savedContent("newer"), setThreadError));
+      expect(mocks.editQueuedRun).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          input: expect.objectContaining({ expectedText: "changed", expectedAttachments: [] }),
+        }),
+      );
+    }
   });
 });
 

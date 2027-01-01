@@ -497,5 +497,6 @@ it("saves without the queued file and mention whose chips were deleted", async (
   expect(text).toBe("Summarize");
   expect(await saveQueuedRunEdit(ref, text, [], composerDraftContext(key, text))).toBeNull();
   expect(saved?.edit?.attachments).toEqual([]);
+  expect(saved?.expectedAttachments).toEqual([file.id]);
   expect(saved?.edit?.context?.records).toEqual([]);
 });

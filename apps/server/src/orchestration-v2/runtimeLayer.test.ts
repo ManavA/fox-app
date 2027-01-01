@@ -51,10 +51,11 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import { ComposerContextId } from "@t3tools/contracts/composerContext";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
-import type {
-  OrchestrationV2Run,
-  OrchestrationV2ShellSnapshot,
-  OrchestrationV2RuntimeRequest,
+import {
+  OrchestrationV2Command,
+  type OrchestrationV2Run,
+  type OrchestrationV2ShellSnapshot,
+  type OrchestrationV2RuntimeRequest,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
@@ -69,6 +70,7 @@ import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -101,8 +103,10 @@ import * as EventSink from "./EventSink.ts";
 import * as ProviderRuntimeRecoveryService from "./ProviderRuntimeRecoveryService.ts";
 import * as EventStore from "./EventStore.ts";
 import {
+  makeMessage,
   makeRun,
   makeThread,
+  messageUpdatedEvent,
   makeTurnItem,
   runEvent,
   threadCreatedEvent,
@@ -1233,6 +1237,131 @@ const layerSharedApplicationDataPlaneTest = Layer.mergeAll(
 );
 
 it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
+  const seedQueuedEdit = Effect.fn("test.seedQueuedEdit")(function* (key: string) {
+    const sink = yield* EventSink.EventSinkV2;
+    const threadId = ThreadId.make(key);
+    const runId = RunId.make(key);
+    const now = yield* DateTime.now;
+    const file = (name: string) =>
+      ({
+        type: "image",
+        id: createAttachmentId(threadId)!,
+        name: `${name}.png`,
+        mimeType: "image/png",
+        sizeBytes: 5,
+      }) as const;
+    const first = file("first");
+    const run = makeRun(threadId, runId, now, {
+      status: "queued",
+      modelSelection,
+      providerInstanceId: modelSelection.instanceId,
+    });
+    const message = makeMessage(threadId, run.userMessageId, now, {
+      role: "user",
+      runId,
+      text: "Waiting",
+      attachments: [first],
+    });
+    yield* sink.write({
+      events: [
+        threadCreatedEvent(
+          `${key}:thread`,
+          makeThread(threadId, now, {
+            modelSelection,
+            providerInstanceId: modelSelection.instanceId,
+          }),
+          now,
+        ),
+        runEvent(`${key}:run`, "run.created", run, now),
+        messageUpdatedEvent(`${key}:message`, message, now),
+      ],
+    });
+    return { threadId, runId, message, first, file };
+  });
+
+  it.effect("a queued edit refuses stale attachments even when the text is unchanged", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const { threadId, runId, message, first, file } =
+        yield* seedQueuedEdit("queued-edit-conflict");
+      const second = file("second");
+      const edit = {
+        type: "queued-run.edit" as const,
+        threadId,
+        runId,
+        expectedText: message.text,
+        expectedAttachments: [first.id],
+        text: message.text,
+      };
+      const decodeCommand = Schema.decodeUnknownSync(OrchestrationV2Command);
+      yield* orchestrator.dispatch(
+        decodeCommand({
+          ...edit,
+          commandId: CommandId.make("queued-edit-conflict:first"),
+          attachments: [first, second],
+        }),
+      );
+      const error = yield* orchestrator
+        .dispatch(
+          decodeCommand({
+            ...edit,
+            commandId: CommandId.make("queued-edit-conflict:second"),
+            attachments: [first, file("third")],
+          }),
+        )
+        .pipe(Effect.flip);
+      assert.include(
+        String("cause" in error && error.cause),
+        "This message changed in another window.",
+      );
+      const saved = (yield* orchestrator.getThreadProjection(threadId)).messages.find(
+        ({ id }) => id === message.id,
+      );
+      assert.deepEqual(saved?.attachments, [first, second]);
+    }),
+  );
+
+  it.effect("a queued edit can clear the text while keeping files", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const { threadId, runId, message, first } = yield* seedQueuedEdit("queued-edit-files-only");
+      const edit = { type: "queued-run.edit" as const, threadId, runId, text: "" };
+      const legacyError = yield* orchestrator
+        .dispatch({
+          ...edit,
+          commandId: CommandId.make("queued-edit-files-only:legacy"),
+        })
+        .pipe(Effect.flip);
+      assert.include(
+        String("cause" in legacyError && legacyError.cause),
+        "cannot be edited to an empty message",
+      );
+      const expectedAttachments = [first.id];
+      yield* orchestrator.dispatch({
+        ...edit,
+        commandId: CommandId.make("queued-edit-files-only:keep"),
+        expectedAttachments,
+      });
+      const error = yield* orchestrator
+        .dispatch({
+          ...edit,
+          commandId: CommandId.make("queued-edit-files-only:remove"),
+          expectedAttachments,
+          attachments: [],
+        })
+        .pipe(Effect.flip);
+      assert.include(
+        String("cause" in error && error.cause),
+        "cannot be edited to an empty message",
+      );
+      const saved = (yield* orchestrator.getThreadProjection(threadId)).messages.find(
+        ({ id }) => id === message.id,
+      );
+      assert.equal(saved?.text, "");
+      assert.deepEqual(saved?.attachments, [first]);
+    }),
+  );
+
   const seedFailingRollbackThread = (name: string) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;

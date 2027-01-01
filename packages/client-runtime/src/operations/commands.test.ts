@@ -13,6 +13,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
+import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
 import {
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2Command,
@@ -66,6 +67,7 @@ import {
 import { isAtomCommandOutcomeUnknown } from "../state/runtime.ts";
 import {
   confirmSideChatTurn,
+  editQueuedRun,
   forkSideChat,
   interruptThreadTurn,
   promoteQueuedRun,
@@ -174,6 +176,42 @@ const makeSupervisor = Effect.fn("TestEnvironmentCommands.makeSupervisor")(funct
 });
 
 describe("V2 environment commands", () => {
+  it.effect("sends the queued edit's original attachment IDs even when that list is empty", () =>
+    Effect.gen(function* () {
+      const commands: OrchestrationV2Command[] = [];
+      const supervisor = yield* makeSupervisor({ commands, projects: [] });
+      const image = {
+        type: "image",
+        id: ChatAttachmentId.make("new-image"),
+        name: "note.png",
+        mimeType: "image/png",
+        sizeBytes: 10,
+      } as const;
+      const result = yield* editQueuedRun({
+        commandId: CommandId.make("save-edit"),
+        threadId: v2ThreadId,
+        runId: RunId.make("queued"),
+        text: "same text",
+        expectedText: "same text",
+        expectedAttachments: [],
+        edit: { messageId: MessageId.make("queued-message"), attachments: [image] },
+      }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+
+      expect(commands).toEqual([
+        expect.objectContaining({
+          type: "queued-run.edit",
+          expectedText: "same text",
+          expectedAttachments: [],
+          attachments: [image],
+        }),
+      ]);
+      expect(result).toMatchObject({
+        sequence: 1,
+        editedMessage: { text: "same text", attachments: [image] },
+      });
+    }).pipe(Effect.provide(layerTestRandom)),
+  );
+
   it.effect("distinguishes sending a selected queued message from resuming queue order", () =>
     Effect.gen(function* () {
       const commands: OrchestrationV2Command[] = [];

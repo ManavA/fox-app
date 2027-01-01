@@ -14,6 +14,7 @@ import {
   beginQueuedRunEdit,
   getQueuedRunEdit,
   queuedEditDraftKey,
+  removeQueuedRunEditAttachment,
   resolveQueuedEditPayload,
   type QueuedRunEdit,
 } from "./queued-run-edit";
@@ -133,6 +134,18 @@ describe("resolveQueuedEditPayload", () => {
 });
 
 describe("beginQueuedRunEdit", () => {
+  it("keeps the original attachment IDs when the editor removes a picture", () => {
+    const threadKey = "env-exit:thread-remove-picture";
+    const first = image("first");
+    const second = image("second");
+    const runs = Atom.make([{ id: RunId.make("run-1"), status: "queued" }]);
+    beginQueuedRunEdit(threadKey, edit([first, second]), runs);
+    removeQueuedRunEditAttachment(threadKey, first.id);
+
+    expect(getQueuedRunEdit(threadKey)?.existingAttachments).toEqual([second]);
+    expect(getQueuedRunEdit(threadKey)?.expectedAttachments).toEqual([first.id, second.id]);
+  });
+
   it("silently drops an untouched edit when its run starts", () => {
     const threadKey = "env-exit:thread-untouched";
     const runId = RunId.make("run-1");

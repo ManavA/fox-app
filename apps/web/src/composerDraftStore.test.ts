@@ -25,7 +25,10 @@ import {
 } from "@t3tools/client-runtime/environment";
 import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
 import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
+import {
+  ChatAttachmentId,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+} from "@t3tools/contracts/chatAttachment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
 import { DEFAULT_MODEL_BY_PROVIDER, type ProviderOptionSelection } from "@t3tools/contracts/model";
@@ -697,6 +700,75 @@ describe("composerDraftStore context persistence", () => {
       const saved = JSON.parse(sharedStorage.getItem(COMPOSER_DRAFT_STORAGE_KEY) as string);
       expect(saved.state.draftsByThreadKey[scopedThreadKey(betaRef)]?.prompt).toBe("beta draft");
       expect(saved.state.draftsByThreadKey[scopedThreadKey(alphaRef)]?.prompt).toBe("alpha draft");
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  });
+
+  it("reloads a captionless queued edit after all its attachments are removed", () => {
+    const thread = scopeThreadRef(TEST_ENVIRONMENT_ID, ThreadId.make("captionless-edit"));
+    const target = queuedRunEditDraftId(thread, RunId.make("captionless-run"));
+    const id = ChatAttachmentId.make("removed-image");
+    const baseline = {
+      text: "",
+      attachments: [
+        { type: "image" as const, id, name: "old.png", mimeType: "image/png", sizeBytes: 1 },
+      ],
+      removedAttachmentIds: [id],
+    };
+    const store = useComposerDraftStore.getState();
+    store.setQueuedEditBaseline(target, baseline);
+    const persisted = partializeComposerDraftStoreState(useComposerDraftStore.getState());
+    const reload = useComposerDraftStore.persist.getOptions().merge!;
+    const loaded = reload(persisted, useComposerDraftStore.getState());
+    expect(loaded.draftsByThreadKey[target]).toMatchObject({
+      prompt: "",
+      queuedEditBaseline: baseline,
+    });
+  });
+
+  it("keeps the other window's queued edit through a successful save and reload", async () => {
+    const localStorage = createMemoryStorage();
+    const winningSession = createMemoryStorage();
+    const otherSession = createMemoryStorage();
+    const thread = scopeThreadRef(TEST_ENVIRONMENT_ID, ThreadId.make("queued-edit-window"));
+    const run = RunId.make("shared-run");
+    vi.stubGlobal("localStorage", localStorage);
+    vi.useFakeTimers();
+
+    const openWindow = async (sessionStorage: ReturnType<typeof createMemoryStorage>) => {
+      vi.stubGlobal("window", Object.assign(new EventTarget(), { sessionStorage }));
+      vi.resetModules();
+      const { queuedRunEditDraftId, useComposerDraftStore: store } =
+        await import("./composerDraftStore");
+      return { store: store.getState(), target: queuedRunEditDraftId(thread, run) };
+    };
+
+    try {
+      const winner = await openWindow(winningSession);
+      const other = await openWindow(otherSession);
+      const baseline = {
+        text: "server",
+        expectedText: "server",
+        attachments: [],
+        removedAttachmentIds: [],
+      };
+      winner.store.setQueuedEditBaseline(winner.target, baseline);
+      winner.store.setPrompt(winner.target, "winning edit");
+      await vi.advanceTimersByTimeAsync(300);
+      other.store.setQueuedEditBaseline(other.target, baseline);
+      other.store.setPrompt(other.target, "other edit");
+      await vi.advanceTimersByTimeAsync(300);
+
+      winner.store.clearComposerContent(winner.target);
+      await vi.advanceTimersByTimeAsync(300);
+      const reloaded = await openWindow(otherSession);
+      expect(reloaded.store.getComposerDraft(reloaded.target)).toMatchObject({
+        prompt: "other edit",
+        queuedEditBaseline: baseline,
+      });
     } finally {
       vi.useRealTimers();
       vi.unstubAllGlobals();

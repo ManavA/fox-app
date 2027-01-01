@@ -21,11 +21,14 @@ import { base64Bytes } from "./lib/base64";
 import { elementContextToPreviewAnnotation } from "./lib/elementContext";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
+  ChatAttachment,
+  ChatAttachmentId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PastedTextAttachmentSource,
   SnapShotSource,
 } from "@t3tools/contracts/chatAttachment";
 import {
+  OrchestrationMessageContext,
   ResponseContextRecord,
   ElementContextDetails,
   ThreadContextRecord,
@@ -126,6 +129,7 @@ import { useShallow } from "zustand/react/shallow";
 import { draftModelSelectionApplies } from "./lib/chatThreadActions";
 import { createComposerDraftImageStorage } from "./lib/composerDraftImageStorage";
 import { createDeferredStorage, createMemoryStorage, mergeTabRecord } from "./lib/storage";
+import { randomUUID } from "./lib/utils";
 import { getDefaultServerModel } from "./providerModels";
 import {
   replaceComposerContextReferences,
@@ -426,8 +430,19 @@ const PersistedTerminalContextDraft = Schema.Struct({
 });
 type PersistedTerminalContextDraft = typeof PersistedTerminalContextDraft.Type;
 
+const QueuedEditDraftBaseline = Schema.Struct({
+  text: Schema.String,
+  attachments: Schema.Array(ChatAttachment),
+  context: Schema.optional(OrchestrationMessageContext),
+  removedAttachmentIds: Schema.Array(ChatAttachmentId),
+  expectedText: Schema.optional(Schema.String),
+});
+type QueuedEditDraftBaseline = typeof QueuedEditDraftBaseline.Type;
+const isQueuedEditDraftBaseline = Schema.is(QueuedEditDraftBaseline);
+
 const PersistedComposerThreadDraftState = Schema.Struct({
   prompt: Schema.String,
+  queuedEditBaseline: Schema.optionalKey(QueuedEditDraftBaseline),
   attachments: Schema.Array(PersistedComposerImageAttachment),
   files: Schema.optionalKey(Schema.Array(PersistedComposerDraftFileAttachment)),
   terminalContexts: Schema.optionalKey(Schema.Array(PersistedTerminalContextDraft)),
@@ -558,6 +573,7 @@ export interface ComposerThreadDraftState {
   nonPersistedImageIds: string[];
   persistedAttachments: PersistedComposerImageAttachment[];
   movedFromDraftKey?: string;
+  queuedEditBaseline?: QueuedEditDraftBaseline | undefined;
   terminalContexts: TerminalContextDraft[];
   previewAnnotations: PreviewAnnotationPayload[];
   reviewComments: ReviewCommentContext[];
@@ -760,6 +776,8 @@ interface ComposerDraftStoreState {
   finalizePromotedDraftThread: (threadRef: ComposerThreadTarget) => void;
   clearDraftThread: (threadRef: ComposerThreadTarget) => void;
   setStickyModelSelection: (modelSelection: ModelSelection | null | undefined) => void;
+  migrateQueuedEditDraft: (from: DraftId, to: DraftId) => void;
+  setQueuedEditBaseline: (target: DraftId, baseline: QueuedEditDraftBaseline) => void;
   setPrompt: (threadRef: ComposerThreadTarget, prompt: string) => void;
   setTerminalContexts: (threadRef: ComposerThreadTarget, contexts: TerminalContextDraft[]) => void;
   setModelSelection: (
@@ -1075,6 +1093,7 @@ function composerDraftContent({
   modelSelectionByProvider: _modelSelectionByProvider,
   activeProvider: _activeProvider,
   modelSelectionExplicit: _modelSelectionExplicit,
+  queuedEditBaseline: _queuedEditBaseline,
   runtimeMode: _runtimeMode,
   interactionMode: _interactionMode,
   ...content
@@ -1167,6 +1186,7 @@ function normalizeTerminalContextsForThread(
 
 function shouldRemoveDraft(draft: ComposerThreadDraftState): boolean {
   return (
+    draft.queuedEditBaseline === undefined &&
     draft.prompt.length === 0 &&
     draft.images.length === 0 &&
     draft.files.length === 0 &&
@@ -1768,11 +1788,37 @@ export function resolveComposerDraftKey(
 }
 
 const QUEUED_RUN_EDIT_DRAFT_PREFIX = "queued-edit:";
+const QUEUED_RUN_EDIT_WINDOW_KEY = "t3code:queued-edit-window";
+let queuedRunEditWindowId: string | null | undefined;
 
-// Thread and run ids both contain colons, so the run id is encoded to keep the thread key parseable.
-export function queuedRunEditDraftId(threadRef: ScopedThreadRef, runId: string): DraftId {
+function getQueuedRunEditWindowId(): string | null {
+  if (queuedRunEditWindowId !== undefined) return queuedRunEditWindowId;
+  try {
+    const storage = typeof window === "undefined" ? undefined : window.sessionStorage;
+    if (storage) {
+      const saved = storage.getItem(QUEUED_RUN_EDIT_WINDOW_KEY);
+      const id = saved ?? randomUUID();
+      if (saved === null) storage.setItem(QUEUED_RUN_EDIT_WINDOW_KEY, id);
+      queuedRunEditWindowId = id;
+      return id;
+    }
+  } catch {
+    // Session storage can be disabled in the browser.
+  }
+  queuedRunEditWindowId = null;
+  return null;
+}
+
+// The window suffix shares the run segment, so thread keys keep their existing encoding.
+export function queuedRunEditDraftId(
+  threadRef: ScopedThreadRef,
+  runId: string,
+  scope: "window" | "legacy" = "window",
+): DraftId {
+  const windowId = scope === "window" ? getQueuedRunEditWindowId() : null;
+  const suffix = windowId ? `|${encodeURIComponent(windowId)}` : "";
   return DraftId.make(
-    `${QUEUED_RUN_EDIT_DRAFT_PREFIX}${scopedThreadKey(threadRef)}:${encodeURIComponent(runId)}`,
+    `${QUEUED_RUN_EDIT_DRAFT_PREFIX}${scopedThreadKey(threadRef)}:${encodeURIComponent(runId)}${suffix}`,
   );
 }
 
@@ -2327,6 +2373,11 @@ function normalizePersistedDraftsByThreadId(
       continue;
     }
     const draftCandidate = draftValue as PersistedComposerThreadDraftState;
+    const queuedEditBaseline =
+      queuedRunEditThreadRef(threadKeyOrId) &&
+      isQueuedEditDraftBaseline(draftCandidate.queuedEditBaseline)
+        ? draftCandidate.queuedEditBaseline
+        : undefined;
     const promptCandidate = typeof draftCandidate.prompt === "string" ? draftCandidate.prompt : "";
     const attachments = Array.isArray(draftCandidate.attachments)
       ? draftCandidate.attachments.flatMap((entry) => {
@@ -2462,6 +2513,7 @@ function normalizePersistedDraftsByThreadId(
     const hasModelData =
       Object.keys(modelSelectionByProvider).length > 0 || activeProvider !== null;
     if (
+      queuedEditBaseline === undefined &&
       promptCandidate.length === 0 &&
       attachments.length === 0 &&
       files.length === 0 &&
@@ -2491,6 +2543,9 @@ function normalizePersistedDraftsByThreadId(
             })();
     nextDraftsByThreadKey[normalizedThreadKey] = {
       prompt,
+      ...(queuedEditBaseline
+        ? { queuedEditBaseline: queuedEditBaseline as Types.DeepMutable<QueuedEditDraftBaseline> }
+        : {}),
       attachments,
       ...(files.length > 0 ? { files } : {}),
       ...(terminalContexts.length > 0 ? { terminalContexts } : {}),
@@ -2630,6 +2685,7 @@ export function partializeComposerDraftStoreState(
     const hasModelData =
       Object.keys(draft.modelSelectionByProvider).length > 0 || draft.activeProvider !== null;
     if (
+      draft.queuedEditBaseline === undefined &&
       draft.prompt.length === 0 &&
       attachments.length === 0 &&
       draft.files.length === 0 &&
@@ -2647,6 +2703,12 @@ export function partializeComposerDraftStoreState(
     }
     const persistedDraft: Types.DeepMutable<PersistedComposerThreadDraftState> = {
       prompt: draft.prompt,
+      ...(draft.queuedEditBaseline
+        ? {
+            queuedEditBaseline:
+              draft.queuedEditBaseline as Types.DeepMutable<QueuedEditDraftBaseline>,
+          }
+        : {}),
       attachments,
       ...(draft.files.length > 0
         ? {
@@ -3015,6 +3077,9 @@ function toHydratedThreadDraft(
     threadContexts: persistedDraft.threadContexts?.map((record) => ({ ...record })) ?? [],
     environmentContexts: persistedDraft.environmentContexts?.map((record) => ({ ...record })) ?? [],
     replyTo: persistedDraft.replyTo ?? null,
+    ...(persistedDraft.queuedEditBaseline
+      ? { queuedEditBaseline: persistedDraft.queuedEditBaseline }
+      : {}),
     modelSelectionByProvider,
     activeProvider,
     ...(persistedDraft.modelSelectionExplicit ? { modelSelectionExplicit: true } : {}),
@@ -3591,6 +3656,37 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             }
             return { draftsByThreadKey: nextDraftsByThreadKey };
           });
+        },
+        migrateQueuedEditDraft: (from, to) => {
+          if (from === to) return;
+          set((state) => {
+            const { [from]: source, ...draftsByThreadKey } = state.draftsByThreadKey;
+            const destination = draftsByThreadKey[to];
+            if (
+              !source ||
+              destination?.queuedEditBaseline ||
+              composerDraftHasUserContent(destination)
+            ) {
+              return state;
+            }
+            return {
+              draftsByThreadKey: {
+                ...draftsByThreadKey,
+                [to]: { ...source, movedFromDraftKey: from },
+              },
+            };
+          });
+        },
+        setQueuedEditBaseline: (target, baseline) => {
+          set((state) => ({
+            draftsByThreadKey: {
+              ...state.draftsByThreadKey,
+              [target]: {
+                ...(state.draftsByThreadKey[target] ?? createEmptyThreadDraft()),
+                queuedEditBaseline: baseline,
+              },
+            },
+          }));
         },
         setPrompt: (threadRef, prompt) => {
           const current = get();
@@ -4849,6 +4945,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
           const nextDraft: ComposerThreadDraftState = {
             ...current,
             ...composerDraftContent(createEmptyThreadDraft()),
+            queuedEditBaseline: undefined,
           };
           set((state) => {
             const nextDraftsByThreadKey = { ...state.draftsByThreadKey };
@@ -4942,6 +5039,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             const nextSource: ComposerThreadDraftState = {
               ...source,
               ...composerDraftContent(createEmptyThreadDraft()),
+              queuedEditBaseline: undefined,
             };
             const nextDraftsByThreadKey = { ...state.draftsByThreadKey };
             if (shouldRemoveDraft(nextSource)) {

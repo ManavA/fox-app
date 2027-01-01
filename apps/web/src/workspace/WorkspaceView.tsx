@@ -82,6 +82,7 @@ import { observeResize } from "../lib/observeResize";
 import { useStableCallback } from "../hooks/useStableCallback";
 import {
   blockConfirmationShortcut,
+  blockMediaDialogNavigation,
   readFocusContext,
   registerCommands,
 } from "../shortcuts/dispatcher";
@@ -1364,7 +1365,7 @@ export function WorkspaceView({
           ? space.tabs[(index + action.step + space.tabs.length) % space.tabs.length]
           : tab;
     if (!next) return false;
-    if (blockConfirmationShortcut(event)) return;
+    if (blockMediaDialogNavigation(event) || blockConfirmationShortcut(event)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     if (action.kind === "close") {
