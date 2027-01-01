@@ -10,6 +10,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 
 const MAX_FOLDER_ATTEMPTS = 100;
+const FOX_EMAIL = "fox@localhost";
 
 /** What Fox made, so that removing it takes away exactly that. */
 export interface MadeFolder {
@@ -64,16 +65,46 @@ export const makeSampleFolders = Effect.gen(function* () {
       "-c",
       "user.name=Fox",
       "-c",
-      "user.email=fox@localhost",
+      `user.email=${FOX_EMAIL}`,
       "-c",
       "commit.gpgsign=false",
       "commit",
       "--no-verify",
       "--message",
       message,
+      "--",
+      ...files,
     ]);
   });
   const begin = (cwd: string) => run(cwd, ["init", "--initial-branch=main"]);
+
+  const hasCommit = (folder: string) =>
+    fileSystem.exists(path.join(folder, ".git")).pipe(
+      Effect.flatMap((hasGit) =>
+        hasGit
+          ? run(folder, ["rev-parse", "--verify", "--quiet", "HEAD"]).pipe(
+              Effect.as(true),
+              Effect.orElseSucceed(() => false),
+            )
+          : Effect.succeed(false),
+      ),
+    );
+
+  /** Whether main is checked out and the file is as it was last committed. */
+  const isUntouched = Effect.fnUntraced(function* (folder: string, file: string) {
+    const branch = yield* run(folder, ["branch", "--show-current"]);
+    const open = yield* run(folder, ["status", "--porcelain", "--", file]);
+    return branch.stdout.trim() === "main" && open.stdout.trim() === "";
+  });
+
+  /** Commits beside main that Fox did not make. What cannot be read counts as such. */
+  const hasOwnCommits = (folder: string, where: string) =>
+    run(folder, ["log", "--format=%ae", where, "--not", "main", "--"]).pipe(
+      Effect.map(({ stdout }) =>
+        stdout.split("\n").some((author) => author !== "" && author !== FOX_EMAIL),
+      ),
+      Effect.orElseSucceed(() => true),
+    );
 
   const addProject = Effect.fn("SampleFolders.addProject")(function* (
     workspaceRoot: string,
@@ -100,8 +131,40 @@ export const makeSampleFolders = Effect.gen(function* () {
     return true;
   });
 
+  /** Removes the folder copies of chats, and gives back those that have work in them. */
+  const removeCopies = Effect.fn("SampleFolders.removeCopies")(function* (workspaceRoot: string) {
+    const { stdout } = yield* run(workspaceRoot, ["worktree", "list", "--porcelain"]);
+    const copies = stdout
+      .split("\n")
+      .filter((line) => line.startsWith("worktree "))
+      .slice(1)
+      .map((line) => line.slice("worktree ".length));
+    const kept: Array<string> = [];
+    for (const copy of copies) {
+      if (!(yield* fileSystem.exists(copy))) continue;
+      const isClean = yield* run(copy, ["status", "--porcelain", "--ignored"]).pipe(
+        Effect.map((open) => open.stdout.trim() === ""),
+        Effect.orElseSucceed(() => false),
+      );
+      const isGone =
+        isClean &&
+        !(yield* hasOwnCommits(copy, "HEAD")) &&
+        (yield* run(workspaceRoot, ["worktree", "remove", copy]).pipe(
+          Effect.as(true),
+          Effect.orElseSucceed(() => false),
+        ));
+      if (!isGone) kept.push(copy);
+    }
+    return kept;
+  });
+
+  /** Removes what Fox made, and gives back the folders that stay. */
   const removeFiles = Effect.fn("SampleFolders.removeFiles")(function* (made: MadeFolder) {
     const root = made.workspaceRoot;
+    const hasHistory = made.hasGit && (yield* hasCommit(root));
+    const copies = hasHistory ? yield* removeCopies(root) : [];
+    const keepsHistory =
+      copies.length > 0 || (hasHistory && (yield* hasOwnCommits(root, "--branches")));
     yield* Effect.forEach(made.files, (file) =>
       fileSystem.remove(path.join(root, file), { force: true }),
     );
@@ -114,12 +177,12 @@ export const makeSampleFolders = Effect.gen(function* () {
       .readDirectory(root)
       .pipe(Effect.orElseSucceed((): Array<string> => []));
     // The history stays with files that the person or an agent added.
-    if (made.hasGit && left.every((entry) => entry === ".git")) {
+    if (made.hasGit && !keepsHistory && left.every((entry) => entry === ".git")) {
       yield* fileSystem.remove(path.join(root, ".git"), { recursive: true, force: true });
     }
     const isGone = yield* removeEmpty(root);
     if (isGone && made.madeParent) yield* removeEmpty(path.dirname(root));
-    return isGone ? null : root;
+    return isGone ? copies : [...copies, root];
   });
 
   const deleteProject = Effect.fn("SampleFolders.deleteProject")(function* (projectId: ProjectId) {
@@ -130,28 +193,8 @@ export const makeSampleFolders = Effect.gen(function* () {
       force: true,
     });
   });
-  const hasProject = Effect.fnUntraced(function* (projectId: ProjectId, workspaceRoot: string) {
-    return (
-      Option.isSome(yield* projects.getById(projectId)) && (yield* fileSystem.exists(workspaceRoot))
-    );
-  });
-
-  /** Removes the folder copies of chats. Git refuses one with work that is in no commit. */
-  const removeCopies = Effect.fn("SampleFolders.removeCopies")(
-    function* (workspaceRoot: string) {
-      const { stdout } = yield* run(workspaceRoot, ["worktree", "list", "--porcelain"]);
-      const copies = stdout
-        .split("\n")
-        .filter((line) => line.startsWith("worktree "))
-        .slice(1);
-      yield* Effect.forEach(copies, (line) =>
-        run(workspaceRoot, ["worktree", "remove", line.slice("worktree ".length)]).pipe(
-          Effect.catch((error) => Effect.logInfo("A copy of the sample stays.", error)),
-        ),
-      );
-    },
-    (effect) => Effect.ignore(effect),
-  );
+  const hasProject = (projectId: ProjectId) =>
+    Effect.map(projects.getById(projectId), Option.isSome);
 
   return {
     claimFolder,
@@ -161,7 +204,8 @@ export const makeSampleFolders = Effect.gen(function* () {
     addProject,
     deleteProject,
     hasProject,
-    removeCopies,
+    hasCommit,
+    isUntouched,
     removeFiles,
   };
 });

@@ -42,7 +42,7 @@ it("carries each change into the shop, commits it and hands in the commit", asyn
         app: { project: "shop", name: "shop", checks: ["node --test"] } as never,
         libraryFolder: library,
         from,
-        history: "before",
+        history: change === 1 ? "before" : "gone",
         to,
         kind: "run",
       });

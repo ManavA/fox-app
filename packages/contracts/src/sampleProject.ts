@@ -25,6 +25,8 @@ export const SampleProject = Schema.Struct({
   workspaceRoot: TrimmedNonEmptyString,
   /** False when this computer has no Git, so there are no changes to look at. */
   hasGit: Schema.Boolean,
+  /** True when the planted error is gone, so a new walk needs it back. */
+  isFixed: Schema.optionalKey(Schema.Boolean),
 });
 export type SampleProject = typeof SampleProject.Type;
 
@@ -32,6 +34,8 @@ export const SampleProjectStatus = Schema.Struct({
   sample: Schema.NullOr(SampleProject),
   /** Where the sample is made when no folder is chosen. */
   parentPath: TrimmedNonEmptyString,
+  /** True when the projects of the sample plan are there, or a part of them. */
+  hasPlan: Schema.optionalKey(Schema.Boolean),
 });
 export type SampleProjectStatus = typeof SampleProjectStatus.Type;
 
@@ -50,6 +54,8 @@ export const SampleProjectRemoveResult = Schema.Struct({
   projectId: Schema.NullOr(ProjectId),
   /** Null once the folder is gone too. */
   keptFolder: Schema.NullOr(TrimmedNonEmptyString),
+  /** Every folder that stays, because it has files or commits that Fox did not make. */
+  keptFolders: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
 });
 export type SampleProjectRemoveResult = typeof SampleProjectRemoveResult.Type;
 
@@ -69,7 +75,7 @@ export type SamplePlanMade = typeof SamplePlanMade.Type;
 export class SampleProjectError extends Schema.TaggedError<SampleProjectError>()(
   "SampleProjectError",
   {
-    reason: Schema.Literals(["no-permission", "no-parent", "failed"]),
+    reason: Schema.Literals(["no-permission", "no-parent", "prices-in-use", "failed"]),
     folder: Schema.String,
     detail: Schema.optionalKey(Schema.String),
   },

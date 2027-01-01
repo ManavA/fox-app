@@ -159,10 +159,11 @@ it.effect("writes the planted error again only when asked", () =>
       const sample = yield* SampleProject.SampleProject;
       const { workspaceRoot } = yield* sample.create({});
       const totals = `${workspaceRoot}/${TOTALS_FILE}`;
+      assert.isFalse((yield* sample.create({})).isFixed);
       yield* files.writeFileString(totals, "fixed");
-      yield* sample.create({});
+      assert.isTrue((yield* sample.create({})).isFixed);
       assert.equal(yield* files.readFileString(totals), "fixed");
-      yield* sample.create({ putErrorBack: true });
+      assert.isFalse((yield* sample.create({ putErrorBack: true })).isFixed);
       assert.equal(yield* files.readFileString(totals), SAMPLE_FILES[TOTALS_FILE]);
     }),
   ),

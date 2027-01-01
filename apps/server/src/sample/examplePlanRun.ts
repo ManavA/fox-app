@@ -59,7 +59,8 @@ async function callTool(server: ToolServer, name: string, input: unknown): Promi
   }
 }
 
-const CHANGED = /`git -C ("(?:[^"\\]|\\.)*") diff ([0-9a-f]{40}) ([0-9a-f]{40})`/u;
+/** The command for the change, or for the whole library when its history is new. */
+const CHANGED = /`git -C ("(?:[^"\\]|\\.)*") (?:diff [0-9a-f]{40} |show )([0-9a-f]{40})\b/u;
 
 /** Carries the change of the prices into the shop, or nothing when the message is no plan. */
 export function playPlan(
@@ -73,7 +74,7 @@ export function playPlan(
   const git = (folder: string, ...args: ReadonlyArray<string>) =>
     NodeChildProcess.execFileSync("git", ["-C", folder, ...args], { encoding: "utf8" });
   return (async function* () {
-    const prices = git(library, "show", `${changed[3]}:${PRICES_FILE}`);
+    const prices = git(library, "show", `${changed[2]}:${PRICES_FILE}`);
     yield say("Example, a recorded run. I read what changed in the prices.\n\n");
     yield* readFile(PRICES_FILE, prices);
     yield* editFile(cwd, COPIED_PRICES_FILE, () => prices);

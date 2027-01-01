@@ -31,6 +31,8 @@ import { makeSampleFolders } from "./sampleFolders.ts";
 import { SAMPLE_FILES, SAMPLE_OPEN_CHANGE, TOTALS_FILE } from "./sampleFiles.ts";
 
 const FOLDER_NAME = "fox-sample";
+/** What Fox made for the sample plan. SamplePlan.ts writes it. */
+export const PLAN_RECORD = "sample-plan.json";
 
 /** What Fox made, so that removing the sample takes away exactly that. */
 const Made = Schema.Struct({
@@ -144,22 +146,28 @@ const make = Effect.gen(function* () {
     return hasGit;
   });
 
-  const sampleOf = ({ projectId, workspaceRoot, hasGit }: typeof Made.Type): Sample => ({
+  const sampleOf = Effect.fnUntraced(function* ({
     projectId,
     workspaceRoot,
     hasGit,
+  }: typeof Made.Type) {
+    const totals = yield* fileSystem
+      .readFileString(path.join(workspaceRoot, TOTALS_FILE))
+      .pipe(Effect.orElseSucceed(() => ""));
+    return { projectId, workspaceRoot, hasGit, isFixed: totals !== SAMPLE_FILES[TOTALS_FILE] };
   });
 
   const status: SampleProject["Service"]["status"] = Effect.gen(function* () {
     const made = yield* readMade;
-    if (Option.isNone(made)) return { sample: null, parentPath: defaultParent };
+    const hasPlan = yield* fileSystem.exists(path.join(config.stateDir, PLAN_RECORD));
+    if (Option.isNone(made)) return { sample: null, parentPath: defaultParent, hasPlan };
     const parentPath = path.dirname(made.value.workspaceRoot);
     const project = yield* projects.getById(made.value.projectId);
     const isThere = yield* fileSystem.exists(made.value.workspaceRoot);
-    if (Option.isNone(project) || !isThere) return { sample: null, parentPath };
+    if (Option.isNone(project) || !isThere) return { sample: null, parentPath, hasPlan };
     // An update of Fox can move the program that plays the example.
     if (yield* hasExampleAgent) yield* addExampleAgent(made.value);
-    return { sample: sampleOf(made.value), parentPath };
+    return { sample: yield* sampleOf(made.value), parentPath, hasPlan };
   }).pipe(failedIn(defaultParent), one.withPermits(1), Effect.withSpan("SampleProject.status"));
 
   const makeNew = Effect.fn("SampleProject.makeNew")(function* (parentPath: string | undefined) {
@@ -205,14 +213,14 @@ const make = Effect.gen(function* () {
         yield* folders.writeFile(made.workspaceRoot, TOTALS_FILE, SAMPLE_FILES[TOTALS_FILE]!);
       }
       if (input.withExample) yield* addExampleAgent(made);
-      return sampleOf(made);
+      return yield* sampleOf(made);
     },
     (effect, input) => effect.pipe(failedIn(input.parentPath ?? defaultParent), one.withPermits(1)),
   );
 
   const remove: SampleProject["Service"]["remove"] = Effect.gen(function* () {
     const made = yield* readMade;
-    if (Option.isNone(made)) return { projectId: null, keptFolder: null };
+    if (Option.isNone(made)) return { projectId: null, keptFolder: null, keptFolders: [] };
     const { projectId } = made.value;
     yield* folders.deleteProject(projectId);
     if (yield* hasExampleAgent) {
@@ -222,9 +230,9 @@ const make = Effect.gen(function* () {
         instanceId: EXAMPLE_AGENT_INSTANCE_ID,
       });
     }
-    const keptFolder = yield* folders.removeFiles(made.value);
+    const keptFolders = yield* folders.removeFiles(made.value);
     yield* fileSystem.remove(madePath, { force: true });
-    return { projectId: made.value.projectId, keptFolder };
+    return { projectId, keptFolder: keptFolders[0] ?? null, keptFolders };
   }).pipe(failedIn(FOLDER_NAME), one.withPermits(1), Effect.withSpan("SampleProject.remove"));
 
   return SampleProject.of({ status, create: createOne, remove });

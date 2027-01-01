@@ -1599,7 +1599,10 @@ export const layerPlanWsRpc = (session: EnvironmentAuth.AuthenticatedSession) =>
             .pipe(Stream.changesWith((previous, next) => sameJsonValue(previous, next))),
         [WS_METHODS.samplePlan]: samplePlan.make,
         [WS_METHODS.sampleRemove]: () =>
-          samplePlan.remove.pipe(Effect.andThen(sampleProject.remove)),
+          Effect.zipWith(samplePlan.remove, sampleProject.remove, (kept, removed) => ({
+            ...removed,
+            keptFolders: [...(removed.keptFolders ?? []), ...kept],
+          })),
       });
     }),
   );
