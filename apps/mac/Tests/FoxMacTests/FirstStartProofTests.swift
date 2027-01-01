@@ -220,7 +220,14 @@
       #expect(!list.has("Next agent"))
     }
 
-    @Test func installingShowsItsCommandFirstAndCanFail() async throws {
+    @Test func anInstallMakesItsExitStatusReachTheTerminal() throws {
+      let install = try #require(SetupCommand.install("pi"))
+      #expect(install.terminalInput == "exec /bin/bash -o pipefail -c '" + install.text + "'")
+      let signIn = try #require(SetupCommand.login("opencode"))
+      #expect(signIn.terminalInput == signIn.text)
+    }
+
+    @Test func installingShowsItsCommandOnRequestAndCanRetry() async throws {
       let model = AgentSetupModel(server: nil)
       model.agents = [SetupRow(try agent("codex", "Codex", installed: false))]
       var opened = [URL](), ran = [String]()
@@ -231,22 +238,31 @@
       try await page.press("Set up: Codex")
       try await page.press("Installation Instructions")
       #expect(opened.map(\.absoluteString) == ["https://docs.example.com/codex"])
-      try await page.press("Install…")
       let command = try #require(SetupCommand.install("codex")).text
+      try await page.press("Show command")
       #expect(page.has(command) && ran.isEmpty)
-      try await page.press("Cancel")
-      #expect(!page.has(command) && page.has("Install…"))
-      try await page.press("Install…")
-      try await page.press("Run in Terminal")
+      try await page.press("Hide command")
+      #expect(!page.has(command))
+      try await page.press("Install")
       #expect(ran == ["codex: " + command])
       model.failure = "Couldn’t run the command in Fox."
-      try await Task.sleep(for: .milliseconds(60))
-      #expect(page.has("Couldn’t run the command in Fox.") && page.has("Install…"))
+      try await wait("installation error") { page.has("Couldn’t run the command in Fox.") }
       try await page.press("Try again")
-      #expect(model.failure == nil && !page.has("Couldn’t run"))
+      #expect(ran == Array(repeating: "codex: " + command, count: 2))
+      #expect(model.failure == nil)
       model.agents = [SetupRow(try agent("codex", "Codex", version: "1.2.3"))]
-      try await Task.sleep(for: .milliseconds(60))
-      #expect(page.has("1.2.3") && !page.has("Install…"))
+      try await wait("installed version") { page.has("1.2.3") }
+      #expect(!page.has("Show command"))
+    }
+
+    @Test func updatingAnOldAgentExplainsTheSeparateCopy() async throws {
+      let model = AgentSetupModel(server: nil)
+      model.agents = [SetupRow(try agent("codex", "Codex", version: "0.1.0", old: true))]
+      let page = try await draw(model)
+      defer { page.window.close() }
+      try await page.press("Update: Codex")
+      #expect(page.has("Version 0.1.0 on this computer is too old."))
+      #expect(page.has("Installing a newer copy may leave the older one in place."))
     }
 
     @Test func aDeviceCodeNamesTheSettingOfChatGPT() async throws {

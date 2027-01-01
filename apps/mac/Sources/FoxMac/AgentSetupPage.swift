@@ -5,6 +5,13 @@
 
   struct SetupCommand: Equatable {
     let text: String
+    var reportsExit = false
+
+    var terminalInput: String {
+      guard reportsExit else { return text }
+      let quoted = text.replacingOccurrences(of: "'", with: "'\"'\"'")
+      return "exec /bin/bash -o pipefail -c '" + quoted + "'"
+    }
 
     static func install(_ driver: String) -> Self? {
       let command: String?
@@ -23,7 +30,7 @@
       case "github": command = "brew install gh"
       default: command = nil
       }
-      return command.map(Self.init)
+      return command.map { Self(text: $0, reportsExit: true) }
     }
 
     static func login(_ driver: String) -> Self? {
@@ -173,6 +180,8 @@
     @Published var auth: AgentSignIn?
     @Published var device: GitHubSignIn?
     @Published var review: SetupCommand?
+    @Published var showsInstallCommand = false
+    private var lastInstall: String?
     @Published var busy = false
     @Published var showingKey = false
     enum Question { case signOut, removeKey }
@@ -658,6 +667,8 @@
       signInProblem = nil
       focused = nil
       review = nil
+      showsInstallCommand = false
+      lastInstall = nil
       showingKey = false
       confirming = nil
       waysShown = false
@@ -818,9 +829,26 @@
       }
     }
 
+    func install(_ command: SetupCommand, for row: SetupRow) {
+      guard local, !busy else { return }
+      lastInstall = row.id
+      failure = nil
+      showsInstallCommand = false
+      runCommand?(command, row)
+    }
+
+    func retryInstall(_ error: String) -> Bool {
+      guard error == "Couldn’t run the command in Fox.", let row = focused,
+        row.id == lastInstall, let command = SetupCommand.install(row.driver)
+      else { return false }
+      install(command, for: row)
+      return true
+    }
+
     func runReviewedCommand() {
       guard let row = focused, let command = review else { return }
       review = nil
+      lastInstall = nil
       forgetFailure(row)
       runCommand?(command, row)
     }
@@ -982,6 +1010,7 @@
             Label(AgentSignInReasons.text(error), systemImage: "exclamationmark.circle")
             Spacer()
             Button(NativeStrings.text("Try again")) {
+              if model.retryInstall(error) { return }
               model.failure = nil
               if !model.loaded { reload += 1 } else { model.refresh(model.focused) }
             }
@@ -1220,17 +1249,14 @@
             Button(NativeStrings.text("Turn On")) { model.enable(current) }.disabled(model.busy)
           }
           if current.tooOld, model.review == nil {
-            SignInProblem(text: current.oldVersion + " " + NativeStrings.text("Install a newer one"))
+            SignInProblem(text: embedded
+              ? NativeStrings.text("Installing a newer copy may leave the older one in place.")
+              : current.oldVersion + " " + NativeStrings.text("Install a newer one"))
             installControls(current)
           }
           if let command = model.review {
             Text(NativeStrings.text("Fox will run this command in a terminal on this Mac."))
-            Text(verbatim: command.text).font(.system(.body, design: .monospaced))
-              .textSelection(.enabled)
-              .padding(10)
-              .frame(maxWidth: .infinity, alignment: .leading)
-              .background(
-                Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+            commandText(command)
             HStack {
               Button(NativeStrings.text("Run in Terminal")) { model.runReviewedCommand() }.buttonStyle(
                 .borderedProminent)
@@ -1346,14 +1372,36 @@
       }
     }
 
+    private func commandText(_ command: SetupCommand) -> some View {
+      Text(verbatim: command.text).font(.system(.body, design: .monospaced))
+        .textSelection(.enabled)
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+    }
+
     @ViewBuilder private func installControls(_ row: SetupRow) -> some View {
       if model.local, let command = SetupCommand.install(row.driver) {
-        Button(NativeStrings.text("Install…")) { model.review = command }
+        if embedded {
+          ViewThatFits(in: .horizontal) {
+            HStack { installButtons(command, row) }
+            VStack(alignment: .leading) { installButtons(command, row) }
+          }
+          if model.showsInstallCommand { commandText(command) }
+        } else {
+          Button(NativeStrings.text("Install…")) { model.review = command }
+        }
       }
       if let docs = row.docs {
         Button(NativeStrings.text("Installation Instructions")) { model.open(docs.absoluteString) }
       }
       Button(NativeStrings.text("Check Again")) { model.refresh(row) }.disabled(model.busy)
+    }
+    @ViewBuilder private func installButtons(_ command: SetupCommand, _ row: SetupRow) -> some View {
+      Button(NativeStrings.text("Install")) { model.install(command, for: row) }.disabled(model.busy)
+      Button(NativeStrings.text(model.showsInstallCommand ? "Hide command" : "Show command")) {
+        model.showsInstallCommand.toggle()
+      }
     }
   }
 

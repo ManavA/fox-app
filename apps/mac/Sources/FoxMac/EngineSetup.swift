@@ -182,7 +182,14 @@
           }
           self?.watchTerminal(ref, row: row)
           view.connect(session)
-          try await session.write(Data((command.text + "\r").utf8))
+          if command.reportsExit {
+            view.onExit = { [weak self, weak stack] code in
+              guard let self, terminal == ref, code != 0 else { return }
+              model.failure = "Couldn’t run the command in Fox."
+              stack?.installationFailed(style)
+            }
+          }
+          try await session.write(Data((command.terminalInput + "\r").utf8))
         } catch  where !Task.isCancelled {
           guard let self, terminal == ref else { return }
           dismissTerminal()
@@ -362,6 +369,11 @@
       addArrangedSubview(terminal)
       header.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
       terminal.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+    }
+
+    func installationFailed(_ style: Style) {
+      let note = style.softLabel(NativeStrings.text("Couldn’t run the command in Fox."), 12, muted: true)
+      insertArrangedSubview(note, at: 1)
     }
 
     required init(coder: NSCoder) { fatalError() }

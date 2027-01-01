@@ -129,6 +129,16 @@ import Testing
           try await shot("3-agents", agents)
           agents.showAgentPreview(try setups(ready: 0))
           try await shot("3-agents-none", agents)
+          agents.showAgentPreview(try setups(ready: 0)) { model in
+            model.focused = model.agents.first
+            model.showsInstallCommand = true
+          }
+          try await shot("3-install-command", agents)
+          agents.showAgentPreview(try setups(ready: 0)) { model in
+            model.focused = model.agents.first
+            model.failure = "Couldn’t run the command in Fox."
+          }
+          try await shot("3-install-error", agents)
           let more = try page(.agents)
           more.showAgentPreview(try setups(ready: 2), more: true)
           try await shot("3-agents-more", more)
