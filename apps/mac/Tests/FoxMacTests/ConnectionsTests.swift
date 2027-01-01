@@ -388,6 +388,10 @@ import Testing
     app.workspace.permissions = ["settings:write"]
     let settings = Settings(app.workspace)
     settings.frame.size = SettingsWindow.initialSize
+    guard !app.runsInTheAppSandbox else {
+      #expect(!settings.visiblePages.contains(.permissions), "The App Store sandbox cannot control this Mac")
+      return
+    }
     settings.select(.permissions)
     func texts() -> [String] { lookViews(settings).compactMap { ($0 as? NSTextField)?.stringValue } }
     let wanted = local ? "Fox may not use this Mac yet" : "Needs your answer in the desktop app"
