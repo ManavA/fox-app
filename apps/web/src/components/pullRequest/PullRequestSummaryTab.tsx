@@ -66,6 +66,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import {
   PullRequestActorLabel,
   PullRequestCheckStatusIcon,
+  PullRequestCheckReason,
   pullRequestCheckStatusLabel,
   PullRequestLabelChip,
   PullRequestReviewDecisionGlyph,
@@ -96,7 +97,6 @@ import {
   type PullRequestConversationItem,
   type PullRequestFinding,
   changedDescription,
-  pullRequestCheckLink,
 } from "./pullRequestDetail.logic";
 import {
   canEditPullRequestChangeRequest,
@@ -1254,7 +1254,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
             ) => /* oxlint-disable react/no-array-index-key -- Check names and URLs can repeat; these status rows have no local state. */ {
                 const finding = { kind: "check", check } as const;
                 const failing = check.status === "failure" || check.status === "cancelled";
-                const link = pullRequestCheckLink(check, detail.checks);
+                const link = check.url;
                 return (
                   <div
                     key={`${index}:${check.name}:${check.url ?? ""}`}
@@ -1272,12 +1272,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
                       <PullRequestCheckStatusIcon status={check.status} />
                       <span className="min-w-0 flex-1 wrap-anywhere">
                         {check.name}
-                        {check.because ? (
-                          <span className="text-muted-foreground">
-                            {" "}
-                            {gt`because of ${{ checks: check.because.join(", ") }}`}
-                          </span>
-                        ) : null}
+                        <PullRequestCheckReason check={check} updatedAt={detail.updatedAt} />
                       </span>
                       <span className="shrink-0 text-muted-foreground">
                         {pullRequestCheckStatusLabel(check, resolve)}

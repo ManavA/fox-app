@@ -626,6 +626,30 @@ describe("pull request detail decoding", () => {
     });
   });
 
+  it("gives no cause for a job that only started late", () => {
+    const job = (name: string, startedAt: string, completedAt: string) =>
+      inWorkflow({
+        name,
+        workflowName: "CI",
+        workflowId: "W_ci",
+        runNumber: 7,
+        status: "COMPLETED",
+        conclusion: "FAILURE",
+        startedAt: `2026-10-30T10:${startedAt}Z`,
+        completedAt: `2026-10-30T10:${completedAt}Z`,
+      });
+    const causes = (...jobs: ReadonlyArray<ReturnType<typeof job>>) =>
+      detailOf(jobs).checks.flatMap((check) => check.because ?? []);
+    expect(causes(job("lint", "00:00", "00:30"), job("e2e", "02:00", "04:00"))).toEqual([]);
+    expect(
+      causes(
+        job("lint", "00:00", "00:30"),
+        job("format", "02:00", "02:05"),
+        job("test", "00:00", "05:00"),
+      ),
+    ).toEqual([]);
+  });
+
   it("drops a cancelled check whose workflow run was superseded by a newer run on the head", () => {
     const superseded = {
       workflowName: "CI",

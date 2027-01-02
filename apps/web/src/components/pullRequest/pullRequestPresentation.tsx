@@ -27,6 +27,7 @@ import { Children, type CSSProperties, isValidElement, type ReactNode, useState 
 
 import type { MessageResolver } from "~/i18n/messages";
 import { useOpenLink } from "~/browser/useOpenLink";
+import { useDeadlinePassed } from "~/hooks/useDeadline";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 
@@ -284,6 +285,28 @@ export function pullRequestCheckStatusLabel(
   return isWorkflowApprovalCheck(check)
     ? resolve(msg("Awaiting approval"))
     : resolve(CHECK_STATUS_PRESENTATION[check.status].label);
+}
+
+const NEVER_STARTED_MS = 15 * 60_000;
+
+/** Why a check failed or waits, behind its name. A push would have moved `updatedAt`. */
+export function PullRequestCheckReason({
+  check,
+  updatedAt,
+}: {
+  check: Pick<PullRequestCheck, "because" | "unreported">;
+  updatedAt: string | undefined;
+}) {
+  const gt = useGT();
+  const late = useDeadlinePassed(
+    check.unreported && updatedAt ? Date.parse(updatedAt) + NEVER_STARTED_MS : null,
+  );
+  const reason = check.because
+    ? gt`probably because of ${{ checks: check.because.join(", ") }}`
+    : late
+      ? gt`has not started for a long time, and the merge waits for it`
+      : null;
+  return reason && <span className="text-muted-foreground"> {reason}</span>;
 }
 
 export function PullRequestCheckStatusIcon({ status }: { status: PullRequestCheckStatus }) {

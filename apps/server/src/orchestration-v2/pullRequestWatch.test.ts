@@ -1229,7 +1229,7 @@ The guide gains a section called Failed checks.
         exhausted: false,
       },
     });
-    assert.include(text, "  - all-checks, because of test-linux");
+    assert.include(text, "  - all-checks, probably because of test-linux");
     assert.include(text, "conflicts with main in src/a.ts, src/b.ts.");
     assert.include(text, '  - 1234567 "Rename the parser"');
     assert.equal(notification.summary, "#42: checks failed, merge conflict in 2 files");

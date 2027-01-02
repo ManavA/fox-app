@@ -742,7 +742,7 @@ const approvalLines = (
 ];
 
 const failedCheckLine = (check: PullRequestCheck) =>
-  `  - ${check.name}${check.status === "failure" ? "" : ` (${check.status})`}${check.because ? `, because of ${listedNames(check.because)}` : ""}${check.url ? ` ${check.url}` : ""}`;
+  `  - ${check.name}${check.status === "failure" ? "" : ` (${check.status})`}${check.because ? `, probably because of ${listedNames(check.because)}` : ""}${check.url ? ` ${check.url}` : ""}`;
 
 /** A cancelled check never judged the code, so it is told apart from a failed one. */
 function failedCheckLines(

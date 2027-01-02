@@ -126,7 +126,7 @@ export const PullRequestCheck = Schema.Struct({
   placeholder: Schema.optional(Schema.Boolean),
   /** Required, but the host has heard nothing of it on this commit. */
   unreported: Schema.optional(Schema.Boolean),
-  /** Checks of the same run that failed before this one started, so it only repeats them. */
+  /** Failed checks of the same run that this one, its short last job, most likely only repeats. */
   because: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
 });
 export type PullRequestCheck = typeof PullRequestCheck.Type;

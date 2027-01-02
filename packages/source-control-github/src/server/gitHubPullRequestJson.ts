@@ -748,6 +748,7 @@ function isNamelessCheck(raw: CheckFields): boolean {
   return trimmed(raw.name) === null && trimmed(raw.context) === null;
 }
 
+const SUMMARY_JOB_MS = 15_000;
 const PULL_REQUEST_EVENTS = new Set(["pull_request", "pull_request_target"]);
 
 /**
@@ -784,12 +785,24 @@ function toCheckEntries(raw: ReadonlyArray<CheckFields> | null | undefined): Rea
     const key = runOf(check.workflowRun);
     failedByRun.set(key, [...(failedByRun.get(key) ?? []), { name, end: Date.parse(end) }]);
   }
+  /** GitHub does not say which job waits for which. A summary runs last of its run and ends at once. */
   const causesOf = (check: CheckFields) => {
-    const start = realTimestamp(check.startedAt);
-    if (check.workflowRun == null || start === null) return [];
-    return (failedByRun.get(runOf(check.workflowRun)) ?? [])
-      .filter(({ name, end }) => end <= Date.parse(start) && name !== trimmed(check.name))
-      .map(({ name }) => name);
+    const start = Date.parse(realTimestamp(check.startedAt) ?? "");
+    const end = Date.parse(realTimestamp(check.completedAt) ?? "");
+    const run = check.workflowRun;
+    if (run == null || !(end - start <= SUMMARY_JOB_MS)) return [];
+    const isLast = (raw ?? []).every(
+      (other) =>
+        other === check ||
+        other.workflowRun == null ||
+        runOf(other.workflowRun) !== runOf(run) ||
+        Date.parse(realTimestamp(other.completedAt) ?? "") <= start,
+    );
+    return isLast
+      ? (failedByRun.get(runOf(run)) ?? []).flatMap(({ name }) =>
+          name === trimmed(check.name) ? [] : [name],
+        )
+      : [];
   };
   return (raw ?? []).flatMap((check) => {
     const name = trimmed(check.name) ?? trimmed(check.context);

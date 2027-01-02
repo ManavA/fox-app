@@ -1297,15 +1297,6 @@ export const changedDescription = (error: unknown): string | null =>
     ? error.currentBody
     : null;
 
-/** A summary check only repeats a failure, so its link opens the job that failed. */
-export function pullRequestCheckLink(
-  check: PullRequestCheck,
-  checks: ReadonlyArray<PullRequestCheck>,
-): string | null {
-  const behind = checks.find((other) => check.because?.includes(other.name) && other.url !== null);
-  return behind?.url ?? check.url;
-}
-
 export function buildResolveConflictsPrompt(input: {
   readonly number: number;
   readonly url: string;
