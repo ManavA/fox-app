@@ -447,6 +447,30 @@ describe("issue toolkit handlers", () => {
     ),
   );
 
+  it.effect("posts a comment without keys and says which line changed", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const posted = yield* Ref.make<ReadonlyArray<string>>([]);
+        const linear = makeLinearTracker({
+          parseIssueUrl: () => null,
+          comment: ({ body }) => Ref.update(posted, (bodies) => [...bodies, body]),
+        });
+        const harness = yield* makeHarness({
+          trackers: [linear],
+          binding: { tracker: LINEAR, scope: "ENG" },
+          issueOverrides: null,
+        });
+        const comment = (body: string) =>
+          harness.call("comment_on_issue", { projectId: PROJECT_ID, key: "ENG-7", body });
+        expect(yield* comment(`It fails with\nAPI_KEY=sk-${"a1B2".repeat(8)}`)).toMatchObject({
+          changedLines: [2],
+        });
+        expect(yield* comment("Fixed.")).not.toHaveProperty("changedLines");
+        expect(yield* Ref.get(posted)).toEqual(["It fails with\nAPI_KEY=[removed]", "Fixed."]);
+      }),
+    ),
+  );
+
   it.effect("refuses a credential without the issues capability", () =>
     Effect.scoped(
       Effect.gen(function* () {

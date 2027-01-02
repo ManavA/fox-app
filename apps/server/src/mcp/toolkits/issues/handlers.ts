@@ -16,6 +16,7 @@ import * as ThreadIssueService from "../../../orchestration-v2/ThreadIssueServic
 import { endedNote } from "../../../sourceControl/mergedListPage.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import { type CleanText, cleanAgentText } from "./agentText.ts";
 import {
   IssueLinkFailedError,
   IssueProjectNotFoundError,
@@ -261,10 +262,11 @@ const make = Effect.gen(function* () {
     create_issue: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
         const scope = yield* requireProjectScope(input.projectId, { scope: input.scope });
+        const body = cleanAgentText(input.body ?? "");
         const created = yield* issues.create({
           ...scope,
-          title: input.title,
-          body: input.body ?? "",
+          title: cleanAgentText(input.title).text,
+          body: body.text,
           labels: input.labels ?? [],
           assignees: input.assignees ?? [],
         });
@@ -273,14 +275,16 @@ const make = Effect.gen(function* () {
           key: created.key,
           url: created.url,
           displayKey: created.displayKey,
+          ...changed(body),
         };
       }),
     ),
     comment_on_issue: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
         const target = yield* resolveTarget(input);
-        yield* issues.comment({ ...refOf(target), body: input.body, audience: input.audience });
-        return identityOf(target);
+        const body = cleanAgentText(input.body);
+        yield* issues.comment({ ...refOf(target), body: body.text, audience: input.audience });
+        return { ...identityOf(target), ...changed(body) };
       }),
     ),
     set_issue_state: McpToolAccess.writesWithCapability((input) =>
@@ -347,5 +351,7 @@ const make = Effect.gen(function* () {
     ),
   } satisfies McpToolAccess.Handlers<typeof IssuesToolkit.tools>;
 });
+
+const changed = ({ changedLines }: CleanText) => (changedLines.length > 0 ? { changedLines } : {});
 
 export const layer = McpToolAccess.toLayer(IssuesToolkit, make);

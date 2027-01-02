@@ -201,13 +201,26 @@ export const ReadIssueResult = Schema.Struct({
 });
 export type ReadIssueResult = typeof ReadIssueResult.Type;
 
+const ChangedLines = Schema.optional(
+  Schema.Array(Schema.Int).annotate({
+    description:
+      "Lines of your body that Fox posted differently: a key became [removed], a home folder became ~.",
+  }),
+);
+
 export const CreateIssueResult = Schema.Struct({
   ...IssueIdentity,
   displayKey: Schema.String,
+  changedLines: ChangedLines,
 });
 export type CreateIssueResult = typeof CreateIssueResult.Type;
 
 export const IssueWriteResult = Schema.Struct({ ...IssueIdentityAfterWrite });
+
+export const IssueTextResult = Schema.Struct({
+  ...IssueWriteResult.fields,
+  changedLines: ChangedLines,
+});
 
 export const ThreadIssueEntry = Schema.Struct({
   ...IssueIdentity,
@@ -318,7 +331,7 @@ const CommentOnIssueTool = Tool.make("comment_on_issue", {
       }),
     ),
   }),
-  success: IssueWriteResult,
+  success: IssueTextResult,
   failure: IssueToolError,
   dependencies,
 })
