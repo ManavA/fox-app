@@ -15,7 +15,7 @@ import { DesktopUpdateTiming } from "./DesktopUpdateTiming";
 import { downloadLocalUpdate, installLocalUpdate } from "./sidebar/SidebarUpdatePill";
 import { SidebarUpdateReleaseNotes } from "./sidebar/SidebarUpdateReleaseNotes";
 import { Button } from "./ui/button";
-import { switchDesktopNow } from "./WaitingUpdate";
+import { switchDesktopNow, WaitingUpdateText } from "./WaitingUpdate";
 
 /** A day after Fox offered a new version, the update no longer waits for the person. */
 export function MandatoryUpdateNotice() {
@@ -46,7 +46,9 @@ function MandatoryUpdateCard({
     if (state.waiting?.target === "app") return switchDesktopNow(bridge, state.waiting.blockers);
     const version =
       state.downloadedVersion ?? (await downloadLocalUpdate(bridge, { notifyDownloaded: false }));
-    if (version !== null) await installLocalUpdate(bridge, version);
+    if (version === null || (await installLocalUpdate(bridge, version))) return;
+    const { waiting } = await bridge.getUpdateState();
+    if (waiting?.target === "app") await switchDesktopNow(bridge, waiting.blockers);
   };
   return (
     <aside
@@ -134,7 +136,8 @@ function UpdateProgress({
   const messages = useMessages();
   const waits = useDeadlinePassed(schedule.countdownUntil ?? null);
   if (manual) return <>{messages(manualUpdateGuidance)}</>;
-  if (failed) return <>{gt`${{ problem: state.message }} Fox tries again by itself.`}</>;
+  const problem = failed ? gt`${{ problem: state.message }} Fox tries again by itself.` : null;
+  if (problem !== null && schedule.countdownUntil === undefined) return <>{problem}</>;
   if (state.status !== "downloaded") {
     return (
       <>
@@ -152,7 +155,11 @@ function UpdateProgress({
   if (schedule.countdownUntil === undefined) return <>{gt`Preparing to install`}</>;
   return (
     <>
+      {problem === null ? null : <span className="block">{problem}</span>}
       <DesktopUpdateTiming schedule={schedule} />
+      {state.waiting?.target === "app" && !(waits && schedule.blockers?.length) ? (
+        <WaitingUpdateText waiting={state.waiting} />
+      ) : null}
       {waits && schedule.blockers?.length && schedule.endsWorkAt !== undefined ? (
         <EndOfWork at={schedule.endsWorkAt} />
       ) : null}

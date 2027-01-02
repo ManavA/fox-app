@@ -114,6 +114,7 @@ const AutoInstallRecord = Schema.fromJsonString(
     availableAt: Schema.Finite,
     waited: Schema.optionalKey(Schema.Finite),
     withdrawn: Schema.optionalKey(Schema.Boolean),
+    feed: Schema.optionalKey(Schema.String),
     installAttempts: Schema.optionalKey(Schema.Finite),
     retryInstallAt: Schema.optionalKey(Schema.Finite),
     requiredOfferedAt: Schema.optionalKey(Schema.Finite),
@@ -607,6 +608,7 @@ export const make = Effect.gen(function* () {
   );
   let rolloutBucket = 100;
   let autoInstallRecord: AutoInstallRecord | undefined;
+  let currentFeed: string | undefined;
   let automaticUpdatesChanged = false;
   let updatedVersion: string | undefined;
   let rejectedVersion: string | undefined;
@@ -916,7 +918,8 @@ export const make = Effect.gen(function* () {
       policy.feedUrl === undefined &&
       (yield* desktopSettings.get).betaUpdates === true;
     const allowsPrerelease = channel === "nightly" || followsBeta;
-    yield* electronUpdater.setChannel(followsBeta ? "beta" : channel);
+    currentFeed = followsBeta ? "beta" : channel;
+    yield* electronUpdater.setChannel(currentFeed);
     yield* electronUpdater.setAllowPrerelease(allowsPrerelease);
     // An older build can lack migrations this one ran. Only checks for a track switch may offer
     // one.
@@ -1743,6 +1746,11 @@ export const make = Effect.gen(function* () {
           now: install(),
         })
         .pipe(Effect.forkIn(serviceScope, { startImmediately: true }));
+      // The caller asks the person about the work that the returned state names.
+      yield* SubscriptionRef.changes(waitingSwitch.state).pipe(
+        Stream.filter(Option.exists(({ target }) => target === "app")),
+        Stream.runHead,
+      );
     }
     return { accepted: true, completed: false, failed: false, state: yield* getState };
   });
@@ -2132,6 +2140,7 @@ export const make = Effect.gen(function* () {
           const newlyRequired = required && requiredOfferedAt === undefined;
           const record = {
             ...schedule,
+            ...(currentFeed === undefined ? {} : { feed: currentFeed }),
             ...(required ? { requiredOfferedAt: requiredOfferedAt ?? now } : {}),
             ...(newlyRequired || postponeUntil === undefined ? {} : { postponeUntil }),
             ...(newlyRequired || countdownAt === undefined ? {} : { countdownAt }),
@@ -2201,7 +2210,11 @@ export const make = Effect.gen(function* () {
   const handleUpdateNotAvailable = Effect.gen(function* () {
     const checkedAt = yield* currentIsoTimestamp;
     const state = yield* Ref.get(updateStateRef);
-    if (autoInstallRecord !== undefined) {
+    // Only the feed that made the offer can withdraw it.
+    if (
+      autoInstallRecord !== undefined &&
+      (autoInstallRecord.feed ?? currentFeed) === currentFeed
+    ) {
       autoInstallRecord = { ...autoInstallRecord, withdrawn: true };
       yield* saveAutoInstall(autoInstallRecord.version);
     }

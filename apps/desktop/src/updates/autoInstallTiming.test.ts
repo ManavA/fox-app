@@ -502,6 +502,45 @@ describe("when an update installs by itself", () => {
     );
   });
 
+  it.effect("a day after the first beta, also when betas were off in between", () => {
+    const { harness, offer, offerOf, start, schedule, run } = makeComputer();
+    return run(
+      Effect.gen(function* () {
+        const updates = yield* start;
+        yield* updates.setPreferences({ beta: true });
+        yield* offerOf("1.2.4-beta.8");
+        yield* TestClock.adjust(23 * HOUR);
+        yield* updates.setPreferences({ beta: false });
+        harness.emit("update-not-available", {});
+        yield* flushCallbacks;
+        yield* updates.setPreferences({ beta: true });
+        yield* offerOf("1.2.4-beta.9");
+        yield* TestClock.adjust(HOUR + 5_000);
+        assert.isTrue((yield* schedule)?.mandatory);
+
+        harness.emit("update-not-available", {});
+        yield* flushCallbacks;
+        yield* offer;
+        yield* TestClock.adjust(HOUR);
+        assert.isUndefined((yield* schedule)?.mandatory);
+      }),
+    );
+  });
+
+  it.effect("not at once when the person asks during work, but says what it waits for", () => {
+    const { computer, offer, download, start, run } = makeComputer();
+    return run(
+      Effect.gen(function* () {
+        const updates = yield* start;
+        yield* offer;
+        yield* download;
+        computer.working = true;
+        const { state } = yield* updates.install;
+        assert.deepEqual(state.waiting?.blockers, [{ kind: "chat", title: "Work" }]);
+      }),
+    );
+  });
+
   it.effect("not while the release is gone from the feed", () => {
     const { harness, offer, download, start, schedule, run } = makeComputer();
     return run(

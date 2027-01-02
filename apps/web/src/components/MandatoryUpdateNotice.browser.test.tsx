@@ -122,6 +122,54 @@ it("says what went wrong and offers the release page", async () => {
   );
 });
 
+it("counts down to the next try and still says what went wrong", async () => {
+  await using screen = await show({ errorContext: "install", message: "No space left." });
+  await expect.element(screen.getByText(/No space left./)).toBeVisible();
+  await expect.element(screen.getByText("Installing in 7 min")).toBeVisible();
+});
+
+it("asks at the first click whether to stop the work", async () => {
+  const blockers = [{ kind: "chat", title: "Fix login", since: NOW.toISOString() }];
+  const waiting = {
+    ...ready,
+    waiting: { target: "app", since: NOW.toISOString(), blockers },
+  } as DesktopUpdateState;
+  let state = ready;
+  const installUpdate = async () => ({
+    accepted: true,
+    completed: false,
+    state: (state = waiting),
+  });
+  const switchNow = vi.fn(async () => undefined);
+  await using screen = await show(
+    {},
+    { installUpdate, switchNow, getUpdateState: async () => state },
+  );
+  const { confirmDialogsFor } = await import("../confirmDialog");
+  const dialogs = confirmDialogsFor(window);
+  using stack = new DisposableStack();
+  stack.defer(dialogs.subscribe(() => undefined));
+  await screen.getByRole("button", { name: "Update now" }).click();
+  await expect
+    .poll(() => dialogs.read())
+    .toMatchObject({ status: "confirming", message: "Update now? This stops Fix login." });
+  expect(switchNow).not.toHaveBeenCalled();
+  dialogs.respond(dialogs.read(), true);
+  await expect.poll(() => switchNow.mock.calls.length).toBe(1);
+});
+
+it("says what it waits for after the person chose to keep the work", async () => {
+  await using screen = await show({
+    waiting: {
+      target: "app",
+      since: NOW.toISOString(),
+      blockers: [{ kind: "chat", title: "Fix login", since: NOW.toISOString() }],
+    } as never,
+  });
+  await expect.element(screen.getByText("Installing in 7 min")).toBeVisible();
+  await expect.element(screen.getByText(/Waits for: Fix login/)).toBeVisible();
+});
+
 it("closes for an hour where Fox cannot install the update itself", async () => {
   const manual = { enabled: false, status: "manual", downloadedVersion: null } as const;
   const setUpdatePreferences = vi.fn(async () => undefined);
