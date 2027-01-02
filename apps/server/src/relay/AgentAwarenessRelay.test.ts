@@ -862,6 +862,27 @@ describe("AgentAwarenessRelay", () => {
     }),
   );
 
+  it.effect("publishes nothing of a muted chat", () =>
+    Effect.gen(function* () {
+      const { relay, currentShell, publications } = yield* makeTestRelay();
+      yield* Ref.set(
+        currentShell,
+        shell({
+          muted: true,
+          status: "completed",
+          latestRunCompletedAt: DateTime.makeUnsafe(NOW),
+        }),
+      );
+      yield* relay.publishThread(THREAD_ID);
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      assert.deepEqual(
+        publications.flatMap(({ state }) => (state === null ? [] : [state.phase])),
+        [],
+      );
+    }),
+  );
+
   it.effect("still publishes a completion when the thread settles during the hold", () =>
     Effect.gen(function* () {
       const { relay, currentShell, publications } = yield* makeTestRelay();

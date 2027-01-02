@@ -3,6 +3,7 @@ import type { AgentAwarenessThread } from "../orchestration-v2/ProjectionStore.t
 import { ThreadId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   isListedThreadLineage,
+  mutedWith,
   type OrchestrationV2DomainEvent,
 } from "@t3tools/contracts/orchestrationV2";
 import type { Project } from "@t3tools/contracts/project";
@@ -743,7 +744,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
       return;
     }
     const thread =
-      threadShell === null || threadShell.archivedAt !== null
+      threadShell === null || threadShell.archivedAt !== null || (yield* isMuted(threadShell))
         ? Option.none<AgentAwarenessThread>()
         : Option.some(threadShell);
     const project = Option.isSome(thread)
@@ -936,6 +937,18 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     threads
       .getAgentAwarenessSnapshot(threadId)
       .pipe(Effect.map((snapshot) => snapshot.threads[0] ?? null));
+
+  const isMuted = Effect.fnUntraced(function* (from: AgentAwarenessThread) {
+    const seen = new Set<ThreadId>();
+    let thread: AgentAwarenessThread | null = from;
+    while (thread !== null && !seen.has(thread.id)) {
+      if (thread.muted === true) return true;
+      seen.add(thread.id);
+      const above: ThreadId | null = mutedWith(thread);
+      thread = above === null ? null : yield* readAwarenessThread(above);
+    }
+    return false;
+  });
 
   // The subagent helpers below are untraced: they run per event inside
   // publishThreadUnsafe, whose span already covers them.

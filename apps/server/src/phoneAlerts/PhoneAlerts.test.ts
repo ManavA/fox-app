@@ -2,6 +2,7 @@ import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
+  EnvironmentId,
   EventId,
   MessageId,
   NodeId,
@@ -427,7 +428,12 @@ describe("PhoneAlerts", () => {
       });
       let changes = 0;
       const change = (
-        type: "thread.archived" | "thread.snoozed" | "thread.unarchived" | "thread.unsnoozed",
+        type:
+          | "thread.archived"
+          | "thread.snoozed"
+          | "thread.unarchived"
+          | "thread.unsnoozed"
+          | "thread.metadata-updated",
         payload: Partial<OrchestrationV2AppThread> = {},
       ) =>
         store({
@@ -450,6 +456,17 @@ describe("PhoneAlerts", () => {
       });
       yield* silent("the chat is snoozed", settled());
       yield* change("thread.unsnoozed");
+      yield* change("thread.metadata-updated", { muted: true });
+      yield* silent("the chat is muted", settled());
+      const worker = ThreadId.make("thread-worker");
+      yield* finishedChat(worker, {
+        delegatedFrom: { environmentId: EnvironmentId.make("here"), threadId: CHAT, title: "Chat" },
+      });
+      yield* silent("the chat that gave it the work is muted", {
+        ...settled("completed", worker),
+        isSubagentChild: false,
+      });
+      yield* change("thread.metadata-updated");
       yield* alerts.setOptions({ ...OPTIONS, onlyWhenNeeded: true });
       yield* silent("only what needs the person", settled());
       yield* alerts.setOptions({ ...OPTIONS, chats: "pinned" });

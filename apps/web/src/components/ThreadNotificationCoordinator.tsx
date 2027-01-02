@@ -1,5 +1,5 @@
 import { describeRequestKind } from "@t3tools/client-runtime/state/thread-requests";
-import { workspaceNotificationsMuted } from "../workspace/workspaceTabPreferences";
+import { shareLocalMutes, workspaceNotificationsMuted } from "../workspace/workspaceTabPreferences";
 import {
   attentionItemsAtom,
   chatNeedsAtom,
@@ -181,6 +181,7 @@ export function startThreadNotifications(
   const macDesktop = window.desktopBridge?.getClientPlatform() === "darwin";
   let attentionCount: number | null = null;
   const watched = new Map<EnvironmentId, WatchedEnvironment>();
+  const sharedMutes = new Set<string>();
   let notificationSequence = 0;
   let scopedProjectKeys: ReadonlySet<string> | null = null;
   const inProjectScope = (environmentId: EnvironmentId, thread: EnvironmentThreadShell) =>
@@ -696,10 +697,11 @@ export function startThreadNotifications(
     kind: AttentionAlertKind,
   ) =>
     !watched.get(environmentId)?.reconnecting &&
-    !workspaceNotificationsMuted({ environmentId, threadId: state.thread.id }, undefined, (id) => {
-      const lineage = watched.get(environmentId)?.previous.get(id)?.raw.lineage;
-      return lineage?.relationshipToParent === "subagent" ? lineage.parentThreadId : undefined;
-    }) &&
+    !workspaceNotificationsMuted(
+      { environmentId, threadId: state.thread.id },
+      undefined,
+      (id) => watched.get(environmentId)?.previous.get(id)?.raw,
+    ) &&
     state.thread.archivedAt === null &&
     (kind === "done"
       ? state.settled
@@ -717,6 +719,17 @@ export function startThreadNotifications(
     threads: ReadonlyArray<OrchestrationV2ThreadShell>,
     hadLiveSnapshot: boolean,
   ) => {
+    if (readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
+      shareLocalMutes(environmentId, threads, (threadId) => {
+        const key = threadKey({ environmentId, threadId });
+        if (sharedMutes.has(key)) return;
+        sharedMutes.add(key);
+        void runAtomCommand(registry, threadEnvironment.updateMetadata, {
+          environmentId,
+          input: { threadId, muted: true },
+        });
+      });
+    }
     const previous = entry.previous;
     const next = new Map<ThreadId, NotificationState>();
     const rolledUpRequests = registry.get(

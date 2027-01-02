@@ -6,12 +6,8 @@ import {
   workspaceTabCommandLabels,
   workspaceTabMenuLabels,
 } from "../workspace/workspaceTabCommands";
-import {
-  WORKSPACE_MUTED_KEY,
-  workspaceTargetKey,
-  workspaceTargetKeys,
-} from "../workspace/workspaceTabPreferences";
-import { useLocalStorage } from "../hooks/useLocalStorage";
+import { workspaceTargetKey } from "../workspace/workspaceTabPreferences";
+import { useMutedTargets } from "../workspace/mutedChats";
 import { AGENT_TERMINAL_ID } from "@t3tools/contracts/terminal";
 import { useCommandPaletteAsk } from "./ask/useCommandPaletteAsk";
 import { useAskStart } from "./ask/useAskStart";
@@ -2760,7 +2756,7 @@ function OpenCommandPaletteDialog(props: {
   actionItems.push(...useCommandPaletteEverydayItems(runAfterCommandPalette));
   const wordedActionItems = actionItems.map((item) => withEverydayWords(item, item.value));
 
-  const [mutedWorkspaceTabs] = useLocalStorage(WORKSPACE_MUTED_KEY, [], workspaceTargetKeys);
+  const mutedWorkspaceTabs = useMutedTargets();
   const activeWorkspaceSpace = workspaceLayout.spaces.find(
     ({ project }) => scopedProjectKey(project) === workspaceLayout.activeSpace,
   );

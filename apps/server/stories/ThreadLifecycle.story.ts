@@ -137,6 +137,21 @@ describe("Spec: Thread Lifecycle (Settle and Archive)", () => {
     );
   });
 
+  it.effect("keeps a mute on the chat for every device and leaves its place in the list", () => {
+    const story = Story.make({ name: "lifecycle-mute" });
+    const t1 = Thread.ref("mute");
+    return story(
+      Story.when(Thread.create(t1)),
+      Story.when(Thread.updateMetadata(t1, { muted: true })),
+      Story.projection(t1, (p) => {
+        assert.isTrue(threadShellFromProjection(p).muted);
+        assert.deepEqual(p.thread.updatedAt, p.thread.createdAt);
+      }),
+      Story.when(Thread.updateMetadata(t1, { muted: false })),
+      Story.projection(t1, (p) => assert.isUndefined(threadShellFromProjection(p).muted)),
+    );
+  });
+
   it.effect("unsettles a settled native child when the parent resumes its task", () => {
     const story = Story.make({ name: "lifecycle-native-child-resume" });
     const parent = Thread.ref("native-resume-parent");
