@@ -90,6 +90,9 @@ export interface FailedTurnRetry {
   /** The agent had the message; otherwise it gets the message again. */
   readonly continues: boolean;
   readonly disabled: boolean;
+  readonly losesAttachments: boolean;
+  /** Set while the server waits to try the turn again by itself. */
+  readonly stopWaiting: (() => void) | null;
   readonly run: () => void;
 }
 
@@ -144,6 +147,7 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
               }
             />
           )}
+          {retry?.losesAttachments ? <p>{gt`Add the attachments again.`}</p> : null}
         </AlertDescription>
         {(chatGptLimit || retry || onDismiss) && (
           <AlertAction>
@@ -157,6 +161,16 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
             {retry ? (
               <Button variant="outline" size="xs" disabled={retry.disabled} onClick={retry.run}>
                 {retry.continues ? gt`Continue` : gt`Send again`}
+              </Button>
+            ) : null}
+            {retry?.stopWaiting ? (
+              <Button
+                variant="ghost"
+                size="xs"
+                disabled={retry.disabled}
+                onClick={retry.stopWaiting}
+              >
+                {gt`Stop trying`}
               </Button>
             ) : null}
             {onDismiss ? (

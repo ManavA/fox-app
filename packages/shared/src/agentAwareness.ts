@@ -174,8 +174,8 @@ export function projectThreadAwarenessV2(
   if (sideChat && phase !== "completed" && phase !== "failed") return null;
   // A stopped run, or a scheduled check that said nothing, has no result to announce.
   if (
-    phase === "completed" &&
-    (thread.latestRunStopRequested === true || thread.latestRunQuiet === true)
+    ((phase === "completed" || phase === "failed") && thread.latestRunStopRequested === true) ||
+    (phase === "completed" && thread.latestRunQuiet === true)
   ) {
     return null;
   }

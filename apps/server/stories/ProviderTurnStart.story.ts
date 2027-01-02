@@ -12,6 +12,12 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
 
+const OVERLOADED = {
+  message: "Overloaded",
+  class: "provider_error",
+  code: "serverOverloaded",
+} as const;
+
 describe("Spec: Provider turn startup", () => {
   const story = Story.make({
     name: "provider-turn-start",
@@ -88,6 +94,55 @@ describe("Spec: Provider turn startup", () => {
       Story.turnStarts(thread, /may have finished/),
       Story.emit(Provider.turnCompleted(thread)),
       Story.turnStarts(thread, "Then this"),
+    );
+  });
+
+  it.effect.each([
+    "API Error: Unable to connect to API (ConnectionRefused)",
+    "API Error: Unable to connect to API (ECONNRESET)",
+    "API Error: Can't reach the API server (EAI_AGAIN)",
+    "API Error: No response from API",
+    "API Error: Server error mid-response. The response above may be incomplete.",
+  ])("tries again after a lost connection: %s", (message) => {
+    const thread = Thread.ref("outage-connection");
+    return story(
+      Story.runningTurn(thread, "Original request"),
+      Story.emit(
+        Provider.turnFailed(thread, { message, class: "provider_error", code: "api_error" }),
+      ),
+      Story.advance("61 seconds"),
+      Story.turnStarts(thread, /may have finished/),
+    );
+  });
+
+  it.effect("tries again with the model that the person chose while waiting", () => {
+    const thread = Thread.ref("outage-model");
+    return story(
+      Story.runningTurn(thread, "Original request"),
+      Story.emit(Provider.turnFailed(thread, OVERLOADED)),
+      Story.when(
+        Thread.setModel(thread, {
+          instanceId: ProviderInstanceId.make("codex"),
+          model: "another-model",
+        }),
+      ),
+      Story.advance("61 seconds"),
+      Story.call(Provider.startTurn, { threadId: thread, model: "another-model" }),
+      Story.succeed(Provider.startTurn),
+      Story.emit(Provider.turnRunning(thread)),
+      Story.runs(thread, ["failed", "running"]),
+    );
+  });
+
+  it.effect("stops waiting for the service when the person presses Stop", () => {
+    const thread = Thread.ref("outage-stop");
+    return story(
+      Story.runningTurn(thread, "Original request"),
+      Story.when(Thread.queue(thread, "Then this")),
+      Story.emit(Provider.turnFailed(thread, OVERLOADED)),
+      Story.when(Thread.stop(thread)),
+      Story.advance("2 minutes"),
+      Story.runs(thread, ["failed", "queued:held"]),
     );
   });
 

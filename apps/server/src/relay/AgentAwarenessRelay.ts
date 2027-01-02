@@ -54,6 +54,7 @@ import {
 } from "../cloud/config.ts";
 import { EnvironmentSigningKey } from "../cloud/environmentKeys.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { awaitsOutageRetry } from "../orchestration-v2/providerOutage.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -457,7 +458,7 @@ export function resolveAgentAwarenessRelayActiveThreadIds(input: {
 export interface AgentAwarenessSource {
   readonly threads: Pick<
     ThreadManagement.ThreadManagementService["Service"],
-    "getAgentAwarenessSnapshot" | "streamReactorEvents"
+    "getAgentAwarenessSnapshot" | "getThreadRecords" | "streamReactorEvents"
   >;
   readonly projects: Pick<ProjectService.ProjectService["Service"], "getById" | "snapshot">;
 }
@@ -743,10 +744,19 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
       heldCompletions.delete(threadId);
       return;
     }
+    const waitsForService =
+      threadShell?.status === "failed" &&
+      awaitsOutageRetry(
+        yield* threads.getThreadRecords(threadId, ["runs", "turnItems"], {
+          turnItemTypes: ["error", "run_interrupt_request"],
+        }),
+      );
     const thread =
       threadShell === null || threadShell.archivedAt !== null || (yield* isMuted(threadShell))
         ? Option.none<AgentAwarenessThread>()
-        : Option.some(threadShell);
+        : Option.some<AgentAwarenessThread>(
+            waitsForService ? { ...threadShell, activityRunStatus: "waiting" } : threadShell,
+          );
     const project = Option.isSome(thread)
       ? yield* projects.getById(thread.value.projectId)
       : Option.none<Project>();

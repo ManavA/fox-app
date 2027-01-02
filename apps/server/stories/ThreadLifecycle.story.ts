@@ -350,7 +350,7 @@ describe("Spec: Thread Lifecycle (Settle and Archive)", () => {
     );
   });
 
-  it.effect("rejects archiving an idle parent until its delegated child completes", () => {
+  it.effect("archives a parent at once and stops its delegated child", () => {
     const story = Story.make({ name: "lifecycle-archive-delegated-parent" });
     const parent = Thread.ref("archive-parent");
     const child = Thread.ref("archive-child");
@@ -363,22 +363,13 @@ describe("Spec: Thread Lifecycle (Settle and Archive)", () => {
       Story.emit(Provider.turnCompleted(parent)),
 
       Story.when(Thread.archive(parent)),
-      Story.rejected("OrchestratorDispatchError", /has running delegated tasks/),
-      Story.projection(parent, (p) => {
-        assert.isNull(p.thread.archivedAt);
-      }),
-
-      Story.emit(Provider.assistantMessage(child, "Done")),
-      Story.emit(Provider.turnCompleted(child)),
-      Story.call(Provider.startTurn, { threadId: parent, text: /Done/ }),
-      Story.succeed(Provider.startTurn),
-      Story.emit(Provider.turnRunning(parent)),
-      Story.emit(Provider.turnCompleted(parent)),
-      Story.when(Thread.archive(parent)),
       Story.call(Provider.unloadThread, { threadId: parent }),
       Story.succeed(Provider.unloadThread),
+      Story.turnInterrupts(child),
+      Story.runs(child, ["interrupted"]),
       Story.projection(parent, (p) => {
         assert.isNotNull(p.thread.archivedAt);
+        assert.lengthOf(p.runs, 1);
       }),
     );
   });

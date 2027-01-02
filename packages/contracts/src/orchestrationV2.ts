@@ -808,6 +808,8 @@ export const OUTAGE_RETRY_MINUTES = [1, 3, 10, 30, 60] as const;
 /** Clients show this translated. */
 export const outageRetryNotice = (attempt: number) =>
   `The agent's service does not answer. Fox tries again in ${OUTAGE_RETRY_MINUTES[attempt - 1]} min (${attempt} of ${OUTAGE_RETRY_MINUTES.length}).`;
+export const isOutageRetryNotice = (message: string) =>
+  OUTAGE_RETRY_MINUTES.some((_, i) => message === outageRetryNotice(i + 1));
 /** The same for a chat that waited for the person when an update took the gap between turns. */
 export const UPDATE_CLOSED_REQUEST_NOTICE =
   "An update ended this turn and closed its request. The agent can ask again when the chat goes on.";

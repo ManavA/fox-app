@@ -20,6 +20,7 @@ import { PROVIDER_DISPLAY_NAMES, type ProviderOptionDescriptor } from "@t3tools/
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   isOrchestrationV2WorkActive,
+  isOutageRetryNotice,
   isProviderNativeSubagentThread,
   latestProviderTurnForAttempt,
   ORCHESTRATION_V2_BACKGROUND_WORK_RUNNING_CODE,
@@ -512,6 +513,17 @@ export function deriveFailedTurn(
     undefined
     ? { action: "continue" }
     : { action: "resend" };
+}
+
+/** Whether the server will try the failed turn again once the agent's service answers. */
+export function deriveOutageWait(projection: Pick<ThreadStructure, "runs" | "turnItems">): boolean {
+  const run = latestExecutedRun(projection.runs);
+  if (run?.status !== "failed") return false;
+  const items = projection.turnItems.filter((item) => item.runId === run.id);
+  return (
+    items.some((item) => item.type === "system_notice" && isOutageRetryNotice(item.message)) &&
+    !items.some((item) => item.type === "run_interrupt_request")
+  );
 }
 
 /** An agent that cannot reopen its conversation can only get the message again. */

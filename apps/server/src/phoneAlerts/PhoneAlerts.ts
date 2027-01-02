@@ -34,6 +34,7 @@ import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as MilestoneHub from "../milestones/MilestoneHub.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { awaitsOutageRetry } from "../orchestration-v2/providerOutage.ts";
 import { forkParked } from "../serverActivation.ts";
 import { WATCH_FOUND, WATCH_PAGE } from "../workflows/watchPage.ts";
 import * as PhoneAddress from "./PhoneAddress.ts";
@@ -522,6 +523,10 @@ const make = Effect.gen(function* () {
       return undefined;
     }
     if (event.outcome === "failed" && thread.status === "failed") {
+      const records = yield* projections.getThreadRecords(thread.id, ["runs", "turnItems"], {
+        turnItemTypes: ["error", "run_interrupt_request"],
+      });
+      if (awaitsOutageRetry(records)) return undefined;
       const limited = thread.lastErrorClass === "usage_limit";
       return alert(limited ? "limited" : "failed", thread.lastError ?? undefined);
     }

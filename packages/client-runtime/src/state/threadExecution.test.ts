@@ -10,6 +10,7 @@ import {
   RuntimeRequestId,
 } from "@t3tools/contracts/baseSchemas";
 import {
+  outageRetryNotice,
   WORKSPACE_MISSING_ERROR_CODE,
   type OrchestrationV2RunStatus,
   type OrchestrationV2RuntimeRequest,
@@ -30,6 +31,7 @@ import {
   deriveLatestThreadRun,
   deriveResumableRunId,
   deriveFailedTurn,
+  deriveOutageWait,
   deriveRestartStop,
   deriveThreadActivityRun,
   deriveThreadRuntime,
@@ -225,6 +227,18 @@ describe("thread execution presentation", () => {
         : { action: delivered ? "continue" : "resend" },
     );
     expect(deriveFailedTurn(afterRestart)).toBeNull();
+  });
+
+  it("waits for the agent's service until a stop or a later turn", () => {
+    const failed = { ...run("failed", 1, "failed"), rootNodeId: NodeId.make("root") };
+    const notice = { runId: failed.id, type: "system_notice", message: outageRetryNotice(3) };
+    const request = { runId: failed.id, type: "run_interrupt_request", status: "completed" };
+    const waits = (runs: ReadonlyArray<object>, turnItems: ReadonlyArray<object>) =>
+      deriveOutageWait({ ...v2Projection, runs, turnItems } as never);
+    expect(waits([failed], [notice])).toBe(true);
+    expect(waits([failed], [])).toBe(false);
+    expect(waits([failed], [notice, request])).toBe(false);
+    expect(waits([failed, run("next", 2, "running")], [notice])).toBe(false);
   });
 
   it("keeps a subscription limit visible while later messages stay queued", () => {

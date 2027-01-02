@@ -6203,14 +6203,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             },
           )
         : undefined;
-    if (archive && hasRunningDelegatedTasks(archive.subagents)) {
-      if (origin === "side-chat") return;
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: `Chat ${command.threadId} has running delegated tasks. Wait for them or cancel them before archiving.`,
-      });
-    }
+    const stopsDelegatedTasks =
+      archive !== undefined && hasRunningDelegatedTasks(archive.subagents);
+    if (stopsDelegatedTasks && origin === "side-chat") return;
     if (command.type === "thread.unarchive" && thread.archivedAt === null) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
@@ -7839,6 +7834,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           threadId: command.threadId,
           request: { type: "terminal.cleanup" },
         } satisfies PendingOrchestrationEffectV2,
+        ...(stopsDelegatedTasks
+          ? [
+              delegatedTasksStopEffect({
+                commandId: command.commandId,
+                threadId: command.threadId,
+                reason: "Chat archived.",
+              }),
+            ]
+          : []),
       ]);
     }
     return abandonedEffects;

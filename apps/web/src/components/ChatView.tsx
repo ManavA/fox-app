@@ -4148,12 +4148,15 @@ export default function ChatView(props: ChatViewProps) {
     composerRef.current?.resetCursorState({ prompt: next, cursor: next.length });
     focusComposerStable();
   });
+  const stopWaitingStable = useStableCallback(() => void interruptSentTurn(threadId));
   const failedTurnRetry =
     failedTurn === null || !canOperateThread || !threadErrorIsServerRuntimeError || inAgentTerminal
       ? null
       : {
           continues: failedTurn.action === "continue",
           disabled: isResuming || isSendBusy || threadDetailLoading || activeEnvironmentUnavailable,
+          losesAttachments: failedTurn.action === "send-again" && failedTurn.hasAttachments,
+          stopWaiting: serverRunState?.waitsForService === true ? stopWaitingStable : null,
           run: () =>
             failedTurn.action === "send-again"
               ? sendAgainStable(failedTurn.text)

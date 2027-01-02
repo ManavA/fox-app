@@ -8,6 +8,7 @@ import {
   deriveProviderSubagentStatus,
   deriveResumableRunId,
   deriveFailedTurn,
+  deriveOutageWait,
   deriveRestartStop,
   deriveRunlessWorkStartedAt,
   deriveThreadActivityRun,
@@ -41,6 +42,7 @@ function deriveRunState(structure: ThreadStructure | null, providers: ProviderDr
     resumableRunId: deriveResumableRunId(structure, runtime),
     restartStop: deriveRestartStop(structure),
     failedTurn: deriveFailedTurn(structure),
+    waitsForService: deriveOutageWait(structure),
   };
 }
 
