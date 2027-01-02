@@ -190,6 +190,34 @@ const make = Effect.gen(function* () {
         .pipe(Effect.orDie);
       yield* announce;
     }),
+    /** Fox itself set Supervised here, and nobody saved the Bot's page since. */
+    isForcedSupervised: Effect.fn("BotStore.isForcedSupervised")(function* (botId: string) {
+      const rows = yield* sql`
+        SELECT 1 FROM bots AS b
+        JOIN orchestration_v2_projection_threads AS t ON t.thread_id = b.home_thread_id
+        WHERE b.bot_id = ${botId} AND b.state <> 'deleted' AND b.version = 1
+          AND b.runtime_mode = 'approval-required'
+          AND (t.runtime_mode <> b.runtime_mode OR (
+            SELECT r.command_id FROM orchestration_command_receipts AS r
+            WHERE r.aggregate_id = b.home_thread_id AND r.command_type = 'thread.runtime-mode.set'
+              AND r.status = 'accepted'
+            ORDER BY r.result_sequence DESC LIMIT 1
+          ) LIKE 'server:bot:%')
+      `.pipe(Effect.orDie);
+      return rows.length > 0;
+    }),
+    setMode: Effect.fn("BotStore.setMode")(function* (
+      bot: BotRecord,
+      mode: BotRecord["mode"],
+      by: string,
+    ) {
+      yield* sql`
+        UPDATE bots SET runtime_mode = ${mode}, version = version + 1, changed_by = ${by},
+          updated_at = ${yield* now}
+        WHERE bot_id = ${bot.botId} AND version = ${bot.version}
+      `.pipe(Effect.orDie);
+      yield* announce;
+    }),
     setState: Effect.fn("BotStore.setState")(function* (botId: string, state: "on" | "paused") {
       yield* sql`
         UPDATE bots SET state = ${state}, updated_at = ${yield* now}

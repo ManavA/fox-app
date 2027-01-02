@@ -29,10 +29,11 @@ This page has one card for each part of Fox, with a picture. Open it from the la
 
 - **Show me** opens the real place in Fox, lights the button and says what it does. **Skip** or **Escape** goes back to the list. In a terminal, **Escape** goes to the terminal. Take the cards in any order. A check mark shows what you have seen to the end.
 - **Without an agent, a phone or a permission** you can still look. The card uses a recorded example or only explains. The list says what your own work needs.
-- The cards about the split view, changes, terminals and web pages need tabs. In the Classic layout they open the setting. A card that needs a computer says so when this app has none of its own. If FoxDB is unavailable, the shared memory card points to Settings and shows a recorded example.
+- **Two things side by side**, **See and undo changes**, **Terminals** and **Web page beside the chat** need tabs. In the Classic layout they open the setting. A card that needs a computer says so when this app has none of its own. If FoxDB is unavailable, **Shared memory** points to Settings and shows a recorded example.
 - **A message first**: Some cards need a chat with an answer, or one that changed a file. Until there is one, the card opens a chat with the message ready. If the error in the sample is fixed already, Fox asks before it puts it back.
 - **Commander** makes two more small projects, `fox-sample-prices` and `fox-sample-shop`, and a plan between them. Turn on Workflows if they are off, try the plan once, turn it on and change the prices. A recorded agent does the work in a copy of the shop. Fox runs the check itself. Only you can turn a plan on. If one of the two projects is gone when you open the card again, Fox makes only that one again and leaves the other as it is. **Change the prices** stops when `prices.js` has changes that you did not commit, or when another branch than `main` is open. See [Plans](./plans.md).
 - **Bots** shows where a Bot is made. Nothing is made until you press **Make**, and its routine stays off until you turn it on. Making one needs a project and an agent. See [Bots](./bots.md).
+- **Let another agent control Fox** opens Sharing & access, where you can copy the setup command or open the read-only dashboard. See [Outside agents](./outside-agents.md).
 - **Super agent mode** is only explained. The walkthrough never turns it on.
 - **After an update**, cards for new parts say **New**. No window opens by itself.
 
@@ -96,5 +97,3 @@ Conversation import is best-effort:
 - Keeps the first user prompt and the most recent visible user/assistant messages (up to 200 messages total), omitting tool activity and attachments.
 - Skips malformed/empty sessions, files over 4 GiB, sessions over 32 MiB of kept text/metadata, or sessions with over 100,000 records.
 - Each import pass reads up to 100 conversations and 4 GiB per project. To import more, or conversations older than 30 days, use [Import](./import-chats.md); already-imported conversations are skipped.
-
-- **Outside agents** opens Sharing & access, where you can copy the setup command or open the read-only dashboard. See [Outside agents](./outside-agents.md).

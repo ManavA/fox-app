@@ -92,7 +92,7 @@ describe("words for one step", () => {
       "completed",
       "Searched chat content · one +1",
     ],
-    [wrapped('await search({ query: "sheet" })'), "completed", "Looked for tools: sheet"],
+    [wrapped('await search({ query: "sheet" })'), "completed", "Looked for tools"],
     [wrapped("return 1 + 1"), "completed", "Ran a script"],
     [wrapped("return 1 + 1"), "inProgress", "Running a script"],
     [wrapped("return 1 + 1"), "failed", "Failed · Running a script"],
@@ -108,7 +108,7 @@ describe("words for one step", () => {
     [file("move", "src/b.ts", "src/a.ts"), "completed", "Moved a.ts to b.ts"],
     [file("move", "lib/a.ts", "src/a.ts"), "completed", "Moved a.ts to lib/a.ts"],
     [tool("Monitor", { description: "line monitor" }), "completed", "Set up a watch: line monitor"],
-    [tool("ToolSearch", { query: "select:mcp__shop__buy" }), "completed", "Looked for tools: buy"],
+    [tool("ToolSearch", { query: "select:mcp__shop__buy" }), "completed", "Looked for tools"],
     [
       tool("SendMessage", { to: "reviewer", message: "private words" }),
       "completed",

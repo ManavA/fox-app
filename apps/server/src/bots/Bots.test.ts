@@ -28,7 +28,8 @@ import {
   withBots,
 } from "../../testkit/BotFixtures.ts";
 import { ScheduledTaskService } from "../scheduledTasks/ScheduledTaskService.ts";
-import { BotChats } from "./BotChats.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
+import { BotChats, ByBots } from "./BotChats.ts";
 import * as Bots from "./Bots.ts";
 
 it.effect("a made Bot has one lasting chat and its routine is off", () =>
@@ -382,6 +383,71 @@ it.effect("making Commander keeps a live home registered by the Mac app", () =>
         threadId: ThreadId.make("thread:second"),
       });
       expect(second).toMatchObject({ homeThreadId: "thread:first" });
+    }),
+  ),
+);
+
+it.effect.each([
+  ["Fox set it on the page and in the chat", "forced", "full-access"],
+  ["Fox set it on the page only", "moved", "full-access"],
+  ["the person saved the page", "chosen", "approval-required"],
+  ["the chat always had it", "own", "approval-required"],
+] as const)("an older Commander that is Supervised because %s", ([, how, expected]) =>
+  withBots(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const threadId = ThreadId.make("thread:older");
+      yield* dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("older"),
+        threadId,
+        projectId,
+        title: "Commander",
+        modelSelection: profile.agent,
+        runtimeMode: how === "own" ? "approval-required" : "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      const commander = (yield* act({ action: "make-commander", threadId }))!;
+      yield* sql`UPDATE bots SET runtime_mode = 'approval-required'`;
+      if (how === "forced") {
+        yield* dispatch({
+          type: "thread.runtime-mode.set",
+          commandId: CommandId.make("server:bot:older"),
+          threadId,
+          runtimeMode: "approval-required",
+        }).pipe(Effect.provideService(ByBots, true));
+      }
+      if (how === "chosen") {
+        const { name, icon, role, agent, runsPerDay, minutesPerRun } = commander;
+        yield* act({
+          action: "change",
+          botId: "commander",
+          version: 1,
+          profile: {
+            name,
+            icon,
+            role,
+            agent,
+            projectId,
+            runsPerDay,
+            minutesPerRun,
+            mode: "approval-required",
+          },
+          notes: "",
+          notesFrom: "",
+        });
+      }
+      yield* (yield* ServerSettingsService).updateSettings({ defaultRuntimeMode: "full-access" });
+      yield* Effect.forkScoped((yield* Bots.Bots).start);
+      yield* pass("1 minute");
+      expect(yield* now(commander)).toMatchObject({ mode: expected });
+      expect(yield* sql`SELECT runtime_mode FROM orchestration_v2_projection_threads`).toEqual([
+        { runtime_mode: expected },
+      ]);
     }),
   ),
 );

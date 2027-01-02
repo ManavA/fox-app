@@ -403,6 +403,7 @@ function makeScheduledTaskDepsLayer(options: ScheduledTaskDepsOptions = {}) {
   ).pipe(
     Layer.provideMerge(layerOrchestrator),
     Layer.provideMerge(layerManagedPolicy),
+    Layer.provideMerge(layerServerSettings),
     Layer.provideMerge(NodeCrypto.layer),
   );
 

@@ -128,21 +128,13 @@ function ownToolWords(
             resolve,
           );
     }
-    case "ToolSearch": {
-      const name = shortLine(
-        typeof input.query === "string"
-          ? input.query.replace(/^select:/u, "").replaceAll(/mcp__(?:.+?)__/gu, "")
-          : undefined,
+    case "ToolSearch":
+      return withOutcome(
+        status,
+        resolve(msg`Looked for tools`),
+        resolve(msg`Looking for tools`),
+        resolve,
       );
-      return name === undefined
-        ? undefined
-        : withOutcome(
-            status,
-            resolve(msg`Looked for tools: ${{ name }}`),
-            resolve(msg`Looking for tools: ${{ name }}`),
-            resolve,
-          );
-    }
     case "SendMessage": {
       const to = shortLine(input.to);
       const isId = to === undefined || /^(?=.*\d)[\w-]{12,}$/u.test(to);

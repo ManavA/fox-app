@@ -83,8 +83,12 @@ function subjectOf(toolName: string | null | undefined, given: unknown): string 
     case "list_issues":
     case "pull_request_list":
     case "t3_thread_search":
-    case "tool_search":
       return shortLine(input.query);
+    // A search by exact names, such as `t3_thread_start`, says nothing to a person.
+    case "tool_search":
+      return typeof input.query === "string" && input.query.includes("_")
+        ? undefined
+        : shortLine(input.query);
     case "pull_request_create":
     case "create_issue":
     case "delegate_task":

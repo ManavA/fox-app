@@ -14,6 +14,7 @@ import {
 import { isRuntimeModeAbove } from "@t3tools/contracts/providerPolicy";
 import type { ChatUsage } from "@t3tools/contracts/chatUsage";
 import { isAutomaticModel } from "@t3tools/shared/model";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Context from "effect/Context";
@@ -32,6 +33,7 @@ import * as Commander from "../commander/Commander.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
 import { ScheduledTaskService } from "../scheduledTasks/ScheduledTaskService.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as ChatUsageService from "../usage/ChatUsageService.ts";
 import { BotChats, ByBots } from "./BotChats.ts";
 import { botCheck, botSchedule } from "./botEvents.ts";
@@ -58,6 +60,7 @@ const make = Effect.gen(function* () {
   const tasks = yield* ScheduledTaskService;
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const usage = yield* ChatUsageService.ChatUsageService;
+  const settings = yield* ServerSettings.ServerSettingsService;
   const random = yield* SecureRandom.SecureRandom;
   /** One change at a time, so that two windows cannot make the same Bot twice. */
   const lock = yield* Semaphore.make(1);
@@ -557,6 +560,23 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  /** Fox once made every Commander Supervised. Where the person never chose, new chats decide. */
+  const followDefaultPermission = Effect.gen(function* () {
+    if (!(yield* store.isForcedSupervised("commander"))) return;
+    const bot = yield* botAt("commander");
+    const mode = resolveProjectSettings(yield* settings.getSettings, bot.projectId).settings
+      .defaultRuntimeMode;
+    if (mode === bot.mode) return;
+    yield* store.setMode(bot, mode, "Fox");
+    yield* matchChats({ ...bot, mode });
+  }).pipe(
+    Effect.provideService(ByBots, true),
+    lock.withPermits(1),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Could not give Commander the permission of new chats", { cause }),
+    ),
+  );
+
   return {
     act,
     watch,
@@ -566,6 +586,7 @@ const make = Effect.gen(function* () {
       Effect.catchCause((cause) => Effect.logWarning("Could not look after the Bots", { cause })),
       Effect.andThen(Effect.sleep(LOOK_EVERY)),
       Effect.forever,
+      (looks) => Effect.andThen(followDefaultPermission, looks),
     ),
   };
 });
