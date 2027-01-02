@@ -78,6 +78,11 @@ function usePlace({ step, chat, projectId }: Tour) {
   return { isAway, isReadyToSend, isMissing: isAway || (step === "ask" && !isReadyToSend) };
 }
 
+const hasRunEnded = (chat: ReturnType<typeof useTourChat>) =>
+  !threadRuntimeIsActive(chat?.runtime) && chat?.latestRun?.completedAt != null;
+const waitsForPerson = (chat: ReturnType<typeof useTourChat>) =>
+  !hasRunEnded(chat) && (chat?.hasPendingApprovals || chat?.hasPendingUserInput);
+
 const NO_RECORD_MS = 15_000;
 /** Whether the server had its time to record what a run changed. */
 function useSettled(hasEnded: boolean) {
@@ -104,6 +109,7 @@ function useContent(
   tour: Tour,
   mark: string | null,
   { isAway, isReadyToSend }: ReturnType<typeof usePlace>,
+  chat: ReturnType<typeof useTourChat>,
 ): Content {
   const gt = useGT();
   const connectAgent = useConnectAgent();
@@ -112,13 +118,12 @@ function useContent(
   const { openOwnProject, start, playExample } = useSampleTour();
   const route = useThreadRouteTarget();
   const providers = useAtomValue(providersIgnoringCheckedAtAtom(tour.environmentId));
-  const chat = useTourChat(tour);
   const draftId = route?.kind === "draft" ? route.draftId : null;
   const draftAgent = useComposerDraftStore((state) =>
     draftId === null ? null : (state.getComposerDraft(draftId)?.activeProvider ?? null),
   );
   const chatId = tour.chat;
-  const hasEnded = !threadRuntimeIsActive(chat?.runtime) && chat?.latestRun?.completedAt != null;
+  const hasEnded = hasRunEnded(chat);
   const isOverdue = useSettled(hasEnded);
   const record = useThreadCheckpointSummaries(
     tour.step === "changes" && chatId !== null ? scopeThreadRef(tour.environmentId, chatId) : null,
@@ -193,6 +198,12 @@ function useContent(
           actions: [playInstead],
         };
       }
+      if (waitsForPerson(chat)) {
+        return {
+          title: gt`The agent waits for you`,
+          text: gt`Read in the chat what it asks, and answer there. Then it works on.`,
+        };
+      }
       if (!hasEnded) {
         return {
           title: gt`Working…`,
@@ -264,6 +275,7 @@ function TourCard({ tour }: { readonly tour: Tour }) {
   const gt = useGT();
   const card = useRef<HTMLElement>(null);
   const place = usePlace(tour);
+  const chat = useTourChat(tour);
   const hasSearched = useRef(false);
   /** Sees in the page what no store tells. */
   const seeFacts = useStableCallback(() => {
@@ -272,7 +284,7 @@ function TourCard({ tour }: { readonly tour: Tour }) {
     else if (hasSearched.current) tellTour("search-opened");
   });
   const seen = useSeen(
-    place.isMissing
+    place.isMissing || (tour.step === "changes" && waitsForPerson(chat))
       ? undefined
       : tour.step === "changes" && isStepDone(tour)
         ? `${CHANGED_FILE}, ${tourMark("pane-changes")}`
@@ -280,7 +292,7 @@ function TourCard({ tour }: { readonly tour: Tour }) {
     card,
     seeFacts,
   );
-  const content = useContent(tour, seen?.mark ?? null, place);
+  const content = useContent(tour, seen?.mark ?? null, place, chat);
   const { removeSample } = useSampleTour();
   const [isRemoving, setIsRemoving] = useState(false);
   const isSearching = useCommandPaletteStore((state) => state.open);

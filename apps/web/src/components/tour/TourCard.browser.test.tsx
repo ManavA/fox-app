@@ -6,6 +6,7 @@ import {
   CheckpointRef,
   CheckpointScopeId,
   NodeId,
+  RuntimeRequestId,
 } from "@t3tools/contracts/baseSchemas";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -328,6 +329,29 @@ it.each([true, false])("waits for the end of the run, example %s", async (exampl
   await expect.element(card.getByText(/^The agent is done/u)).toBeVisible();
   observer.disconnect();
   expect(seen.filter((text) => text.includes("This chat changed no file"))).toEqual([]);
+});
+
+it.each(["command", "user_input"] as const)("says that the agent waits for a %s", async (kind) => {
+  await page.viewport(1280, 800);
+  const waiting = {
+    ...chat,
+    runs: chat.runs.map((run) => ({ ...run, status: "waiting" as const, completedAt: null })),
+    shell: {
+      status: "waiting" as const,
+      activeRunId: chat.runs[0]!.id,
+      pendingRuntimeRequest: {
+        id: RuntimeRequestId.make("ask"),
+        kind,
+        createdAt: DateTime.makeUnsafe("2026-03-17T19:12:28.000Z"),
+      },
+    },
+  };
+  await using _app = await open(undefined, undefined, waiting);
+  openSampleTour({ step: "changes", chat: chat.id, chats: [chat.id], example: false });
+  await expect.element(card.getByText("The agent waits for you")).toBeVisible();
+  await expect.element(card.getByText("Working…")).not.toBeInTheDocument();
+  // The chat with the question is not dimmed, and no other control is marked.
+  await expect.poll(() => document.querySelector("[data-tour-spot]")).toBeNull();
 });
 
 it("puts the error back before the walk when a card had it fixed", async () => {
