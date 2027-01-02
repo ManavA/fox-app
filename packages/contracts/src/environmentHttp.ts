@@ -610,6 +610,14 @@ class EnvironmentAuthHttpApi extends HttpApiGroup.make("auth")
     }).middleware(EnvironmentAuthenticatedAuth),
   )
   .add(
+    // Ends the caller's own session: an app whose pairing did not lead to a connection leaves none.
+    HttpApiEndpoint.post("endSession", "/api/auth/session/end", {
+      headers: OptionalBearerHeaders,
+      success: AuthClientSessionRevokeResult,
+      error: [EnvironmentInternalError],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
     HttpApiEndpoint.post("approveConnectDevice", "/api/auth/connect-devices/approve", {
       headers: OptionalBearerHeaders,
       payload: AuthApproveConnectDeviceInput,

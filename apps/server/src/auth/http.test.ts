@@ -257,6 +257,34 @@ it.live("checks token-endpoint DPoP proofs without writing replay state", () =>
   ),
 );
 
+it.effect("lets a session end itself, whatever it may do, and no other one", () =>
+  Effect.gen(function* () {
+    const services = yield* Layer.build(
+      HttpRouter.serve(layerRoutes, { disableListenLog: true, disableLogger: true }).pipe(
+        Layer.provideMerge(layerEnvironmentAuth),
+        Layer.provide(ServerSecretStore.layer.pipe(Layer.provide(layerConfig))),
+        Layer.provideMerge(NodeHttpServer.layerTest),
+      ),
+    );
+    const serverAuth = Context.get(services, EnvironmentAuth.EnvironmentAuth);
+    const client = Context.get(services, HttpClient.HttpClient);
+    const own = yield* serverAuth.issueSession({ scopes: ["orchestration:read"] });
+    const other = yield* serverAuth.issueSession();
+    const post = (path: string, token: string) =>
+      client.execute(
+        HttpClientRequest.post(path).pipe(
+          HttpClientRequest.setHeader("authorization", `Bearer ${token}`),
+        ),
+      );
+
+    const ended = yield* post("/api/auth/session/end", own.token);
+    expect(ended.status).toBe(200);
+    expect(yield* ended.json).toEqual({ revoked: true });
+    expect((yield* post("/api/auth/websocket-ticket/rpc", own.token)).status).toBe(401);
+    expect((yield* post("/api/auth/websocket-ticket/rpc", other.token)).status).toBe(200);
+  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
 it.effect("reports expired and revoked sessions on 401 without revealing unverified tokens", () =>
   Effect.gen(function* () {
     const services = yield* Layer.build(
