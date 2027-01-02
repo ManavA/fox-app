@@ -464,8 +464,8 @@ describe("thread action undo", () => {
   });
 });
 
-describe("thread archive guard", () => {
-  it("keeps active provider runs out of the archive", async () => {
+describe("archiving a working chat", () => {
+  it("sends the archive while a run is active, and the server stops the run", async () => {
     const thread = makeThread({
       runtime: {
         status: "running",
@@ -476,15 +476,9 @@ describe("thread archive guard", () => {
         updatedAt: "2026-09-02T00:00:00.000Z",
       },
     });
-    expect(await useThreadListActions().archiveThread(thread)).toBe(false);
-    expect(state.requests).toEqual([]);
-    expect(state.archivedRefreshes).toEqual([]);
-    expect(state.alerts.at(-1)?.title).toBe("Could not archive chat");
-
-    // A list can hold a row from before the run started.
-    state.shells = [thread];
-    expect(await useThreadListActions().archiveThread(makeThread())).toBe(false);
-    expect(state.requests).toEqual([]);
+    expect(await useThreadListActions().archiveThread(thread)).toBe(true);
+    expect(state.requests.map(({ action }) => action)).toEqual(["archive"]);
+    expect(state.alerts).toEqual([]);
   });
 });
 
