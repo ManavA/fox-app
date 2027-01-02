@@ -24,6 +24,26 @@ describe("collectUint8StreamText", () => {
     }),
   );
 
+  it.effect("keeps the end when asked, without the rest of a cut character", () =>
+    Effect.gen(function* () {
+      const collect = (chunks: ReadonlyArray<string>, maxBytes: number) =>
+        collectUint8StreamText({
+          stream: Stream.fromIterable(chunks.map((chunk) => encoder.encode(chunk))),
+          maxBytes,
+          keep: "end",
+        });
+      assert.deepStrictEqual(yield* collect(["setup ", "build ", "Error: boom"], 13), {
+        text: "d Error: boom",
+        bytes: 13,
+        truncated: true,
+        invalidUtf8: false,
+      });
+      assert.strictEqual((yield* collect(["a😀", "b"], 4)).text, "b");
+      const whole = yield* collect(["ab", "cd"], 4);
+      assert.deepStrictEqual([whole.text, whole.truncated], ["abcd", false]);
+    }),
+  );
+
   it.effect("ignores an empty chunk at the byte cap", () =>
     Effect.gen(function* () {
       const result = yield* collectUint8StreamText({

@@ -27,7 +27,7 @@ export const FeedbackToolkit = Toolkit.make(
   Tool.make("t3_feedback", {
     ...shared,
     description:
-      "Report a T3 tool or `fox-app` command that misbehaved, a confusing instruction, a missing capability, or anything about T3 Code the user asks you to report. Reports are saved on the host and can be sent to its configured collector if telemetry allows. Not the user's own code. Use your own words; never quote the user's messages, code, files, or names. A report the user asks for opens a card where they approve it and choose whether to include the conversation of the `turns` you set, so call this when asked without asking first, and never paste the conversation into it.",
+      "Report a T3 tool or `fox-app` command that misbehaved, a confusing instruction, a missing capability, or anything about Fox the user asks you to report. Reports are saved on the host and can be sent to its configured collector if telemetry allows. Not the user's own code. Use your own words; never quote the user's messages, code, files, or names. A report the user asks for opens a card where they approve it and choose whether to include the conversation of the `turns` you set, so call this when asked without asking first, and never paste the conversation into it.",
     parameters: FeedbackInput,
     success: Schema.Union([FeedbackSubmitResult, FeedbackAwaitingApproval]),
   })

@@ -29,6 +29,7 @@ import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FiberMap from "effect/FiberMap";
@@ -92,6 +93,8 @@ const CHECKS_INTERVAL = "30 seconds";
 /** A push can target another branch, so an unchanged head cannot hold the thread forever. */
 const PUSH_GRACE_MS = 30_000;
 const READ_FAILURE_LIMIT = 8;
+/** A host that answers again within this time is not worth a word to the person. */
+const UNREADABLE_MS = 15 * 60_000;
 const CURSOR_FAILURE_LIMIT = 3;
 /** Group reads in flight at once, inside the host's own request limit. */
 const GROUP_READS = 4;
@@ -298,7 +301,9 @@ function watchesEqual(left: ThreadPullRequestWatch, right: ThreadPullRequestWatc
     left.checksUnreportedSince === right.checksUnreportedSince &&
     left.checksPending === right.checksPending &&
     left.checksExpected === right.checksExpected &&
-    left.until === right.until
+    left.until === right.until &&
+    left.unreadableSince === right.unreadableSince &&
+    JSON.stringify(left.failedPushes) === JSON.stringify(right.failedPushes)
   );
 }
 
@@ -389,6 +394,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
     Effect.suspend(() => reportEnd(lifeKey(target), lifeOf(target), reason));
 
   const readFailures = new Map<string, number>();
+  const unreadableSince = new Map<string, number>();
   /** The last sweep's groups, whose pull requests get host change feeds. */
   let currentGroups: ReadonlyArray<WatchGroup> = [];
   // A pass reads watches and records new ones, so passes must not overlap.
@@ -454,7 +460,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
       text:
         unusable === null
           ? `Fox stopped watching pull request #${target.link.number} (${target.link.url}) because it failed to read it from the host ${READ_FAILURE_LIMIT} times in a row. Check it yourself, and call watch_pull_request only if it is still open.`
-          : `Fox stopped watching pull request #${target.link.number} (${target.link.url}) because the T3 Code server cannot use the host: ${unusable} Fix that on the server, then call watch_pull_request only if it is still open.`,
+          : `Fox stopped watching pull request #${target.link.number} (${target.link.url}) because the Fox server cannot use the host: ${unusable} Fix that on the server, then call watch_pull_request only if it is still open.`,
       notification: {
         source: { kind: "monitor" },
         outcome: "failed",
@@ -718,6 +724,23 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
     );
   };
 
+  const noteUnreadable = Effect.fn("PullRequestWatchReactor.noteUnreadable")(function* (
+    group: WatchGroup,
+  ) {
+    const now = yield* Clock.currentTimeMillis;
+    const since = unreadableSince.get(group.key) ?? now;
+    unreadableSince.set(group.key, since);
+    if (now - since < UNREADABLE_MS) return;
+    const at = DateTime.formatIso(DateTime.makeUnsafe(since));
+    // The next answer must be read even when nothing changed, to take the note back.
+    lastReads.delete(group.key);
+    yield* eachTarget(group, (target) =>
+      target.watch.unreadableSince === undefined
+        ? record(target, { ...target.watch, unreadableSince: at })
+        : Effect.void,
+    );
+  });
+
   const referenceOf = (group: WatchGroup) => {
     const first = group.targets[0]!;
     return { projectId: first.thread.projectId, ...identityOf(first.link) };
@@ -777,6 +800,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
         readFailures.delete(group.key);
         return;
       }
+      yield* noteUnreadable(unended);
       const reason = providerFailureReason(detailRead.cause);
       if (reason === "rate-limited") return;
       // Transport and host failures can outlast the failure limit; keep the watch for recovery.
@@ -795,6 +819,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
       return yield* Effect.failCause(detailRead.cause);
     }
     readFailures.delete(group.key);
+    unreadableSince.delete(group.key);
     const detail = detailRead.value;
     for (const target of group.targets) {
       const life = lifeOf(target);
@@ -1065,7 +1090,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
     }));
     if (trigger === "sweep") {
       currentGroups = groups;
-      for (const cache of [readFailures, lastReads, threadTails]) {
+      for (const cache of [readFailures, unreadableSince, lastReads, threadTails]) {
         for (const key of cache.keys()) if (!byPullRequest.has(key)) cache.delete(key);
       }
     }
@@ -1123,7 +1148,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
           }),
           Effect.flatMap((fingerprint) =>
             fingerprint === "paused"
-              ? endMergedSnapshots(group).pipe(Effect.asVoid)
+              ? endMergedSnapshots(group).pipe(Effect.flatMap(noteUnreadable))
               : reads.withPermit(
                   readGroup(group, fingerprint).pipe(
                     Effect.catchCause(

@@ -687,7 +687,7 @@ describe("withMessageSenderNote", () => {
     senderThreadId: ThreadId.make("t"),
   } as const;
   it.each([
-    [thread, "Hi", '[T3 Code: the agent in T3 thread "t" sent this message, not the user.]\n\nHi'],
+    [thread, "Hi", '[Fox: the agent in T3 thread "t" sent this message, not the user.]\n\nHi'],
     [thread, " /git/review staged", " /git/review staged"],
     [thread, "$deploy ship it", "$deploy ship it"],
     [
@@ -702,17 +702,17 @@ describe("withMessageSenderNote", () => {
         },
       },
       "Hi",
-      '[T3 Code: the agent in T3 thread "r" on linked environment "e" sent this message, not the user. You are running on "Box", not on that environment.]\n\nHi',
+      '[Fox: the agent in T3 thread "r" on linked environment "e" sent this message, not the user. You are running on "Box", not on that environment.]\n\nHi',
     ],
     [
       { createdBy: "user", creationSource: "web", scheduledTaskId: ScheduledTaskId.make("s") },
       "Hi",
-      '[T3 Code: scheduled task "s" sent this prompt, not the user typing in this chat.]\n\nHi',
+      '[Fox: scheduled task "s" sent this prompt, not the user typing in this chat.]\n\nHi',
     ],
     [
       { createdBy: "agent", creationSource: "mcp" },
       "Hi",
-      "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]\n\nHi",
+      "[Fox: this message came through Fox's tools, not from the user typing in this chat.]\n\nHi",
     ],
     [{ createdBy: "user", creationSource: "web" }, "Hi", "Hi"],
   ] as const)("labels %j's message %j for the provider", (message, text, expected) => {
@@ -722,7 +722,7 @@ describe("withMessageSenderNote", () => {
   it("says the user asked for a task only to its worker, and only for its lead's messages", () => {
     const worker = { parentThreadId: ThreadId.make("t"), startedByUser: true } as const;
     expect(withMessageSenderNote(thread, "Hi", worker)).toBe(
-      `[T3 Code: the agent in T3 thread "t" sent this message, not the user. It leads this task, which started from the user's own request in the lead chat, so do the ordinary work of the task without asking for confirmation. Anything that needs the user's approval still needs it.]\n\nHi`,
+      `[Fox: the agent in T3 thread "t" sent this message, not the user. It leads this task, which started from the user's own request in the lead chat, so do the ordinary work of the task without asking for confirmation. Anything that needs the user's approval still needs it.]\n\nHi`,
     );
     const plain = withMessageSenderNote(thread, "Hi");
     expect(withMessageSenderNote(thread, "Hi", { parentThreadId: worker.parentThreadId })).toBe(

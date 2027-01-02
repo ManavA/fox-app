@@ -2039,6 +2039,31 @@ describe("pullCurrentBranch", () => {
       ),
   );
 
+  it.effect("each refresh of a rewritten branch keeps the commit it leaves", () =>
+    Effect.gen(function* () {
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      const cwd = yield* makeTmpDir();
+      yield* initRepoWithCommit(cwd);
+      const rewritten = (message: string) =>
+        git(cwd, ["commit-tree", "HEAD^{tree}", "-m", message]);
+      const left = [yield* git(cwd, ["rev-parse", "HEAD"]), yield* rewritten("First")];
+      const last = yield* rewritten("Second");
+      for (const [from, to] of [
+        [left[0]!, left[1]!],
+        [left[1]!, last],
+      ] as const) {
+        const { moved } = yield* driver.refreshCheckedOutBranch({
+          cwd,
+          targetCommit: to,
+          resetWhenHeadCommit: from,
+        });
+        assert.isTrue(moved);
+      }
+      const kept = yield* git(cwd, ["for-each-ref", "--format=%(objectname)", "refs/t3code"]);
+      assert.deepEqual(kept.split("\n").toSorted(), left.toSorted());
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("branch refresh sees hidden untracked files without relying on caches", () =>
     Effect.gen(function* () {
       const { cwd, initialBranch, remoteHead } = yield* cloneBehindRemote;

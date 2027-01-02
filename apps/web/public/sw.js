@@ -12,13 +12,14 @@ const post = (path, body) =>
   });
 
 self.addEventListener("push", (event) => {
-  const { title, body, url, tag, receipt } = event.data.json();
+  const { title, body, url, tag, receipt, quiet } = event.data.json();
   event.waitUntil(
     Promise.all([
       self.registration.showNotification(title, {
         body,
         tag,
-        renotify: true,
+        renotify: quiet !== true,
+        silent: quiet === true,
         icon: "/icon-192x192.png",
         data: { url },
       }),

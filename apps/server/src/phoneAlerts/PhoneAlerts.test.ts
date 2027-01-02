@@ -414,6 +414,56 @@ describe("PhoneAlerts", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("takes an answered question back from a phone that did not get it yet", () => {
+    const { pushService, layer } = setup();
+    return Effect.gen(function* () {
+      const { alerts, open, sessionId, input } = yield* joinPhone;
+      yield* finishedChat(CHAT, { title: "Fix the login page" });
+      const resolved: MilestoneEvent = {
+        ...envelope("resolved"),
+        type: "thread.input_resolved",
+        requestId: REQUEST,
+        kind: "approval",
+        resolution: "resolved",
+      };
+      yield* approval(CHAT, "pending");
+      yield* tell(asks());
+      yield* alerts.handle(resolved);
+      assert.lengthOf(pushService.sent, 1, "a phone from before has no words for it");
+
+      yield* alerts.turnOn(sessionId, { ...input, texts: { ...TEXTS, answered: "Answered" } });
+      yield* tell(asks());
+      yield* alerts.handle(resolved);
+      assert.lengthOf(pushService.sent, 3);
+      const { url: _url, ...message } = open(pushService.sent[2]!);
+      assert.deepEqual(message as object, {
+        title: "Fix the login page",
+        body: "Answered",
+        tag: CHAT,
+        quiet: true,
+      });
+      yield* alerts.handle(resolved);
+      assert.lengthOf(pushService.sent, 3, "once is enough");
+
+      yield* tell(asks());
+      assert.isTrue(yield* alerts.received(open(pushService.sent[3]!).receipt!));
+      yield* alerts.handle(resolved);
+      assert.lengthOf(pushService.sent, 4, "the phone rang before the answer");
+
+      yield* tell(workflowAsks());
+      yield* Effect.forkChild(
+        alerts.handle({
+          ...RUN,
+          type: "workflow.input_resolved",
+          step: "found 2",
+          resolution: "answered",
+        }),
+        { startImmediately: true },
+      );
+      assert.strictEqual(open(pushService.sent[5]!).body, "Answered");
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("stays silent when the news is over, muted, or on screen", () => {
     const { pushService, layer } = setup();
     return Effect.gen(function* () {

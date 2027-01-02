@@ -5,7 +5,7 @@ on:
     inputs:
       foxdb-ref:
         description: Tag or commit of foxdb to package
-        default: v0.4.0
+        default: v0.5.0
 
 permissions:
   contents: read

@@ -351,6 +351,7 @@ import * as SavedPrompts from "./savedSkills/SavedPrompts.ts";
 import * as SavedSkills from "./savedSkills/SavedSkills.ts";
 import * as TaughtTasks from "./taughtTasks/TaughtTasks.ts";
 import { rewindFolders, submodulesARewindLeaves } from "./orchestration-v2/AgentFolderAccess.ts";
+import * as CheckpointRollbackService from "./orchestration-v2/CheckpointRollbackService.ts";
 import { FolderPrograms } from "./orchestration-v2/FolderPrograms.ts";
 import * as SuperAgentMode from "./superAgent/SuperAgentMode.ts";
 import * as DeviceService from "./device/DeviceService.ts";
@@ -4227,6 +4228,7 @@ const layerWsRpc = (
         const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
         const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
         const taskFolders = yield* TaskFolders.TaskFolders;
+        const rollbacks = yield* CheckpointRollbackService.CheckpointRollbackServiceV2;
         const folderPrograms = yield* FolderPrograms;
         const layoutCommandApprovalWrites =
           yield* LayoutCommandApprovalWrites.LayoutCommandApprovalWrites;
@@ -5695,6 +5697,7 @@ const layerWsRpc = (
             ),
           [WS_METHODS.workspaceAddTaskFolderRepository]: (input) =>
             taskFolders.addRepository(input),
+          [WS_METHODS.workspaceUndoRewind]: (input) => rollbacks.undoFiles(input),
           [WS_METHODS.workspaceLayoutCommands]: (input) =>
             taskFolders.layoutCommands(input.projectId),
           // The one place an approval is recorded: a person's client session, behind the scope.

@@ -24,8 +24,10 @@ import { useState, type MouseEvent as ReactMouseEvent } from "react";
 
 import type { ComposerThreadTarget } from "~/composerDraftStore";
 import { useLiveRefresh } from "~/hooks/useLiveRefresh";
+import { useClientSettings } from "~/hooks/useSettings";
 import { usePullRequestChecksRefresh } from "~/hooks/usePullRequestChecksRefresh";
 import { cn } from "~/lib/utils";
+import { formatDayAwareTimestamp } from "~/timestampFormat";
 import { useServerConfigs } from "~/state/entities";
 import { pullRequestEnvironment } from "~/state/pullRequests";
 import { useUiStateStore } from "~/uiStateStore";
@@ -100,6 +102,7 @@ export function ThreadDetailsPrRow({
   onOpen,
   onActed,
   onStopWatching,
+  unreadableSince,
   composerTarget,
 }: {
   environmentId: EnvironmentId;
@@ -112,12 +115,15 @@ export function ThreadDetailsPrRow({
   onOpen: (event: ReactMouseEvent<HTMLElement>) => void;
   onActed?: () => void;
   onStopWatching?: (() => void) | undefined;
+  /** Since when the watch gets no answer from the host. */
+  unreadableSince?: string | undefined;
   /** Fix and Resolve write here instead of checking the pull request out in a new thread. */
   composerTarget?: ComposerThreadTarget | undefined;
 }) {
   const gt = useGT();
   const formatCount = new Intl.NumberFormat(useFormattingLocale()).format;
   const m = useMessages();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const serverConfigs = useServerConfigs();
   const supportsPullRequests = serverConfigs.get(environmentId) !== undefined;
   const repository = sourceControlClients.repositorySelector(project?.repositoryIdentity);
@@ -645,6 +651,14 @@ export function ThreadDetailsPrRow({
       ) : (
         openRow(label, "row")
       )}
+      {watching && unreadableSince !== undefined ? (
+        <p role="status" className="pb-1.5 ps-9 pe-2.5 text-xs text-warning-foreground">
+          <T>
+            No answer since <Var>{formatDayAwareTimestamp(unreadableSince, timestampFormat)}</Var>.
+            Fox keeps trying.
+          </T>
+        </p>
+      ) : null}
       {rowAction === "merge" ? (
         <AlertDialog open={confirmingMerge} onOpenChange={(open) => setConfirmingMerge(open)}>
           <AlertDialogPopup>

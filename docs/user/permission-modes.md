@@ -2,7 +2,7 @@
 
 Permission modes control when an agent must ask for your approval before running commands or editing files. Set the mode per chat from the composer (`mod+shift+a` or the model picker's **Permissions** menu).
 
-New chats start with **Full access**. Set another default in **Settings → Agent defaults → New chats → Permissions**, or set one for a project. Imports and scheduled tasks use the project default when they have no saved mode. Bots and Commander start with **Supervised**. Fox keeps saved choices and applies any administrator [permission limits](./managed-policy.md#permission-modes).
+New chats start with **Full access**. Set another default in **Settings → Agent defaults → New chats → Permissions**, or set one for a project. Imports and scheduled tasks use the project default when they have no saved mode. Commander starts with the same mode as a new chat. Bots start with **Supervised**. Fox keeps saved choices and applies any administrator [permission limits](./managed-policy.md#permission-modes).
 
 | Mode                  | Behavior                                 |
 | --------------------- | ---------------------------------------- |

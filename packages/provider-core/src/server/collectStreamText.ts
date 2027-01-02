@@ -79,12 +79,47 @@ const decodeTruncatedUtf8 = (
   }
 };
 
+const collectUint8StreamEnd = <E>(input: CollectUint8StreamInput<E>) => {
+  const maxBytes = input.maxBytes ?? Number.POSITIVE_INFINITY;
+  return input.stream.pipe(
+    Stream.runFold(
+      (): CollectState => ({ chunks: [], bytes: 0, truncated: false }),
+      (state, chunk): CollectState => {
+        state.chunks.push(chunk);
+        let bytes = state.bytes + chunk.byteLength;
+        let { truncated } = state;
+        while (bytes > maxBytes) {
+          const first = state.chunks[0]!;
+          const excess = bytes - maxBytes;
+          truncated = true;
+          if (first.byteLength <= excess) state.chunks.shift();
+          else state.chunks[0] = first.subarray(excess);
+          bytes -= Math.min(first.byteLength, excess);
+        }
+        return { chunks: state.chunks, bytes, truncated };
+      },
+    ),
+  );
+};
+
+/** A cut from the front can leave the last bytes of a character, at most three. */
+const withoutCutCharacter = (bytes: Buffer) => {
+  let start = 0;
+  while (start < 3 && start < bytes.length && (bytes[start]! & 0xc0) === 0x80) start += 1;
+  return bytes.subarray(start);
+};
+
 export const collectUint8StreamText = <E>(
-  input: CollectUint8StreamInput<E> & { readonly truncatedMarker?: string | null | undefined },
+  input: CollectUint8StreamInput<E> & {
+    readonly truncatedMarker?: string | null | undefined;
+    /** Which part a byte cap keeps; "start" by default. */
+    readonly keep?: "start" | "end" | undefined;
+  },
 ): Effect.Effect<CollectedUint8StreamText, E> =>
-  collectUint8StreamChunks(input).pipe(
+  (input.keep === "end" ? collectUint8StreamEnd(input) : collectUint8StreamChunks(input)).pipe(
     Effect.map(({ chunks, bytes, truncated }) => {
-      const collected = Buffer.concat(chunks, bytes);
+      const joined = Buffer.concat(chunks, bytes);
+      const collected = truncated && input.keep === "end" ? withoutCutCharacter(joined) : joined;
       const decoded = truncated ? decodeTruncatedUtf8(collected) : decodeUtf8(collected);
       const marker = input.truncatedMarker ?? "";
       return {

@@ -1,8 +1,10 @@
+import * as Duration from "effect/Duration";
 import * as Schema from "effect/Schema";
 
-import { AgentProgram } from "./agentPrograms.ts";
+import { AgentProgram, AgentProgramsAnswer } from "./agentPrograms.ts";
 
 import {
+  CommandId,
   GitRefName,
   NonBlankString,
   ProjectId,
@@ -161,6 +163,28 @@ export type WorkspaceApproveLayoutCommandsInput = typeof WorkspaceApproveLayoutC
 export class TaskFolderError extends Schema.TaggedError<TaskFolderError>()("TaskFolderError", {
   operation: Schema.Literals(["plan", "create", "add-repository", "remove", "read", "approve"]),
   detail: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
+}) {
+  override get message(): string {
+    return this.detail;
+  }
+}
+
+/** How long Fox keeps the files a rewind replaced. */
+export const REWIND_UNDO_KEPT = Duration.days(7);
+
+export const RewindUndoInput = Schema.Struct({
+  threadId: ThreadId,
+  /** The rewind, so that an old button cannot undo a newer one. */
+  requestId: CommandId,
+  programsAnswer: Schema.optional(AgentProgramsAnswer),
+});
+export type RewindUndoInput = typeof RewindUndoInput.Type;
+
+export class RewindUndoError extends Schema.TaggedError<RewindUndoError>()("RewindUndoError", {
+  detail: Schema.String,
+  /** Programs that kept files from being written. Empty when Fox cannot look. */
+  programs: Schema.optional(Schema.Array(AgentProgram)),
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {

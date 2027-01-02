@@ -637,6 +637,12 @@ export const sameThreadGroup = (
   b: ThreadGroup | null | undefined,
 ) => a?.id === b?.id && a?.name === b?.name && iconKey(a?.icon) === iconKey(b?.icon);
 
+const KeptFolder = Schema.Struct({
+  scopeId: CheckpointScopeId,
+  cwd: Schema.NonEmptyString,
+  ref: CheckpointRef,
+});
+
 export const OrchestrationV2AppThread = Schema.Struct({
   ...OrchestrationV2CreationFields,
   id: ThreadId,
@@ -749,6 +755,21 @@ export const OrchestrationV2AppThread = Schema.Struct({
       }),
     ),
   ),
+  /** The files as they were before the last rewind or its undo, which Fox can put back. */
+  rollbackUndo: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        requestId: CommandId,
+        /** Epoch milliseconds, like each `at` below. */
+        at: Schema.Int,
+        /** The rewind's files were put back; another undo takes that back. */
+        undone: Schema.Boolean,
+        folders: Schema.Array(KeptFolder),
+        /** What earlier rewinds replaced, still in Git until it is too old. */
+        earlier: Schema.Array(Schema.Struct({ at: Schema.Int, folders: Schema.Array(KeptFolder) })),
+      }),
+    ),
+  ),
   deletedAt: Schema.NullOr(Schema.DateTimeUtc),
 });
 export type OrchestrationV2AppThread = typeof OrchestrationV2AppThread.Type;
@@ -797,6 +818,9 @@ export const RUN_STOPPED_BY_PROVIDER_REASON = "Stopped by the provider";
 
 /** The notice of a run that offers to go on after a restart. Clients show these translated. */
 export const RESTART_CUT_NOTICE = "Fox restarted while this was running.";
+/** Closes a run that Fox no longer continues by itself. */
+export const RESTART_LIMIT_NOTICE =
+  "Fox restarted several times during this work, so it stopped. Continue when you are ready.";
 /** The same for a chat that waited for the person when an update took the gap between turns. */
 export const UPDATE_CLOSED_REQUEST_NOTICE =
   "An update ended this turn and closed its request. The agent can ask again when the chat goes on.";
@@ -880,13 +904,13 @@ export function withMessageSenderNote(
       : "";
   const note =
     agent && message.linkedSender !== undefined
-      ? `[T3 Code: the agent in T3 thread ${JSON.stringify(message.linkedSender.threadId)} on linked environment ${JSON.stringify(message.linkedSender.environmentId)} sent this message, not the user. You are running on ${message.linkedSender.receiverLabel === undefined ? "the machine it was sent to" : JSON.stringify(message.linkedSender.receiverLabel)}, not on that environment.${origin}]`
+      ? `[Fox: the agent in T3 thread ${JSON.stringify(message.linkedSender.threadId)} on linked environment ${JSON.stringify(message.linkedSender.environmentId)} sent this message, not the user. You are running on ${message.linkedSender.receiverLabel === undefined ? "the machine it was sent to" : JSON.stringify(message.linkedSender.receiverLabel)}, not on that environment.${origin}]`
       : agent && message.senderThreadId !== undefined
-        ? `[T3 Code: the agent in T3 thread ${JSON.stringify(message.senderThreadId)} sent this message, not the user.${origin}]`
+        ? `[Fox: the agent in T3 thread ${JSON.stringify(message.senderThreadId)} sent this message, not the user.${origin}]`
         : message.scheduledTaskId !== undefined
-          ? `[T3 Code: scheduled task ${JSON.stringify(message.scheduledTaskId)} sent this prompt, not the user typing in this chat.]`
+          ? `[Fox: scheduled task ${JSON.stringify(message.scheduledTaskId)} sent this prompt, not the user typing in this chat.]`
           : agent && message.creationSource === "mcp"
-            ? "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]"
+            ? "[Fox: this message came through Fox's tools, not from the user typing in this chat.]"
             : undefined;
   if (note === undefined || LEADING_COMMAND.test(text)) return text;
   return text === "" ? note : `${note}\n\n${text}`;

@@ -41,6 +41,8 @@ export interface GitHubRestInput {
   /** Revalidate cached answers; 304 returns successfully without spending quota. */
   readonly ifNoneMatch?: string;
   readonly maxResponseBytes?: number;
+  /** Which part of a larger answer stays; "start" by default. */
+  readonly keep?: "start" | "end";
   /** Use the status and headers for a success, but still read error bodies. */
   readonly discardSuccessBody?: boolean;
   /** Defaults to 30 seconds; a whole pull request's patch may need longer. */
@@ -126,6 +128,7 @@ export const make = Effect.gen(function* () {
     readonly operation: string;
     readonly request: HttpClientRequest.HttpClientRequest;
     readonly maxResponseBytes: number;
+    readonly keep: "start" | "end" | undefined;
     readonly timeout?: Duration.Input | undefined;
     readonly allowReserve: boolean;
     readonly acceptNotModified: boolean;
@@ -164,6 +167,7 @@ export const make = Effect.gen(function* () {
               : yield* collectUint8StreamText({
                   stream: response.stream,
                   maxBytes: input.maxResponseBytes,
+                  keep: input.keep,
                 }).pipe(
                   Effect.catchIf(
                     (error) => error.reason._tag === "EmptyBodyError",
@@ -212,6 +216,7 @@ export const make = Effect.gen(function* () {
           operation: input.operation,
           request,
           maxResponseBytes: input.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES,
+          keep: input.keep,
           timeout: input.timeout,
           allowReserve: input.allowReserve ?? interactive,
           acceptNotModified: input.ifNoneMatch !== undefined,

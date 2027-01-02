@@ -476,6 +476,7 @@ const taskFolderThread = Effect.fn(function* (state: State, options: Options) {
     taskFolder,
     turn,
     rewind,
+    undoFiles: (requestId: CommandId) => rollbacks.undoFiles({ threadId, requestId }),
     onRollbackThread: (hook: () => Effect.Effect<void>) => {
       state.onRollbackThread = hook;
     },
@@ -549,6 +550,38 @@ it.live("rewinds the project folder and every repository a discarded turn change
         shop: [],
         api: ["a.txt"],
       });
+    }),
+  ),
+);
+
+it.live("keeps the files a rewind replaced, and puts them back and forth", () =>
+  withThread({ projectIsRepository: true }, (thread) =>
+    Effect.gen(function* () {
+      const { shop, api } = thread.folders;
+      const file = thread.path.join(shop, "a.txt");
+      const own = thread.path.join(api, "own.txt");
+      const files = Effect.all([thread.read(file), thread.read(own)]);
+      yield* thread.turn(1, Effect.all([thread.write(file, "1"), thread.write(`${own}.1`, "1")]));
+      yield* thread.turn(2, thread.write(file, "2"));
+      yield* thread.write(file, "by hand");
+      yield* thread.write(own, "by hand");
+
+      const requestId = CommandId.make("command:rewind-kept");
+      yield* thread.rewind(1, requestId);
+      assert.deepEqual(yield* files, ["1", null]);
+      yield* thread.write(file, "edited since");
+
+      yield* thread.undoFiles(requestId);
+      assert.deepEqual(yield* files, ["by hand", "by hand"]);
+      assert.isTrue((yield* thread.records).thread.rollbackUndo?.undone);
+      assert.deepEqual((yield* thread.recorded).runs, ["completed", "rolled_back"]);
+
+      yield* thread.undoFiles(requestId);
+      assert.deepEqual(yield* files, ["edited since", null]);
+      assert.isFalse((yield* thread.records).thread.rollbackUndo?.undone);
+
+      const stale = yield* Effect.flip(thread.undoFiles(CommandId.make("command:other")));
+      assert.include(stale.message, "no longer");
     }),
   ),
 );

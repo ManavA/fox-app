@@ -101,7 +101,7 @@ Without a supported hosting integration, the link is saved but its status cannot
 - **Agent PR tools**: Agents can read, open, update, comment on, and merge PRs in the chat's repo using your configured sign-in (refusing merges if the head moved since last read).
 - **Watch / babysit a PR**: Ask an agent to watch or babysit a PR (or toggle it in **Linked items** / click the eye icon in chat details). The server checks watched PRs every 2 minutes. On hosts like Forgejo that offer separate check results but no live updates, it also polls running checks every 30 seconds. It wakes the agent when a check fails or needs maintainer approval, required checks pass, someone else comments or reviews, a conflict appears, the PR leaves the merge queue, or the PR merges or closes.
   - Watched chats stay in the **Working** section while checks run (or until merge/close if the agent is waiting to act) and never become done by themselves.
-  - Watching stops automatically on merge/close, Stop, done/archive, 10 comment-only wakes in a row, or 8 consecutive read failures. Subagents cannot watch PRs—the parent chat watches instead.
+  - Watching stops automatically on merge/close, Stop, done/archive, 10 comment-only wakes in a row, or 8 consecutive read failures. While the host gives no answer, the pull request's line says since when. Subagents cannot watch PRs—the parent chat watches instead.
 
 ## GitHub stacks
 

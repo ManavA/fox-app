@@ -2937,7 +2937,7 @@ const make = Effect.gen(function* () {
             (ref.startsWith(`${HOME_REFS_PREFIX}/`) ||
               /^(0|[1-9]\d*)$/.test(ref.slice(ordinalStart)) ||
               (scopeIdByPrefix.has(ref.slice(0, ordinalStart)) &&
-                /^[1-9]\d*-(?:(?:refused-)?start|step-[0-9a-f]+-\d+)$/.test(
+                /^[1-9]\d*-(?:(?:refused-)?start|replaced|step-[0-9a-f]+-\d+)$/.test(
                   ref.slice(ordinalStart),
                 )))
           );

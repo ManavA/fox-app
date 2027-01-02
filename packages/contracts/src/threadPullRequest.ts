@@ -138,6 +138,16 @@ export const ThreadPullRequestWatch = Schema.Struct({
   checksExpected: Schema.optional(Schema.Boolean),
   /** Since when only required checks that never reported are left. Null once the agent was told. */
   checksUnreportedSince: Schema.optional(Schema.NullOr(IsoDateTime)),
+  /** Pushes in a row after which a check of the same name failed, and the last such head. */
+  failedPushes: Schema.optional(
+    Schema.Struct({
+      headSha: TrimmedNonEmptyString,
+      count: NonNegativeInt,
+      names: Schema.Array(TrimmedNonEmptyString),
+    }),
+  ),
+  /** Since when the host could not be read; absent while it can. */
+  unreadableSince: Schema.optional(IsoDateTime),
   /** When a push cleared the checks answer, until the host catches up. */
   pushedAt: Schema.optional(IsoDateTime),
   /** How long the watch holds its thread. Absent means until every check finished. */

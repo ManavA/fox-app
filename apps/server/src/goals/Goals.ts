@@ -68,13 +68,19 @@ import {
 } from "./GoalChecks.ts";
 import { easierTests } from "./easierTests.ts";
 import { type Approach, continuePrompt, readVerdict, reviewPrompt } from "./goalPrompts.ts";
-import { GOAL_PAUSED, GOAL_STOPPED, TIME_UP } from "./goalStops.ts";
+import {
+  GOAL_PAUSED,
+  GOAL_STOPPED,
+  type GoalTrouble,
+  TIME_UP,
+  TOKENS_UP,
+  troubleAfter,
+} from "./goalStops.ts";
 import { makeFileState } from "./fileState.ts";
 import * as GoalStore from "./GoalStore.ts";
 
 const LOOK_EVERY = "5 seconds";
 const FILES_LOOK_EVERY = "15 seconds";
-const MAX_TROUBLES = 5;
 const REVIEW_LIMIT_MS = 15 * 60_000;
 const REVIEW_LOOK = "1 second";
 /** A longer gap between two looks means the computer slept. */
@@ -191,7 +197,12 @@ const make = Effect.gen(function* () {
   const again = new Set<string>();
   /** The chats with an open goal, so events of other chats cost nothing. */
   const watched = new Map<ThreadId, string>();
-  const troubles = new Map<string, number>();
+  const troubles = new Map<string, GoalTrouble>();
+  /** What a running turn used so far, by the input size of each of its requests. */
+  const requests = new Map<
+    string,
+    { readonly runId: RunId; readonly sizes: Map<string, number> }
+  >();
   const filesSeen = new Map<
     ThreadId,
     { readonly print: string; readonly files: string; readonly filesChanged: boolean | null }
@@ -341,6 +352,39 @@ const make = Effect.gen(function* () {
       total = (total ?? 0) + (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0);
     }
     return total;
+  });
+
+  const seenTokens = (goalId: string, runId: RunId) => {
+    const counted = requests.get(goalId);
+    return counted?.runId === runId
+      ? [...counted.sizes.values()].reduce((total, size) => total + size, 0)
+      : 0;
+  };
+
+  /** A lower bound, because agents report the whole turn only at its end. */
+  const tokensSoFar = Effect.fnUntraced(function* (
+    goalId: string,
+    runId: RunId,
+    threadId: ThreadId,
+  ) {
+    const { attempts } = yield* threads.getThreadRecords(threadId, ["attempts"], {
+      runIds: [runId],
+    });
+    const ids = attempts.filter((attempt) => attempt.runId === runId).map(({ id }) => id);
+    if (ids.length === 0) return 0;
+    const { providerTurns } = yield* threads.getThreadRecords(threadId, ["providerTurns"], {
+      providerTurnAttemptIds: ids,
+    });
+    const known = requests.get(goalId);
+    const sizes = known?.runId === runId ? known.sizes : new Map<string, number>();
+    requests.set(goalId, { runId, sizes });
+    for (const { id, tokenUsage } of providerTurns) {
+      if (tokenUsage?.inputTokens === undefined) continue;
+      const request = `${id}:${tokenUsage.inputTokens}`;
+      const size = tokenUsage.inputTokens + (tokenUsage.outputTokens ?? 0);
+      sizes.set(request, Math.max(size, sizes.get(request) ?? 0));
+    }
+    return seenTokens(goalId, runId);
   });
 
   const readyAgents = Effect.fnUntraced(function* (
@@ -597,16 +641,23 @@ const make = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const needsYou = shell.pendingRuntimeRequest !== null;
     if (shell.activeRunId !== null) {
-      const limited = usedUpLimit(row, now) === "time";
+      const used =
+        row.goal.limits.tokens === undefined
+          ? 0
+          : yield* tokensSoFar(goalId, shell.activeRunId, threadId);
+      const limited = usedUpLimit(
+        { ...row, goal: { ...row.goal, tokens: (row.goal.tokens ?? 0) + used } },
+        now,
+      );
       row = (yield* changeGoal(goalId, { status: "working", needsYou, held: false })) ?? row;
-      if (limited && !needsYou && !row.timeUp) {
+      if ((limited === "time" || limited === "tokens") && !needsYou && !row.timeUp) {
         yield* change(goalId, (current) => ({ ...current, timeUp: true }));
         yield* threads.dispatch({
           type: "run.interrupt",
           commandId: CommandId.make(`goal-time:${goalId}:${shell.activeRunId}`),
           threadId,
           runId: shell.activeRunId,
-          reason: TIME_UP,
+          reason: limited === "time" ? TIME_UP : TOKENS_UP,
         });
       }
       return;
@@ -704,7 +755,10 @@ const make = Effect.gen(function* () {
     }
 
     if (row.countedRunId !== run.id) {
-      const tokens = yield* tokensOf(run);
+      const soFar = seenTokens(goalId, run.id);
+      requests.delete(goalId);
+      const ended = yield* tokensOf(run);
+      const tokens = ended === null && soFar === 0 ? null : Math.max(ended ?? 0, soFar);
       row = yield* change(goalId, (current) => ({
         ...current,
         countedRunId: run.id,
@@ -728,9 +782,23 @@ const make = Effect.gen(function* () {
     });
     if (checking === undefined) return;
     const { checks } = checking.goal;
-    const results = yield* Effect.forEach(checks, (check) => runCheck(cwd, check)).pipe(
-      Effect.provideContext(context),
-    );
+    const passedBefore = checking.goal.results.filter(({ status }) => status === "passed");
+    const results = yield* Effect.forEach(
+      checks,
+      Effect.fnUntraced(function* (check) {
+        const first = yield* runCheck(cwd, check);
+        // Chance or a busy computer, until the second try says otherwise.
+        const isDoubtful =
+          first.status === "timed-out" ||
+          (first.status === "failed" &&
+            passedBefore.some((before) => sameChecks([before.check], [check])));
+        if (!isDoubtful) return first;
+        const second = yield* runCheck(cwd, check);
+        return second.status === "passed"
+          ? { ...second, output: `Passed on the second try. The first try said:\n${first.output}` }
+          : first;
+      }),
+    ).pipe(Effect.provideContext(context));
     const tree = yield* treeOf(cwd);
     if (checking.base === null && tree !== null) {
       const head = (yield* gitText(cwd, ["rev-parse", "--verify", "HEAD^{tree}"])).trim();
@@ -837,7 +905,7 @@ const make = Effect.gen(function* () {
       return;
     }
 
-    const usedUp = row.timeUp ? "time" : usedUpLimit(row, yield* Clock.currentTimeMillis);
+    const usedUp = usedUpLimit(row, yield* Clock.currentTimeMillis) ?? (row.timeUp ? "time" : null);
     if (usedUp !== null) return yield* stop(usedUp);
     const failure =
       run.status === "failed" ? (shell.lastError ?? "The provider gave no reason.") : null;
@@ -898,10 +966,10 @@ const make = Effect.gen(function* () {
         Effect.catchCause(
           Effect.fnUntraced(function* (cause) {
             if (Cause.hasInterruptsOnly(cause)) return;
-            const count = (troubles.get(goalId) ?? 0) + 1;
-            troubles.set(goalId, count);
+            const trouble = troubleAfter(troubles.get(goalId), yield* Clock.currentTimeMillis);
+            troubles.set(goalId, trouble);
             yield* Effect.logWarning("A goal could not go on", { goalId, cause });
-            if (count < MAX_TROUBLES) return;
+            if (!trouble.lasting) return;
             troubles.delete(goalId);
             yield* end(goalId, "stopped", "agent-failed", {
               missing: ["Fox could not send the next message to this chat."],

@@ -3076,6 +3076,7 @@
   "c1e4d0d571c1217a": ["Could not read computer cloud link state: ", ["detail"]],
   "c3190af064a382a4": "Stopped by user",
   "0d152217ba893473": "Stopped by the provider",
+  "1c335966e0a316a7": "Fox restarted several times during this work, so it stopped. Continue when you are ready.",
   "f8f6f073d678ce29": "Checkpoint skipped: over 256 MB of new data in a project folder. Its changes in this turn can't be shown as a diff, and a rewind may not restore it. To save checkpoints again, add large build or cache folders to .gitignore.",
   "9485822e461ac159": "Fox restarted and continued.",
   "f1de537c2e056822": "Fox restarted and stopped background work",
