@@ -345,10 +345,20 @@ export const layer: Layer.Layer<
       const undo = thread.rollbackUndo;
       const { worktreePath } = thread;
       if (undo == null || undo.requestId !== requestId || worktreePath === null) {
-        return yield* new RewindUndoError({ detail: "These files can no longer be put back." });
+        return yield* new RewindUndoError({
+          reason: "gone",
+          detail: "These files can no longer be put back.",
+        });
+      }
+      if (undo.worktreePath !== worktreePath) {
+        return yield* new RewindUndoError({
+          reason: "moved",
+          detail: "This chat now works in another folder, so nothing was put back.",
+        });
       }
       if (runs.some((run) => WORKING_RUN_STATUSES.has(run.status))) {
         return yield* new RewindUndoError({
+          reason: "working",
           detail: "The agent works in this folder now. Stop it first, then undo.",
         });
       }
@@ -361,16 +371,25 @@ export const layer: Layer.Layer<
       );
       if (!isolated) {
         return yield* new RewindUndoError({
+          reason: "shared",
           detail: "Another chat may have changed files in this folder, so nothing was put back.",
         });
       }
       const folders = rewindFolders(worktreePath, taskFolder);
-      yield* folderPrograms.prepare(folders, { answer: programsAnswer, threadId }).pipe(
+      // Like the question before a rewind, this names them also where agents have full access.
+      const programs = programsAnswer === undefined ? yield* folderPrograms.running(folders) : [];
+      yield* (
+        programs.length > 0
+          ? Effect.fail(new FolderProgramsRunningError({ programs }))
+          : folderPrograms.prepare(folders, { answer: programsAnswer, threadId })
+      ).pipe(
         Effect.mapError(
           (error) =>
             new RewindUndoError({
               detail: error.message,
-              ...(error.chats === undefined ? { programs: error.programs } : {}),
+              ...(error.chats === undefined
+                ? { reason: "programs", programs: error.programs }
+                : { reason: "busy" }),
             }),
         ),
       );
@@ -958,6 +977,7 @@ export const layer: Layer.Layer<
                   at: replaced.at,
                   undone: false,
                   folders: replaced.folders,
+                  worktreePath: worktreePath ?? scope.cwd,
                 })
               : undefined;
           // First, so a client that sees the runs rolled back already knows what was left.
@@ -1129,7 +1149,11 @@ export const layer: Layer.Layer<
         Effect.mapError((cause) =>
           isRewindUndoError(cause)
             ? cause
-            : new RewindUndoError({ detail: "Fox could not put the files back.", cause }),
+            : new RewindUndoError({
+                reason: "failed",
+                detail: "Fox could not put the files back.",
+                cause,
+              }),
         ),
       ),
       // The inner execute owns the rollback span; this wrapper selects the workspace lease.

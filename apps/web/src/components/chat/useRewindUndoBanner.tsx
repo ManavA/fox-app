@@ -26,7 +26,7 @@ const isRewindUndoError = Schema.is(RewindUndoError);
 /** After a rewind that replaced files: one click brings them back, and another takes that back. */
 export function useRewindUndoBanner(
   environmentId: EnvironmentId,
-  thread: Pick<OrchestrationV2AppThread, "id" | "rollbackUndo"> | undefined,
+  thread: Pick<OrchestrationV2AppThread, "id" | "rollbackUndo" | "worktreePath"> | undefined,
   disabled: boolean,
 ): ComposerBannerStackItem | null {
   const gt = useGT();
@@ -42,6 +42,8 @@ export function useRewindUndoBanner(
   const endsAt = undo ? undo.at + Duration.toMillis(REWIND_UNDO_KEPT) : null;
   const nowMs = useNowAfter(endsAt);
   if (!thread || !undo || nowMs >= endsAt!) return null;
+  // The chat moved, and another one may work in that folder now.
+  if (undo.worktreePath !== thread.worktreePath) return null;
   const key = `${undo.requestId}:${undo.at}`;
   if (dismissed.includes(key)) return null;
   const error = state?.key === key ? state.error : null;
@@ -73,8 +75,8 @@ export function useRewindUndoBanner(
     description:
       error ??
       (undo.undone
-        ? gt`The messages stay removed.`
-        : gt`Undo brings the files back, not the messages.`),
+        ? gt`The messages stay removed. “Revert files again” brings back the changes made after the rewind.`
+        : gt`Undo brings back the files from before the rewind and removes changes made since. The messages stay removed.`),
     actions: (
       <Button size="xs" variant="ghost" disabled={disabled || busy} onClick={() => void run()}>
         {undo.undone ? gt`Revert files again` : gt({ context: "verb, takes a change back" })`Undo`}

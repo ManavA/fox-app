@@ -1166,9 +1166,10 @@ it.each([
   { theme: "dark", width: 1280, at: Date.UTC(2100, 0, 1), offered: true },
   { theme: "light", width: 390, at: Date.UTC(2100, 0, 1), offered: true },
   { theme: "light", width: 1280, at: Date.UTC(2020, 0, 1), offered: false },
+  { theme: "dark", width: 1280, at: Date.UTC(2100, 0, 1), offered: false, moved: true },
 ] as const)(
   "offers to undo a rewind's files: $offered ($theme, $width)",
-  async ({ theme, width, at, offered }) => {
+  async ({ theme, width, at, offered, ...rest }) => {
     await import("~/index.css");
     await page.viewport(width, 800);
     const originalMode = getThemeSnapshot().appearanceMode;
@@ -1176,7 +1177,15 @@ it.each([
     const requestId = CommandId.make("rewind");
     const thread = {
       ...threadWithHistory(`rewind-undo-${theme}-${width}-${offered}`, 1),
-      rollbackUndo: { requestId, at, undone: false, folders: [], earlier: [] },
+      worktreePath: "/workspace/copy",
+      rollbackUndo: {
+        requestId,
+        at,
+        undone: false,
+        folders: [],
+        earlier: [],
+        worktreePath: "moved" in rest ? "/workspace/before" : "/workspace/copy",
+      },
     };
     using _environment = installFakeEnvironment([thread]);
     const undone: Array<unknown> = [];

@@ -761,6 +761,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
         /** The rewind's files were put back; another undo takes that back. */
         undone: Schema.Boolean,
         folders: Schema.Array(KeptFolder),
+        /** Where the chat worked then. It can have moved since, and another chat works there now. */
+        worktreePath: Schema.optional(Schema.String),
         /** What earlier rewinds replaced, still in Git until it is too old. */
         earlier: Schema.Array(Schema.Struct({ at: Schema.Int, folders: Schema.Array(KeptFolder) })),
       }),

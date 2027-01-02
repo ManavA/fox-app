@@ -183,6 +183,8 @@ export type RewindUndoInput = typeof RewindUndoInput.Type;
 
 export class RewindUndoError extends Schema.TaggedError<RewindUndoError>()("RewindUndoError", {
   detail: Schema.String,
+  /** Lets each app say it in its own language. */
+  reason: Schema.Literals(["gone", "moved", "working", "shared", "busy", "programs", "failed"]),
   /** Programs that kept files from being written. Empty when Fox cannot look. */
   programs: Schema.optional(Schema.Array(AgentProgram)),
   cause: Schema.optional(Schema.Defect()),
