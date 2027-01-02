@@ -45,9 +45,9 @@ import { type HomeCopy, type HomeRow, makeHomeStore, type PeerRun } from "./home
 
 export interface BringInput {
   readonly threadId: ThreadId;
-  /** The folder that gets the result, and the copy that holds it. */
   readonly folder: string;
-  readonly copy: string;
+  /** The copy that holds the result. Null when only Git still keeps it. */
+  readonly copy: string | null;
   readonly base: string;
   readonly result: string;
   readonly kind: HomeKind;
@@ -311,14 +311,25 @@ const make = Effect.gen(function* () {
         Effect.mapError(failed("Fox could not check the ignored files of this copy.")),
       );
 
+  /** The last result, when it was taken back and Git still keeps its files. */
+  const takenBack = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const row = yield* stored(store.latest(threadId));
+    if (row === null || row.state !== "undone") return null;
+    return (yield* git.keeps(row.operation, refOf(threadId, row.id))) ? row : null;
+  });
+
   const status: ResultHome["Service"]["status"] = Effect.fn("ResultHome.status")(
     function* (threadId) {
       const shell = yield* openShell(threadId);
       const copy = shell.worktreePath;
       if (copy === null) return NOTHING;
       const added = addedOf(yield* stored(store.latestAdded(threadId)));
-      if (!(yield* exists(copy)))
-        return { ...NOTHING, state: added === null ? "none" : "added", added };
+      if (!(yield* exists(copy))) {
+        const away = added === null ? yield* takenBack(threadId) : null;
+        return away === null
+          ? { ...NOTHING, state: added === null ? "none" : "added", added }
+          : { ...NOTHING, state: "ready", files: away.files };
+      }
       const target = yield* targetOf(shell);
       const known = yield* git
         .sameRepository(copy, target.folder)
@@ -351,7 +362,10 @@ const make = Effect.gen(function* () {
         if (added === null) return { ...base, state: "empty" as const };
         return { ...base, state: "added" as const, ignored: yield* onlyThere(copy) };
       });
-      if (start.base === result) return yield* settledBase;
+      if (start.base === result) {
+        const away = added === null ? yield* takenBack(threadId) : null;
+        return away === null ? yield* settledBase : { ...base, state: "ready", files: away.files };
+      }
       const found = yield* git.preview({ cwd: target.folder, base: start.base, result });
       if (found.clashes.length === 0 && found.files === 0) return yield* settledBase;
       return {
@@ -372,7 +386,7 @@ const make = Effect.gen(function* () {
   const bring: ResultHome["Service"]["bring"] = Effect.fn("ResultHome.bring")(
     function* (input) {
       yield* recovered;
-      if (!(yield* git.sameRepository(input.copy, input.folder)))
+      if (input.copy !== null && !(yield* git.sameRepository(input.copy, input.folder)))
         return yield* fail("no-repository", "The copy belongs to another repository.");
       const id = yield* newId;
       const operation = yield* git.prepareAdd({
@@ -399,7 +413,8 @@ const make = Effect.gen(function* () {
         .perform(operation)
         .pipe(Effect.onError(() => stored(store.forget(id)).pipe(Effect.ignore)));
       yield* stored(store.settle(id, "added"));
-      yield* moveBase({ ...row, state: "added", undo: null }, input.result);
+      if (input.copy !== null)
+        yield* moveBase({ ...row, state: "added", undo: null }, input.result);
       return { ...row, state: "added" as const, undo: null };
     },
     (effect) => lock.withPermits(1)(Effect.uninterruptible(effect)),
@@ -430,13 +445,14 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const takeBack: ResultHome["Service"]["takeBack"] = Effect.fn("ResultHome.takeBack")(
-    function* (id) {
+  const takeOut = Effect.fn("ResultHome.takeOut")(
+    function* (id: string, from: "copy" | "anywhere") {
       yield* recovered;
       const row = yield* stored(store.operation(id));
       if (row === null || row.state !== "added")
         return yield* fail("not-added", "This result is not in the folder.");
-      if (!(yield* copyHolds(row)))
+      const held = yield* copyHolds(row);
+      if (!held && (from === "copy" || !(yield* git.keeps(row.operation, refOf(row.threadId, id)))))
         return yield* fail(
           "no-copy",
           "The copy was removed, so this is the only place with the result.",
@@ -451,7 +467,7 @@ const make = Effect.gen(function* () {
         .perform(undo)
         .pipe(Effect.onError(() => stored(store.settle(id, "added")).pipe(Effect.ignore)));
       yield* stored(store.settle(id, "undone"));
-      yield* moveBase(row, row.base);
+      if (held) yield* moveBase(row, row.base);
     },
     (effect) => lock.withPermits(1)(Effect.uninterruptible(effect)),
   );
@@ -467,7 +483,41 @@ const make = Effect.gen(function* () {
     return { shell, copy, target, start: yield* copyOf(shell, copy, target.folder) };
   });
 
+  /** A result that was taken back and that the chat's copy does not have. */
+  const putBackOf = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const shell = yield* openShell(threadId);
+    const row = shell.activeRunId === null ? yield* takenBack(threadId) : null;
+    if (row === null) return null;
+    const copy = shell.worktreePath;
+    if (copy !== null && (yield* exists(copy))) {
+      const { base } = yield* copyOf(
+        shell,
+        copy,
+        yield* folderOf({ ...shell, worktreePath: null }),
+      );
+      if (base !== (yield* git.treeOf(copy))) return null;
+    }
+    return { shell, row };
+  });
+
   const add: ResultHome["Service"]["add"] = Effect.fn("ResultHome.add")(function* (input) {
+    const away = yield* putBackOf(input.threadId);
+    if (away !== null) {
+      const { folder } = yield* targetOf(away.shell);
+      yield* withWorkspaceLeases(
+        [folder],
+        bring({
+          threadId: input.threadId,
+          folder,
+          copy: null,
+          base: away.row.operation.from,
+          result: away.row.operation.to,
+          kind: input.kind,
+          message: input.message ?? away.shell.title,
+        }),
+      );
+      return yield* status(input.threadId);
+    }
     const { shell, copy, target, start } = yield* ready(input.threadId);
     yield* withWorkspaceLeases(
       [copy, target.folder],
@@ -495,7 +545,7 @@ const make = Effect.gen(function* () {
     const row = yield* stored(store.operation(input.id));
     if (row === null || row.threadId !== input.threadId)
       return yield* fail("not-added", "This result is not in the folder.");
-    yield* withWorkspaceLeases([row.operation.root], takeBack(input.id));
+    yield* withWorkspaceLeases([row.operation.root], takeOut(input.id, "anywhere"));
     return yield* status(input.threadId);
   });
 
@@ -852,7 +902,7 @@ const make = Effect.gen(function* () {
     continueFrom,
     chatChanges,
     bring,
-    takeBack,
+    takeBack: Effect.fn("ResultHome.takeBack")((id) => takeOut(id, "copy")),
     canTakeBack: Effect.fn("ResultHome.canTakeBack")(function* (id) {
       const row = yield* stored(store.operation(id));
       return row?.state === "added" && (yield* copyHolds(row));

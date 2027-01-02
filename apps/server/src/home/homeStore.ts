@@ -110,6 +110,12 @@ export const makeHomeStore = Effect.gen(function* () {
         WHERE thread_id = ${threadId} AND state = 'added' AND kind <> 'fit'
         ORDER BY created_at DESC, rowid DESC LIMIT 1
       `.pipe(Effect.map((rows) => (rows[0] === undefined ? null : rowOf(rows[0])))),
+    latest: (threadId: ThreadId) =>
+      sql<Record>`
+        SELECT * FROM home_operations
+        WHERE thread_id = ${threadId} AND kind <> 'fit'
+        ORDER BY created_at DESC, rowid DESC LIMIT 1
+      `.pipe(Effect.map((rows) => (rows[0] === undefined ? null : rowOf(rows[0])))),
     /** Results that came into a folder while a turn ran there. */
     addedDuring: (from: string, through: string) =>
       sql<Record & { readonly title: string }>`

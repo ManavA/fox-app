@@ -333,7 +333,7 @@ it.live("brings results of three chats home and takes one back", () =>
       expect(yield* fs.exists(one.copy)).toBe(false);
       expect(
         yield* Effect.flip(home.undo({ threadId: one.threadId, id: first.added!.id })),
-      ).toMatchObject({ code: "no-copy" });
+      ).toMatchObject({ code: "clash" });
 
       // The chat goes on: its copy comes back with the project's present files.
       yield* git.execute({
@@ -503,11 +503,31 @@ it.live("counts only the branch as the result of a copy that came back without i
       expect(yield* fs.readFileString(`${machine.cwd}/mine.txt`)).toBe("not committed\n");
 
       const { added } = yield* home.add({ threadId: kept.threadId, kind: "changes" });
+      yield* run(machine.cwd, "worktree", "remove", "--force", kept.copy);
+      expect(yield* home.undo({ threadId: kept.threadId, id: added!.id })).toMatchObject({
+        state: "ready",
+        files: 1,
+        added: null,
+        copyExists: false,
+      });
+      expect(yield* fs.exists(`${machine.cwd}/new.txt`)).toBe(false);
+      const putBack = yield* home.add({ threadId: kept.threadId, kind: "changes" });
+      expect(putBack).toMatchObject({ state: "added", copyExists: false });
+      expect(yield* fs.readFileString(`${machine.cwd}/new.txt`)).toBe("new\n");
+      yield* run(machine.cwd, "worktree", "add", "--detach", kept.copy);
+      yield* run(kept.copy, "switch", "-c", "came-back");
+
       yield* comeBack(kept);
       expect(yield* home.status(kept.threadId)).toMatchObject({ state: "added", files: 0 });
-      expect(
-        yield* Effect.flip(home.undo({ threadId: kept.threadId, id: added!.id })),
-      ).toMatchObject({ code: "no-copy" });
+      const undone = yield* home.undo({
+        threadId: kept.threadId,
+        id: putBack.added!.id,
+      });
+      expect(undone).toMatchObject({ state: "ready", files: 1 });
+      expect(yield* fs.exists(`${machine.cwd}/new.txt`)).toBe(false);
+      expect(yield* home.add({ threadId: kept.threadId, kind: "changes" })).toMatchObject({
+        state: "added",
+      });
       expect(yield* fs.readFileString(`${machine.cwd}/new.txt`)).toBe("new\n");
     }).pipe(Effect.provide(machine.serverLayer())),
   ),

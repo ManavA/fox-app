@@ -1195,6 +1195,16 @@ export const makeHomeGit = Effect.gen(function* () {
     keepTree: (root: string, tree: string, name: string) =>
       commitTree(root, tree, []).pipe(Effect.tap((commit) => keepRef(root, name, commit))),
     dropRef,
+    /** Whether Git still keeps the files from before and after an addition. */
+    keeps: (operation: HomeOperation, name: string) =>
+      Effect.forEach(
+        [
+          `${HOME_REFS_PREFIX}/${name}^{commit}`,
+          `${operation.from}^{tree}`,
+          `${operation.to}^{tree}`,
+        ],
+        (object) => optional(operation.root, ["rev-parse", "--verify", "-q", object]),
+      ).pipe(Effect.map((found) => found.every((object) => object !== null))),
     changesBetween,
     measure,
     preview,
