@@ -302,11 +302,11 @@ export function PullRequestCheckReason({
     check.unreported && updatedAt ? Date.parse(updatedAt) + NEVER_STARTED_MS : null,
   );
   const reason = check.because
-    ? gt`probably because of ${{ checks: check.because.join(", ") }}`
+    ? gt`Probably because of ${{ checks: check.because.join(", ") }}`
     : late
-      ? gt`has not started for a long time, and the merge waits for it`
+      ? gt`Waiting for a long time. The merge needs this check.`
       : null;
-  return reason && <span className="text-muted-foreground"> {reason}</span>;
+  return reason && <span className="block whitespace-normal text-muted-foreground"> {reason}</span>;
 }
 
 export function PullRequestCheckStatusIcon({ status }: { status: PullRequestCheckStatus }) {

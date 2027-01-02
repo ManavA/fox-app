@@ -11,6 +11,6 @@ it("says that the merge waits for a check that has not started for a long time",
   expect(screen.container.textContent).toBe("");
   await screen.rerender(show("2026-01-01T10:00:00Z"));
   expect(screen.container.textContent).toBe(
-    " has not started for a long time, and the merge waits for it",
+    " Waiting for a long time. The merge needs this check.",
   );
 });
