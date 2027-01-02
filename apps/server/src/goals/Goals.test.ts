@@ -713,6 +713,24 @@ it.live(
     ),
 );
 
+it.live("a restart that closes the question of a goal's own turn pauses the goal", () =>
+  Effect.gen(function* () {
+    const never = yield* Deferred.make<void>();
+    const machine = yield* makeMachine({
+      work: ({ n }) => Effect.succeed(n === 1 ? {} : { asks: never }),
+    });
+    yield* Effect.gen(function* () {
+      yield* begin(machine);
+      yield* until(({ goal }) => goal.turns === 1 && goal.needsYou);
+    }).pipe(Effect.provide(machine.server()));
+    yield* Effect.gen(function* () {
+      const { goal } = yield* until(({ goal }) => goal.status === "paused" || goal.turns > 1);
+      expect(goal).toMatchObject({ status: "paused", turns: 1 });
+      expect(machine.seen).toHaveLength(2);
+    }).pipe(Effect.provide(machine.server()));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.live("a goal without checks needs a judge, and says when nobody could judge", () =>
   run(
     { work: () => Effect.succeed({}), review: () => Effect.succeed({ say: "Looks nice." }) },

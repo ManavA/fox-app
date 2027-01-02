@@ -737,7 +737,9 @@ const make = Effect.gen(function* () {
     if (!fresh && row.goal.status === "working") return;
     if (
       ((run.status === "interrupted" && run.cutByRestart !== true) ||
-        (run.status === "cancelled" && isOwnMessage(goalId, run))) &&
+        // A restart that closed the turn's question marks it failed, so the person hears of it.
+        ((run.status === "cancelled" || (run.status === "failed" && run.cutByRestart === true)) &&
+          isOwnMessage(goalId, run))) &&
       !row.timeUp &&
       row.countedRunId !== run.id
     ) {
