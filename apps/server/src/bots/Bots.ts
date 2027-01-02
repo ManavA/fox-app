@@ -243,8 +243,7 @@ const make = Effect.gen(function* () {
         icon: "branch",
         role: "",
         agent: chat.modelSelection,
-        // Full access is a choice on the Bot's page, not what the chat happened to start with.
-        mode: chat.runtimeMode === "full-access" ? "approval-required" : chat.runtimeMode,
+        mode: chat.runtimeMode,
         projectId: chat.projectId,
         homeThreadId: threadId,
         runsPerDay: BOT_RUNS_PER_DAY,

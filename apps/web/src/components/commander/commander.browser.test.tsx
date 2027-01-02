@@ -166,7 +166,7 @@ it("only the Commander's request makes a new chat the Commander, also after a re
   }
 });
 
-it("a new Commander starts Supervised, whatever new chats start with", async () => {
+it("a new Commander starts with what new chats start with", async () => {
   await page.viewport(1280, 800);
   using _environment = installFakeEnvironment([], {
     acceptCommands: true,
@@ -196,7 +196,5 @@ it("a new Commander starts Supervised, whatever new chats start with", async () 
   expect(prompt).toContain("fox-app plan draft");
   expect(prompt).toContain("Essayer une fois");
   const drafts = useComposerDraftStore.getState().draftThreadsByThreadKey;
-  expect(Object.values(drafts).map(({ runtimeMode }) => runtimeMode)).toContain(
-    "approval-required",
-  );
+  expect(Object.values(drafts).map(({ runtimeMode }) => runtimeMode)).toContain("full-access");
 });
