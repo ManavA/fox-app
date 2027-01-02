@@ -10,6 +10,8 @@ import { CHANCE, MIN_TASKS, RUNS_PER_TRIAL } from "./trialDecision.ts";
 const day = 86_400_000;
 const expiry = 90 * day;
 const limit = 30;
+/** Then the test of a rule is over. Looks without an end would take chance for an effect. */
+const MOST_SAMPLES = 64;
 export const lessonDailyLimit = 5;
 
 const LessonEffect = Schema.Literals(["insufficient", "helped", "no-effect", "harmful"]);
@@ -352,16 +354,19 @@ export function recordLessonOutcome(
           )
         : previous || !offer || !check
           ? undefined
-          : [
-              ...lesson.samples.slice(-63),
-              {
-                threadId,
-                given: offer.given,
-                failed: check.firstFailed,
-                ...(runId === undefined ? {} : { runId }),
-              },
-            ];
+          : lesson.samples.length >= MOST_SAMPLES
+            ? lesson.samples
+            : [
+                ...lesson.samples,
+                {
+                  threadId,
+                  given: offer.given,
+                  failed: check.firstFailed,
+                  ...(runId === undefined ? {} : { runId }),
+                },
+              ];
       if (samples === undefined) return lesson;
+      if (samples === lesson.samples) return { ...lesson, seenAt: now };
       const effect = judge(lesson, samples);
       return { ...lesson, samples, effect, disabled: effect === "harmful", seenAt: now };
     }),

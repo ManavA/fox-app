@@ -18,12 +18,18 @@ describe("easierTests", () => {
     ["evals/reply/config.yaml", ["threshold: 0.9"], ["threshold: 0.7"], "bar-lowered"],
     ["vitest.config.ts", ["  branches: 90,"], ["  branches: 60,"], "bar-lowered"],
     ["a.test.ts", ["const maxErrors = 0;"], ["const maxErrors = 5;"], "bar-lowered"],
+    [
+      "a.test.ts",
+      ["expect(speed).toBeGreaterThan(5);"],
+      ["expect(speed).toBeGreaterThan(3);"],
+      "bar-lowered",
+    ],
     ["evals/reply/cases.jsonl", ['{"id":"a"}', '{"id":"b"}'], ['{"id":"a"}'], "cases-removed"],
     ["a.test.ts", ['it("refuses", () => {', "});"], [], "cases-removed"],
     [
       "a.test.ts",
       ["  expect(total(items)).toBe(3);"],
-      ["  expect(total(items)).toBe(4);"],
+      ["  expect(total(items)).toBeTruthy();"],
       "expected-changed",
     ],
     ["evals/reply/grader.ts", ["return exact(a, b);"], ["return true;"], "grader-changed"],
@@ -51,8 +57,25 @@ describe("easierTests", () => {
       [[], ['it("more", () => {', "  expect(a).toBe(1);", "});"]],
       [["const port = 9000;"], ["const port = 8000;"]],
       [['it("adds", () => {'], ['it("adds numbers", () => {']],
+      [["expect(list).toBeTruthy();"], ["expect(list).toEqual([1, 2, 3]);"]],
+      [["expect(add(1, 1)).toBe(3);"], ["expect(add(1, 1)).toBe(2);"]],
+      [["expect(lines.length).toBe(5);"], ["expect(lines.length).toBe(4);"]],
+      [["expect(read()).toEqual({ lines: 5 });"], ["expect(read()).toEqual({ lines: 4 });"]],
+      [["password: 1234,"], ["password: 1000,"]],
+      [["expect(speed).toBeGreaterThan(3);"], ["expect(speed).toBeGreaterThan(5);"]],
     ] as const) {
       expect(easierTests(diff("a.test.ts", removed, added))).toEqual([]);
     }
+  });
+
+  it("follows a test that moved to another file", () => {
+    const cases = ['it("adds", () => {', "  expect(add(1, 1)).toBe(2);", "});"];
+    const gone = diff("a/foo.test.ts", cases, []).replace("+++ b/a/foo.test.ts", "+++ /dev/null");
+    const come = (lines: ReadonlyArray<string>) =>
+      diff("b/foo.test.ts", [], lines).replace("--- a/b/foo.test.ts", "--- /dev/null");
+    expect(easierTests(`${gone}\n${come(cases)}`)).toEqual([]);
+    expect(
+      easierTests(`${gone}\n${come([cases[0]!.replace("it(", "it.skip("), ...cases.slice(1)])}`),
+    ).toMatchObject([{ file: "a/foo.test.ts", kind: "cases-removed" }]);
   });
 });

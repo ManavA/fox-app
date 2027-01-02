@@ -823,7 +823,12 @@ const make = Effect.gen(function* () {
               base,
               tree,
               "--",
-              ...editedTests.map((file) => `:(top,literal)${file}`),
+              ...[
+                ...editedTests,
+                ...editedTestFiles(files, checking.goal.checks)
+                  .filter((file) => !editedTests.includes(file))
+                  .slice(0, 200),
+              ].map((file) => `:(top,literal)${file}`),
             ]),
           );
     /** Someone else went on in the chat or changed the checks, so this look is out of date. */

@@ -73,6 +73,23 @@ it("calls a hint without effect only after many chats", () => {
   expect(state.lessons[0]?.effect).toBe("no-effect");
 });
 
+it("ends the test of a rule after 64 chats, so that chance cannot turn it off later", () => {
+  let state = switchedOn();
+  const chat = (index: number, given: boolean, observation: typeof check) => {
+    state = recordLessonOutcome(
+      state,
+      start(given ? 0.6 : 0.1),
+      `chat-${index}`,
+      [observation],
+      now,
+    );
+  };
+  for (let index = 0; index < 64; index++) chat(index, index % 2 === 1, pass);
+  expect(state.lessons[0]?.effect).toBe("no-effect");
+  for (let index = 64; index < 128; index++) chat(index, index % 2 === 1, index % 2 ? check : pass);
+  expect(state.lessons[0]).toMatchObject({ effect: "no-effect", disabled: false });
+});
+
 it("requires measured check results from different chats in both groups", () => {
   let state = switchedOn();
   const measure = (name: string, given: boolean, observation: typeof check) => {
