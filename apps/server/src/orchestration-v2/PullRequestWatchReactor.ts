@@ -755,7 +755,11 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
     const now = yield* Clock.currentTimeMillis;
     const last = lastReads.get(group.key);
     const plan = planRead(group, last, fingerprint, now);
-    if (!plan.detail) return;
+    if (!plan.detail) {
+      // Nothing to read, but the host answered.
+      if (fingerprint !== null) unreadableSince.delete(group.key);
+      return;
+    }
     const newWatch =
       last === undefined || group.targets.some((target) => !last.watches.has(watchKey(target)));
     let pending = newWatch ? undefined : last.pending;

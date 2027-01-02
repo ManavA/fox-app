@@ -733,8 +733,8 @@ function repeatedFailureLines(pushes: number): Array<string> {
   const told = `- The same check failed on ${pushes} pushes in a row.`;
   return [
     pushes === 2
-      ? `${told} Read its log to the end, name the cause, and try another way than last time.`
-      : `${told} Stop pushing fixes. Say what fails, what you tried and what you think the cause is, and ask the user how to go on.`,
+      ? `${told} Read its log to the end and name the cause. If it is the same error, try another way than last time.`
+      : `${told} Read its log to the end. If each push got past a different error, go on. If the same error is still there, stop pushing fixes: say what fails, what you tried and what you think the cause is, and ask the user how to go on.`,
   ];
 }
 

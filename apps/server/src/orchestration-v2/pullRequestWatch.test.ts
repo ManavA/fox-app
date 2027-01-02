@@ -1294,6 +1294,7 @@ describe("pullRequestWatchMessage", () => {
     assert.notInclude(texts[0]!, "in a row");
     assert.include(texts[1]!, "failed on 2 pushes in a row");
     assert.include(texts[1]!, "another way");
+    assert.include(texts[2]!, "If each push got past a different error, go on");
     assert.include(texts[2]!, "failed on 3 pushes in a row");
     assert.include(texts[2]!, "ask the user");
 

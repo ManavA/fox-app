@@ -2108,9 +2108,65 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
       }),
     );
 
+  const unreadableSinceOf = (threadId: ThreadId) =>
+    Effect.flatMap(Orchestrator.OrchestratorV2, (orchestrator) =>
+      orchestrator.getThreadShell(threadId),
+    ).pipe(Effect.map((shell) => shell?.pullRequests?.[0]?.watch?.unreadableSince));
+
+  it.effect("two short pauses of the host with answers between them are no long outage", () =>
+    Effect.gen(function* () {
+      const { threadId } = yield* createWatchedThread("two-pauses");
+      let paused = false;
+      const reactor = yield* PullRequestWatchReactor.makeFromSource.pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            NodeServices.layer,
+            NodeCrypto.layer,
+            layerWatchSource({
+              detail: ({ projectId, number }) =>
+                Effect.succeed(
+                  watchedPullRequestDetail({ projectId, number, at: "2026-10-02T12:00:00.000Z" }),
+                ),
+              watchFingerprint: () =>
+                paused
+                  ? Effect.fail(
+                      new PullRequestOperationError({
+                        operation: "detail",
+                        detail: "Rate limited",
+                        cause: new PullRequestProviderError({
+                          provider: SourceControlProviderKind.make("github"),
+                          operation: "detail",
+                          detail: "Rate limited",
+                          reason: "rate-limited",
+                        }),
+                      }),
+                    )
+                  : Effect.succeed({ status: "unchanged", remarks: "", coversDetail: true }),
+            }),
+          ),
+        ),
+      );
+      const sweepWhile = (isPaused: boolean) =>
+        Effect.suspend(() => {
+          paused = isPaused;
+          return reactor.sweep;
+        });
+      yield* sweepWhile(false);
+      yield* sweepWhile(true);
+      yield* TestClock.adjust("8 minutes");
+      yield* sweepWhile(false);
+      yield* TestClock.adjust("8 minutes");
+      yield* sweepWhile(true);
+      assert.isUndefined(yield* unreadableSinceOf(threadId));
+      yield* TestClock.adjust("15 minutes");
+      yield* sweepWhile(true);
+      assert.isDefined(yield* unreadableSinceOf(threadId));
+      yield* stopWatching(threadId);
+    }),
+  );
+
   it.effect("records since when the host cannot be read, and clears it after the next read", () =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
       const { threadId } = yield* createWatchedThread("unreadable");
       let down = true;
       const reactor = yield* PullRequestWatchReactor.makeFromSource.pipe(
@@ -2144,9 +2200,7 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
           ),
         ),
       );
-      const since = orchestrator
-        .getThreadShell(threadId)
-        .pipe(Effect.map((shell) => shell?.pullRequests?.[0]?.watch?.unreadableSince));
+      const since = unreadableSinceOf(threadId);
       const began = DateTime.formatIso(yield* DateTime.now);
       yield* reactor.sweep;
       assert.isUndefined(yield* since);
