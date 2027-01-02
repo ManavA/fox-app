@@ -19,9 +19,11 @@ const killFile = NodePath.join(import.meta.dirname, "kill");
 const send = (message) =>
   process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
 let sessions = 0;
+let cancelWork = () => {};
 
 NodeReadline.createInterface({ input: process.stdin }).on("line", (line) => {
   const { id, method, params } = JSON.parse(line);
+  if (method === "session/cancel") cancelWork();
   if (id === undefined || method === undefined) return;
   const reply = (result) => send({ id, result });
   if (params?.mcpServers?.length > 0)
@@ -65,6 +67,11 @@ NodeReadline.createInterface({ input: process.stdin }).on("line", (line) => {
         clearInterval(timer);
         finish();
       }, 50);
+      cancelWork = () => {
+        clearInterval(timer);
+        cancelWork = () => {};
+        reply({ stopReason: "cancelled" });
+      };
     } else if (text.includes("[approve]")) {
       send({
         id: "question",

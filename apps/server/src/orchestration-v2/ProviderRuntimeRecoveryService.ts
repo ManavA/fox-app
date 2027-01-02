@@ -37,6 +37,7 @@ import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as StoppedWork from "./StoppedWork.ts";
 import * as UpdateGap from "./UpdateGap.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { adoptStepTurn } from "../workflows/WorkflowStore.ts";
@@ -1491,6 +1492,7 @@ export const make = Effect.gen(function* () {
         });
       }
     }
+    const staysStopped = yield* StoppedWork.StaysStopped;
     const continueAfterRestart = yield* settings.getSettings.pipe(Effect.orElseSucceed(() => null));
     const threadIds = yield* projections
       .getRecoveryThreadIds("runtime")
@@ -1524,6 +1526,7 @@ export const make = Effect.gen(function* () {
               ),
             );
             const enabled =
+              !staysStopped &&
               !continueManually.has(threadId) &&
               continueAfterRestart !== null &&
               resolveProjectSettings(continueAfterRestart, projection.thread.projectId).settings
@@ -1603,6 +1606,7 @@ export const make = Effect.gen(function* () {
   });
 
   const prepareForShutdown = Effect.gen(function* () {
+    if (yield* StoppedWork.StaysStopped) return;
     const enabled = yield* settings.getSettings.pipe(Effect.orElseSucceed(() => null));
     if (!enabled) return;
     const enabledProjects = Object.entries(enabled.projectSettingsOverrides)

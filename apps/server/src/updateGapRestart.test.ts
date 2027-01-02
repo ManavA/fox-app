@@ -3,7 +3,10 @@ import * as NodeFS from "node:fs";
 
 import { describe, expect, it } from "@effect/vitest";
 import { CommandId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@t3tools/contracts/desktopBootstrap";
+import {
+  DESKTOP_UPDATE_RESTART_MARKER_FILE,
+  STOPPED_WORK_FILE,
+} from "@t3tools/contracts/desktopBootstrap";
 import {
   type OrchestrationV2ThreadProjection,
   UPDATE_CONTINUED_SUMMARY,
@@ -24,6 +27,86 @@ const ACTIVE = new Set(["queued", "preparing", "starting", "running", "waiting"]
 // Windows has no clean stop signal, and the promise is the same there.
 const signals =
   HostProcess.Platform.defaultValue() === "win32" ? [] : (["SIGTERM", "SIGKILL"] as const);
+describe.concurrent("work that the person stopped with Fox", () => {
+  it.live.each(signals)(
+    "does not go on by itself after %s, and the next restart is normal",
+    (signal) =>
+      Effect.gen(function* () {
+        const { home, file } = yield* makeHome();
+        const port = yield* Effect.flatMap(NetService.NetService, (net) =>
+          net.reserveLoopbackPort("127.0.0.1"),
+        );
+        const projectId = ProjectId.make(uuid());
+        const threadId = ThreadId.make(uuid());
+        const launch = (
+          client: Effect.Success<ReturnType<typeof connect>>["client"],
+          id: ThreadId,
+          text: string,
+        ) =>
+          client["orchestration.launchThread"]({
+            commandId: CommandId.make(uuid()),
+            threadId: id,
+            projectId,
+            title: "Chat",
+            modelSelection: { instanceId: ProviderInstanceId.make("scripted"), model: "default" },
+            runtimeMode: "approval-required",
+            interactionMode: "default",
+            workspaceStrategy: { type: "root" },
+            initialMessage: { text, attachments: [] },
+          });
+        const before = yield* startServer(home, port);
+        yield* Effect.gen(function* () {
+          const { client, createProject, send } = yield* connect(port);
+          const chat = client["orchestration.getThreadProjection"]({ threadId });
+          yield* createProject(projectId, file("project"));
+          yield* launch(client, threadId, "say-A1 [work]");
+          yield* until("the turn works", chat, (value) => statuses(value)[0] === "running");
+          yield* send(threadId, "say-A2", "queue_after_active");
+        }).pipe(Effect.scoped);
+        NodeFS.writeFileSync(file("userdata", STOPPED_WORK_FILE), "");
+        yield* Effect.promise(() => before.stop(signal));
+
+        const second = yield* startServer(home, port);
+        const other = ThreadId.make(uuid());
+        yield* Effect.gen(function* () {
+          const { client } = yield* connect(port);
+          // A chat that went on would have been first.
+          yield* launch(client, other, "say-B1 [work]");
+          yield* until(
+            "another chat works",
+            client["orchestration.getThreadProjection"]({ threadId: other }),
+            (value) => statuses(value)[0] === "running",
+          );
+          const stopped = yield* client["orchestration.getThreadProjection"]({ threadId });
+          const [first, next] = stopped.runs;
+          // An agent that ends its turn too late is cut off.
+          expect(signal === "SIGTERM" ? ["interrupted", "cancelled"] : ["cancelled"]).toContain(
+            first?.status,
+          );
+          expect([next?.status, next?.queueHeld, stopped.runs.length]).toEqual(["queued", true, 2]);
+          expect(stopped.turnItems.some(({ type }) => type === "run_interrupt_request")).toBe(
+            signal === "SIGTERM",
+          );
+          expect(NodeFS.existsSync(file("userdata", STOPPED_WORK_FILE))).toBe(false);
+        }).pipe(Effect.scoped);
+        yield* Effect.promise(() => second.stop("SIGTERM"));
+
+        yield* startServer(home, port);
+        const { client } = yield* connect(port);
+        yield* until(
+          "the other chat goes on",
+          client["orchestration.getThreadProjection"]({ threadId: other }),
+          (value) => value.runs.length === 2 && statuses(value)[1] === "completed",
+        );
+        expect(
+          NodeFS.readFileSync(file("prompts"), "utf8").match(
+            /say-\w\d|Continue where you left off/g,
+          ),
+        ).toEqual(["say-A1", "say-B1", "Continue where you left off"]);
+      }).pipe(Effect.scoped, Effect.provide(NetService.layer)),
+  );
+});
+
 describe.concurrent("an update in the gap between turns", () => {
   it.live.each(signals)(
     "loses no message and sends none twice when an update stops the server with %s",

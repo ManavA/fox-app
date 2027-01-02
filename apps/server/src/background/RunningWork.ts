@@ -48,6 +48,10 @@ const chatWork = Effect.fn("RunningWork.chatWork")(function* (includeSubagents: 
   `.pipe(NodeSqliteClient.readOnly);
 });
 
+export const workingThreadIds = chatWork(true).pipe(
+  Effect.map((chats) => chats.map(({ threadId }) => threadId)),
+);
+
 /** Turns that run, and background work that agents wait for. A person's answer can take days. */
 const turnWork = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;

@@ -3,6 +3,7 @@ import {
   DesktopServiceOutcome,
   END_TERMINALS_FILE,
   OPEN_RUNNING_WORK_MENU_ACTION,
+  STOPPED_WORK_FILE,
   TERMINAL_HOST_DIRECTORY,
 } from "@t3tools/contracts/desktopBootstrap";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
@@ -27,6 +28,7 @@ import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as DesktopComputerHost from "../computerControl/DesktopComputerHost.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
+import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import { m } from "../i18n/messages.ts";
 import { PERMISSION_CARD_OPEN_FILE } from "../permissions/MacPermission.ts";
@@ -168,6 +170,8 @@ export const makeWith = Effect.fn("desktop.backgroundService.makeWith")(function
   readonly showApp: Effect.Effect<void>;
   readonly showRunningWork: Effect.Effect<void>;
   readonly computerInUse: Effect.Effect<boolean>;
+  /** The computer itself restarts or shuts down. */
+  readonly poweringOff: Effect.Effect<boolean>;
 }) {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const settings = yield* DesktopAppSettings.DesktopAppSettings;
@@ -422,15 +426,19 @@ export const makeWith = Effect.fn("desktop.backgroundService.makeWith")(function
   const prepareQuit = Effect.gen(function* () {
     // A restart, an update and the permission card open Fox again.
     if (!(yield* Ref.get(quitClosedWindows)) || (yield* permissionCardOpen)) return;
+    if ((yield* Ref.get(quitAction)) === "stop" && !(yield* ports.poweringOff)) {
+      yield* fileSystem.writeFileString(
+        environment.path.join(environment.stateDir, STOPPED_WORK_FILE),
+        "",
+      );
+    }
     if (yield* Ref.get(joined)) return;
     const action = (yield* Ref.get(quitAction)) ?? (yield* settings.get).quitAction;
     const directory = environment.path.join(environment.stateDir, TERMINAL_HOST_DIRECTORY);
     if (action === "keep" || !(yield* fileSystem.exists(directory))) return;
     yield* fileSystem.writeFileString(environment.path.join(directory, END_TERMINALS_FILE), "");
   }).pipe(
-    Effect.catch((error) =>
-      logWarning("terminals may go on after quitting", { error: error.message }),
-    ),
+    Effect.catch((error) => logWarning("work may go on after quitting", { error: error.message })),
     Effect.withSpan("desktop.backgroundService.prepareQuit"),
   );
 
@@ -486,8 +494,14 @@ export const layer = Layer.effect(
     const electronWindow = yield* ElectronWindow.ElectronWindow;
     const { platform } = yield* DesktopEnvironment.DesktopEnvironment;
     const { inUse } = yield* DesktopComputerHost.DesktopComputerHost;
+    const powerMonitor = yield* ElectronPowerMonitor.ElectronPowerMonitor;
+    let poweringOff = false;
+    yield* powerMonitor.onSimpleEvent("shutdown", () => {
+      poweringOff = true;
+    });
     return yield* makeWith({
       computerInUse: inUse,
+      poweringOff: Effect.sync(() => poweringOff),
       endpoint: serverExposure.backendConfig,
       freeUsualPort: serverExposure.freeUsualPort,
       hostScope: configuration.hostScope,

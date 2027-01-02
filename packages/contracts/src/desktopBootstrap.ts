@@ -55,6 +55,9 @@ export const TERMINAL_HOST_DIRECTORY = "terminal-host";
 /** The desktop app leaves it there before it stops its server for good: the terminals end too. */
 export const END_TERMINALS_FILE = "end-terminals";
 
+/** In the server's state folder, before the app stops its server: the person stopped all work, and it stays stopped. */
+export const STOPPED_WORK_FILE = "stopped-work";
+
 /** In the server's `secrets` directory. The desktop app signs in to the background service with it. */
 export const DESKTOP_SERVICE_SECRET_FILE = "desktop-service";
 

@@ -28,6 +28,7 @@ const run = <A, E>(
     readonly permissionCard?: boolean;
     readonly platform?: NodeJS.Platform;
     readonly opensAgain?: boolean;
+    readonly poweringOff?: boolean;
     readonly freeUsualPort?: number | undefined;
   },
   body: (seen: {
@@ -37,6 +38,7 @@ const run = <A, E>(
     readonly details: string[];
     readonly errors: string[];
     readonly endsTerminals: Effect.Effect<boolean>;
+    readonly staysStopped: Effect.Effect<boolean>;
   }) => Effect.Effect<
     A,
     E,
@@ -70,6 +72,7 @@ const run = <A, E>(
         }),
         freeUsualPort: Effect.succeed(input.freeUsualPort),
         hostScope: Effect.succeed("scope"),
+        poweringOff: Effect.succeed(input.poweringOff === true),
         computerInUse: Effect.succeed(input.computerInUse === true),
         ask: (options) =>
           Effect.sync(() => details.push(options.detail ?? "")).pipe(
@@ -156,6 +159,7 @@ const run = <A, E>(
       details,
       errors,
       endsTerminals: fs.exists(`${home}/userdata/terminal-host/end-terminals`).pipe(Effect.orDie),
+      staysStopped: fs.exists(`${home}/userdata/stopped-work`).pipe(Effect.orDie),
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(NodeServices.layer));
 
@@ -171,6 +175,25 @@ const savedAction = Effect.gen(function* () {
 });
 
 describe("quitting", () => {
+  it.effect.each([
+    ["Stop everything", { answer: STOP }, false, true],
+    ["Stop everything with the background service", { answer: STOP }, true, true],
+    ["the remembered choice", { action: "stop" }, false, true],
+    ["a restart of the computer", { action: "stop", poweringOff: true }, false, false],
+    ["a restart of Fox", { action: "stop", opensAgain: true }, false, false],
+    ["the permission card", { action: "stop", permissionCard: true }, false, false],
+    ["Keep working", { answer: KEEP }, true, false],
+  ] as const)("says whether the work stays stopped after %s", ([, input, joined, expected]) =>
+    run(input, ({ staysStopped }) =>
+      Effect.gen(function* () {
+        const service = yield* DesktopBackgroundService.DesktopBackgroundService;
+        yield* Ref.set(service.joined, joined);
+        assert.isTrue(yield* quit);
+        assert.equal(yield* staysStopped, expected);
+      }),
+    ),
+  );
+
   it.effect("asks once, then keeps working through the service", () =>
     run({ answer: KEEP }, ({ commands, questions }) =>
       Effect.gen(function* () {

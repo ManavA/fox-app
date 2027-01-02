@@ -49,6 +49,7 @@ import { removeOldSafetyCopies } from "./persistence/safetyCopies.ts";
 import { BUILD_MIGRATION_HEAD } from "./persistence/Migrations.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as ProviderRuntimeRecovery from "./orchestration-v2/ProviderRuntimeRecoveryService.ts";
+import * as StoppedWork from "./orchestration-v2/StoppedWork.ts";
 import * as UpdateGap from "./orchestration-v2/UpdateGap.ts";
 import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
 import * as ThreadLaunch from "./orchestration-v2/ThreadLaunchService.ts";
@@ -590,6 +591,7 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
           cause: "Server runtime is shutting down.",
         }),
       );
+      const staysStopped = yield* StoppedWork.isNoted;
       const workerFiber = yield* Ref.getAndSet(effectWorkerFiber, null);
       if (workerFiber !== null) {
         yield* Fiber.interrupt(workerFiber).pipe(Effect.ignore);
@@ -599,13 +601,17 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
       yield* providerRuntimeRecovery.prepareForShutdown.pipe(
         Effect.ensuring(providerSessions.shutdown),
         Effect.provideService(UpdateGap.KeepsQueuedTurns, updatesInGap),
+        Effect.provideService(StoppedWork.StaysStopped, staysStopped),
       );
       // Provider sessions no longer need the device helpers. Keep the database alive for reconciliation.
       const [reconciliation] = yield* Effect.all(
         [
           providerRuntimeRecovery
             .reconcile("shutdown")
-            .pipe(Effect.provideService(UpdateGap.KeepsQueuedTurns, updatesInGap)),
+            .pipe(
+              Effect.provideService(UpdateGap.KeepsQueuedTurns, updatesInGap),
+              Effect.provideService(StoppedWork.StaysStopped, staysStopped),
+            ),
           devices.stopLocalHelpers.pipe(
             Effect.withSpan("server.shutdown.deviceHelpers"),
             Effect.ignoreCause({ log: true }),
@@ -679,6 +685,7 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
       });
     }
     const updatedInGap = yield* UpdateGap.isNoted;
+    const staysStopped = yield* StoppedWork.isNoted;
     const { recovery, bootstrap: bootstrapTargets } = yield* runOrderedV2StartupPhases({
       importLegacyShells: runStartupPhase(
         "orchestration-v2.legacy-v1.import-shells",
@@ -699,7 +706,11 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
               Effect.flatMap(providerRuntimeRecovery.recoverAfterReboot),
               Effect.tap(({ continues }) => reboot.noteContinues(continues)),
             ),
-        }).pipe(Effect.provideService(UpdateGap.KeepsQueuedTurns, updatedInGap)),
+        }).pipe(
+          Effect.provideService(UpdateGap.KeepsQueuedTurns, updatedInGap),
+          Effect.provideService(StoppedWork.StaysStopped, staysStopped),
+          Effect.tap(() => StoppedWork.forget),
+        ),
       ),
       recoverDelegatedTasks: runStartupPhase(
         "orchestration-v2.delegated-tasks.recover",
@@ -718,6 +729,12 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
               startRelay: agentAwarenessRelay.start(),
               workerFiberRef: effectWorkerFiber,
             }),
+          ),
+        ),
+        // Closes before the worker, which carries out the stops.
+        Effect.andThen(
+          Effect.addFinalizer(() =>
+            Effect.when(StoppedWork.stopChats(orchestrator.dispatch), StoppedWork.isNoted),
           ),
         ),
         Effect.andThen(startTurnsAfterUpdate(updatedInGap)),
