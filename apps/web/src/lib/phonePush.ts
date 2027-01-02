@@ -87,6 +87,19 @@ export function savePhoneId(id: string | null): void {
   } catch {}
 }
 
+interface ShownAlerts {
+  readonly getNotifications: () => Promise<
+    ReadonlyArray<{ readonly data: unknown; readonly close: () => void }>
+  >;
+}
+
+/** Whoever has the chat open no longer needs its alert on the lock screen. */
+export async function closeAlertsOf(path: string, shown: ShownAlerts): Promise<void> {
+  for (const alert of await shown.getNotifications()) {
+    if ((alert.data as { url?: unknown } | null)?.url === path) alert.close();
+  }
+}
+
 const toPhoneSubscription = (subscription: PushSubscription) =>
   subscription.toJSON() as PhonePushSubscription;
 

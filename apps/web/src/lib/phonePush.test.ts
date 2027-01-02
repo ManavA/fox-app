@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
-import { resolvePhonePushState } from "./phonePush";
+import { closeAlertsOf, resolvePhonePushState } from "./phonePush";
 
 const android = {
   isElectron: false,
@@ -19,6 +19,16 @@ const iPhone = {
   permission: undefined,
 };
 const iPad = { ...iPhone, userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari" };
+
+it("opening a chat clears its own alerts and no others", async () => {
+  const closed: string[] = [];
+  const alert = (url: string) => ({ data: { url }, close: () => void closed.push(url) });
+  await closeAlertsOf("/computer/chat-1", {
+    getNotifications: () =>
+      Promise.resolve([alert("/computer/chat-1"), alert("/computer/chat-2"), alert("/workflows")]),
+  });
+  expect(closed).toEqual(["/computer/chat-1"]);
+});
 
 it.each([
   ["Android over HTTPS", android, "ready"],
