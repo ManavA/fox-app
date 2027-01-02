@@ -91,7 +91,7 @@ import {
   OUTAGE_RETRY_MINUTES,
   outageRetryNotice,
 } from "@t3tools/contracts/orchestrationV2";
-import { outageRetryAttempt } from "./ProviderOutageRetry.ts";
+import { outageRetryAttempt } from "./providerOutage.ts";
 import { orchestratorMcpQuestionBlocksSend } from "@t3tools/contracts/orchestratorMcp";
 import { ProviderInstanceId, type ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import {
