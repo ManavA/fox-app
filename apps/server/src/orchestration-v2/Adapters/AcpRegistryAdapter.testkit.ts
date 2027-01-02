@@ -63,6 +63,9 @@ export function layerAcpRegistryProviderAdapterRegistryReplay(
       const scriptPath = yield* path
         .fromFileUrl(new URL("../../../scripts/acp-replay-agent.ts", import.meta.url))
         .pipe(Effect.orDie);
+      const assertComplete = makeAcpReplayCompletenessAssertion(fileSystem, statusPath, transcript);
+      // A session that closes during the scenario can swallow its own failed check.
+      yield* Effect.addFinalizer(() => assertComplete.pipe(Effect.orDie));
       const adapter = yield* makeAcpRegistryAdapter({
         instanceId: ACP_REGISTRY_DEFAULT_INSTANCE_ID,
         settings: REPLAY_SETTINGS,
@@ -79,7 +82,7 @@ export function layerAcpRegistryProviderAdapterRegistryReplay(
           fileSystem,
           ...(replayGate === undefined ? {} : { replayGate }),
         }),
-        assertComplete: makeAcpReplayCompletenessAssertion(fileSystem, statusPath, transcript),
+        assertComplete,
       });
       return [adapter];
     }),

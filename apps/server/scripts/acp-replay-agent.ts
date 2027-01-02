@@ -53,25 +53,26 @@ const transcript = JSON.parse(
 /**
  * A recording can span processes: a `runtime_exit` mid-transcript marks where
  * one agent process ended, and a respawned replay agent continues from the
- * cursor the previous one left in the status file.
+ * cursor the previous one left in the status file. After a mismatch no process
+ * continues, so that a correct retry cannot hide it.
  */
 function resumedCursor(): number {
+  let previous: { readonly cursor?: unknown; readonly failure?: unknown };
   try {
-    const previous = JSON.parse(NodeFS.readFileSync(statusPath ?? "", "utf8")) as {
-      readonly cursor?: unknown;
-      readonly failure?: unknown;
-    };
-    const resumeAt = typeof previous.cursor === "number" ? previous.cursor : 0;
-    return previous.failure === undefined &&
-      transcript.entries[resumeAt - 1]?.type === "runtime_exit"
-      ? resumeAt
-      : 0;
+    previous = JSON.parse(NodeFS.readFileSync(replayStatusPath, "utf8")) as typeof previous;
   } catch {
     return 0;
   }
+  if (previous.failure !== undefined) {
+    process.stderr.write(`ACP replay already failed: ${JSON.stringify(previous.failure)}\n`);
+    process.exit(1);
+  }
+  const resumeAt = typeof previous.cursor === "number" ? previous.cursor : 0;
+  return transcript.entries[resumeAt - 1]?.type === "runtime_exit" ? resumeAt : 0;
 }
 let cursor = resumedCursor();
 let stopped = false;
+let exitReached = false;
 let nextAgentRequestId = 1;
 // Several requests of one method can be open at once (a prompt steer is a second
 // session/prompt while the first runs), so responses pair first-in-first-out per method.
@@ -161,7 +162,7 @@ function stopWithFailure(detail: string, actual?: unknown): void {
   writeStatus(failure);
   process.stderr.write(`ACP replay mismatch: ${JSON.stringify(failure)}\n`);
   process.exitCode = 1;
-  process.stdin.pause();
+  process.stdin.destroy();
 }
 
 function send(message: JsonRpcMessage): void {
@@ -257,7 +258,10 @@ function flushInbound(): void {
       }
       cursor += 1;
       // Frames after a mid-transcript exit belong to the next process.
-      if (cursor < transcript.entries.length) break;
+      if (cursor < transcript.entries.length) {
+        exitReached = true;
+        break;
+      }
       continue;
     }
     const frame = entry.frame as LogicalFrame;
@@ -284,6 +288,15 @@ function handleMessage(message: JsonRpcMessage): void {
   const actual = logicalIncoming(message);
   if (actual === undefined) {
     stopWithFailure("Could not identify outbound ACP frame", message);
+    return;
+  }
+  if (exitReached) {
+    // This process can outlive its recorded exit while the next one runs; its chat then closes late.
+    if (actual.method === "session/close" && message.id !== undefined && message.id !== null) {
+      send({ jsonrpc: "2.0", id: message.id, result: {} });
+    } else {
+      stopWithFailure("Unexpected outbound ACP frame after the recorded exit", actual);
+    }
     return;
   }
   const entry = transcript.entries[cursor];

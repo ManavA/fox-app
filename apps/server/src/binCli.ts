@@ -263,8 +263,8 @@ function makeSubcommandEntries(
     {
       name: "plan",
       description:
-        "Plans: when a branch gets new commits, an agent brings each chosen project up to date in its own copy, and Fox runs that project's checks on the commit. Draft, read and stop them here. Trying a plan and turning it on is the person's, in the app.",
-      shortDescription: "Draft, read and stop plans that carry a change into several projects.",
+        "Start, draft, read and stop multi-step agent plans. A request of the person starts at once; the card in the chat shows each step.",
+      shortDescription: "Start, draft, read and stop plans with several steps or projects.",
       load: () => import("./cli/plan.ts").then((m) => m.planCommand),
     },
     {

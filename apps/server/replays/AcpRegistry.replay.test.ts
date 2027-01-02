@@ -235,6 +235,14 @@ describe("ACP registry replay fixtures", () => {
           update({ sessionUpdate: "terminal_update", terminalId: "term-1", command: "sleep 60" }),
           idle([{ type: "terminal", terminalId: "term-1" }]),
           { ...idle([]), label: "cleared" },
+          {
+            type: "expect_outbound",
+            frame: { kind: "request", method: "session/close", params: { sessionId } },
+          },
+          {
+            type: "emit_inbound",
+            frame: { kind: "response", method: "session/close", result: {} },
+          },
         ],
       } satisfies ProviderReplayTranscript;
       const gate = makeProviderReplayGate(["cleared"]);

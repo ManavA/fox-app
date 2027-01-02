@@ -200,6 +200,7 @@ const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "fox-app workflow store set",
   "fox-app workflow store delete",
   "fox-app plan",
+  "fox-app plan start",
   "fox-app plan draft",
   "fox-app plan change",
   "fox-app plan list",
