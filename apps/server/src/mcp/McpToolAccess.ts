@@ -290,14 +290,15 @@ export const writes = <P, A, E, R>(
  */
 export const writesOwnerWork = <P, A, E, R>(
   what: string,
-  handle: (params: P) => Effect.Effect<A, E, R>,
+  handle: (params: P, activeRunId: RunId | null) => Effect.Effect<A, E, R>,
 ) => {
   const check = orchestratingCaller.pipe(
     Effect.tap((caller) => assertNotLinked(caller, what)),
     Effect.tap((caller) => assertBroadestAccess(caller, what)),
   );
   return declare(
-    (params: P) => check.pipe(Effect.flatMap(() => handle(params))),
+    (params: P) =>
+      check.pipe(Effect.flatMap(({ caller }) => handle(params, caller?.activeRunId ?? null))),
     () => check,
   );
 };

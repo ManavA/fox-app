@@ -77,16 +77,12 @@ const printPlan = Effect.fn("cli.plan.print")(function* (plan: Plan, json: boole
 const planArgument = Argument.String("plan").pipe(Argument.withDescription("Plan id."));
 const fileArgument = Argument.String("file").pipe(Argument.withDescription(FILE_HELP));
 
-const write = Effect.fn("cli.plan.write")(function* (
-  tools: ThreadTools,
-  flags: { readonly file: string; readonly json: boolean },
-  planId?: string,
-) {
+const readPlanFile = Effect.fn("cli.plan.readFile")(function* (file: string) {
   const fs = yield* FileSystem.FileSystem;
-  const plan = yield* fs.readFileString(flags.file).pipe(
+  const plan = yield* fs.readFileString(file).pipe(
     Effect.flatMap(decodeJson),
     Effect.mapError(
-      (cause) => new ThreadUsageError({ detail: `${flags.file} is not readable JSON.`, cause }),
+      (cause) => new ThreadUsageError({ detail: `${file} is not readable JSON.`, cause }),
     ),
   );
   const isModern = plan !== null && typeof plan === "object" && "kind" in plan;
@@ -96,21 +92,34 @@ const write = Effect.fn("cli.plan.write")(function* (
   yield* validated.pipe(
     Effect.mapError((cause) => new ThreadUsageError({ detail: cause.message, cause })),
   );
+  return plan;
+});
+
+const callingThread = Effect.gen(function* () {
   const threadId = (yield* HostProcess.Environment).T3CODE_THREAD_ID?.trim();
+  return threadId ? { threadId } : {};
+});
+
+const write = Effect.fn("cli.plan.write")(function* (
+  tools: ThreadTools,
+  flags: { readonly file: string; readonly json: boolean },
+  planId?: string,
+) {
+  const plan = yield* readPlanFile(flags.file);
   const result = yield* tools.call(
     "t3_plan",
     {
       action: planId === undefined ? "draft" : "change",
       plan,
       ...(planId === undefined ? {} : { planId }),
-      ...(threadId ? { threadId } : {}),
+      ...(yield* callingThread),
     },
     PlanResult,
   );
   yield* printPlan(result.plan, flags.json);
   if (!flags.json) {
     yield* Console.log(
-      "The person sees it as a card in this chat. Only they can try it or turn it on there.",
+      "Saved, not started. The person sees it as a card in this chat. fox plan start runs it.",
     );
   }
 });
@@ -120,7 +129,7 @@ const draftCommand = Command.make("draft", {
   file: fileArgument,
   json: jsonFlag,
 }).pipe(
-  Command.withDescription("Write a new plan for the person to look at. It starts nothing."),
+  Command.withDescription("Write a new plan for the person to look at first. It starts nothing."),
   Command.withHandler((flags) =>
     withThreadTools(flags, (tools) => write(tools, flags)).pipe(reportThreadErrors),
   ),
@@ -137,6 +146,37 @@ const changeCommand = Command.make("change", {
   ),
   Command.withHandler((flags) =>
     withThreadTools(flags, (tools) => write(tools, flags, flags.plan)).pipe(reportThreadErrors),
+  ),
+);
+
+const startCommand = Command.make("start", {
+  ...projectLocationFlags,
+  plan: Argument.String("plan").pipe(
+    Argument.withDescription("A saved plan's id, or a plan as a JSON file, as for draft."),
+  ),
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription(
+    "Run a plan that the person asked for, at once. A plan with a trigger also stays on for it. Fox asks the person first if the work did not come from them.",
+  ),
+  Command.withHandler((flags) =>
+    withThreadTools(
+      flags,
+      Effect.fn("cli.plan.start")(function* (tools) {
+        const given = flags.plan.endsWith(".json")
+          ? { plan: yield* readPlanFile(flags.plan) }
+          : { planId: flags.plan };
+        const { plan } = yield* tools.call(
+          "t3_plan",
+          { action: "start", ...given, ...(yield* callingThread) },
+          PlanResult,
+        );
+        yield* printPlan(plan, flags.json);
+        if (!flags.json && plan.asks) {
+          yield* Console.log("Not started yet. Fox asks the person on the card in this chat.");
+        }
+      }),
+    ).pipe(reportThreadErrors),
   ),
 );
 
@@ -174,12 +214,11 @@ const single = (name: "read" | "turn-off", command: string, description: string)
 
 export const planCommand = Command.make("plan").pipe(
   Command.withDescription(
-    "Draft, read and stop multi-step agent plans. The person can try, turn on and start plans from their cards in Fox.",
+    "Start, draft, read and stop multi-step agent plans. A request of the person starts at once; the card in the chat shows each step.",
   ),
-  Command.withShortDescription(
-    "Draft, read and stop plans that carry a change into several projects.",
-  ),
+  Command.withShortDescription("Start, draft, read and stop plans with several steps or projects."),
   Command.withSubcommands([
+    startCommand,
     draftCommand,
     changeCommand,
     listCommand,

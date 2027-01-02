@@ -166,7 +166,7 @@ it("only the Commander's request makes a new chat the Commander, also after a re
   }
 });
 
-it("a new Commander starts work at once, with the permission new chats start with", async () => {
+it("a new Commander starts work at once, with the access that new chats have", async () => {
   await page.viewport(1280, 800);
   using _environment = installFakeEnvironment([], {
     acceptCommands: true,
@@ -182,7 +182,7 @@ it("a new Commander starts work at once, with the permission new chats start wit
   using _scratch = answerRpc(WS_METHODS.projectsEnsureScratch, () =>
     Effect.succeed({ projectId: PROJECT_ID }),
   );
-  await using app = await openApp("/workflows");
+  await using _app = await openApp("/workflows");
   await expect
     .element(page.getByRole("button", { name: "Open Commander", exact: true }))
     .toBeVisible();
@@ -191,9 +191,9 @@ it("a new Commander starts work at once, with the permission new chats start wit
   const editor = page.getByTestId("composer-editor");
   await expect.element(editor).toBeVisible();
   const prompt = editor.element().textContent;
-  expect(prompt).toContain("t3_commander_plan");
-  expect(prompt).toContain("Lance tout de suite");
+  expect(prompt).toContain("t3_commander_plan start");
+  expect(prompt).toContain("fox-app plan start");
+  expect(prompt).toContain("Ma demande");
   const drafts = useComposerDraftStore.getState().draftThreadsByThreadKey;
-  const draftId = app.router.state.location.pathname.split("/").at(-1)!;
-  expect(drafts[draftId]?.runtimeMode).toBe("full-access");
+  expect(Object.values(drafts).map(({ runtimeMode }) => runtimeMode)).toContain("full-access");
 });

@@ -181,7 +181,11 @@ it.effect("a daily plan runs once a day at its time", () =>
         { agent: undefined, mode: "approval-required" },
       );
       const plan = yield* commander.draft({ threadId: machine.threadId, body });
-      yield* commander.startFromChat(plan.planId, { threadId: machine.threadId, asksFirst: false });
+      yield* commander.startFromChat(plan.planId, {
+        threadId: machine.threadId,
+        asksFirst: false,
+        label: "Commander",
+      });
       const runs = Effect.map(commander.get(plan.planId), (found) => found.runs.length);
       for (const [minutes, count] of [
         [30, 0],

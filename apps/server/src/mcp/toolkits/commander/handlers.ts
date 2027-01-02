@@ -102,7 +102,11 @@ export const layer = McpToolAccess.toLayer(CommanderToolkit, {
           const asksFirst =
             mode !== "full-access" || !(yield* isFromPerson(thread.threadId, activeRunId));
           const started = yield* commander
-            .startFromChat(plan.planId, { threadId: thread.threadId, asksFirst })
+            .startFromChat(plan.planId, {
+              threadId: thread.threadId,
+              asksFirst,
+              label: "Commander",
+            })
             .pipe(Effect.mapError(refused));
           return {
             plan: started ?? plan,
@@ -135,7 +139,7 @@ export const layer = McpToolAccess.toLayer(CommanderToolkit, {
         return { plan: yield* commander.get(planId).pipe(Effect.mapError(refused)) };
       }),
     ),
-    McpToolAccess.writesOwnerWork("draft, change or stop plans", (input) =>
+    McpToolAccess.writesOwnerWork("draft, change, start or stop plans", (input, activeRunId) =>
       Effect.gen(function* () {
         const commander = yield* Commander.Commander;
         if (input.action === "turn-off") {
@@ -143,12 +147,29 @@ export const layer = McpToolAccess.toLayer(CommanderToolkit, {
           return { plan: yield* commander.turnOff(planId).pipe(Effect.mapError(refused)) };
         }
         const planId =
-          input.action === "change" ? yield* required(input.planId, "planId") : undefined;
-        const body = yield* required(input.plan, "plan");
-        const plan = yield* commander
-          .draft({ planId, threadId: input.threadId ?? null, body })
+          input.action === "change" ? yield* required(input.planId, "planId") : input.planId;
+        const { thread } = yield* McpInvocationContext.McpInvocationContext;
+        const plan =
+          input.action === "start" && input.plan === undefined
+            ? yield* commander.get(yield* required(planId, "planId")).pipe(Effect.mapError(refused))
+            : yield* commander
+                .draft({
+                  planId: input.action === "draft" ? undefined : planId,
+                  threadId: input.threadId ?? thread?.threadId ?? null,
+                  body: yield* required(input.plan, "plan"),
+                })
+                .pipe(Effect.mapError(refused));
+        if (input.action !== "start") return { plan };
+        const asksFirst =
+          thread !== undefined && !(yield* isFromPerson(thread.threadId, activeRunId));
+        const started = yield* commander
+          .startFromChat(plan.planId, {
+            threadId: thread === undefined ? plan.threadId : thread.threadId,
+            asksFirst,
+            label: thread === undefined ? "Terminal" : "Agent",
+          })
           .pipe(Effect.mapError(refused));
-        return { plan };
+        return { plan: started ?? plan };
       }),
     ),
   ),

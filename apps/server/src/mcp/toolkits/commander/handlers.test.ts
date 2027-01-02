@@ -98,7 +98,7 @@ const as = (access: "full-access" | "approval-required", threadId?: ThreadId, as
     ),
   );
 
-it.live("an agent drafts, changes and stops a plan, and has no way to try it or turn it on", () =>
+it.live("an agent drafts, changes and stops a plan", () =>
   Effect.gen(function* () {
     const machine = yield* makeCommanderMachine({
       library: { "a.txt": "1" },
@@ -402,5 +402,34 @@ it.live("says which names exist when one is wrong", () =>
         });
       }),
     ).pipe(Effect.provide(machine.server()));
+  }),
+);
+
+it.live("an agent of a Full access chat starts a plan at once when the person asks for it", () =>
+  Effect.gen(function* () {
+    const machine = yield* shopMachine;
+    yield* withCommander(
+      Effect.gen(function* () {
+        const drafted = yield* tell({ action: "draft", plan: twoSteps });
+        const { planId, body } = drafted["plan"] as { planId: string; body: Schema.Json };
+        const ask = (input: Parameters<typeof call>[0], asked: Asked = {}, threadId?: ThreadId) =>
+          call(input).pipe(Effect.provide(as("full-access", threadId, asked)));
+
+        expect(yield* ask({ action: "start", planId }, { by: "agent" }, home)).toMatchObject({
+          plan: { asks: true, runs: [] },
+        });
+        expect(yield* ask({ action: "start", planId }, {}, home)).toMatchObject({
+          plan: { state: "on" },
+        });
+        yield* newestRun(planId);
+
+        const fresh = yield* ask({ action: "start", plan: body, threadId: home }, {}, home);
+        expect(fresh).toMatchObject({ plan: { state: "on", threadId: home } });
+        yield* newestRun((fresh["plan"] as { planId: string }).planId);
+        const fromTerminal = yield* ask({ action: "start", plan: body });
+        expect(fromTerminal).toMatchObject({ plan: { state: "on", threadId: null } });
+        yield* newestRun((fromTerminal["plan"] as { planId: string }).planId);
+      }),
+    ).pipe(Effect.provide(machine.server(false)));
   }),
 );

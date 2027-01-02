@@ -1050,19 +1050,23 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * Starts a plan that the person asked for in Commander's chat. The chat's permission mode decides,
+   * Starts a plan that the person asked for in a chat, or from a terminal. The permission mode decides,
    * as for every other tool: with Full access it starts at once, otherwise its card asks one time.
    */
   const startFromChat = Effect.fn("Commander.startFromChat")(function* (
     planId: string,
-    chat: { readonly threadId: ThreadId; readonly asksFirst: boolean },
+    chat: {
+      readonly threadId: ThreadId | null;
+      readonly asksFirst: boolean;
+      readonly label: string;
+    },
   ) {
     const plan = yield* planAt(planId);
     if (plan.threadId !== chat.threadId) {
       return yield* failed("invalid", "This plan belongs to a different chat.");
     }
     if (chat.asksFirst) return yield* ask(plan);
-    const by = { sessionId: `chat:${chat.threadId}`, label: "Commander" };
+    const by = { sessionId: `chat:${chat.threadId ?? plan.planId}`, label: chat.label };
     return yield* carryOut({ planId, version: plan.version, action: "start" }, by);
   });
 

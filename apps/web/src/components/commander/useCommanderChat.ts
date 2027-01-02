@@ -28,9 +28,8 @@ export function useCommanderEnvironment(wanted: EnvironmentId | null) {
 }
 
 export const COMMANDER_PROMPT = msg(
-  "You are my Commander. Start the work I ask for at once with t3_commander_plan. Save a draft only when I ask for a plan first. Projects, agents and models come with that tool. If it is unavailable, use `fox-app plan --help`. My request: ",
+  "You are my Commander. Start the work I ask for at once with t3_commander_plan start. Save a draft only when I ask for a plan first. If that tool is unavailable, see `fox-app plan start --help`. Projects, branches, agents and models come with the tool. Name each step in a few words. My request: ",
 );
-/** Texts of earlier versions, for a draft that was open during an update. */
 const DRAFT_COMMANDER_PROMPT = msg(
   "You are my Commander. Use t3_project_list to find the projects and t3_commander_plan to get help, list or show plans, and save a new draft. If the plan tool is unavailable, use `fox-app plan draft --help` for the format. Choose the source branch, agent, model and project checks. Save an inactive draft and show me its card. Only I can Try once or turn it on. Write a plan for this request: ",
 );
@@ -60,6 +59,7 @@ export function useNameCommander() {
     sent.startsWith(m(COMMANDER_PROMPT).trim()) ||
     sent.startsWith(COMMANDER_PROMPT.trim()) ||
     sent.startsWith(m(DRAFT_COMMANDER_PROMPT).trim()) ||
+    sent.startsWith(DRAFT_COMMANDER_PROMPT.trim()) ||
     sent.startsWith(m(OLD_COMMANDER_PROMPT).trim());
   const shouldRegisterCommander = (environmentId: EnvironmentId, sent: string) =>
     isCommanderRequest(sent) && hasBots(environmentId) && commanderOf(environmentId) === undefined;

@@ -15,9 +15,9 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const PlanTool = Tool.make("t3_plan", {
   description:
-    "Plans: run one or more agent steps in approved projects with checks that Fox runs itself. Plans may start manually, on an interval, or when a branch changes. list and read show plans with the results of their runs. draft writes a new plan from `plan` and shows it as a card in the chat `threadId`. change writes the next version of `planId`. turn-off stops a plan. Only the person can try a plan or turn it on, on its card.",
+    "Plans: run one or more agent steps in approved projects with checks that Fox runs itself. Plans may start manually, on an interval, or when a branch changes. list and read show plans with the results of their runs. start runs work that the person asked for at once, from `plan` or a saved `planId`; its trigger repeats it. If the work did not come from the person, Fox asks them on the card first. draft only writes a plan from `plan` and shows it as a card in the chat `threadId`: use it when the person wants to look first. change writes the next version of `planId`. turn-off stops a plan.",
   parameters: Schema.Struct({
-    action: Schema.Literals(["list", "read", "draft", "change", "turn-off"]),
+    action: Schema.Literals(["list", "read", "start", "draft", "change", "turn-off"]),
     planId: Schema.optional(TrimmedNonEmptyString),
     threadId: Schema.optional(ThreadId),
     plan: Schema.optional(PlanBody),
