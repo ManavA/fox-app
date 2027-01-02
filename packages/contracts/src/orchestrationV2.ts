@@ -814,6 +814,9 @@ export const RUN_STOPPED_BY_PROVIDER_REASON = "Stopped by the provider";
 
 /** The notice of a run that offers to go on after a restart. Clients show these translated. */
 export const RESTART_CUT_NOTICE = "Fox restarted while this was running.";
+/** Closes a run that Fox no longer continues by itself. */
+export const RESTART_LIMIT_NOTICE =
+  "Fox restarted several times during this work, so it stopped. Continue when you are ready.";
 /** The same for a chat that waited for the person when an update took the gap between turns. */
 export const UPDATE_CLOSED_REQUEST_NOTICE =
   "An update ended this turn and closed its request. The agent can ask again when the chat goes on.";
