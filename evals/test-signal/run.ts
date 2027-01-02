@@ -13,6 +13,7 @@ import * as Schema from "effect/Schema";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import { openAnswers } from "../shared/answers.ts";
 import { proxyConfig } from "../shared/proxy.ts";
 import { cases, type Case } from "./cases.ts";
 import { grade, testRange, type Comment } from "./grade.ts";
@@ -270,7 +271,7 @@ const runSample = Effect.fn("evaluateTestSignal.sample")(function* (entry: Case,
   return { ...grade({ kind: entry.kind, targets, comments, final }), comments, final, tokens };
 });
 
-const sampleSafely = (entry: Case, model: string, sample: number) =>
+const sampleOnce = (entry: Case, model: string, sample: number) =>
   runSample(entry, model).pipe(
     Effect.map((result) => ({ case: entry.id, kind: entry.kind, model, sample, ...result })),
     Effect.catchCause((cause) =>
@@ -278,7 +279,23 @@ const sampleSafely = (entry: Case, model: string, sample: number) =>
     ),
   );
 
-type Row = Effect.Success<ReturnType<typeof sampleSafely>>;
+type Row = Effect.Success<ReturnType<typeof sampleOnce>>;
+const answerKey = (row: Pick<Row, "case" | "model" | "sample">) =>
+  `${row.model} ${row.case} ${row.sample}`;
+const answers = openAnswers<Row>({
+  directory: outDirectory,
+  settings: { prompt: promptHash, reasoning },
+  keyOf: answerKey,
+});
+const sampleSafely = (entry: Case, model: string, sample: number) =>
+  Effect.suspend(() => {
+    const known = answers.take(answerKey({ case: entry.id, model, sample }));
+    return known
+      ? Effect.succeed(known)
+      : sampleOnce(entry, model, sample).pipe(
+          Effect.tap((row) => Effect.sync(() => answers.add(row))),
+        );
+  });
 const isGraded = (row: Row) => "pass" in row;
 const passed = (row: Row) => "pass" in row && row.pass;
 

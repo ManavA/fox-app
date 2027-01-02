@@ -36,6 +36,7 @@ Every eval follows the same shape, so a new one is easy to write and an old one 
 - The eval imports the code under test from source. Never copy prompts, tool descriptions, or schemas into an eval. Then the eval always tests the current text.
 - Flags: `--out <dir>` (required), `--model <id>`, and `--baseline <earlier results>` to compare. Add `--case <ids>` when a full run is slow or costly.
 - A run writes results rows to `--out`, plus a summary or review file for a person.
+- `mcp-tool-use` and `test-signal` also write each answer to `answers.jsonl` as it comes. If a run stops, start the same command again: it takes those answers back and pays only for the rest. Use a new directory for a fresh run.
 - When the eval grades itself, `run.test.ts` tests the grader, which is plain logic. It runs in CI. When a person grades, the run hides which output is new.
 
 ## Rules for cases

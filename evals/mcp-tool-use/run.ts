@@ -113,6 +113,7 @@ import {
 } from "../../apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts";
 import { notListedHint } from "../../apps/server/src/peer/PeerForwarding.ts";
 import { PeerTransportFailure } from "../../apps/server/src/peer/PeerMcpClient.ts";
+import { openAnswers } from "../shared/answers.ts";
 import { proxyConfig } from "../shared/proxy.ts";
 import { changeRequestsCreatedBy } from "../../apps/server/src/orchestration-v2/PullRequestSyncReactor.ts";
 import { PULL_REQUEST_ENDED_CLOSING } from "../../apps/server/src/orchestration-v2/pullRequestWatch.ts";
@@ -3989,18 +3990,22 @@ const main = Effect.gen(function* () {
   // Only a case that passed every baseline sample can stop a run; flaky ones are just reported.
   const passedBefore = (id: string) => baseline.get(id) === 1;
   // Before the paid runs, so a missing git cannot lose their results.
-  const commit = yield* Effect.sync(() =>
-    Option.getOrElse(
-      Option.liftThrowable(() =>
-        NodeChildProcess.execFileSync("git", ["describe", "--always", "--dirty"], {
-          encoding: "utf8",
-        }).trim(),
-      )(),
-      () => "unknown",
-    ),
-  );
+  const git = (...args: ReadonlyArray<string>) =>
+    Effect.sync(() =>
+      Option.getOrElse(
+        Option.liftThrowable(() =>
+          NodeChildProcess.execFileSync("git", args, {
+            encoding: "utf8",
+            maxBuffer: 1 << 28,
+          }).trim(),
+        )(),
+        () => "unknown",
+      ),
+    );
+  const commit = yield* git("describe", "--always", "--dirty");
+  const uncommitted = yield* git("diff", "HEAD");
   const inFlight = yield* Semaphore.make(flags.concurrency);
-  const runOne = (testCase: McpToolUseCase) => {
+  const askOne = (testCase: McpToolUseCase) => {
     const { id, kind, pattern } = testCase;
     const identity = {
       id,
@@ -4054,6 +4059,31 @@ const main = Effect.gen(function* () {
       ),
     );
   };
+  type Row = Effect.Success<ReturnType<typeof askOne>>;
+  const answers = openAnswers<Row>({
+    directory: out,
+    settings: {
+      commit,
+      changes: NodeCrypto.createHash("sha256").update(uncommitted).digest("hex"),
+      effort,
+      maxSteps: config.maxSteps,
+      model: config.model,
+      shellModel: config.shellModel,
+      diffDesign: config.diffDesign,
+      arm: flags.arm,
+      instructions: flags["user-instructions"],
+      template: path.basename(templatePath),
+    },
+    keyOf: (row) => row.id,
+  });
+  if (answers.kept > 0) yield* Effect.log(`Took back ${answers.kept} answers from ${out}.`);
+  const runOne = (testCase: McpToolUseCase) =>
+    Effect.suspend(() => {
+      const known = answers.take(testCase.id);
+      return known
+        ? Effect.succeed(known)
+        : askOne(testCase).pipe(Effect.tap((row) => Effect.sync(() => answers.add(row))));
+    });
   // Without --samples, a case whose 2 samples disagree gets a 3rd to settle it.
   const runCase = Effect.fn("evaluateMcpToolUse.runCase")(function* (testCase: McpToolUseCase) {
     const samples = Array.from({ length: flags.samples ?? 2 }, () => testCase);
@@ -4069,7 +4099,7 @@ const main = Effect.gen(function* () {
   const ordered = stopEarly
     ? selected.toSorted((a, b) => Number(passedBefore(b.id)) - Number(passedBefore(a.id)))
     : selected;
-  const rows: Array<Effect.Success<ReturnType<typeof runOne>>> = [];
+  const rows: Array<Row> = [];
   const regressions: Array<string> = [];
   yield* Effect.forEach(
     ordered,
