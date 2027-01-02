@@ -1168,6 +1168,8 @@ it.each([
   { theme: "light", width: 390, at: Date.UTC(2100, 0, 1), offered: true },
   { theme: "light", width: 1280, at: Date.UTC(2020, 0, 1), offered: false },
   { theme: "dark", width: 1280, at: Date.UTC(2100, 0, 1), offered: false, moved: true },
+  // The prompt of the history came after the files were put back.
+  { theme: "light", width: 1280, at: Date.UTC(2100, 0, 1), offered: false, back: true },
 ] as const)(
   "offers to undo a rewind's files: $offered ($theme, $width)",
   async ({ theme, width, at, offered, ...rest }) => {
@@ -1176,13 +1178,37 @@ it.each([
     const originalMode = getThemeSnapshot().appearanceMode;
     using _theme = { [Symbol.dispose]: () => setAppearanceMode(originalMode) };
     const requestId = CommandId.make("rewind");
+    const back = "back" in rest;
+    const history = threadWithHistory(`rewind-undo-${theme}-${width}-${offered}`, 1);
     const thread = {
-      ...threadWithHistory(`rewind-undo-${theme}-${width}-${offered}`, 1),
+      ...history,
+      ...(back
+        ? {
+            projection: {
+              messages: [
+                {
+                  createdBy: "user" as const,
+                  creationSource: "web" as const,
+                  id: MessageId.make("after-the-undo"),
+                  threadId: history.id,
+                  runId: history.runs[0]!.id,
+                  nodeId: null,
+                  role: "user" as const,
+                  text: "Go on",
+                  attachments: [],
+                  streaming: false,
+                  createdAt: DateTime.makeUnsafe(Date.UTC(2100, 0, 2)),
+                  updatedAt: DateTime.makeUnsafe(Date.UTC(2100, 0, 2)),
+                },
+              ],
+            },
+          }
+        : {}),
       worktreePath: "/workspace/copy",
       rollbackUndo: {
         requestId,
         at,
-        undone: false,
+        undone: back,
         folders: [],
         earlier: [],
         worktreePath: "moved" in rest ? "/workspace/before" : "/workspace/copy",
@@ -1200,6 +1226,7 @@ it.each([
     if (!offered) {
       await expect.element(page.getByTestId("composer-editor")).toBeVisible();
       await expect.element(undo).not.toBeInTheDocument();
+      await expect.element(page.getByText("Your files are back.")).not.toBeInTheDocument();
       return;
     }
     await expect.element(undo).toBeInViewport({ ratio: 1 });

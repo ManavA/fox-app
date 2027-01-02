@@ -185,6 +185,7 @@ import { canMoveThreadWorkspaceAtom } from "../state/threadWorkspace";
 import { MissingWorkspaceWarning } from "./chat/ThreadWorkspaceDialog";
 import { ChatBannerLane } from "./chat/ChatBannerLane";
 import { ExampleOnly } from "./tour/ExampleOnly";
+import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import {
@@ -1909,10 +1910,12 @@ export default function ChatView(props: ChatViewProps) {
     conversationProviderStatus !== null &&
     conversationProviderStatus.supportsConversationRollback !== false;
   const phase = derivePhase(activeRuntime);
+  const lastPrompt = serverProjection?.messages.findLast((message) => message.role === "user");
   const rewindUndoBanner = useRewindUndoBanner(
     environmentId,
     serverProjection?.thread,
     !canOperateThread || phase === "running" || phase === "connecting",
+    lastPrompt === undefined ? null : DateTime.toEpochMillis(lastPrompt.createdAt),
   );
   const serverThreadId = serverThread?.id;
   const serverThreadEnvironmentId = serverThread?.environmentId;

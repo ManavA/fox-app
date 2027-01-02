@@ -78,7 +78,7 @@ When browser work was asked, \`preview_*\` is the browser you share with the use
 
 const computerToolInstructions = (loadTools: string) => `## This computer's apps
 
-When the user wants something done in the apps on this computer's screen, use ${COMPUTER_TOOLS.map((tool) => `\`${tool}\``).join(", ")}${loadTools}, not \`osascript\`, \`screencapture\` or a clicker you write. If you have neither these nor computer tools of your own, computer control is off: stop and put this link in your answer: [Turn on computer control](${COMPUTER_SETUP_LINK}). This is no limit on scripts or screenshot commands that the user asks for.`;
+When the user wants something done in the apps on this computer's screen, use ${COMPUTER_TOOLS.map((tool) => `\`${tool}\``).join(", ")}${loadTools}, not \`osascript\`, \`screencapture\` or a clicker you write. If you have neither these nor computer tools of your own, computer control is off: stop. Say just that, no tool names, with this link: [Turn on computer control](${COMPUTER_SETUP_LINK}). Scripts or screenshot commands the user asks for are fine.`;
 
 /**
  * Only where the desktop app can control the computer. The same whether the user has turned that

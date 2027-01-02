@@ -28,6 +28,7 @@ export function useRewindUndoBanner(
   environmentId: EnvironmentId,
   thread: Pick<OrchestrationV2AppThread, "id" | "rollbackUndo" | "worktreePath"> | undefined,
   disabled: boolean,
+  lastPromptAt: number | null,
 ): ComposerBannerStackItem | null {
   const gt = useGT();
   const m = useMessages();
@@ -44,6 +45,8 @@ export function useRewindUndoBanner(
   if (!thread || !undo || nowMs >= endsAt!) return null;
   // The chat moved, and another one may work in that folder now.
   if (undo.worktreePath !== thread.worktreePath) return null;
+  // The work went on with the files as they are now.
+  if (undo.undone && lastPromptAt !== null && lastPromptAt > undo.at) return null;
   const key = `${undo.requestId}:${undo.at}`;
   if (dismissed.includes(key)) return null;
   const error = state?.key === key ? state.error : null;
