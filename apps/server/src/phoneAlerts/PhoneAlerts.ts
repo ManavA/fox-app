@@ -167,10 +167,10 @@ const make = Effect.gen(function* () {
   const receipts = new Map<string, string>();
   /** Questions answered, and runs whose person just answered, within the settle time. */
   const answered = new Set<string>();
-  /** Questions sent to a phone that did not report them yet, by receipt. */
+  /** Open questions each phone was told of. Of those with one tag it shows only the last. */
   const waiting = new Map<
     string,
-    { readonly phoneId: string; readonly alert: Pick<Alert, "title" | "url" | "tag"> }
+    { readonly phoneId: string; readonly question: string; readonly payload: PushPayload }
   >();
   const uuid = random.uuidV4().pipe(Effect.orDie);
   const now = DateTime.now.pipe(Effect.map(DateTime.formatIso));
@@ -342,7 +342,6 @@ const make = Effect.gen(function* () {
 
   const received: PhoneAlerts["Service"]["received"] = Effect.fn("PhoneAlerts.received")(
     function* (receipt) {
-      if (waiting.delete(receipt)) return true;
       const id = receipts.get(receipt);
       if (id === undefined) return false;
       receipts.delete(receipt);
@@ -383,12 +382,12 @@ const make = Effect.gen(function* () {
     },
   );
 
-  /** Someone has this chat in front of them and used the app in the last minutes. */
-  const isWatched = Effect.fn("PhoneAlerts.isWatched")(function* (
-    threadIds: ReadonlyArray<ThreadId>,
+  /** Who has one of these chats in front of them and used the app in the last minutes. */
+  const watchersOf = Effect.fn("PhoneAlerts.watchersOf")(function* (
+    threadIds: ReadonlyArray<string>,
   ) {
     const { leases, updatedAt } = yield* policy.snapshot;
-    const watching = leases.filter(
+    return leases.filter(
       (lease) =>
         lease.visible &&
         lease.focused &&
@@ -396,6 +395,12 @@ const make = Effect.gen(function* () {
         DateTime.isGreaterThan(lease.expiresAt, updatedAt) &&
         lease.scopes.some((scope) => scope.type === "thread" && threadIds.includes(scope.threadId)),
     );
+  });
+
+  const isWatched = Effect.fn("PhoneAlerts.isWatched")(function* (
+    threadIds: ReadonlyArray<ThreadId>,
+  ) {
+    const watching = yield* watchersOf(threadIds);
     if (watching.length === 0) return false;
     // Whoever may only watch cannot answer, so the one who can must hear of it.
     const mayAnswer = new Set(
@@ -540,38 +545,38 @@ const make = Effect.gen(function* () {
     }
   });
 
-  /** A phone that was off gets only the last message of a chat, so this one takes the question back. */
-  const takeBack = Effect.fn("PhoneAlerts.takeBack")(function* (event: MilestoneEvent) {
-    const thread =
-      event.threadId === null ? null : yield* projections.getThreadShell(event.threadId);
-    const tags = new Set<string | null | undefined>([
-      "workflowRunId" in event ? event.workflowRunId : null,
-      thread?.id,
-      thread?.lineage.rootThreadId,
-      thread?.lineage.parentThreadId,
-    ]);
+  /** Takes a question back that no longer waits, unless the phone shows another one by now. */
+  const takeBack = Effect.fn("PhoneAlerts.takeBack")(function* (
+    question: string,
+    threadId: ThreadId | null,
+  ) {
     const { phones, vapid } = yield* current;
-    for (const [receipt, { phoneId, alert }] of waiting) {
-      if (!tags.has(alert.tag)) continue;
-      waiting.delete(receipt);
-      const phone = phones.find(({ id }) => id === phoneId);
-      if (phone?.texts.answered === undefined) continue;
-      yield* push(phone, vapid, {
-        title: alert.title,
-        body: phone.texts.answered,
-        url: alert.url,
-        tag: alert.tag,
-        quiet: true,
-      });
+    for (const [key, entry] of waiting) {
+      if (entry.question !== question) continue;
+      const { tag } = entry.payload;
+      const isBeside = (other: typeof entry) =>
+        other.phoneId === entry.phoneId && other.payload.tag === tag;
+      const isShown = [...waiting.values()].findLast(isBeside) === entry;
+      waiting.delete(key);
+      const phone = phones.find(({ id }) => id === entry.phoneId);
+      if (!isShown || phone === undefined) continue;
+      // Opening the chat on the phone cleared its alerts.
+      const watchers = yield* watchersOf(threadId === null ? [tag] : [tag, threadId]);
+      if (watchers.some(({ sessionId }) => sessionId === phone.sessionId)) continue;
+      const open = [...waiting.values()].findLast(isBeside);
+      const body = open?.payload.body ?? phone.texts.answered;
+      if (body === undefined) continue;
+      yield* push(phone, vapid, { ...entry.payload, ...open?.payload, body, quiet: true });
     }
   });
 
   const handle: PhoneAlerts["Service"]["handle"] = Effect.fn("PhoneAlerts.handle")(
     function* (event) {
       if ((yield* current).phones.length === 0) return;
-      if (event.type === "thread.input_resolved") return yield* takeBack(event);
+      if (event.type === "thread.input_resolved")
+        return yield* takeBack(event.requestId, event.threadId);
       if (event.type === "workflow.input_resolved") {
-        yield* takeBack(event);
+        yield* takeBack(questionKey(event), null);
         const keys = [
           questionKey(event),
           ...(event.resolution === "answered" ? [event.workflowRunId] : []),
@@ -593,31 +598,35 @@ const make = Effect.gen(function* () {
       if (isQuietAt(options.quietHours, yield* DateTime.now)) return;
       const alert = yield* alertFor(event, options);
       if (alert === undefined) return;
+      const question =
+        event.type === "thread.needs_input"
+          ? event.requestId
+          : event.type === "workflow.needs_input"
+            ? questionKey(event)
+            : undefined;
       yield* Effect.forEach(
         yield* signedIn(phones),
         Effect.fnUntraced(function* ({ phone }) {
           const state = phone.texts[alert.text] ?? phone.texts.input;
           const contents = options.showContents ? excerpt(alert.contents, CONTENTS_LENGTH) : "";
           const title = excerpt(alert.title, TITLE_LENGTH) || "Fox";
-          for (const [receipt, earlier] of waiting) {
-            if (earlier.phoneId === phone.id && earlier.alert.tag === alert.tag)
-              waiting.delete(receipt);
-          }
-          const asks =
-            alert.text === "input" || alert.text === "approval" || alert.text === "watch";
-          const receipt = asks ? yield* uuid : undefined;
-          if (receipt !== undefined)
-            waiting.set(receipt, {
-              phoneId: phone.id,
-              alert: { title, url: alert.url, tag: alert.tag },
-            });
-          yield* push(phone, vapid, {
+          const payload = {
             title,
             body: contents === "" ? state : `${state}\n${contents}`,
             url: alert.url,
             tag: alert.tag,
-            ...(receipt === undefined ? {} : { receipt }),
-          });
+          };
+          if (question === undefined) {
+            for (const [key, earlier] of waiting) {
+              if (earlier.phoneId === phone.id && earlier.payload.tag === alert.tag)
+                waiting.delete(key);
+            }
+          } else {
+            const key = `${phone.id}:${question}`;
+            waiting.delete(key);
+            waiting.set(key, { phoneId: phone.id, question, payload });
+          }
+          yield* push(phone, vapid, payload);
         }),
         { concurrency: 4, discard: true },
       );

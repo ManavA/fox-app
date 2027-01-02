@@ -68,7 +68,7 @@ export const phoneAlertTexts = (m: MessageResolver): PhoneAlertTexts => ({
   approval: m(msg("Needs your approval")),
   guest: m(msg("Guest request")),
   watch: m(msg("A page you watch changed")),
-  answered: m(msg("Answered")),
+  answered: m(msg("No longer waiting for you")),
   test: m(msg("Alerts work on this phone.")),
 });
 

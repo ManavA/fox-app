@@ -28,7 +28,7 @@ export const PhoneAlertTexts = Schema.Struct({
   guest: PhoneText,
   /** Absent from a phone that turned alerts on before Fox watched pages. */
   watch: Schema.optionalKey(PhoneText),
-  /** Absent from a phone whose app is older than this text. */
+  /** A question was answered or has lapsed. Absent from a phone whose app is older than this text. */
   answered: Schema.optionalKey(PhoneText),
   test: PhoneText,
 });
