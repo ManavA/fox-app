@@ -14,6 +14,17 @@ export function visibleThreadPullRequests(
   return links.every(isVisible) ? links : links.filter(isVisible);
 }
 
+/** Open pull requests with a failing check or a conflict. Running checks and open reviews need no work yet. */
+export function pullRequestsNeedingWork(
+  links: ReadonlyArray<ThreadPullRequestLink>,
+): ReadonlyArray<ThreadPullRequestLink> {
+  return visibleThreadPullRequests(links).filter(
+    ({ snapshot }) =>
+      snapshot?.state === "open" &&
+      (snapshot.checksState === "failing" || snapshot.mergeability === "conflicting"),
+  );
+}
+
 export function threadPullRequestUpdatedAtMs(link: ThreadPullRequestLink): number {
   const value = link.snapshot?.updatedAt ?? link.linkedAt;
   const ms = Date.parse(value);

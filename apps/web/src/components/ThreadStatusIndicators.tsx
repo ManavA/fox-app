@@ -16,6 +16,7 @@ import {
 } from "@t3tools/shared/paletteSearch";
 import {
   threadSearchPullRequests,
+  pullRequestsNeedingWork,
   visibleThreadPullRequests,
 } from "@t3tools/shared/threadPullRequests";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -571,14 +572,38 @@ export function ThreadPullRequestBadgeControl({
   side?: ThreadLinkBadgeSide | undefined;
 }) {
   const m = useMessages();
-  const presentation = resolveThreadPullRequestBadgePresentation({ badge, number, url, status }, m);
-  if (presentation === null) return null;
+  const count = badge === null ? 1 : badge.kind === "stack" ? badge.layers : badge.others + 1;
+  const needingWork = count > 1 ? pullRequestsNeedingWork(pullRequests) : [];
+  const broken = needingWork[0];
+  const resolved = resolveThreadPullRequestBadgePresentation({ badge, number, url, status }, m);
+  if (resolved === null) return null;
+  const work = needingWork.length;
+  const workLabel = broken
+    ? m(
+        msg`${{ count }} ${select(
+          { term: changeRequestTermKind(changeRequestTerminologyForUrl(broken.url)) },
+          { mr: "MRs", cr: "change requests", other: "PRs" },
+        )} · ${plural(
+          { work },
+          { one: part`${{ work }} needs work`, other: part`${{ work }} need work` },
+        )}`,
+      )
+    : null;
+  const presentation = workLabel
+    ? {
+        ...resolved,
+        toneClassName: "text-destructive-foreground",
+        label: workLabel,
+        text: workLabel,
+      }
+    : resolved;
   return (
     <PullRequestBadge
       render={render}
       presentation={presentation}
-      opensList={badge !== null && (badge.kind === "stack" || badge.others > 0)}
-      url={url}
+      brokenUrl={broken?.url}
+      opensList={!broken && count > 1}
+      url={broken?.url ?? url}
       number={number}
       status={status}
       environmentId={environmentId}
@@ -594,6 +619,7 @@ export function ThreadPullRequestBadgeControl({
 function PullRequestBadge({
   render,
   presentation,
+  brokenUrl,
   opensList,
   url,
   number,
@@ -607,6 +633,7 @@ function PullRequestBadge({
 }: {
   render: ReactElement<{ render?: useRender.RenderProp }>;
   presentation: NonNullable<ReturnType<typeof resolveThreadPullRequestBadgePresentation>>;
+  brokenUrl: string | undefined;
   opensList: boolean;
   url: string | undefined;
   number: number | undefined;
@@ -624,7 +651,9 @@ function PullRequestBadge({
         event.stopPropagation();
         onOpenList();
       }
-    : onOpenPullRequest;
+    : brokenUrl
+      ? (event: MouseEvent<HTMLElement>) => onOpenPullRequest(event, brokenUrl)
+      : onOpenPullRequest;
   const element = opensList ? (
     <button type="button" />
   ) : (
@@ -649,6 +678,7 @@ function PullRequestBadge({
       Icon={presentation.Icon}
       toneClassName={presentation.toneClassName}
       text={presentation.text}
+      capText={!brokenUrl}
       side={side}
     >
       {pullRequests.some((link) => link.source !== "stack-dismissed") ? (
