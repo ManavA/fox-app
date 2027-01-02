@@ -1331,6 +1331,7 @@ export default function ChatView(props: ChatViewProps) {
       true;
   const resumableRunId = isServerThread ? (serverRunState?.resumableRunId ?? null) : null;
   const restartStop = isServerThread ? (serverRunState?.restartStop ?? null) : null;
+  const failedTurn = isServerThread ? (serverRunState?.failedTurn ?? null) : null;
   const canResume =
     serverProjection !== null &&
     canResumeThread(serverProjection, resumableRunId, hasHeldQueuedRuns);
@@ -4145,6 +4146,17 @@ export default function ChatView(props: ChatViewProps) {
     composerRef.current?.resetCursorState({ prompt: next, cursor: next.length });
     focusComposerStable();
   });
+  const failedTurnRetry =
+    failedTurn === null || !canOperateThread || !threadErrorIsServerRuntimeError || inAgentTerminal
+      ? null
+      : {
+          continues: failedTurn.action === "continue",
+          disabled: isResuming || isSendBusy || threadDetailLoading || activeEnvironmentUnavailable,
+          run: () =>
+            failedTurn.action === "send-again"
+              ? sendAgainStable(failedTurn.text)
+              : void onComposerResumeStable(),
+        };
   const composerBannerItems =
     restartStop === null || !canOperateThread || missingWorkspace !== null || inAgentTerminal
       ? statusBannerItems
@@ -5025,6 +5037,7 @@ export default function ChatView(props: ChatViewProps) {
                 threadErrorIsServerRuntimeError ? (serverRuntime?.lastErrorCode ?? null) : null
               }
               threadErrorBannerKey={threadErrorBannerKey}
+              retry={failedTurnRetry}
               setThreadError={setThreadError}
               setThreadErrorBannerDismissTick={setThreadErrorBannerDismissTick}
             />

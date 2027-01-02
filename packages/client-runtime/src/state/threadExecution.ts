@@ -476,9 +476,7 @@ export function deriveResumableRunId(
     run?.status === "interrupted" ||
     run?.cutByRestart === true ||
     (run?.status === "failed" &&
-      ((runtime?.lastErrorClass === "usage_limit" && failure?.class === "usage_limit") ||
-        // The provider never saw the message; once the folder is restored or moved, resend it.
-        failure?.code === WORKSPACE_MISSING_ERROR_CODE));
+      (failure?.class !== "usage_limit" || runtime?.lastErrorClass === "usage_limit"));
   if (!resumable) return null;
   // Without native resume the server can only resend a message the provider never received.
   if (
@@ -495,6 +493,41 @@ export type RestartStop =
   | { readonly action: "continue" }
   | { readonly action: "send-again"; readonly text: string; readonly hasAttachments: boolean };
 
+/** What a chat offers on its failure line. Limits and missing folders have their own ways on. */
+export function deriveFailedTurn(
+  projection: Parameters<typeof deriveRestartStop>[0],
+): RestartStop | { readonly action: "resend" } | null {
+  const run = latestExecutedRun(projection.runs);
+  const failure = latestRootProviderFailure(run, projection.turnItems);
+  if (
+    run?.status !== "failed" ||
+    projection.thread.archivedAt !== null ||
+    failure?.class === "usage_limit" ||
+    failure?.code === WORKSPACE_MISSING_ERROR_CODE
+  ) {
+    return null;
+  }
+  if (deriveResumableRunId(projection, null) === null) return sendAgain(projection, run);
+  return unsentManualContinuationSource({ manualContinuationOfRunId: run.id }, projection) ===
+    undefined
+    ? { action: "continue" }
+    : { action: "resend" };
+}
+
+/** An agent that cannot reopen its conversation can only get the message again. */
+function sendAgain(
+  projection: Pick<ThreadStructure, "messages">,
+  run: ThreadStructure["runs"][number],
+): RestartStop | null {
+  const message = projection.messages.find(({ id }) => id === run.userMessageId);
+  if (message === undefined) return null;
+  return {
+    action: "send-again",
+    text: replaceComposerContextReferences(message.text, ({ label }) => label),
+    hasAttachments: message.attachments.length > 0,
+  };
+}
+
 /** What a chat offers after the server stopped its last run; null once it goes on or is put away. */
 export function deriveRestartStop(
   projection: Parameters<typeof deriveResumableRunId>[0] &
@@ -510,14 +543,7 @@ export function deriveRestartStop(
     return null;
   }
   if (deriveResumableRunId(projection, null) !== null) return { action: "continue" };
-  // An agent that cannot reopen its conversation can only get the message again.
-  const message = projection.messages.find(({ id }) => id === run.userMessageId);
-  if (message === undefined) return null;
-  return {
-    action: "send-again",
-    text: replaceComposerContextReferences(message.text, ({ label }) => label),
-    hasAttachments: message.attachments.length > 0,
-  };
+  return sendAgain(projection, run);
 }
 
 function runProviderSession(

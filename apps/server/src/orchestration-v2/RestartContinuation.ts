@@ -1,4 +1,5 @@
 import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
+import { redactSecrets } from "@t3tools/shared/redactSecrets";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { CommandId, MessageId, type RunId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
@@ -6,6 +7,7 @@ import {
   isCompactionCommandMessage,
   isOrchestrationV2WorkActive,
   type OrchestrationV2Run,
+  type OrchestrationV2TurnItem,
   RESTART_CONTINUED_SUMMARY,
   RESTART_STOPPED_WORK_SUMMARY,
 } from "@t3tools/contracts/orchestrationV2";
@@ -31,6 +33,7 @@ import {
   isAwaitedWork,
   isRestartContinuationSource,
   cancelledBeforeStart,
+  compactLabel,
   isRestartNoteSource,
   neverStarted,
   restartCancelledBackgroundWorkNote,
@@ -38,8 +41,40 @@ import {
   restartContinuationNote,
 } from "./RestartBackgroundNote.ts";
 
-export const CONTINUE_PROMPT =
-  "Continue where you left off. Your last turn was cut short, so a command or other action it started may have finished or may still be running. Before you repeat one that changes state, confirm it did not take effect and is not still running; if you cannot tell, say so instead of repeating it.";
+const MAX_NAMED_COMMANDS = 3;
+const CUT_WINDOW_MS = 10_000;
+
+/** The commands that were still running when the run ended, without secrets. */
+export function cutCommands(
+  run: Pick<OrchestrationV2Run, "id" | "completedAt">,
+  turnItems: ReadonlyArray<OrchestrationV2TurnItem>,
+): ReadonlyArray<string> {
+  const endedMs = run.completedAt === null ? null : DateTime.toEpochMillis(run.completedAt);
+  return turnItems
+    .flatMap((item) => {
+      if (
+        item.type !== "command_execution" ||
+        item.runId !== run.id ||
+        (item.status !== "cancelled" && item.status !== "interrupted") ||
+        item.completedAt === null ||
+        endedMs === null ||
+        Math.abs(endedMs - DateTime.toEpochMillis(item.completedAt)) > CUT_WINDOW_MS
+      )
+        return [];
+      return compactLabel(redactSecrets(item.input).replaceAll("`", "'")) ?? [];
+    })
+    .slice(-MAX_NAMED_COMMANDS);
+}
+
+export function continuePrompt(commands: ReadonlyArray<string>): string {
+  return [
+    "Continue where you left off. Your last turn was cut short by a restart or a fault; the person did not stop it.",
+    ...(commands.length === 0
+      ? []
+      : [`This was still running: ${commands.map((command) => `\`${command}\``).join(", ")}.`]),
+    "A command or other action it started may have finished or may still be running. Before you repeat one that changes state, confirm it did not take effect and is not still running; if you cannot tell, say so instead of repeating it.",
+  ].join(" ");
+}
 
 const MAX_CONTINUATION_CHAIN = 3;
 const CONTINUATION_LOOP_WINDOW_MS = 5 * 60 * 1_000;
@@ -306,12 +341,14 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
       note.work.length === 0
         ? undefined
         : restartCancelledBackgroundWorkNote(note.work, input.cause);
+    const { turnItems: commands } = yield* threads.getThreadRecords(input.threadId, ["turnItems"], {
+      turnItemRunId: source.id,
+      turnItemTypes: ["command_execution"],
+      turnItemStatuses: ["cancelled", "interrupted"],
+    });
+    const prompt = continuePrompt(cutCommands(source, commands));
     const text =
-      noteText === undefined
-        ? CONTINUE_PROMPT
-        : note.settled
-          ? noteText
-          : `${noteText}\n\n${CONTINUE_PROMPT}`;
+      noteText === undefined ? prompt : note.settled ? noteText : `${noteText}\n\n${prompt}`;
     yield* threads
       .dispatch({
         type: "message.dispatch",

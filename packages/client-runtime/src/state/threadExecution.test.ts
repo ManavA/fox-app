@@ -29,6 +29,7 @@ import {
   canResumeThread,
   deriveLatestThreadRun,
   deriveResumableRunId,
+  deriveFailedTurn,
   deriveRestartStop,
   deriveThreadActivityRun,
   deriveThreadRuntime,
@@ -216,6 +217,14 @@ describe("thread execution presentation", () => {
     const settled = { ...thread, settledOverride: "settled" as const };
     expect(deriveRestartStop({ ...afterRestart, thread: settled })).toBeNull();
     expect(deriveRestartStop(projection)).toBeNull();
+
+    const failed = { ...afterRestart, runs: [{ ...stopped, status: "failed" as const }] };
+    expect(deriveFailedTurn(failed)).toEqual(
+      !resumes
+        ? { action: "send-again", text: "Fix the parser", hasAttachments: false }
+        : { action: delivered ? "continue" : "resend" },
+    );
+    expect(deriveFailedTurn(afterRestart)).toBeNull();
   });
 
   it("keeps a subscription limit visible while later messages stay queued", () => {
@@ -277,7 +286,8 @@ describe("thread execution presentation", () => {
       status: "queued",
       lastErrorClass: null,
     });
-    expect(deriveResumableRunId(providerError, deriveThreadRuntime(providerError))).toBeNull();
+    expect(deriveResumableRunId(providerError, deriveThreadRuntime(providerError))).toBe(failed.id);
+    expect(deriveFailedTurn(projection)).toBeNull();
     const workspaceMissing = {
       ...projection,
       turnItems: [

@@ -911,6 +911,7 @@
   "0d10fae8b000d03a": ["Tilldelade: ", ["names"]],
   "0d1271defa812dae": "Öppna keybindings.json",
   "0d152217ba893473": "Stoppad av leverantören",
+  "8ca53b41d5b2fd34": ["Agentens tjänst svarar inte. Fox försöker igen om ", ["minutes"], " min (", ["attempt"], " av ", ["attempts"], ")."],
   "0d15945149507ad6": [["count", "plural", { "one": ["Försökte förhandsvisa ", ["count"], " HTML-sida"], "other": ["Försökte förhandsvisa ", ["count"], " HTML-sidor"] }]],
   "0d15db4c81851479": "Begäranden med samma nyckel körs bara en gång inom 7 dagar.",
   "0d28925bafe62ee3": "Öppna original",

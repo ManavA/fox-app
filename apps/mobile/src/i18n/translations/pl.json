@@ -3085,6 +3085,7 @@
   "c1e4d0d571c1217a": ["Nie udało się odczytać stanu linku chmury środowiska: ", ["detail"]],
   "c3190af064a382a4": "Zatrzymane przez użytkownika",
   "0d152217ba893473": "Zatrzymane przez dostawcę",
+  "8ca53b41d5b2fd34": ["Usługa agenta nie odpowiada. Fox spróbuje ponownie za ", ["minutes"], " min (", ["attempt"], " z ", ["attempts"], ")."],
   "f8f6f073d678ce29": "Pominięto checkpoint: ponad 256 MB nowych danych w folderze projektu. Jego zmian z tej tury nie można wyświetlić jako diff, a cofnięcie może go nie przywrócić. Aby znów zapisywać checkpointy, dodaj duże foldery kompilacji lub pamięci podręcznej do .gitignore.",
   "9485822e461ac159": "Fox uruchomił się ponownie i kontynuował.",
   "f1de537c2e056822": "Fox uruchomił się ponownie i zatrzymał pracę w tle",

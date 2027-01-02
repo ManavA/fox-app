@@ -915,6 +915,7 @@
   "0d10fae8b000d03a": ["Assignés : ", ["names"]],
   "0d1271defa812dae": "Ouvrir keybindings.json",
   "0d152217ba893473": "Arrêté par le fournisseur",
+  "8ca53b41d5b2fd34": ["Le service de l'agent ne répond pas. Fox réessaie dans ", ["minutes"], " min (", ["attempt"], " sur ", ["attempts"], ")."],
   "0d15945149507ad6": [["count", "plural", { "one": ["Tentative d’aperçu de ", ["count"], " page HTML"], "other": ["Tentative d’aperçu de ", ["count"], " pages HTML"] }]],
   "0d15db4c81851479": "Les requêtes avec la même clé ne s’exécutent qu’une fois en 7 jours.",
   "0d28925bafe62ee3": "Ouvrir l’original",

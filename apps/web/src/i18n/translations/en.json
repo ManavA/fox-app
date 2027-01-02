@@ -909,6 +909,7 @@
   "0d10fae8b000d03a": ["Assignees: ", ["names"]],
   "0d1271defa812dae": "Open keybindings.json",
   "0d152217ba893473": "Stopped by the provider",
+  "8ca53b41d5b2fd34": ["The agent's service does not answer. Fox tries again in ", ["minutes"], " min (", ["attempt"], " of ", ["attempts"], ")."],
   "0d15945149507ad6": [["count", "plural", { "one": ["Tried to preview ", ["count"], " HTML page"], "other": ["Tried to preview ", ["count"], " HTML pages"] }]],
   "0d15db4c81851479": "Requests with the same key run only once within 7 days.",
   "0d28925bafe62ee3": "Open original",

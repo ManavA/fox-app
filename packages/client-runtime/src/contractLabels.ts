@@ -11,6 +11,8 @@ import {
 import {
   CHECKPOINT_TOO_LARGE_NOTICE,
   CHECKPOINT_WITHOUT_SUBMODULE_NOTICE,
+  OUTAGE_RETRY_MINUTES,
+  outageRetryNotice,
   RESTART_CONTINUED_SUMMARY,
   RESTART_CUT_NOTICE,
   RESTART_STOPPED_WORK_SUMMARY,
@@ -59,6 +61,12 @@ export function runStopReasonLabel(reason: string, resolve: M = mSource): string
 
 /** Other notices are the server's or an agent's own words and show as written. */
 export function systemNoticeLabel(message: string, resolve: M = mSource): string {
+  const outage = OUTAGE_RETRY_MINUTES.findIndex((_, i) => message === outageRetryNotice(i + 1));
+  if (outage !== -1) {
+    return resolve(
+      msg`The agent's service does not answer. Fox tries again in ${{ minutes: OUTAGE_RETRY_MINUTES[outage]! }} min (${{ attempt: outage + 1 }} of ${{ attempts: OUTAGE_RETRY_MINUTES.length }}).`,
+    );
+  }
   if (message === RESTART_CUT_NOTICE) return resolve(msg("Fox restarted while this was running."));
   if (message === UPDATE_CLOSED_REQUEST_NOTICE) {
     return resolve(

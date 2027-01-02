@@ -793,6 +793,11 @@ export const RUN_STOPPED_BY_PROVIDER_REASON = "Stopped by the provider";
 
 /** The notice of a run that offers to go on after a restart. Clients show these translated. */
 export const RESTART_CUT_NOTICE = "Fox restarted while this was running.";
+/** Minutes before each try after a failure of the agent's service. */
+export const OUTAGE_RETRY_MINUTES = [1, 3, 10, 30, 60] as const;
+/** Clients show this translated. */
+export const outageRetryNotice = (attempt: number) =>
+  `The agent's service does not answer. Fox tries again in ${OUTAGE_RETRY_MINUTES[attempt - 1]} min (${attempt} of ${OUTAGE_RETRY_MINUTES.length}).`;
 /** The same for a chat that waited for the person when an update took the gap between turns. */
 export const UPDATE_CLOSED_REQUEST_NOTICE =
   "An update ended this turn and closed its request. The agent can ask again when the chat goes on.";

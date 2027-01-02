@@ -930,6 +930,7 @@
   "0d10fae8b000d03a": ["Zugewiesene Personen: ", ["names"]],
   "0d1271defa812dae": "keybindings.json öffnen",
   "0d152217ba893473": "Vom Anbieter gestoppt",
+  "8ca53b41d5b2fd34": ["Der Dienst des Agenten antwortet nicht. Fox versucht es in ", ["minutes"], " Min. erneut (", ["attempt"], " von ", ["attempts"], ")."],
   "0d15945149507ad6": [["count", "plural", { "one": ["Versucht, eine Vorschau für ", ["count"], " HTML-Seite anzuzeigen"], "other": ["Versucht, eine Vorschau für ", ["count"], " HTML-Seiten anzuzeigen"] }]],
   "0d15db4c81851479": "Anfragen mit demselben Schlüssel werden innerhalb von 7 Tagen nur einmal ausgeführt.",
   "0d28925bafe62ee3": "Original öffnen",

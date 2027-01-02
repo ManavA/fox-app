@@ -86,16 +86,25 @@ export function isThreadErrorBannerDismissedForSession(bannerKey: string | null)
   return bannerKey !== null && sessionDismissedThreadErrorBannerKeys.has(bannerKey);
 }
 
+export interface FailedTurnRetry {
+  /** The agent had the message; otherwise it gets the message again. */
+  readonly continues: boolean;
+  readonly disabled: boolean;
+  readonly run: () => void;
+}
+
 export const ThreadErrorBanner = memo(function ThreadErrorBanner({
   error,
   onDismiss,
   errorClass,
   errorCode,
+  retry,
 }: {
   error: string | null;
   errorClass?: OrchestrationV2ProviderFailureClass | null;
   errorCode?: string | null;
   onDismiss?: () => void;
+  retry?: FailedTurnRetry | null;
 }) {
   const gt = useGT();
   if (!error) return null;
@@ -136,7 +145,7 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
             />
           )}
         </AlertDescription>
-        {(chatGptLimit || onDismiss) && (
+        {(chatGptLimit || retry || onDismiss) && (
           <AlertAction>
             {workspaceLimit ? (
               <Button variant="default" size="sm" onClick={copyAdminRequest}>
@@ -144,6 +153,11 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
               </Button>
             ) : chatGptLimit ? (
               <ChatGptUsageButton variant="default" size="sm" />
+            ) : null}
+            {retry ? (
+              <Button variant="outline" size="xs" disabled={retry.disabled} onClick={retry.run}>
+                {retry.continues ? gt`Continue` : gt`Send again`}
+              </Button>
             ) : null}
             {onDismiss ? (
               <Button

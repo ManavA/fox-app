@@ -911,6 +911,7 @@
   "0d10fae8b000d03a": ["Responsáveis: ", ["names"]],
   "0d1271defa812dae": "Abrir keybindings.json",
   "0d152217ba893473": "Parado pelo provedor",
+  "8ca53b41d5b2fd34": ["O serviço do agente não responde. O Fox tenta de novo em ", ["minutes"], " min (", ["attempt"], " de ", ["attempts"], ")."],
   "0d15945149507ad6": [["count", "plural", { "one": ["Tentou pré-visualizar ", ["count"], " página HTML"], "other": ["Tentou pré-visualizar ", ["count"], " páginas HTML"] }]],
   "0d15db4c81851479": "Requisições com a mesma chave executam só uma vez em 7 dias.",
   "0d28925bafe62ee3": "Abrir original",

@@ -1199,6 +1199,67 @@ it("continues a chat that a restart cut off only from its notice", async () => {
   );
 });
 
+it.each([true, false])(
+  "goes on from the failure line when the agent had the message = %s",
+  async (received) => {
+    await page.viewport(1280, 900);
+    const history = threadWithHistory("failed-turn", 1);
+    const run = history.runs[0]!;
+    const attemptId = RunAttemptId.make("attempt-failed-turn");
+    const failedRun = { ...run, status: "failed" as const, rootNodeId: NodeId.make("root") };
+    const at = run.requestedAt;
+    const error = {
+      id: TurnItemId.make("error"),
+      threadId: history.id,
+      runId: run.id,
+      nodeId: failedRun.rootNodeId,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 9,
+      type: "error" as const,
+      status: "failed" as const,
+      title: "Failed",
+      startedAt: at,
+      completedAt: at,
+      updatedAt: at,
+      failure: {
+        class: "provider_error",
+        message: "Something broke.",
+        code: null,
+        retryable: null,
+      },
+    };
+    using _environment = installFakeEnvironment(
+      [
+        {
+          ...history,
+          runs: [failedRun],
+          projection: {
+            turnItems: [error],
+            attempts: [{ id: attemptId, runId: run.id, attemptOrdinal: 1, reason: "initial" }],
+            providerTurns: received ? [{ runAttemptId: attemptId, status: "failed" }] : [],
+          },
+        } as never,
+      ],
+      { acceptCommands: true },
+    );
+    await using _app = await openApp(`/${ENVIRONMENT_ID}/${history.id}`);
+    await expect.element(page.getByText("Something broke.").first()).toBeVisible();
+
+    await page
+      .getByRole("button", { name: received ? "Continue" : "Send again", exact: true })
+      .click();
+
+    await vi.waitFor(() =>
+      expect(dispatchedCommands()).toContainEqual(
+        expect.objectContaining({ manualContinuationOfRunId: run.id }),
+      ),
+    );
+  },
+);
+
 it("puts the cut-off message back for an agent that cannot reopen its conversation", async () => {
   await page.viewport(1280, 900);
   const base = coldClaudeThread("cut-without-resume");

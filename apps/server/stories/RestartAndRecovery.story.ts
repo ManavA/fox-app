@@ -30,6 +30,22 @@ describe("Spec: Server Restart Continuation & Recovery", () => {
     },
   );
 
+  it.effect("names the command that the restart cut off, and who did not stop it", () => {
+    const t1 = Thread.ref("restart-command");
+    return autoContinueStory(
+      Story.runningTurn(t1, "test the parser"),
+      Story.emit(
+        Provider.commandItem(t1, { id: "done", command: "npm install", status: "completed" }),
+      ),
+      Story.emit(Provider.commandItem(t1, { id: "cut", command: "API_TOKEN=abc123 npm test" })),
+      Story.reconcile("startup"),
+      Story.turnStarts(
+        t1,
+        /^(?!.*(?:npm install|abc123))(?=.*person did not stop).*`API_TOKEN=\[REDACTED\] npm test`/s,
+      ),
+    );
+  });
+
   // regression: #63041 the scheduled retry was refused because the dropped turn had ended
   it.effect(
     "starts a continuation again after its provider turn failed with a dropped prompt",

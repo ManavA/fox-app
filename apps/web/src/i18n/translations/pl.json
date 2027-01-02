@@ -959,6 +959,7 @@
   "0d10fae8b000d03a": ["Przypisani: ", ["names"]],
   "0d1271defa812dae": "Otwórz keybindings.json",
   "0d152217ba893473": "Zatrzymane przez dostawcę",
+  "8ca53b41d5b2fd34": ["Usługa agenta nie odpowiada. Fox spróbuje ponownie za ", ["minutes"], " min (", ["attempt"], " z ", ["attempts"], ")."],
   "0d15945149507ad6": [
     ["count", "plural", { "few": ["Próbowano wyświetlić podgląd ", ["count"], " stron HTML"], "many": ["Próbowano wyświetlić podgląd ", ["count"], " stron HTML"], "one": ["Próbowano wyświetlić podgląd ", ["count"], " strony HTML"], "other": ["Próbowano wyświetlić podgląd ", ["count"], " stron HTML"] }]
   ],
