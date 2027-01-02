@@ -23,9 +23,10 @@ type RecoveryProps = {
   timestampFormat: TimestampFormat;
   choices: ReadonlyArray<{ name: string; selection: ModelSelection }>;
   onContinue: (selection: ModelSelection) => Promise<void>;
-  onRetry: () => Promise<void>;
-  onChooseModel: () => void;
-  onSetUpAgent: () => void;
+  /** Absent for a group of agents, which has no model of its own to change. */
+  onRetry?: () => Promise<void>;
+  onChooseModel?: () => void;
+  onSetUpAgent?: () => void;
   onChange: (recovery: OrchestrationV2LimitRecoveryUpdate) => Promise<void>;
 };
 
@@ -95,24 +96,26 @@ function RecoveryActions({
   }
   return (
     <span className="flex flex-wrap items-center gap-1">
-      <Button size="xs" variant="secondary" disabled={pending} onClick={onChooseModel}>
-        {gt`Choose another model`}
-      </Button>
-      {resetAt === null && !waiting ? (
+      {onChooseModel ? (
+        <Button size="xs" variant="secondary" disabled={pending} onClick={onChooseModel}>
+          {gt`Choose another model`}
+        </Button>
+      ) : null}
+      {onRetry && resetAt === null && !waiting ? (
         <Button size="xs" variant="ghost" disabled={pending} onClick={() => void act(onRetry)}>
           {gt`Try again`}
         </Button>
       ) : null}
-      {free ? (
+      {free && onSetUpAgent ? (
         <Button size="xs" variant="ghost" disabled={pending} onClick={onSetUpAgent}>
           {gt`Set up another agent`}
         </Button>
       ) : null}
-      {choices.slice(0, 4).map(({ name, selection }) => (
+      {choices.slice(0, 4).map(({ name, selection }, index) => (
         <Button
           key={selection.instanceId}
           size="xs"
-          variant="ghost"
+          variant={index === 0 && !onChooseModel ? "secondary" : "ghost"}
           disabled={pending}
           onClick={() => void act(() => onContinue(selection))}
         >
