@@ -166,12 +166,12 @@ const make = Effect.gen(function* () {
   const changed = PubSub.publish(changes, undefined);
 
   const keepDraft = Effect.fn("TaughtTasks.keepDraft")(function* (next: TaughtTask | null) {
-    draft = next;
-    draftAt = yield* Clock.currentTimeMillis;
     yield* writeDraft(stateDir, next).pipe(
       Effect.provide(files),
       Effect.catch((cause) => Effect.logWarning("Could not keep the steps of a task", cause)),
     );
+    draft = next;
+    draftAt = yield* Clock.currentTimeMillis;
   });
 
   const today = Effect.map(DateTime.now, (now) => {
@@ -215,8 +215,8 @@ const make = Effect.gen(function* () {
   });
 
   const ended = Effect.fnUntraced(function* (kept: Recording) {
-    recording = undefined;
     if (kept.keep) yield* keepDraft(readRecording(kept.items, yield* today, system));
+    recording = undefined;
     yield* changed;
   });
 
