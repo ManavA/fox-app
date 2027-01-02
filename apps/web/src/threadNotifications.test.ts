@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 const audio = {
+  opened: 0,
   currentTime: 0,
   frequencies: [] as number[],
   sounding: [] as Array<() => void>,
@@ -11,6 +12,9 @@ const endSounds = () => {
   for (const end of audio.sounding.splice(0)) end();
 };
 class FakeAudioContext {
+  constructor() {
+    audio.opened += 1;
+  }
   get state() {
     return audio.state;
   }
@@ -51,10 +55,12 @@ class FakeAudioContext {
 
 beforeEach(() => {
   vi.resetModules();
+  audio.opened = 0;
   audio.currentTime = 0;
   audio.frequencies = [];
   audio.sounding = [];
   audio.state = "suspended";
+  vi.stubGlobal("window", {});
   vi.stubGlobal("AudioContext", FakeAudioContext);
 });
 
@@ -93,4 +99,16 @@ it("opens the sound output only while a tone plays", async () => {
   expect(audio.state).toBe("running");
   endSounds();
   expect(audio.state).toBe("suspended");
+});
+
+// macOS can ask for the microphone as soon as an app opens a sound output.
+it("opens no sound output in the desktop app before the first tone", async () => {
+  vi.stubGlobal("window", { desktopBridge: {} });
+  const { playNotificationSound, unlockNotificationAudio } = await import("./threadNotifications");
+  unlockNotificationAudio();
+  await playNotificationSound("input", () => false);
+  expect(audio.opened).toBe(0);
+  await playNotificationSound("input", () => true);
+  expect(audio.frequencies).toEqual([660, 880]);
+  expect(audio.opened).toBe(1);
 });

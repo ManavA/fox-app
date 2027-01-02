@@ -94,8 +94,11 @@ function restAudio(context: AudioContext) {
   if (soundsPending === 0) void context.suspend().catch(() => undefined);
 }
 
+// Electron needs no gesture, and an open output can make macOS ask for the microphone.
+const needsGesture = () => window.desktopBridge === undefined;
+
 export function unlockNotificationAudio() {
-  if (audioUnlocked || typeof AudioContext === "undefined") return;
+  if (audioUnlocked || typeof AudioContext === "undefined" || !needsGesture()) return;
   const context = (audioContext ??= new AudioContext());
   void context.resume().then(
     () => {
@@ -110,8 +113,13 @@ export async function playNotificationSound(
   kind: keyof typeof attentionTones,
   shouldPlay: () => boolean,
 ): Promise<void> {
+  if (!shouldPlay()) return;
+  if (!needsGesture()) {
+    audioContext ??= new AudioContext();
+    audioUnlocked = true;
+  }
   const context = audioContext;
-  if (!context || !audioUnlocked || !shouldPlay()) return;
+  if (!context || !audioUnlocked) return;
   soundsPending += 1;
   await context.resume().catch(() => undefined);
   soundsPending -= 1;

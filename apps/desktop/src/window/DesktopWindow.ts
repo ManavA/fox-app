@@ -1011,6 +1011,17 @@ export const make = Effect.gen(function* () {
     window.webContents.session.setPermissionRequestHandler((_contents, permission, callback) =>
       callback(permission !== "openExternal"),
     );
+    // Chromium may look at the devices of a page that has the permission, which makes macOS ask.
+    if (environment.platform === "darwin") {
+      window.webContents.session.setPermissionCheckHandler(
+        (_contents, permission, _origin, details) =>
+          permission === "media"
+            ? Electron.systemPreferences.getMediaAccessStatus(
+                details.mediaType === "video" ? "camera" : "microphone",
+              ) === "granted"
+            : permission !== "deprecated-sync-clipboard-read",
+      );
+    }
     // macOS's native checker follows the system languages; elsewhere Chromium keeps en-US.
     if (environment.platform !== "darwin") {
       const session = window.webContents.session;

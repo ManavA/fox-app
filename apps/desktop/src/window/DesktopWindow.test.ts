@@ -13,14 +13,21 @@ import * as TestClock from "effect/testing/TestClock";
 import * as Electron from "electron";
 import { vi } from "vite-plus/test";
 
+const microphoneAccess = vi.hoisted(() => ({ status: "not-determined" }));
 vi.mock("electron", async (importOriginal) => ({
   ...(await importOriginal<typeof import("electron")>()),
   session: {
     fromPartition: vi.fn(() => ({
       getUserAgent: vi.fn(() => "Mozilla/5.0 Electron/41.5.0 t3code/1.2.3"),
+      setPermissionCheckHandler: vi.fn(),
       setPermissionRequestHandler: vi.fn(),
       setUserAgent: vi.fn(),
     })),
+  },
+  systemPreferences: {
+    getMediaAccessStatus: vi.fn((device: string) =>
+      device === "microphone" ? microphoneAccess.status : "not-determined",
+    ),
   },
   screen: {
     getAllDisplays: vi.fn(() => [
@@ -86,6 +93,7 @@ function makeFakeBrowserWindow() {
   const webContents = {
     id: 1,
     session: {
+      setPermissionCheckHandler: vi.fn(),
       setPermissionRequestHandler: vi.fn(),
       availableSpellCheckerLanguages: ["en-GB", "en-US"],
       getSpellCheckerLanguages: vi.fn(() => ["en-US"]),
@@ -1181,6 +1189,21 @@ describe("DesktopWindow", () => {
           return callback.mock.lastCall?.[0];
         });
         assert.deepEqual(answers, [false, true]);
+
+        // Chromium reads the microphones of a page that may use them, and macOS then asks.
+        const mayUse = vi.mocked(fakeWindow.window.webContents.session.setPermissionCheckHandler)
+          .mock.lastCall?.[0];
+        if (!mayUse) return yield* Effect.die("permission check handler was not registered");
+        const check = (permission: "media" | "notifications") =>
+          mayUse(fakeWindow.window.webContents, permission, "http://127.0.0.1:3773", {
+            isMainFrame: true,
+            mediaType: "audio",
+            requestingUrl: "http://127.0.0.1:3773",
+          });
+        microphoneAccess.status = "not-determined";
+        assert.deepEqual([check("media"), check("notifications")], [false, true]);
+        microphoneAccess.status = "granted";
+        assert.isTrue(check("media"));
       }).pipe(Effect.provide(layer));
     }),
   );
