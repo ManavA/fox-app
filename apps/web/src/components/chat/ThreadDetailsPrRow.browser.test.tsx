@@ -4,6 +4,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { PullRequestCheck } from "@t3tools/contracts/pullRequest";
 import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { DraftId } from "~/composerDraftStore";
+import { setAppearanceMode } from "~/hooks/useTheme";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -392,9 +393,9 @@ it("says since when a watched pull request gives no answer", async () => {
   const pictures = import.meta.env.VITE_PROGRESS_PICTURES;
   if (!pictures) return;
   await page.viewport(360, 200);
-  for (const theme of ["light", "dark"]) {
-    document.documentElement.classList.toggle("dark", theme === "dark");
+  for (const theme of ["light", "dark"] as const) {
+    setAppearanceMode(theme);
     await page.screenshot({ path: `${pictures}/no-answer-${theme}.png` });
   }
-  document.documentElement.classList.remove("dark");
+  setAppearanceMode("system");
 });
