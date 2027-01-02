@@ -184,6 +184,7 @@ import {
   lastUserMessageRowIndex,
   resolveTimelineOpeningTarget,
   holdTimelineRowTarget,
+  measuredEndOffset,
   startTimelinePositionRestore,
   type TimelineRowTarget,
 } from "./useTimelinePositionRestore";
@@ -1955,6 +1956,20 @@ const ConversationTimeline = memo(function ConversationTimeline({
       !citationPositioning &&
       !restoringThreadPosition,
   );
+  const shownInsetRef = useRef(contentInsetEndAdjustment);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the list after its bottom inset grows
+  useLayoutEffect(() => {
+    const growth = contentInsetEndAdjustment - shownInsetRef.current;
+    shownInsetRef.current = contentInsetEndAdjustment;
+    const viewport = viewportRef.current;
+    // A held row moves by itself, and a followed end is scrolled by useTimelineFollow.
+    if (growth <= 0 || heldRowTarget || !viewport || !shouldPreserveReadingPosition()) return;
+    const end = measuredEndOffset(viewport.scrollNode);
+    // Only an end that was in full view before the growth stays in view.
+    if (end - growth - viewport.scrollNode.scrollTop > 1) return;
+    // The list would stop at the end it measured before the growth.
+    viewport.scrollNode.scrollTop = end;
+  }, [contentInsetEndAdjustment, heldRowTarget, shouldPreserveReadingPosition]);
   // Stable so the list attaches once per mount, not on every render.
   const setTimelineList = useStableCallback((list: LegendListRef | null) => {
     listRef.current = list;

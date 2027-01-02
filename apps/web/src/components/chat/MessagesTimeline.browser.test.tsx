@@ -2064,7 +2064,19 @@ describe("MessagesTimeline messages", () => {
     expect(line.query()).toBeNull();
   });
 
-  it("keeps a short new answer above a message box that grows over the end", async () => {
+  it.each([
+    { after: "opening", touch: async () => {} },
+    { after: "a click on it", touch: () => page.getByText("Last new words.").click() },
+    {
+      after: "a wheel step at the end",
+      touch: async () => {
+        page
+          .getByText("Last new words.")
+          .element()
+          .dispatchEvent(new WheelEvent("wheel", { deltaY: 40, bubbles: true }));
+      },
+    },
+  ])("keeps a short new answer above a message box that grows after $after", async ({ touch }) => {
     const props = baseProps();
     const at = (id: string, minute: number, role: "user" | "assistant", text: string): Entry => {
       const createdAt = `2026-03-17T19:${minute}:00.000Z`;
@@ -2079,6 +2091,7 @@ describe("MessagesTimeline messages", () => {
     const timeline = (contentInsetEndAdjustment: number) => (
       <MessagesTimeline
         {...props}
+        liveFollowEnabled={false}
         onViewportAttach={onViewportAttach}
         contentInsetEndAdjustment={contentInsetEndAdjustment}
         lastReadAt="2026-03-17T19:12:00.000Z"
@@ -2092,9 +2105,11 @@ describe("MessagesTimeline messages", () => {
     await vi.waitFor(() =>
       expect(onNavigate).toHaveBeenCalledWith({ source: "command", releasesFollow: true }),
     );
+    await touch();
     const top = last.element().getBoundingClientRect().top;
     const grown = viewport.clientHeight - 120;
 
+    await screen.rerender(timeline(grown - 60));
     await screen.rerender(timeline(grown));
     await vi.waitFor(() =>
       expect(last.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
@@ -2106,6 +2121,34 @@ describe("MessagesTimeline messages", () => {
     await vi.waitFor(() =>
       expect(Math.abs(last.element().getBoundingClientRect().top - top)).toBeLessThanOrEqual(1),
     );
+  });
+
+  it("leaves the reading position alone when the message box grows away from the end", async () => {
+    const props = baseProps();
+    const entries = [
+      message("Long question.", {}, "question"),
+      message("Long answer.\n\n".repeat(80), { role: "assistant" }, "answer"),
+    ];
+    const timeline = (contentInsetEndAdjustment: number) => (
+      <MessagesTimeline
+        {...props}
+        liveFollowEnabled={false}
+        contentInsetEndAdjustment={contentInsetEndAdjustment}
+        timelineEntries={entries}
+      />
+    );
+    await using screen = await renderElement(timeline(80));
+    const viewport = props.listRef.current!.getScrollableNode()!;
+    await vi.waitFor(() => expect(viewport.scrollTop).toBeGreaterThan(200));
+    await props.listRef.current!.scrollToOffset({
+      offset: viewport.scrollHeight - viewport.clientHeight - 100,
+      animated: false,
+    });
+    const before = viewport.scrollTop;
+    const height = viewport.scrollHeight;
+    await screen.rerender(timeline(240));
+    await vi.waitFor(() => expect(viewport.scrollHeight).toBe(height + 160));
+    expect(Math.abs(viewport.scrollTop - before)).toBeLessThanOrEqual(1);
   });
 
   it.each([
