@@ -496,3 +496,23 @@ it("gives screen readers the context row's details in its name, on an element wi
   await expect.element(row).toHaveAttribute("role");
   await expect.element(row).toHaveAccessibleName(/cached.*output.*compact/i);
 });
+
+it("says what fills the context when the agent reports it", async () => {
+  await using _screen = await render(
+    <ThreadDetailsContext
+      usage={{
+        usedTokens: 90_000,
+        maxTokens: 1_000_000,
+        usedPercentage: 9,
+        remainingTokens: 910_000,
+        remainingPercentage: 91,
+        contextFill: { tools: 12_000, instructions: 8_000 },
+        updatedAt: "2026-12-24T00:00:00.000Z",
+      }}
+    />,
+  );
+
+  await expect
+    .element(page.getByLabelText(/^Context: 9% used/))
+    .toHaveAccessibleName(/Tools 12k, instructions 8k, conversation 70k/i);
+});

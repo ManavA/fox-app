@@ -361,6 +361,10 @@ export const OrchestrationV2ProviderTurnTokenUsage = Schema.Struct({
   reasoningOutputTokens: Schema.optional(NonNegativeInt),
   promptCacheTtlMs: Schema.optional(PositiveInt),
   autoCompactThreshold: Schema.optional(PositiveInt),
+  /** What fills the context besides the conversation, when the agent reports it. */
+  contextFill: Schema.optional(
+    Schema.Struct({ tools: NonNegativeInt, instructions: NonNegativeInt }),
+  ),
   promptCacheExpiresAt: Schema.optional(Schema.String),
   updatedAt: Schema.String,
 });

@@ -95,6 +95,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { attachmentRelativePath } from "../../attachmentStore.ts";
 import { agentTools, resolveAgentTools } from "../../mcp/resolveAgentTools.ts";
 import { StdioRoutes } from "../../mcp/StdioMcp.ts";
+import { claudeContextFill } from "./claudeContextFill.ts";
 import { prepareClaudeStdio } from "./ClaudeStdio.ts";
 import { EnvironmentToolkit } from "../../mcp/toolkits/environment/tools.ts";
 import { HtmlToolkit } from "../../mcp/toolkits/html/tools.ts";
@@ -8611,6 +8612,58 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
       );
     }).pipe(Effect.provide(layerAdapterTest)),
   );
+
+  it.effect("says how much of the context tools and instructions fill", () =>
+    Effect.gen(function* () {
+      const fill = { tools: 300, instructions: 200 };
+      const h = yield* makeClaudeHarness({ query: { contextFill: Effect.succeed(fill) } });
+      yield* h.startTurn("Continue.");
+      const answer = (messageId: string, input_tokens: number) =>
+        F.assistantText("Working.", {
+          messageId,
+          usage: {
+            input_tokens,
+            output_tokens: 10,
+            cache_creation_input_tokens: 0,
+            cache_read_input_tokens: 0,
+          },
+        });
+      yield* h.claude.emit(answer("msg_first", 1_000));
+      yield* h.harness.awaitEventOf(
+        "provider_turn.updated",
+        (e) => e.providerTurn.tokenUsage?.usedTokens === 1_010,
+      );
+      yield* h.claude.emitAll([answer("msg_second", 1_100), F.result({ result: "Done." })]);
+      yield* h.awaitTerminal(1);
+      const usages = h.harness
+        .eventsOf("provider_turn.updated")
+        .flatMap((e) => (e.providerTurn.tokenUsage ? [e.providerTurn.tokenUsage] : []));
+      assert.deepEqual(
+        usages.map((usage) => [usage.usedTokens, usage.contextFill]),
+        [
+          [1_010, undefined],
+          [1_110, fill],
+        ],
+      );
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it("sums the context rows that belong to tools and to instructions", () => {
+    const row = (id: string | undefined, tokens: number, kind: string) => ({ id, tokens, kind });
+    assert.deepEqual(
+      claudeContextFill([
+        row("system_prompt", 3_000, "used"),
+        row("memory_files", 2_000, "used"),
+        row("system_tools", 9_000, "used"),
+        row("mcp_tools", 1_000, "used"),
+        row("mcp_tools_deferred", 50_000, "deferred"),
+        row("messages", 70_000, "used"),
+        row("free_space", 100_000, "free"),
+      ]),
+      { tools: 10_000, instructions: 5_000 },
+    );
+    assert.equal(claudeContextFill([row(undefined, 3_000, "used")]), undefined);
+  });
 
   it.effect("measures a subagent's context against its own model's auto-compact window", () =>
     Effect.gen(function* () {

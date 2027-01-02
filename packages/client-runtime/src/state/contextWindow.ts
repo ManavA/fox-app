@@ -37,6 +37,7 @@ export type ContextWindowSnapshot = NullableContextWindowUsage & {
   readonly remainingTokens: number | null;
   readonly usedPercentage: number | null;
   readonly remainingPercentage: number | null;
+  readonly contextFill?: OrchestrationV2ProviderTurnTokenUsage["contextFill"];
   readonly updatedAt: string;
 };
 
@@ -204,6 +205,7 @@ export function deriveLatestContextWindowSnapshot(
       durationMs: null,
       compactsAutomatically: true,
       autoCompactThreshold: liveUsage.autoCompactThreshold ?? null,
+      contextFill: liveUsage.contextFill,
       cost: null,
       updatedAt: liveUsage.updatedAt,
     };
