@@ -465,7 +465,7 @@ describe("thread action undo", () => {
 });
 
 describe("archiving a working chat", () => {
-  it("sends the archive while a run is active, and the server stops the run", async () => {
+  it("sends the archive while a run is active, without asking first", async () => {
     const thread = makeThread({
       runtime: {
         status: "running",
