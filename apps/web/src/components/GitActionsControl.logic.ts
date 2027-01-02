@@ -535,14 +535,37 @@ export function resolveQuickAction(
   };
 }
 
-/** Changed files that the chat did not change. Empty while it is not known what it changed. */
+/** Changed files of others. While the chat's own are not fully known, only files of known chats. */
 export function filesOfOtherWork(
   changed: ReadonlyArray<{ readonly path: string }>,
-  own: ReadonlyArray<{ readonly path: string }> | undefined,
+  chat:
+    | {
+        readonly files: ReadonlyArray<{ readonly path: string }>;
+        readonly known: boolean;
+        readonly others?: ReadonlyArray<string>;
+      }
+    | null
+    | undefined,
 ): ReadonlySet<string> {
-  if (!own?.length) return new Set();
-  const mine = new Set(own.map((file) => file.path));
-  return new Set(changed.flatMap(({ path }) => (mine.has(path) ? [] : [path])));
+  if (!chat) return new Set();
+  const mine = new Set(chat.files.map((file) => file.path));
+  const others = new Set(chat.others);
+  return new Set(
+    changed.flatMap(({ path }) =>
+      !mine.has(path) && (chat.known || others.has(path)) ? [path] : [],
+    ),
+  );
+}
+
+/** What stays out of the commit: the ticks of the person, and for the rest the files of others. */
+export function excludedFiles(
+  changed: ReadonlyArray<{ readonly path: string }>,
+  otherWork: ReadonlySet<string>,
+  picks: ReadonlyMap<string, boolean>,
+): ReadonlySet<string> {
+  return new Set(
+    changed.flatMap(({ path }) => ((picks.get(path) ?? !otherWork.has(path)) ? [] : [path])),
+  );
 }
 
 export function resolveDefaultBranchActionDialogCopy(

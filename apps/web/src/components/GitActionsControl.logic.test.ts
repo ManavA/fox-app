@@ -7,6 +7,7 @@ import {
   requiresDefaultBranchConfirmation,
   resolveChangesTotals,
   resolveChatTotals,
+  excludedFiles,
   filesOfOtherWork,
   resolveLiveThreadBranchUpdate,
   resolveQuickAction,
@@ -94,9 +95,21 @@ describe("when: commits were made on the default branch", () => {
 describe("filesOfOtherWork", () => {
   const files = ["a", "b"].map((path) => ({ path, insertions: 1, deletions: 0 }));
   it("leaves out what the chat did not change, and nothing while that is unknown", () => {
-    expect([...filesOfOtherWork(files, [{ path: "a" }, { path: "gone" }])]).toEqual(["b"]);
-    expect([...filesOfOtherWork(files, [])]).toEqual([]);
-    expect([...filesOfOtherWork(files, undefined)]).toEqual([]);
+    const left = (changes?: Parameters<typeof filesOfOtherWork>[1]) => [
+      ...filesOfOtherWork(files, changes),
+    ];
+    expect(left({ files: [{ path: "a" }, { path: "gone" }], known: true })).toEqual(["b"]);
+    expect(left({ files: [], known: true })).toEqual(["a", "b"]);
+    expect(left({ files: [{ path: "a" }], known: false })).toEqual([]);
+    expect(left({ files: [], known: false, others: ["b"] })).toEqual(["b"]);
+    expect(left()).toEqual([]);
+  });
+
+  it("leaves out a file that another chat adds after the person ticked one", () => {
+    const picks = new Map([["a", false]]);
+    expect([...excludedFiles(files, new Set(), picks)]).toEqual(["a"]);
+    expect([...excludedFiles(files, new Set(["b"]), picks)]).toEqual(["a", "b"]);
+    expect([...excludedFiles(files, new Set(["b"]), new Map([["b", true]]))]).toEqual([]);
   });
 });
 

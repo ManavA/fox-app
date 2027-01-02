@@ -86,6 +86,9 @@ export class ResultHome extends Context.Service<
 const fail = (code: HomeFailure["code"], detail: string) => new HomeFailure({ code, detail });
 const failed = (detail: string) => () => fail("git", detail);
 
+/** Turns of other chats that are looked at when a turn of this chat has no snapshot. */
+const MOST_PEERS = 100;
+
 const NOTHING: HomeStatus = {
   state: "none",
   files: 0,
@@ -312,9 +315,10 @@ const make = Effect.gen(function* () {
       );
 
   /** The last result, when it was taken back and Git still keeps its files. */
-  const takenBack = Effect.fnUntraced(function* (threadId: ThreadId) {
+  const takenBack = Effect.fnUntraced(function* (threadId: ThreadId, copyExists: boolean) {
     const row = yield* stored(store.latest(threadId));
     if (row === null || row.state !== "undone") return null;
+    if (copyExists && row.undo?.copyHeld === true) return null;
     return (yield* git.keeps(row.operation, refOf(threadId, row.id))) ? row : null;
   });
 
@@ -325,7 +329,7 @@ const make = Effect.gen(function* () {
       if (copy === null) return NOTHING;
       const added = addedOf(yield* stored(store.latestAdded(threadId)));
       if (!(yield* exists(copy))) {
-        const away = added === null ? yield* takenBack(threadId) : null;
+        const away = added === null ? yield* takenBack(threadId, false) : null;
         return away === null
           ? { ...NOTHING, state: added === null ? "none" : "added", added }
           : { ...NOTHING, state: "ready", files: away.files };
@@ -363,7 +367,7 @@ const make = Effect.gen(function* () {
         return { ...base, state: "added" as const, ignored: yield* onlyThere(copy) };
       });
       if (start.base === result) {
-        const away = added === null ? yield* takenBack(threadId) : null;
+        const away = added === null ? yield* takenBack(threadId, true) : null;
         return away === null ? yield* settledBase : { ...base, state: "ready", files: away.files };
       }
       const found = yield* git.preview({ cwd: target.folder, base: start.base, result });
@@ -462,7 +466,7 @@ const make = Effect.gen(function* () {
         message: "Take back a result",
         refName: refOf(row.threadId, `${id}-undo`),
       });
-      yield* stored(store.beginUndo(id, undo));
+      yield* stored(store.beginUndo(id, { ...undo, copyHeld: held }));
       yield* git
         .perform(undo)
         .pipe(Effect.onError(() => stored(store.settle(id, "added")).pipe(Effect.ignore)));
@@ -486,10 +490,11 @@ const make = Effect.gen(function* () {
   /** A result that was taken back and that the chat's copy does not have. */
   const putBackOf = Effect.fnUntraced(function* (threadId: ThreadId) {
     const shell = yield* openShell(threadId);
-    const row = shell.activeRunId === null ? yield* takenBack(threadId) : null;
-    if (row === null) return null;
     const copy = shell.worktreePath;
-    if (copy !== null && (yield* exists(copy))) {
+    const copyExists = copy !== null && (yield* exists(copy));
+    const row = shell.activeRunId === null ? yield* takenBack(threadId, copyExists) : null;
+    if (row === null) return null;
+    if (copyExists) {
       const { base } = yield* copyOf(
         shell,
         copy,
@@ -735,7 +740,9 @@ const make = Effect.gen(function* () {
       const shared = new Map<string, Map<ThreadId, string>>();
       let from: string;
       let to: string;
-      let known = true;
+      const open: PeerRun[] = [];
+      let others: ReadonlyArray<string> = [];
+      const evidence = () => (open.length === 0 ? { known: true } : { known: false, others });
       if (shell.worktreePath !== null && alone) {
         const target = yield* targetOf(shell);
         from = (yield* copyOf(shell, cwd, target.folder)).start;
@@ -768,12 +775,12 @@ const make = Effect.gen(function* () {
           if (done === undefined) {
             const trees = yield* treesOf(root, run);
             if (trees === null || trees.from === null) {
-              known = false;
+              open.push(run);
               continue;
             }
             const end = run.endedAt === null ? yield* git.treeOf(root) : trees.to;
             if (end === null) {
-              known = false;
+              open.push(run);
               continue;
             }
             const turn: Turn = { from: trees.from, to: end };
@@ -860,7 +867,34 @@ const make = Effect.gen(function* () {
             paths: [...done.own.keys()],
           });
         }
-        if (first === null || sum === null) return { ...nothing, known };
+        if (open.length > 0) {
+          const taken = new Set<string>();
+          const now = yield* git.treeOf(root);
+          const peers = (yield* stored(store.runsIn(shell.id, cwd, true))).filter(
+            (run) => !run.family,
+          );
+          for (const peer of peers.slice(-MOST_PEERS)) {
+            const { edits } = yield* editsOf(peer);
+            const trees = yield* treesOf(root, peer);
+            if (trees?.to == null) {
+              for (const file of edits) taken.add(file);
+              continue;
+            }
+            const alone = open.every(
+              (run) =>
+                run.startedAt > (peer.endedAt ?? "9999") ||
+                (run.endedAt ?? "9999") < peer.startedAt,
+            );
+            const wrote = alone ? yield* pathsBetween(trees.from, trees.to) : new Set<string>();
+            const changedSince = yield* pathsBetween(trees.to, now);
+            for (const file of [...edits, ...wrote]) if (!changedSince.has(file)) taken.add(file);
+          }
+          for (const run of open)
+            for (const file of (yield* editsOf(run)).edits) taken.delete(file);
+          for (const file of shared.keys()) taken.delete(file);
+          others = [...taken].toSorted();
+        }
+        if (first === null || sum === null) return { ...nothing, ...evidence() };
         from = first;
         to = sum;
       }
@@ -875,7 +909,7 @@ const make = Effect.gen(function* () {
           })),
         }));
       if (input.patch !== true || files.length === 0)
-        return { files, patch: "", truncated: false, known };
+        return { files, patch: "", truncated: false, ...evidence() };
       const { patch, truncated } = yield* git.patch({
         root,
         from,
@@ -886,7 +920,7 @@ const make = Effect.gen(function* () {
         ignoreWhitespace: input.ignoreWhitespace ?? false,
         maxBytes: CHECKPOINT_DIFF_MAX_OUTPUT_BYTES,
       });
-      return { files, patch, truncated, known };
+      return { files, patch, truncated, ...evidence() };
     },
   );
 

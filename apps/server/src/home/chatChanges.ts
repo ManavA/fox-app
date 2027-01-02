@@ -1,4 +1,5 @@
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { HomeChatChanges } from "@t3tools/contracts/home";
 
 export interface TurnPeer {
   readonly threadId: ThreadId;
@@ -45,3 +46,14 @@ export function ownFiles(turn: TurnEvidence): ReadonlyMap<string, ReadonlyArray<
 }
 
 const chatRef = ({ threadId, title }: TurnPeer): ChatRef => ({ threadId, title });
+
+/** Whether a changed file goes into a commit of this chat. What nobody is known for goes in. */
+export function goesInto(
+  chat: Pick<HomeChatChanges, "known" | "others"> & {
+    readonly files: ReadonlyArray<{ readonly path: string }>;
+  },
+): (file: string) => boolean {
+  const own = new Set(chat.files.map(({ path }) => path));
+  const others = new Set(chat.others);
+  return (file) => own.has(file) || (!chat.known && !others.has(file));
+}

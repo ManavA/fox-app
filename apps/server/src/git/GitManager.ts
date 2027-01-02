@@ -122,8 +122,8 @@ export interface GitRunStackedActionOptions {
   readonly progressReporter?: GitActionProgressReporter;
   /** Runs right before a feature branch is checked out, after its name is prepared. */
   readonly beforeCheckout?: Effect.Effect<void, GitManagerServiceError>;
-  /** What the chat changed, for `chatFilesOnly`. An empty set means it is not known. */
-  readonly chatFiles?: Effect.Effect<ReadonlySet<string>>;
+  /** For `chatFilesOnly`: whether a changed file goes in, or is left out as another chat's. */
+  readonly chatFiles?: Effect.Effect<(file: string) => boolean, GitManagerServiceError>;
 }
 
 export interface GitLocalStatusOptions {
@@ -2001,9 +2001,9 @@ export const make = Effect.gen(function* () {
       }),
     );
   });
-  /** Commits on top of `headSha`, or null when HEAD does not contain it. */
+  /** Commits on top of `headSha` that the base lacks, or null when HEAD does not contain it. */
   const commitsSince = Effect.fn("GitManager.commitsSince")(
-    function* (cwd: string, headSha: string) {
+    function* (cwd: string, headSha: string, baseRef: string) {
       const contained = yield* gitCore.execute({
         operation: "GitManager.commitsSince.contains",
         cwd,
@@ -2011,10 +2011,18 @@ export const make = Effect.gen(function* () {
         allowNonZeroExit: true,
       });
       if (contained.exitCode !== 0) return null;
+      const remote = yield* gitCore.resolvePrimaryRemoteName(cwd);
       const counted = yield* gitCore.execute({
         operation: "GitManager.commitsSince.count",
         cwd,
-        args: ["rev-list", "--count", "--no-merges", `${headSha}..HEAD`],
+        args: [
+          "rev-list",
+          "--count",
+          "--no-merges",
+          "--ignore-missing",
+          `${headSha}..HEAD`,
+          `^refs/remotes/${remote}/${baseRef}`,
+        ],
       });
       return Number(counted.stdout.trim());
     },
@@ -2060,7 +2068,7 @@ export const make = Effect.gen(function* () {
           ? pr.baseRef === "main" || pr.baseRef === "master"
           : pr.baseRef === defaultBranch;
       if (mergedIntoDefault) {
-        unshipped = yield* commitsSince(cwd, headSha);
+        unshipped = yield* commitsSince(cwd, headSha, pr.baseRef);
       }
     }
 
@@ -5002,7 +5010,7 @@ export const make = Effect.gen(function* () {
       );
       const { pr = null, headSha = null } = known ?? {};
       if (pr?.state !== "merged" || headSha === null) return undefined;
-      if (!(yield* commitsSince(cwd, headSha))) return undefined;
+      if (!(yield* commitsSince(cwd, headSha, pr.baseRef))) return undefined;
       const git = (operation: string, args: ReadonlyArray<string>, allowNonZeroExit = false) =>
         gitCore
           .execute({
@@ -5218,9 +5226,7 @@ export const make = Effect.gen(function* () {
   ) {
     const all = { filePaths: input.filePaths, leftOutFiles: 0 };
     if (input.filePaths !== undefined || chatFiles === undefined) return all;
-    const own = yield* chatFiles;
-    if (own.size === 0) return all;
-    const filePaths = changed.map((file) => file.path).filter((file) => own.has(file));
+    const filePaths = changed.map((file) => file.path).filter(yield* chatFiles);
     const leftOutFiles = changed.length - filePaths.length;
     return leftOutFiles === 0 ? all : { filePaths, leftOutFiles };
   });

@@ -71,6 +71,7 @@ import {
   getMenuActionDisabledReason,
   resolveThreadBranchMetadataPatch,
   resolveQuickAction,
+  excludedFiles as resolveExcludedFiles,
   filesOfOtherWork,
   resolveThreadBranchUpdate,
 } from "./GitActionsControl.logic";
@@ -1013,10 +1014,12 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
 
 interface FailedCommit {
   readonly message: string;
-  readonly excludedFiles: ReadonlySet<string>;
+  readonly picks: ReadonlyMap<string, boolean>;
   readonly selectionBranch: string | null;
   readonly createdBranch: string | undefined;
 }
+
+const NO_PICKS: ReadonlyMap<string, boolean> = new Map();
 
 // Outlives the control, which unmounts when you open a thread in another folder.
 const failedCommits = new Map<string, FailedCommit>();
@@ -1073,8 +1076,8 @@ function CheckoutGitActionsControl({
   const canCreateFeatureBranch = canWriteSourceControl && (branchFollower?.canFollow() ?? true);
   const [isCommitDialogOpen, setIsCommitDialogOpen] = useState(false);
   const [dialogCommitMessage, setDialogCommitMessage] = useState("");
-  /** Null until the person ticks something: then the files of other chats stay out. */
-  const [pickedExclusions, setExcludedFiles] = useState<ReadonlySet<string> | null>(null);
+  /** The ticks the person set. Every other file follows the chat that changed it. */
+  const [picks, setPicks] = useState<ReadonlyMap<string, boolean>>(NO_PICKS);
   const failedCommitKey = JSON.stringify([activeEnvironmentId, gitCwd]);
   const [featureCommitSelection, setFeatureCommitSelection] = useState<{
     readonly createdBranch: string | null;
@@ -1193,7 +1196,7 @@ function CheckoutGitActionsControl({
     setSelectionBranch(commitFilesStatus.refName);
     setFeatureCommitSelection(null);
     if (featureCommitSelection?.createdBranch !== commitFilesStatus.refName) {
-      setExcludedFiles(null);
+      setPicks(NO_PICKS);
     }
   }
   const rawCommitFilesError = isCommitDialogOpen
@@ -1211,8 +1214,10 @@ function CheckoutGitActionsControl({
   // Changed-file paths are repository-relative, so they must resolve against
   // the worktree root from the same status snapshot, not the project cwd.
   const workingTreeRoot = commitFilesStatus?.workingTree.rootPath ?? null;
-  const otherWork = filesOfOtherWork(allFiles, chatChanges.data?.files);
-  const excludedFiles = pickedExclusions ?? otherWork;
+  const otherWork = filesOfOtherWork(allFiles, chatChanges.data);
+  const excludedFiles = resolveExcludedFiles(allFiles, otherWork, picks);
+  const leftOut = [...otherWork].filter((path) => excludedFiles.has(path)).length;
+  const pickAll = (taken: boolean) => setPicks(new Map(allFiles.map((f) => [f.path, taken])));
   // A stash can temporarily hide excluded paths. Only current files affect the commit.
   const selectedFiles = allFiles.filter((f) => !excludedFiles.has(f.path));
   const allSelected = selectedFiles.length === allFiles.length;
@@ -1422,7 +1427,7 @@ function CheckoutGitActionsControl({
     const actionResult = result.value;
     if (actionResult.commit.status === "created") {
       failedCommits.delete(failedCommitKey);
-      setExcludedFiles((current) => (current === pickedExclusions ? null : current));
+      setPicks((current) => (current === picks ? NO_PICKS : current));
     }
     const branchUpdate = resolveThreadBranchUpdate(actionResult);
     if (branchUpdate) branchFollower?.follow(branchUpdate.branch);
@@ -1504,7 +1509,7 @@ function CheckoutGitActionsControl({
       onFailed: (createdBranch) => {
         failedCommits.set(failedCommitKey, {
           message: commitMessage,
-          excludedFiles,
+          picks,
           selectionBranch,
           createdBranch,
         });
@@ -1520,7 +1525,7 @@ function CheckoutGitActionsControl({
     failedCommits.delete(failedCommitKey);
     setIsCommitDialogOpen(false);
     setDialogCommitMessage("");
-    setExcludedFiles(null);
+    setPicks(NO_PICKS);
     setIsEditingFiles(false);
   };
 
@@ -1595,9 +1600,9 @@ function CheckoutGitActionsControl({
       return;
     }
     const saved = failedCommits.get(failedCommitKey);
-    if (saved && !dialogCommitMessage && pickedExclusions === null) {
+    if (saved && !dialogCommitMessage && picks.size === 0) {
       setDialogCommitMessage(saved.message);
-      setExcludedFiles(saved.excludedFiles);
+      setPicks(saved.picks);
       setSelectionBranch(saved.selectionBranch);
       setFeatureCommitSelection(
         saved.createdBranch ? { createdBranch: saved.createdBranch } : null,
@@ -2100,11 +2105,7 @@ function CheckoutGitActionsControl({
                         aria-label={gt`Include all files`}
                         checked={allSelected}
                         indeterminate={!allSelected && !noneSelected}
-                        onCheckedChange={() => {
-                          setExcludedFiles(
-                            allSelected ? new Set(allFiles.map((f) => f.path)) : new Set(),
-                          );
-                        }}
+                        onCheckedChange={() => pickAll(!allSelected)}
                       />
                     )}
                     <span className="text-muted-foreground">
@@ -2130,18 +2131,18 @@ function CheckoutGitActionsControl({
                     </Button>
                   )}
                 </div>
-                {pickedExclusions === null && otherWork.size > 0 && !isCommitFilesLoading && (
+                {leftOut > 0 && !isCommitFilesLoading && (
                   <div className="flex items-center justify-between gap-2 text-muted-foreground">
                     <span>
                       {gt`${plural(
-                        { count: otherWork.size },
+                        { count: leftOut },
                         {
-                          one: part`${{ count: otherWork.size }} file not from this chat left out`,
-                          other: part`${{ count: otherWork.size }} files not from this chat left out`,
+                          one: part`${{ count: leftOut }} file not from this chat left out`,
+                          other: part`${{ count: leftOut }} files not from this chat left out`,
                         },
                       )}`}
                     </span>
-                    <Button variant="ghost" size="xs" onClick={() => setExcludedFiles(new Set())}>
+                    <Button variant="ghost" size="xs" onClick={() => pickAll(true)}>
                       <T>Take all</T>
                     </Button>
                   </div>
@@ -2179,15 +2180,7 @@ function CheckoutGitActionsControl({
                           {allFiles.map((file) => {
                             const isExcluded = excludedFiles.has(file.path);
                             const toggleExcluded = () => {
-                              setExcludedFiles((prev) => {
-                                const next = new Set(prev);
-                                if (next.has(file.path)) {
-                                  next.delete(file.path);
-                                } else {
-                                  next.add(file.path);
-                                }
-                                return next;
-                              });
+                              setPicks((prev) => new Map(prev).set(file.path, isExcluded));
                             };
                             return (
                               <div

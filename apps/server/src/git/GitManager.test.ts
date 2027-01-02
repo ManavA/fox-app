@@ -1713,6 +1713,27 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     }),
   );
 
+  it.effect("commits of the base are no new work after a squash merge", () =>
+    Effect.gen(function* () {
+      const repoDir = yield* makeTempDir("t3code-git-manager-");
+      yield* initRepo(repoDir);
+      const remoteDir = yield* createBareRemote();
+      yield* runGit(repoDir, ["remote", "add", "origin", remoteDir]);
+      const branch = "feature/squash-then-base";
+      const headSha = yield* squashMergeIntoRemoteMain(repoDir, branch);
+      yield* runGit(repoDir, ["push", "origin", "--delete", branch]);
+      yield* runGit(repoDir, ["fetch", "--prune", "origin"]);
+      yield* runGit(repoDir, ["merge", "--no-edit", "origin/main"]);
+
+      const { manager } = yield* makeManager({
+        providerScenario: { prListSequence: [[squashMergedPr(branch, headSha)]] },
+      });
+      const status = yield* manager.status({ cwd: repoDir });
+      expect(status.pr?.state).toBe("merged");
+      expect([status.aheadCount, status.aheadOfDefaultCount]).toEqual([0, 0]);
+    }),
+  );
+
   it.effect("new work after a squash merge gets its own pull request without the merged work", () =>
     Effect.gen(function* () {
       const repoDir = yield* makeTempDir("t3code-git-manager-");
@@ -1826,7 +1847,7 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         runStackedAction(
           manager,
           { cwd: repoDir, action: "commit", commitMessage: "Mine" },
-          { chatFiles: Effect.succeed(new Set(["mine.txt", "already-committed.txt"])) },
+          { chatFiles: Effect.succeed((file) => file === "mine.txt") },
         );
 
       const first = yield* commit();
@@ -1838,10 +1859,17 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
       const second = yield* commit();
       expect(second.commit).toMatchObject({ status: "skipped_no_changes", leftOutFiles: 2 });
 
+      const reader = yield* runStackedAction(
+        manager,
+        { cwd: repoDir, action: "commit" },
+        { chatFiles: Effect.succeed(() => false) },
+      );
+      expect(reader.commit).toMatchObject({ status: "skipped_no_changes", leftOutFiles: 2 });
+
       const all = yield* runStackedAction(
         manager,
         { cwd: repoDir, action: "commit", commitMessage: "All" },
-        { chatFiles: Effect.succeed(new Set<string>()) },
+        { chatFiles: Effect.succeed(() => true) },
       );
       expect(all.commit).toMatchObject({ status: "created" });
       expect(all.commit.leftOutFiles).toBeUndefined();

@@ -190,8 +190,8 @@ export const makeHomeStore = Effect.gen(function* () {
           AND json_extract(thread.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
           AND run.completed_at IS NULL AND run.status IN ('preparing', 'starting', 'running', 'waiting')
       `.pipe(Effect.map(([row]) => Number(row?.count ?? 0))),
-    /** Every run that worked in the same folder while this chat's did, its own included. */
-    runsIn: (threadId: ThreadId, cwd: string) =>
+    /** Every run that worked in the same folder while this chat's did (or `always`), its own included. */
+    runsIn: (threadId: ThreadId, cwd: string, always = false) =>
       sql<{
         readonly thread_id: string;
         readonly title: string;
@@ -226,7 +226,7 @@ export const makeHomeStore = Effect.gen(function* () {
         )
         SELECT runs.*, json_extract(thread.payload_json, '$.title') AS title FROM runs
         JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = runs.thread_id
-        WHERE runs.family OR EXISTS (
+        WHERE runs.family OR ${always ? 1 : 0} OR EXISTS (
           SELECT 1 FROM runs AS own WHERE own.family
             AND own.started_at <= COALESCE(runs.ended_at, '9999')
             AND COALESCE(own.ended_at, '9999') >= runs.started_at

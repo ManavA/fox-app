@@ -69,6 +69,8 @@ export const HomeOperation = Schema.Struct({
       new: Schema.NullOr(Schema.String),
     }),
   ),
+  /** Of an undo: the chat's copy still held the result, so what it holds later is what counts. */
+  copyHeld: Schema.optionalKey(Schema.Boolean),
 });
 export type HomeOperation = typeof HomeOperation.Type;
 

@@ -438,6 +438,69 @@ it.live("shows each chat in a shared folder its own changes", () =>
   ),
 );
 
+it.live("names the files of other chats when a turn of this one has no snapshot", () =>
+  onMachine((machine) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const git = yield* GitVcsDriver.GitVcsDriver;
+      const home = yield* ResultHome.ResultHome;
+      yield* openProject(machine);
+      const put = (file: string, text: string) =>
+        fs.writeFileString(`${machine.cwd}/${file}`, text);
+      const run = (...args: ReadonlyArray<string>) =>
+        git
+          .execute({ operation: "test", cwd: machine.cwd, args })
+          .pipe(Effect.map(({ stdout }) => stdout.split("\n").filter(Boolean)));
+      const settled = (threadId: ThreadId) =>
+        machine.until(home.chatChanges({ threadId }), ({ known }) => known);
+
+      const { threadId: other } = yield* launch(machine, "other", false);
+      yield* put("theirs.txt", "theirs\n");
+      yield* put("passed-on.txt", "theirs\n");
+      yield* machine.end(other, ["theirs.txt", "passed-on.txt"]);
+      yield* settled(other);
+      const before = yield* run("for-each-ref", "--format=%(refname)");
+
+      const { threadId: gap } = yield* launch(machine, "gap", false);
+      yield* put("gap.txt", "gap\n");
+      yield* put("passed-on.txt", "changed again\n");
+      yield* machine.end(gap, [], true);
+      yield* settled(gap);
+      const after = yield* run("for-each-ref", "--format=%(refname)");
+      for (const ref of after.filter((name) => !before.includes(name)))
+        yield* run("update-ref", "-d", ref);
+
+      yield* Effect.gen(function* () {
+        const fresh = yield* ResultHome.ResultHome;
+        expect(yield* fresh.chatChanges({ threadId: gap })).toMatchObject({
+          files: [],
+          known: false,
+          others: ["theirs.txt"],
+        });
+      }).pipe(Effect.provide(Layer.fresh(ResultHome.layer)));
+    }).pipe(Effect.provide(machine.serverLayer())),
+  ),
+);
+
+it.live("does not offer a result again that was taken back and then discarded", () =>
+  onMachine((machine) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* ResultHome.ResultHome;
+      yield* openProject(machine);
+      const { threadId, copy } = yield* launch(machine, "discarded", true);
+      yield* fs.writeFileString(`${copy}/new.txt`, "new\n");
+      yield* machine.end(threadId, ["new.txt"]);
+      const { added } = yield* home.add({ threadId, kind: "changes" });
+      expect(yield* home.undo({ threadId, id: added!.id })).toMatchObject({ state: "ready" });
+      yield* fs.remove(`${copy}/new.txt`);
+      expect(yield* home.status(threadId)).toMatchObject({ state: "empty", files: 0 });
+      yield* home.add({ threadId, kind: "changes" }).pipe(Effect.ignore);
+      expect(yield* fs.exists(`${machine.cwd}/new.txt`)).toBe(false);
+    }).pipe(Effect.provide(machine.serverLayer())),
+  ),
+);
+
 it.live("puts the folder back when the server stopped in the middle of adding", () =>
   onMachine((machine) =>
     Effect.gen(function* () {

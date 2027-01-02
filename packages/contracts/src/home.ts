@@ -119,5 +119,7 @@ export const HomeChatChanges = Schema.Struct({
   truncated: Schema.Boolean,
   /** False when a turn has no snapshot, so nothing can be said about it. */
   known: Schema.Boolean,
+  /** While not `known`: files that hold what another chat last put into them. */
+  others: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type HomeChatChanges = typeof HomeChatChanges.Type;
