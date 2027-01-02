@@ -226,5 +226,5 @@ it("speaks of computer control only where the desktop app has it, and leaves ask
   assert.notInclude(t3OrchestrationSystemPrompt(true, true, true), "osascript");
   const text = t3OrchestrationSystemPrompt(true, false, false, true);
   assert.include(text, "Turn on computer control");
-  assert.include(text, "no limit on scripts or screenshot commands that the user asks for");
+  assert.include(text, "Scripts or screenshot commands the user asks for are fine");
 });
