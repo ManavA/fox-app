@@ -512,7 +512,13 @@ const SCENES: Record<string, Scene> = {
     path: chatPath,
     ready: "Build complete",
     open: async (width) => {
-      if (width > 700) await page.getByText("Show more").first().click();
+      if (width > 700) return page.getByText("Show more").first().click();
+      // A long new answer opens at its first line; this scene shows the table and the quote at its end.
+      await vi.waitFor(() => {
+        document.querySelector<HTMLElement>('[data-scroll-to-end="true"]')?.click();
+        const list = document.querySelector(".messages-timeline-scroll")!;
+        expect(list.scrollHeight - list.clientHeight - list.scrollTop).toBeLessThanOrEqual(1);
+      });
     },
   },
   approval: { path: `/${ENVIRONMENT_ID}/${approval.id}`, ready: "Approve" },

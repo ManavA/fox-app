@@ -130,7 +130,7 @@ export function startTimelinePositionRestore({
   readonly anchorRowId: string | null;
   readonly onLeftEnd: () => void;
   /** The anchor row landed; holdTimelineRowTarget keeps it there. */
-  readonly onAnchored: (target: TimelineRowTarget) => void;
+  readonly onAnchored: (target: TimelineRowTarget, showsEnd: boolean) => void;
   /** The target row first sits where it belongs; the settle may still confirm it. */
   readonly onAligned: () => void;
   readonly citationPending: boolean;
@@ -172,9 +172,10 @@ export function startTimelinePositionRestore({
     const element = list.getScrollableNode();
     if (anchorsRow && target && element) {
       viewport.navigate({ releasesFollow: true });
-      if (Math.abs(element.scrollTop - measuredEndOffset(element)) > 1) onLeftEnd();
+      const showsEnd = Math.abs(element.scrollTop - measuredEndOffset(element)) <= 1;
+      if (!showsEnd) onLeftEnd();
       // Find moves to its result next; holding the message would pull the view back.
-      if (!releaseForFind) onAnchored(target);
+      if (!releaseForFind) onAnchored(target, showsEnd);
     }
     onPositioned(listIdentityKey);
   };

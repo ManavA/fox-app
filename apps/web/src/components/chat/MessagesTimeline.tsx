@@ -184,6 +184,7 @@ import {
   lastUserMessageRowIndex,
   resolveTimelineOpeningTarget,
   holdTimelineRowTarget,
+  measuredEndOffset,
   startTimelinePositionRestore,
   type TimelineRowTarget,
 } from "./useTimelinePositionRestore";
@@ -214,7 +215,7 @@ function NewLine() {
       <div
         role="separator"
         aria-labelledby={labelId}
-        className="chat-content-lane flex items-center gap-3 px-1 py-2 text-xs font-medium text-primary"
+        className="chat-content-lane flex items-center gap-3 px-1 py-2 text-xs font-medium text-foreground"
       >
         <span id={labelId}>
           <T context="line above the first unread part of a chat">New</T>
@@ -1062,7 +1063,16 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const [heldRowTarget, setHeldRowTarget] = useState<{
     readonly identity: string;
     readonly target: TimelineRowTarget;
+    /** The bottom inset when the opening showed the whole end; what covers more of it moves the rows up. */
+    readonly endInset?: number;
   } | null>(null);
+  const holdOpeningRow = useStableCallback((target: TimelineRowTarget, showsEnd: boolean) =>
+    setHeldRowTarget({
+      identity: listIdentityKey,
+      target,
+      ...(showsEnd ? { endInset: contentInsetEndAdjustment } : {}),
+    }),
+  );
   const preserveDetailAnchor = useStableCallback(() => {
     if (
       (threadTerminalView && !terminalSession) ||
@@ -1123,7 +1133,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       citationPending: citationRequest !== null,
       releaseForFind: findOpenAtOpening,
       onLeftEnd: reportLeftEnd,
-      onAnchored: (target) => setHeldRowTarget({ identity: listIdentityKey, target }),
+      onAnchored: holdOpeningRow,
       onAligned: () => setAlignedThreadKey(listIdentityKey),
       onPositioned: setPositionedThreadKey,
     });
@@ -1132,6 +1142,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     attachedViewport,
     citationRequest,
     findOpenAtOpening,
+    holdOpeningRow,
     listIdentityKey,
     listOpenedOn,
     listRef,
@@ -1144,13 +1155,15 @@ const ConversationTimeline = memo(function ConversationTimeline({
     const list = listRef.current;
     const viewport = attachedViewport;
     if (!heldRowTarget || heldRowTarget.identity !== listIdentityKey || !list || !viewport) return;
+    const { target, endInset = contentInsetEndAdjustment } = heldRowTarget;
+    const covered = Math.max(0, contentInsetEndAdjustment - endInset);
     return holdTimelineRowTarget({
       list,
       viewport,
-      target: heldRowTarget.target,
+      target: { ...target, offsetWithinRow: target.offsetWithinRow + covered },
       onDone: () => setHeldRowTarget(null),
     });
-  }, [attachedViewport, heldRowTarget, listIdentityKey, listRef]);
+  }, [attachedViewport, contentInsetEndAdjustment, heldRowTarget, listIdentityKey, listRef]);
 
   const [timelineViewportElement, setTimelineViewportElement] = useState<HTMLDivElement | null>(
     null,
@@ -1943,6 +1956,20 @@ const ConversationTimeline = memo(function ConversationTimeline({
       !citationPositioning &&
       !restoringThreadPosition,
   );
+  const shownInsetRef = useRef(contentInsetEndAdjustment);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the list after its bottom inset grows
+  useLayoutEffect(() => {
+    const growth = contentInsetEndAdjustment - shownInsetRef.current;
+    shownInsetRef.current = contentInsetEndAdjustment;
+    const viewport = viewportRef.current;
+    // A held row moves by itself, and a followed end is scrolled by useTimelineFollow.
+    if (growth <= 0 || heldRowTarget || !viewport || !shouldPreserveReadingPosition()) return;
+    const end = measuredEndOffset(viewport.scrollNode);
+    // Only an end that was in full view before the growth stays in view.
+    if (end - growth - viewport.scrollNode.scrollTop > 1) return;
+    // The list would stop at the end it measured before the growth.
+    viewport.scrollNode.scrollTop = end;
+  }, [contentInsetEndAdjustment, heldRowTarget, shouldPreserveReadingPosition]);
   // Stable so the list attaches once per mount, not on every render.
   const setTimelineList = useStableCallback((list: LegendListRef | null) => {
     listRef.current = list;
