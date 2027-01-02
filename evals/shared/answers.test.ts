@@ -4,7 +4,7 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it } from "vite-plus/test";
-import { openAnswers } from "./answers.ts";
+import { hashFiles, openAnswers } from "./answers.ts";
 
 interface Row {
   readonly id: string;
@@ -35,5 +35,16 @@ it("gives back the paid answers of a run that stopped, and asks failed ones agai
   expect(open(directory).take("c")).toEqual({ id: "c", pass: true });
 
   expect(() => open(directory, "large")).toThrow("another run");
+  NodeFS.rmSync(directory, { recursive: true });
+});
+
+it("tells a corrected grader from the one that gave the kept grades", () => {
+  const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "eval-hash-"));
+  const grader = NodePath.join(directory, "grade.ts");
+  NodeFS.writeFileSync(grader, "strict");
+  const before = hashFiles([grader]);
+  expect(hashFiles([grader])).toBe(before);
+  NodeFS.writeFileSync(grader, "corrected");
+  expect(hashFiles([grader])).not.toBe(before);
   NodeFS.rmSync(directory, { recursive: true });
 });

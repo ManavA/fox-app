@@ -13,7 +13,7 @@ import * as Schema from "effect/Schema";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import { openAnswers } from "../shared/answers.ts";
+import { hashFiles, openAnswers } from "../shared/answers.ts";
 import { proxyConfig } from "../shared/proxy.ts";
 import { cases, type Case } from "./cases.ts";
 import { grade, testRange, type Comment } from "./grade.ts";
@@ -284,7 +284,14 @@ const answerKey = (row: Pick<Row, "case" | "model" | "sample">) =>
   `${row.model} ${row.case} ${row.sample}`;
 const answers = openAnswers<Row>({
   directory: outDirectory,
-  settings: { prompt: promptHash, reasoning },
+  settings: {
+    prompt: promptHash,
+    reasoning,
+    code: hashFiles([
+      ...["cases.ts", "grade.ts", "run.ts"].map((name) => NodePath.join(import.meta.dirname, name)),
+      ...[...ruleFiles].map((name) => NodePath.join(repo, name)),
+    ]),
+  },
   keyOf: answerKey,
 });
 const sampleSafely = (entry: Case, model: string, sample: number) =>

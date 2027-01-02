@@ -1,7 +1,18 @@
 // An eval script, not server code: it reads files directly.
 // oxlint-disable effecttsgo/node-builtin-import
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
+
+/** Goes into `settings`, so that grades of older cases or graders are not taken for new ones. */
+export const hashFiles = (files: ReadonlyArray<string>) =>
+  files
+    .reduce(
+      (hash, file) => hash.update(NodeFS.readFileSync(file)).update("\0"),
+      NodeCrypto.createHash("sha256"),
+    )
+    .digest("hex")
+    .slice(0, 12);
 
 /** Keeps each answer as it comes. A run started again in the same directory pays only for the rest. */
 export const openAnswers = <Row extends object>(options: {
@@ -20,7 +31,9 @@ export const openAnswers = <Row extends object>(options: {
   if (known === undefined || known === "") {
     NodeFS.writeFileSync(file, `${settings}\n`);
   } else if (known !== settings) {
-    throw new Error(`${file} holds answers of another run. Use another directory.`);
+    throw new Error(
+      `${file} holds answers of another run, or of older cases or graders. Use another directory.`,
+    );
   } else {
     // Only a line with its end was written whole.
     for (const line of lines.slice(0, -1)) {
