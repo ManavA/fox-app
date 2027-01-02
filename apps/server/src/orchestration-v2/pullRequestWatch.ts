@@ -30,7 +30,12 @@ const LISTED_ITEMS = 10;
 const SNIPPET_LENGTH = 200;
 
 export type PullRequestWatchChange =
-  | { readonly kind: "checks-failed"; readonly failed: ReadonlyArray<PullRequestCheck> }
+  | {
+      readonly kind: "checks-failed";
+      readonly failed: ReadonlyArray<PullRequestCheck>;
+      /** Pushes in a row after which the same check failed. */
+      readonly pushes?: number;
+    }
   | { readonly kind: "checks-passed"; readonly count: number; readonly required: boolean }
   | {
       readonly kind: "checks-finished";
@@ -89,6 +94,21 @@ function orderedFailures(
   }
   retained.sort((a, b) => a.index - b.index);
   return { newlyFailed, failed: [...newlyFailed, ...retained.map(({ check }) => check)] };
+}
+
+/** Counts heads, not reruns; a push that breaks something else starts again. */
+function countFailedPush(
+  before: ThreadPullRequestWatch["failedPushes"],
+  headSha: string | null,
+  failed: ReadonlyArray<PullRequestCheck>,
+): ThreadPullRequestWatch["failedPushes"] {
+  const names = failed.filter((check) => check.status === "failure").map((check) => check.name);
+  if (headSha === null || names.length === 0) return before;
+  if (before?.headSha === headSha) {
+    return { ...before, names: [...new Set([...before.names, ...names])] };
+  }
+  const same = before?.names.some((name) => names.includes(name)) === true;
+  return { headSha, count: same ? before.count + 1 : 1, names };
 }
 
 // A GitHub Actions job's URL extends its workflow run's URL; their names need not match.
@@ -276,17 +296,24 @@ export function evaluatePullRequestWatch(
   let passedEarlier = watch.headSha === null && held.length > 0;
   const failedBefore = failedChecks;
   let toldFailed = false;
+  let failedPushes = watch.failedPushes;
   if (checks.length > 0) {
     // A run awaiting approval waits on a person, like a review, so only running checks count.
     // An unfinished baseline read keeps the seed below for the next one.
     checksPending =
-      checks.some((check) => check.status === "pending") ||
+      checks.some((check) => check.status === "pending" && check.unreported !== true) ||
       (checksBaseline && unread && watch.checksPending === true);
     // The baseline hides failures from before the watch, but CI running at the start can fail
     // before the first read.
     toldFailed = newlyFailed.length > 0 && (!checksBaseline || watch.checksPending === true);
     if (toldFailed) {
-      changes.push({ kind: "checks-failed", failed: newlyFailed });
+      failedPushes = countFailedPush(failedPushes, headSha, newlyFailed);
+      const pushes = failedPushes?.headSha === headSha ? failedPushes.count : 1;
+      changes.push({
+        kind: "checks-failed",
+        failed: newlyFailed,
+        ...(pushes > 1 && { pushes }),
+      });
     }
     failedChecks = failed.map((check) => check.name);
     failedAttemptIds = failed.some((check) => check.attemptId !== undefined)
@@ -416,7 +443,9 @@ export function evaluatePullRequestWatch(
           ? gateNames
           : [...new Set([...told, ...gateNames])];
   }
-  const awaiting = changes.some((change) => change.kind === "checks-passed") ? held : newlyAwaiting;
+  const allPassed = changes.some((change) => change.kind === "checks-passed");
+  if (allPassed) failedPushes = undefined;
+  const awaiting = allPassed ? held : newlyAwaiting;
   if (awaiting.length > 0) changes.push({ kind: "checks-awaiting-approval", checks: awaiting });
 
   // Only a head never read with checks waits for them; a legacy watch's clock starts at its next
@@ -428,7 +457,8 @@ export function evaluatePullRequestWatch(
       ? DateTime.formatIso(DateTime.makeUnsafe(now))
       : (watch.checksAwaitedSince ??
         (watch.checksExpected ? DateTime.formatIso(DateTime.makeUnsafe(now)) : null));
-  let checksAwaitedSince = checks.length > 0 ? null : awaitedBefore;
+  const noneReported = checks.every((check) => check.unreported === true);
+  let checksAwaitedSince = noneReported ? awaitedBefore : null;
   let checksExpected =
     checksAwaitedSince !== null &&
     (watch.checksExpected === true || pullRequestWatchChecksRunning(watch));
@@ -540,6 +570,7 @@ export function evaluatePullRequestWatch(
       checksAwaitedSince,
       checksPending,
       ...(checksExpected && { checksExpected }),
+      ...(failedPushes && { failedPushes }),
       ...(watch.until !== undefined && { until: watch.until }),
     },
     exhausted: commentsOnly && wakes >= PULL_REQUEST_WATCH_WAKE_LIMIT,
@@ -678,13 +709,45 @@ const approvalLines = (
 const failedCheckLine = (check: PullRequestCheck) =>
   `  - ${check.name}${check.status === "failure" ? "" : ` (${check.status})`}${check.url ? ` ${check.url}` : ""}`;
 
+/** A cancelled check never judged the code, so it is told apart from a failed one. */
+function failedCheckLines(
+  title: string,
+  checks: ReadonlyArray<PullRequestCheck>,
+  commit: string,
+): Array<string> {
+  const failed = checks.filter((check) => check.status !== "cancelled");
+  const cancelled = checks.filter((check) => check.status === "cancelled");
+  return [
+    ...(failed.length > 0 ? [`- ${title}${commit}:`, ...listed(failed, failedCheckLine)] : []),
+    ...(cancelled.length > 0
+      ? [
+          `- Checks were cancelled${commit}, so they say nothing about the code. Do not change code for them; rerun them if they are still needed:`,
+          ...listed(cancelled, failedCheckLine),
+        ]
+      : []),
+  ];
+}
+
+function repeatedFailureLines(pushes: number): Array<string> {
+  if (pushes < 2) return [];
+  const told = `- The same check failed on ${pushes} pushes in a row.`;
+  return [
+    pushes === 2
+      ? `${told} Read its log to the end, name the cause, and try another way than last time.`
+      : `${told} Stop pushing fixes. Say what fails, what you tried and what you think the cause is, and ask the user how to go on.`,
+  ];
+}
+
 function changeLines(
   change: PullRequestWatchChange,
   context: { readonly baseBranch: string; readonly commit: string },
 ): Array<string> {
   switch (change.kind) {
     case "checks-failed":
-      return [`- Checks failed${context.commit}:`, ...listed(change.failed, failedCheckLine)];
+      return [
+        ...failedCheckLines("Checks failed", change.failed, context.commit),
+        ...repeatedFailureLines(change.pushes ?? 1),
+      ];
     case "checks-finished":
       return [
         `- Every check has finished${context.commit}: ${change.passed} passed, ${change.failing.length} still failing:`,
@@ -890,17 +953,21 @@ export function pullRequestWatchMessage(input: {
   );
   const lines =
     only?.kind === "checks-failed"
-      ? changeLines({ kind: "checks-failed", failed: input.report.currentFailures }, context)
+      ? changeLines({ ...only, failed: input.report.currentFailures }, context)
       : changes.flatMap((change) => changeLines(change, context));
+  const onlyCancelled = (change: PullRequestWatchChange) =>
+    change.kind === "checks-failed" && change.failed.every(({ status }) => status === "cancelled");
   const failed = changes.some(
     (change) =>
-      change.kind === "checks-failed" ||
+      (change.kind === "checks-failed" && !onlyCancelled(change)) ||
       change.kind === "checks-finished" ||
       change.kind === "conflicting" ||
       change.kind === "needs-rebase" ||
       change.kind === "merge-queue-removed",
   );
-  const summary = changes.map((change) => SUMMARY[change.kind]);
+  const summary = changes.map((change) =>
+    onlyCancelled(change) ? "checks cancelled" : SUMMARY[change.kind],
+  );
   if (exhausted) summary.push("stopped watching");
   return {
     text: watchText(input.number, input.url, lines, exhausted),

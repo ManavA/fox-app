@@ -368,3 +368,33 @@ it("lays a right-to-left title out right to left in the row's card, so a long on
   expect(word.left).toBeGreaterThanOrEqual(box.left - 0.5);
   expect(word.right).toBeLessThanOrEqual(box.right + 0.5);
 });
+
+it("says since when a watched pull request gives no answer", async () => {
+  await using screen = await setup();
+  const row = (unreadableSince?: string) => (
+    <ThreadDetailsPrRow
+      environmentId={EnvironmentId.make("environment")}
+      pr={null}
+      number={1}
+      status={null}
+      project={repositoryProject}
+      label="#1"
+      onOpen={vi.fn()}
+      onStopWatching={vi.fn()}
+      unreadableSince={unreadableSince}
+    />
+  );
+  await act(async () => screen.rerender(row()));
+  expect(screen.container.querySelector('[role="status"]')).toBeNull();
+  await act(async () => screen.rerender(row("2020-03-04T14:05:00.000Z")));
+  const note = screen.container.querySelector('[role="status"]');
+  expect(note?.textContent).toMatch(/^No answer since .+\. Fox keeps trying\.$/);
+  const pictures = import.meta.env.VITE_PROGRESS_PICTURES;
+  if (!pictures) return;
+  await page.viewport(360, 200);
+  for (const theme of ["light", "dark"]) {
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    await page.screenshot({ path: `${pictures}/no-answer-${theme}.png` });
+  }
+  document.documentElement.classList.remove("dark");
+});
