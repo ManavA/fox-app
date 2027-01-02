@@ -12,6 +12,7 @@ import * as Command from "effect/cli/Command";
 import * as GlobalFlag from "effect/cli/GlobalFlag";
 import * as CliError from "effect/cli/CliError";
 
+import { agentFolder } from "../agentFolder.ts";
 import { awaitServiceLauncherStop } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
 import { stopOnLauncherLoss } from "../launcherWatch.ts";
@@ -74,6 +75,9 @@ const runServerCommand = Effect.fnUntraced(
           "Project paths cannot end in whitespace. Rename the folder or start Fox from another directory.",
       });
     }
+    // Processes without a folder of their own inherit this one.
+    const folder = yield* agentFolder(config);
+    yield* Effect.sync(() => process.chdir(folder));
     const run = Effect.raceFirst(
       DatabaseMaintenance.withReclaimOnExit(
         config,
