@@ -767,11 +767,27 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     getSnapshot: Ref.get(snapshotStateRef).pipe(Effect.map((state) => state.snapshot)),
     isAwaitingFirstCheck: Ref.get(snapshotStateRef).pipe(Effect.map((state) => !state.checked)),
     refresh: Ref.get(snapshotStateRef).pipe(
-      // Resolving can contact the vendor or spawn its CLI, which a disabled instance must not do.
-      Effect.flatMap(({ snapshot }) =>
-        snapshot.enabled ? input.resolveMaintenance({ fresh: true }) : Effect.void,
-      ),
-      Effect.andThen(refreshSnapshot),
+      Effect.flatMap(({ snapshot, checked }) => {
+        // Resolving can contact the vendor or spawn its CLI, which a disabled instance must not do.
+        if (!snapshot.enabled) return refreshSnapshot();
+        // After an installation the person waits for the answer, not for news about updates.
+        if (checked && !snapshot.installed) {
+          return refreshSnapshot().pipe(
+            Effect.tap((found) =>
+              found.installed
+                ? input
+                    .resolveMaintenance({ fresh: true })
+                    .pipe(
+                      Effect.andThen(refreshSnapshot()),
+                      Effect.ignoreCause({ log: true }),
+                      Effect.forkIn(scope),
+                    )
+                : Effect.void,
+            ),
+          );
+        }
+        return input.resolveMaintenance({ fresh: true }).pipe(Effect.andThen(refreshSnapshot()));
+      }),
       Effect.tapError(Effect.logError),
       Effect.orDie,
     ),

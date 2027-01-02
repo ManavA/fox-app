@@ -226,6 +226,36 @@ describe("makeManagedServerProvider", () => {
     }),
   );
 
+  it.effect("a check after an installation does not wait for news about updates", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const installed = yield* Ref.make(false);
+        const resolving = yield* Deferred.make<void>();
+        const firstCheck = yield* Deferred.make<void>();
+        const provider = yield* makeManagedServerProvider<TestSettings>({
+          resolveMaintenance: () =>
+            Deferred.succeed(resolving, undefined).pipe(Effect.andThen(Effect.never)),
+          getSettings: Effect.succeed({ enabled: true }),
+          streamSettings: Stream.empty,
+          haveSettingsChanged: (previous, next) => previous.enabled !== next.enabled,
+          initialSnapshot: () => Effect.succeed({ ...initialSnapshot, installed: false }),
+          checkProvider: Deferred.await(firstCheck).pipe(
+            Effect.andThen(Ref.get(installed)),
+            Effect.map((found) => ({ ...refreshedSnapshot, installed: found })),
+          ),
+          refreshInterval: "1 hour",
+        });
+        const checked = yield* Stream.runHead(provider.streamChanges).pipe(Effect.forkChild);
+        yield* Effect.yieldNow;
+        yield* Deferred.succeed(firstCheck, undefined);
+        yield* Fiber.join(checked);
+        yield* Ref.set(installed, true);
+        assert.isTrue((yield* provider.refresh).installed);
+        yield* Deferred.await(resolving);
+      }),
+    ).pipe(Effect.provide(layerAlwaysRunTest)),
+  );
+
   it.effect("skips periodic provider refreshes without foreground provider-status demand", () =>
     Effect.scoped(
       Effect.gen(function* () {
