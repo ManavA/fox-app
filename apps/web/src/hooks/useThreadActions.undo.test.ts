@@ -199,6 +199,21 @@ describe("archive Undo", () => {
     }
   });
 
+  it("tells that the agent of the archived chat itself was stopped", async () => {
+    shells.current = [
+      {
+        environmentId: target.environmentId,
+        id: target.threadId,
+        lineage: { parentThreadId: null, relationshipToParent: null },
+        runtime: { status: "running" },
+      },
+    ];
+    const add = vi.spyOn(toastManager, "add").mockReturnValue("toast");
+    await useThreadActions().archiveThread(target);
+    shells.current = [];
+    expect(add.mock.calls[0]![0]).toMatchObject({ description: "The agent was stopped." });
+  });
+
   it.each([
     { name: "returns to the thread when archiving left it", leaves: false, status: "idle" },
     { name: "returns to a thread that was working", leaves: false, status: "running" },

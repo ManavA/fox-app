@@ -73,7 +73,7 @@ import { removeThreadDetailsExpanded } from "../threadDetailsExpandedStore";
 import { buildThreadRouteParams, resolveThreadRouteRef } from "../threadRoutes";
 import { formatWorktreePathForDisplay, getOrphanedWorktreePathForThread } from "../worktreeCleanup";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
-import { hasWorkingAgents } from "../lib/workingAgents";
+import { agentWorks, hasWorkingAgents } from "../lib/workingAgents";
 import { useClientSettings } from "./useSettings";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { showThreadUndoNotice } from "./showThreadUndoNotice";
@@ -483,7 +483,11 @@ export function useThreadActions() {
     const stopWatchingHistory = router.history.subscribe(({ action }) => {
       if (action.type !== "REPLACE") navigatedDuringArchive = true;
     });
-    const stopsAgents = hasWorkingAgents(threadRef);
+    const stopped = agentWorks(threadRef)
+      ? msg("The agent was stopped.")
+      : hasWorkingAgents(threadRef)
+        ? msg("Its agents were stopped.")
+        : null;
     const action = ThreadUndo.begin("archive", scopedThreadKey(threadRef));
     const archiveResult = await archiveThreadMutation({
       environmentId: threadRef.environmentId,
@@ -507,12 +511,12 @@ export function useThreadActions() {
       undo: () => unarchiveThread(threadRef, { navigate: shouldNavigateToDraft }),
       failureTitle: msg("Failed to undo archive"),
     });
-    if (stopsAgents) {
+    if (stopped !== null) {
       toastManager.add(
         stackedThreadToast({
           type: "info",
           title: m(msg("Chat archived")),
-          description: m(msg("Its agents were stopped.")),
+          description: m(stopped),
         }),
       );
     }

@@ -15,6 +15,15 @@ export const hasWorkingAgents = ({ environmentId, threadId }: ScopedThreadRef) =
       !threadRuntimeCanArchive(shell.runtime),
   );
 
+/** Whether the agent of this chat itself works or waits for an answer. Archiving stops it too. */
+export const agentWorks = ({ environmentId, threadId }: ScopedThreadRef) =>
+  readThreadShells().some(
+    (shell) =>
+      shell.environmentId === environmentId &&
+      shell.id === threadId &&
+      !threadRuntimeCanArchive(shell.runtime),
+  );
+
 export const archiveQuestion = (thread: ScopedThreadRef, title: string, m: MessageResolver) =>
   [
     m(msg`Archive chat "${{ title }}"?`),
