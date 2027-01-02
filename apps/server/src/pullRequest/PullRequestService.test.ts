@@ -1073,6 +1073,7 @@ it.effect(
         description: null,
         url: `https://github.com/acme/web/runs/${name.length}`,
       });
+      let summary = false;
       const service = yield* makeService({
         projects: [
           project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" }),
@@ -1083,6 +1084,7 @@ it.effect(
               Effect.succeed({
                 state: "open",
                 checks: [
+                  ...(summary ? [{ ...check("All", "failure"), because: ["Test"] }] : []),
                   check("Lint", "success"),
                   check("Test", "failure"),
                   check("E2E", "cancelled"),
@@ -1132,6 +1134,11 @@ it.effect(
         ],
       );
       assert.include(many.at(-1)?.detail ?? "", "Ask for this check by name");
+
+      summary = true;
+      asked.length = 0;
+      yield* service.checkLogs({ ...reference, check: "All", tailLines: 50 });
+      assert.deepStrictEqual(asked, [["Test", "All"]]);
     }),
 );
 
@@ -3371,6 +3378,38 @@ it.effect.each(["commit", "credential"] as const)(
       assert.strictEqual(diffReads, 2);
       assert.strictEqual(contentReads, 0);
     }),
+);
+
+it.effect("refuses to replace a description that changed since it was read", () =>
+  Effect.gen(function* () {
+    let body = "Mine\r\n";
+    const provider = fakePullRequestProvider(SourceControlProviderKind.make("github"), {
+      getChangeRequest: () => Effect.sync(() => hostedChangeRequest(body)),
+      updateChangeRequest: (input) =>
+        Effect.sync(() => {
+          body = input.body ?? body;
+        }),
+    });
+    const service = yield* makeService({
+      projects: [project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" })],
+      providers: [
+        {
+          ...provider,
+          capabilities: { ...provider.capabilities, edit: { changeRequest: true, comment: true } },
+        },
+      ],
+    });
+    const ref = { projectId: "p1" as ProjectId, repository: "acme/web", number: 1 };
+    yield* service.update({ ...ref, body: "Second", expectedBody: "Mine\n" });
+    assert.strictEqual(body, "Second");
+
+    body = "Someone else wrote this";
+    const refused = yield* Effect.flip(
+      service.update({ ...ref, body: "Third", expectedBody: "Second" }),
+    );
+    assert.strictEqual(body, "Someone else wrote this");
+    assert.propertyVal(refused, "currentBody", "Someone else wrote this");
+  }),
 );
 
 it.effect(

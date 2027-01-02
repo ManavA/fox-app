@@ -124,6 +124,10 @@ export const PullRequestCheck = Schema.Struct({
    * approval when that read fails, so nothing waits on it or counts it as passing.
    */
   placeholder: Schema.optional(Schema.Boolean),
+  /** Required, but the host has heard nothing of it on this commit. */
+  unreported: Schema.optional(Schema.Boolean),
+  /** Checks of the same run that failed before this one started, so it only repeats them. */
+  because: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
 });
 export type PullRequestCheck = typeof PullRequestCheck.Type;
 
@@ -938,6 +942,8 @@ export const PullRequestUpdateInput = Schema.Struct({
   ...PullRequestRef.fields,
   title: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(1024))),
   body: Schema.optional(Schema.String.check(Schema.isMaxLength(65_536))),
+  /** The body this edit started from. Another one on the host stays, and the edit fails. */
+  expectedBody: Schema.optional(Schema.String),
   maintainerCanModify: Schema.optional(Schema.Boolean),
 });
 export type PullRequestUpdateInput = typeof PullRequestUpdateInput.Type;
@@ -1171,6 +1177,8 @@ export class PullRequestOperationError extends Schema.TaggedError<PullRequestOpe
     operation: Schema.String,
     detail: TrimmedNonEmptyString,
     reason: Schema.optional(Schema.Literal("not-found")),
+    /** The description on the host, when it was not the one an edit started from. */
+    currentBody: Schema.optional(Schema.String),
     listResult: Schema.optional(PullRequestListResult),
     cause: Schema.optional(Schema.Defect()),
   },

@@ -445,6 +445,7 @@ const pushHooksRefused = (answer: "declined" | "unconfirmed") =>
       });
 
 // Each request is followed by one push, so the last approval is tried too.
+const SEEN_BODIES = 500;
 const PUSH_HOOKS_MAX_REQUESTS = 3;
 
 /**
@@ -978,6 +979,18 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** Descriptions as each chat last saw or wrote them, the oldest dropped first. */
+  const seenBodies = new Map<string, string>();
+  const seenBodyKey = (threadId: ThreadId, { url }: ResolvedTarget) => `${threadId} ${url}`;
+  const noteBody = (key: string, body: string) => {
+    seenBodies.delete(key);
+    seenBodies.set(key, body);
+    for (const oldest of seenBodies.keys()) {
+      if (seenBodies.size <= SEEN_BODIES) break;
+      seenBodies.delete(oldest);
+    }
+  };
+
   const readSections = Effect.fn("PullRequestsToolkit.readSections")(function* (
     ref: PullRequestRef,
     cwd: string,
@@ -1436,17 +1449,16 @@ const make = Effect.gen(function* () {
           cursor !== undefined && "includeResolved" in cursor
             ? cursor.includeResolved
             : input.includeResolved === true;
-        return {
-          ...identityOf(target),
-          ...(yield* readSections(
-            ref,
-            thread.worktreePath ?? project.workspaceRoot,
-            sections,
-            includeResolved,
-            cursor,
-            cursor === undefined ? input.artifact : undefined,
-          )),
-        };
+        const read = yield* readSections(
+          ref,
+          thread.worktreePath ?? project.workspaceRoot,
+          sections,
+          includeResolved,
+          cursor,
+          cursor === undefined ? input.artifact : undefined,
+        );
+        if (read.body !== undefined) noteBody(seenBodyKey(thread.id, target), read.body);
+        return { ...identityOf(target), ...read };
       }).pipe(pullRequests.withSharedProjectReads),
     ),
     pull_request_list: McpToolAccess.reads((input) =>
@@ -1625,6 +1637,9 @@ const make = Effect.gen(function* () {
         }
         const target = yield* resolveTarget({ url: created.url }, project);
         yield* linkToThread(thread, target);
+        if (created.status === "created" && input.body !== undefined) {
+          noteBody(seenBodyKey(thread.id, target), input.body);
+        }
         // Best effort: the PR is open either way, and a plain chain still merges layer by layer.
         // A PR just opened into the default branch has nothing below it to stack on.
         const stacked =
@@ -1688,15 +1703,29 @@ const make = Effect.gen(function* () {
             detail: "Pass title, body, ready, state, addLabels, removeLabels, or requestReviewers.",
           });
         }
-        const { target, ref } = yield* locate(input);
+        const { thread, target, ref } = yield* locate(input);
         if (input.title !== undefined || input.body !== undefined) {
+          const seen = seenBodyKey(thread.id, target);
           yield* pullRequests
             .update({
               ...ref,
               ...(input.title === undefined ? {} : { title: input.title }),
-              ...(input.body === undefined ? {} : { body: input.body }),
+              ...(input.body === undefined
+                ? {}
+                : { body: input.body, expectedBody: seenBodies.get(seen) ?? "" }),
             })
-            .pipe(Effect.mapError(forgeFailure));
+            .pipe(
+              Effect.mapError((error) => {
+                if (!("currentBody" in error) || error.currentBody === undefined) {
+                  return forgeFailure(error);
+                }
+                noteBody(seen, error.currentBody);
+                return new PullRequestForgeError({
+                  detail: `Nothing was changed: the description is not the one you last read. Keep what others wrote, put your changes into it and call this again. It is now:\n\n${error.currentBody}`,
+                });
+              }),
+            );
+          if (input.body !== undefined) noteBody(seen, input.body);
         }
         for (const [labels, applied] of [
           [input.addLabels, true],

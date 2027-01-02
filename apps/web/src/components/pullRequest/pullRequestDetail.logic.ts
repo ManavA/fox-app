@@ -33,6 +33,7 @@ import {
   sourceControlClients,
   type ChangeRequestTerminology,
 } from "@t3tools/client-runtime/source-control-clients";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
@@ -1288,6 +1289,21 @@ export function buildFixFindingHandoff(input: {
     ].join("\n"),
     reviewComments: [pullRequestContextComment(input, [])],
   };
+}
+
+/** The description now on the host, when a save was refused because it is a newer one. */
+export const changedDescription = (error: unknown): string | null =>
+  Predicate.hasProperty(error, "currentBody") && typeof error.currentBody === "string"
+    ? error.currentBody
+    : null;
+
+/** A summary check only repeats a failure, so its link opens the job that failed. */
+export function pullRequestCheckLink(
+  check: PullRequestCheck,
+  checks: ReadonlyArray<PullRequestCheck>,
+): string | null {
+  const behind = checks.find((other) => check.because?.includes(other.name) && other.url !== null);
+  return behind?.url ?? check.url;
 }
 
 export function buildResolveConflictsPrompt(input: {

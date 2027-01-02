@@ -277,9 +277,10 @@ function isWorkflowApprovalCheck(check: Pick<PullRequestCheck, "status" | "url">
 }
 
 export function pullRequestCheckStatusLabel(
-  check: Pick<PullRequestCheck, "status" | "url">,
+  check: Pick<PullRequestCheck, "status" | "url" | "unreported">,
   resolve: MessageResolver = mSource,
 ): string {
+  if (check.unreported) return resolve(msg("Not started yet"));
   return isWorkflowApprovalCheck(check)
     ? resolve(msg("Awaiting approval"))
     : resolve(CHECK_STATUS_PRESENTATION[check.status].label);

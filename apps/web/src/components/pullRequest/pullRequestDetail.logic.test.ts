@@ -22,6 +22,7 @@ import {
 
 import {
   buildAddSelectionToAgentHandoff,
+  pullRequestCheckLink,
   resolveThreadPanelPullRequestAction,
   buildPullRequestCommentContext,
   buildFixFindingHandoff,
@@ -53,6 +54,23 @@ import {
   seenPullRequestHead,
 } from "./pullRequestDetail.logic";
 import type { ReviewCommentContext } from "~/reviewCommentContext";
+
+describe("pullRequestCheckLink", () => {
+  it("opens the job behind a summary check", () => {
+    const job = (name: string, because?: ReadonlyArray<string>): PullRequestCheck => ({
+      name,
+      status: "failure",
+      description: null,
+      url: `https://github.com/acme/app/runs/${name}`,
+      ...(because && { because }),
+    });
+    const checks = [job("all-checks", ["test"]), job("test")];
+    expect(checks.map((check) => pullRequestCheckLink(check, checks))).toEqual([
+      "https://github.com/acme/app/runs/test",
+      "https://github.com/acme/app/runs/test",
+    ]);
+  });
+});
 
 describe("pull request checkout commands", () => {
   it("quotes shell metacharacters in Forgejo repository URLs", () => {

@@ -590,6 +590,42 @@ describe("pull request detail decoding", () => {
     }
   });
 
+  it("names the failed jobs behind a summary check of the same run", () => {
+    const job = (name: string, startedAt: string, completedAt: string, conclusion = "FAILURE") =>
+      inWorkflow({
+        name,
+        workflowName: "CI",
+        workflowId: "W_ci",
+        runNumber: 7,
+        status: "COMPLETED",
+        conclusion,
+        startedAt: `2026-10-30T10:${startedAt}Z`,
+        completedAt: `2026-10-30T10:${completedAt}Z`,
+      });
+    const detail = detailOf([
+      job("all-checks", "06:00", "06:05"),
+      job("test-linux", "00:00", "05:00"),
+      job("test-mac", "00:30", "05:30"),
+      job("lint", "00:00", "01:00", "SUCCESS"),
+      inWorkflow({
+        name: "deploy",
+        workflowName: "Deploy",
+        workflowId: "W_deploy",
+        status: "COMPLETED",
+        conclusion: "FAILURE",
+        startedAt: "2026-10-30T10:00:00Z",
+        completedAt: "2026-10-30T10:01:00Z",
+      }),
+    ]);
+    expect(Object.fromEntries(detail.checks.map((check) => [check.name, check.because]))).toEqual({
+      "all-checks": ["test-linux", "test-mac"],
+      "test-linux": undefined,
+      "test-mac": undefined,
+      lint: undefined,
+      deploy: undefined,
+    });
+  });
+
   it("drops a cancelled check whose workflow run was superseded by a newer run on the head", () => {
     const superseded = {
       workflowName: "CI",

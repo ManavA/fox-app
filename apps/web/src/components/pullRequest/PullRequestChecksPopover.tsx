@@ -19,7 +19,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/scroll-area";
 import { toastManager } from "../ui/toast";
-import { groupPullRequestChecks } from "./pullRequestDetail.logic";
+import { groupPullRequestChecks, pullRequestCheckLink } from "./pullRequestDetail.logic";
 import {
   PullRequestCheckStatusIcon,
   pullRequestChecksCountLabel,
@@ -101,6 +101,12 @@ function ChecksBody({
                   render={
                     <span dir="auto" className="min-w-0 truncate">
                       {check.name}
+                      {check.because ? (
+                        <span className="text-muted-foreground">
+                          {" "}
+                          {gt`because of ${{ checks: check.because.join(", ") }}`}
+                        </span>
+                      ) : null}
                     </span>
                   }
                   label={check.description ?? check.name}
@@ -113,8 +119,9 @@ function ChecksBody({
                     type="button"
                     className="text-primary hover:underline"
                     onClick={() => {
-                      if (!check.url) return;
-                      void openLink(check.url).catch((error: unknown) => {
+                      const link = pullRequestCheckLink(check, checks);
+                      if (!link) return;
+                      void openLink(link).catch((error: unknown) => {
                         console.error(error);
                         toastManager.add({
                           type: "error",

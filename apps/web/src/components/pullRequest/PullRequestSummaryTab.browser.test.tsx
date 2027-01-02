@@ -167,6 +167,31 @@ it("keeps an unsaved description when collapsed and reopened, and after a failed
   expect(screen.container.querySelector("textarea")!.value).toBe("Unsaved description");
 });
 
+it("keeps what was typed and the newer text when the description changed meanwhile", async () => {
+  setup();
+  state.update.mockResolvedValueOnce({
+    _tag: "Failure",
+    cause: Cause.fail({ message: "changed", currentBody: "Written by someone else" }),
+  });
+  await using screen = await render({ ...detail, body: "Start" });
+  await act(async () =>
+    screen.container.querySelector<HTMLButtonElement>('[aria-label="Edit description"]')!.click(),
+  );
+  const textarea = screen.container.querySelector("textarea")!;
+  await userEvent.clear(textarea);
+  await userEvent.type(textarea, "Mine");
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await expect.element(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  expect(screen.container.querySelector("textarea")!.value).toBe("Mine");
+
+  state.update.mockResolvedValueOnce({ _tag: "Success", value: undefined });
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(state.update.mock.calls.map(([call]) => call.input.expectedBody)).toEqual([
+    "Start",
+    "Written by someone else",
+  ]);
+});
+
 it("ticks a description checkbox placed after an attachment and edits from the ticked body", async () => {
   setup();
   let finishSave = (_result: unknown) => {};

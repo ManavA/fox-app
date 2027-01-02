@@ -9,6 +9,7 @@ import type {
   PullRequestRef,
   PullRequestThreadCommentsResult,
 } from "@t3tools/contracts/pullRequest";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type {
   ThreadPullRequestLink,
   ThreadPullRequestWatch,
@@ -47,12 +48,15 @@ import {
   PullRequestProviderError,
 } from "@t3tools/source-control-core/server/PullRequestProvider";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
+import * as ProjectService from "../project/ProjectService.ts";
 import { forkParked } from "../serverActivation.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as AgentPullRequestEnds from "./AgentPullRequestEnds.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { isTerminalRunStatus } from "./ThreadManagementService.ts";
+import { type PullRequestConflict, readPullRequestConflict } from "./pullRequestConflict.ts";
 import {
   combinePullRequestWatchWakes,
   evaluatePullRequestWatch,
@@ -235,6 +239,8 @@ function planRead(
   const checksDue = group.targets.some(
     ({ watch }) =>
       watch.checksPending === undefined ||
+      (watch.checksUnreportedSince != null &&
+        now - Date.parse(watch.checksUnreportedSince) >= PULL_REQUEST_WATCH_NO_CHECKS_MS) ||
       (watch.checksAwaitedSince != null &&
         now - Date.parse(watch.checksAwaitedSince) >= PULL_REQUEST_WATCH_NO_CHECKS_MS),
   );
@@ -289,6 +295,7 @@ function watchesEqual(left: ThreadPullRequestWatch, right: ThreadPullRequestWatc
     left.wakes === right.wakes &&
     left.awaitingBaseline === right.awaitingBaseline &&
     left.checksAwaitedSince === right.checksAwaitedSince &&
+    left.checksUnreportedSince === right.checksUnreportedSince &&
     left.checksPending === right.checksPending &&
     left.checksExpected === right.checksExpected &&
     left.until === right.until
@@ -319,9 +326,15 @@ export class PullRequestWatchSource extends Context.Service<
   >
 >()("t3/orchestration-v2/PullRequestWatchReactor/PullRequestWatchSource") {}
 
+type ReadConflict = (
+  projectId: ProjectId,
+  input: { readonly number: number; readonly baseBranch: string; readonly headSha: string },
+) => Effect.Effect<PullRequestConflict | null>;
+
 /** @public */
 export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource")(function* (
   pullRequests: PullRequestWatchSource["Service"],
+  readConflict: ReadConflict = () => Effect.succeed(null),
 ) {
   const engine = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -919,6 +932,20 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
       status: fingerprint?.status ?? null,
       remarks: fingerprint?.remarks ?? null,
     });
+    const reports = targets.map((target) =>
+      evaluatePullRequestWatch(target.watch, detail, remarks, now),
+    );
+    const projectId = targets[0]?.thread.projectId;
+    const conflict =
+      projectId != null &&
+      detail.headSha != null &&
+      reports.some(({ changes }) => changes.some(({ kind }) => kind === "conflicting"))
+        ? yield* readConflict(projectId, {
+            number: detail.number,
+            baseBranch: detail.baseBranch,
+            headSha: detail.headSha,
+          })
+        : null;
     yield* eachTarget({ ...group, targets }, (target) => {
       const report = evaluatePullRequestWatch(target.watch, detail, remarks, now);
       if (report.changes.length > 0) {
@@ -928,6 +955,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
             url: target.link.url,
             baseBranch: detail.baseBranch,
             headSha: report.next.headSha,
+            conflict,
             report,
           }),
           includesRemarks: report.changes.some((change) => change.kind === "remarks"),
@@ -1279,6 +1307,25 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
 export const makeFromSource = Effect.flatMap(PullRequestWatchSource, makeWithSource);
 
 /** @public */
-export const make = Effect.flatMap(PullRequestService.PullRequestService, makeWithSource);
+export const make = Effect.gen(function* () {
+  const pullRequests = yield* PullRequestService.PullRequestService;
+  const projects = yield* ProjectService.ProjectService;
+  const git = yield* GitVcsDriver.GitVcsDriver;
+  const readConflict: ReadConflict = (projectId, input) =>
+    projects.getById(projectId).pipe(
+      Effect.flatMap((project) =>
+        Option.isNone(project)
+          ? Effect.succeed(null)
+          : readPullRequestConflict({ cwd: project.value.workspaceRoot, ...input }),
+      ),
+      Effect.provideService(GitVcsDriver.GitVcsDriver, git),
+      Effect.timeout("30 seconds"),
+      // The wake is worth sending without the names.
+      Effect.catchCause((cause) =>
+        Effect.logDebug("could not read the files of a conflict", cause).pipe(Effect.as(null)),
+      ),
+    );
+  return yield* makeWithSource(pullRequests, readConflict);
+});
 
 export const layer = Layer.effect(PullRequestWatchReactor, make);

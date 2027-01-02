@@ -194,6 +194,7 @@ interface CheckFields {
   /** Branch protection requires this check; asked for on github.com only. */
   readonly isRequired?: boolean | null | undefined;
   readonly placeholder?: boolean;
+  readonly unreported?: boolean;
 }
 
 interface PageInfoFields {
@@ -773,10 +774,28 @@ function toCheckEntries(raw: ReadonlyArray<CheckFields> | null | undefined): Rea
     note(lineageOf(run), run.runNumber);
     note(`${lineageOf(run)} ${trimmed(check.name) ?? ""}`, run.runNumber);
   }
+  const failedByRun = new Map<string, Array<{ readonly name: string; readonly end: number }>>();
+  const runOf = (run: WorkflowRunFields) => `${lineageOf(run)} ${run.runNumber}`;
+  for (const check of raw ?? []) {
+    const name = trimmed(check.name);
+    const end = realTimestamp(check.completedAt);
+    if (check.workflowRun == null || name === null || end === null) continue;
+    if (toCheckStatus(check) !== "failure") continue;
+    const key = runOf(check.workflowRun);
+    failedByRun.set(key, [...(failedByRun.get(key) ?? []), { name, end: Date.parse(end) }]);
+  }
+  const causesOf = (check: CheckFields) => {
+    const start = realTimestamp(check.startedAt);
+    if (check.workflowRun == null || start === null) return [];
+    return (failedByRun.get(runOf(check.workflowRun)) ?? [])
+      .filter(({ name, end }) => end <= Date.parse(start) && name !== trimmed(check.name))
+      .map(({ name }) => name);
+  };
   return (raw ?? []).flatMap((check) => {
     const name = trimmed(check.name) ?? trimmed(check.context);
     if (name === null) return [];
     const status = toCheckStatus(check);
+    const because = status === "failure" ? causesOf(check) : [];
     const run = check.workflowRun;
     if (status === "cancelled" && run != null) {
       // Branch protection names required checks, so only a newer same-name check replaces one.
@@ -796,6 +815,8 @@ function toCheckEntries(raw: ReadonlyArray<CheckFields> | null | undefined): Rea
             }),
           ...(typeof check.isRequired === "boolean" ? { required: check.isRequired } : {}),
           ...(check.placeholder ? { placeholder: true } : {}),
+          ...(check.unreported ? { unreported: true } : {}),
+          ...(because.length > 0 && { because }),
         },
         workflowName: trimmed(check.workflowName),
         at:
@@ -839,6 +860,7 @@ function missingRequiredChecks(
     name,
     state: "EXPECTED",
     isRequired: true,
+    unreported: true,
     description: "Waiting for this required check to report a status.",
   }));
 }
