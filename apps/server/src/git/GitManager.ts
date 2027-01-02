@@ -122,6 +122,8 @@ export interface GitRunStackedActionOptions {
   readonly progressReporter?: GitActionProgressReporter;
   /** Runs right before a feature branch is checked out, after its name is prepared. */
   readonly beforeCheckout?: Effect.Effect<void, GitManagerServiceError>;
+  /** What the chat changed, for `chatFilesOnly`. An empty set means it is not known. */
+  readonly chatFiles?: Effect.Effect<ReadonlySet<string>>;
 }
 
 export interface GitLocalStatusOptions {
@@ -1878,6 +1880,7 @@ export const make = Effect.gen(function* () {
     readonly remoteName: string | null;
     readonly headRemoteUrlKey: string | null;
   }
+  const branchPrKey = (cwd: string, branch: string) => `${cwd}\u0000${branch}`;
   const lastKnownPrByBranchKey = new Map<string, LastKnownPr>();
   const rememberLastKnownPr = (branchKey: string, entry: LastKnownPr) => {
     if (
@@ -1927,7 +1930,7 @@ export const make = Effect.gen(function* () {
     refreshMissingPullRequest = false,
   ) {
     // Upstream changes must not orphan the same branch's fallback value.
-    const branchKey = `${cwd}\u0000${details.branch}`;
+    const branchKey = branchPrKey(cwd, details.branch);
     const cacheKey = prLookupCacheKey(cwd, details);
     if (refreshMissingPullRequest) {
       const cached = yield* Cache.getOption(prLookupCache, cacheKey).pipe(
@@ -1998,6 +2001,25 @@ export const make = Effect.gen(function* () {
       }),
     );
   });
+  /** Commits on top of `headSha`, or null when HEAD does not contain it. */
+  const commitsSince = Effect.fn("GitManager.commitsSince")(
+    function* (cwd: string, headSha: string) {
+      const contained = yield* gitCore.execute({
+        operation: "GitManager.commitsSince.contains",
+        cwd,
+        args: ["merge-base", "--is-ancestor", headSha, "HEAD"],
+        allowNonZeroExit: true,
+      });
+      if (contained.exitCode !== 0) return null;
+      const counted = yield* gitCore.execute({
+        operation: "GitManager.commitsSince.count",
+        cwd,
+        args: ["rev-list", "--count", "--no-merges", `${headSha}..HEAD`],
+      });
+      return Number(counted.stdout.trim());
+    },
+    Effect.orElseSucceed(() => null),
+  );
   const readRemoteStatus = Effect.fn("readRemoteStatus")(function* (
     cwd: string,
     options?: GitRemoteStatusOptions,
@@ -2025,7 +2047,7 @@ export const make = Effect.gen(function* () {
           )
         : { pr: null, headSha: null };
     // Squash and rebase merges land new commits, so HEAD never becomes reachable from the base.
-    let shippedByMergedPr = false;
+    let unshipped: number | null = null;
     if (pr?.state === "merged" && headSha !== null) {
       const defaultBranch =
         details.defaultBranch ??
@@ -2038,19 +2060,22 @@ export const make = Effect.gen(function* () {
           ? pr.baseRef === "main" || pr.baseRef === "master"
           : pr.baseRef === defaultBranch;
       if (mergedIntoDefault) {
-        shippedByMergedPr = yield* gitCore.resolveCommit({ cwd, revision: "HEAD" }).pipe(
-          Effect.map(({ commitSha }) => commitSha === headSha),
-          Effect.orElseSucceed(() => false),
-        );
+        unshipped = yield* commitsSince(cwd, headSha);
       }
     }
 
     return {
       hasUpstream: details.hasUpstream,
       // A real upstream delta stays; only the no-upstream fallback counts against the base.
-      aheadCount: shippedByMergedPr && !details.hasUpstream ? 0 : details.aheadCount,
+      aheadCount:
+        unshipped === null || details.hasUpstream
+          ? details.aheadCount
+          : Math.min(unshipped, details.aheadCount),
       behindCount: details.behindCount,
-      aheadOfDefaultCount: shippedByMergedPr ? 0 : details.aheadOfDefaultCount,
+      aheadOfDefaultCount:
+        unshipped === null
+          ? details.aheadOfDefaultCount
+          : Math.min(unshipped, details.aheadOfDefaultCount),
       pr,
     } satisfies VcsStatusRemoteResult;
   });
@@ -3433,6 +3458,7 @@ export const make = Effect.gen(function* () {
     emit: GitActionProgressEmitter,
     pushRemoteRef: { readonly remoteName: string; readonly upstreamRef: string } | undefined,
     expectedBranch: string | undefined,
+    shippedHead: string | undefined,
   ) =>
     openPrFromBranch(
       cwd,
@@ -3452,7 +3478,7 @@ export const make = Effect.gen(function* () {
           const baseRangeRef = yield* resolveBaseRangeRef(cwd, baseRef);
           const { rangeContext, policy, changeRequestTemplate, thread } = yield* Effect.all(
             {
-              rangeContext: gitCore.readRangeContext(cwd, baseRangeRef),
+              rangeContext: gitCore.readRangeContext(cwd, baseRangeRef, shippedHead),
               policy: resolveStylePolicy(cwd, settings),
               changeRequestTemplate:
                 settings.style.followChangeRequestTemplates && provider.readChangeRequestTemplate
@@ -4968,14 +4994,113 @@ export const make = Effect.gen(function* () {
     );
   }, asUserAction);
 
+  /** Merges the base with the merged head as common ancestor, so a squash merge shows nothing twice. */
+  const joinMergedWork = Effect.fn("GitManager.joinMergedWork")(
+    function* (cwd: string, branch: string) {
+      const known = lastKnownPrByBranchKey.get(
+        branchPrKey(yield* normalizeStatusCacheKey(cwd), branch),
+      );
+      const { pr = null, headSha = null } = known ?? {};
+      if (pr?.state !== "merged" || headSha === null) return undefined;
+      if (!(yield* commitsSince(cwd, headSha))) return undefined;
+      const git = (operation: string, args: ReadonlyArray<string>, allowNonZeroExit = false) =>
+        gitCore
+          .execute({
+            operation: `GitManager.joinMergedWork.${operation}`,
+            cwd,
+            args,
+            allowNonZeroExit,
+          })
+          .pipe(Effect.map((result) => ({ ...result, stdout: result.stdout.trim() })));
+      const remoteName = yield* gitCore.resolvePrimaryRemoteName(cwd);
+      yield* gitCore
+        .fetchRemoteTrackingBranch({ cwd, remoteName, remoteBranch: pr.baseRef })
+        .pipe(Effect.ignore);
+      const base = (yield* git("base", [
+        "rev-parse",
+        "--verify",
+        `refs/remotes/${remoteName}/${pr.baseRef}^{commit}`,
+      ])).stdout;
+      const contains = (ancestor: string, descendant: string) =>
+        git("contains", ["merge-base", "--is-ancestor", ancestor, descendant], true).pipe(
+          Effect.map((result) => result.exitCode === 0),
+        );
+      // A merge commit on the host already joined them.
+      if (yield* contains(headSha, base)) return undefined;
+      if (yield* contains(base, "HEAD")) return headSha;
+      const merged = yield* git(
+        "merge",
+        ["merge-tree", "--write-tree", `--merge-base=${headSha}`, "HEAD", base],
+        true,
+      );
+      // A conflict or a Git without this option: the request opens as it always did.
+      if (merged.exitCode !== 0) return headSha;
+      const commit = yield* git("commit", [
+        "commit-tree",
+        merged.stdout.split("\n")[0]!,
+        "-p",
+        "HEAD",
+        "-p",
+        base,
+        "-m",
+        `Merge ${pr.baseRef} into ${branch}`,
+      ]);
+      yield* git("apply", ["merge", "--ff-only", "--no-autostash", commit.stdout]);
+      return headSha;
+    },
+    Effect.catch((cause) =>
+      Effect.logWarning("GitManager could not join the merged work", { cause }).pipe(
+        Effect.as(undefined),
+      ),
+    ),
+  );
+
+  /** After its commits moved to another branch, a default branch goes back to what its remote has. */
+  const resetToUpstream = Effect.fn("GitManager.resetToUpstream")(
+    function* (cwd: string, branch: string, upstreamRef: string, tip: string) {
+      const upstream = (yield* gitCore.resolveCommit({
+        cwd,
+        revision: `refs/remotes/${upstreamRef}`,
+      })).commitSha;
+      const contained = yield* gitCore.execute({
+        operation: "GitManager.resetToUpstream.contains",
+        cwd,
+        args: ["merge-base", "--is-ancestor", upstream, tip],
+        allowNonZeroExit: true,
+      });
+      if (contained.exitCode !== 0) return false;
+      // Naming the old tip makes Git refuse when somebody committed there meanwhile.
+      yield* gitCore.execute({
+        operation: "GitManager.resetToUpstream.update",
+        cwd,
+        args: [
+          "update-ref",
+          "-m",
+          "commits moved to a branch",
+          `refs/heads/${branch}`,
+          upstream,
+          tip,
+        ],
+      });
+      return true;
+    },
+    Effect.catch((cause) =>
+      Effect.logWarning("GitManager left the moved commits on the default branch", { cause }).pipe(
+        Effect.as(false),
+      ),
+    ),
+  );
+
   const runFeatureBranchStep = Effect.fn("runFeatureBranchStep")(function* (
     settings: SourceControlTextGenerationSettings,
     cwd: string,
     branch: string | null,
     recordCheckout: (branch: string) => Effect.Effect<void>,
     beforeCheckout: Effect.Effect<void, GitManagerServiceError>,
-    commitMessage?: string,
-    filePaths?: readonly string[],
+    commitMessage: string | undefined,
+    filePaths: readonly string[] | undefined,
+    /** Names the branch when it only takes commits that are already made. */
+    moved: { readonly only: boolean; readonly subject: string } | null,
   ) {
     // A detached checkout is identified by its commit; an unborn one has neither.
     const readStartPoint = Effect.fn("GitManager.readStartPoint")(function* (
@@ -4989,14 +5114,18 @@ export const make = Effect.gen(function* () {
       return checkedOutBranch !== null ? `refs/heads/${checkedOutBranch}` : headCommit;
     });
     const startPoint = yield* readStartPoint(branch);
-    const suggestion = yield* resolveCommitAndBranchSuggestion({
-      cwd,
-      branch,
-      ...(commitMessage ? { commitMessage } : {}),
-      ...(filePaths ? { filePaths } : {}),
-      includeBranch: true,
-      settings,
-    });
+    const committing = moved?.only
+      ? null
+      : yield* resolveCommitAndBranchSuggestion({
+          cwd,
+          branch,
+          ...(commitMessage ? { commitMessage } : {}),
+          ...(filePaths ? { filePaths } : {}),
+          includeBranch: true,
+          settings,
+        });
+    const suggestion: { readonly subject: string; readonly branch?: string } | null =
+      committing ?? moved;
     if (!suggestion) {
       return yield* new GitManagerError({
         operation: "runFeatureBranchStep",
@@ -5057,9 +5186,43 @@ export const make = Effect.gen(function* () {
 
     return {
       branchStep: { status: "created" as const, name: resolvedBranch },
-      resolvedCommitMessage: suggestion.commitMessage,
-      resolvedCommitSuggestion: suggestion,
+      resolvedCommitMessage: committing?.commitMessage,
+      resolvedCommitSuggestion: committing ?? undefined,
     };
+  });
+
+  const movedWorkSubject = Effect.fn("GitManager.movedWorkSubject")(function* (input: {
+    readonly cwd: string;
+    readonly threadId?: ThreadId | undefined;
+  }) {
+    const title =
+      input.threadId === undefined
+        ? undefined
+        : yield* threads.getThreadShell(input.threadId).pipe(
+            Effect.map((thread) => thread?.title.trim()),
+            Effect.orElseSucceed(() => undefined),
+          );
+    if (title) return title;
+    return (yield* gitCore.execute({
+      operation: "GitManager.movedWorkSubject",
+      cwd: input.cwd,
+      args: ["log", "-1", "--format=%s"],
+    })).stdout.trim();
+  });
+
+  /** An empty list of paths means that nothing of this chat is left to commit. */
+  const chatScope = Effect.fn("GitManager.chatScope")(function* (
+    input: GitRunStackedActionInput,
+    changed: VcsStatusResult["workingTree"]["files"],
+    chatFiles: GitRunStackedActionOptions["chatFiles"],
+  ) {
+    const all = { filePaths: input.filePaths, leftOutFiles: 0 };
+    if (input.filePaths !== undefined || chatFiles === undefined) return all;
+    const own = yield* chatFiles;
+    if (own.size === 0) return all;
+    const filePaths = changed.map((file) => file.path).filter((file) => own.has(file));
+    const leftOutFiles = changed.length - filePaths.length;
+    return leftOutFiles === 0 ? all : { filePaths, leftOutFiles };
   });
 
   const runStackedAction: GitManager["Service"]["runStackedAction"] = Effect.fn("runStackedAction")(
@@ -5081,7 +5244,8 @@ export const make = Effect.gen(function* () {
           (input.action === "create_pr" &&
             (!initialStatus.hasUpstream || (yield* createPrNeedsPush(input.cwd, initialStatus))));
 
-        if (input.featureBranch && !wantsCommit) {
+        const startsAhead = initialStatus.branch !== null && initialStatus.aheadCount > 0;
+        if (input.featureBranch && !wantsCommit && !(wantsPr && startsAhead)) {
           return yield* new GitManagerError({
             operation: "runStackedAction",
             cwd: input.cwd,
@@ -5122,7 +5286,11 @@ export const make = Effect.gen(function* () {
           });
         }
 
-        let branchStep: { status: "created" | "skipped_not_requested"; name?: string };
+        const { filePaths, leftOutFiles } = wantsCommit
+          ? yield* chatScope(input, initialStatus.workingTree.files, options?.chatFiles)
+          : { filePaths: input.filePaths, leftOutFiles: 0 };
+
+        let branchStep: GitRunStackedActionResult["branch"];
         let commitMessageForStep = input.commitMessage;
         let preResolvedCommitSuggestion: CommitAndBranchSuggestion | undefined = undefined;
 
@@ -5173,6 +5341,10 @@ export const make = Effect.gen(function* () {
             phase: "branch",
             label: "Preparing feature branch...",
           });
+          const startTip = yield* gitCore.resolveCommit({ cwd: input.cwd, revision: "HEAD" }).pipe(
+            Effect.map((head) => head.commitSha),
+            Effect.orElseSucceed(() => null),
+          );
           const result = yield* runFeatureBranchStep(
             textGenerationSettings,
             input.cwd,
@@ -5180,9 +5352,29 @@ export const make = Effect.gen(function* () {
             (branch) => Ref.set(createdBranch, branch),
             options?.beforeCheckout ?? Effect.void,
             input.commitMessage,
-            input.filePaths,
+            filePaths,
+            startsAhead
+              ? {
+                  only: !wantsCommit || filePaths?.length === 0,
+                  subject: yield* movedWorkSubject(input),
+                }
+              : null,
           );
-          branchStep = result.branchStep;
+          const resetBranch =
+            startsAhead &&
+            initialStatus.isDefaultBranch &&
+            initialStatus.upstreamRef !== null &&
+            initialStatus.branch !== null &&
+            startTip !== null &&
+            (yield* resetToUpstream(
+              input.cwd,
+              initialStatus.branch,
+              initialStatus.upstreamRef,
+              startTip,
+            ))
+              ? initialStatus.branch
+              : undefined;
+          branchStep = { ...result.branchStep, ...(resetBranch ? { resetBranch } : {}) };
           commitMessageForStep = result.resolvedCommitMessage;
           preResolvedCommitSuggestion = result.resolvedCommitSuggestion;
         } else {
@@ -5202,31 +5394,39 @@ export const make = Effect.gen(function* () {
           );
         }
 
-        const commitStep = commitAction
-          ? yield* Ref.set(currentPhase, Option.some("commit")).pipe(
-              Effect.flatMap(() =>
-                runCommitStep(
-                  textGenerationSettings,
-                  input.cwd,
-                  commitAction,
-                  currentBranch,
-                  commitMessageForStep,
-                  preResolvedCommitSuggestion,
-                  input.filePaths,
-                  options?.progressReporter,
-                  progress.actionId,
-                  stepBranch,
+        const commitStep = !commitAction
+          ? { status: "skipped_not_requested" as const }
+          : filePaths?.length === 0
+            ? { status: "skipped_no_changes" as const, leftOutFiles }
+            : yield* Ref.set(currentPhase, Option.some("commit")).pipe(
+                Effect.flatMap(() =>
+                  runCommitStep(
+                    textGenerationSettings,
+                    input.cwd,
+                    commitAction,
+                    currentBranch,
+                    commitMessageForStep,
+                    preResolvedCommitSuggestion,
+                    filePaths,
+                    options?.progressReporter,
+                    progress.actionId,
+                    stepBranch,
+                  ),
                 ),
-              ),
-            )
-          : { status: "skipped_not_requested" as const };
+                Effect.map((step) => (leftOutFiles > 0 ? { ...step, leftOutFiles } : step)),
+              );
+        const shippedHead =
+          wantsPr && !input.featureBranch && currentBranch !== null
+            ? yield* joinMergedWork(input.cwd, currentBranch)
+            : undefined;
         return {
           branchStep,
           commitStep,
           currentBranch,
-          wantsPush,
+          wantsPush: wantsPush || shippedHead !== undefined,
           changeRequestTerms,
           textGenerationSettings,
+          shippedHead,
         };
       });
 
@@ -5241,6 +5441,7 @@ export const make = Effect.gen(function* () {
           wantsPush,
           changeRequestTerms,
           textGenerationSettings,
+          shippedHead,
         } = yield* options?.withLocalChanges ? options.withLocalChanges(prepare()) : prepare();
         const { indexSyncFailed, ...commit } = { indexSyncFailed: false, ...commitStep };
 
@@ -5285,6 +5486,7 @@ export const make = Effect.gen(function* () {
                       : undefined,
                     // The push sent this branch, so the request must not follow a later checkout.
                     currentBranch ?? undefined,
+                    shippedHead,
                   ),
                 ),
               )

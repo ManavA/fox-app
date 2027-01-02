@@ -2627,6 +2627,7 @@ export const runGitStackedActionStream = (
     readonly refreshStatus: (cwd: string) => Effect.Effect<void>;
     readonly beforeCheckout: Effect.Effect<void, GitManagerServiceError>;
     readonly onSuccess: (result: GitRunStackedActionResult) => Effect.Effect<void>;
+    readonly chatFiles?: Effect.Effect<ReadonlySet<string>> | undefined;
   },
 ) =>
   Stream.callback<GitActionProgressEvent, GitManagerServiceError>((queue) =>
@@ -2638,6 +2639,7 @@ export const runGitStackedActionStream = (
         },
         // Checked once the branch name is ready: preparing it can take a while.
         beforeCheckout: deps.beforeCheckout,
+        ...(deps.chatFiles ? { chatFiles: deps.chatFiles } : {}),
       })
       .pipe(
         Effect.tap(deps.onSuccess),
@@ -4188,6 +4190,7 @@ const layerWsRpc = (
         const nativeChildWork = yield* NativeChildWorkQuery.NativeChildWorkQuery;
         const externalLauncher = yield* ExternalLauncher.ExternalLauncher;
         const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
+        const resultHome = yield* ResultHome.ResultHome;
         const review = yield* ReviewService.ReviewService;
         const vcsProvisioning = yield* VcsProvisioningService.VcsProvisioningService;
         const vcsStatusBroadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
@@ -5854,6 +5857,13 @@ const layerWsRpc = (
                 Effect.map((services) =>
                   runGitStackedActionStream(input, {
                     gitWorkflow,
+                    chatFiles:
+                      input.chatFilesOnly && input.threadId !== undefined
+                        ? resultHome.chatChanges({ threadId: input.threadId }).pipe(
+                            Effect.map(({ files }) => new Set(files.map((file) => file.path))),
+                            Effect.orElseSucceed(() => new Set<string>()),
+                          )
+                        : undefined,
                     refreshStatus: refreshStatusForCwd,
                     beforeCheckout: assertCheckoutIdle(
                       "GitWorkflowService.runStackedAction",

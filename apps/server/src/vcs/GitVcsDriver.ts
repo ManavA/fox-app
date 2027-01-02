@@ -545,9 +545,11 @@ export class GitVcsDriver extends Context.Service<
       cwd: string,
       current: { readonly branch: string; readonly hasUpstream: boolean },
     ) => Effect.Effect<GitPushTarget | null, GitCommandError>;
+    /** `without` is a commit whose history is already in the base in another form. */
     readonly readRangeContext: (
       cwd: string,
       baseRef: string,
+      without?: string,
     ) => Effect.Effect<GitRangeContext, GitCommandError>;
     readonly getReviewBranchCommits: (
       input: ReviewBranchCommitsInput,
