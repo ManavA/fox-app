@@ -67,6 +67,10 @@ export const BACKEND_QUIT_STOP_TIMEOUT = Duration.sum(
   Duration.seconds(2),
 );
 const DEFAULT_BACKEND_OUTPUT_DRAIN_TIMEOUT = Duration.seconds(5);
+// About three minutes without one answer. A busy server answers within that time.
+const HANG_PROBE_INTERVAL = Duration.seconds(30);
+const HANG_PROBE_TIMEOUT = Duration.seconds(15);
+const HANG_MISSES = 4;
 const BACKEND_READINESS_PATH = "/.well-known/t3/environment";
 // Three restarts without readiness is about 2 s of backoff: past a blip, early enough to help.
 const STARTUP_FAILURE_RESTART_ATTEMPTS = 3;
@@ -465,6 +469,22 @@ const waitForHttpReady = Effect.fnUntraced(function* (
   );
 });
 
+/** Returns once the server gave no answer at all several times in a row. */
+const awaitHang = Effect.fn("desktop.backendProcess.awaitHang")(function* (
+  context: BackendProcessContext,
+) {
+  const client = yield* HttpClient.HttpClient;
+  const url = new URL(BACKEND_READINESS_PATH, context.httpBaseUrl);
+  let misses = 0;
+  while (misses < HANG_MISSES) {
+    yield* Effect.sleep(HANG_PROBE_INTERVAL);
+    const answer = yield* client
+      .get(url)
+      .pipe(Effect.scoped, Effect.exit, Effect.timeoutOption(HANG_PROBE_TIMEOUT));
+    misses = Option.isNone(answer) ? misses + 1 : 0;
+  }
+});
+
 const pollHttpReady = Effect.fnUntraced(function* (
   options: HttpReadinessOptions,
   beforeProbe?: Effect.Effect<void>,
@@ -796,6 +816,22 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
     Effect.andThen(publishHostServe),
     Effect.forkScoped,
   );
+  // A hung process never exits, so the restart after an exit cannot help it. A computer that
+  // slept adds at most one miss. Only a control channel proves this process was ready.
+  if (options.bootstrap.desktopTelemetryControlFd !== undefined) {
+    yield* Deferred.await(serverReady).pipe(
+      Effect.andThen(awaitHang(options)),
+      Effect.andThen(
+        logBackendProcessWarning("the server stopped answering; restarting it", {
+          pid: handle.pid,
+          misses: HANG_MISSES,
+        }),
+      ),
+      Effect.andThen(handle.kill()),
+      Effect.ignore,
+      Effect.forkScoped,
+    );
+  }
   const stopHostServe =
     hostServeScope === undefined
       ? Effect.void

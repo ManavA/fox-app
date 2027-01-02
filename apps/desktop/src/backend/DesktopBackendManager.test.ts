@@ -276,6 +276,49 @@ describe("DesktopBackendManager", () => {
     }),
   );
 
+  it.effect("restarts a backend that stops answering, not one that is slow for a moment", () =>
+    Effect.gen(function* () {
+      const answers = yield* Ref.make(true);
+      const starts = yield* Ref.make(0);
+      const instance = yield* makeTestInstance({
+        spawnerLayer: Layer.succeed(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make(() =>
+            Effect.gen(function* () {
+              yield* Ref.update(starts, (count) => count + 1);
+              yield* Ref.set(answers, true);
+              const exit = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
+              const end = Deferred.succeed(exit, ChildProcessSpawner.ExitCode(1)).pipe(
+                Effect.asVoid,
+              );
+              yield* Effect.addFinalizer(() => end);
+              return makeProcess({ exitCode: Deferred.await(exit), kill: () => end });
+            }),
+          ),
+        ),
+        httpClientLayer: layerHttpClient((request) =>
+          Ref.get(answers).pipe(
+            Effect.flatMap((answering) => (answering ? Effect.void : Effect.never)),
+            Effect.as(responseForRequest(request, 200)),
+          ),
+        ),
+      });
+      yield* instance.start;
+      yield* TestClock.adjust(Duration.minutes(10));
+      yield* Ref.set(answers, false);
+      yield* TestClock.adjust(Duration.minutes(1));
+      yield* Ref.set(answers, true);
+      yield* TestClock.adjust(Duration.minutes(10));
+      assert.equal(yield* Ref.get(starts), 1);
+
+      yield* Ref.set(answers, false);
+      yield* TestClock.adjust(Duration.minutes(5));
+      assert.equal(yield* Ref.get(starts), 2);
+      assert.isTrue((yield* instance.snapshot).ready);
+      yield* instance.stop();
+    }),
+  );
+
   it.effect("a polled backend is ready only once its listener answers as this launch", () =>
     Effect.gen(function* () {
       const answersAsLaunch = yield* Ref.make(false);
