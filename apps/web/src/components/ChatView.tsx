@@ -3482,6 +3482,27 @@ export default function ChatView(props: ChatViewProps) {
     );
     return item ? [item] : [];
   });
+  const continueAfterLimit = async (modelSelection: ModelSelection) => {
+    if (limitRecoveryRun === null || activeThreadShell === null) return;
+    const result = await startThreadTurn({
+      environmentId,
+      input: {
+        threadId: activeThreadShell.id,
+        manualContinuationOfRunId: limitRecoveryRun.runId,
+        modelSelection,
+        message: {
+          messageId: newMessageId(),
+          role: "user",
+          text: LIMIT_CONTINUATION_PROMPT,
+          attachments: [],
+        },
+        runtimeMode: activeThreadShell.runtimeMode,
+        interactionMode: activeThreadShell.interactionMode,
+        dispatchMode: "start",
+      },
+    });
+    if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+  };
   const limitRecoveryBanner = useUsageLimitRecoveryBannerItem(
     limitRecoveryRun !== null && activeThreadShell !== null
       ? {
@@ -3493,26 +3514,15 @@ export default function ChatView(props: ChatViewProps) {
             pendingApprovals.length === 0 &&
             pendingUserInputs.length === 0,
           timestampFormat,
-          onContinue: async (modelSelection) => {
-            const result = await startThreadTurn({
-              environmentId,
-              input: {
-                threadId: activeThreadShell.id,
-                manualContinuationOfRunId: limitRecoveryRun.runId,
-                modelSelection,
-                message: {
-                  messageId: newMessageId(),
-                  role: "user",
-                  text: LIMIT_CONTINUATION_PROMPT,
-                  attachments: [],
-                },
-                runtimeMode: activeThreadShell.runtimeMode,
-                interactionMode: activeThreadShell.interactionMode,
-                dispatchMode: "start",
-              },
-            });
-            if (result._tag === "Failure") throw squashAtomCommandFailure(result);
-          },
+          onContinue: continueAfterLimit,
+          onRetry: () =>
+            continueAfterLimit(
+              composerRef.current?.getSendContext().selectedModelSelection ??
+                activeThreadShell.modelSelection,
+            ),
+          onChooseModel: () => composerRef.current?.openModelPicker(),
+          onSetUpAgent: () =>
+            void navigate({ to: "/settings/providers", search: { environmentId } }),
           onChange: async (limitRecovery) => {
             const result = await updateThreadMetadata({
               environmentId,

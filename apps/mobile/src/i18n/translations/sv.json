@@ -2726,6 +2726,7 @@
   "98445e1881643eb7": "Läs in tidigare aktivitet",
   "fae9c06676a51b24": "Agentgrupp",
   "34855a8f0502c3e9": "Kunde inte fortsätta chatten",
+  "5fdf6d69e39ab26b": ["Gratisgränsen för ", ["agent"], " är slut. Alla gratismodeller delar på den."],
   "7a2aed82a2206aa5": [["agent"], " har nått sin gräns."],
   "a57c25ad04054364": [["agent"], " har nått sin gräns till ", ["time"], "."],
   "001c2e326ba0514a": ["Fortsätt med ", ["name"]],

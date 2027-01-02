@@ -15,6 +15,7 @@ import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 type RecoveryProps = {
   runId: RunId;
   agent: string;
+  free: boolean;
   resetAt: string | null;
   waitAt: string | null;
   canOperate: boolean;
@@ -22,6 +23,9 @@ type RecoveryProps = {
   timestampFormat: TimestampFormat;
   choices: ReadonlyArray<{ name: string; selection: ModelSelection }>;
   onContinue: (selection: ModelSelection) => Promise<void>;
+  onRetry: () => Promise<void>;
+  onChooseModel: () => void;
+  onSetUpAgent: () => void;
   onChange: (recovery: OrchestrationV2LimitRecoveryUpdate) => Promise<void>;
 };
 
@@ -43,7 +47,9 @@ export function useUsageLimitRecoveryBannerItem(
     icon: <GaugeIcon />,
     title:
       time === null
-        ? resolve(msg`${{ agent }} reached its limit.`)
+        ? props.free
+          ? resolve(msg`The free limit of ${{ agent }} is used up. All free models share it.`)
+          : resolve(msg`${{ agent }} reached its limit.`)
         : resolve(msg`${{ agent }} reached its limit until ${{ time }}.`),
     actions: props.canOperate ? <RecoveryActions key={runId} {...props} /> : null,
   };
@@ -67,7 +73,19 @@ async function runRecoveryAction(
   }
 }
 
-function RecoveryActions({ runId, waitAt, waiting, choices, onChange, onContinue }: RecoveryProps) {
+function RecoveryActions({
+  runId,
+  free,
+  resetAt,
+  waitAt,
+  waiting,
+  choices,
+  onChange,
+  onContinue,
+  onRetry,
+  onChooseModel,
+  onSetUpAgent,
+}: RecoveryProps) {
   const m = useMessages();
   const gt = useGT();
   const [pending, setPending] = useState(false);
@@ -77,11 +95,24 @@ function RecoveryActions({ runId, waitAt, waiting, choices, onChange, onContinue
   }
   return (
     <span className="flex flex-wrap items-center gap-1">
-      {choices.slice(0, 4).map(({ name, selection }, index) => (
+      <Button size="xs" variant="secondary" disabled={pending} onClick={onChooseModel}>
+        {gt`Choose another model`}
+      </Button>
+      {resetAt === null && !waiting ? (
+        <Button size="xs" variant="ghost" disabled={pending} onClick={() => void act(onRetry)}>
+          {gt`Try again`}
+        </Button>
+      ) : null}
+      {free ? (
+        <Button size="xs" variant="ghost" disabled={pending} onClick={onSetUpAgent}>
+          {gt`Set up another agent`}
+        </Button>
+      ) : null}
+      {choices.slice(0, 4).map(({ name, selection }) => (
         <Button
           key={selection.instanceId}
           size="xs"
-          variant={index === 0 ? "secondary" : "ghost"}
+          variant="ghost"
           disabled={pending}
           onClick={() => void act(() => onContinue(selection))}
         >

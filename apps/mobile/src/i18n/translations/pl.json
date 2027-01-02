@@ -2731,6 +2731,7 @@
   "98445e1881643eb7": "Wczytaj wcześniejszą aktywność",
   "fae9c06676a51b24": "Grupa agentów",
   "34855a8f0502c3e9": "Nie udało się kontynuować czatu",
+  "5fdf6d69e39ab26b": ["Darmowy limit ", ["agent"], " został wyczerpany. Wszystkie darmowe modele mają wspólny limit."],
   "7a2aed82a2206aa5": [["agent"], " osiągnął swój limit."],
   "a57c25ad04054364": [["agent"], " osiągnął limit do ", ["time"], "."],
   "001c2e326ba0514a": ["Kontynuuj z ", ["name"]],

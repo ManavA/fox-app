@@ -808,6 +808,8 @@ export function threadLimitWaitAt(thread: EnvironmentThreadShell, nowMs: number)
   return refusedContinuationRetryAt(stopped.value, 0);
 }
 
+const FREE_LIMIT_CODES = new Set(["provider.free-limit", "free_tier_limit"]);
+
 export function threadLimitContinuationState(
   thread: EnvironmentThreadShell,
   providers: ReadonlyArray<ServerProvider>,
@@ -820,6 +822,8 @@ export function threadLimitContinuationState(
   const noticeAt = threadLimitNoticeResetAt(thread, nowMs);
   return {
     agent: providerName(thread.providerInstanceId),
+    /** All free models of the agent share this limit. */
+    free: FREE_LIMIT_CODES.has(thread.runtime?.lastErrorCode ?? ""),
     resetAt: noticeAt === thread.runtime?.usageLimitResetAt ? noticeAt : null,
     waitAt: threadLimitWaitAt(thread, nowMs),
     waiting:
@@ -886,6 +890,7 @@ export function swarmLimitContinuationState(
   if (first === undefined) return null;
   return {
     agent: states.length === 1 ? first.agent : groupName,
+    free: states.length === 1 && first.free,
     resetAt: states.every((state) => state.resetAt === first.resetAt) ? first.resetAt : null,
     waitAt: states.every((state) => state.waitAt !== null) ? first.waitAt : null,
     waiting: states.every((state) => state.waiting),

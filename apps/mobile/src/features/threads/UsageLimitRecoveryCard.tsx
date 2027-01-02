@@ -53,7 +53,7 @@ export function UsageLimitRecoveryCard({
   const state = workers
     ? (swarmLimitContinuationState(workers, providers, now, gt`Agent group`) ?? ownState)
     : ownState;
-  const { agent, resetAt, waitAt, waiting, choices } = state;
+  const { agent, free, resetAt, waitAt, waiting, choices } = state;
   const time =
     resetAt === null
       ? null
@@ -108,7 +108,9 @@ export function UsageLimitRecoveryCard({
     <View className="mx-3 mb-2 gap-1 rounded-xl border border-warning-foreground/25 bg-screen p-3">
       <Text className="text-sm text-warning-foreground">
         {time === null
-          ? gt`${{ agent }} reached its limit.`
+          ? free
+            ? gt`The free limit of ${{ agent }} is used up. All free models share it.`
+            : gt`${{ agent }} reached its limit.`
           : gt`${{ agent }} reached its limit until ${{ time }}.`}
       </Text>
       {canOperate &&

@@ -2722,6 +2722,7 @@
   "98445e1881643eb7": "Load earlier activity",
   "fae9c06676a51b24": "Agent group",
   "34855a8f0502c3e9": "Could not continue the chat",
+  "5fdf6d69e39ab26b": ["The free limit of ", ["agent"], " is used up. All free models share it."],
   "7a2aed82a2206aa5": [["agent"], " reached its limit."],
   "a57c25ad04054364": [["agent"], " reached its limit until ", ["time"], "."],
   "001c2e326ba0514a": ["Continue with ", ["name"]],

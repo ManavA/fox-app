@@ -2726,6 +2726,7 @@
   "98445e1881643eb7": "Charger l’activité antérieure",
   "fae9c06676a51b24": "Groupe d’agents",
   "34855a8f0502c3e9": "Impossible de continuer le chat",
+  "5fdf6d69e39ab26b": ["La limite gratuite de ", ["agent"], " est épuisée. Tous les modèles gratuits la partagent."],
   "7a2aed82a2206aa5": [["agent"], " a atteint sa limite."],
   "a57c25ad04054364": [["agent"], " a atteint sa limite jusqu’à ", ["time"], "."],
   "001c2e326ba0514a": ["Continuer avec ", ["name"]],

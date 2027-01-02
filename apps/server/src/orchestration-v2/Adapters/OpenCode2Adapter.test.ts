@@ -1031,6 +1031,15 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       },
       undefined,
     ],
+    [
+      "usage_limit",
+      {
+        type: "provider.free-limit",
+        message: "Free usage limit reached. Connect a provider or switch models.",
+        status: 429,
+      },
+      undefined,
+    ],
   ] as const)("classifies quota/rate-limit failure as %s", ([failureClass, error, resetAt]) =>
     Effect.gen(function* () {
       const { harness, thread } = yield* openResumed([

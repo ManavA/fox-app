@@ -2754,6 +2754,7 @@
   "98445e1881643eb7": "Frühere Aktivität laden",
   "fae9c06676a51b24": "Agentengruppe",
   "34855a8f0502c3e9": "Der Chat konnte nicht fortgesetzt werden",
+  "5fdf6d69e39ab26b": ["Das kostenlose Limit von ", ["agent"], " ist aufgebraucht. Alle kostenlosen Modelle teilen es."],
   "7a2aed82a2206aa5": [["agent"], " hat sein Limit erreicht."],
   "a57c25ad04054364": [["agent"], " hat sein Limit bis ", ["time"], " erreicht."],
   "001c2e326ba0514a": ["Weiter mit ", ["name"]],

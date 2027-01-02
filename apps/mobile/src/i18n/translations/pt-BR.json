@@ -2726,6 +2726,7 @@
   "98445e1881643eb7": "Carregar atividade anterior",
   "fae9c06676a51b24": "Grupo de agentes",
   "34855a8f0502c3e9": "Não foi possível continuar a conversa",
+  "5fdf6d69e39ab26b": ["O limite gratuito do ", ["agent"], " acabou. Todos os modelos gratuitos o compartilham."],
   "7a2aed82a2206aa5": [["agent"], " atingiu o limite."],
   "a57c25ad04054364": [["agent"], " atingiu o limite até ", ["time"], "."],
   "001c2e326ba0514a": ["Continuar com ", ["name"]],
