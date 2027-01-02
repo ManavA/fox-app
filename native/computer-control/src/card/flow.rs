@@ -129,6 +129,13 @@ pub struct Look {
     pub offers_restart: bool,
 }
 
+impl Look {
+    /// The line is about one place in System Settings: a row of the overview, or the +.
+    pub const fn points(self) -> bool {
+        self.shown && matches!(self.line, Some(Line::Plus | Line::Choose))
+    }
+}
+
 pub struct Flow {
     rows: Vec<Row>,
     active: Option<usize>,
@@ -477,8 +484,10 @@ mod tests {
         card.on(ms(1), BESIDE);
         card.on(ms(2), Event::Picker(Picker::Closed));
         assert_eq!(card.look(ms(3)).line, Some(Line::Choose));
+        assert!(card.look(ms(3)).points());
         card.on(ms(4), Event::Confirmed);
         assert_eq!(card.look(ms(5)).line, Some(Line::Plus));
+        assert!(card.look(ms(5)).points());
 
         // Asked for anew, it is the overview again. Nobody has to tell that the + was there.
         card.on(ms(6), Event::Grant("disk"));

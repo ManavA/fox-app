@@ -732,9 +732,7 @@ impl Card {
     fn show_pointer(&mut self) {
         const REST: Duration = Duration::from_millis(250);
         let look = self.flow.look(self.now());
-        let wanted = self.setup.compact
-            && look.shown
-            && matches!(look.line, Some(Line::Plus | Line::Choose))
+        let wanted = look.points()
             && self.glide.is_none()
             && !is_button_down()
             && self.moved_at.elapsed() >= REST;
