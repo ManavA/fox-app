@@ -11,7 +11,8 @@ const fenced = (text: string) => {
 const OUTCOME = {
   passed: "passed",
   failed: "failed",
-  "timed-out": "took too long and was stopped",
+  "timed-out":
+    "took longer than 15 minutes and was stopped. That does not say that your change is wrong. Look for what hangs or is slow",
   "cannot-run": "could not run",
 } satisfies Record<GoalCheckResult["status"], string>;
 
@@ -23,6 +24,11 @@ const resultLines = (results: ReadonlyArray<GoalCheckResult>) =>
         : `- ${checkName(check)}: ${OUTCOME[status]}\n\n${fenced(output.slice(-4_000))}`,
     )
     .join("\n");
+
+const listed = (files: ReadonlyArray<string>, most: number) =>
+  files.length <= most
+    ? files.join(", ")
+    : `${files.slice(0, most).join(", ")} and ${files.length - most} more`;
 
 const RULES =
   "Fox runs the checks itself after each of your turns, and only the user can change them. Fix the cause, not the check. If a test itself is wrong, say why before you change it. If you need an answer from the user, first finish all work that does not depend on it, then ask.";
@@ -51,7 +57,7 @@ export const continuePrompt = (input: {
       ? []
       : [`Another agent looked at the change and says what is missing:\n\n${fenced(objection)}`]),
     ...(approach === "other-agent" && changed.length > 0
-      ? [`Changed so far: ${changed.slice(0, 40).join(", ")}`]
+      ? [`Changed so far: ${listed(changed, 40)}`]
       : []),
     ...(approach === "other-approach"
       ? [
@@ -74,14 +80,14 @@ export const reviewPrompt = (input: {
     `Goal:\n\n${fenced(goal.text)}`,
     base === null
       ? "The folder is not a Git repository, so read the files the goal is about."
-      : `See the change with \`git diff ${base}\`. New files are not in that output, so read them. Changed files: ${changed.length === 0 ? "none" : changed.slice(0, 80).join(", ")}`,
+      : `See the change with \`git diff ${base}\`. New files are not in that output, so read them. Changed files: ${changed.length === 0 ? "none" : listed(changed, 80)}`,
     results.length === 0
       ? "Nobody ran a check. Judge only from what you can see in the files."
       : `Fox ran these checks just now:\n\n${resultLines(results)}`,
     ...(goal.editedTests.length === 0
       ? []
       : [
-          `These tests or check settings changed too: ${goal.editedTests.slice(0, 40).join(", ")}. Look whether they still prove the goal, or were made weaker so that they pass.`,
+          `These tests or check settings changed too: ${listed(goal.editedTests, 40)}. Look whether they still prove the goal, or were made weaker so that they pass.`,
         ]),
     "Say it is not reached only for something the goal asks for that is missing, wrong or faked. Style and extra ideas do not count.",
     "End with exactly one line: Goal reached, or Goal not reached: and what is missing in one or two sentences.",
@@ -93,6 +99,7 @@ export const readVerdict = (
   text: string,
 ): { readonly verdict: "reached" | "not-reached"; readonly text: string } | null => {
   const lines = text.trim().split(/\r?\n/u);
+  let isLast = true;
   for (let index = lines.length - 1; index >= 0; index -= 1) {
     const line = lines[index]!.replace(/^[\s*_#>`-]+|[\s*_`]+$/gu, "");
     const missing = /^GOAL NOT REACHED\b[\s:*_.-]*(.*)$/iu.exec(line);
@@ -101,9 +108,11 @@ export const readVerdict = (
       const before = lines.slice(0, index).join("\n").trim();
       return { verdict: "not-reached", text: (said || before.slice(-1_500)).slice(0, 2_000) };
     }
-    if (/^GOAL REACHED\b[\s.!*_]*$/iu.test(line)) {
+    // After a "reached" line the judge went on, so that line is not its last word.
+    if (isLast && /^GOAL REACHED\b[\s.!*_]*$/iu.test(line)) {
       return { verdict: "reached", text: lines.slice(0, index).join("\n").trim().slice(-2_000) };
     }
+    if (line !== "") isLast = false;
   }
   return null;
 };
