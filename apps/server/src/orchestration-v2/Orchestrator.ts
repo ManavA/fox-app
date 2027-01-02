@@ -4610,36 +4610,39 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     Effect.catchCause((cause) => Effect.logWarning("Failed to end a restart load", { cause })),
   );
 
-  const runsHeldByCompactionRestart = Effect.fn("Orchestrator.runsHeldByCompactionRestart")(
-    function* (threadId: ThreadId, completed: OrchestrationV2Run) {
-      const request = Option.getOrUndefined(
-        yield* effectOutbox.get(
-          `effect:restart-continuation:${completed.restartContinuationOfRunId}`,
-        ),
-      )?.request;
-      const waiting =
-        request?.type === "provider-runtime.continue" ? (request.unheldQueuedRunIds ?? []) : [];
-      if (waiting.length === 0) return [];
-      const { messages, turnItems } = yield* projectionStore.getThreadRecords(
-        threadId,
-        ["messages", "turnItems"],
-        {
-          messageIds: [completed.userMessageId],
-          turnItemTypes: ["compaction"],
-          turnItemRunIds: [completed.id],
-        },
-      );
-      // Claude can complete the turn even when the compaction failed.
-      return messages.some(isCompactionCommandMessage) &&
-        turnItems.every((item) => item.status === "completed")
-        ? waiting
-        : [];
-    },
-  );
+  const runsHeldOnlyByRestart = Effect.fn("Orchestrator.runsHeldOnlyByRestart")(function* (
+    threadId: ThreadId,
+    completed: OrchestrationV2Run,
+  ) {
+    const request = Option.getOrUndefined(
+      yield* effectOutbox.get(
+        `effect:restart-continuation:${completed.restartContinuationOfRunId}`,
+      ),
+    )?.request;
+    const waiting =
+      request?.type === "provider-runtime.continue" ? (request.unheldQueuedRunIds ?? []) : [];
+    if (waiting.length === 0) return [];
+    // An update of Fox that ended the turn asks nobody to review what waited behind it.
+    if (request?.type === "provider-runtime.continue" && request.cause === "update") return waiting;
+    const { messages, turnItems } = yield* projectionStore.getThreadRecords(
+      threadId,
+      ["messages", "turnItems"],
+      {
+        messageIds: [completed.userMessageId],
+        turnItemTypes: ["compaction"],
+        turnItemRunIds: [completed.id],
+      },
+    );
+    // Claude can complete the turn even when the compaction failed.
+    return messages.some(isCompactionCommandMessage) &&
+      turnItems.every((item) => item.status === "completed")
+      ? waiting
+      : [];
+  });
 
   // A hold waits for a person to review what they queued. Nobody reviews messages from agents,
   // the server or scheduled tasks, so a later completed run releases those unless it was stopped.
-  // A retried compaction also releases the messages that only its restart held.
+  // A retried compaction, and a turn that an update ended, release what only the restart held.
   const releaseCompletedRunHolds = Effect.fn("Orchestrator.releaseCompletedRunHolds")(function* (
     threadId: ThreadId,
     completed: OrchestrationV2Run,
@@ -4673,7 +4676,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const heldByRestart =
       completed.restartContinuationOfRunId === undefined
         ? []
-        : yield* runsHeldByCompactionRestart(threadId, completed);
+        : yield* runsHeldOnlyByRestart(threadId, completed);
     const now = yield* DateTime.now;
     const released = held.filter(
       (run) => unattended.has(run.userMessageId) || heldByRestart.includes(run.id),

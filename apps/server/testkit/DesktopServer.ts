@@ -14,6 +14,7 @@ import {
 import {
   DESKTOP_HANDOFF_HEADER,
   DESKTOP_SERVICE_ACTIVITY_PATH,
+  type DesktopHandoffGap,
 } from "@t3tools/contracts/desktopBootstrap";
 import {
   ORCHESTRATION_PROTOCOL_HEADER,
@@ -135,9 +136,22 @@ export const connect = Effect.fn(function* (port: number) {
     ),
     (provider) => provider?.installed === true && provider.enabled,
   );
+  const takeGap = (gap: DesktopHandoffGap) =>
+    request(`${DESKTOP_SERVICE_ACTIVITY_PATH}?gap=${gap}`, {
+      method: "POST",
+      headers: { ...headers, [DESKTOP_HANDOFF_HEADER]: "update" },
+    }).pipe(
+      Effect.flatMap((response) =>
+        response.status === 204 ? Effect.succeed("free") : Effect.promise(() => response.text()),
+      ),
+    );
   return {
     client,
-    send: (threadId: ThreadId, text: string) =>
+    send: (
+      threadId: ThreadId,
+      text: string,
+      dispatch: "start_immediately" | "queue_after_active" = "start_immediately",
+    ) =>
       client["orchestration.dispatchCommand"]({
         type: "message.dispatch",
         createdBy: "user",
@@ -147,8 +161,10 @@ export const connect = Effect.fn(function* (port: number) {
         messageId: MessageId.make(uuid()),
         text,
         attachments: [],
-        deliveryIntent: "auto",
-        dispatchMode: { type: "start_immediately" },
+        dispatchMode: { type: dispatch },
+        ...(dispatch === "queue_after_active"
+          ? { explicitQueue: true as const }
+          : { deliveryIntent: "auto" as const }),
       }),
     createProject: (projectId: ProjectId, workspaceRoot: string) =>
       request("/api/projects/mutate", {
@@ -162,14 +178,8 @@ export const connect = Effect.fn(function* (port: number) {
           workspaceRoot,
         }),
       }),
-    takeGap: request(`${DESKTOP_SERVICE_ACTIVITY_PATH}?gap=hold`, {
-      method: "POST",
-      headers: { ...headers, [DESKTOP_HANDOFF_HEADER]: "update" },
-    }).pipe(
-      Effect.flatMap((response) =>
-        response.status === 204 ? Effect.succeed("free") : Effect.promise(() => response.text()),
-      ),
-    ),
+    takeGap: takeGap("hold"),
+    forceGap: takeGap("force"),
   };
 });
 

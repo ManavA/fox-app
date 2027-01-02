@@ -6,6 +6,7 @@ import { CommandId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@t3tools/contracts/desktopBootstrap";
 import {
   type OrchestrationV2ThreadProjection,
+  UPDATE_CONTINUED_SUMMARY,
   UPDATE_CLOSED_REQUEST_NOTICE,
   UPDATE_KEPT_QUESTION_NOTICE,
 } from "@t3tools/contracts/orchestrationV2";
@@ -17,6 +18,8 @@ import * as Effect from "effect/Effect";
 import { connect, makeHome, startServer, until, uuid } from "../testkit/DesktopServer.ts";
 
 const statuses = ({ runs }: OrchestrationV2ThreadProjection) => runs.map((run) => run.status);
+
+const ACTIVE = new Set(["queued", "preparing", "starting", "running", "waiting"]);
 
 // Windows has no clean stop signal, and the promise is the same there.
 const signals =
@@ -127,6 +130,60 @@ describe.concurrent("an update in the gap between turns", () => {
             ),
           ).toEqual([line]);
         }
+      }).pipe(Effect.scoped, Effect.provide(NetService.layer)),
+  );
+
+  it.live.each(signals)(
+    "goes on with a turn that a mandatory update ended with %s, and then with its queue",
+    (signal) =>
+      Effect.gen(function* () {
+        const { home, file } = yield* makeHome();
+        const port = yield* Effect.flatMap(NetService.NetService, (net) =>
+          net.reserveLoopbackPort("127.0.0.1"),
+        );
+        const projectId = ProjectId.make(uuid());
+        const threadId = ThreadId.make(uuid());
+        const before = yield* startServer(home, port);
+        yield* Effect.gen(function* () {
+          const { client, createProject, send, forceGap } = yield* connect(port);
+          const chat = client["orchestration.getThreadProjection"]({ threadId });
+          yield* createProject(projectId, file("project"));
+          yield* client["orchestration.launchThread"]({
+            commandId: CommandId.make(uuid()),
+            threadId,
+            projectId,
+            title: "Chat",
+            modelSelection: { instanceId: ProviderInstanceId.make("scripted"), model: "default" },
+            runtimeMode: "approval-required",
+            interactionMode: "default",
+            workspaceStrategy: { type: "root" },
+            initialMessage: { text: "say-A1 [work]", attachments: [] },
+          });
+          yield* until("the turn works", chat, (value) => statuses(value)[0] === "running");
+          yield* send(threadId, "say-A2", "queue_after_active");
+          expect(yield* forceGap).toBe("free");
+        }).pipe(Effect.scoped);
+        NodeFS.writeFileSync(file("runtime", DESKTOP_UPDATE_RESTART_MARKER_FILE), "");
+        yield* Effect.promise(() => before.stop(signal));
+
+        yield* startServer(home, port);
+        const { client } = yield* connect(port);
+        const after = yield* until(
+          "the chat goes on",
+          client["orchestration.getThreadProjection"]({ threadId }),
+          (value) =>
+            value.runs.length === 3 && !statuses(value).some((status) => ACTIVE.has(status)),
+        );
+        expect([...statuses(after)].sort()).toEqual(["cancelled", "completed", "completed"]);
+        expect(
+          after.turnItems.flatMap((item) => (item.type === "notification" ? [item.summary] : [])),
+        ).toEqual([UPDATE_CONTINUED_SUMMARY]);
+        const prompts = NodeFS.readFileSync(file("prompts"), "utf8");
+        expect(prompts.match(/say-A\d|Continue where you left off/g)).toEqual([
+          "say-A1",
+          "Continue where you left off",
+          "say-A2",
+        ]);
       }).pipe(Effect.scoped, Effect.provide(NetService.layer)),
   );
 });

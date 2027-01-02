@@ -3083,6 +3083,7 @@
   "8ca53b41d5b2fd34": ["O serviço do agente não responde. O Fox tenta de novo em ", ["minutes"], " min (", ["attempt"], " de ", ["attempts"], ")."],
   "f8f6f073d678ce29": "Checkpoint ignorado: mais de 256 MB de dados novos em uma pasta do projeto. As alterações dela neste turno não podem ser exibidas como diff, e voltar a conversa pode não restaurá-la. Para voltar a salvar checkpoints, adicione pastas grandes de build ou cache ao .gitignore.",
   "9485822e461ac159": "O Fox reiniciou e continuou.",
+  "ffcf71846295f308": "O Fox precisou ser atualizado. A conversa continua.",
   "f1de537c2e056822": "O Fox reiniciou e parou o trabalho em segundo plano",
   "0f36f7974f1c1240": "O agente terminou",
   "6b28d1cd916feee6": "Os dois agentes terminaram",

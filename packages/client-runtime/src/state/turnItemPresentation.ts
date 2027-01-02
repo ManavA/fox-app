@@ -6,6 +6,7 @@ import {
   RESTART_CONTINUED_SUMMARY,
   RESTART_CUT_NOTICE,
   RESTART_STOPPED_WORK_SUMMARY,
+  UPDATE_CONTINUED_SUMMARY,
 } from "@t3tools/contracts/orchestrationV2";
 
 import type { ThreadStructureTurnItem } from "./models.ts";
@@ -124,6 +125,7 @@ export function withOneLinePerRestart<Row extends OrchestrationV2ProjectedTurnIt
           RESTART_CONTINUED_SUMMARY,
           OLD_RESTART_CONTINUED_SUMMARY,
           RESTART_STOPPED_WORK_SUMMARY,
+          UPDATE_CONTINUED_SUMMARY,
         ].includes(after.item.summary);
       // Old notices are also on runs that offer nothing.
       if (wentOn || (after === undefined && next === row)) {

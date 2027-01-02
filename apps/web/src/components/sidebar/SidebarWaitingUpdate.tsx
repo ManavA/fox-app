@@ -46,6 +46,7 @@ export function SidebarWaitingUpdate() {
               waiting: server.waiting,
             }),
         };
+  if (schedule?.mandatory) return null;
   if (schedule && (schedule.required || schedule.countdownUntil !== undefined)) {
     return (
       <div className="mx-(--sidebar-row-content-inset) flex flex-wrap items-center gap-2 text-muted-foreground">

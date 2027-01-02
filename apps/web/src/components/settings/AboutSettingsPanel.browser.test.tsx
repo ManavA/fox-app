@@ -70,6 +70,34 @@ it("offers updates, automatic updates and beta versions, and the usage data guid
   expect(searchSettings("update track").map(({ id }) => id)).not.toContain("update-track");
 });
 
+it("says when an update becomes mandatory and then offers no postponing", async () => {
+  const offered: DesktopUpdateState = {
+    ...upToDate,
+    status: "downloaded",
+    availableVersion: "2.0.1",
+    downloadedVersion: "2.0.1",
+  };
+  for (const mandatory of [false, true]) {
+    stubUpdateBridge({ ...offered, schedule: mandatory ? { mandatory } : {} });
+    const { AboutSettingsPanel } = await import("./SettingsPanels");
+    await using screen = await render(
+      <RegistryProvider>
+        <AboutSettingsPanel />
+      </RegistryProvider>,
+    );
+    await expect
+      .element(
+        screen.getByText(
+          "You choose the time during the first day. After that, Fox installs the update by itself.",
+        ),
+      )
+      .toBeVisible();
+    await expect
+      .poll(() => screen.getByRole("button", { name: "Tonight" }).query() !== null)
+      .toBe(!mandatory);
+  }
+});
+
 it("names a new version on Linux and links its release, without an install", async () => {
   const openExternal = vi.fn(async () => true);
   stubUpdateBridge(

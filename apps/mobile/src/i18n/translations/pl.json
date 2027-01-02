@@ -3088,6 +3088,7 @@
   "8ca53b41d5b2fd34": ["Usługa agenta nie odpowiada. Fox spróbuje ponownie za ", ["minutes"], " min (", ["attempt"], " z ", ["attempts"], ")."],
   "f8f6f073d678ce29": "Pominięto checkpoint: ponad 256 MB nowych danych w folderze projektu. Jego zmian z tej tury nie można wyświetlić jako diff, a cofnięcie może go nie przywrócić. Aby znów zapisywać checkpointy, dodaj duże foldery kompilacji lub pamięci podręcznej do .gitignore.",
   "9485822e461ac159": "Fox uruchomił się ponownie i kontynuował.",
+  "ffcf71846295f308": "Fox musiał się zaktualizować. Czat trwa dalej.",
   "f1de537c2e056822": "Fox uruchomił się ponownie i zatrzymał pracę w tle",
   "0f36f7974f1c1240": "Agent skończył pracę",
   "6b28d1cd916feee6": "Obaj agenci skończyli pracę",

@@ -10,6 +10,7 @@ import {
   type OrchestrationV2TurnItem,
   RESTART_CONTINUED_SUMMARY,
   RESTART_STOPPED_WORK_SUMMARY,
+  UPDATE_CONTINUED_SUMMARY,
 } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -367,7 +368,9 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
                   ? "The agent runtime exited and stopped background work"
                   : note.settled
                     ? RESTART_STOPPED_WORK_SUMMARY
-                    : RESTART_CONTINUED_SUMMARY,
+                    : input.cause === "update"
+                      ? UPDATE_CONTINUED_SUMMARY
+                      : RESTART_CONTINUED_SUMMARY,
               detail: text,
             },
         attachments: [],

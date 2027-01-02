@@ -285,6 +285,12 @@ const DesktopUpdateScheduleSchema = Schema.Struct({
   requiredVersion: Schema.optionalKey(Schema.String),
   reason: Schema.optionalKey(Schema.String),
   belowMinimum: Schema.optionalKey(Schema.Boolean),
+  /** A day has passed since the first offer. Nobody can postpone the update any more. */
+  mandatory: Schema.optionalKey(Schema.Boolean),
+  /** When a mandatory update stops waiting for running work. */
+  endsWorkAt: Schema.optionalKey(Schema.Number),
+  /** The mandatory update downloads over a metered connection. */
+  metered: Schema.optionalKey(Schema.Boolean),
   blockers: Schema.optionalKey(Schema.Array(RunningWork)),
 });
 

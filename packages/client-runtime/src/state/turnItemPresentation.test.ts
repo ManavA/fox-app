@@ -91,6 +91,8 @@ describe("withOneLinePerRestart", () => {
     expect(lines(notice(old), went("Fox restarted and resumed this turn"))).toEqual([continued]);
     expect(lines(notice(oldQuit), went(continued))).toEqual([continued]);
     expect(lines(notice(cut), went(continued))).toEqual([continued]);
+    const updated = "Fox had to update. The chat goes on.";
+    expect(lines(notice(cut), went(updated))).toEqual([updated]);
   });
 
   it("leaves the last cut run to the offer below it and says it plainly afterwards", () => {

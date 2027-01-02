@@ -3079,6 +3079,7 @@
   "8ca53b41d5b2fd34": ["The agent's service does not answer. Fox tries again in ", ["minutes"], " min (", ["attempt"], " of ", ["attempts"], ")."],
   "f8f6f073d678ce29": "Checkpoint skipped: over 256 MB of new data in a project folder. Its changes in this turn can't be shown as a diff, and a rewind may not restore it. To save checkpoints again, add large build or cache folders to .gitignore.",
   "9485822e461ac159": "Fox restarted and continued.",
+  "ffcf71846295f308": "Fox had to update. The chat goes on.",
   "f1de537c2e056822": "Fox restarted and stopped background work",
   "0f36f7974f1c1240": "The agent has finished",
   "6b28d1cd916feee6": "Both agents have finished",

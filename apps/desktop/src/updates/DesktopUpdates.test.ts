@@ -545,68 +545,71 @@ describe("DesktopUpdates", () => {
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
 
-  it.effect("tries a failed download again after longer and longer waits, across restarts", () => {
-    let version = "1.2.4";
-    const harness = makeHarness({
-      platform: "win32",
-      checkForUpdates: Effect.sync(() => harness.emit("update-available", { version })),
-      downloadUpdate: Effect.fail(
-        new ElectronUpdater.ElectronUpdaterDownloadUpdateError({
-          channel: "latest",
-          cause: new Error("Invalid signature"),
-        }),
-      ),
-    });
-    const wake = (offer: string) =>
-      Effect.gen(function* () {
-        version = offer;
-        harness.emit("resume");
-        yield* TestClock.adjust("15 seconds");
+  it.effect(
+    "tries a failed download again after longer and longer waits, and every hour after the day",
+    () => {
+      let version = "1.2.4";
+      const harness = makeHarness({
+        platform: "win32",
+        checkForUpdates: Effect.sync(() => harness.emit("update-available", { version })),
+        downloadUpdate: Effect.fail(
+          new ElectronUpdater.ElectronUpdaterDownloadUpdateError({
+            channel: "latest",
+            cause: new Error("Invalid signature"),
+          }),
+        ),
       });
-    const startup = Effect.gen(function* () {
-      const updates = yield* DesktopUpdates.DesktopUpdates;
-      yield* updates.configure;
-      yield* TestClock.adjust("15 seconds");
-      assert.equal((yield* updates.getState).status, "available");
-      return updates;
-    });
-    return Effect.gen(function* () {
-      yield* Effect.scoped(
+      const wake = (offer: string) =>
         Effect.gen(function* () {
-          yield* startup;
-          yield* wake("1.2.4");
-          yield* wake("1.2.5");
-          yield* wake("1.2.4");
-          assert.equal(harness.checkCount(), 4);
-          assert.equal(harness.downloadCount(), 2);
-        }),
-      ).pipe(Effect.provide(harness.layer));
+          version = offer;
+          harness.emit("resume");
+          yield* TestClock.adjust("15 seconds");
+        });
+      const startup = Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        yield* TestClock.adjust("15 seconds");
+        assert.equal((yield* updates.getState).status, "available");
+        return updates;
+      });
+      return Effect.gen(function* () {
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* startup;
+            yield* wake("1.2.4");
+            yield* wake("1.2.5");
+            yield* wake("1.2.4");
+            assert.equal(harness.checkCount(), 4);
+            assert.equal(harness.downloadCount(), 2);
+          }),
+        ).pipe(Effect.provide(harness.layer));
 
-      // Rebuild the service with the same files, as on a relaunch.
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          const updates = yield* startup;
-          assert.equal(harness.downloadCount(), 2);
-          const waited: Array<number> = [];
-          let hours = 0;
-          while (harness.downloadCount() < 7) {
-            const before = harness.downloadCount();
-            yield* TestClock.adjust("1 hour");
-            hours += 1;
-            if (harness.downloadCount() === before) continue;
-            waited.push(hours);
-            hours = 0;
-          }
-          assert.deepEqual(waited, [1, 4, 16, 64, 72]);
-          assert.isTrue((yield* updates.getState).canRetry);
-          assert.isFalse((yield* updates.download).completed);
-          assert.equal(harness.downloadCount(), 8);
-          yield* wake("1.2.6");
-          assert.equal(harness.downloadCount(), 9);
-        }),
-      ).pipe(Effect.provide(harness.layer));
-    }).pipe(Effect.provide(TestClock.layer()));
-  });
+        // Rebuild the service with the same files, as on a relaunch.
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const updates = yield* startup;
+            assert.equal(harness.downloadCount(), 2);
+            const waited: Array<number> = [];
+            let hours = 0;
+            while (harness.downloadCount() < 7) {
+              const before = harness.downloadCount();
+              yield* TestClock.adjust("1 hour");
+              hours += 1;
+              if (harness.downloadCount() === before) continue;
+              waited.push(hours);
+              hours = 0;
+            }
+            assert.deepEqual(waited, [1, 4, 16, 3, 1]);
+            assert.isTrue((yield* updates.getState).canRetry);
+            assert.isFalse((yield* updates.download).completed);
+            assert.equal(harness.downloadCount(), 8);
+            yield* wake("1.2.6");
+            assert.equal(harness.downloadCount(), 9);
+          }),
+        ).pipe(Effect.provide(harness.layer));
+      }).pipe(Effect.provide(TestClock.layer()));
+    },
+  );
 
   it.effect("retries an interrupted transfer after an hour without installing", () => {
     const version = "1.2.4";

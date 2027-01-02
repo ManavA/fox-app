@@ -6,11 +6,21 @@ Fox checks when it starts, once an hour, after wake and when the network returns
 
 Under **Install updates automatically**, choose **When I am away** to install at a quiet moment after ten minutes without input. The last five of those minutes show as a countdown, which ends when you are back. Choose **When I quit** to install during a quit you confirm. Quiet updates can also run overnight while your computer is awake.
 
-When an update is offered, use **In 1 hour** or **Tonight** to give yourself more time. You can postpone for up to 24 hours after Fox first offers the update. Then a countdown gives you ten minutes to finish. If your computer slept or Fox was closed during that time, you get the whole ten minutes when you are back.
+You choose the time during the first day, with **In 1 hour** or **Tonight**. After that, Fox installs the update by itself.
 
-An automatic install never ends a running agent turn, an agent's command, a browser recording, the recording or run of a task you show Fox, the installation or update of an agent, an import of chats, a clone, a Git action such as a commit, push, pull or new pull request, or the script of a settled chat. Steps you have not saved hold it back too. Each of these holds it back for a day at most. During the first day it also waits for terminals in use. If the countdown ends while agents work, Fox takes the first gap between turns: new turns wait in their queues, a one minute countdown runs, and the turns start again after the update. A waiting message says "Runs after the update"; choose **Run now, update later** to start it at once. A chat that a running agent wrote to or waits for still starts. After two hours without a gap, waiting messages start by themselves, and Fox looks for a gap again five minutes later. The notice and About say what it waits for, such as "Waits for: Fix login, working for 40 min".
+## Updates after the first day
 
-After the day, these no longer hold an update back: an open terminal, a dev server, a watcher, a chat that waits for your answer, and a paused queue. The update stops programs in terminals. A question that waited for you stays open, and your answer starts the next turn. A request for approval is closed, and the agent can ask again when the chat goes on. The chat says so. A message queued behind either waits until you resume it.
+The day starts when Fox first offers you a newer version. A release that follows before you update does not start the day again. After the day, a notice says **Fox must update now**, with **What is new**, **Update now** and a countdown of ten minutes. If your computer slept or Fox was closed, you get the whole ten minutes when you are back. Your settings for automatic installation no longer hold the update back, and Fox downloads it on a metered connection too. The notice says so.
+
+If agents still work, or something else from the list below runs, Fox waits for the first gap for up to an hour after the day. Then it stops the work, installs, and the chats go on with a line that says why. Drafts, tabs, queued messages and the steps of a task you showed Fox are kept.
+
+Fox stays usable if the download or the installation fails. The notice says what went wrong, links to the release page, and Fox tries again by itself. Nothing is required while you are offline, for a release that was withdrawn, or for a version that failed to start twice. The rules of an administrator stay in force.
+
+## What an update waits for
+
+An automatic install never ends a running agent turn, an agent's command, a browser recording, the recording or run of a task you show Fox, the installation or update of an agent, an import of chats, a clone, a Git action such as a commit, push, pull or new pull request, or the script of a settled chat. Steps you have not saved hold it back too. Each of these holds it back for one hour after the first day at most. During the first day it also waits for terminals in use. If the countdown ends while agents work, Fox takes the first gap between turns: new turns wait in their queues, a one minute countdown runs, and the turns start again after the update. A waiting message says "Runs after the update"; choose **Run now, update later** to start it at once. A chat that a running agent wrote to or waits for still starts. After two hours without a gap, waiting messages start by themselves, and Fox looks for a gap again five minutes later. The notice and About say what it waits for, such as "Waits for: Fix login, working for 40 min".
+
+After the first day, these no longer hold an update back: an open terminal, a dev server, a watcher, a chat that waits for your answer, and a paused queue. The update stops programs in terminals. A question that waited for you stays open, and your answer starts the next turn. A request for approval is closed, and the agent can ask again when the chat goes on. The chat says so. A message queued behind either waits until you resume it.
 
 You can still read your chats when Fox is offline. On systems where a package manager owns Fox, install the update through that package manager.
 
@@ -18,7 +28,7 @@ Fox makes a recovery copy of the local database before installing and removes ag
 
 **Beta versions** gives you new versions early. It stays on if you have used a beta. Turn it off to wait for the next stable version. Fox never goes back to an older version.
 
-After a failed download, Fox retries after an hour. The wait grows on repeated failures, up to three days. **Check now** looks up the current release. If Fox asks you to move it to Applications, move the app there and open it again before updating.
+After a failed download, Fox retries after an hour. The wait grows on repeated failures, up to three days. After the first day, Fox tries every hour. **Check now** looks up the current release. If Fox asks you to move it to Applications, move the app there and open it again before updating.
 
 ## Managed installations
 
@@ -30,7 +40,7 @@ Beta 2 needs one manual update. Download the disk image from [Fox Releases](http
 
 ## Linux
 
-Fox does not update itself on Linux. It looks for a new version when it starts and every hour, and shows a button that opens the release page. Download the new AppImage or `.deb` there and replace your copy. Fox downloads and installs nothing by itself. Open **Settings**, then **About** and select **Check now** to check between scheduled checks.
+Fox does not update itself on Linux. It looks for a new version when it starts and every hour, and shows a button that opens the release page. Download the new AppImage or `.deb` there and replace your copy. Fox downloads and installs nothing by itself. A day after it found the version, a notice stays in the window until you have updated. You can hide it for an hour at a time. Open **Settings**, then **About** and select **Check now** to check between scheduled checks.
 
 A release without a Linux package is not announced. If an administrator set an update source for your computer, or your distribution packages Fox, update through them.
 
