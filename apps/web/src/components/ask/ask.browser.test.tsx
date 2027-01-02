@@ -140,6 +140,8 @@ it("opens code at its line, and keeps rows in place once the person moves", asyn
   using _environment = environment();
   await using _app = await open();
   await ask("where do we change the map");
+  // The list follows the field one drawing later.
+  await expect.element(rows().getByText("Totals off by a cent")).not.toBeInTheDocument();
   await expect.element(first()).toBeVisible();
   await userEvent.keyboard("{ArrowDown}");
   const before = rows()
