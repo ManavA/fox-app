@@ -1,3 +1,4 @@
+import { IssueTrackerKind } from "@t3tools/contracts/issue";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";
@@ -11,6 +12,7 @@ import {
   ENVIRONMENT_ID,
   type FakeDriver,
   installFakeEnvironment,
+  PROJECT_ID,
   threadWithHistory,
 } from "../../test/fakeEnvironment";
 import { openApp } from "../../test/openApp";
@@ -28,12 +30,38 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
 });
 
 const first = { ...threadWithHistory("first-chat", 1), title: "First chat" };
-const second = { ...threadWithHistory("second-chat", 1), title: "Second chat" };
+const second = {
+  ...threadWithHistory("second-chat", 1),
+  title: "Second chat",
+  issues: [
+    {
+      tracker: IssueTrackerKind.make("linear"),
+      host: "linear.app",
+      scope: "example",
+      key: "ABC-1",
+      projectId: PROJECT_ID,
+      url: "https://linear.app/example/issue/ABC-1",
+      source: "manual" as const,
+      linkedAt: "2026-01-01T00:00:00.000Z",
+      displayKey: "ABC-1",
+      title: "Login loops",
+    },
+  ],
+};
 const pathOf = (id: string) => `/${ENVIRONMENT_ID}/${id}`;
 
 async function open(start: string) {
   await page.viewport(1280, 800);
-  const environment = installFakeEnvironment([first, second], {});
+  const environment = installFakeEnvironment([first, second], {
+    repositoryIdentity: {
+      canonicalKey: "github.com/acme/app",
+      locator: {
+        source: "git-remote",
+        remoteName: "origin",
+        remoteUrl: "https://github.com/acme/app.git",
+      },
+    },
+  });
   await using made = new AsyncDisposableStack();
   made.defer(() => environment[Symbol.dispose]());
   const app = await openApp(start, () =>
@@ -52,7 +80,7 @@ async function open(start: string) {
     await vi.waitFor(() => expect(path().startsWith(to)).toBe(true));
   };
   const open = made.move();
-  return { path, go, [Symbol.asyncDispose]: () => open.disposeAsync() };
+  return { path, go, router: app.router, [Symbol.asyncDispose]: () => open.disposeAsync() };
 }
 
 const row = (id: string) =>
@@ -114,6 +142,59 @@ it("leaves the workflows with Esc", async () => {
   await app.go("/workflows");
   await userEvent.keyboard("{Escape}");
   await vi.waitFor(() => expect(app.path()).toBe(pathOf(first.id)));
+});
+
+it("leaves only the field when its own Esc takes the field away", async () => {
+  await using app = await open(pathOf(first.id));
+  await app.go("/workflows");
+  const field = document.createElement("input");
+  field.addEventListener("keydown", () => field.remove());
+  document.body.append(field);
+  field.focus();
+  let presses = 0;
+  const leftAt: number[] = [];
+  const stop = app.router.subscribe("onBeforeNavigate", () => leftAt.push(presses));
+  for (presses = 1; presses <= 2; presses++) await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(app.path()).toBe(pathOf(first.id)));
+  stop();
+  expect(leftAt).toEqual([2]);
+});
+
+it.each([
+  ["Pull requests", "/pull-requests"],
+  ["Issues", "/issues"],
+])("closes %s with its own entry", async (name, path) => {
+  await using app = await open(pathOf(first.id));
+  const entry = page.getByRole("button", { name, exact: true }).first();
+  await entry.click();
+  await vi.waitFor(() => expect(app.path()).toBe(path));
+  await entry.click();
+  await vi.waitFor(() => expect(app.path()).toBe(pathOf(first.id)));
+});
+
+it("leaves a half-written scheduled task with one click and keeps its text", async () => {
+  await using app = await open(pathOf(first.id));
+  await app.go("/scheduled-tasks");
+  const create = page.getByRole("button", { name: "New task" });
+  const prompt = page.getByRole("textbox", { name: "Prompt", exact: true });
+  await create.click();
+  await prompt.fill("Read the new issues");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(prompt).toHaveValue("Read the new issues");
+  await row(second.id).click();
+  await vi.waitFor(() => expect(app.path()).toBe(pathOf(second.id)));
+
+  await app.go("/scheduled-tasks");
+  await create.click();
+  await expect.element(prompt).toHaveValue("Read the new issues");
+  await page.getByRole("tab", { name: "First chat" }).click();
+  await vi.waitFor(() => expect(app.path()).toBe(pathOf(first.id)));
+
+  await app.go("/scheduled-tasks");
+  await create.click();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await create.click();
+  await expect.element(prompt).toHaveValue("");
 });
 
 it.each(["Usage", "Settings", "Scheduled tasks"])("closes %s with its own entry", async (name) => {

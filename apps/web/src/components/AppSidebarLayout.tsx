@@ -235,7 +235,8 @@ function registerUtilityPageEscapeCommand(router: AnyRouter): () => void {
         if (!isSidebarUtilityPage(pathname) || pathname.startsWith("/wrapped")) return;
         if (event.target instanceof Element && event.target.closest(OPEN_LAYER)) return;
         event.preventDefault();
-        const wasInField = isEditableFocused(document.activeElement);
+        // A field that closes on Escape is already gone here; the event still names it.
+        const wasInField = isEditableFocused(event.target) || isEditableFocused();
         const activeElement = document.activeElement;
         if (activeElement instanceof HTMLElement) activeElement.blur();
         if (wasInField) return;

@@ -21,6 +21,7 @@ import {
 } from "../../../test/fakeEnvironment";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { openApp } from "../../../test/openApp";
+import { act } from "../../../test/render";
 import {
   newChatPath,
   picturesOf,
@@ -253,6 +254,38 @@ it("a routine switched off and on again is the same, and the form says what it l
   await task.fill("");
   await expect.element(button("Make")).toBeDisabled();
   await expect.element(page.getByText("Write what the routine should do.")).toBeVisible();
+});
+
+it("a routine that is being written stays when the page is left", async () => {
+  await page.viewport(1280, 900);
+  using _environment = installFakeEnvironment([threadWithHistory("home", 1)], { bots: true });
+  using computer = botComputer({ bots: [sampleBot()], mayDecide: true });
+  await using app = await openApp("/bots?bot=bot:morning");
+  const leaveAndReturn = async () => {
+    await act(() => app.router.navigate({ href: `/${ENVIRONMENT_ID}/home` }));
+    await expect.element(page.getByText("Today: 4 of 4 routine runs")).not.toBeInTheDocument();
+    await act(() => app.router.navigate({ href: "/bots?bot=bot:morning" }));
+  };
+  const task = page.getByLabelText("What to do");
+  await button("Add").click();
+  await task.fill("Read the new issues");
+  await leaveAndReturn();
+  await expect.element(task).toHaveValue("Read the new issues");
+  await button("Cancel").click();
+  await button("Add").click();
+  await expect.element(task).toHaveValue("");
+  await button("Cancel").click();
+
+  await button("Edit").click();
+  await task.fill("Say what changed since Monday");
+  await leaveAndReturn();
+  await expect.element(task).toHaveValue("Say what changed since Monday");
+  computer.answerWith(() => sampleBot());
+  await page.getByRole("listitem").getByRole("button", { name: "Save", exact: true }).click();
+  await expect.element(button("Edit")).toBeVisible();
+  expect(computer.actions).toMatchObject([
+    { action: "save-routine", routine: { prompt: "Say what changed since Monday" } },
+  ]);
 });
 
 it("a note that comes or goes meanwhile leaves an open change as it is", async () => {

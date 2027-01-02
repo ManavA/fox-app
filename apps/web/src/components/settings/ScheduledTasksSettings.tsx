@@ -183,7 +183,10 @@ import { TraitsPicker } from "../chat/TraitsPicker";
 import { createModelSelection } from "@t3tools/shared/model";
 import { Badge } from "../ui/badge";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
+import { isEditableFocused } from "../../lib/editableFocus";
+import { usePageDraft } from "../../lib/pageDraft";
 import { cn } from "../../lib/utils";
+import { usePageArea } from "../usePageArea";
 import { Button } from "../ui/button";
 import {
   Combobox,
@@ -626,7 +629,7 @@ function ScheduledTasksList(target: {
       </SettingsSection>
       {editor ? (
         <ScheduledTaskEditorDialog
-          key={`${editor.environmentId}:${editor.task?.id ?? "new"}`}
+          key={`${editor.environmentId}:${editor.task?.id ?? "new"}:${editor.template?.title ?? ""}`}
           initialEnvironmentId={editor.environmentId}
           finalFocus={editor.finalFocus}
           task={editor.task}
@@ -1542,17 +1545,25 @@ function ScheduledTaskEditorDialog({
   readonly onClose: () => void;
 }) {
   const [saving, setSaving] = useState(false);
+  const area = usePageArea();
+  const popup = useRef<HTMLDivElement>(null);
   return (
     <Dialog
       open
-      // A stray click outside would discard the unsaved draft; Escape and Cancel still close it.
+      // The sidebar and the tabs stay in reach, and the draft waits for the person to come back.
+      modal={false}
       disablePointerDismissal
-      onOpenChange={(open) => {
-        if (!open && !saving) onClose();
+      onOpenChange={(open, { reason, event, cancel }) => {
+        if (open || saving) return;
+        if (reason === "escape-key" && isEditableFocused(event.target)) {
+          popup.current?.focus({ preventScroll: true });
+          return cancel();
+        }
+        onClose();
       }}
     >
       {/* The form owns the draft so a keystroke re-renders it, not the dialog chrome. */}
-      <DialogPopup className="max-w-xl" {...(finalFocus && { finalFocus })}>
+      <DialogPopup ref={popup} area={area} className="max-w-xl" {...(finalFocus && { finalFocus })}>
         <ScheduledTaskEditorForm
           initialEnvironmentId={initialEnvironmentId}
           task={task}
@@ -1733,6 +1744,12 @@ function ScheduledTaskDestination({
   );
 }
 
+interface TaskSession {
+  readonly task: ScheduledTask | null;
+  readonly base: DraftState;
+  readonly draft: DraftState;
+}
+
 function ScheduledTaskEditorForm({
   initialEnvironmentId,
   task,
@@ -1753,7 +1770,11 @@ function ScheduledTaskEditorForm({
   const gt = useGT();
   const { scope, connectedEnvironments } = useSettingsScope();
   const shownProject = useContext(CurrentProjectContext);
-  const [environmentId, setEnvironmentId] = useState(initialEnvironmentId);
+  const draftKey = `scheduled-task:${initialEnvironmentId}:${task?.id ?? "new"}:${template?.title ?? ""}`;
+  const [environmentId, setEnvironmentId] = usePageDraft(
+    `${draftKey}:environment`,
+    initialEnvironmentId,
+  );
   const environment = useEnvironment(environmentId);
   // Older servers reject one-time schedules, so offer Once only where it can save.
   const offersOnce =
@@ -1792,16 +1813,22 @@ function ScheduledTaskEditorForm({
   });
   const managedPolicy = useManagedPolicy(environmentId);
   const webhookDenial = managedCapabilityDenial(managedPolicy, "webhookTasks", messages);
-  const [session, setSession] = useState(() => {
-    const opened: DraftState = task
+  const [kept, keep] = usePageDraft<TaskSession | null>(draftKey, null);
+  const [opened, setOpened] = useState((): TaskSession => {
+    const draft: DraftState = task
       ? taskToDraft(task)
       : {
           ...EMPTY_DRAFT,
           ...template,
           projectId: defaultScheduledTaskProjectId(scopedProjects, scope, shownProject?.projectId),
         };
-    return { task, base: opened, draft: opened };
+    return { task, base: draft, draft };
   });
+  const session = kept ?? opened;
+  const forgetDraft = () => {
+    keep(null);
+    setEnvironmentId(initialEnvironmentId);
+  };
   const { base, draft } = session;
   // Choices that differ from the plain task stay in view when a saved task is opened.
   const [moreOpen, setMoreOpen] = useState(
@@ -1809,11 +1836,16 @@ function ScheduledTaskEditorForm({
       base.scheduleMode === "webhook" || base.gateScript !== "" || base.threadMode !== "new_thread",
   );
   const setDraft = (update: (current: DraftState) => DraftState) =>
-    setSession((current) => ({ ...current, draft: update(current.draft) }));
+    keep((current) => {
+      const from = current ?? opened;
+      return { ...from, draft: update(from.draft) };
+    });
   // Only a loaded list counts: while disconnected `liveTask` is the task as it was when opened.
   const updatedTask = tasksQuery.data?.tasks.find((entry) => entry.id === draft.editingId);
   if (updatedTask && updatedTask !== session.task) {
-    setSession({ task: updatedTask, ...rebaseTaskDraft(session, updatedTask) });
+    const rebased = { task: updatedTask, ...rebaseTaskDraft(session, updatedTask) };
+    if (kept === null) setOpened(rebased);
+    else keep(rebased);
   }
   // Pinned first. The chosen project stays listed after it is archived.
   const projects = scopedProjects
@@ -2049,6 +2081,7 @@ function ScheduledTaskEditorForm({
       }
       return;
     }
+    forgetDraft();
     onClose();
   };
 
@@ -2858,7 +2891,10 @@ function ScheduledTaskEditorForm({
             {runtimeModeDenial}
           </p>
         )}
-        <DialogClose render={<Button variant="outline" size="sm" disabled={saving} />}>
+        <DialogClose
+          onClick={forgetDraft}
+          render={<Button variant="outline" size="sm" disabled={saving} />}
+        >
           <T>Cancel</T>
         </DialogClose>
         <Button

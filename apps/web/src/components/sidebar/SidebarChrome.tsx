@@ -322,8 +322,8 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const leavePage = useLeavePage();
   const gt = useGT();
   const { isMobile, setOpenMobile } = useSidebarMobile();
-  const isOnUtilityPage = useLocation({
-    select: (location) => isSidebarUtilityPage(location.pathname),
+  const utilityPage = useLocation({
+    select: ({ pathname }) => (isSidebarUtilityPage(pathname) ? pathname : null),
   });
   const { count, first } = useAtomValue(mcpFailureNoticeAtom);
   const settingsLabel = gt`Settings`;
@@ -343,6 +343,13 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const pullRequestsSupported = usePullRequestsSupported() && hasRemote;
   const issuesSupported = useIssuesSupported() && hasRemote;
   const [hiddenEntries] = useHiddenNavigationEntries();
+  const showsPullRequests = pullRequestsSupported && !hiddenEntries.includes("pullRequests");
+  const showsIssues = issuesSupported && !hiddenEntries.includes("issues");
+  // A page whose entry stands in this row is left by that entry; the others need a way back.
+  const needsBack =
+    utilityPage !== null &&
+    !(showsPullRequests && utilityPage.startsWith("/pull-requests")) &&
+    !(showsIssues && utilityPage.startsWith("/issues"));
   const closeMobileSidebar = () => {
     if (isMobile) {
       setOpenMobile(false);
@@ -350,6 +357,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   };
   const handlePullRequestsClick = () => {
     closeMobileSidebar();
+    if (leavePage("/pull-requests")) return;
     void navigate({
       to: "/pull-requests",
       search: readPullRequestListPreferences(),
@@ -357,6 +365,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   };
   const handleIssuesClick = () => {
     closeMobileSidebar();
+    if (leavePage("/issues")) return;
     void navigate({ to: "/issues", search: readIssueListPreferences() });
   };
   const handleSettingsClick = () => {
@@ -392,7 +401,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   return (
     // Keep room for undo and updates at the minimum sidebar width.
     <SidebarMenu className="flex-row items-center app-terminal-look:flex-wrap @max-[14.5rem]:has-[[data-host-pressure]]:[&_[data-size=icon]]:max-w-6">
-      {isOnUtilityPage ? (
+      {needsBack ? (
         <SidebarMenuItem className="min-w-0 flex-1">
           <SidebarMenuButton onClick={handleBackClick}>
             <ArrowLeftIcon />
@@ -422,7 +431,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               onClick={() => togglePage("/memory")}
             />
           ) : null}
-          {pullRequestsSupported && !hiddenEntries.includes("pullRequests") ? (
+          {showsPullRequests ? (
             <SidebarUtilityItem
               icon={<PullRequestGlyph.pullRequest />}
               label={gt`Pull requests`}
@@ -430,7 +439,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               onClick={handlePullRequestsClick}
             />
           ) : null}
-          {issuesSupported && !hiddenEntries.includes("issues") ? (
+          {showsIssues ? (
             <SidebarUtilityItem
               icon={<IssueGlyph.issue />}
               label={gt({ context: "sidebar link to the list of issues" })`Issues`}

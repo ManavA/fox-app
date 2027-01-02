@@ -254,7 +254,7 @@ export function useLeavePage() {
   return (path: string, isSame: (search: Record<string, unknown>) => boolean = () => true) => {
     const { pathname, search } = router.state.location;
     if ((pathname !== path && !pathname.startsWith(`${path}/`)) || !isSame(search)) return false;
-    void closeAppModal(router);
+    void (isSidebarUtilityPage(pathname) ? navigateToMainApp(router) : closeAppModal(router));
     return true;
   };
 }

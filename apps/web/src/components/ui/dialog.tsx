@@ -146,8 +146,11 @@ function DialogPopup({
   bottomStickOnMobile = true,
   variant = "default",
   mediaControlsPlacement = "outside",
+  area,
   ...props
 }: DialogPrimitive.Popup.Props & {
+  /** The part of the window the dialog covers. With `modal={false}` the rest can be clicked. */
+  area?: { left: number; top: number; right: number; bottom: number } | undefined;
   showCloseButton?: boolean;
   closeButtonSize?: ButtonSize;
   bottomStickOnMobile?: boolean;
@@ -198,12 +201,25 @@ function DialogPopup({
       </DialogPrimitive.Popup>
     ),
   });
+  const place =
+    area === undefined
+      ? undefined
+      : {
+          left: area.left,
+          top: area.top,
+          width: area.right - area.left,
+          height: area.bottom - area.top,
+        };
   // macOS has no CSS window-controls overlay, so use the platform titlebar height.
   const nativeTitlebarHeight = useNativeTitlebarHeight();
   return (
     <DialogPortal>
       {/* Media opens from inside other overlays (a composer chip, a popover), so it sits above them. */}
-      <DialogBackdrop className={variant === "media" ? "z-[60]" : undefined} variant={variant} />
+      <DialogBackdrop
+        className={variant === "media" ? "z-[60]" : undefined}
+        style={place}
+        variant={variant}
+      />
       <DialogViewport
         className={cn(
           bottomStickOnMobile && "max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-12",
@@ -216,7 +232,7 @@ function DialogPopup({
         style={
           variant === "media"
             ? ({ "--media-dialog-titlebar-height": `${nativeTitlebarHeight}px` } as CSSProperties)
-            : undefined
+            : place
         }
       >
         {variant === "media" && mediaControlsPlacement === "inside" && nativeTitlebarHeight > 0 && (

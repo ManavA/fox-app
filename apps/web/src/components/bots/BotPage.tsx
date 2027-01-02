@@ -12,7 +12,7 @@ import {
 } from "@t3tools/contracts/bots";
 import { formatTokens, formatUsd } from "@t3tools/shared/usageFormat";
 import { part, plural, T, useGT, useLocale, useMessages, Var } from "gt-react";
-import { useId, useState } from "react";
+import { useId } from "react";
 
 import { requestConfirmDialog } from "../../confirmDialog";
 import { useClientSettings } from "../../hooks/useSettings";
@@ -124,7 +124,12 @@ export function BotPage({
           <BotProblem error={error} />
         </div>
       </header>
-      <Routines environmentId={environmentId} bot={bot} mayDecide={mayDecide} />
+      <Routines
+        key={`routines:${botId}`}
+        environmentId={environmentId}
+        bot={bot}
+        mayDecide={mayDecide}
+      />
       <Usage bot={bot} />
       <BotNotes environmentId={environmentId} bot={bot} mayDecide={mayDecide} titled />
       <Settings key={botId} bot={bot} environmentId={environmentId} mayDecide={mayDecide} />
@@ -175,18 +180,26 @@ function Routines({
 }) {
   const gt = useGT();
   const { busy, error, run } = useBotAction(environmentId);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = usePageDraft<BotRoutineDraft | null>(
+    `bot-routine-new:${environmentId}:${bot.botId}`,
+    null,
+  );
   return (
     <section className="space-y-3">
       <div className="flex items-center justify-between gap-2">
         <Title>{gt({ context: "work a Bot repeats" })`Routines`}</Title>
-        {adding ? null : (
-          <Button size="sm" variant="outline" disabled={!mayDecide} onClick={() => setAdding(true)}>
+        {adding !== null ? null : (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!mayDecide}
+            onClick={() => setAdding(NEW_ROUTINE)}
+          >
             <T context="verb, adds a routine">Add</T>
           </Button>
         )}
       </div>
-      {bot.routines.length === 0 && !adding ? (
+      {bot.routines.length === 0 && adding === null ? (
         <p className="text-sm text-muted-foreground">
           <T>None yet. It works when you write to it.</T>
         </p>
@@ -204,14 +217,15 @@ function Routines({
           />
         ))}
       </ul>
-      {adding ? (
+      {adding !== null ? (
         <RoutineForm
-          routine={NEW_ROUTINE}
+          routine={adding}
           busy={busy}
-          onCancel={() => setAdding(false)}
+          onChange={setAdding}
+          onCancel={() => setAdding(null)}
           onSave={async (routine) => {
             const saved = await run({ action: "save-routine", botId: bot.botId, routine });
-            if (saved !== null) setAdding(false);
+            if (saved !== null) setAdding(null);
           }}
         />
       ) : null}
@@ -221,17 +235,18 @@ function Routines({
 }
 
 function RoutineForm({
-  routine: start,
+  routine,
   busy,
+  onChange,
   onSave,
   onCancel,
 }: {
   readonly routine: BotRoutineDraft;
   readonly busy: boolean;
+  readonly onChange: (routine: BotRoutineDraft) => void;
   readonly onSave: (routine: BotRoutineDraft) => Promise<void>;
   readonly onCancel: () => void;
 }) {
-  const [routine, setRoutine] = useState(start);
   const lack = useRoutineLack()(routine);
   return (
     <form
@@ -241,7 +256,7 @@ function RoutineForm({
         void onSave({ ...routine, title: routine.title.trim(), prompt: routine.prompt.trim() });
       }}
     >
-      <RoutineFields routine={routine} onChange={setRoutine} />
+      <RoutineFields routine={routine} onChange={onChange} />
       <div className="flex flex-wrap gap-2">
         <Button type="submit" size="sm" disabled={busy || lack !== null}>
           <T>Save</T>
@@ -295,8 +310,11 @@ function Routine({
   const titleId = useId();
   const whenText = useWhenText();
   const openChat = useOpenBotChat();
-  const [editing, setEditing] = useState(false);
   const { taskId, title, enabled, threadId, last, nextRunAt } = routine;
+  const [editing, setEditing] = usePageDraft<BotRoutineDraft | null>(
+    `bot-routine:${environmentId}:${botId}:${taskId}`,
+    null,
+  );
   const act = (action: Extract<BotAction, { taskId: unknown; routine?: never }>["action"]) =>
     void run({ action, botId, taskId } as BotAction);
   const remove = async () => {
@@ -306,16 +324,17 @@ function Routine({
     });
     if (sure === true) await run({ action: "delete-routine", botId, taskId });
   };
-  if (editing) {
+  if (editing !== null) {
     return (
       <li>
         <RoutineForm
-          routine={{ title, prompt: routine.prompt, when: routine.when }}
+          routine={editing}
           busy={busy}
-          onCancel={() => setEditing(false)}
+          onChange={setEditing}
+          onCancel={() => setEditing(null)}
           onSave={async (next) => {
             const saved = await run({ action: "save-routine", botId, taskId, routine: next });
-            if (saved !== null) setEditing(false);
+            if (saved !== null) setEditing(null);
           }}
         />
       </li>
@@ -384,7 +403,7 @@ function Routine({
           size="xs"
           variant="ghost"
           disabled={busy || !mayDecide}
-          onClick={() => setEditing(true)}
+          onClick={() => setEditing({ title, prompt: routine.prompt, when: routine.when })}
         >
           <T>Edit</T>
         </Button>

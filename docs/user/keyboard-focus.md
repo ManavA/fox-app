@@ -19,7 +19,7 @@ In a web browser, plain `F6` may focus the browser toolbar. Use `mod+F6` and `mo
 
 ## Leave a page
 
-Usage, Settings, Scheduled tasks, Memory, Bots, Pull requests and Issues open from the sidebar. Click a tab, a chat or **New chat** to leave such a page, or press `Esc`. In a text field, the first `Esc` leaves the field and the second one the page. In **Memory** and **Make a Bot**, your text is still there when you come back. Usage, Settings and Scheduled tasks also close with the button that opened them.
+Usage, Settings, Scheduled tasks, Memory, Bots, Pull requests and Issues open from the sidebar. Click a tab, a chat or **New chat** to leave such a page, or press `Esc`. In a text field, the first `Esc` leaves the field and the second one the page. In **Memory**, **Make a Bot**, a Bot's routine and a scheduled task, your text is still there when you come back; **Cancel** discards it. Usage, Settings, Scheduled tasks, Pull requests and Issues also close with the button that opened them.
 
 ## Focus behavior
 
