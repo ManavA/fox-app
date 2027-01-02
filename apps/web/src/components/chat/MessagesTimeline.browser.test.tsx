@@ -75,6 +75,7 @@ import { collectThreadFindRanges } from "./threadFindHighlights";
 import { setChatDetail } from "../../chatDetailStore";
 import { __setClientSettingsForTests, persistClientSettingsPatch } from "../../hooks/useSettings";
 import { rememberTimelinePosition } from "./timelineScrollAnchoring";
+import type { TimelineViewport } from "./timelineViewport";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 
 const EVERY_STEP = { ...DEFAULT_CLIENT_SETTINGS, chatDetail: "normal" as const };
@@ -2061,6 +2062,50 @@ describe("MessagesTimeline messages", () => {
     await screen.rerender(timeline(entries, "env:seen"));
     await expect.element(page.getByText("Latest question.")).toBeInTheDocument();
     expect(line.query()).toBeNull();
+  });
+
+  it("keeps a short new answer above a message box that grows over the end", async () => {
+    const props = baseProps();
+    const at = (id: string, minute: number, role: "user" | "assistant", text: string): Entry => {
+      const createdAt = `2026-03-17T19:${minute}:00.000Z`;
+      return { ...message(text, { role, createdAt }, id), createdAt };
+    };
+    const entries = [
+      at("question", 10, "user", "Short question."),
+      at("answer", 20, "assistant", `First new words.\n\n${"More.\n\n".repeat(4)}Last new words.`),
+    ];
+    const onNavigate = vi.fn();
+    const onViewportAttach = (viewport: TimelineViewport) => viewport.subscribe(onNavigate);
+    const timeline = (contentInsetEndAdjustment: number) => (
+      <MessagesTimeline
+        {...props}
+        onViewportAttach={onViewportAttach}
+        contentInsetEndAdjustment={contentInsetEndAdjustment}
+        lastReadAt="2026-03-17T19:12:00.000Z"
+        timelineEntries={entries}
+      />
+    );
+    await using screen = await renderElement(timeline(80));
+    const viewport = props.listRef.current!.getScrollableNode()!;
+    const last = page.getByText("Last new words.");
+    await expect.element(page.getByRole("separator", { name: "New" })).toBeVisible();
+    await vi.waitFor(() =>
+      expect(onNavigate).toHaveBeenCalledWith({ source: "command", releasesFollow: true }),
+    );
+    const top = last.element().getBoundingClientRect().top;
+    const grown = viewport.clientHeight - 120;
+
+    await screen.rerender(timeline(grown));
+    await vi.waitFor(() =>
+      expect(last.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        viewport.getBoundingClientRect().bottom - grown,
+      ),
+    );
+
+    await screen.rerender(timeline(80));
+    await vi.waitFor(() =>
+      expect(Math.abs(last.element().getBoundingClientRect().top - top)).toBeLessThanOrEqual(1),
+    );
   });
 
   it.each([
