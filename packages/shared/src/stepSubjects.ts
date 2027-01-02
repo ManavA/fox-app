@@ -2,6 +2,7 @@ import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2
 
 import { hostOf } from "./computerActions.ts";
 import { resolveT3McpToolId } from "./t3McpToolPresentation.ts";
+import { calledTool, withMore } from "./toolScript.ts";
 
 const MAX_DETAIL = 60;
 
@@ -50,6 +51,11 @@ export function foxToolSubject(
   toolName: string | null | undefined,
   given: unknown,
 ): string | undefined {
+  const { call, more } = calledTool({ toolName, input: given });
+  return withMore(subjectOf(call.toolName, call.input), more);
+}
+
+function subjectOf(toolName: string | null | undefined, given: unknown): string | undefined {
   const input = asRecord(given);
   const tool = resolveT3McpToolId(toolName);
   if (input === undefined || tool === null) return undefined;
@@ -114,8 +120,10 @@ const SUBJECT_KEYS = ["q", "query", "target", "path", "name", "title"];
 
 /** "foxdb: fox find · parseRow" for a tool of a connected server. Addresses show only their host. */
 export function connectedToolWords(
-  item: Extract<OrchestrationV2TurnItem, { readonly type: "dynamic_tool" }>,
+  given: Extract<OrchestrationV2TurnItem, { readonly type: "dynamic_tool" }>,
 ): string | undefined {
+  const { call: item, more } = calledTool(given);
+  if (item !== given && resolveT3McpToolId(item.toolName)) return undefined;
   const wire = item.toolName ?? "";
   const [, mcpServer] = /^mcp__(.+?)__.+$/u.exec(wire) ?? [];
   const dotted = /^([\w-]+)\.[\w-]+$/u.exec(wire)?.[1];
@@ -130,5 +138,5 @@ export function connectedToolWords(
       .map((value) => (/^https?:\/\//iu.test(String(value)) ? hostOf(value) : shortLine(value)))
       .find((text) => text !== undefined) ?? hostOf(input?.url);
   const name = `${server}: ${plainToolName(wire)}`;
-  return subject === undefined ? name : `${name} · ${subject}`;
+  return withMore(subject === undefined ? name : `${name} · ${subject}`, more);
 }

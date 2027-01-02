@@ -8,10 +8,12 @@ import {
   type ComputerAction,
   type ComputerPlace,
 } from "@t3tools/shared/computerActions";
+import { COMPUTER_WAYS } from "@t3tools/shared/computerSteps";
 import { computerStepWords } from "@t3tools/shared/computerStepsCopy";
 import { approvalRequestLabel } from "./requestLabel.ts";
 import { asRecord, shortLine } from "@t3tools/shared/stepSubjects";
 import { fileChangeOperation } from "@t3tools/shared/toolActivity";
+import { calledTool } from "@t3tools/shared/toolScript";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
@@ -158,6 +160,13 @@ function ownToolWords(
             resolve,
           );
     }
+    case "execute":
+      return withOutcome(
+        status,
+        resolve(msg("Ran a script")),
+        resolve(msg("Running a script")),
+        resolve,
+      );
     case "TaskStop":
       return withOutcome(
         status,
@@ -201,8 +210,10 @@ export function itemWords(
         ? resolve(msg("Created chat"))
         : resolve(msg`Created chat: ${{ title }}`);
     }
-    case "dynamic_tool":
-      return ownToolWords(item.toolName, asRecord(item.input) ?? {}, status, resolve);
+    case "dynamic_tool": {
+      const { call } = calledTool(item);
+      return ownToolWords(call.toolName, asRecord(call.input) ?? {}, status, resolve);
+    }
     default:
       return undefined;
   }
@@ -231,6 +242,8 @@ export function activityStepWords(
         : resolve(msg`Searching for ${{ query: text }} in ${{ folder: where }}`);
     case "skill":
       return text === undefined ? undefined : resolve(msg`Skill: ${{ name: text }}`);
+    case "script":
+      return resolve(msg("Running a script"));
     case "tool":
       return text;
     case "computer": {
@@ -251,6 +264,7 @@ export function activityStepWords(
           ];
         },
       );
+      const way = COMPUTER_WAYS.find((name) => name === step.way);
       const place: ComputerPlace | undefined =
         where === undefined ? undefined : { kind: "app", name: where };
       return computerStepWords(
@@ -259,6 +273,7 @@ export function activityStepWords(
           places: place === undefined ? [] : [place],
           ...(place === undefined ? {} : { place }),
           ...(text === undefined ? {} : { title: text }),
+          ...(way === undefined ? {} : { way }),
         },
         "inProgress",
         resolve,

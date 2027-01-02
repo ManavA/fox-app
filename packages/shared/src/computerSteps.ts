@@ -13,17 +13,32 @@ import {
   type ComputerPlace,
   type ComputerVariables,
 } from "./computerActions.ts";
-import { readComputerCode, type ReadComputerCode } from "./computerCode.ts";
+import {
+  isTypingStep,
+  isTypingTool,
+  readComputerCode,
+  typedValues,
+  TYPED_FIELDS,
+  TYPING_LISTS,
+  type ReadComputerCode,
+} from "./computerCode.ts";
+import { isToolScript, toolScriptCalls } from "./toolScript.ts";
 
 type ToolItem = Extract<OrchestrationV2TurnItem, { readonly type: "dynamic_tool" }>;
 export type ComputerToolCall = Pick<
   ToolItem,
   "toolName" | "input" | "title" | "toolSurface" | "toolIcon" | "toolSource"
-> & { readonly output?: unknown };
+> & { readonly output?: unknown; readonly status?: string };
+
+/** How an agent reaches a page or an app. Background control of an app has no name of its own. */
+export const COMPUTER_WAYS = ["myChrome", "foxBrowser", "mouse"] as const;
+export type ComputerWay = (typeof COMPUTER_WAYS)[number];
 
 /** What a step on the computer or in a browser did, without words, so every client can say it. */
 export interface ComputerStep {
   readonly title?: string;
+  /** Set only on the first step of its way, so a chat does not repeat it. */
+  readonly way?: ComputerWay;
   readonly actions: ReadonlyArray<ComputerAction>;
   readonly place?: ComputerPlace;
   readonly places: ReadonlyArray<ComputerPlace>;
@@ -33,6 +48,10 @@ export interface StepContext {
   readonly runId: string | null;
   readonly app?: ComputerPlace;
   readonly site?: ComputerPlace;
+  /** The browser of the current tab and of each known tab, and the way the last step used. */
+  readonly browser?: ComputerWay;
+  readonly tabs?: ReadonlyMap<string, ComputerWay>;
+  readonly way?: ComputerWay | "background";
   readonly variables: ComputerVariables;
   readonly typed: ReadonlyArray<string>;
 }
@@ -160,6 +179,107 @@ function namedPlace(call: ComputerToolCall): ComputerPlace | undefined {
   return name === undefined ? undefined : { kind: "app", name };
 }
 
+const MY_CHROME = /^my[- ]chrome$/iu;
+
+/** A tab keeps its browser, and preview_open goes on in the tab that is open. */
+function openedBrowser(
+  input: Readonly<Record<string, unknown>>,
+  before: ComputerWay | undefined,
+): ComputerWay {
+  const profile = input.profileId;
+  if (typeof profile === "string") return MY_CHROME.test(profile) ? "myChrome" : "foxBrowser";
+  return input.reuseExistingTab === false ? "foxBrowser" : (before ?? "foxBrowser");
+}
+
+interface OpenTabs {
+  readonly current: string | undefined;
+  readonly tabs: ReadonlyMap<string, ComputerWay>;
+}
+
+/** The tabs that a browser result lists, when it is at hand. */
+function openTabs(output: unknown, depth = 0): OpenTabs | undefined {
+  if (depth > 4) return undefined;
+  if (typeof output === "string") {
+    if (!output.startsWith("{")) return undefined;
+    try {
+      return openTabs(JSON.parse(output), depth + 1);
+    } catch {
+      return undefined;
+    }
+  }
+  if (Array.isArray(output)) {
+    for (const block of output) {
+      const found = openTabs(asRecord(block)?.text, depth + 1);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
+  const record = asRecord(output);
+  if (record === undefined) return undefined;
+  if (!Array.isArray(record.tabs))
+    return openTabs(record.structuredContent ?? record.content, depth + 1);
+  return {
+    current: typeof record.tabId === "string" ? record.tabId : undefined,
+    tabs: new Map(
+      record.tabs.flatMap((value) => {
+        const tab = asRecord(value);
+        return typeof tab?.tabId === "string"
+          ? [[tab.tabId, tab.profileId === "my-chrome" ? "myChrome" : "foxBrowser"] as const]
+          : [];
+      }),
+    ),
+  };
+}
+
+/** The helper names the steps for which it had to bring the app to the front itself. */
+function usedForeground(output: unknown): boolean {
+  if (typeof output === "string") return output.includes("used_foreground");
+  if (Array.isArray(output)) return output.some(usedForeground);
+  const record = asRecord(output);
+  return (
+    record !== undefined &&
+    ("used_foreground" in record ||
+      usedForeground(record.text) ||
+      usedForeground(record.structuredContent) ||
+      usedForeground(record.content))
+  );
+}
+
+function wayOf(
+  tool: string | null | undefined,
+  input: Readonly<Record<string, unknown>>,
+  output: unknown,
+  before: StepContext,
+): Pick<StepContext, "browser" | "tabs" | "way"> {
+  if (tool?.startsWith("preview_")) {
+    const listed = openTabs(output);
+    const tabs = listed?.tabs ?? before.tabs;
+    const named = typeof input.tabId === "string" ? input.tabId : undefined;
+    const current = named ?? listed?.current;
+    const known = current === undefined ? undefined : tabs?.get(current);
+    // A named tab that no result has listed can be in either browser.
+    const guess =
+      named !== undefined
+        ? undefined
+        : tool === "preview_open"
+          ? openedBrowser(input, before.browser)
+          : before.browser;
+    const browser = known ?? guess;
+    return {
+      ...(tabs === undefined ? {} : { tabs }),
+      ...(browser === undefined ? {} : { browser, way: browser }),
+    };
+  }
+  if (!tool?.startsWith("computer_")) return {};
+  const steps = Array.isArray(input.steps) ? input.steps : [];
+  return {
+    way:
+      steps.some((step) => asRecord(step)?.foreground === true) || usedForeground(output)
+        ? "mouse"
+        : "background",
+  };
+}
+
 function readStep(
   call: ComputerToolCall,
   before: StepContext,
@@ -174,21 +294,37 @@ function readStep(
     (call.toolSource?.kind === "integration" ? undefined : call.toolSource?.kind);
   let browser = surface === "browser";
   let title: string | undefined;
-  const calls =
-    toolId === undefined || toolId === null ? undefined : structuredCalls(toolId, input);
-  if (calls !== undefined) {
-    browser = toolId!.startsWith("preview_");
-    const app = browser ? undefined : appNameOf(input.app);
-    const result = readCalls(calls, app === undefined ? undefined : { kind: "app", name: app });
+  const script = toolScriptCalls(call.toolName, call.input);
+  const foxCalls = (script ?? [{ toolName: call.toolName, input }]).flatMap((one) => {
+    const id = resolveT3McpToolId(one.toolName);
+    const calls = id ? structuredCalls(id, one.input) : undefined;
+    return calls === undefined ? [] : [{ id: id!, input: one.input, calls }];
+  });
+  if (foxCalls.length > 0) {
+    const actions: ComputerAction[] = [];
+    const typed: string[] = [];
+    let place: ComputerPlace | undefined;
+    for (const [index, one] of foxCalls.entries()) {
+      const inBrowser = one.id.startsWith("preview_");
+      if (index === 0 || inBrowser !== browser) place = undefined;
+      browser = inBrowser;
+      const app = browser ? undefined : appNameOf(one.input.app);
+      const result = readCalls(one.calls, app === undefined ? place : { kind: "app", name: app });
+      actions.push(...result.actions);
+      typed.push(...result.typed);
+      place = result.place;
+    }
     const ended = browser ? undefined : resultApp(call.output);
-    const last = ended === undefined ? result.place : ({ kind: "app", name: ended } as const);
+    const last = ended === undefined ? place : ({ kind: "app", name: ended } as const);
     read = {
-      ...result,
-      actions: result.actions.map((action) =>
+      typed,
+      actions: actions.map((action) =>
         action.place === undefined && last !== undefined ? { ...action, place: last } : action,
       ),
       places: last === undefined ? [] : [last],
     };
+  } else if (script !== undefined) {
+    return undefined;
   } else if (isJavaScriptReplTool(call.toolName)) {
     if (surface === undefined && dynamicToolSurface(call.toolName, input) === undefined) {
       return undefined;
@@ -232,8 +368,12 @@ function readStep(
   const places = used.length > 0 ? used : fallback === undefined ? [] : [fallback];
   const last = places.at(-1);
   const variables = read.variables ?? before.variables;
+  const way = wayOf(toolId, input, call.output, before);
   return {
     step: {
+      ...(way.way === undefined || way.way === "background" || way.way === before.way
+        ? {}
+        : { way: way.way }),
       ...(title === undefined || hidden.has(title) ? {} : { title }),
       actions,
       places,
@@ -241,6 +381,7 @@ function readStep(
     },
     after: {
       ...before,
+      ...(call.status === "failed" ? {} : way),
       variables,
       typed: [...before.typed, ...read.typed].slice(-MAX_TYPED),
       ...(last === undefined ? {} : last.kind === "app" ? { app: last } : { site: last }),
@@ -262,7 +403,14 @@ function stepAfter(item: ToolItem, before: StepContext): KnownStep {
   const start =
     before.runId === item.runId
       ? before
-      : { runId: item.runId, variables: before.variables, typed: before.typed };
+      : {
+          runId: item.runId,
+          variables: before.variables,
+          typed: before.typed,
+          // The tabs stay open between runs.
+          ...(before.browser === undefined ? {} : { browser: before.browser }),
+          ...(before.tabs === undefined ? {} : { tabs: before.tabs }),
+        };
   const read = readStep(item, start);
   const next = { before, step: read?.step, after: read?.after ?? before };
   knownSteps.set(item, next);
@@ -311,8 +459,10 @@ const typedNote = (count: number) => `[${count} characters]`;
 export function withoutTypedInput(toolName: string | null | undefined, input: unknown): unknown {
   const record = asRecord(input);
   if (record === undefined) return input;
-  if (isJavaScriptReplTool(toolName) && typeof record.code === "string") {
-    const { spans, typed } = readComputerCode(record.code);
+  const isScript = isToolScript(toolName);
+  if ((isScript || isJavaScriptReplTool(toolName)) && typeof record.code === "string") {
+    const { spans, ...read } = readComputerCode(record.code, undefined, isScript);
+    const typed = [...read.typed, ...read.perhapsTyped];
     if (spans.length === 0 && typed.length === 0) return input;
     let code = "";
     let done = 0;
@@ -325,32 +475,36 @@ export function withoutTypedInput(toolName: string | null | undefined, input: un
     const title = typeof record.title === "string" ? withoutTypedOutput(record.title, typed) : null;
     return { ...record, code, ...(title === null ? {} : { title }) };
   }
-  if (
-    !/(?:^|[._])(?:type|type_text|set_value|fill|preview_act|computer_act)$/iu.test(toolName ?? "")
-  ) {
-    return input;
-  }
+  if (!isTypingTool(toolName)) return input;
   const hide = (value: unknown): unknown => {
     const part = asRecord(value);
-    if (part === undefined) return value;
-    const verb = part.do ?? part.action;
-    if (typeof verb === "string" && !["type", "set", "fill"].includes(verb)) return value;
+    if (part === undefined || !isTypingStep(part)) return value;
     const shown = { ...part };
-    for (const key of ["text", "value"]) {
+    for (const key of TYPED_FIELDS) {
       const text = shown[key];
       if (typeof text === "string" && text !== NOT_RECORDED)
         shown[key] = typedNote([...text].length);
     }
     return shown;
   };
-  return Array.isArray(record.steps) ? { ...record, steps: record.steps.map(hide) } : hide(record);
+  const lists = TYPING_LISTS.flatMap((key) => {
+    const list = record[key];
+    return Array.isArray(list) ? [[key, list.map(hide)]] : [];
+  });
+  return lists.length > 0 ? { ...record, ...Object.fromEntries(lists) } : hide(record);
 }
 
 /** Texts a call typed, so that its own result does not show them either. */
 export function typedTextsOf(toolName: string | null | undefined, input: unknown) {
-  const code = asRecord(input)?.code;
-  return isJavaScriptReplTool(toolName) && typeof code === "string"
-    ? readComputerCode(code).typed
+  const record = asRecord(input);
+  const code = record?.code;
+  const isScript = isToolScript(toolName);
+  if ((isScript || isJavaScriptReplTool(toolName)) && typeof code === "string") {
+    const { typed, perhapsTyped } = readComputerCode(code, undefined, isScript);
+    return [...typed, ...perhapsTyped];
+  }
+  return record !== undefined && isTypingTool(toolName)
+    ? typedValues(record).filter((text) => text !== NOT_RECORDED)
     : [];
 }
 

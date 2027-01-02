@@ -246,6 +246,7 @@
     "./activityStep": "./src/activityStep.ts",
     "./computerActions": "./src/computerActions.ts",
     "./computerSteps": "./src/computerSteps.ts",
+    "./toolScript": "./src/toolScript.ts",
     "./computerStepsCopy": "./src/computerStepsCopy.ts",
     "./stepSubjects": "./src/stepSubjects.ts",
     "./promptLinksCopy": "./src/promptLinksCopy.ts",

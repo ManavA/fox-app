@@ -11,6 +11,7 @@ import {
   collectToolFilePaths,
   searchToolLabelParts,
 } from "./toolActivity.ts";
+import { calledTool, isToolScript } from "./toolScript.ts";
 
 /** The plain line of a web search, for a client that does not read its step. */
 export const WEB_SEARCH_LINE = "Web search";
@@ -35,6 +36,7 @@ function computerActivity(step: ComputerStep): OrchestrationV2ActivityStep {
     kind: "computer",
     actions,
     ...(step.title === undefined ? {} : { text: step.title }),
+    ...(step.way === undefined ? {} : { way: step.way }),
     ...(step.place === undefined ? {} : { place: step.place.name }),
   };
 }
@@ -62,6 +64,8 @@ export function activityStepOf(
     };
   }
   if (item.type !== "dynamic_tool") return undefined;
+  const { call } = calledTool(item);
+  if (isToolScript(call.toolName)) return { kind: "script" };
   const data = { toolName: item.toolName ?? undefined, input: item.input };
   const input = asRecord(item.input);
   if (item.toolName === "Skill") {
@@ -99,6 +103,7 @@ export const activityStepKey = (step: OrchestrationV2ActivityStep | undefined) =
         step.kind,
         step.text,
         step.place,
+        step.way,
         ...(step.actions ?? []).flatMap(({ kind, app, site, target, keys, count }) => [
           kind,
           app,

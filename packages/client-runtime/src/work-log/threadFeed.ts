@@ -71,6 +71,7 @@ import {
   type T3McpToolPresentation,
 } from "@t3tools/shared/t3McpToolPresentation";
 import { resolveT3McpToolPresentation } from "@t3tools/shared/t3McpToolPresentationCopy";
+import { calledTool } from "@t3tools/shared/toolScript";
 import {
   type EnvironmentId,
   type MessageId,
@@ -750,8 +751,9 @@ function itemToolPresentation(
   if (item.type !== "dynamic_tool") {
     return null;
   }
+  const { call } = calledTool(item);
   return (
-    resolveT3McpToolPresentation(item.toolName, item.input, resolve) ??
+    resolveT3McpToolPresentation(call.toolName, call.input, resolve) ??
     resolveT3McpToolPresentation(item.title, item.input, resolve)
   );
 }

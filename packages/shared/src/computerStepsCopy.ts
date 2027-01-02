@@ -2,7 +2,7 @@ import { mSource, msg, part, plural } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import type { ComputerAction, ComputerPlace } from "./computerActions.ts";
-import type { ComputerStep } from "./computerSteps.ts";
+import type { ComputerStep, ComputerWay } from "./computerSteps.ts";
 
 export type ComputerStepStatus =
   | "inProgress"
@@ -12,6 +12,13 @@ export type ComputerStepStatus =
   | "stopped"
   | "idle"
   | "other";
+
+const BROWSERS =
+  /^(?:(?:google )?chrome(?: canary| beta| dev)?|chromium|safari(?: technology preview)?|firefox|microsoft edge|arc|brave(?: browser)?|opera|vivaldi|zen(?: browser)?|orion|dia)$/iu;
+const opensTab = ({ keys, place }: ComputerAction) =>
+  place?.kind === "app" &&
+  BROWSERS.test(place.name) &&
+  (keys === "Command-T" || keys === "Ctrl/Cmd-T" || keys === "Control-T");
 
 function actionWords(action: ComputerAction, done: boolean, alone: boolean, resolve: M): string {
   const { target, place, keys, count } = action;
@@ -30,6 +37,8 @@ function actionWords(action: ComputerAction, done: boolean, alone: boolean, reso
           : msg`${plural({ count }, { one: part`Typing ${{ count }} character`, other: part`Typing ${{ count }} characters` })}`,
       );
     case "key":
+      if (opensTab(action))
+        return resolve(done ? msg("Opened a new tab") : msg("Opening a new tab"));
       if (keys === undefined) return resolve(done ? msg("Pressed a key") : msg("Pressing a key"));
       return resolve(done ? msg`Pressed ${{ keys }}` : msg`Pressing ${{ keys }}`);
     case "scroll":
@@ -159,6 +168,17 @@ function actionsWords(all: ReadonlyArray<ComputerAction>, done: boolean, resolve
   return words[0]!;
 }
 
+function wayWords(way: ComputerWay, label: string, resolve: M): string {
+  switch (way) {
+    case "myChrome":
+      return resolve(msg`In your Chrome · ${{ label }}`);
+    case "foxBrowser":
+      return resolve(msg`In Fox's browser · ${{ label }}`);
+    case "mouse":
+      return resolve(msg`With the mouse · ${{ label }}`);
+  }
+}
+
 /** The step in one line, or undefined when neither an action nor a place is known. */
 export function computerStepWords(
   step: ComputerStep,
@@ -180,8 +200,9 @@ export function computerStepWords(
         ? undefined
         : resolve(done ? msg`Used ${{ names: place }}` : msg`Using ${{ names: place }}`));
   if (label === undefined) return undefined;
-  if (status === "failed") return resolve(msg`Failed · ${{ label }}`);
-  if (status === "declined") return resolve(msg`Declined · ${{ label }}`);
-  if (status === "stopped") return resolve(msg`Stopped · ${{ label }}`);
-  return label;
+  const said = step.way === undefined ? label : wayWords(step.way, label, resolve);
+  if (status === "failed") return resolve(msg`Failed · ${{ label: said }}`);
+  if (status === "declined") return resolve(msg`Declined · ${{ label: said }}`);
+  if (status === "stopped") return resolve(msg`Stopped · ${{ label: said }}`);
+  return said;
 }

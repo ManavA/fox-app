@@ -188,6 +188,16 @@ describe("one step", () => {
       }),
       "Opened Notes and chose File > Save",
     ],
+    [
+      "Fox: a page in a browser",
+      fox("computer_act", {
+        steps: [
+          { do: "open", app: "Google Chrome", url: "https://sheets.new" },
+          { do: "fill", on: "Rename", text: "Budget" },
+        ],
+      }),
+      "Opened sheets.new and typed 6 characters",
+    ],
     ["Fox: a look", fox("computer_look", { app: "Mail" }), "Read what Mail shows"],
     [
       "Fox: a picture",
@@ -202,7 +212,16 @@ describe("one step", () => {
       ]),
       "Clicked in Maps",
     ],
-    ["Fox: a page", fox("preview_open", { url: "https://foxapp.us/a/b" }), "Opened foxapp.us"],
+    [
+      "Fox: a page",
+      fox("preview_open", { url: "https://foxapp.us/a/b" }),
+      "In Fox's browser · Opened foxapp.us",
+    ],
+    [
+      "Fox: rows pasted into a page",
+      fox("preview_act", { action: "paste", text: "a\tb" }),
+      "Typed 3 characters on this computer",
+    ],
     [
       "Fox: a local page",
       fox("preview_navigate", { target: { kind: "environment-port", port: 5173 } }),
@@ -250,6 +269,140 @@ describe("one step", () => {
       "a.b(".repeat(5_000),
     ]) {
       expect(() => words(script(code))).not.toThrow();
+    }
+  });
+});
+
+const wrapped = (code: string, output?: unknown) =>
+  ({
+    toolName: "execute",
+    title: "execute",
+    input: { code },
+    ...(output ? { output } : {}),
+  }) as ComputerToolCall;
+
+describe("a script that calls Fox's tools", () => {
+  it.each<[string, string, string | undefined]>([
+    [
+      "a click",
+      'await tools["t3-code-thread_1"].computer_act({ app: "Google Chrome", steps: [{ do: "click", on: "button Save" }] })',
+      "Clicked Save in Google Chrome",
+    ],
+    [
+      "a new tab",
+      'const r = await tools.t3_code.computer_act({ app: "Google Chrome", steps: [{ do: "key", keys: "cmd+t" }] }); return r;',
+      "Opened a new tab in Google Chrome",
+    ],
+    [
+      "steps and text in variables",
+      'const text = "Budget"; const steps = [{ do: "type", text }]; await tools.t3_code.computer_act({ app: "Numbers", steps });',
+      "Typed 6 characters in Numbers",
+    ],
+    [
+      "a password",
+      'await tools.t3_code.computer_act({ app: "Mail", steps: [{ do: "set", on: "field Password", text: "hunter22" }] })',
+      "Typed in Mail",
+    ],
+    [
+      "several calls",
+      'const t = tools["t3-code"]; await t.computer_apps({}); await t.computer_act({ app: "Notes", steps: [{ do: "click", on: "New Note" }] }); await t.computer_look({ app: "Notes" });',
+      "Clicked New Note and read what Notes shows",
+    ],
+    [
+      "a page",
+      'await tools.t3_code.preview_open({ url: "https://foxapp.us/a" })',
+      "Opened foxapp.us",
+    ],
+    ["no computer step", 'await tools.foxdb.fox_find({ q: "parseRow" })', undefined],
+    ["nothing known", "return 1 + 1", undefined],
+  ])("%s", (_name, code, text) => {
+    expect(words(wrapped(code))).toBe(text);
+  });
+
+  it("leaves typed text out of its details and its result", () => {
+    const code =
+      'const word = "open sesame"; await tools.t3_code.computer_act({ app: "Mail", steps: [{ do: "type", text: word }, { do: "fill", on: "Password", text: "hunter22" }] })';
+    const shown = JSON.stringify(withoutTypedInput("execute", { code }));
+    expect(shown).not.toMatch(/sesame|hunter22/u);
+    expect(shown).toContain("[11 characters]");
+    expect(typedTextsOf("execute", { code })).toEqual(["open sesame", "hunter22"]);
+  });
+
+  it.each([
+    [
+      "a form",
+      "await tools.playwright.browser_fill_form({ fields: [{ name: 'Password', type: 'textbox', value: 'hunter22' }] })",
+    ],
+    [
+      "a list of elements",
+      "await tools.chrome.fill_form({ elements: [{ uid: '1', value: 'hunter22' }] })",
+    ],
+    [
+      "an arrow helper",
+      "const act = (t) => tools.fox.computer_act({ app: 'Mail', steps: [{ do: 'type', text: t }] }); await act('hunter22')",
+    ],
+    [
+      "a named helper",
+      "async function put(text) { await tools.t3_code.computer_act({ steps: [{ do: 'type', text }] }); } await put('hunter22')",
+    ],
+    [
+      "a loop",
+      "for (const t of ['hunter22']) await tools.t3_code.computer_act({ steps: [{ do: 'type', text: t }] })",
+    ],
+    [
+      "a list filled later",
+      "const steps = []; steps.push({ do: 'type', text: 'hunter22' }); await tools.t3_code.computer_act({ steps })",
+    ],
+    [
+      "a template",
+      "const p = 'hunter22'; await tools.t3_code.computer_act({ steps: [{ do: 'type', text: `${p}` }] })",
+    ],
+    [
+      "a tool with another name",
+      "const act = tools.fox.computer_act; await act({ app: 'Mail', steps: [{ do: 'type', text: 'hunter22' }] })",
+    ],
+    [
+      "a parameter with the name of a variable",
+      "const t = 'hello'; const act = (t) => tools.t3_code.computer_act({ steps: [{ do: 'type', text: t }] }); await act('hunter22')",
+    ],
+  ])("hides what is typed through %s", (_name, code) => {
+    expect(JSON.stringify(withoutTypedInput("execute", { code }))).not.toContain("hunter22");
+    expect(withoutTypedOutput("Password: hunter22", typedTextsOf("execute", { code }))).toBe(
+      "Password: [8 characters]",
+    );
+  });
+
+  it("hides what a helper types in a script of its own", () => {
+    const code =
+      "const pad = await cua.getApp('Notes'); const put = (t) => pad.typeText(t); await put('hunter22')";
+    const shown = JSON.stringify(withoutTypedInput("cua_repl.js", { code }));
+    expect(shown).not.toContain("hunter22");
+    expect(shown).toContain("Notes");
+  });
+
+  it("keeps the words of a script that types nothing through a helper", () => {
+    const code =
+      "const go = (on) => tools.t3_code.computer_act({ app: 'Mail', steps: [{ do: 'click', on }] }); await go('Send')";
+    expect(withoutTypedInput("execute", { code })).toEqual({ code });
+  });
+
+  it("hides the fields of a form and its result without a script", () => {
+    const input = { fields: [{ name: "Password", value: "hunter22" }] };
+    const shown = JSON.stringify(withoutTypedInput("mcp__browser__fill_form", input));
+    expect(shown).not.toContain("hunter22");
+    expect(typedTextsOf("mcp__browser__fill_form", input)).toEqual(["hunter22"]);
+  });
+
+  it("survives broken and hostile code", () => {
+    const wide = "a,".repeat(1_500);
+    for (const code of [
+      "tools[",
+      'tools["a"',
+      "tools.a.b(",
+      "const a=[a,a]; tools.t3_code.computer_act({ steps: a })",
+      "const a=[" + wide + "]; const b=[" + wide.replaceAll("a", "b") + "]; tools.x.y({ b });",
+    ]) {
+      expect(() => words(wrapped(code))).not.toThrow();
     }
   });
 });
@@ -302,7 +455,92 @@ describe("a chat", () => {
         row("2", "a", fox("preview_click", { locator: "text=Buy" })),
         row("3", "a", fox("preview_snapshot", {})),
       ]),
-    ).toEqual(["Opened foxapp.us", "Clicked Buy on foxapp.us", "Looked at foxapp.us"]);
+    ).toEqual([
+      "In Fox's browser · Opened foxapp.us",
+      "Clicked Buy on foxapp.us",
+      "Looked at foxapp.us",
+    ]);
+  });
+
+  it("says which way is used when it changes", () => {
+    const mine = fox("preview_open", { url: "https://foxapp.us", profileId: "my-chrome" });
+    const refused = row("1", "a", mine);
+    expect(
+      chat([
+        { item: { ...refused.item, status: "failed" } as OrchestrationV2TurnItem },
+        row("2", "a", fox("preview_open", { url: "https://foxapp.us" })),
+        row("3", "a", mine),
+        row("4", "a", fox("preview_open", { url: "https://foxapp.us/b" })),
+        row("5", "a", fox("computer_act", { app: "Maps", steps: [{ do: "click" }] })),
+        row(
+          "6",
+          "a",
+          fox("computer_act", { app: "Maps", steps: [{ do: "click", foreground: true }] }),
+        ),
+        row(
+          "7",
+          "a",
+          fox("computer_act", { app: "Maps", steps: [{ do: "click", foreground: true }] }),
+        ),
+        row("8", "a", fox("preview_click", { locator: "text=Buy" })),
+        row(
+          "8b",
+          "a",
+          fox("computer_act", { app: "Maps", steps: [{ do: "click" }] }, [
+            { type: "text", text: JSON.stringify({ used_foreground: [1] }) },
+          ]),
+        ),
+        row("9", "b", fox("preview_open", { url: "https://foxapp.us", profileId: "default" })),
+      ]),
+    ).toEqual([
+      "In your Chrome · Opened foxapp.us",
+      "In Fox's browser · Opened foxapp.us",
+      "In your Chrome · Opened foxapp.us",
+      "Opened foxapp.us",
+      "Clicked in Maps",
+      "With the mouse · Clicked in Maps",
+      "Clicked in Maps",
+      "In your Chrome · Clicked Buy on foxapp.us",
+      "With the mouse · Clicked in Maps",
+      "In Fox's browser · Opened foxapp.us",
+    ]);
+  });
+
+  it("names the browser of the tab that is used, also in a later run", () => {
+    const listed = (tabId: string) => [
+      {
+        type: "text",
+        text: JSON.stringify({
+          tabId,
+          tabs: [{ tabId: "mine", profileId: "my-chrome" }, { tabId: "fox" }],
+        }),
+      },
+    ];
+    const click = (tabId?: string) =>
+      fox("preview_click", { locator: "text=Buy", ...(tabId ? { tabId } : {}) });
+    expect(
+      chat([
+        row("1", "a", fox("preview_open", { url: "https://foxapp.us", profileId: "my-chrome" })),
+        row("2", "b", fox("preview_open", { url: "https://foxapp.us/b" })),
+        row("3", "c", click()),
+        row(
+          "4",
+          "c",
+          fox("preview_open", { url: "https://foxapp.us", profileId: "default" }, listed("fox")),
+        ),
+        row("5", "c", click("mine")),
+        row("6", "c", click("unknown")),
+        row("7", "c", fox("preview_open", { url: "https://foxapp.us" }, listed("fox"))),
+      ]),
+    ).toEqual([
+      "In your Chrome · Opened foxapp.us",
+      "In your Chrome · Opened foxapp.us",
+      "In your Chrome · Clicked Buy",
+      "In Fox's browser · Opened foxapp.us",
+      "In your Chrome · Clicked Buy on foxapp.us",
+      "Clicked Buy on foxapp.us",
+      "In Fox's browser · Opened foxapp.us",
+    ]);
   });
 
   it("keeps the steps that did not change", () => {
@@ -372,6 +610,13 @@ describe("details", () => {
     expect(shown).toContain("[11 characters]");
     expect(withoutTypedOutput("field: open sesame", typedTextsOf("cua_repl.js", input))).toBe(
       "field: [11 characters]",
+    );
+  });
+
+  it("leave out what was pasted into a page", () => {
+    const input = { steps: [{ action: "paste", text: "salary\t10", html: "<td>salary</td>" }] };
+    expect(JSON.stringify(withoutTypedInput("mcp__t3-code__preview_act", input))).not.toContain(
+      "salary",
     );
   });
 

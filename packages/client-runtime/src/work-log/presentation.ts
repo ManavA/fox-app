@@ -42,6 +42,7 @@ import {
 } from "@t3tools/client-runtime/t3ToolSummary";
 import { mSource, msg, plural, part } from "gt-i18n";
 import { foxToolSubject, plainToolName } from "@t3tools/shared/stepSubjects";
+import { calledTool } from "@t3tools/shared/toolScript";
 import { itemWords } from "./stepWords.ts";
 import { t3ToolSentence } from "./t3ToolSentences.ts";
 import type { M } from "gt-i18n";
@@ -441,23 +442,18 @@ export function resolveWorkEntryToolPresentation(
   fallbackStatus?: "inProgress" | "completed",
   resolve: M = mSource,
 ) {
-  const definition = resolveT3McpToolDefinition(
-    workEntryToolName(entry),
-    workEntryToolInput(entry),
-  );
+  const toolName = workEntryToolName(entry);
+  const input = workEntryToolInput(entry);
+  const { call } = calledTool({ toolName, input });
+  const definition = resolveT3McpToolDefinition(call.toolName, call.input);
   const output = workEntryToolOutput(entry);
   const failed = definition !== null && t3ToolResultIndicatesFailure(output);
   const status = entry.toolLifecycleStatus ?? fallbackStatus;
   const presentation = resolveT3McpToolPresentation(
     definition,
     failed ? "failed" : status,
-    entry.toolData,
-    {
-      toolName: workEntryToolName(entry),
-      input: workEntryToolInput(entry),
-      output,
-      outcome: "completed",
-    },
+    call.input === input ? entry.toolData : { input: call.input },
+    { toolName, input, output, outcome: "completed" },
     resolve,
   );
   const step = workEntryComputerStep(entry);

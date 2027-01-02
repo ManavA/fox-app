@@ -410,6 +410,8 @@ const T3_MCP_TOOL_DEFINITIONS = {
     "question-respond",
   ),
   t3_workflow: tool(["Use", "Using", "Used", "workflow runs"], "thread-send"),
+  fox_guide: tool(["Read", "Reading", "Read", "Fox guide"], "thread-send"),
+  fox_app: tool(["Use", "Using", "Used", "Fox"], "thread-send"),
   t3_bot_note: tool(["Keep", "Keeping", "Kept", "a note"], "thread-send"),
   t3_commander_plan: tool(["Use", "Using", "Used", "plans"], "thread-send"),
   t3_plan: tool(["Use", "Using", "Used", "plans"], "thread-send"),

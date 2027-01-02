@@ -34,6 +34,7 @@ const tool = (toolName: string, input: unknown, more = {}) => ({
   ...more,
 });
 const fox = (name: string, input: unknown) => tool(`mcp__t3-code__${name}`, input);
+const wrapped = (code: string) => tool("execute", { code }, { title: "execute" });
 const web = (...patterns: string[]) => ({ type: "web_search", patterns });
 const file = (operation: string, path: string, oldPath?: string) => ({
   type: "file_change",
@@ -79,6 +80,23 @@ describe("words for one step", () => {
       "completed",
       "Asked for a secret · Webhook secret",
     ],
+    [
+      wrapped("await tools.t3_code.pull_request_merge({ number: 12 })"),
+      "completed",
+      "Merged a pull request · #12",
+    ],
+    [
+      wrapped(
+        'await tools.t3_code.t3_thread_search({ query: "one" }); await tools.foxdb.fox_find({ q: "two" })',
+      ),
+      "completed",
+      "Searched chat content · one +1",
+    ],
+    [wrapped('await search({ query: "sheet" })'), "completed", "Looked for tools: sheet"],
+    [wrapped("return 1 + 1"), "completed", "Ran a script"],
+    [wrapped("return 1 + 1"), "inProgress", "Running a script"],
+    [wrapped("return 1 + 1"), "failed", "Failed · Running a script"],
+    [wrapped('await tools.foxdb.fox_find({ q: "parseRow" })'), "completed", undefined],
     [web("rust sqlite wal", "sqlite journal"), "completed", "Searched the web for rust sqlite wal"],
     [web("rust sqlite wal"), "inProgress", "Searching the web for rust sqlite wal"],
     [web("https://docs.rs/sqlx?token=abc"), "completed", "Opened docs.rs"],
@@ -146,6 +164,9 @@ describe("words for one step", () => {
       "foxdb: fox find · parseRow",
     );
     expect(words("foxdb.fox_find", {})).toBe("foxdb: fox find");
+    expect(words("execute", { code: 'await tools.foxdb.fox_find({ q: "parseRow" })' })).toBe(
+      "foxdb: fox find · parseRow",
+    );
     expect(words("mcp__web__fetch", { url: "https://a.dev/x?key=1" })).toBe("web: fetch · a.dev");
     expect(words("Task", {})).toBeUndefined();
   });
