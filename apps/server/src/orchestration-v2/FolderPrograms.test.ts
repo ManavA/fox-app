@@ -219,15 +219,29 @@ describe("FolderPrograms", () => {
     }).pipe(Effect.provide(layerBase)),
   );
 
-  it.effect("asks nothing where every agent had full access", () =>
+  it.effect("names the programs but never waits where every agent had full access", () =>
     Effect.gen(function* () {
       yield* addChats("/nowhere/shop", [{ id: "shop" }]);
       const access = yield* AgentFolderAccess.AgentFolderAccess;
       yield* access.note(["/nowhere/shop"], "full-access", "shop");
       const look = yield* fake({ list: [running(1)] }).programs;
       yield* look.prepare(["/nowhere/shop"]);
-      assert.deepEqual(yield* look.running(["/nowhere/shop"]), []);
+      assert.deepEqual(pidsOf(yield* look.running(["/nowhere/shop"])), [1]);
     }).pipe(Effect.provide(layerBase)),
+  );
+
+  it.live(
+    "ends the programs the person agreed to stop, also where every agent had full access",
+    () =>
+      Effect.gen(function* () {
+        yield* addChats("/nowhere/shop", [{ id: "shop" }]);
+        const access = yield* AgentFolderAccess.AgentFolderAccess;
+        yield* access.note(["/nowhere/shop"], "full-access", "shop");
+        const { ended, programs } = fake({ list: [running(1), running(2)] });
+        const { prepare } = yield* programs;
+        yield* prepare(["/nowhere/shop"], { answer: { stop: [{ pid: 1, startedAt: "1" }] } });
+        assert.deepEqual(ended, [1]);
+      }).pipe(Effect.provide(layerBase)),
   );
 });
 
