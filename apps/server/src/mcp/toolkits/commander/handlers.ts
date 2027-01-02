@@ -148,7 +148,7 @@ export const layer = McpToolAccess.toLayer(CommanderToolkit, {
         }
         const planId =
           input.action === "change" ? yield* required(input.planId, "planId") : input.planId;
-        const { thread } = yield* McpInvocationContext.McpInvocationContext;
+        const { thread, client } = yield* McpInvocationContext.McpInvocationContext;
         const plan =
           input.action === "start" && input.plan === undefined
             ? yield* commander.get(yield* required(planId, "planId")).pipe(Effect.mapError(refused))
@@ -160,11 +160,29 @@ export const layer = McpToolAccess.toLayer(CommanderToolkit, {
                 })
                 .pipe(Effect.mapError(refused));
         if (input.action !== "start") return { plan };
-        const asksFirst =
+        // An agent in a chat can also start plans from its shell, under the rules of that chat.
+        const chatId =
+          thread === undefined && client?.startedByUser !== true ? input.threadId : undefined;
+        let asksFirst =
           thread !== undefined && !(yield* isFromPerson(thread.threadId, activeRunId));
+        if (chatId !== undefined) {
+          const threads = yield* ThreadManagement.ThreadManagementService;
+          const chat = yield* threads
+            .getThreadShell(chatId)
+            .pipe(Effect.mapError((error) => invalid(error.message)));
+          const mode = chat?.runtimeMode ?? "approval-required";
+          const body = narrowedBody(plan.body, mode);
+          if (body !== undefined) {
+            yield* commander
+              .draft({ threadId: plan.threadId, body, planId: plan.planId })
+              .pipe(Effect.mapError(refused));
+          }
+          asksFirst =
+            mode !== "full-access" || !(yield* isFromPerson(chatId, chat?.activeRunId ?? null));
+        }
         const started = yield* commander
           .startFromChat(plan.planId, {
-            threadId: thread === undefined ? plan.threadId : thread.threadId,
+            threadId: thread?.threadId ?? chatId ?? plan.threadId,
             asksFirst,
             label: thread === undefined ? "Terminal" : "Agent",
           })

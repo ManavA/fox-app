@@ -43,8 +43,10 @@ interface Asked {
   readonly ceiling?: RuntimeMode;
   readonly by?: "user" | "agent";
   readonly scheduled?: boolean;
+  readonly startedByUser?: true;
+  readonly chatMode?: RuntimeMode;
 }
-const layerThreads = ({ by = "user", scheduled = false }: Asked) =>
+const layerThreads = ({ by = "user", scheduled = false, chatMode = "full-access" }: Asked) =>
   Layer.effect(
     ThreadManagement.ThreadManagementService,
     Effect.map(ThreadManagement.ThreadManagementService, (real) =>
@@ -54,6 +56,7 @@ const layerThreads = ({ by = "user", scheduled = false }: Asked) =>
           Effect.succeed({
             ...McpToolAccessTestkit.liveThreadShell(threadId),
             modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "codex-test" },
+            runtimeMode: chatMode,
           }),
         getThreadRecords: () =>
           Effect.succeed({
@@ -87,7 +90,12 @@ const as = (access: "full-access" | "approval-required", threadId?: ThreadId, as
                 },
           client:
             threadId === undefined
-              ? { sessionId: "session-1", label: "fox-app CLI", access }
+              ? {
+                  sessionId: "session-1",
+                  label: "fox-app CLI",
+                  access,
+                  startedByUser: asked.startedByUser,
+                }
               : undefined,
           ...(asked.mode === undefined ? {} : { commanderWindowRuntimeMode: asked.mode }),
           ...(asked.ceiling === undefined ? {} : { runtimeModeCeiling: asked.ceiling }),
@@ -429,6 +437,21 @@ it.live("an agent of a Full access chat starts a plan at once when the person as
         const fromTerminal = yield* ask({ action: "start", plan: body });
         expect(fromTerminal).toMatchObject({ plan: { state: "on", threadId: null } });
         yield* newestRun((fromTerminal["plan"] as { planId: string }).planId);
+
+        const inChat = { action: "start", plan: body, threadId: home };
+        expect(yield* ask(inChat, { by: "agent" })).toMatchObject({
+          plan: { asks: true, runs: [], threadId: home },
+        });
+        expect(yield* ask(inChat, { chatMode: "approval-required" })).toMatchObject({
+          plan: {
+            asks: true,
+            runs: [],
+            body: { steps: [{ mode: "approval-required" }, { mode: "approval-required" }] },
+          },
+        });
+        const typed = yield* ask(inChat, { by: "agent", startedByUser: true });
+        expect(typed).toMatchObject({ plan: { state: "on", threadId: home } });
+        yield* newestRun((typed["plan"] as { planId: string }).planId);
       }),
     ).pipe(Effect.provide(machine.server(false)));
   }),

@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 import * as Argument from "effect/cli/Argument";
 import * as Command from "effect/cli/Command";
 
+import { typedByPerson } from "../auth/typedByPerson.ts";
 import { projectLocationFlags } from "./config.ts";
 import {
   jsonFlag,
@@ -160,23 +161,26 @@ const startCommand = Command.make("start", {
     "Run a plan that the person asked for, at once. A plan with a trigger also stays on for it. Fox asks the person first if the work did not come from them.",
   ),
   Command.withHandler((flags) =>
-    withThreadTools(
-      flags,
-      Effect.fn("cli.plan.start")(function* (tools) {
-        const given = flags.plan.endsWith(".json")
-          ? { plan: yield* readPlanFile(flags.plan) }
-          : { planId: flags.plan };
-        const { plan } = yield* tools.call(
-          "t3_plan",
-          { action: "start", ...given, ...(yield* callingThread) },
-          PlanResult,
-        );
-        yield* printPlan(plan, flags.json);
-        if (!flags.json && plan.asks) {
-          yield* Console.log("Not started yet. Fox asks the person on the card in this chat.");
-        }
-      }),
-    ).pipe(reportThreadErrors),
+    Effect.gen(function* () {
+      const startedByUser = typedByPerson(yield* HostProcess.Environment);
+      yield* withThreadTools(
+        { ...flags, startedByUser },
+        Effect.fn("cli.plan.start")(function* (tools) {
+          const given = flags.plan.endsWith(".json")
+            ? { plan: yield* readPlanFile(flags.plan) }
+            : { planId: flags.plan };
+          const { plan } = yield* tools.call(
+            "t3_plan",
+            { action: "start", ...given, ...(yield* callingThread) },
+            PlanResult,
+          );
+          yield* printPlan(plan, flags.json);
+          if (!flags.json && plan.asks) {
+            yield* Console.log("Not started yet. Fox asks the person on the card in this chat.");
+          }
+        }),
+      );
+    }).pipe(reportThreadErrors),
   ),
 );
 
