@@ -19,6 +19,7 @@ import {
   appleSpeechTranscribe,
 } from "./methods/appleSpeech.ts";
 import * as DesktopIpc from "./DesktopIpc.ts";
+import { playAlertSound } from "./methods/alertSound.ts";
 import { installNotificationBadge } from "./methods/notificationBadge.ts";
 import {
   getClientSettings,
@@ -138,6 +139,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   const ipc = yield* DesktopIpc.DesktopIpc;
   yield* installNotificationBadge();
   yield* installApprovalNotification();
+  yield* ipc.handle(playAlertSound);
   yield* ipc.handle(setAttentionCount);
   yield* ipc.handle(getAttentionShortcut);
   yield* ipc.handle(setAttentionShortcut);

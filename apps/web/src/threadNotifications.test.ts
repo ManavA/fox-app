@@ -101,6 +101,18 @@ it("opens the sound output only while a tone plays", async () => {
   expect(audio.state).toBe("suspended");
 });
 
+it("opens no sound output while the desktop app plays the alert itself", async () => {
+  const playAlertSound = vi.fn(() => Promise.resolve(true));
+  vi.stubGlobal("window", { desktopBridge: { playAlertSound } });
+  const { playNotificationSound } = await import("./threadNotifications");
+  await playNotificationSound("input", () => true);
+  expect(playAlertSound).toHaveBeenCalledOnce();
+  expect(audio.opened).toBe(0);
+  playAlertSound.mockResolvedValue(false);
+  await playNotificationSound("input", () => true);
+  expect(audio.frequencies).toEqual([660, 880]);
+});
+
 // macOS can ask for the microphone as soon as an app opens a sound output.
 it("opens no sound output in the desktop app before the first tone", async () => {
   vi.stubGlobal("window", { desktopBridge: {} });

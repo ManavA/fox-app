@@ -5,6 +5,7 @@ export const SET_ATTENTION_SHORTCUT_CHANNEL = "desktop:set-attention-shortcut";
 export const SET_ATTENTION_COUNT_CHANNEL = "desktop:set-attention-count";
 export const SHOW_APPROVAL_NOTIFICATION_CHANNEL = "desktop:show-approval-notification";
 export const CLOSE_APPROVAL_NOTIFICATION_CHANNEL = "desktop:close-approval-notification";
+export const PLAY_ALERT_SOUND_CHANNEL = "desktop:play-alert-sound";
 export const SET_NOTIFICATION_BADGE_CHANNEL = "desktop:set-notification-badge";
 export const PICK_PROJECT_FAVICON_CHANNEL = "desktop:pick-project-favicon";
 export const PICK_THEME_FILES_CHANNEL = "desktop:pick-theme-files";

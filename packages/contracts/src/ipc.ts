@@ -1281,6 +1281,8 @@ export interface DesktopBridge {
     notification: typeof DesktopApprovalNotification.Type,
   ) => Promise<typeof DesktopApprovalNotificationResult.Type>;
   closeApprovalNotification?: (id: string) => Promise<void>;
+  /** Plays the system's alert sound; false leaves the sound to the page. */
+  playAlertSound?: () => Promise<boolean>;
   setNotificationBadge: (badge: { count: number; image: string | null }) => Promise<void>;
   onNotificationBadgeClear: (listener: () => void) => () => void;
   onSystemResume: (listener: () => void) => () => void;

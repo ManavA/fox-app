@@ -115,6 +115,7 @@ export async function playNotificationSound(
 ): Promise<void> {
   if (!shouldPlay()) return;
   if (!needsGesture()) {
+    if (await window.desktopBridge?.playAlertSound?.()) return;
     audioContext ??= new AudioContext();
     audioUnlocked = true;
   }

@@ -141,6 +141,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   setAttentionShortcut: (shortcut) =>
     ipcRenderer.invoke(IpcChannels.SET_ATTENTION_SHORTCUT_CHANNEL, shortcut),
   setAttentionCount: (count) => ipcRenderer.invoke(IpcChannels.SET_ATTENTION_COUNT_CHANNEL, count),
+  playAlertSound: () => ipcRenderer.invoke(IpcChannels.PLAY_ALERT_SOUND_CHANNEL),
   setNotificationBadge: (badge) =>
     ipcRenderer.invoke(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, badge),
   onNotificationBadgeClear: (listener) => {
