@@ -38,9 +38,43 @@ it("assigns applicable hints and a holdout without leaking them across projects"
   expect(offerLessons(state, "project", "Write prose", now, () => 0.5)).toEqual([]);
 });
 
+const pass = { ...check, firstFailed: false, failures: 0, recovered: false };
+
+it("keeps a hint while the difference can still be chance", () => {
+  let state = switchedOn();
+  const record = (id: string, given: boolean, observation: typeof check) => {
+    state = recordLessonOutcome(state, start(given ? 0.6 : 0.1), id, [observation], now);
+  };
+  for (const id of ["a", "b"]) record(id, true, pass);
+  record("c", true, check);
+  for (const id of ["d", "e"]) record(id, false, pass);
+  expect(state.lessons[0]).toMatchObject({ effect: "insufficient", disabled: false });
+  for (const id of ["f", "g", "h"]) record(id, true, pass);
+  expect(state.lessons[0]).toMatchObject({ effect: "insufficient", disabled: false });
+});
+
+it("gives a hint less often while it looks harmful", () => {
+  let state = switchedOn();
+  for (const id of ["a", "b", "c"])
+    state = recordLessonOutcome(state, start(0.6), id, [check], now);
+  for (const id of ["d", "e"]) state = recordLessonOutcome(state, start(0.1), id, [pass], now);
+  const offered = (random: number) =>
+    offerLessons(state, "project", check.command, now, () => random).map(({ given }) => given);
+  expect(offered(0.4)).toEqual([false]);
+  expect(offered(0.6)).toEqual([true]);
+});
+
+it("calls a hint without effect only after many chats", () => {
+  let state = switchedOn();
+  for (let index = 0; index < 40; index++) {
+    expect(state.lessons[0]?.effect).toBe("insufficient");
+    state = recordLessonOutcome(state, start(index % 2 ? 0.6 : 0.1), `chat-${index}`, [pass], now);
+  }
+  expect(state.lessons[0]?.effect).toBe("no-effect");
+});
+
 it("requires measured check results from different chats in both groups", () => {
   let state = switchedOn();
-  const pass = { ...check, firstFailed: false, failures: 0, recovered: false };
   const measure = (name: string, given: boolean, observation: typeof check) => {
     state = recordLessonOutcome(state, start(given ? 0.5 : 0.1), name, [observation], now);
   };
@@ -51,16 +85,20 @@ it("requires measured check results from different chats in both groups", () => 
   expect(state.lessons[0]?.effect).toBe("insufficient");
   measure("three", true, pass);
   measure("another-control", false, check);
+  expect(state.lessons[0]?.effect).toBe("insufficient");
+  measure("four", true, pass);
+  measure("five", true, pass);
+  measure("last-control", false, check);
   expect(state.lessons[0]?.effect).toBe("helped");
-  expect(state.lessons[0]?.samples).toHaveLength(5);
+  expect(state.lessons[0]?.samples).toHaveLength(8);
 });
 
 it("turns off a harmful hint and expires lessons that are no longer used", () => {
   let state = switchedOn();
-  for (const id of ["a", "b", "c"])
+  for (const id of ["a", "b", "c", "d"])
     state = recordLessonOutcome(state, start(0.5), id, [check], now);
-  for (const id of ["d", "e"])
-    state = recordLessonOutcome(state, start(0.1), id, [{ ...check, firstFailed: false }], now);
+  for (const id of ["e", "f", "g", "h"])
+    state = recordLessonOutcome(state, start(0.1), id, [pass], now);
   expect(state.lessons[0]?.effect).toBe("harmful");
   expect(offerLessons(state, "project", check.command, now, () => 0.5)).toEqual([]);
   expect(
