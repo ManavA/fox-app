@@ -48,6 +48,9 @@ function layerKiroProviderAdapterRegistryReplay(
       const scriptPath = yield* path
         .fromFileUrl(new URL("../../../scripts/acp-replay-agent.ts", import.meta.url))
         .pipe(Effect.orDie);
+      const assertComplete = makeAcpReplayCompletenessAssertion(fileSystem, statusPath, transcript);
+      // A session that closes during the scenario can swallow its own failed check.
+      yield* Effect.addFinalizer(() => assertComplete.pipe(Effect.orDie));
       const adapter = yield* makeKiroAdapter({
         instanceId: ProviderInstanceId.make("kiro"),
         settings: KIRO_REPLAY_SETTINGS,
@@ -61,7 +64,7 @@ function layerKiroProviderAdapterRegistryReplay(
           fileSystem,
           ...(options.replayGate === undefined ? {} : { replayGate: options.replayGate }),
         }),
-        assertComplete: makeAcpReplayCompletenessAssertion(fileSystem, statusPath, transcript),
+        assertComplete,
       });
       return [adapter];
     }),

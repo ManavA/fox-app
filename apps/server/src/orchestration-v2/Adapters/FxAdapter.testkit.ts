@@ -54,6 +54,9 @@ function layerFxProviderAdapterRegistryReplay(
       const scriptPath = yield* path
         .fromFileUrl(new URL("../../../scripts/acp-replay-agent.ts", import.meta.url))
         .pipe(Effect.orDie);
+      const assertComplete = makeAcpReplayCompletenessAssertion(fileSystem, statusPath, transcript);
+      // A session that closes during the scenario can swallow its own failed check.
+      yield* Effect.addFinalizer(() => assertComplete.pipe(Effect.orDie));
       const adapter = yield* makeFxAdapter({
         instanceId: FX_INSTANCE_ID,
         settings: DEFAULT_FX_SETTINGS,
@@ -69,7 +72,7 @@ function layerFxProviderAdapterRegistryReplay(
             cancelBehavior: FX_ACP_CANCEL_BEHAVIOR,
             ...(replayGate === undefined ? {} : { replayGate }),
           })(runtimeInput),
-        assertComplete: makeAcpReplayCompletenessAssertion(fileSystem, statusPath, transcript),
+        assertComplete,
         ...(replayGate === undefined
           ? {}
           : {

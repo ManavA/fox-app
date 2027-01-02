@@ -152,7 +152,10 @@ export function makeAcpReplayCompletenessAssertion(
       }
       return Effect.fail(
         new EffectAcpErrors.AcpTransportError({
-          detail: `ACP replay did not consume all frames for ${transcript.scenario}`,
+          detail:
+            status.failure === undefined
+              ? `ACP replay did not consume all frames for ${transcript.scenario}`
+              : `ACP replay mismatch in ${transcript.scenario}: ${encodeReplayTranscriptJson(status.failure)}`,
           cause: status,
         }),
       );
