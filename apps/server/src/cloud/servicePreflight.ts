@@ -149,7 +149,7 @@ export function runServicePreflight(input: {
       reason: [
         running === null
           ? "Could not verify that the running service launcher can update safely."
-          : `The running t3@${running} service launcher cannot update safely.`,
+          : `The running Fox ${running} service launcher cannot update safely.`,
         "Update manually on the server; nothing was changed.",
         moreInfo,
       ].join(" "),
@@ -162,7 +162,7 @@ export function runServicePreflight(input: {
     return {
       status: "blocked",
       version,
-      reason: `Could not read this database to confirm t3@${version} supports it.`,
+      reason: `Could not read this database to confirm Fox ${version} supports it.`,
       untilRestart: false,
     };
   }
@@ -200,8 +200,8 @@ export function runServicePreflight(input: {
       status: "blocked",
       version,
       reason: [
-        `The background service still runs the service launcher from t3@${launcherVersion}, which rolls an update back if it is not ready within 2 minutes.`,
-        `t3@${version} has database migrations to run, and they can take longer than that.`,
+        `The background service still runs the service launcher from Fox ${launcherVersion}, which rolls an update back if it is not ready within 2 minutes.`,
+        `Fox ${version} has database migrations to run, and they can take longer than that.`,
         ...runLocally,
       ].join(" "),
       untilRestart: true,
@@ -213,7 +213,7 @@ export function runServicePreflight(input: {
       version,
       reason: [
         "The last update from the app was rolled back because the server was not ready in time.",
-        `The background service's launcher does not confirm that it waits for a long database upgrade, so t3@${version} could be rolled back the same way.`,
+        `The background service's launcher does not confirm that it waits for a long database upgrade, so Fox ${version} could be rolled back the same way.`,
         ...runLocally,
       ].join(" "),
       untilRestart: true,
@@ -229,7 +229,7 @@ export function runServicePreflight(input: {
       status: "blocked",
       version,
       reason: [
-        `Upgrading this ${Math.round(liveBytes / 1024 ** 3)} GiB database to t3@${version} is likely to take more than 30 minutes.`,
+        `Upgrading this ${Math.round(liveBytes / 1024 ** 3)} GiB database to Fox ${version} is likely to take more than 30 minutes.`,
         "The background service's launcher does not confirm that it waits that long, so the update could be rolled back.",
         ...runLocally,
       ].join(" "),

@@ -218,7 +218,7 @@ export function useServerUpdate() {
         description:
           selfUpdate === "desktop-managed"
             ? m(msg`Desktop app relaunched on ${{ version: result.value.targetVersion }}.`)
-            : m(msg`Reconnected on t3@${{ version: result.value.targetVersion }}.`),
+            : m(msg`Reconnected on Fox ${{ version: result.value.targetVersion }}.`),
       });
     }
     return { status: "updated" };
@@ -539,7 +539,7 @@ export function OutdatedServerUpdateAction({
       type: "success",
       title: m(msg`${{ serverLabel }} updated`),
       ...(switchedOn
-        ? { description: m(msg`Reconnected on t3@${{ version: result.value.targetVersion }}.`) }
+        ? { description: m(msg`Reconnected on Fox ${{ version: result.value.targetVersion }}.`) }
         : {}),
     });
   };

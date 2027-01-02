@@ -271,7 +271,7 @@ it.layer(Layer.merge(NodeServices.layer, Layer.succeed(FoxReleasesPublished, tru
           yield* TestClock.adjust("14 seconds");
           const error = yield* Fiber.join(failing);
           expect(error.reason).toBe(
-            `Could not prepare t3@1.1.0 while downloading the t3 release ${asset} (HTTP ${status} from cdn.example).`,
+            `Could not prepare Fox 1.1.0 while downloading the t3 release ${asset} (HTTP ${status} from cdn.example).`,
           );
           expect(order).toEqual([]);
           const fs = yield* FileSystem.FileSystem;
@@ -357,7 +357,7 @@ it.layer(Layer.merge(NodeServices.layer, Layer.succeed(FoxReleasesPublished, tru
         // The mirror lists only 1.1.0's archive.
         expect(
           (yield* selfUpdate.update({ targetVersion: "1.2.0" }).pipe(Effect.flip)).reason,
-        ).toBe("Example Corp's update mirror has no t3@1.2.0 for this machine.");
+        ).toBe("Example Corp's update mirror has no Fox 1.2.0 for this machine.");
         expect((yield* selfUpdate.update({ targetVersion: "1.1.0" })).updateId).toBe("launcher-id");
         // The release comes from the policy's mirror, not GitHub.
         expect(urls.length).toBeGreaterThan(0);

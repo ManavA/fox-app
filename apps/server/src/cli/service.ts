@@ -167,9 +167,9 @@ export function formatServiceChange(
     });
   }
   if (result.plan.handedOff === true) {
-    return `Service update to t3@${packageJson.version} queued. This session will disconnect.\nLog: ${result.plan.logPath}`;
+    return `Service update to Fox ${packageJson.version} queued. This session will disconnect.\nLog: ${result.plan.logPath}`;
   }
-  return `Service ${result.previouslyInstalled ? "updated" : "installed"} · t3@${packageJson.version}\nLog: ${result.plan.logPath}`;
+  return `Service ${result.previouslyInstalled ? "updated" : "installed"} · Fox ${packageJson.version}\nLog: ${result.plan.logPath}`;
 }
 
 const MEMORY_CONTROLLER_DISABLED =
@@ -204,7 +204,7 @@ function formatServiceStatus(
   if (status.otherBaseDir !== undefined) {
     return [
       "Fox service",
-      "  Status: installed for another T3 home",
+      "  Status: installed for another Fox home",
       `  Base dir: ${status.otherBaseDir}`,
       `  Next: Pass \`${BootService.formatBootServiceBaseDirOption(status.otherBaseDir)}\` to manage it.`,
     ].join("\n");
@@ -220,7 +220,7 @@ function formatServiceStatus(
   ) {
     return [
       "Fox service",
-      `  Status: installed · t3@${installedVersion} (newer than this t3@${cliVersion} CLI)`,
+      `  Status: installed · Fox ${installedVersion} (newer than this Fox ${cliVersion} CLI)`,
       `  Unit: ${status.unitPath}`,
       `  Logs: ${status.logPath}`,
       ...formatProtection(protection),
@@ -230,7 +230,7 @@ function formatServiceStatus(
   }
   return [
     "Fox service",
-    `  Status: ${status.current ? `installed · t3@${installedVersion}` : "needs an update or repair"}`,
+    `  Status: ${status.current ? `installed · Fox ${installedVersion}` : "needs an update or repair"}`,
     `  Unit: ${status.unitPath}`,
     `  Logs: ${status.logPath}`,
     ...formatProtection(protection),
@@ -280,7 +280,7 @@ const serviceInstallCommand = Command.make("install", serviceReconcileFlags).pip
         }).pipe(Effect.ensuring(Effect.sync(progress.finish)));
         if (!result.changed) {
           yield* Console.log(
-            `Fox service is already installed with t3@${packageJson.version} (${yield* resolveEntryPath}).`,
+            `Fox service is already installed with Fox ${packageJson.version} (${yield* resolveEntryPath}).`,
           );
           return;
         }
@@ -315,7 +315,7 @@ const serviceUpdateCommand = Command.make("update", serviceReconcileFlags).pipe(
         });
         if (!result.changed) {
           yield* Console.log(
-            `Fox service is already using t3@${packageJson.version} (${yield* resolveEntryPath}).`,
+            `Fox service is already using Fox ${packageJson.version} (${yield* resolveEntryPath}).`,
           );
           return;
         }
@@ -353,7 +353,7 @@ const serviceRestartCommand = Command.make("restart", {
         }
         const { outcome } = result;
         const onVersion =
-          status.installedVersion === undefined ? "" : ` on t3@${status.installedVersion}`;
+          status.installedVersion === undefined ? "" : ` on Fox ${status.installedVersion}`;
         yield* Console.log(
           outcome === "restarted"
             ? `Restarted the Fox service${onVersion}.`
@@ -362,7 +362,7 @@ const serviceRestartCommand = Command.make("restart", {
               : status.otherBaseDir !== undefined
                 ? `The Fox service serves ${status.otherBaseDir}, so it was not restarted. Pass \`${BootService.formatBootServiceBaseDirOption(status.otherBaseDir)}\` to restart it.`
                 : status.installed
-                  ? `A Fox service definition was found, but its T3 home could not be determined, so it was not restarted. Check ${status.unitPath}.`
+                  ? `A Fox service definition was found, but its Fox home could not be determined, so it was not restarted. Check ${status.unitPath}.`
                   : "Fox service is not installed.",
         );
       }),

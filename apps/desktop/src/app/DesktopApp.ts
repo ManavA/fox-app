@@ -295,7 +295,7 @@ const startLocalBackend = Effect.gen(function* () {
     !(yield* DesktopHomeOwner.awaitHomeAvailable())
   ) {
     const owner = yield* DesktopHomeOwner.readLiveHomeOwner();
-    yield* logBootstrapWarning("bootstrap found another server owning the T3 home", {
+    yield* logBootstrapWarning("bootstrap found another server owning the Fox home", {
       owner: Option.getOrNull(owner),
     });
     yield* (yield* DesktopApplicationMenu.DesktopApplicationMenu).applySavedLanguage;
