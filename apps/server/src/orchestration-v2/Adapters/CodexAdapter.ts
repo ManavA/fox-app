@@ -10643,6 +10643,160 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           }
         });
 
+        /** All that can fail before Codex forgets the turns, which it cannot take back. */
+        const readyCodexRollback = Effect.fn("CodexAdapter.readyRollback")(function* (
+          threadInput: ProviderAdapter.ProviderAdapterRollbackThreadInput,
+        ) {
+          const threadId = yield* getNativeThreadId(threadInput.providerThread);
+          const rollbackTurns = yield* resolveCodexRollbackTurns(threadInput);
+          const numTurns = rollbackTurns.length;
+          const nativeConversationHeadRef =
+            threadInput.target.type === "provider_turn"
+              ? threadInput.target.providerTurn.nativeTurnRef
+              : null;
+          if (numTurns === 0) return { nativeConversationHeadRef };
+          const keptNativeTurnId = nativeConversationHeadRef?.nativeId ?? null;
+          const nativeTurnIds = rollbackTurns.flatMap((turn) => turn.nativeTurnRef?.nativeId ?? []);
+          if (keptNativeTurnId === null && nativeTurnIds.length === 0) {
+            return yield* new ProviderAdapter.ProviderAdapterRollbackThreadError({
+              driver: CODEX_PROVIDER,
+              providerThreadId: threadInput.providerThread.id,
+              cause: `Cannot roll back Codex thread ${threadId}: no recorded native turn IDs are available for the turns being removed.`,
+            });
+          }
+          // Subagents can outlive the parent turn that spawned them; reverting only the
+          // parent would leave them running commands against the restored workspace.
+          // Loop so subagents that register while interrupts are in flight are stopped too.
+          const stoppedSubagentTurns = new Set<ActiveCodexTurnContext>();
+          const markedInterruptingNativeTurns = new Set<string>();
+          yield* Effect.gen(function* () {
+            while (true) {
+              const runningSubagentTurns = Array.from(
+                (yield* Ref.get(activeTurns)).values(),
+              ).filter(
+                (context) =>
+                  !stoppedSubagentTurns.has(context) &&
+                  isSubagentOfProviderThread(context, threadInput.providerThread.id),
+              );
+              if (runningSubagentTurns.length === 0) return;
+              // A child that completes before its interrupt lands must not wake the parent.
+              yield* Ref.update(interruptingNativeTurns, (current) => {
+                const updated = new Set(current);
+                for (const context of runningSubagentTurns) {
+                  if (updated.has(context.nativeTurnId)) continue;
+                  updated.add(context.nativeTurnId);
+                  markedInterruptingNativeTurns.add(context.nativeTurnId);
+                }
+                return updated;
+              });
+              const interrupted = yield* Effect.forEach(
+                runningSubagentTurns,
+                (context) =>
+                  Effect.flatMap(getNativeThreadId(context.providerThread), (subagentThreadId) =>
+                    requestTurnInterrupt({
+                      threadId: subagentThreadId,
+                      turnId: context.nativeTurnId,
+                    }),
+                  ).pipe(
+                    // Codex rejects the interrupt when the turn ended on its own meanwhile.
+                    Effect.catch((cause) =>
+                      Ref.get(activeTurns).pipe(
+                        Effect.flatMap((turns) =>
+                          turns.get(context.nativeTurnId) === context
+                            ? Effect.fail(cause)
+                            : Effect.void,
+                        ),
+                      ),
+                    ),
+                  ),
+                { concurrency: "unbounded", discard: true },
+              ).pipe(Effect.timeoutOption("10 seconds"));
+              if (Option.isNone(interrupted)) {
+                return yield* toProtocolError(
+                  "Codex did not confirm stopping the thread's running subagents within 10 seconds; rollback was not applied.",
+                );
+              }
+              // Codex leaves a turn's unified exec commands running after turn/interrupt.
+              const runningItems = yield* Ref.get(runningCommandItemsByTurn);
+              for (const context of runningSubagentTurns) {
+                const subagentThreadId = yield* getNativeThreadId(context.providerThread);
+                for (const item of runningItems.get(context.nativeTurnId)?.values() ?? []) {
+                  if (item.processId === undefined) continue;
+                  yield* terminateBackgroundTerminal(subagentThreadId, item.processId);
+                }
+              }
+              const completedAt = yield* DateTime.now;
+              for (const context of runningSubagentTurns) {
+                stoppedSubagentTurns.add(context);
+                yield* finalizeCodexTurn({
+                  context,
+                  nativeTurnId: context.nativeTurnId,
+                  status: "interrupted",
+                  completedAt,
+                });
+              }
+            }
+          }).pipe(
+            Effect.ensuring(
+              Effect.all([
+                Ref.update(interruptingNativeTurns, (current) => {
+                  const updated = new Set(current);
+                  for (const nativeTurnId of markedInterruptingNativeTurns) {
+                    updated.delete(nativeTurnId);
+                  }
+                  return updated;
+                }),
+                // finalizeCodexTurn keeps these while the turn is marked interrupting.
+                Ref.update(runningCommandItemsByTurn, (current) => {
+                  const updated = new Map(current);
+                  for (const context of stoppedSubagentTurns) {
+                    if (markedInterruptingNativeTurns.has(context.nativeTurnId)) {
+                      updated.delete(context.nativeTurnId);
+                    }
+                  }
+                  return updated;
+                }),
+              ]),
+            ),
+          );
+          const { historyMode, loaded, cwd } = yield* ensureInitialized.pipe(
+            Effect.andThen(readCodexThreadHistoryMetadata(client.raw, threadId)),
+          );
+          if (historyMode !== "paginated") {
+            return yield* new ProviderAdapter.ProviderAdapterRollbackThreadError({
+              driver: CODEX_PROVIDER,
+              providerThreadId: threadInput.providerThread.id,
+              cause: `Cannot roll back Codex thread ${threadId}: the thread uses legacy history, which Codex 0.156 cannot revert.`,
+            });
+          }
+          // thread/revert requires the thread loaded in this app-server; resume after restart or idle release.
+          // Like withLoadedThread, resume with the thread's saved model and cwd, not the session's.
+          if (!loaded) {
+            const mcpServerNames = yield* readMcpServerNames(cwd);
+            const asyncCompaction = yield* backgroundCompactionEnabled;
+            yield* resumeNativeThread(threadId, mcpServerNames, {
+              excludeTurns: true,
+              ...codexThreadRuntimeParams({
+                backgroundCompaction: asyncCompaction,
+                lateBackgroundCompaction: supportsCompactionThreshold,
+                mcpToolRefresh: supportsMcpToolRefresh,
+                permissionProfiles: (yield* stateProtection).config,
+                threadId: threadInput.providerThread.appThreadId,
+                mcpSession: yield* readThreadMcpSession(
+                  threadInput.providerThread.appThreadId,
+                  cwd,
+                  mcpServerNames,
+                ),
+                mcpServerNames,
+              }),
+            });
+          }
+          return {
+            nativeConversationHeadRef,
+            cut: { threadId, keptNativeTurnId, nativeTurnIds, numTurns },
+          };
+        });
+
         const runtime: ProviderAdapter.ProviderAdapterSessionRuntime = {
           instanceId: adapterOptions.instanceId,
           driver: CODEX_PROVIDER,
@@ -12067,16 +12221,25 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 ),
               ),
           ),
+          prepareRollback: Effect.fn("CodexAdapter.prepareRollback")(
+            (threadInput: ProviderAdapter.ProviderAdapterRollbackThreadInput) =>
+              Effect.asVoid(readyCodexRollback(threadInput)),
+            (effect, threadInput) =>
+              effect.pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProviderAdapter.ProviderAdapterRollbackThreadError({
+                      driver: CODEX_PROVIDER,
+                      providerThreadId: threadInput.providerThread.id,
+                      cause,
+                    }),
+                ),
+              ),
+          ),
           rollbackThread: Effect.fn("CodexAdapter.rollbackThread")(
             function* (threadInput) {
-              const threadId = yield* getNativeThreadId(threadInput.providerThread);
-              const rollbackTurns = yield* resolveCodexRollbackTurns(threadInput);
-              const numTurns = rollbackTurns.length;
-              const nativeConversationHeadRef =
-                threadInput.target.type === "provider_turn"
-                  ? threadInput.target.providerTurn.nativeTurnRef
-                  : null;
-              if (numTurns === 0) {
+              const { nativeConversationHeadRef, cut } = yield* readyCodexRollback(threadInput);
+              if (cut === undefined) {
                 return {
                   providerThread: {
                     ...threadInput.providerThread,
@@ -12087,146 +12250,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   runtimeRequests: [],
                 };
               }
-              const keptNativeTurnId = nativeConversationHeadRef?.nativeId ?? null;
-              const nativeTurnIds = rollbackTurns.flatMap(
-                (turn) => turn.nativeTurnRef?.nativeId ?? [],
-              );
-              if (keptNativeTurnId === null && nativeTurnIds.length === 0) {
-                return yield* new ProviderAdapter.ProviderAdapterRollbackThreadError({
-                  driver: CODEX_PROVIDER,
-                  providerThreadId: threadInput.providerThread.id,
-                  cause: `Cannot roll back Codex thread ${threadId}: no recorded native turn IDs are available for the turns being removed.`,
-                });
-              }
-              // Subagents can outlive the parent turn that spawned them; reverting only the
-              // parent would leave them running commands against the restored workspace.
-              // Loop so subagents that register while interrupts are in flight are stopped too.
-              const stoppedSubagentTurns = new Set<ActiveCodexTurnContext>();
-              const markedInterruptingNativeTurns = new Set<string>();
-              yield* Effect.gen(function* () {
-                while (true) {
-                  const runningSubagentTurns = Array.from(
-                    (yield* Ref.get(activeTurns)).values(),
-                  ).filter(
-                    (context) =>
-                      !stoppedSubagentTurns.has(context) &&
-                      isSubagentOfProviderThread(context, threadInput.providerThread.id),
-                  );
-                  if (runningSubagentTurns.length === 0) return;
-                  // A child that completes before its interrupt lands must not wake the parent.
-                  yield* Ref.update(interruptingNativeTurns, (current) => {
-                    const updated = new Set(current);
-                    for (const context of runningSubagentTurns) {
-                      if (updated.has(context.nativeTurnId)) continue;
-                      updated.add(context.nativeTurnId);
-                      markedInterruptingNativeTurns.add(context.nativeTurnId);
-                    }
-                    return updated;
-                  });
-                  const interrupted = yield* Effect.forEach(
-                    runningSubagentTurns,
-                    (context) =>
-                      Effect.flatMap(
-                        getNativeThreadId(context.providerThread),
-                        (subagentThreadId) =>
-                          requestTurnInterrupt({
-                            threadId: subagentThreadId,
-                            turnId: context.nativeTurnId,
-                          }),
-                      ).pipe(
-                        // Codex rejects the interrupt when the turn ended on its own meanwhile.
-                        Effect.catch((cause) =>
-                          Ref.get(activeTurns).pipe(
-                            Effect.flatMap((turns) =>
-                              turns.get(context.nativeTurnId) === context
-                                ? Effect.fail(cause)
-                                : Effect.void,
-                            ),
-                          ),
-                        ),
-                      ),
-                    { concurrency: "unbounded", discard: true },
-                  ).pipe(Effect.timeoutOption("10 seconds"));
-                  if (Option.isNone(interrupted)) {
-                    return yield* toProtocolError(
-                      "Codex did not confirm stopping the thread's running subagents within 10 seconds; rollback was not applied.",
-                    );
-                  }
-                  // Codex leaves a turn's unified exec commands running after turn/interrupt.
-                  const runningItems = yield* Ref.get(runningCommandItemsByTurn);
-                  for (const context of runningSubagentTurns) {
-                    const subagentThreadId = yield* getNativeThreadId(context.providerThread);
-                    for (const item of runningItems.get(context.nativeTurnId)?.values() ?? []) {
-                      if (item.processId === undefined) continue;
-                      yield* terminateBackgroundTerminal(subagentThreadId, item.processId);
-                    }
-                  }
-                  const completedAt = yield* DateTime.now;
-                  for (const context of runningSubagentTurns) {
-                    stoppedSubagentTurns.add(context);
-                    yield* finalizeCodexTurn({
-                      context,
-                      nativeTurnId: context.nativeTurnId,
-                      status: "interrupted",
-                      completedAt,
-                    });
-                  }
-                }
-              }).pipe(
-                Effect.ensuring(
-                  Effect.all([
-                    Ref.update(interruptingNativeTurns, (current) => {
-                      const updated = new Set(current);
-                      for (const nativeTurnId of markedInterruptingNativeTurns) {
-                        updated.delete(nativeTurnId);
-                      }
-                      return updated;
-                    }),
-                    // finalizeCodexTurn keeps these while the turn is marked interrupting.
-                    Ref.update(runningCommandItemsByTurn, (current) => {
-                      const updated = new Map(current);
-                      for (const context of stoppedSubagentTurns) {
-                        if (markedInterruptingNativeTurns.has(context.nativeTurnId)) {
-                          updated.delete(context.nativeTurnId);
-                        }
-                      }
-                      return updated;
-                    }),
-                  ]),
-                ),
-              );
-              const { historyMode, loaded, cwd } = yield* ensureInitialized.pipe(
-                Effect.andThen(readCodexThreadHistoryMetadata(client.raw, threadId)),
-              );
-              if (historyMode !== "paginated") {
-                return yield* new ProviderAdapter.ProviderAdapterRollbackThreadError({
-                  driver: CODEX_PROVIDER,
-                  providerThreadId: threadInput.providerThread.id,
-                  cause: `Cannot roll back Codex thread ${threadId}: the thread uses legacy history, which Codex 0.156 cannot revert.`,
-                });
-              }
-              // thread/revert requires the thread loaded in this app-server; resume after restart or idle release.
-              // Like withLoadedThread, resume with the thread's saved model and cwd, not the session's.
-              if (!loaded) {
-                const mcpServerNames = yield* readMcpServerNames(cwd);
-                const asyncCompaction = yield* backgroundCompactionEnabled;
-                yield* resumeNativeThread(threadId, mcpServerNames, {
-                  excludeTurns: true,
-                  ...codexThreadRuntimeParams({
-                    backgroundCompaction: asyncCompaction,
-                    lateBackgroundCompaction: supportsCompactionThreshold,
-                    mcpToolRefresh: supportsMcpToolRefresh,
-                    permissionProfiles: (yield* stateProtection).config,
-                    threadId: threadInput.providerThread.appThreadId,
-                    mcpSession: yield* readThreadMcpSession(
-                      threadInput.providerThread.appThreadId,
-                      cwd,
-                      mcpServerNames,
-                    ),
-                    mcpServerNames,
-                  }),
-                });
-              }
+              const { threadId, keptNativeTurnId, nativeTurnIds, numTurns } = cut;
               const response = yield* ensureInitialized.pipe(
                 Effect.andThen(
                   keptNativeTurnId === null

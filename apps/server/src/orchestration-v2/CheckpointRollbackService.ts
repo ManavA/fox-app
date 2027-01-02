@@ -728,16 +728,21 @@ export const layer: Layer.Layer<
       const keepsConversation = (nothingToDiscard && !endsKeptWork) || providerNeverStarted;
       // The checkouts can take minutes; a refusal after the provider's rollback costs the messages.
       if (!keepsConversation) yield* prepareFolders();
-      const snapshot = keepsConversation
-        ? { providerThread }
-        : session === undefined
-          ? clearedNonTruncatingThread()
-          : yield* session.rollbackThread({
-              providerThread,
-              target: rollbackTarget,
-              providerThreadTurns,
-              restoreFiles,
-            });
+      const rollbackInput = {
+        providerThread,
+        target: rollbackTarget,
+        providerThreadTurns,
+        restoreFiles,
+      };
+      const shortenConversation =
+        keepsConversation || session === undefined
+          ? Effect.succeed(keepsConversation ? { providerThread } : clearedNonTruncatingThread())
+          : session.rollbackThread(rollbackInput);
+      const prepareRollback =
+        restoreFiles && !keepsConversation ? session?.prepareRollback : undefined;
+      const filesFirst = prepareRollback !== undefined;
+      if (filesFirst) yield* prepareRollback(rollbackInput);
+      const shortened = filesFirst ? undefined : yield* shortenConversation;
       let submodulesLeft: ReadonlyArray<SubmoduleLeft> = submoduleTargets.map((target) => ({
         cwd: target.scope.cwd,
         snapshot: null,
@@ -746,7 +751,9 @@ export const layer: Layer.Layer<
       if (restoreFiles && progress !== "files-restored") {
         // Closing the conversation can leave programs behind too.
         yield* prepareFolders(
-          keepsConversation ? "programs-running" : "programs-running-after-conversation",
+          keepsConversation || filesFirst
+            ? "programs-running"
+            : "programs-running-after-conversation",
         );
         yield* setProgress("files");
         const left = yield* checkpoints.restore({
@@ -772,6 +779,7 @@ export const layer: Layer.Layer<
           return yield* threadCommands.withLock(input.threadId, report);
         }
       }
+      const snapshot = shortened ?? (yield* shortenConversation);
       // Lock against full-row thread writes that could restore the old native session after rollback.
       const committed = yield* threadCommands.withLock(
         input.threadId,

@@ -198,6 +198,7 @@ export function makeRollbackAdapter(options: {
   readonly onRollbackThread?: (
     input: ProviderAdapter.ProviderAdapterRollbackThreadInput,
   ) => Effect.Effect<void>;
+  readonly onPrepareRollback?: () => Effect.Effect<void>;
 }): ProviderAdapter.ProviderAdapter["Service"] {
   const driver = options.driver ?? ProviderDriverKind.make("codex");
   const capabilities = options.capabilities ?? CodexProviderCapabilities;
@@ -234,6 +235,9 @@ export function makeRollbackAdapter(options: {
           interruptTurn: unused("ProviderAdapterSessionRuntime.interruptTurn"),
           respondToRuntimeRequest: unused("ProviderAdapterSessionRuntime.respondToRuntimeRequest"),
           readThreadSnapshot: unused("ProviderAdapterSessionRuntime.readThreadSnapshot"),
+          ...(options.onPrepareRollback === undefined
+            ? {}
+            : { prepareRollback: options.onPrepareRollback }),
           rollbackThread: (input) =>
             (options.onRollbackThread?.(input) ?? Effect.void).pipe(
               Effect.as({
