@@ -519,7 +519,8 @@ function getAutoUpdateDisabledReason(args: {
   if (args.isDevelopment || !args.isPackaged) {
     return "Automatic updates are only available in packaged production builds.";
   }
-  if (args.disabledByEnv) {
+  // A switch for developers: nobody holds back the updates of a release with it.
+  if (args.disabledByEnv && !args.published) {
     return "Automatic updates are disabled by the T3CODE_DISABLE_AUTO_UPDATE setting.";
   }
   if (args.manualInstall) return null;

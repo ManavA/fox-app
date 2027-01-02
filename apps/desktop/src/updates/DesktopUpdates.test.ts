@@ -1604,6 +1604,25 @@ describe("DesktopUpdates under a managed policy", () => {
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
 
+  it.effect.each([
+    { build: "release", published: true, status: "on" },
+    { build: "developer", published: false, status: "disabled" },
+  ])(
+    "the switch for developers turns updates off in a $build build: $status",
+    ({ published, status }) => {
+      const harness = makeHarness({ published, env: { T3CODE_DISABLE_AUTO_UPDATE: "true" } });
+
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          const state = yield* updates.getState;
+          assert.equal(state.status === "disabled", status === "disabled", state.message ?? "");
+        }),
+      ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+    },
+  );
+
   it.effect("updates from the administrator's feed", () => {
     const harness = makeHarness({
       policy: managed({ feedUrl: "https://updates.example.com/t3code" }),
