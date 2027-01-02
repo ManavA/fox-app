@@ -196,10 +196,8 @@ export function resolveBulkThreadActions(input: {
     if (canOperate && canMarkThreadUnread(thread)) {
       markUnread.push(thread);
     }
-    if (canOperate && threadRuntimeCanArchive(thread.runtime)) {
-      archive.push(thread);
-    }
     if (canOperate) {
+      archive.push(thread);
       deleteTargets.push(thread);
     }
   }
