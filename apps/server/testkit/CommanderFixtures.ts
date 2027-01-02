@@ -4,7 +4,7 @@ import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { AuthSessionId, CommandId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { PlanBody, PlanRun } from "@t3tools/contracts/commander";
+import type { AcrossProjectsPlan, PlanRun } from "@t3tools/contracts/commander";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -107,6 +107,7 @@ export const codex: ServerProvider = {
   checkedAt: "2026-12-30T00:00:00.000Z",
   models: [
     { slug: "codex-test", name: "Codex", isCustom: false, capabilities: null },
+    { slug: "review-test", name: "Reviewer", isCustom: false, capabilities: null },
     { slug: "auto", name: "Automatic", isCustom: false, capabilities: null },
   ],
   slashCommands: [],
@@ -132,16 +133,21 @@ export const makeCommanderMachine = Effect.fn("makeCommanderMachine")(function* 
   }
 
   const scripts = new Map<string, Script>();
-  const started: Array<{ readonly app: string; readonly prompt: string }> = [];
+  const started: Array<{
+    readonly app: string;
+    readonly prompt: string;
+    readonly model?: string | undefined;
+    readonly mode?: string | undefined;
+  }> = [];
   const threads = new Map<
     string,
     { copy: string; work: Work; gate: Deferred.Deferred<void> | undefined }
   >();
-  /** Turns of these apps go on until they are released. */
+  /** Turns of these apps that start now go on until they are released. */
   const held = new Map<string, Deferred.Deferred<void>>();
   const working = new Map<string, Deferred.Deferred<void>>();
   const agents = WorkflowAgents.of({
-    start: ({ key, project, prompt, launch }) =>
+    start: ({ key, project, prompt, launch, model }) =>
       Effect.gen(function* () {
         const threadId = `thread:${key}`;
         if (!threads.has(threadId)) {
@@ -161,7 +167,7 @@ export const makeCommanderMachine = Effect.fn("makeCommanderMachine")(function* 
             copy,
             workspace.baseRef!,
           );
-          started.push({ app, prompt });
+          started.push({ app, prompt, model: model?.model, mode: launch?.runtimeMode });
           const script = scripts.get(app) ?? nothingToDo;
           threads.set(threadId, { copy, gate: held.get(app), work: script({ copy, prompt }) });
           const waiting = working.get(app);
@@ -262,6 +268,12 @@ export const makeCommanderMachine = Effect.fn("makeCommanderMachine")(function* 
           workflowsDir,
         );
         yield* gated.turn(workflowsEnabled);
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const changes = yield* settings.subscribeChanges;
+        yield* changes.pipe(
+          Stream.runForEach((current) => gated.turn(current.workflowsEnabled)),
+          Effect.forkScoped,
+        );
         return gated.context;
       }),
     );
@@ -286,7 +298,7 @@ export const makeCommanderMachine = Effect.fn("makeCommanderMachine")(function* 
       Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     );
 
-  const body: PlanBody = {
+  const body: AcrossProjectsPlan = {
     title: "Follow the library",
     when: { project: ProjectId.make("library"), branch: "main" as never, commits: "local" },
     task: "Bring each app to the new version of the library.",

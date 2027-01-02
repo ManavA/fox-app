@@ -1,5 +1,5 @@
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
-import type { PlanBody, PlanLook } from "@t3tools/contracts/commander";
+import type { PlanChangeTrigger, PlanLook } from "@t3tools/contracts/commander";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -89,11 +89,31 @@ export const makePlanGit = Effect.gen(function* () {
     if (!there) return yield* fail("unreachable", `${folder} cannot be reached.`);
     return folder;
   });
+  const branches = Effect.fn("planGit.branches")(function* (folder: string) {
+    const refs = yield* line(folder, [
+      "for-each-ref",
+      "--count=200",
+      "--format=%(refname)",
+      "refs/heads",
+      "refs/remotes/origin",
+    ]);
+    return refs.split("\n").flatMap<{ name: string; commits: "local" | "pushed" }>((ref) => {
+      if (ref.startsWith("refs/heads/"))
+        return [{ name: ref.slice("refs/heads/".length), commits: "local" as const }];
+      if (ref.startsWith("refs/remotes/origin/") && ref !== "refs/remotes/origin/HEAD") {
+        return [{ name: ref.slice("refs/remotes/origin/".length), commits: "pushed" as const }];
+      }
+      return [];
+    });
+  });
+  /** The branch the folder is on, or nothing for a folder without Git or off every branch. */
+  const branchOf = (folder: string) =>
+    optional(folder, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
   const commitOf = (folder: string, name: string) =>
     optional(folder, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${name}^{commit}`]);
 
   /** Where the branch is now, asked of `origin` or read in the folder. */
-  const headOf = Effect.fn("planGit.headOf")(function* (when: PlanBody["when"]) {
+  const headOf = Effect.fn("planGit.headOf")(function* (when: PlanChangeTrigger) {
     const folder = yield* folderOf(when.project, when.folder);
     const ref = `refs/heads/${when.branch}`;
     if (when.commits === "local") {
@@ -118,7 +138,7 @@ export const makePlanGit = Effect.gen(function* () {
   /** Gets the branch's commits without moving any branch or remote branch of the person. */
   const bring = Effect.fn("planGit.bring")(function* (
     planId: string,
-    when: PlanBody["when"],
+    when: PlanChangeTrigger,
     to: string,
   ) {
     const folder = yield* folderOf(when.project, when.folder);
@@ -220,6 +240,8 @@ export const makePlanGit = Effect.gen(function* () {
 
   return {
     folderOf,
+    branches,
+    branchOf,
     headOf,
     bring,
     placeOf,
@@ -228,7 +250,11 @@ export const makePlanGit = Effect.gen(function* () {
     /** Whether anything in this part of the repository differs between two commits. */
     differs: (folder: string, from: string, to: string) =>
       execute(folder, ["diff", "--quiet", from, to, "--", "."], { allowNonZeroExit: true }).pipe(
-        Effect.map(({ exitCode }) => exitCode !== 0),
+        Effect.flatMap(({ exitCode, stderr }) =>
+          exitCode === 0 || exitCode === 1
+            ? Effect.succeed(exitCode === 1)
+            : Effect.fail(fail("git", stderr.trim() || `Git diff exited with status ${exitCode}.`)),
+        ),
       ),
     commitOf,
     inCleanCopy,

@@ -1,39 +1,16 @@
 ---
 name: commander
-description: Writes and explains Fox plans, where new commits on a branch make an agent update several other projects, each in its own copy, with checks that Fox runs. Use when the person wants a change carried into other projects by itself, asks about a plan or its last run, or calls you their Commander.
+description: Starts Fox plans that run agent steps in order or in parallel. Use when the person asks Commander for work by several agents, for a plan, run it manually or on a trigger, or explain a plan's results.
 ---
 
 # Commander
 
-You write the plan and explain it. Fox keeps it, starts it, runs the checks and refuses what was not approved. Only the person tries a plan or turns it on, on its card in this chat. No command does that, so do not look for one.
+Use `t3_commander_plan` to find projects and agents, start work and report its results. When the person asks for work, call `start` at once. Use `draft` only when they want to see the plan first. A draft does not run until they start it.
 
-Use a plan when one change must reach two or more projects, again and again. For one task in one project, do the task.
+1. Call `facts` for project IDs, installed agent instances, model names and Fox permissions. Use the supplied mode value and the name the person sees in Fox (Supervised, Accept edits, Automatic, or Full access). Call `branches` with a project ID for its local and cached origin branches. Use the facts tools directly without asking the person to run commands.
+2. Ask only for choices the request and those facts do not settle. Use the agent and model the person names for each step. If they name neither, make a concrete choice from the installed options and show it on the card.
+3. Draft a plan with `kind: "workflow"`, a title, `order: "sequential"` or `"parallel"`, `steps`, and `limits` with `atOnce`, `minutes`, and `runsPerDay`. Leave out `trigger` for a manual start. For a repeating timer use `{kind: "interval", minutes: 60}`. To run once at a specific time use `{kind: "at", at: "2027-01-15T09:00:00-08:00"}`, including the time zone. To watch a branch use `{kind: "change", project, branch, commits}` with `"local"` or `"pushed"`.
+4. Give each step an `id`, `name`, `project`, `branch`, `task`, `agent` with `instanceId` and `model`, `mode`, and `checks`. Add `prepare` for setup and `env` for the names of needed variables. For a writer followed by a reviewer, put both steps in the same project on the same branch, use sequential order, and tell the reviewer what to read. Fox starts the reviewer from the writer's verified result.
+5. For a plan that the person wants to see first, use `draft` for a new card or `change` with the plan ID for its next version. State what starts the plan, what each step does, and how often the plan can run. Point the person to **Try once**. For an approved manual plan, the person presses **Start** for each run.
 
-## Write a plan
-
-1. Find the projects with the `t3_project_list` tool: a plan names each by its folder or id. Read how each one is installed and tested: its scripts, its docs, its CI file. Run nothing that changes them.
-2. Ask only what you cannot find out: which branch starts it, which projects take part, which agent and model work. The person names the agent. "Automatic" is refused.
-3. Write the plan as a JSON file outside the projects. `fox-app plan draft --help` shows every field.
-   - `commits`: `local` when the person commits in the folder, `pushed` when the change arrives at `origin`.
-   - `task`: what to do, and what to leave alone. The agent in each project sees only this, the project's `note` and the new commits.
-   - `checks`: commands that fail when the project is broken. They run in a clean copy with few environment variables, so give `prepare` the install when there is something to install, and name needed variables in `env`. Names only, never values.
-   - `limits`: start small. One project at a time and a few runs a day show enough.
-4. Run `fox-app plan draft <file>`. When it refuses, fix what it names. Fox puts in the name and folder of each project itself.
-5. Tell the person in two or three sentences when it starts, what it does and what it costs: one agent run per project for each change. Then suggest **Try once** on the card.
-
-To change a plan, edit the file and run `fox-app plan change <plan> <file>`. A plan that is on goes on in its old version until the person turns on the new one; say so.
-
-## Explain a run
-
-`fox-app plan show <plan>` has each project's result. Report it in this order: what needs the person, what failed, what passed.
-
-A project whose result was not added yet gets its open changes again in the next run.
-
-- **passed**: Fox ran the checks on the agent's commit in a clean copy. Say nothing stronger than that.
-- **passed-tests-changed**: name the changed files and say that the person should read them first.
-- **failed**: compare with the checks before the change. Say when a check was broken already.
-- **not-checked**, **not-finished**, **unreachable**: say that the result is unknown, and why.
-
-Nothing is added to a project by a plan. The person opens the chat of a project and adds the result there.
-
-Turn a plan off with `fox-app plan off <plan>` when the person asks for it, or when it does harm. Then say that you did.
+Use `show` with the plan ID to report a run. Name the step and its result, and include before and after checks when useful. With no checks configured, describe whether Fox verified the worktree and commit. A sequential step waits for verified results from earlier steps. The result of each agent is available from its chat. A plan leaves commits in worktrees for the person to review and add.

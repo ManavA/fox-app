@@ -132,9 +132,11 @@ import * as ControlDashboard from "./control/dashboard.ts";
 import * as PeerForwarding from "./peer/PeerForwarding.ts";
 import * as RemoteDelegation from "./peer/RemoteDelegation.ts";
 import * as BotChats from "./bots/BotChats.ts";
+import * as CommanderNow from "./commander/CommanderNow.ts";
 import * as Bots from "./bots/Bots.ts";
 import * as BotStore from "./bots/BotStore.ts";
 import * as Commander from "./commander/Commander.ts";
+import * as PlanReports from "./commander/PlanReports.ts";
 import * as PlanStore from "./commander/PlanStore.ts";
 import * as Goals from "./goals/Goals.ts";
 import * as Swarms from "./swarm/Swarms.ts";
@@ -700,6 +702,7 @@ const layerComputerControl = TaskRecorder.layer.pipe(
   Layer.provide(ComputerHelper.layer),
   Layer.provideMerge(SuperAgentMode.layer),
   Layer.provideMerge(BotChats.layer.pipe(Layer.provide(layerPersistence))),
+  Layer.provideMerge(CommanderNow.layer.pipe(Layer.provide(layerPersistence))),
   Layer.provide(DesktopComputerChannel.layer),
   Layer.provide(layerServerSettings),
 );
@@ -1288,7 +1291,12 @@ const layerMakeRoutes = Layer.mergeAll(
       PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
       Layer.mergeAll(
         Goals.layer.pipe(Layer.provide(ProcessRunner.layer)),
-        Layer.mergeAll(Commander.layerLooks, Bots.layerWatch, SamplePlan.layer).pipe(
+        Layer.mergeAll(
+          Commander.layerLooks,
+          PlanReports.layer,
+          Bots.layerWatch,
+          SamplePlan.layer,
+        ).pipe(
           Layer.provideMerge(Bots.layer.pipe(Layer.provide(BotStore.layer))),
           Layer.provideMerge(Commander.layer),
           Layer.provide(PlanStore.layer),

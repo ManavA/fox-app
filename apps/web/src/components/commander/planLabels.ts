@@ -37,6 +37,7 @@ export function usePlanLabels() {
     moved: gt`The project has another folder now. Turn the plan on again to use it.`,
     git: gt`Git reported a problem.`,
     stopped: gt`The run was stopped before this project was done.`,
+    dependency: gt`An earlier step did not finish.`,
   } satisfies Record<PlanProblem, string>;
   return { views, statuses, problems };
 }

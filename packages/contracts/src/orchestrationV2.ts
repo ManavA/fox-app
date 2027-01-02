@@ -800,6 +800,14 @@ export const UPDATE_KEPT_QUESTION_NOTICE =
   "An update ended this turn. Its question stays open: your answer starts the next turn.";
 export const RESTART_CONTINUED_SUMMARY = "Fox restarted and continued.";
 export const RESTART_STOPPED_WORK_SUMMARY = "Fox restarted and stopped background work";
+/** The line in a Commander chat when the agents it started have ended. Clients show it translated. */
+export const AGENTS_ENDED_SUMMARIES = {
+  one: "The agent has finished",
+  two: "Both agents have finished",
+  more: "All agents have finished",
+  oneFailed: "The agent could not finish",
+  someFailed: "The agents have ended, but not everything worked",
+} as const;
 
 /** The notice of a turn whose start or end was over the checkpoint size limit. Clients show it translated. */
 export const CHECKPOINT_TOO_LARGE_NOTICE =
@@ -4866,6 +4874,8 @@ export const OrchestrationV2ActivityStep = Schema.Struct({
   text: Schema.optional(Schema.String),
   /** The folder or the website. */
   place: Schema.optional(Schema.String),
+  /** The way a step begins to use: "myChrome", "foxBrowser" or "mouse". */
+  way: Schema.optional(Schema.String),
   /** What a step does on the computer or in the browser. */
   actions: Schema.optional(
     Schema.Array(
@@ -4947,6 +4957,7 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
   threadId: Schema.optional(ThreadId),
   reuseExistingThread: Schema.optional(Schema.Boolean),
   registerCommander: Schema.optional(Schema.Boolean),
+  replacesCommander: Schema.optional(Schema.Boolean),
   projectId: ProjectId,
   title: TrimmedNonEmptyString,
   generateTitle: Schema.optional(Schema.Boolean),

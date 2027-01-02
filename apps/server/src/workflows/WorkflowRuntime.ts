@@ -1119,7 +1119,14 @@ export const layer = Layer.effectContext(
     const settings = yield* ServerSettings.ServerSettingsService;
     const planStore = yield* PlanStore.PlanStore;
     const planRuns = yield* PlanRuns.PlanRuns;
-    const where = Option.getOrElse(override, () => config.workflowsDir);
+    const path = yield* Path.Path;
+    const fs = yield* FileSystem.FileSystem;
+    const imported = path.join(config.stateDir, "electron-workflows");
+    const where = Option.isSome(override)
+      ? override.value
+      : (yield* fs.exists(imported))
+        ? imported
+        : config.workflowsDir;
     const changes = yield* settings.subscribeChanges;
     const gated = yield* gate(
       make(

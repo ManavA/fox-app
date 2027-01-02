@@ -63,4 +63,4 @@ An app that Fox does not know, such as one connected with a command, shows **Ask
 
 ## Commander
 
-Commander is the built-in first Bot. It appears with its first use, and a Commander chat you already have becomes it. It starts without Full access, also when your chats have it; choose Full access on its page. It also writes [plans](./plans.md) across projects.
+Commander is the built-in first Bot. It appears with its first use, and a Commander chat you already have becomes it. It starts with the permission your new chats have; change it on its page. Other Bots start with **Supervised**. Commander runs several agents: see [Commander and plans](./plans.md).

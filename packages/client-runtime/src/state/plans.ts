@@ -1,4 +1,9 @@
-import type { Plan, PlanAppResult, PlanAppStatus } from "@t3tools/contracts/commander";
+import {
+  isWorkflowPlan,
+  type Plan,
+  type PlanAppResult,
+  type PlanAppStatus,
+} from "@t3tools/contracts/commander";
 
 export type PlanView =
   | "draft"
@@ -39,9 +44,19 @@ export const planPassed = (apps: ReadonlyArray<PlanAppResult>) =>
  * The newest result of each project. A later run of a part of them must not hide how the others
  * ended.
  */
-export function planResults({ runs, body }: Plan): ReadonlyArray<PlanAppResult> {
+export function planResults({ runs, body, version }: Plan): ReadonlyArray<PlanAppResult> {
   const newest = runs[0];
-  if (newest === undefined || newest.kind === "try") return newest?.apps ?? [];
+  if (newest === undefined) return [];
+  if (isWorkflowPlan(body)) {
+    if (newest.version !== version) return newest.apps;
+    const order = new Map(body.steps.map((step, index) => [step.id, index]));
+    return [...newest.apps].sort(
+      (one, other) =>
+        (order.get(one.stepId ?? "") ?? Number.MAX_SAFE_INTEGER) -
+        (order.get(other.stepId ?? "") ?? Number.MAX_SAFE_INTEGER),
+    );
+  }
+  if (newest.kind === "try") return newest.apps;
   const results = new Map(newest.apps.map((app) => [app.project, app]));
   const wanted = body.apps.map(({ project }) => project);
   for (const run of runs) {

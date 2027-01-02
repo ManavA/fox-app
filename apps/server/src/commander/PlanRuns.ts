@@ -1,7 +1,15 @@
 // What a plan's workflow asks of the server. The workflow only orders the work: these functions
 // decide what counts as passed, from Git and from commands that Fox runs itself.
-import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { PlanApp, PlanAppResult, PlanProblem } from "@t3tools/contracts/commander";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  isWorkflowPlan,
+  type PlanApp,
+  type PlanAppResult,
+  type PlanProblem,
+  type PlanWorkflowStep,
+} from "@t3tools/contracts/commander";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { GoalCheck, GoalCheckResult } from "@t3tools/contracts/goal";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
@@ -25,7 +33,15 @@ export const ACROSS_PROJECTS = "across-projects";
 export const Begun = Schema.Struct({
   refused: Schema.NullOr(Schema.String),
   title: Schema.String,
-  apps: Schema.Array(Schema.Struct({ project: Schema.String, name: Schema.String })),
+  apps: Schema.Array(
+    Schema.Struct({
+      project: Schema.String,
+      name: Schema.String,
+      stepId: Schema.optionalKey(Schema.String),
+      agent: Schema.optionalKey(ModelSelection),
+      mode: Schema.optionalKey(RuntimeMode),
+    }),
+  ),
   atOnce: Schema.Int,
   minutes: Schema.Int,
   model: Schema.Struct({
@@ -120,6 +136,48 @@ const scriptsBehind = (commands: ReadonlyArray<string>, packageJson: string) => 
 const allPassed = (results: ReadonlyArray<GoalCheckResult>) =>
   results.length > 0 && results.every(({ status }) => status === "passed");
 
+const checksPass = (app: PlanApp, results: ReadonlyArray<GoalCheckResult>) =>
+  (app.checks.length === 0 && app.prepare === undefined) || allPassed(results);
+
+const verified = (status: PlanAppResult["status"]) =>
+  status === "passed" || status === "passed-tests-changed" || status === "unchanged";
+
+const workflowPrompt = (
+  step: PlanWorkflowStep,
+  earlierSteps: ReadonlyArray<PlanAppResult>,
+  inherited: PlanAppResult | undefined,
+  change:
+    | {
+        readonly folder: string;
+        readonly branch: string;
+        readonly from: string;
+        readonly to: string;
+      }
+    | undefined,
+) =>
+  [
+    step.task,
+    ...(change === undefined
+      ? []
+      : [
+          `Read the triggering change with git diff ${change.from} ${change.to} in ${change.folder} on branch ${change.branch}. Keep that folder read-only.`,
+        ]),
+    ...(inherited === undefined
+      ? []
+      : [`This worktree starts from the verified result of “${inherited.name}”.`]),
+    ...earlierSteps.flatMap((prior) =>
+      prior.detail === null
+        ? []
+        : [
+            `Report from “${prior.name}” (${prior.commit ?? prior.base}):
+${prior.detail}`,
+          ],
+    ),
+    "Work in this copy. If you change files, commit them and report the exact commit.",
+    'Call t3_submit_output with outcome "done" and your commit, "nothing-to-do" with no commit if you made no changes, or "stuck" with no commit if you could not finish. Include a short summary.',
+    "The person reads your last message. Say there in plain words what you found or changed. Leave out the outcome word, the commit and how you reported it.",
+  ].join("\n\n");
+
 /** Without a commit a project failed as it was. */
 const signatureOf = ({ before, after }: PlanAppResult) =>
   failureSignature(after.length === 0 ? before : after);
@@ -137,11 +195,15 @@ export const makePlanRuns = Effect.fn("PlanRuns.make")(function* (
     const found = yield* store.run(runId);
     if (found === undefined || found.row.state !== "running") return undefined;
     const body = yield* store.bodyAt(found.row.plan_id, Number(found.row.version));
-    const app = body?.apps.find((candidate) => candidate.project === project);
     const result = yield* store.result(runId, project);
-    return body === undefined || app === undefined || result === undefined
-      ? undefined
-      : { ...found, body, app, result };
+    if (body === undefined || result === undefined) return undefined;
+    const workflowStep = isWorkflowPlan(body)
+      ? body.steps.find(({ id }) => id === result.stepId)
+      : undefined;
+    const app = isWorkflowPlan(body)
+      ? workflowStep
+      : body.apps.find((candidate) => candidate.project === result.project);
+    return app === undefined ? undefined : { ...found, body, app, result, workflowStep };
   });
 
   const runChecks = Effect.fnUntraced(function* (
@@ -213,20 +275,30 @@ export const makePlanRuns = Effect.fn("PlanRuns.make")(function* (
     }
     const { body } = claimed;
     const { run } = (yield* store.run(runId))!;
+    const first = isWorkflowPlan(body) ? body.steps[0]! : body;
+    const model = first.agent;
     return {
       refused: null,
       title: body.title,
-      apps: run.apps.map(({ project, name }) => ({ project, name })),
-      atOnce: body.limits.atOnce,
+      apps: isWorkflowPlan(body)
+        ? body.steps.map(({ project, name, id, agent, mode }) => ({
+            project,
+            name,
+            stepId: id,
+            agent,
+            mode,
+          }))
+        : run.apps.map(({ project, name }) => ({ project, name })),
+      atOnce: isWorkflowPlan(body) && body.order === "sequential" ? 1 : body.limits.atOnce,
       minutes: body.limits.minutes,
       model: {
-        instanceId: body.agent.instanceId,
-        model: body.agent.model,
-        ...(body.agent.options === undefined
+        instanceId: model.instanceId,
+        model: model.model,
+        ...(model.options === undefined
           ? {}
-          : { options: body.agent.options as unknown as Schema.Json }),
+          : { options: model.options as unknown as Schema.Json }),
       },
-      mode: body.mode,
+      mode: first.mode,
     } satisfies Begun;
   });
 
@@ -235,9 +307,35 @@ export const makePlanRuns = Effect.fn("PlanRuns.make")(function* (
     function* (runId: string, project: string) {
       const found = yield* planOf(runId, project);
       if (found === undefined) return { start: null } satisfies Prepared;
-      const { body, app, run } = found;
-      const folder = yield* git.folderOf(ProjectId.make(project), app.folder);
-      const base = found.result.base ?? (yield* git.commitOf(folder, "HEAD"));
+      const { body, app, run, workflowStep } = found;
+      const folder = yield* git.folderOf(app.project, app.folder);
+      let inherited: PlanAppResult | undefined;
+      let earlierSteps: ReadonlyArray<PlanAppResult> = [];
+      if (isWorkflowPlan(body) && body.order === "sequential") {
+        earlierSteps = run.apps.slice(
+          0,
+          run.apps.findIndex(({ stepId }) => stepId === workflowStep?.id),
+        );
+        const blocked = earlierSteps.find(({ status }) => !verified(status));
+        if (blocked !== undefined) {
+          yield* store.saveResult(
+            runId,
+            unfinished(
+              found.result,
+              "dependency",
+              `${blocked.name} did not finish with a verified result.`,
+            ),
+          );
+          return { start: null } satisfies Prepared;
+        }
+        inherited = earlierSteps.findLast((prior) => prior.project === app.project);
+      }
+      const branchRef = workflowStep === undefined ? "HEAD" : `refs/heads/${workflowStep.branch}`;
+      const base =
+        found.result.base ??
+        inherited?.commit ??
+        inherited?.base ??
+        (yield* git.commitOf(folder, branchRef));
       if (base === "") {
         yield* store.saveResult(
           runId,
@@ -245,25 +343,54 @@ export const makePlanRuns = Effect.fn("PlanRuns.make")(function* (
         );
         return { start: null } satisfies Prepared;
       }
-      // The library was there when the run started. Without it nothing is wrong with this project.
-      const libraryFolder = yield* git
-        .folderOf(body.when.project, body.when.folder)
-        .pipe(
-          Effect.mapError((error) => new PlanGitError({ problem: "git", detail: error.detail })),
-        );
-      const from = found.result.from ?? run.from;
-      const history =
-        (yield* git.commitOf(libraryFolder, from)) === ""
-          ? "gone"
-          : (yield* git.isBasedOn(libraryFolder, from, run.to))
-            ? "before"
-            : "beside";
+      const briefOf = Effect.fnUntraced(function* () {
+        if (isWorkflowPlan(body)) {
+          const trigger = body.trigger;
+          const change =
+            trigger?.kind === "change"
+              ? {
+                  folder: yield* git.folderOf(trigger.project, trigger.folder),
+                  branch: trigger.branch,
+                  from: run.from,
+                  to: run.to,
+                }
+              : undefined;
+          return workflowPrompt(workflowStep!, earlierSteps, inherited, change);
+        }
+        // The library was there when the run started. Without it nothing is wrong with this project.
+        const libraryFolder = yield* git
+          .folderOf(body.when.project, body.when.folder)
+          .pipe(
+            Effect.mapError((error) => new PlanGitError({ problem: "git", detail: error.detail })),
+          );
+        const from = found.result.from ?? run.from;
+        const history =
+          (yield* git.commitOf(libraryFolder, from)) === ""
+            ? "gone"
+            : (yield* git.isBasedOn(libraryFolder, from, run.to))
+              ? "before"
+              : "beside";
+        return appPrompt({
+          plan: body,
+          app,
+          libraryFolder,
+          from,
+          history,
+          earlier: found.result.earlier,
+          to: run.to,
+          kind: run.kind,
+        });
+      });
+      const brief = yield* briefOf();
       const started: PlanAppResult = { ...found.result, status: "checking-before", base };
       yield* store.saveResult(runId, started);
       const before = yield* unlessStopped(
         runId,
-        git.inCleanCopy(folder, base, `${runId}/${project}-before`, (cwd, restore) =>
-          runChecks(cwd, app, restore),
+        git.inCleanCopy(
+          folder,
+          base,
+          `${runId}-${found.result.stepId ?? app.project}-before`,
+          (cwd, restore) => runChecks(cwd, app, restore),
         ),
       );
       if (before === undefined) return { start: null } satisfies Prepared;
@@ -271,16 +398,7 @@ export const makePlanRuns = Effect.fn("PlanRuns.make")(function* (
       return {
         start: {
           base,
-          brief: appPrompt({
-            plan: body,
-            app,
-            libraryFolder,
-            from,
-            history,
-            earlier: found.result.earlier,
-            to: run.to,
-            kind: run.kind,
-          }),
+          brief,
         },
       } satisfies Prepared;
     },
@@ -358,15 +476,18 @@ export const makePlanRuns = Effect.fn("PlanRuns.make")(function* (
     yield* store.saveResult(runId, checking);
     const after = yield* unlessStopped(
       runId,
-      git.inCleanCopy(folder, commit, `${runId}/${app.project}-after`, (cwd, restore) =>
-        runChecks(cwd, app, restore),
+      git.inCleanCopy(
+        folder,
+        commit,
+        `${runId}-${result.stepId ?? app.project}-after`,
+        (cwd, restore) => runChecks(cwd, app, restore),
       ),
     );
     if (after === undefined) return;
     yield* store.saveResult(runId, {
       ...checking,
       after,
-      status: allPassed(after)
+      status: checksPass(app, after)
         ? tests.length > 0
           ? "passed-tests-changed"
           : "passed"
@@ -377,6 +498,17 @@ export const makePlanRuns = Effect.fn("PlanRuns.make")(function* (
   });
 
   /** The agent's report is only a pointer to a commit. Everything else is looked at here. */
+  /** Names the chat of a step that has just begun. */
+  const working = Effect.fn("PlanRuns.working")(function* (
+    runId: string,
+    project: string,
+    threadId: string,
+  ) {
+    const result = yield* store.result(runId, project);
+    if (result?.status !== "working" || result.threadId !== null) return;
+    yield* store.saveResult(runId, { ...result, threadId: ThreadId.make(threadId) });
+  });
+
   const settle = Effect.fn("PlanRuns.settle")(
     function* (runId: string, project: string, end: AgentEnd) {
       const found = yield* planOf(runId, project);
@@ -390,7 +522,7 @@ export const makePlanRuns = Effect.fn("PlanRuns.make")(function* (
       if (report.outcome === "stuck") {
         return yield* save(unfinished(result, "agent-stuck", report.summary));
       }
-      const folder = yield* git.folderOf(ProjectId.make(project), app.folder);
+      const folder = yield* git.folderOf(app.project, app.folder);
       const base = result.base!;
       const copy = threadId === null ? null : yield* copyOf(threadId);
       if (copy === null) return yield* save(unfinished(result, "no-commit", report.summary));
@@ -423,7 +555,7 @@ export const makePlanRuns = Effect.fn("PlanRuns.make")(function* (
           ...result,
           files: 0,
           detail: report.summary,
-          status: allPassed(result.before)
+          status: checksPass(app, result.before)
             ? "unchanged"
             : result.before.some(({ status }) => status === "failed")
               ? "failed"
@@ -453,14 +585,14 @@ export const makePlanRuns = Effect.fn("PlanRuns.make")(function* (
     if (found.row.kind !== "run") return;
     for (const app of found.run.apps) {
       if (app.status !== "failed") continue;
-      const last = yield* store.resultBefore(found.row, app.project);
+      const last = yield* store.resultBefore(found.row, PlanStore.resultKey(app));
       if (last?.status === "failed" && signatureOf(last) === signatureOf(app)) {
         return yield* store.pause(found.row.plan_id, Number(found.row.approval_id));
       }
     }
-  });
+  }, store.transaction);
 
-  return { begin, prepare, settle, finish };
+  return { begin, prepare, working, settle, finish, mayStartAgent: store.mayStartAgent };
 });
 
 export class PlanRuns extends Context.Service<

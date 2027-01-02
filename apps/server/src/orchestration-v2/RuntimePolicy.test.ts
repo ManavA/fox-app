@@ -32,6 +32,7 @@ import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import { type BotChat, BotChats } from "../bots/BotChats.ts";
+import { CommanderNow } from "../commander/CommanderNow.ts";
 import { AgentFolderAccess } from "./AgentFolderAccess.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
@@ -396,6 +397,27 @@ it.effect("a Bot runs with its own permission and role, also under Super agent m
     assert.equal(worker.runtimeMode, "approval-required");
     assert.isUndefined(worker.standing);
   }).pipe(Effect.provide(layerTest.pipe(Layer.provide(Layer.merge(superAgent.layer, layerBot)))));
+});
+
+it.effect("Commander gets the projects with every turn, and no other chat does", () => {
+  const layerNow = Layer.succeed(CommanderNow, {
+    isCommander: () => Effect.succeed(true),
+    openChats: () => Effect.succeed([{ title: "Water the beds", projectId }]),
+    branchOf: () => Effect.succeed("main"),
+  });
+  const standing = Effect.gen(function* () {
+    const policy = yield* RuntimePolicy.RuntimePolicyV2;
+    const thread = makeThread({ now: yield* DateTime.now, worktreePath: null });
+    return (yield* policy.resolve({ thread, modelSelection })).standing;
+  });
+  return Effect.gen(function* () {
+    const facts = (yield* standing.pipe(
+      Effect.provide(layerWithPolicy().pipe(Layer.provide(layerNow))),
+    ))?.find(({ key }) => key === "fox_now");
+    assert.include(facts?.text, "- Project: /project-root, branch main");
+    assert.include(facts?.text, "Water the beds");
+    assert.isUndefined(yield* standing.pipe(Effect.provide(layerWithPolicy())));
+  });
 });
 
 it.layer(layerTest)("RuntimePolicyV2", (it) => {

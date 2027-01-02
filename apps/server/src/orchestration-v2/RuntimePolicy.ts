@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 
 import * as BotChats from "../bots/BotChats.ts";
 import { botStanding } from "../bots/botInstructions.ts";
+import { CommanderNow, commanderNow } from "../commander/CommanderNow.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
@@ -167,6 +168,26 @@ export const layerFromProjectStore: Layer.Layer<
     const superAgent = yield* SuperAgentMode.SuperAgentMode;
     const bots = yield* BotChats.BotChats;
     const access = yield* AgentFolderAccess;
+    const now = yield* CommanderNow;
+    /** Commander starts every turn with what Fox has, so a name in a request means something to it. */
+    const currentFacts = Effect.fnUntraced(function* (thread: OrchestrationV2AppThread) {
+      const rows = (yield* projects.list()).filter(({ archivedAt }) => archivedAt === null);
+      const known = yield* Effect.forEach(
+        rows,
+        (row) => Effect.map(now.branchOf(row.workspaceRoot), (branch) => ({ ...row, branch })),
+        { concurrency: 8 },
+      );
+      const agents = yield* Effect.forEach(
+        yield* providerInstances.listInstances,
+        (instance) => instance.snapshot.getSnapshot,
+      );
+      return commanderNow(
+        // Its own folder is empty and no project.
+        known.filter(({ projectId, branch }) => projectId !== thread.projectId || branch !== ""),
+        yield* now.openChats(thread.id),
+        agents.filter(({ enabled, installed }) => enabled && installed),
+      );
+    });
     return RuntimePolicyV2.of({
       resolve: Effect.fn("RuntimePolicyV2.resolve")(function* (input) {
         yield* refuseAboveCeiling(managedPolicy, input.thread);
@@ -206,14 +227,33 @@ export const layerFromProjectStore: Layer.Layer<
         if (effectiveMode === undefined) {
           return yield* new RuntimePolicyUnsupportedModeError({ runtimeMode });
         }
+        const isCommander =
+          input.includeWorkspace !== false &&
+          (bot === null
+            ? yield* now.isCommander(input.thread.id)
+            : bot.kind === "commander" && bot.own && bot.taskId === null);
+        const facts = isCommander
+          ? yield* currentFacts(input.thread).pipe(
+              Effect.asSome,
+              Effect.catch((cause) =>
+                Effect.logWarning("Could not read the projects for Commander.", cause).pipe(
+                  Effect.as(Option.none()),
+                ),
+              ),
+            )
+          : Option.none();
+        const standing = [
+          ...(bot === null || !bot.own
+            ? []
+            : botStanding({ ...bot, isRoutine: bot.taskId !== null })),
+          ...Option.toArray(facts),
+        ];
         const policy = {
           runtimeMode: effectiveMode,
           interactionMode: input.thread.interactionMode,
           cwd,
           ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
-          ...(bot === null || !bot.own
-            ? {}
-            : { standing: botStanding({ ...bot, isRoutine: bot.taskId !== null }) }),
+          ...(standing.length === 0 ? {} : { standing }),
         };
         const noteAccess = (folders: ReadonlyArray<string>) =>
           access.note(folders, policy.runtimeMode, input.thread.id).pipe(

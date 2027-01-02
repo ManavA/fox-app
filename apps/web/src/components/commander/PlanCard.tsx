@@ -1,12 +1,14 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   isPlanAppOpen,
+  isWorkflowPlan,
   type Plan,
   type PlanAction,
   type PlanAppResult,
   type PlanAppStatus,
   type PlanList,
   type PlanRun,
+  type WorkflowPlan,
 } from "@t3tools/contracts/commander";
 import { goalCheckName } from "@t3tools/client-runtime/state/goals";
 import {
@@ -92,10 +94,13 @@ export function PlanCard({
   const view = planView(plan, workflows);
   const run = plan.runs[0];
   const results = planResults(plan);
-  const [expanded, setExpanded] = useState(startsOpen && view === "draft");
+  const [expanded, setExpanded] = useState(startsOpen && (view === "draft" || plan.asks === true));
   const open = embedded || expanded;
   const panelId = useId();
   const going = run !== undefined && run.state !== "ended";
+  const { body } = plan;
+  const workflow = isWorkflowPlan(body) ? body : undefined;
+  const manual = workflow !== undefined && (workflow.trigger?.kind ?? "manual") === "manual";
   const runningApps =
     run?.state === "running" && workflows
       ? run.apps.filter(({ status }) => status !== "waiting" && isPlanAppOpen(status))
@@ -106,15 +111,16 @@ export function PlanCard({
   const currentStatus = current === undefined ? undefined : labels.statuses[current.status];
   const progress =
     current !== undefined && currentStatus !== undefined
-      ? run?.version === plan.version && plan.body.limits.atOnce === 1
+      ? workflow === undefined && run?.version === plan.version && plan.body.limits.atOnce === 1
         ? gt`Project ${{ position: run.apps.indexOf(current) + 1 }} of ${{ total: run.apps.length }} · ${{ project: current.name }} · ${{ status: currentStatus }}`
         : gt`${{ project: current.name }} · ${{ status: currentStatus }}`
-      : runningApps.length > 1
+      : runningApps.length > 1 && workflow === undefined
         ? gt`${{ count: runningApps.length }} projects active`
-        : labels.views[view];
+        : plan.asks === true && !going
+          ? gt`Needs your answer`
+          : labels.views[view];
   const summary =
     next === undefined ? progress : gt`${{ progress }} · Next: ${{ project: next.name }}`;
-  const { body } = plan;
   return (
     <section
       aria-label={gt`Plan`}
@@ -159,7 +165,9 @@ export function PlanCard({
           </span>
           {run?.state !== "ended" ? null : (
             <span className="shrink-0 tabular-nums max-sm:sr-only">
-              {gt`${{ passed: planPassed(results) }} of ${{ projects: results.length }} passed`}
+              {workflow
+                ? gt`${{ passed: planPassed(results) }} of ${{ projects: results.length }} done`
+                : gt`${{ passed: planPassed(results) }} of ${{ projects: results.length }} passed`}
             </span>
           )}
           <ChevronRightIcon
@@ -179,7 +187,12 @@ export function PlanCard({
             <PlanNotes plan={plan} />
             <PlanText environmentId={environmentId} plan={plan} />
             {run === undefined ? null : (
-              <PlanRunResults run={run} results={results} onOpenThread={onOpenThread} />
+              <PlanRunResults
+                run={run}
+                results={results}
+                steps={run.version === plan.version ? workflow?.steps : undefined}
+                onOpenThread={onOpenThread}
+              />
             )}
             {canAct ? (
               <div className="space-y-2">
@@ -231,7 +244,18 @@ export function PlanCard({
                 <div className="flex flex-wrap gap-2">
                   {mayApprove ? (
                     <>
-                      {planNeedsApproval(plan) || plan.state !== "on" ? (
+                      {manual ? (
+                        going ? null : (
+                          <Button
+                            data-tour="plan-on"
+                            size="sm"
+                            disabled={busy || !workflows}
+                            onClick={() => onAction("start")}
+                          >
+                            {run?.version === plan.version ? <T>Run again</T> : <T>Start</T>}
+                          </Button>
+                        )
+                      ) : planNeedsApproval(plan) || plan.state !== "on" ? (
                         <Button
                           data-tour="plan-on"
                           size="sm"
@@ -241,23 +265,25 @@ export function PlanCard({
                           <T context="verb, turns a plan on">Turn on</T>
                         </Button>
                       ) : null}
-                      <Button
-                        data-tour="plan-try"
-                        size="sm"
-                        variant="outline"
-                        disabled={busy || !workflows || going}
-                        onClick={() => onAction("try")}
-                      >
-                        <T context="verb, runs a plan one time as a trial">Try once</T>
-                      </Button>
+                      {manual ? null : (
+                        <Button
+                          data-tour="plan-try"
+                          size="sm"
+                          variant="outline"
+                          disabled={busy || !workflows || going}
+                          onClick={() => onAction("try")}
+                        >
+                          <T context="verb, runs a plan one time as a trial">Try once</T>
+                        </Button>
+                      )}
                     </>
                   ) : null}
                   {onChange === undefined ? null : (
                     <Button size="sm" variant="outline" disabled={busy} onClick={onChange}>
-                      <T context="verb, changes a plan">Change</T>
+                      {workflow ? <T>Edit</T> : <T context="verb, changes a plan">Change</T>}
                     </Button>
                   )}
-                  {plan.state === "on" || going ? (
+                  {(plan.state === "on" && !manual) || going ? (
                     <Button
                       data-tour={plan.state === "on" ? "plan-off" : undefined}
                       size="sm"
@@ -265,7 +291,7 @@ export function PlanCard({
                       disabled={busy}
                       onClick={() => onAction("turn-off")}
                     >
-                      {plan.state === "on" ? (
+                      {plan.state === "on" && !manual ? (
                         <T context="verb, turns a plan off">Turn off</T>
                       ) : (
                         <T context="verb, stops a running trial">Stop</T>
@@ -294,6 +320,11 @@ export function PlanCard({
 function PlanNotes({ plan }: { readonly plan: Plan }) {
   const gt = useGT();
   const problem = planProblem(plan);
+  const branch = isWorkflowPlan(plan.body)
+    ? plan.body.trigger?.kind === "change"
+      ? plan.body.trigger.branch
+      : undefined
+    : plan.body.when.branch;
   const notes = [
     plan.state === "on" && plan.approved !== null && plan.approved.version !== plan.version
       ? gt`Version ${{ approved: plan.approved.version }} goes on until you turn on this version.`
@@ -301,12 +332,12 @@ function PlanNotes({ plan }: { readonly plan: Plan }) {
     plan.state === "paused"
       ? gt`Paused, because the same check failed in two runs. Turn it on again to go on with newer changes.`
       : null,
-    problem === "no-branch"
-      ? gt`The branch ${{ branch: plan.body.when.branch }} is gone. Fox looks again each minute.`
+    problem === "no-branch" && branch !== undefined
+      ? gt`The branch ${{ branch }} is gone. Fox looks again each minute.`
       : problem === "moved"
         ? gt`The project whose branch starts the plan has another folder now. Turn the plan on again to use it.`
-        : problem !== null
-          ? gt`Fox cannot read the branch ${{ branch: plan.body.when.branch }} now. It tries again each minute.`
+        : problem !== null && branch !== undefined
+          ? gt`Fox cannot read the branch ${{ branch }} now. It tries again each minute.`
           : null,
     plan.state === "on" && plan.look?.held === true
       ? gt`A change waits, because the runs of the last 24 hours are used up.`
@@ -332,6 +363,7 @@ function PlanText({
   const m = useMessages();
   const projects = useProjects();
   const { body } = plan;
+  if (isWorkflowPlan(body)) return <WorkflowPlanText environmentId={environmentId} body={body} />;
   const library =
     projects.find(
       (project) => project.environmentId === environmentId && project.id === body.when.project,
@@ -411,6 +443,89 @@ function Folder({ path }: { readonly path: string | undefined }) {
   );
 }
 
+function WorkflowPlanText({
+  environmentId,
+  body,
+}: {
+  environmentId: EnvironmentId;
+  body: WorkflowPlan;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const projects = useProjects();
+  const trigger = body.trigger;
+  const project =
+    trigger?.kind === "change"
+      ? (projects.find(
+          (item) => item.environmentId === environmentId && item.id === trigger.project,
+        )?.title ?? trigger.project)
+      : undefined;
+  const when =
+    trigger?.kind === "interval"
+      ? gt`Every ${{ minutes: trigger.minutes }} min`
+      : trigger?.kind === "at"
+        ? new Date(trigger.at).toLocaleString()
+        : trigger?.kind === "change" && project !== undefined
+          ? trigger.commits === "pushed"
+            ? gt`New commits are pushed to ${{ branch: trigger.branch }} of ${{ project }}`
+            : gt`New commits are on ${{ branch: trigger.branch }} in the folder of ${{ project }}`
+          : trigger?.kind === "daily"
+            ? trigger.timeZone === undefined
+              ? gt`Daily at ${{ time: trigger.time }}`
+              : gt`Daily at ${{ time: trigger.time }} ${{ zone: trigger.timeZone }}`
+            : gt`By hand`;
+  return (
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 max-sm:grid-cols-1 max-sm:gap-y-1">
+      <Line term={gt({ context: "label, when a plan starts" })`When`}>
+        {when}
+        {trigger?.kind === "change" ? <Folder path={trigger.folder} /> : null}
+      </Line>
+      <Line term={body.order === "parallel" ? gt`Side by side` : gt`In order`}>
+        <ol className="space-y-2">
+          {body.steps.map((step) => (
+            <li key={step.id}>
+              <p dir="auto" className="whitespace-pre-wrap wrap-anywhere">
+                {step.task}
+              </p>
+              <span dir="auto">
+                {step.name} · {step.branch}
+              </span>
+              <Folder path={step.folder} />
+              <div className="flex flex-wrap items-center gap-x-2">
+                <GoalAgent
+                  environmentId={environmentId}
+                  name={`${step.agent.instanceId} ${step.agent.model}`}
+                />
+                <AgentOptions environmentId={environmentId} agent={step.agent} />
+                <span>
+                  {step.mode === "auto-accept-edits"
+                    ? gt`Accept edits`
+                    : step.mode === "auto"
+                      ? gt`Automatic`
+                      : m(runtimeModeConfig[step.mode].label)}
+                </span>
+              </div>
+              <ul className="text-muted-foreground">
+                <li dir="ltr" className="font-mono wrap-anywhere whitespace-pre-wrap">
+                  {[...(step.prepare === undefined ? [] : [step.prepare]), ...step.checks].join(
+                    "\n",
+                  )}
+                </li>
+                {step.env?.length ? (
+                  <li>{gt`May read ${{ variables: step.env.join(", ") }}`}</li>
+                ) : null}
+              </ul>
+            </li>
+          ))}
+        </ol>
+      </Line>
+      <Line term={gt({ context: "label, upper bounds of a plan" })`Limits`}>
+        {gt`${{ atOnce: body.limits.atOnce }} at a time, ${{ minutes: body.limits.minutes }} min per step, ${{ runs: body.limits.runsPerDay }} runs in 24 hours`}
+      </Line>
+    </dl>
+  );
+}
+
 /** Each option is part of the yes, so one that Fox has no name for shows as it is. */
 function AgentOptions({
   environmentId,
@@ -454,17 +569,21 @@ function Line({ term, children }: { readonly term: string; readonly children: Re
 function PlanRunResults({
   run,
   results,
+  steps,
   onOpenThread,
 }: {
   readonly run: PlanRun;
   readonly results: ReadonlyArray<PlanAppResult>;
+  readonly steps: WorkflowPlan["steps"] | undefined;
   readonly onOpenThread: (threadId: ThreadId) => void;
 }) {
   const gt = useGT();
   const onlyChecks =
+    steps === undefined &&
     run.kind === "try" &&
     run.state === "ended" &&
-    results.every(({ status }) => status === "unchanged");
+    results.length > 0 &&
+    results.every(({ status, stepId }) => stepId === undefined && status === "unchanged");
   return (
     <div data-tour="plan-result" className="space-y-2">
       <h3 className="font-medium text-foreground">
@@ -479,7 +598,7 @@ function PlanRunResults({
       ) : null}
       <ul className="space-y-1">
         {results.map((app) => (
-          <li key={app.project}>
+          <li key={app.stepId ?? app.project}>
             <AppResult app={app} onOpenThread={onOpenThread} />
           </li>
         ))}
@@ -496,6 +615,14 @@ function AppResult({
   readonly onOpenThread: (threadId: ThreadId) => void;
 }) {
   const labels = usePlanLabels();
+  const gt = useGT();
+  const status =
+    app.stepId !== undefined &&
+    app.before.length === 0 &&
+    app.after.length === 0 &&
+    (app.status === "passed" || app.status === "unchanged")
+      ? gt`Done`
+      : labels.statuses[app.status];
   const [open, setOpen] = useState(false);
   const { threadId } = app;
   return (
@@ -508,9 +635,7 @@ function AppResult({
         <span dir="auto" className="min-w-0 flex-1 wrap-anywhere text-foreground">
           {app.name}
         </span>
-        <span className={cn("max-w-[60%] text-end", STATUS_TONES[app.status])}>
-          {labels.statuses[app.status]}
-        </span>
+        <span className={cn("max-w-[60%] text-end", STATUS_TONES[app.status])}>{status}</span>
       </summary>
       {open ? (
         <div className="space-y-2 ps-5 pt-1 pb-2">

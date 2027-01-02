@@ -27,6 +27,7 @@ import * as BotChats from "../src/bots/BotChats.ts";
 import * as Bots from "../src/bots/Bots.ts";
 import * as BotStore from "../src/bots/BotStore.ts";
 import * as Commander from "../src/commander/Commander.ts";
+import * as PlanStore from "../src/commander/PlanStore.ts";
 import * as McpInvocationContext from "../src/mcp/McpInvocationContext.ts";
 import * as ThreadManagementService from "../src/orchestration-v2/ThreadManagementService.ts";
 import { userFacingDispatchErrorMessage } from "../src/orchestration-v2/UserFacingErrors.ts";
@@ -74,10 +75,22 @@ const processRunner = {
 } as ProcessRunner.ProcessRunner["Service"];
 
 const layerCommander = Layer.unwrap(
-  Effect.map(PubSub.unbounded<void>(), (accessChanges) =>
-    // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- Bots ask it only who may decide.
-    Layer.mock(Commander.Commander)({
+  Effect.gen(function* () {
+    const accessChanges = yield* PubSub.unbounded<void>();
+    const plans = yield* PlanStore.PlanStore;
+    // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- use the real registration store.
+    return Layer.mock(Commander.Commander)({
       accessChanges,
+      liveChat: plans.liveCommanderChat,
+      registerChat: (threadId) =>
+        plans.registerCommanderChat(threadId).pipe(
+          Effect.filterOrFail(
+            Boolean,
+            () => new PlanError({ code: "invalid", detail: "Commander already has a chat." }),
+          ),
+          Effect.as(undefined),
+        ),
+      moveChat: (from, to) => Effect.asVoid(plans.moveCommanderChat(from, to)),
       checkAgent: Effect.fnUntraced(function* ({ agent }) {
         if (agent.instanceId !== "codex") {
           return yield* new PlanError({ code: "invalid", detail: "There is no such agent." });
@@ -85,9 +98,9 @@ const layerCommander = Layer.unwrap(
       }),
       mayApprove: (session) => Effect.succeed(mayApprovePlans(session)),
       standing: (session) => Effect.succeed({ mayApprove: mayApprovePlans(session) }),
-    }),
-  ),
-);
+    });
+  }),
+).pipe(Layer.provide(PlanStore.layer));
 
 /** The real Bots, scheduler and orchestrator on one database. No agent runs. */
 export const layerBots = (sql: SqlClient.SqlClient) => {
@@ -112,7 +125,7 @@ export const layerBots = (sql: SqlClient.SqlClient) => {
         },
       }),
     ),
-    Layer.provideMerge(layerCommander),
+    Layer.provideMerge(layerCommander.pipe(Layer.provide(layerSql))),
     Layer.provideMerge(
       Layer.succeed(ChatUsageService.ChatUsageService, {
         read: () => Effect.succeed({ chats: [] }),

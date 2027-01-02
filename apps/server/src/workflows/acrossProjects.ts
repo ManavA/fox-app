@@ -11,7 +11,9 @@ import {
   type PlanRunsService,
   Prepared,
 } from "../commander/PlanRuns.ts";
+import { resultKey } from "../commander/PlanStore.ts";
 import { agent } from "./workflowAgent.ts";
+import { agentMessageId } from "./WorkflowAgents.ts";
 import { step, stop, tags, title, workflow, type WorkflowDefinition } from "./workflow.ts";
 
 /**
@@ -34,18 +36,24 @@ export const acrossProjects = (plans: PlanRunsService): WorkflowDefinition =>
       yield* Effect.forEach(
         plan.apps,
         Effect.fnUntraced(function* (app) {
+          if (!(yield* plans.mayStartAgent(payload.run, run.id))) return;
+          const key = resultKey(app);
+          const label = app.stepId ?? app.name;
           const { start } = yield* step(
-            `before ${app.name}`,
+            `before ${label}`,
             { returns: Prepared },
-            plans.prepare(payload.run, app.project),
+            plans.prepare(payload.run, key),
           );
-          if (start === null) return;
-          const done = yield* agent.try(`work ${app.name}`, {
+          // A resumed run can replay the prepared work after the plan was stopped.
+          if (start === null || !(yield* plans.mayStartAgent(payload.run, run.id))) return;
+          // The first turn's message names the chat, so its link is there while the agent works.
+          yield* plans.working(payload.run, key, agentMessageId(`${run.id}/work ${label}/0`));
+          const done = yield* agent.try(`work ${label}`, {
             project: app.project,
-            title: `${plan.title}: ${app.name}`,
+            title: app.stepId === undefined ? `${plan.title}: ${app.name}` : app.name,
             brief: start.brief,
-            model: plan.model as unknown as ModelSelection,
-            runtimeMode: plan.mode as RuntimeMode,
+            model: app.agent ?? (plan.model as unknown as ModelSelection),
+            runtimeMode: app.mode ?? (plan.mode as RuntimeMode),
             workspace: { type: "worktree", baseRef: start.base },
             timeout: `${plan.minutes} minutes`,
             returns: AgentReport,
@@ -56,9 +64,9 @@ export const acrossProjects = (plans: PlanRunsService): WorkflowDefinition =>
             reason: done.outcome === "failed" ? done.reason : null,
           };
           yield* step(
-            `check ${app.name}`,
+            `check ${label}`,
             { returns: Schema.Void },
-            plans.settle(payload.run, app.project, end),
+            plans.settle(payload.run, key, end),
           );
         }),
         { concurrency: plan.atOnce, discard: true },

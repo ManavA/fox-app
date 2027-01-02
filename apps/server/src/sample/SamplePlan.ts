@@ -1,5 +1,5 @@
 import { ProjectId } from "@t3tools/contracts/baseSchemas";
-import type { PlanBody } from "@t3tools/contracts/commander";
+import { isWorkflowPlan, type PlanBody } from "@t3tools/contracts/commander";
 import {
   EXAMPLE_AGENT_INSTANCE_ID,
   PLAN_RUN,
@@ -218,6 +218,7 @@ const make = Effect.gen(function* () {
       let planId = plan?.planId;
       if (
         plan === undefined ||
+        isWorkflowPlan(plan.body) ||
         plan.body.when.project !== library.projectId ||
         !plan.body.apps.some(({ project }) => project === shop.projectId)
       ) {

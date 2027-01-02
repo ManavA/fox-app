@@ -22,6 +22,11 @@ import {
   reconcileV2PreviewMigration,
 } from "./reconcileV2PreviewMigration.ts";
 
+const commanderChat = [
+  220,
+  "CommanderChat",
+  () => import("./Migrations/220_CommanderChat.ts"),
+] as const;
 const swarmRemoteStops = [
   188,
   "SwarmRemoteStops",
@@ -586,6 +591,7 @@ const migrationEntries = [
   [217, "CommanderRuns", () => import("./Migrations/217_CommanderRuns.ts")],
   [218, "ScheduledTaskHistory", () => import("./Migrations/218_ScheduledTaskHistory.ts")],
   [219, "ScheduledTaskCheckChoice", () => import("./Migrations/219_ScheduledTaskCheckChoice.ts")],
+  commanderChat,
   [222, "Bots", () => import("./Migrations/222_Bots.ts")],
   [223, "BotRoutines", () => import("./Migrations/223_BotRoutines.ts")],
 ] as const;
@@ -702,8 +708,11 @@ export function checkMigrationHistory(
     throughId >= swarmRemoteStops[0] &&
     names.get(189) === "SwarmRaces" &&
     !names.has(swarmRemoteStops[0]);
+  const missingCommanderChat =
+    throughId >= commanderChat[0] && names.get(222) === "Bots" && !names.has(commanderChat[0]);
   for (const [id, name] of migrationManifest) {
     if (id === swarmRemoteStops[0] && missingRemoteStops) continue;
+    if (id === commanderChat[0] && missingCommanderChat) continue;
     if (id < FIRST_V2_MIGRATION_ID || id > latest || id > throughId) continue;
     const actual = names.get(id);
     if (actual !== name) {
@@ -712,7 +721,13 @@ export function checkMigrationHistory(
       };
     }
   }
-  return { history, latest, preview: history !== recorded, missingRemoteStops };
+  return {
+    history,
+    latest,
+    preview: history !== recorded,
+    missingRemoteStops,
+    missingCommanderChat,
+  };
 }
 
 /** Whether this build can open a database with this history. */
@@ -740,7 +755,9 @@ export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId
   const tables = yield* sql`
     SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
   `;
-  if (tables.length === 0) return { latest: 0, preview: false, missingRemoteStops: false };
+  if (tables.length === 0) {
+    return { latest: 0, preview: false, missingRemoteStops: false, missingCommanderChat: false };
+  }
   const recorded = yield* sql<MigrationRow>`
     SELECT migration_id AS id, name FROM effect_sql_migrations ORDER BY migration_id
   `;
@@ -767,6 +784,7 @@ export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId
     latest: result.latest,
     preview: result.preview,
     missingRemoteStops: result.missingRemoteStops,
+    missingCommanderChat: result.missingCommanderChat,
   };
 });
 
@@ -793,9 +811,10 @@ export const checkDatabaseFile = Effect.fn("checkDatabaseFile")(function* (
   );
 });
 
-const applySkippedRemoteStops = Effect.fn("applySkippedRemoteStops")(function* () {
+const applySkippedMigration = Effect.fn("applySkippedMigration")(function* ([id, name, load]:
+  | typeof swarmRemoteStops
+  | typeof commanderChat) {
   const sql = yield* SqlClient.SqlClient;
-  const [id, name, load] = swarmRemoteStops;
   return yield* sql.withTransaction(
     Effect.gen(function* () {
       const applied = yield* sql`SELECT 1 FROM effect_sql_migrations WHERE migration_id = ${id}`;
@@ -827,11 +846,13 @@ export const runMigrations = Effect.fn("runMigrations")(function* <R = never>({
     latest: latestRecordedId,
     preview,
     missingRemoteStops,
+    missingCommanderChat,
   } = yield* checkMigrations(toMigrationInclusive);
   // The desktop waits past its readiness budget until the finished line follows this one.
   if (
     preview ||
     missingRemoteStops ||
+    missingCommanderChat ||
     latestRecordedId < (toMigrationInclusive ?? BUILD_MIGRATION_HEAD)
   ) {
     yield* Effect.log(DATABASE_MIGRATIONS_STARTED_MESSAGE);
@@ -845,7 +866,10 @@ export const runMigrations = Effect.fn("runMigrations")(function* <R = never>({
   // One transaction per migration: an index build on a large database can take minutes, and a
   // restart then resumes after the last finished migration instead of rolling all of them back.
   const executedMigrations: Array<readonly [id: number, name: string]> = [...previewMigrations];
-  if (missingRemoteStops) executedMigrations.push(...(yield* applySkippedRemoteStops()));
+  if (missingRemoteStops)
+    executedMigrations.push(...(yield* applySkippedMigration(swarmRemoteStops)));
+  if (missingCommanderChat)
+    executedMigrations.push(...(yield* applySkippedMigration(commanderChat)));
   yield* Effect.gen(function* () {
     const prefetch =
       latestRecordedId > 0 &&

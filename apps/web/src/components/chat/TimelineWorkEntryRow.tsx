@@ -577,7 +577,10 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     threadNames.parts.length === 3;
   // Every name in the label is a link, so none may be cut off.
   const wrapLabel =
-    thoughtPreview !== null || labelUncut || (threadNames.parts.length > 1 && !oneTask);
+    thoughtPreview !== null ||
+    labelUncut ||
+    (threadNames.parts.length > 1 && !oneTask) ||
+    (item?.type === "notification" && item.source.kind === "system");
   const selectableLabel = labelUncut || opensFileName || expandedCommand;
   const commandNotice =
     !wrapLabel && item?.type === "notification" && item.summary === previewText

@@ -164,6 +164,31 @@ const make = Effect.gen(function* () {
       yield* announce;
       return changed;
     }),
+    /** The former chat is an ordinary one from now on. */
+    moveHome: Effect.fn("BotStore.moveHome")(function* (
+      bot: BotRecord,
+      to: Pick<BotRecord, "agent" | "mode" | "projectId" | "homeThreadId">,
+      by: string,
+    ) {
+      yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            yield* sql`
+              UPDATE bots SET home_thread_id = ${to.homeThreadId}, project_id = ${to.projectId},
+                model_json = ${encodeModel(to.agent)}, runtime_mode = ${to.mode},
+                version = version + 1, changed_by = ${by}, updated_at = ${yield* now}
+              WHERE bot_id = ${bot.botId}
+            `;
+            yield* sql`DELETE FROM bot_chats WHERE thread_id = ${bot.homeThreadId}`;
+            yield* sql`
+              INSERT INTO bot_chats (thread_id, bot_id, task_id)
+              VALUES (${to.homeThreadId}, ${bot.botId}, NULL)
+            `;
+          }),
+        )
+        .pipe(Effect.orDie);
+      yield* announce;
+    }),
     setState: Effect.fn("BotStore.setState")(function* (botId: string, state: "on" | "paused") {
       yield* sql`
         UPDATE bots SET state = ${state}, updated_at = ${yield* now}

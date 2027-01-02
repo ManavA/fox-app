@@ -1,5 +1,6 @@
-import { ThreadId, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
+import { ProjectId, ThreadId, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import { Plan, PlanBody } from "@t3tools/contracts/commander";
+import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as Tool from "effect/ai/Tool";
@@ -9,11 +10,12 @@ import * as Schema from "effect/Schema";
 import * as BotChats from "../../../bots/BotChats.ts";
 import * as Commander from "../../../commander/Commander.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import { PlanRequest } from "../../../commander/planRequest.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const PlanTool = Tool.make("t3_plan", {
   description:
-    "Plans: work that starts by itself when a branch gets new commits, in several projects, each in its own copy, with checks that Fox runs itself. list and read show plans with the results of their runs. draft writes a new plan from `plan` and shows it as a card in the chat `threadId`. change writes the next version of `planId`. turn-off stops a plan. Only the person can try a plan or turn it on, on its card.",
+    "Plans: run one or more agent steps in approved projects with checks that Fox runs itself. Plans may start manually, on an interval, or when a branch changes. list and read show plans with the results of their runs. draft writes a new plan from `plan` and shows it as a card in the chat `threadId`. change writes the next version of `planId`. turn-off stops a plan. Only the person can try a plan or turn it on, on its card.",
   parameters: Schema.Struct({
     action: Schema.Literals(["list", "read", "draft", "change", "turn-off"]),
     planId: Schema.optional(TrimmedNonEmptyString),
@@ -39,14 +41,57 @@ const PlanTool = Tool.make("t3_plan", {
 
 const CommanderPlanTool = Tool.make("t3_commander_plan", {
   description:
-    "Read plan help, list plans, show a plan and its results, or save a new inactive draft to this Commander chat. The person can try or turn on the draft from its card.",
+    "Run one or more agents for the person. start with `plan` begins the work at once; a `trigger` repeats it. In a chat without Full access Fox asks the person once, on a card. Each step needs a name and a task. Fox fills in the rest: the only project, its current branch, this chat's agent and permission mode. Projects, agents and models go by name. Use draft only when the person says plan only or not to start yet, then start with `planId` once they agree. change writes the next version, stop ends a plan. facts lists projects with their branch, agents and models. help explains triggers and checks.",
   parameters: Schema.Struct({
-    action: Schema.Literals(["help", "list", "show", "draft"]),
+    action: Schema.Literals([
+      "start",
+      "draft",
+      "change",
+      "stop",
+      "list",
+      "show",
+      "facts",
+      "branches",
+      "help",
+    ]),
+    /** Name, folder or ID. */
+    project: Schema.optional(ProjectId),
+    cursor: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
     planId: Schema.optional(TrimmedNonEmptyString),
-    plan: Schema.optional(PlanBody),
+    plan: Schema.optional(PlanRequest),
   }),
   success: Schema.Struct({
+    /** What to tell the person about the plan now. */
+    next: Schema.optional(Schema.String),
     help: Schema.optional(Schema.String),
+    facts: Schema.optional(
+      Schema.Struct({
+        projects: Schema.Array(
+          Schema.Struct({
+            id: ProjectId,
+            title: Schema.String,
+            workspaceRoot: Schema.String,
+            branch: Schema.optional(Schema.String),
+          }),
+        ),
+        nextCursor: Schema.NullOr(Schema.Int),
+        agents: Schema.Array(
+          Schema.Struct({
+            instanceId: Schema.String,
+            models: Schema.Array(Schema.Struct({ slug: Schema.String, name: Schema.String })),
+            permissions: Schema.Array(Schema.Struct({ mode: RuntimeMode, name: Schema.String })),
+          }),
+        ),
+      }),
+    ),
+    branches: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          name: Schema.String,
+          commits: Schema.Literals(["local", "pushed"]),
+        }),
+      ),
+    ),
     plan: Schema.optional(Plan),
     plans: Schema.optional(Schema.Array(Plan)),
   }),
@@ -60,7 +105,7 @@ const CommanderPlanTool = Tool.make("t3_commander_plan", {
   ],
 })
   .annotate(Tool.Title, "Commander plans")
-  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Destructive, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.commanderOnly);
 
 export const CommanderToolkit = Toolkit.make(PlanTool, CommanderPlanTool);

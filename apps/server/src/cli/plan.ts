@@ -1,4 +1,9 @@
-import { Plan, type PlanAppResult } from "@t3tools/contracts/commander";
+import {
+  AcrossProjectsPlan,
+  Plan,
+  WorkflowPlan,
+  type PlanAppResult,
+} from "@t3tools/contracts/commander";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
@@ -22,22 +27,32 @@ const PlansResult = Schema.Struct({ plans: Schema.Array(Plan) });
 const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json));
 
 const EXAMPLE = `{
-  "title": "Keep the apps on the newest price library",
-  "when": { "project": "/home/me/price", "branch": "main", "commits": "pushed" },
-  "task": "Bring the app to this version of the library. Change only what the new version needs.",
-  "apps": [
-    { "project": "/home/me/shop", "name": "Shop", "prepare": "npm ci", "checks": ["npm test"] }
+  "kind": "workflow",
+  "title": "Write and review the price sheet",
+  "order": "sequential",
+  "steps": [
+    {
+      "id": "write", "name": "Writer", "project": "/home/me/shop", "branch": "main",
+      "task": "Write PRICES.md and commit it.",
+      "agent": { "instanceId": "codex", "model": "WRITER_MODEL" },
+      "mode": "auto-accept-edits", "checks": ["test -s PRICES.md"]
+    },
+    {
+      "id": "review", "name": "Reviewer", "project": "/home/me/shop", "branch": "main",
+      "task": "Read PRICES.md and review it for accuracy.",
+      "agent": { "instanceId": "codex", "model": "REVIEWER_MODEL" },
+      "mode": "approval-required", "checks": ["test -s PRICES.md"]
+    }
   ],
-  "agent": { "instanceId": "codex", "model": "MODEL" },
-  "mode": "auto-accept-edits",
-  "limits": { "atOnce": 2, "minutes": 30, "runsPerDay": 4 }
+  "limits": { "atOnce": 1, "minutes": 30, "runsPerDay": 4 }
 }`;
+const decodeWorkflowPlan = Schema.decodeUnknownEffect(WorkflowPlan);
+const decodeAcrossProjectsPlan = Schema.decodeUnknownEffect(AcrossProjectsPlan);
 const FILE_HELP = [
   "The plan as a JSON file:",
   EXAMPLE,
-  "`project` is a project's folder or id. Fox replaces `name` by the project's own name. `commits` is pushed (the branch on origin) or local (the branch in the folder). `prepare` runs before the checks in each clean copy. An app can also have `env`, names of variables its checks need, and `note`, one more thing the agent must know there. `mode` is approval-required, auto-accept-edits, auto or full-access. A wrong agent or model is answered with the ones there are.",
+  "Leave out `trigger` for a manual start. Set it to {kind: interval, minutes: 60} for a repeating schedule, {kind: at, at: an ISO timestamp with a time zone} for a single run, or {kind: change, project, branch, commits: local or pushed} to watch a branch. The project is its folder or ID. A step may also set prepare and env (names only). Each step names an installed agent instance, model and Fox permission mode. A sequential step in the same project starts from the verified result of the earlier step on that branch.",
 ].join("\n");
-
 const appLine = (app: PlanAppResult) =>
   [
     `    ${app.name}: ${app.status}`,
@@ -53,7 +68,8 @@ const printPlan = Effect.fn("cli.plan.print")(function* (plan: Plan, json: boole
     `${plan.planId}  ${plan.state}  ${plan.body.title}  (version ${plan.version}${plan.state === "on" ? approved : ""})`,
   );
   for (const run of plan.runs) {
-    yield* Console.log(`  ${run.kind} ${run.startedAt} to ${run.to.slice(0, 10)}  ${run.state}`);
+    const target = /^\d{4}-\d{2}-\d{2}T/u.test(run.to) ? "" : ` to ${run.to.slice(0, 10)}`;
+    yield* Console.log(`  ${run.kind} ${run.startedAt}${target} ${run.state}`);
     for (const app of run.apps) yield* Console.log(appLine(app));
   }
 });
@@ -72,6 +88,13 @@ const write = Effect.fn("cli.plan.write")(function* (
     Effect.mapError(
       (cause) => new ThreadUsageError({ detail: `${flags.file} is not readable JSON.`, cause }),
     ),
+  );
+  const isModern = plan !== null && typeof plan === "object" && "kind" in plan;
+  const validated = isModern
+    ? decodeWorkflowPlan(plan).pipe(Effect.asVoid)
+    : decodeAcrossProjectsPlan(plan).pipe(Effect.asVoid);
+  yield* validated.pipe(
+    Effect.mapError((cause) => new ThreadUsageError({ detail: cause.message, cause })),
   );
   const threadId = (yield* HostProcess.Environment).T3CODE_THREAD_ID?.trim();
   const result = yield* tools.call(
@@ -151,7 +174,7 @@ const single = (name: "read" | "turn-off", command: string, description: string)
 
 export const planCommand = Command.make("plan").pipe(
   Command.withDescription(
-    "Plans: when a branch gets new commits, an agent brings each chosen project up to date in its own copy, and Fox runs that project's checks on the commit. Draft, read and stop them here. Trying a plan and turning it on is the person's, in the app.",
+    "Draft, read and stop multi-step agent plans. The person can try, turn on and start plans from their cards in Fox.",
   ),
   Command.withShortDescription(
     "Draft, read and stop plans that carry a change into several projects.",

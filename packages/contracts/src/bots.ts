@@ -159,7 +159,12 @@ export const BotAction = Schema.Union([
     routine: Schema.optionalKey(BotRoutineDraft),
   }),
   /** Makes the chat the Commander's, or gives the Commander there is. */
-  Schema.Struct({ action: Schema.Literal("make-commander"), threadId: ThreadId }),
+  Schema.Struct({
+    action: Schema.Literal("make-commander"),
+    threadId: ThreadId,
+    /** The chat takes the place of the one that Commander has, and gets its plans. */
+    replaces: Schema.optionalKey(Schema.Boolean),
+  }),
   Schema.Struct({
     action: Schema.Literal("change"),
     ...OfBot,

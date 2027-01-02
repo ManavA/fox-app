@@ -29,7 +29,7 @@ export const PlanApp = Schema.Struct({
 });
 export type PlanApp = typeof PlanApp.Type;
 
-export const PlanBody = Schema.Struct({
+export const AcrossProjectsPlan = Schema.Struct({
   title: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
   when: Schema.Struct({
     project: ProjectId,
@@ -49,7 +49,60 @@ export const PlanBody = Schema.Struct({
     runsPerDay: Between(1, 24),
   }),
 });
+export type AcrossProjectsPlan = typeof AcrossProjectsPlan.Type;
+
+export const PlanChangeTrigger = AcrossProjectsPlan.fields.when;
+export type PlanChangeTrigger = typeof PlanChangeTrigger.Type;
+
+export const PlanWorkflowStep = Schema.Struct({
+  id: TrimmedNonEmptyString.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u)),
+  project: ProjectId,
+  name: PlanApp.fields.name,
+  folder: PlanApp.fields.folder,
+  branch: GitRefName,
+  task: AcrossProjectsPlan.fields.task,
+  agent: ModelSelection,
+  mode: RuntimeMode,
+  prepare: PlanApp.fields.prepare,
+  checks: Schema.Array(Command).check(Schema.isMaxLength(6)),
+  env: PlanApp.fields.env,
+});
+export type PlanWorkflowStep = typeof PlanWorkflowStep.Type;
+
+export const WorkflowPlan = Schema.Struct({
+  kind: Schema.Literal("workflow"),
+  title: AcrossProjectsPlan.fields.title,
+  trigger: Schema.optionalKey(
+    Schema.Union([
+      Schema.Struct({ kind: Schema.Literal("manual") }),
+      Schema.Struct({ kind: Schema.Literal("interval"), minutes: Between(1, 10_080) }),
+      Schema.Struct({
+        kind: Schema.Literal("at"),
+        at: Schema.String.check(
+          Schema.isPattern(
+            /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/u,
+          ),
+        ),
+      }),
+      Schema.Struct({
+        kind: Schema.Literal("daily"),
+        /** The time of day in this zone, or in the computer's own. */
+        time: Schema.String.check(Schema.isPattern(/^(?:[01]\d|2[0-3]):[0-5]\d$/u)),
+        timeZone: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(100))),
+      }),
+      Schema.Struct({ kind: Schema.Literal("change"), ...PlanChangeTrigger.fields }),
+    ]),
+  ),
+  order: Schema.Literals(["sequential", "parallel"]),
+  steps: Schema.Array(PlanWorkflowStep).check(Schema.isMinLength(1), Schema.isMaxLength(12)),
+  limits: AcrossProjectsPlan.fields.limits,
+});
+export type WorkflowPlan = typeof WorkflowPlan.Type;
+
+export const PlanBody = Schema.Union([WorkflowPlan, AcrossProjectsPlan]);
 export type PlanBody = typeof PlanBody.Type;
+
+export const isWorkflowPlan = (body: PlanBody): body is WorkflowPlan => "kind" in body;
 
 export const PlanAppStatus = Schema.Literals([
   "waiting",
@@ -89,10 +142,12 @@ export const PlanProblem = Schema.Literals([
   /** Its project has another folder than the person said yes to. */
   "moved",
   "stopped",
+  "dependency",
 ]);
 export type PlanProblem = typeof PlanProblem.Type;
 
 export const PlanAppResult = Schema.Struct({
+  stepId: Schema.optionalKey(PlanWorkflowStep.fields.id),
   project: ProjectId,
   name: Schema.String,
   status: PlanAppStatus,
@@ -152,6 +207,8 @@ export const Plan = Schema.Struct({
   look: Schema.NullOr(PlanLook),
   /** Newest first. */
   runs: Schema.Array(PlanRun),
+  /** Commander wants to start this version and waits for the person's yes. */
+  asks: Schema.optionalKey(Schema.Boolean),
   updatedAt: Schema.String,
 });
 export type Plan = typeof Plan.Type;
@@ -181,12 +238,13 @@ export const PlanAction = Schema.Struct({
   planId: TrimmedNonEmptyString,
   /** The version the person saw. Another one by now refuses the action. */
   version: Schema.Int,
-  action: Schema.Literals(["try", "turn-on", "turn-off", "remove"]),
+  action: Schema.Literals(["try", "turn-on", "start", "turn-off", "remove"]),
 });
 export type PlanAction = typeof PlanAction.Type;
 
 export const PlanAccess = Schema.Union([
   Schema.Struct({ action: Schema.Literal("ask") }),
+  Schema.Struct({ action: Schema.Literal("register-commander"), threadId: ThreadId }),
   /** Only the Fox window on the computer itself can answer. */
   Schema.Struct({
     action: Schema.Literals(["allow", "refuse"]),

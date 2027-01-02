@@ -1577,6 +1577,7 @@ export const layerPlanWsRpc = (session: EnvironmentAuth.AuthenticatedSession) =>
   PlanWsRpcGroup.toLayer(
     Effect.gen(function* () {
       const commander = yield* Commander.Commander;
+      const bots = yield* Bots.Bots;
       const samplePlan = yield* SamplePlan.SamplePlan;
       const sampleProject = yield* SampleProject.SampleProject;
       const auth = yield* EnvironmentAuth.EnvironmentAuth;
@@ -1597,7 +1598,35 @@ export const layerPlanWsRpc = (session: EnvironmentAuth.AuthenticatedSession) =>
             session,
             Effect.map(client, ({ label }) => label),
           ),
-        [WS_METHODS.planAccess]: (input) => commander.access(input, session, client),
+        [WS_METHODS.planAccess]: (input) => {
+          if (input.action !== "register-commander")
+            return commander.access(input, session, client);
+          return bots
+            .act(
+              { action: "make-commander", threadId: input.threadId },
+              session,
+              Effect.map(client, ({ label }) => label),
+            )
+            .pipe(
+              Effect.mapError(
+                (error) =>
+                  new PlanError({
+                    code: error.code === "not-a-person" ? "not-a-person" : "invalid",
+                    detail: error.detail,
+                  }),
+              ),
+              Effect.flatMap((bot) =>
+                bot?.homeThreadId === input.threadId
+                  ? commander.access(input, session, client)
+                  : Effect.fail(
+                      new PlanError({
+                        code: "invalid",
+                        detail: "Commander already has a chat.",
+                      }),
+                    ),
+              ),
+            );
+        },
         [WS_METHODS.planSubscribe]: ({ threadId }) =>
           commander
             .watch(threadId, session)
@@ -4598,7 +4627,11 @@ const layerWsRpc = (
                               onThreadCreated: (threadId: ThreadId) =>
                                 bots
                                   .act(
-                                    { action: "make-commander", threadId },
+                                    {
+                                      action: "make-commander",
+                                      threadId,
+                                      replaces: input.replacesCommander === true,
+                                    },
                                     currentSession,
                                     Effect.succeed("Fox"),
                                   )
@@ -4971,7 +5004,7 @@ const layerWsRpc = (
                           }),
                       ),
                     );
-                    yield* manager.logout(config.cwd);
+                    yield* manager.logout(process.cwd());
                   }
                   yield* providerRegistry.refreshInstance(input.instanceId);
                   return { loggedOut: true } as const;

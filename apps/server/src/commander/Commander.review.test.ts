@@ -4,7 +4,7 @@ import * as NodePath from "node:path";
 
 import { assert, it } from "@effect/vitest";
 import { AuthSessionId, CommandId, ProjectId } from "@t3tools/contracts/baseSchemas";
-import type { PlanBody } from "@t3tools/contracts/commander";
+import { isWorkflowPlan, type PlanBody } from "@t3tools/contracts/commander";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -97,6 +97,7 @@ it.live("a draft cannot call a project by another name, and a yes covers its fol
       const apps = machine.body.apps.map((one) => ({ ...one, name: "Shop", folder: "/shop" }));
       const planId = yield* turnOn({ ...machine.body, apps });
       const { body } = yield* commander.get(planId);
+      if (isWorkflowPlan(body)) throw new Error("Expected the across-project plan.");
       assert.deepInclude(body.apps[0], { name: "bank", folder: machine.folders.get("bank")! });
       assert.strictEqual(body.when.folder, machine.library);
 
@@ -118,6 +119,7 @@ it.live("a draft cannot call a project by another name, and a yes covers its fol
         commander.act({ planId, version, action: "turn-on" }, person, label);
       assert.include((yield* Effect.flip(act(1))).detail, "another folder now");
       const shown = yield* commander.get(planId);
+      if (isWorkflowPlan(shown.body)) throw new Error("Expected the across-project plan.");
       assert.strictEqual(shown.body.apps[0]?.folder, other);
       assert.strictEqual(shown.version, 2);
       yield* act(2);

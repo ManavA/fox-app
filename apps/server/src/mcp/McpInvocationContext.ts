@@ -214,6 +214,8 @@ export interface McpInvocationScope {
   readonly bot?: boolean;
   /** The calling thread is Commander's home chat. */
   readonly commander?: boolean;
+  /** What the calling chat may do, for work that Commander starts from it. */
+  readonly commanderWindowRuntimeMode?: RuntimeMode;
   /** True while Labs → Thread groups is on here; `/mcp` reads it per request. Unset is off. */
   readonly threadGroups?: boolean;
   /**

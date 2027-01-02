@@ -20,6 +20,8 @@ import {
 import * as DatabaseMigrationProgress from "./DatabaseMigrationProgress.ts";
 
 import { BUILD_MIGRATION_HEAD, migrationManifest, runMigrations } from "./Migrations.ts";
+import createBots from "./Migrations/222_Bots.ts";
+import createBotRoutines from "./Migrations/223_BotRoutines.ts";
 
 const v2Migrations = migrationManifest.filter(([id]) => id >= 55);
 const newerMigrationId = BUILD_MIGRATION_HEAD + 1;
@@ -48,6 +50,38 @@ const v2TableCount = Effect.gen(function* () {
 });
 
 describe("runMigrations", () => {
+  it.effect(
+    "keeps the Commander from a released database that recorded Bots before CommanderChat",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* runMigrations({ toMigrationInclusive: 219 });
+        yield* createBots;
+        yield* createBotRoutines;
+        yield* sql`
+        INSERT INTO effect_sql_migrations (migration_id, name)
+        VALUES (222, 'Bots'), (223, 'BotRoutines')
+      `;
+        yield* sql`
+        INSERT INTO bots (
+          bot_id, kind, name, icon, role, notes, model_json, runtime_mode, project_id,
+          home_thread_id, runs_per_day, minutes_per_run, state, version, changed_by,
+          created_at, updated_at
+        ) VALUES (
+          'commander', 'commander', 'Trail planner', 'branch', '', '', '{}',
+          'approval-required', 'project', 'trail-chat', 2, 15, 'on', 1, 'local',
+          '2025-01-15', '2025-01-15'
+        )
+      `;
+
+        assert.deepStrictEqual(yield* runMigrations(), [[220, "CommanderChat"]]);
+        assert.deepStrictEqual(yield* sql`SELECT thread_id FROM commander_chat`, [
+          { thread_id: "trail-chat" },
+        ]);
+        assert.deepStrictEqual(yield* runMigrations(), []);
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
   it.effect("refuses to start when another migration took a V2 id", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -204,6 +238,7 @@ describe("runMigrations", () => {
           "CommanderRuns",
           "ScheduledTaskHistory",
           "ScheduledTaskCheckChoice",
+          "CommanderChat",
           "Bots",
           "BotRoutines",
         ],

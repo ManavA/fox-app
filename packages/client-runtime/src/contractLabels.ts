@@ -11,6 +11,7 @@ import {
 import {
   CHECKPOINT_TOO_LARGE_NOTICE,
   CHECKPOINT_WITHOUT_SUBMODULE_NOTICE,
+  AGENTS_ENDED_SUMMARIES,
   RESTART_CONTINUED_SUMMARY,
   RESTART_CUT_NOTICE,
   RESTART_STOPPED_WORK_SUMMARY,
@@ -91,6 +92,11 @@ export function systemNoticeLabel(message: string, resolve: M = mSource): string
 const NOTIFICATION_LABELS: Readonly<Record<string, string>> = {
   [RESTART_CONTINUED_SUMMARY]: msg("Fox restarted and continued."),
   [RESTART_STOPPED_WORK_SUMMARY]: msg("Fox restarted and stopped background work"),
+  [AGENTS_ENDED_SUMMARIES.one]: msg("The agent has finished"),
+  [AGENTS_ENDED_SUMMARIES.two]: msg("Both agents have finished"),
+  [AGENTS_ENDED_SUMMARIES.more]: msg("All agents have finished"),
+  [AGENTS_ENDED_SUMMARIES.oneFailed]: msg("The agent could not finish"),
+  [AGENTS_ENDED_SUMMARIES.someFailed]: msg("The agents have ended, but not everything worked"),
 };
 
 /** Other notifications are the server's or an agent's own words and show as written. */

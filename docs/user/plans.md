@@ -1,11 +1,26 @@
-# Plans
+# Commander and plans
 
-A plan carries a change into your other projects. When a branch gets new commits, an agent updates each project you chose, in a folder copy of its own. Fox then runs that project's checks on the agent's commit. You look at the results and add them yourself.
+Commander runs several agents for you. For one task in one project, use a normal chat.
 
-## Make a plan
+## Several agents
 
-1. Press **⌘K** (Ctrl+K) and choose **Open Commander**, or press **Commander** on the Workflows page. This opens a chat. Pick the agent that writes the plan.
-2. Say what should happen, such as "when main of the price library changes, bring the shop and the billing app to the new version".
+1. Press **⌘K** (Ctrl+K) and choose **Open Commander**, or press **Commander** on the Workflows page.
+2. Write what you want after the text that is already in the message field. For example: "Have two agents review shop and compare."
+
+Fox starts the work at once and turns on Workflows by itself, unless your administrator turned them off. A new Commander chat has the permission your new chats have.
+
+- With **Full access**, Fox starts without a question. In the other modes the plan waits for your yes on its card.
+- A step never gets more rights than the Commander chat, and never more than your administrator allows.
+- To look first, write "plan only" or "do not start yet".
+- Later steps start after the results of earlier steps are checked. Each agent works in its own copy of the project.
+- When all agents have ended, the chat shows one line with links to their chats. Commander then answers with the results.
+
+## Carry a change into other projects
+
+A plan can also carry a change into your other projects. When a branch gets new commits, an agent updates each project you chose, in a folder copy of its own. Fox then runs that project's checks on the agent's commit. You look at the results and add them yourself.
+
+1. Open Commander. Pick the agent that writes the plan.
+2. Say what should happen, and that you want the plan first, such as "when main of the price library changes, bring the shop and the billing app to the new version".
 3. The plan shows as a card above the message field. It names the branch, the task, the projects with their folders and check commands, the agent with its options, and the limits. Your yes covers exactly this. When a project gets another folder later, Fox does not work there. Press **Turn on** again: the card then shows the new folder, and your next yes covers it.
 4. Press **Try once**. Fox uses the last change of the branch and works in copies only.
 5. Press **Turn on** when you like the result. Only commits that come after this start a run.
@@ -38,7 +53,7 @@ Fox calls a file a test or check setting by its name, by what a check command or
 
 ## What a plan may do
 
-- Only you can try a plan or turn it on. Agents can write, change and stop plans, but not approve them.
+- Only your own message to Commander, or you on the card, starts a plan. Text from a web page, a file or another agent starts nothing. An agent in another chat can write, change and stop plans, but not start them.
 - The Fox window on the computer can approve plans, and so can a device that you connect from **Settings → Connections** there.
 - Fox does not know who connected any other app: one from before this version, one from a link that `fox-app serve` or `fox-app pair` printed. An agent can run these commands too. Such an app shows **Ask for permission** on the card. Then open **Workflows** in the Fox window on the computer and choose **Allow**. You do this once for each app. Allow only what you asked for yourself.
 - A computer that runs Fox without its window has nobody who can allow an app, so plans cannot be turned on there.

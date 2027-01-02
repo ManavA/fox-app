@@ -33,9 +33,8 @@ it("a check gives the agent ids and numbers, and nothing that somebody wrote", (
 
 it("gives Commander the plan workflow in its standing instructions", () => {
   const [role] = botStanding({ ...bot, kind: "commander" });
-  expect(role!.text).toContain("t3_project_list");
-  expect(role!.text).toContain("fox-app plan draft");
-  expect(role!.text).toContain("Try once");
+  expect(role!.text).toContain("t3_commander_plan start");
+  expect(role!.text).not.toContain("Try once");
 });
 
 it("the longest role and notes stay below the 4,000 bytes that Codex reads", () => {

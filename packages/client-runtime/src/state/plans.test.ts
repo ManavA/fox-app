@@ -83,3 +83,15 @@ it("shows the newest result of each project, whatever run it came from", () => {
   expect(shown([{ ...later, kind: "try" }, first])).toEqual(["reports unchanged"]);
   expect(shown([])).toEqual([]);
 });
+
+it("keeps the writer and reviewer results in step order when they share a project", () => {
+  const project = ProjectId.make("shop");
+  const body = {
+    kind: "workflow",
+    steps: [{ id: "write" }, { id: "review" }],
+  } as unknown as Plan["body"];
+  const write = { project, stepId: "write", status: "passed" } as PlanAppResult;
+  const review = { project, stepId: "review", status: "waiting" } as PlanAppResult;
+  const active = { ...run("run", "running"), apps: [review, write] };
+  expect(planResults(plan({ body, runs: [active] }))).toEqual([write, review]);
+});

@@ -73,7 +73,7 @@ function WorkLogLine({
       {...(beside ? {} : lineProps)}
       className={cn(
         "flex min-h-6 min-w-0 gap-1.5 text-sm leading-relaxed select-none terminal-look:min-h-5 terminal-look:font-mono terminal-look:text-xs terminal-look:[&_p]:text-xs [&_*]:select-none",
-        wrapLabel ? "items-start" : "items-center",
+        wrapLabel ? (beside ? "items-baseline" : "items-start") : "items-center",
         !beside && toggleRing,
       )}
     >

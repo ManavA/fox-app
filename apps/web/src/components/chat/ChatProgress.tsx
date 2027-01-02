@@ -1,5 +1,5 @@
 import { useBroadcastModeEnabled } from "../../hooks/useBroadcastMode";
-import { isPlanAppOpen } from "@t3tools/contracts/commander";
+import { isPlanAppOpen, isWorkflowPlan } from "@t3tools/contracts/commander";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2WorkflowOrigin } from "@t3tools/contracts/orchestrationV2";
 import { workflowStepSequence } from "@t3tools/contracts/workflow";
@@ -157,9 +157,14 @@ export function ChatProgress({
   if (plans !== null && plans.plans.length > 0) {
     const active = plans.plans.filter((plan) => {
       const latest = plan.runs[0];
-      return plan.state === "draft" || (latest !== undefined && latest.state !== "ended");
+      return (
+        plan.asks === true ||
+        plan.state === "draft" ||
+        (latest !== undefined && latest.state !== "ended")
+      );
     });
     const summaries = (active.length > 0 ? active : plans.plans.slice(0, 1)).map((plan) => {
+      if (plan.asks === true) return `${gt`Needs your answer`}: ${plan.body.title}`;
       const run = plan.runs[0];
       if (!plans.workflows || run === undefined || run.state === "ended") return plan.body.title;
       const working = run.apps.filter(
@@ -172,7 +177,9 @@ export function ChatProgress({
       const position = run.apps.indexOf(current) + 1;
       const next = run.apps.find(({ status }) => status === "waiting");
       return [
-        gt`Project ${{ position }} of ${{ count: run.apps.length }}`,
+        isWorkflowPlan(plan.body)
+          ? null
+          : gt`Project ${{ position }} of ${{ count: run.apps.length }}`,
         current.name,
         next ? gt`next: ${{ name: next.name }}` : null,
       ]

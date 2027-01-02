@@ -106,6 +106,7 @@ import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
 import * as AttachmentHandlers from "./toolkits/attachment/handlers.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
 import { WorkflowToolkit } from "./toolkits/workflow/tools.ts";
+import * as Commander from "../commander/Commander.ts";
 import * as BotHandlers from "./toolkits/bots/handlers.ts";
 import { BotToolkit } from "./toolkits/bots/tools.ts";
 import * as CommanderHandlers from "./toolkits/commander/handlers.ts";
@@ -412,6 +413,7 @@ const computerControlSwitched = (
 
 const makeMcpAuthMiddleware = Effect.gen(function* () {
   const registry = yield* McpSessionRegistry.McpSessionRegistry;
+  const commander = yield* Effect.serviceOption(Commander.Commander);
   const clients = yield* Effect.serviceOption(McpClientAuthenticator);
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const runtimeModeCeiling = serverSettings.managedPolicy?.limits?.maxRuntimeMode;
@@ -450,10 +452,13 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       const mode = bot?.own === true ? bot.mode : own.runtimeMode;
       return {
         fullAccess: mode === "full-access",
+        commanderWindowRuntimeMode: own.interactionMode === "default" ? mode : "approval-required",
         deepestWorker: depth >= depthLimit,
         bot: bot?.own === true,
         commander:
-          thread.subagent !== true && bot?.kind === "commander" && bot.own && bot.taskId === null,
+          thread.subagent !== true &&
+          ((bot?.kind === "commander" && bot.own && bot.taskId === null) ||
+            (Option.isSome(commander) && (yield* commander.value.isChat(thread.threadId)))),
       };
     },
     Effect.orElseSucceed(() => ({})),
@@ -666,6 +671,13 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
           providerSessions.ownComputerControlChanges.pipe(
             Stream.filter((changed) => changed === threadId),
           ),
+        ),
+        Stream.merge(
+          Option.match(commander, {
+            onNone: () => Stream.empty,
+            onSome: ({ chatChanges }) =>
+              chatChanges.pipe(Stream.filter((registered) => registered === threadId)),
+          }),
         ),
         Stream.map(
           () =>

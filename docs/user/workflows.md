@@ -4,6 +4,8 @@ Workflows (Labs) are durable TypeScript scripts that chain agents, code steps, s
 
 Use a **scheduled task** for a single prompt on a timer or webhook; use a **workflow** for multi-stage pipelines (e.g., triage → fix → approval → release).
 
+For agent steps you want to start from a chat, use [Commander](./plans.md). Commander uses the same durable workflow runtime.
+
 ## Enable workflows
 
 Turn on **Settings → Labs → Workflows** on the server that will run them (or set `"workflowsEnabled": true` in `~/.fox/userdata/settings.json` on headless servers). Existing runs pause while disabled and resume when re-enabled.
@@ -36,7 +38,7 @@ export default workflow(
 );
 ```
 
-- `T3`, `Effect`, `Schema`, and `Option` are globals—no imports needed.
+- `T3`, `Effect`, `Schema`, and `Option` are globals, so no imports are needed.
 - Filenames may use letters, digits, `-`, `_`, and `.`. Dot-files and subfolders are ignored (put shared helpers in a subfolder; edits to them reload the workflows that import them).
 - **Versioning**: Keep older workflow versions defined while they have unfinished runs; bump `version` to deploy new steps alongside active runs.
 

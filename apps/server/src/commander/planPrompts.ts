@@ -1,7 +1,7 @@
-import type { PlanApp, PlanBody } from "@t3tools/contracts/commander";
+import type { PlanApp, AcrossProjectsPlan } from "@t3tools/contracts/commander";
 
 export const appPrompt = (input: {
-  readonly plan: PlanBody;
+  readonly plan: AcrossProjectsPlan;
   readonly app: PlanApp;
   readonly libraryFolder: string;
   readonly from: string;
@@ -44,5 +44,6 @@ export const appPrompt = (input: {
       "If nothing has to change, make no commit.",
     ].join("\n"),
     'Return `outcome`: "done" with the full `commit` id, "nothing-to-do", or "stuck" when you need the user. Say in `summary` what you did or what is missing, in one or two sentences.',
+    "The person reads your last message. Say there in plain words what you found or changed. Leave out the outcome word, the commit and how you reported it.",
   ].join("\n\n");
 };

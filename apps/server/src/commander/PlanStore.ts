@@ -3,6 +3,7 @@ import {
   isPlanAppOpen,
   type Plan,
   PlanAppResult,
+  PlanApp,
   PlanBody,
   PlanLook,
   type PlanRun,
@@ -27,6 +28,11 @@ const encodeResult = Schema.encodeSync(ResultJson);
 const decodeResult = Schema.decodeSync(ResultJson);
 
 const RUNS_SHOWN = 5;
+
+/** Why a run ended that the person stopped. Nobody has to tell them of it. */
+export const STOPPED = "The plan was stopped.";
+export const TURNED_ON_ANEW = "The plan was turned on anew.";
+export const BY_PERSON: ReadonlySet<string> = new Set([STOPPED, TURNED_ON_ANEW]);
 
 /** Who said yes. Only `Commander` makes one, from a session that `mayApprovePlans` let through. */
 export interface Approver {
@@ -70,14 +76,25 @@ interface RunRecord {
 
 /** One project of a run, with the commit its agent reads the change from. */
 export interface RunApp {
-  readonly app: PlanBody["apps"][number];
+  readonly app: PlanApp;
+  readonly stepId?: string | undefined;
   readonly from: string;
   /** What an earlier run made of a part of this change, when the project does not have it yet. */
   readonly earlier?: string | undefined;
 }
 
-const emptyResult = ({ app, from, earlier }: RunApp): PlanAppResult => ({
+// Workflow steps can share a project. Legacy rows keep their project ID as the key.
+export const resultKey = ({
+  project,
+  stepId,
+}: {
+  readonly project: string;
+  readonly stepId?: string | undefined;
+}) => (stepId === undefined ? project : `step:${stepId}`);
+
+const emptyResult = ({ app, from, earlier, stepId }: RunApp): PlanAppResult => ({
   project: app.project,
+  ...(stepId === undefined ? {} : { stepId }),
   name: app.name,
   status: "waiting",
   problem: null,
@@ -148,6 +165,17 @@ const make = Effect.gen(function* () {
     `.pipe(Effect.orDie);
     return rows[0];
   });
+  const authorizedRun = Effect.fnUntraced(function* (runId: string) {
+    const rows = yield* sql<RunRecord>`
+      SELECT r.* FROM commander_runs r
+      JOIN commander_approvals a ON a.approval_id = r.approval_id
+        AND a.plan_id = r.plan_id AND a.version = r.version AND a.kind = r.kind
+      JOIN commander_plans p ON p.plan_id = r.plan_id
+      WHERE r.run_id = ${runId} AND r.state <> 'ended'
+        AND (r.kind = 'try' OR (p.state = 'on' AND p.approval_id = r.approval_id))
+    `.pipe(Effect.orDie);
+    return rows[0];
+  });
   const planOf = Effect.fnUntraced(function* (row: PlanRecord): Effect.fn.Return<Plan> {
     const approval = row.approval_id === null ? undefined : yield* approvalAt(row.approval_id);
     const runs = yield* sql<RunRecord>`
@@ -209,7 +237,7 @@ const make = Effect.gen(function* () {
       input.apps,
       (app, position) => sql`
         INSERT INTO commander_results (run_id, project_id, position, result_json)
-        VALUES (${input.runId}, ${app.app.project}, ${position}, ${encodeResult(emptyResult(app))})
+        VALUES (${input.runId}, ${resultKey({ project: app.app.project, stepId: app.stepId })}, ${position}, ${encodeResult(emptyResult(app))})
       `,
       { discard: true },
     );
@@ -217,6 +245,47 @@ const make = Effect.gen(function* () {
 
   return {
     changed,
+    transaction: <A, R>(effect: Effect.Effect<A, never, R>) =>
+      Effect.orDie(sql.withTransaction(effect)),
+    liveCommanderChat: sql<{ readonly thread_id: ThreadId }>`
+      SELECT t.thread_id FROM commander_chat c
+      JOIN orchestration_v2_projection_threads t ON t.thread_id = c.thread_id
+      WHERE t.archived_at IS NULL AND t.deleted_at IS NULL
+    `.pipe(
+      Effect.map((rows) => rows[0]?.thread_id),
+      Effect.orDie,
+    ),
+    isCommanderChat: (threadId: ThreadId) =>
+      sql`
+        SELECT thread_id FROM commander_chat WHERE thread_id = ${threadId}
+      `.pipe(
+        Effect.map((rows) => rows.length > 0),
+        Effect.orDie,
+      ),
+    registerCommanderChat: (threadId: ThreadId) =>
+      sql`
+        INSERT INTO commander_chat (singleton, thread_id)
+        SELECT 1, thread_id FROM orchestration_v2_projection_threads
+        WHERE thread_id = ${threadId} AND archived_at IS NULL AND deleted_at IS NULL
+        ON CONFLICT(singleton) DO UPDATE SET thread_id = excluded.thread_id
+        WHERE commander_chat.thread_id = excluded.thread_id OR NOT EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_threads
+          WHERE thread_id = commander_chat.thread_id AND archived_at IS NULL AND deleted_at IS NULL
+        )
+        RETURNING thread_id
+      `.pipe(
+        Effect.map((rows) => rows.length > 0),
+        Effect.orDie,
+      ),
+    moveCommanderChat: (from: ThreadId, to: ThreadId) =>
+      sql
+        .withTransaction(
+          Effect.andThen(
+            sql`UPDATE commander_chat SET thread_id = ${to} WHERE thread_id = ${from}`,
+            sql`UPDATE commander_plans SET thread_id = ${to} WHERE thread_id = ${from}`,
+          ),
+        )
+        .pipe(Effect.orDie),
     list: (where: { readonly threadId?: ThreadId } = {}) =>
       Effect.flatMap(recordsOf(where), Effect.forEach(planOf)),
     overview: (projectId?: ProjectId) =>
@@ -231,12 +300,20 @@ const make = Effect.gen(function* () {
       }>`
         SELECT p.plan_id, p.thread_id, p.state, p.updated_at,
                json_extract(v.body_json, '$.title') AS title,
-               json_extract(v.body_json, '$.when.project') AS project_id, r.state AS run_state
+               COALESCE(${projectId ?? null}, json_extract(v.body_json, '$.when.project'),
+                 json_extract(v.body_json, '$.trigger.project'), json_extract(v.body_json, '$.steps[0].project')) AS project_id, r.state AS run_state
         FROM commander_plans p
         JOIN commander_plan_versions v ON v.plan_id = p.plan_id AND v.version = p.version
         LEFT JOIN commander_runs r ON r.plan_id = p.plan_id AND r.state <> 'ended'
         WHERE p.state <> 'off'
-          ${projectId === undefined ? sql`` : sql`AND json_extract(v.body_json, '$.when.project') = ${projectId}`}
+          ${
+            projectId === undefined
+              ? sql``
+              : sql`AND (json_extract(v.body_json, '$.when.project') = ${projectId}
+            OR json_extract(v.body_json, '$.trigger.project') = ${projectId}
+            OR EXISTS (SELECT 1 FROM json_each(v.body_json, '$.steps') AS step
+                       WHERE json_extract(step.value, '$.project') = ${projectId}))`
+          }
       `.pipe(
         Effect.orDie,
         Effect.map((rows) =>
@@ -383,10 +460,10 @@ const make = Effect.gen(function* () {
       announced(
         sql`UPDATE commander_plans SET look_json = ${encodeLook(look)} WHERE plan_id = ${planId}`,
       ),
-    runsSince: (planId: string, since: string) =>
+    runsSince: (planId: string, since: string, includesTries: boolean) =>
       sql<{ count: number }>`
         SELECT COUNT(*) AS count FROM commander_runs
-        WHERE plan_id = ${planId} AND kind = 'run' AND created_at > ${since}
+        WHERE plan_id = ${planId} AND (kind = 'run' OR ${includesTries ? 1 : 0} = 1) AND created_at > ${since}
       `.pipe(
         Effect.orDie,
         Effect.map((rows) => Number(rows[0]?.count ?? 0)),
@@ -492,20 +569,12 @@ const make = Effect.gen(function* () {
       announced(
         sql.withTransaction(
           Effect.gen(function* () {
-            const row = yield* runRecord(runId);
-            if (row === undefined || row.state === "ended") return undefined;
-            if (row.workflow_run_id !== null && row.workflow_run_id !== workflowRunId) {
-              return undefined;
-            }
-            const approval = yield* approvalAt(Number(row.approval_id));
+            const row = yield* authorizedRun(runId);
             if (
-              approval === undefined ||
-              approval.plan_id !== row.plan_id ||
-              Number(approval.version) !== Number(row.version) ||
-              approval.kind !== row.kind
-            ) {
+              row === undefined ||
+              (row.workflow_run_id !== null && row.workflow_run_id !== workflowRunId)
+            )
               return undefined;
-            }
             yield* sql`
               UPDATE commander_runs SET state = 'running', workflow_run_id = ${workflowRunId}
               WHERE run_id = ${runId}
@@ -515,6 +584,12 @@ const make = Effect.gen(function* () {
           }),
         ),
       ),
+    authorizedRun,
+    mayStartAgent: (runId: string, workflowRunId: string) =>
+      Effect.map(
+        authorizedRun(runId),
+        (row) => row?.state === "running" && row.workflow_run_id === workflowRunId,
+      ),
     isOpen: (runId: string) =>
       sql`SELECT 1 FROM commander_runs WHERE run_id = ${runId} AND state <> 'ended'`.pipe(
         Effect.orDie,
@@ -523,7 +598,7 @@ const make = Effect.gen(function* () {
     result: Effect.fnUntraced(function* (runId: string, project: string) {
       const rows = yield* sql<{ result_json: string }>`
         SELECT result_json FROM commander_results
-        WHERE run_id = ${runId} AND project_id = ${ProjectId.make(project)}
+        WHERE run_id = ${runId} AND project_id = ${project}
       `.pipe(Effect.orDie);
       return rows[0] === undefined ? undefined : decodeResult(rows[0].result_json);
     }),
@@ -531,7 +606,7 @@ const make = Effect.gen(function* () {
     saveResult: (runId: string, result: PlanAppResult) =>
       announced(sql`
         UPDATE commander_results SET result_json = ${encodeResult(result)}
-        WHERE run_id = ${runId} AND project_id = ${result.project}
+        WHERE run_id = ${runId} AND project_id = ${resultKey(result)}
           AND EXISTS (
             SELECT 1 FROM commander_runs WHERE run_id = ${runId} AND state <> 'ended'
           )
@@ -554,7 +629,7 @@ const make = Effect.gen(function* () {
               };
               yield* sql`
                 UPDATE commander_results SET result_json = ${encodeResult(ended)}
-                WHERE run_id = ${runId} AND project_id = ${result.project}
+                WHERE run_id = ${runId} AND project_id = ${resultKey(result)}
               `;
             }
             yield* sql`
@@ -573,7 +648,7 @@ const make = Effect.gen(function* () {
     /** Looks back only to the newest yes: turning a plan on again gives it two new tries. */
     resultBefore: (
       row: { readonly run_id: string; readonly approval_id: number },
-      project: ProjectId,
+      project: string,
     ) =>
       sql<{ result_json: string }>`
         SELECT a.result_json FROM commander_runs AS r
@@ -601,7 +676,7 @@ const make = Effect.gen(function* () {
     /** Every folder a version of the plan followed. */
     foldersOf: (planId: string) =>
       sql<{ folder: string | null }>`
-        SELECT DISTINCT json_extract(body_json, '$.when.folder') AS folder
+        SELECT DISTINCT COALESCE(json_extract(body_json, '$.when.folder'), json_extract(body_json, '$.trigger.folder')) AS folder
         FROM commander_plan_versions WHERE plan_id = ${planId}
       `.pipe(
         Effect.orDie,

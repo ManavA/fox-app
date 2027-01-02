@@ -347,7 +347,7 @@ it.effect("deleting a Bot ends its routines and puts its chats in the archive", 
   ),
 );
 
-it.effect("a chat becomes the Commander once, and a second chat does not replace it", () =>
+it.effect("making Commander keeps a live home registered by the Mac app", () =>
   withBots(
     Effect.gen(function* () {
       for (const id of ["thread:first", "thread:second"]) {
@@ -366,9 +366,11 @@ it.effect("a chat becomes the Commander once, and a second chat does not replace
           worktreePath: null,
         });
       }
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO commander_chat (singleton, thread_id) VALUES (1, 'thread:first')`;
       const first = yield* act({
         action: "make-commander",
-        threadId: ThreadId.make("thread:first"),
+        threadId: ThreadId.make("thread:second"),
       });
       expect(first).toMatchObject({
         kind: "commander",
@@ -382,6 +384,64 @@ it.effect("a chat becomes the Commander once, and a second chat does not replace
       expect(second).toMatchObject({ homeThreadId: "thread:first" });
     }),
   ),
+);
+
+it.effect(
+  "a new chat of Commander takes its plans along, and the old one goes to the archive",
+  () =>
+    withBots(
+      Effect.gen(function* () {
+        const [first, second] = [ThreadId.make("thread:first"), ThreadId.make("thread:second")];
+        for (const threadId of [first, second]) {
+          yield* dispatch({
+            type: "thread.create",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make(threadId),
+            threadId,
+            projectId,
+            title: "Commander",
+            modelSelection: profile.agent,
+            runtimeMode: threadId === first ? "approval-required" : "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+          });
+        }
+        const sql = yield* SqlClient.SqlClient;
+        yield* act({ action: "make-commander", threadId: first });
+        yield* sql`
+        INSERT INTO commander_plans (plan_id, thread_id, state, version, updated_at)
+        VALUES ('mine', ${first}, 'on', 1, ''), ('other', 'thread:other', 'on', 1, '')
+      `;
+        const startOver = { action: "make-commander", threadId: second, replaces: true } as const;
+        expect((yield* Effect.flip(act(startOver, unknownApp))).code).toBe("not-a-person");
+        yield* asPerson(dispatch(message(first, "Plan this.")));
+        expect(yield* Effect.flip(act(startOver))).toMatchObject({
+          detail: "Commander works now. Stop it first, or wait until it is done.",
+        });
+        yield* finishRuns;
+        expect(yield* act(startOver)).toMatchObject({
+          botId: "commander",
+          homeThreadId: second,
+          mode: "full-access",
+        });
+        expect(yield* sql`SELECT plan_id, thread_id FROM commander_plans ORDER BY plan_id`).toEqual(
+          [
+            { plan_id: "mine", thread_id: second },
+            { plan_id: "other", thread_id: "thread:other" },
+          ],
+        );
+        expect(yield* sql`SELECT thread_id FROM commander_chat`).toEqual([{ thread_id: second }]);
+        expect(
+          yield* sql`
+          SELECT thread_id, title FROM orchestration_v2_projection_threads
+          WHERE archived_at IS NOT NULL
+        `,
+        ).toEqual([{ thread_id: first, title: "Commander, 2026-12-30" }]);
+        expect(yield* act(startOver)).toMatchObject({ homeThreadId: second });
+      }),
+    ),
 );
 
 it.effect("a run ends at the Bot's time limit, and waiting for the person does not count", () =>

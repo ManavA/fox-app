@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { isWorkflowPlan, type PlanBody } from "@t3tools/contracts/commander";
 import { EXAMPLE_AGENT_INSTANCE_ID, PLAN_RUN } from "@t3tools/contracts/sampleProject";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
@@ -25,6 +26,11 @@ interface Places {
   readonly prices: string;
   readonly shop: string;
 }
+
+const acrossProjects = (body: PlanBody) => {
+  if (isWorkflowPlan(body)) throw new Error("Expected an across-projects sample plan.");
+  return body;
+};
 
 const withPlan = <A, E>(
   body: (
@@ -129,7 +135,7 @@ it.effect("brings back only what is missing, and keeps the work in the rest", ()
       const commander = yield* Commander.Commander;
       const projects = yield* ProjectService.ProjectService;
       const { planId } = yield* samples.make(words);
-      const before = (yield* commander.get(planId)).body;
+      const before = acrossProjects((yield* commander.get(planId)).body);
       yield* files.writeFileString(`${shop}/shop.js`, "my shop");
       yield* files.writeFileString(`${prices}/README.md`, "my notes");
 
@@ -139,7 +145,7 @@ it.effect("brings back only what is missing, and keeps the work in the rest", ()
         force: true,
       });
       assert.equal((yield* samples.make(words)).planId, planId);
-      const after = (yield* commander.get(planId)).body;
+      const after = acrossProjects((yield* commander.get(planId)).body);
       assert.notEqual(after.when.project, before.when.project);
       assert.equal(after.apps[0]!.project, before.apps[0]!.project);
       assert.equal(yield* files.readFileString(`${prices}/README.md`), "my notes");
@@ -147,7 +153,10 @@ it.effect("brings back only what is missing, and keeps the work in the rest", ()
       yield* files.remove(prices, { recursive: true });
       assert.equal((yield* samples.make(words)).planId, planId);
       assert.equal(gitIn(prices, "rev-list", "--count", "HEAD").trim(), "2");
-      assert.equal((yield* commander.get(planId)).body.when.project, after.when.project);
+      assert.equal(
+        acrossProjects((yield* commander.get(planId)).body).when.project,
+        after.when.project,
+      );
       assert.equal(yield* files.readFileString(`${shop}/shop.js`), "my shop");
       assert.sameMembers(yield* files.readDirectory(`${home}/projects`), [
         "fox-sample",
@@ -184,7 +193,7 @@ it.effect("goes on with the same projects after a plan could not be made", () =>
     (real) => ({
       draft: (input) =>
         real.draft(
-          isFull
+          isFull && !isWorkflowPlan(input.body)
             ? { ...input, body: { ...input.body, agent: { ...input.body.agent, model: "gone" } } }
             : input,
         ),

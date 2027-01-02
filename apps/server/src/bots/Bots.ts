@@ -225,9 +225,18 @@ const make = Effect.gen(function* () {
     }
   });
 
-  const makeCommander = Effect.fn("Bots.makeCommander")(function* (threadId: ThreadId, by: string) {
+  const makeCommander = Effect.fn("Bots.makeCommander")(function* (
+    requested: ThreadId,
+    by: string,
+    session: AuthenticatedSession,
+    replaces: boolean,
+  ) {
     const existing = (yield* store.list).find(({ kind }) => kind === "commander");
+    if (existing !== undefined && replaces && existing.homeThreadId !== requested) {
+      return yield* replaceCommander(existing, requested, by);
+    }
     if (existing !== undefined) return yield* shownAt(existing.botId);
+    const threadId = (yield* commander.liveChat) ?? requested;
     const chat = yield* threads.getThreadShell(threadId).pipe(Effect.mapError(told));
     if (chat === null || chat.deletedAt !== null || chat.archivedAt !== null) {
       return yield* failed("not-found", "This chat is gone.");
@@ -235,6 +244,7 @@ const make = Effect.gen(function* () {
     if ((yield* chats.of(chat)) !== null) {
       return yield* failed("invalid", "This chat belongs to another Bot.");
     }
+    yield* commander.registerChat(threadId, session).pipe(Effect.mapError(told));
     yield* store.add(
       {
         botId: "commander",
@@ -243,8 +253,8 @@ const make = Effect.gen(function* () {
         icon: "branch",
         role: "",
         agent: chat.modelSelection,
-        // Full access is a choice on the Bot's page, not what the chat happened to start with.
-        mode: chat.runtimeMode === "full-access" ? "approval-required" : chat.runtimeMode,
+        // The person's own default for new chats. Other Bots start Supervised.
+        mode: chat.runtimeMode,
         projectId: chat.projectId,
         homeThreadId: threadId,
         runsPerDay: BOT_RUNS_PER_DAY,
@@ -254,6 +264,52 @@ const make = Effect.gen(function* () {
     );
     yield* matchChats(yield* botAt("commander"));
     return yield* shownAt("commander");
+  });
+
+  /** The plans come along. The former chat goes to the archive with the day in its name. */
+  const replaceCommander = Effect.fn("Bots.replaceCommander")(function* (
+    bot: BotStore.BotRecord,
+    threadId: ThreadId,
+    by: string,
+  ) {
+    const chat = yield* threads.getThreadShell(threadId).pipe(Effect.mapError(told));
+    if (chat === null || chat.deletedAt !== null || chat.archivedAt !== null) {
+      return yield* failed("not-found", "This chat is gone.");
+    }
+    if ((yield* chats.of(chat)) !== null) {
+      return yield* failed("invalid", "This chat belongs to another Bot.");
+    }
+    const former = bot.homeThreadId;
+    const works = [...(yield* store.chats(bot.botId)), ...(yield* store.workers(bot.botId))];
+    if (works.some(({ busy }) => busy)) {
+      return yield* failed(
+        "invalid",
+        "Commander works now. Stop it first, or wait until it is done.",
+      );
+    }
+    yield* commander.moveChat(former, threadId);
+    yield* store.moveHome(
+      bot,
+      {
+        agent: chat.modelSelection,
+        mode: chat.runtimeMode,
+        projectId: chat.projectId,
+        homeThreadId: threadId,
+      },
+      by,
+    );
+    yield* threads
+      .dispatch({
+        type: "thread.metadata.update",
+        commandId: yield* commandId,
+        threadId: former,
+        title: `Commander, ${DateTime.formatIsoDate(yield* localNow)}`,
+      })
+      .pipe(Effect.mapError(told));
+    yield* threads
+      .dispatch({ type: "thread.archive", commandId: yield* commandId, threadId: former })
+      .pipe(Effect.mapError(told));
+    return yield* shownAt(bot.botId);
   });
 
   const change = Effect.fn("Bots.change")(function* (
@@ -359,7 +415,8 @@ const make = Effect.gen(function* () {
       }
       const by = yield* label;
       if (action.action === "make") return yield* makeBot(action, by);
-      if (action.action === "make-commander") return yield* makeCommander(action.threadId, by);
+      if (action.action === "make-commander")
+        return yield* makeCommander(action.threadId, by, session, action.replaces === true);
       const bot = yield* botAt(action.botId);
       switch (action.action) {
         case "change":

@@ -1,5 +1,10 @@
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { Plan, PlanAppResult, PlanRun } from "@t3tools/contracts/commander";
+import {
+  isWorkflowPlan,
+  type Plan,
+  type PlanAppResult,
+  type PlanRun,
+} from "@t3tools/contracts/commander";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
@@ -99,11 +104,13 @@ it("gives an app of unknown origin a way to ask, and none to approve", async () 
 });
 
 it("shows everything that a yes covers, also the folders and the model's options", async () => {
+  const base = plan().body;
+  if (isWorkflowPlan(base)) throw new Error("Expected a cross-project plan");
   const body = {
-    ...plan().body,
-    when: { ...plan().body.when, folder: "/work/price" },
-    apps: [{ ...plan().body.apps[0]!, folder: "/work/bank" }],
-    agent: { ...plan().body.agent, options: [{ id: "effort", value: "xhigh" }] },
+    ...base,
+    when: { ...base.when, folder: "/work/price" },
+    apps: [{ ...base.apps[0]!, folder: "/work/bank" }],
+    agent: { ...base.agent, options: [{ id: "effort", value: "xhigh" }] },
   };
   await using screen = await render(card(plan({ body })));
   for (const text of ["/work/price", "/work/bank", /effort: xhigh/u]) {
@@ -231,4 +238,49 @@ it("names simultaneous projects without implying a single current project", asyn
   await expect
     .element(header.getByRole("status"))
     .toHaveTextContent("2 projects active · Next: Web");
+});
+
+it("names the step at work, the next one and the steps that are done", async () => {
+  const step = (id: string, name: string) => ({
+    id,
+    name,
+    project: ProjectId.make("shop"),
+    branch: "main" as never,
+    task: `${name} the price list.`,
+    mode: "full-access" as const,
+    checks: [],
+    agent: { instanceId: ProviderInstanceId.make("codex"), model: "test-model" },
+  });
+  const body: Plan["body"] = {
+    kind: "workflow",
+    title: "Keep the price list",
+    order: "sequential",
+    steps: [step("write", "Write"), step("review", "Review")],
+    limits: { atOnce: 1, minutes: 30, runsPerDay: 4 },
+  };
+  const going = [
+    result({ stepId: "write", name: "Write", status: "working" }),
+    result({ stepId: "review", name: "Review", status: "waiting" }),
+  ];
+  const ended = going.map((app) => ({ ...app, status: "unchanged" as const }));
+  const shown = (apps: ReadonlyArray<PlanAppResult>, state: PlanRun["state"]) =>
+    plan({ body, runs: [run(apps, { state, endedAt: null })] });
+  await using screen = await render(card(shown(going, "running"), { startsOpen: false }));
+  const header = screen.getByRole("button", { name: /Keep the price list/ });
+  await expect
+    .element(header.getByRole("status"))
+    .toHaveTextContent("Write · Agent is working · Next: Review");
+  await screen.rerender(card(shown(ended, "ended"), { startsOpen: false }));
+  await expect.element(header.getByText("2 of 2 done")).toBeVisible();
+  await header.click();
+  await expect.element(screen.getByText("Write the price list.")).toBeVisible();
+  await expect.element(screen.getByText("Review", { exact: true })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Run again" })).toBeEnabled();
+  await expect.element(screen.getByRole("button", { name: "Turn off" })).not.toBeInTheDocument();
+  const onAction = vi.fn();
+  await screen.rerender(card({ ...plan({ body }), asks: true }, { onAction }));
+  await expect.element(header.getByRole("status")).toHaveTextContent("Needs your answer");
+  await screen.getByRole("button", { name: "Start", exact: true }).click();
+  expect(onAction).toHaveBeenCalledExactlyOnceWith("start");
+  await expect.element(screen.getByRole("button", { name: "Try once" })).not.toBeInTheDocument();
 });

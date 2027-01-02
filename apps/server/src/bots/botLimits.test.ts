@@ -187,13 +187,13 @@ it.effect("a lower permission reaches workers and archived chats, once nothing w
   ),
 );
 
-it.effect("the Commander starts Supervised when its chat had Full access", () =>
+it.effect("the Commander keeps the person's permission mode for new chats", () =>
   withBots(
     Effect.gen(function* () {
       const threadId = ThreadId.make("thread:plans");
       yield* create(threadId, "full-access");
       const commander = yield* act({ action: "make-commander", threadId });
-      expect(commander).toMatchObject({ mode: "approval-required" });
+      expect(commander).toMatchObject({ mode: "full-access" });
     }),
   ),
 );
