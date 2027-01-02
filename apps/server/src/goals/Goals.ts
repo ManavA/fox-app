@@ -781,9 +781,23 @@ const make = Effect.gen(function* () {
     });
     if (checking === undefined) return;
     const { checks } = checking.goal;
-    const results = yield* Effect.forEach(checks, (check) => runCheck(cwd, check)).pipe(
-      Effect.provideContext(context),
-    );
+    const passedBefore = checking.goal.results.filter(({ status }) => status === "passed");
+    const results = yield* Effect.forEach(
+      checks,
+      Effect.fnUntraced(function* (check) {
+        const first = yield* runCheck(cwd, check);
+        // Chance or a busy computer, until the second try says otherwise.
+        const isDoubtful =
+          first.status === "timed-out" ||
+          (first.status === "failed" &&
+            passedBefore.some((before) => sameChecks([before.check], [check])));
+        if (!isDoubtful) return first;
+        const second = yield* runCheck(cwd, check);
+        return second.status === "passed"
+          ? { ...second, output: `Passed on the second try. The first try said:\n${first.output}` }
+          : first;
+      }),
+    ).pipe(Effect.provideContext(context));
     const tree = yield* treeOf(cwd);
     if (checking.base === null && tree !== null) {
       const head = (yield* gitText(cwd, ["rev-parse", "--verify", "HEAD^{tree}"])).trim();

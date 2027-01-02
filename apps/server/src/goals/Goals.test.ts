@@ -1155,6 +1155,30 @@ it.live("the time limit ends a running turn and counts only working time", () =>
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.live("a check that passed before and fails once by chance does not cost a turn", () =>
+  run(
+    {
+      work: ({ n, write }) =>
+        n === 1
+          ? Effect.succeed({})
+          : Effect.all([write("trip", ""), write("result.txt", "ok")]).pipe(Effect.as({})),
+    },
+    (machine) =>
+      Effect.gen(function* () {
+        yield* begin(machine, {
+          checks: [
+            command("test ! -e trip || { rm trip; echo lost connection; exit 1; }"),
+            command("grep -q ok result.txt"),
+          ],
+        });
+        const { goal } = yield* over;
+        expect(goal).toMatchObject({ status: "reached", turns: 2 });
+        expect(goal.results[0]).toMatchObject({ status: "passed" });
+        expect(goal.results[0]!.output).toMatch(/^Passed on the second try\.[^]*lost connection/u);
+      }),
+  ),
+);
+
 it.live("the token limit ends a turn that is still running", () =>
   run({ work: () => Effect.succeed({ hang: true, requests: [900] }) }, (machine) =>
     Effect.gen(function* () {

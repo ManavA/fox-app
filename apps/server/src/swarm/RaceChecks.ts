@@ -224,7 +224,7 @@ export const checkRaceResult = Effect.fn("RaceChecks.check")(function* (
     .run({
       ...declaration,
       cwd,
-      timeout: "2 minutes",
+      timeout: "15 minutes",
       maxOutputBytes,
       onStdoutChunk: keepChunk,
       onStderrChunk: keepChunk,
