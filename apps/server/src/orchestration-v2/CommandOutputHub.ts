@@ -20,6 +20,7 @@ import {
   type ComputerStep,
   type StepContext,
 } from "@t3tools/shared/computerSteps";
+import { calledTool } from "@t3tools/shared/toolScript";
 import { commandItemOutput } from "@t3tools/shared/commandOutput";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -115,6 +116,25 @@ function newestLine(text: string): string {
   return "";
 }
 
+/** Thoughts are Markdown. The line under a chat shows their newest words without the marks. */
+function newestWords(text: string): string {
+  const lines = text.slice(-4_096).split("\n");
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = lines[index]!.trim();
+    if (/^(?:```|\||[{[](?!.*\]\()|"[^"]*"\s*:)/u.test(line)) continue;
+    const words = line
+      .replace(/^(?:(?:>|#{1,6}|[-*+]|\d+[.)])\s+)+/u, "")
+      .replace(/^\[[ x]\]\s+/iu, "")
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/gu, "$1")
+      .replace(/(\*\*|__)(\S|\S.*?\S)\1/gu, "$2")
+      .replace(/`([^`]+)`/gu, "$1")
+      .replace(/(^|\s)\*(\S|\S.*?\S)\*(?=\s|$)/gu, "$1$2")
+      .trim();
+    if (/\p{L}/u.test(words)) return words;
+  }
+  return "";
+}
+
 const withStep = (line: ActivityText | null, step: OrchestrationV2ActivityStep | undefined) =>
   line === null || step === undefined ? line : { ...line, step };
 
@@ -135,14 +155,14 @@ function itemActivityLine(
         : { ...command, ...(output ? { output } : {}) };
     }
     case "reasoning":
-      return line("thinking", item.text);
+      return line("thinking", newestWords(item.text));
     case "file_change":
       return line("edit", item.changes?.[0]?.path ?? item.fileName);
     case "web_search":
       return withStep(line("tool", WEB_SEARCH_LINE), activityStepOf(item));
     case "dynamic_tool":
       return withStep(
-        line("tool", item.toolName ?? item.title),
+        line("tool", calledTool(item).call.toolName ?? item.title),
         activityStepOf(item, computerStep),
       );
     case "file_search":

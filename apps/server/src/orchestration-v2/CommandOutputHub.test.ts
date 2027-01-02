@@ -113,7 +113,8 @@ const writeStep = (
         Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }>,
         "type" | "toolName" | "input" | "toolSurface"
       >
-    | Pick<Extract<OrchestrationV2TurnItem, { type: "web_search" }>, "type" | "patterns">,
+    | Pick<Extract<OrchestrationV2TurnItem, { type: "web_search" }>, "type" | "patterns">
+    | Pick<Extract<OrchestrationV2TurnItem, { type: "reasoning" }>, "type" | "text" | "streaming">,
 ) =>
   Effect.gen(function* () {
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -357,7 +358,44 @@ layer("CommandOutputHub", (it) => {
           patterns: ["https://docs.rs/sqlx?token=abc"],
         });
         assert.deepEqual(yield* next, { kind: "web", place: "docs.rs" });
+        yield* writeStep(threadId, "script", {
+          type: "dynamic_tool",
+          toolName: "execute",
+          input: {
+            code: 'await tools["t3-code-thread_1"].computer_act({ app: "Mail", steps: [{ do: "set", on: "field Password", text: "hunter22" }] })',
+          },
+        });
+        assert.deepEqual(yield* next, {
+          kind: "computer",
+          actions: [{ kind: "type", app: "Mail" }],
+          place: "Mail",
+        });
       }),
+  );
+
+  it.effect("activity lines show thoughts in plain words and skip data", () =>
+    Effect.gen(function* () {
+      const hub = yield* CommandOutputHub.CommandOutputHub;
+      const threadId = yield* seedThread;
+      const frames = yield* Queue.unbounded<OrchestrationV2ActivityLinesFrame>();
+      yield* hub.activityLines.pipe(
+        Stream.runForEach((frame) => Queue.offer(frames, frame)),
+        Effect.forkScoped,
+      );
+      yield* TestClock.adjust("1 second");
+      yield* writeStep(threadId, "data", { type: "reasoning", text: "{}", streaming: true });
+      yield* writeStep(threadId, "thought", {
+        type: "reasoning",
+        text: "First\n- **Gaps / unclear `parts`**\n\n```\n{}\n",
+        streaming: true,
+      });
+      const shown = yield* Effect.gen(function* () {
+        yield* TestClock.adjust("1 second");
+        const frame = yield* Queue.take(frames);
+        return frame.find((line) => line.threadId === threadId);
+      }).pipe(Effect.repeat({ until: (line) => line !== undefined }));
+      assert.deepEqual([shown?.kind, shown?.text], ["thinking", "Gaps / unclear parts"]);
+    }),
   );
 
   it.effect("a finished command sends only its bounded final output", () =>
