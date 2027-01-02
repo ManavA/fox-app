@@ -8,7 +8,6 @@ import { threadEnvironment } from "../state/threads";
 import { readEnvironmentScope } from "../state/session";
 import { useMarkThreadUnread } from "../hooks/useThreadActions";
 import {
-  WORKSPACE_MUTED_KEY,
   WORKSPACE_UNREAD_KEY,
   workspaceTargetKey,
   workspaceTargetKeys,
@@ -135,6 +134,7 @@ import { setTabStrip } from "../components/usePageArea";
 import { TabsRightPanelProvider } from "../components/chat/ChatRightPanelContext";
 import { RightPanelMaximizeControl } from "../components/chat/PanelLayoutControls";
 import { readThreadShell } from "../state/entities";
+import { useMutedTargets, useSetMuted } from "./mutedChats";
 import { useThreadPopoutStore } from "../threadPopoutStore";
 import {
   reopenLastWorkspaceTab,
@@ -214,7 +214,8 @@ export function WorkspaceView({
   const terminalActions = useThreadTerminalActions(thread);
   const { continueInTerminal, returnToFox } = useAgentTerminal();
   const [renamingTab, setRenamingTab] = useState<string | null>(null);
-  const [mutedTabs, setMutedTabs] = useLocalStorage(WORKSPACE_MUTED_KEY, [], workspaceTargetKeys);
+  const mutedTabs = useMutedTargets();
+  const setMuted = useSetMuted();
   const [unreadTabs, setUnreadTabs] = useLocalStorage(
     WORKSPACE_UNREAD_KEY,
     [],
@@ -1115,11 +1116,7 @@ export function WorkspaceView({
             }
             break;
           case "workspace.muteTab":
-            setMutedTabs((keys) =>
-              keys.includes(targetKey)
-                ? keys.filter((key) => key !== targetKey)
-                : [...keys, targetKey],
-            );
+            setMuted(target.thread, terminalId, !muted);
             break;
           case "workspace.closeTab":
             close(target);

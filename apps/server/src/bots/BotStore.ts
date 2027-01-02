@@ -18,6 +18,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { hasRoot, isOpen, isWorker } from "./botRuns.ts";
+import { saysNothingNew } from "./nothingNew.ts";
 
 const ModelJson = Schema.fromJsonString(Schema.toCodecJson(ModelSelection));
 const encodeModel = Schema.encodeSync(ModelJson);
@@ -364,10 +365,21 @@ const make = Effect.gen(function* () {
         readonly kind: string | null;
         readonly last_at: string | null;
         readonly detail: string | null;
+        readonly last_said: string | null;
       }>`
         SELECT t.task_id, t.title, t.prompt, t.enabled, t.thread_id, t.bot_when_json,
           t.next_run_at, t.last_run_at, t.last_run_status, t.last_run_error,
-          h.kind, h.last_at, h.detail
+          h.kind, h.last_at, h.detail, (
+            SELECT json_extract(said.payload_json, '$.text')
+            FROM orchestration_v2_projection_messages AS said
+            JOIN orchestration_v2_projection_runs AS r ON r.run_id = said.run_id
+            WHERE said.thread_id = t.thread_id AND said.role = 'assistant'
+              AND r.status = 'completed' AND r.run_id = (
+                SELECT run_id FROM orchestration_v2_projection_runs
+                WHERE thread_id = t.thread_id ORDER BY ordinal DESC LIMIT 1
+              )
+            ORDER BY said.created_at DESC, said.message_id DESC LIMIT 1
+          ) AS last_said
         FROM scheduled_tasks AS t
         LEFT JOIN scheduled_task_history AS h ON h.entry_id = (
           SELECT MAX(entry_id) FROM scheduled_task_history WHERE task_id = t.task_id
@@ -387,6 +399,8 @@ const make = Effect.gen(function* () {
           row.kind === null || row.kind === "started" || FAILED.has(row.kind)
             ? row.last_run_status === "failed"
             : false,
+        foundNothing:
+          row.kind === "started" && row.last_said !== null && saysNothingNew(row.last_said),
         last:
           row.kind === null || row.last_at === null
             ? null

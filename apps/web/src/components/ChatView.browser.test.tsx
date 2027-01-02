@@ -58,6 +58,7 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import {
   ORCHESTRATION_V2_WS_METHODS,
+  outageRetryNotice,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ThreadLaunchInput,
 } from "@t3tools/contracts/orchestrationV2";
@@ -1199,72 +1200,191 @@ it("continues a chat that a restart cut off only from its notice", async () => {
   );
 });
 
-it("puts the cut-off message back for an agent that cannot reopen its conversation", async () => {
-  await page.viewport(1280, 900);
-  const base = coldClaudeThread("cut-without-resume");
-  const at = base.providerThreads[0]!.createdAt;
-  const sessionId = ProviderSessionId.make("session-without-resume");
-  const attemptId = RunAttemptId.make("attempt-without-resume");
-  const providerThread = { ...base.providerThreads[0]!, providerSessionId: sessionId };
-  const run = {
-    ...base.runs.at(-1)!,
-    status: "cancelled" as const,
-    cutByRestart: true as const,
-    providerThreadId: providerThread.id,
-  };
-  const thread = {
-    ...base,
-    runs: [...base.runs.slice(0, -1), run],
-    providerThreads: [providerThread],
-    projection: {
-      attempts: [{ id: attemptId, runId: run.id, attemptOrdinal: 1, reason: "initial" }],
-      providerTurns: [{ runAttemptId: attemptId, status: "cancelled" }],
-      providerSessions: [
+it.each([true, false])(
+  "goes on from the failure line when the agent had the message = %s",
+  async (received) => {
+    await page.viewport(1280, 900);
+    const history = threadWithHistory("failed-turn", 1);
+    const run = history.runs[0]!;
+    const attemptId = RunAttemptId.make("attempt-failed-turn");
+    const failedRun = { ...run, status: "failed" as const, rootNodeId: NodeId.make("root") };
+    const at = run.requestedAt;
+    const error = {
+      id: TurnItemId.make("error"),
+      threadId: history.id,
+      runId: run.id,
+      nodeId: failedRun.rootNodeId,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 9,
+      type: "error" as const,
+      status: "failed" as const,
+      title: "Failed",
+      startedAt: at,
+      completedAt: at,
+      updatedAt: at,
+      failure: {
+        class: "provider_error",
+        message: "Something broke.",
+        code: null,
+        retryable: null,
+      },
+    };
+    const waiting = {
+      ...error,
+      id: TurnItemId.make("waiting"),
+      type: "system_notice" as const,
+      status: "completed" as const,
+      title: "Trying again",
+      message: outageRetryNotice(4),
+      level: "info",
+    };
+    using _environment = installFakeEnvironment(
+      [
         {
-          id: sessionId,
-          driver: CLAUDE_DRIVER,
-          providerInstanceId: CLAUDE,
-          status: "stopped",
-          lastError: null,
-          createdAt: at,
-          updatedAt: at,
-          capabilities: {
-            sessions: {},
-            threads: {},
-            turns: { supportsNativeResume: false },
-            context: {},
-            checkpointing: {},
+          ...history,
+          runs: [failedRun],
+          projection: {
+            turnItems: [error, waiting],
+            attempts: [{ id: attemptId, runId: run.id, attemptOrdinal: 1, reason: "initial" }],
+            providerTurns: received ? [{ runAttemptId: attemptId, status: "failed" }] : [],
           },
-        },
+        } as never,
       ],
-      messages: [
-        {
-          id: run.userMessageId,
-          threadId: base.id,
-          runId: run.id,
-          role: "user",
-          createdBy: "user",
-          creationSource: "web",
-          text: "Fix the parser",
-          attachments: [],
-          streaming: false,
-          createdAt: at,
-          updatedAt: at,
-        },
-      ],
-    } as never,
-  };
-  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
-  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  const editor = page.getByTestId("composer-editor");
-  await userEvent.click(editor);
-  await userEvent.keyboard("Also this");
+      { acceptCommands: true },
+    );
+    await using _app = await openApp(`/${ENVIRONMENT_ID}/${history.id}`);
+    await expect.element(page.getByText("Something broke.").first()).toBeVisible();
 
-  await page.getByRole("button", { name: "Send again" }).click();
+    await page.getByRole("button", { name: "Stop trying", exact: true }).click();
+    await vi.waitFor(() =>
+      expect(dispatchedCommands()).toContainEqual(
+        expect.objectContaining({ type: "thread.stop", threadId: history.id }),
+      ),
+    );
 
-  await expect.element(editor).toHaveTextContent("Also thisFix the parser");
-  expect(dispatchedCommands().map((command) => command.type)).not.toContain("message.dispatch");
-});
+    await page
+      .getByRole("button", { name: received ? "Continue" : "Send again", exact: true })
+      .click();
+
+    await vi.waitFor(() =>
+      expect(dispatchedCommands()).toContainEqual(
+        expect.objectContaining({ manualContinuationOfRunId: run.id }),
+      ),
+    );
+  },
+);
+
+it.each(["cancelled", "failed"] as const)(
+  "puts the message of a %s turn back for an agent that cannot reopen its conversation",
+  async (status) => {
+    await page.viewport(1280, 900);
+    const base = coldClaudeThread(`cut-without-resume-${status}`);
+    const at = base.providerThreads[0]!.createdAt;
+    const sessionId = ProviderSessionId.make("session-without-resume");
+    const attemptId = RunAttemptId.make("attempt-without-resume");
+    const providerThread = { ...base.providerThreads[0]!, providerSessionId: sessionId };
+    const run = {
+      ...base.runs.at(-1)!,
+      status,
+      ...(status === "cancelled" ? { cutByRestart: true as const } : {}),
+      rootNodeId: NodeId.make("root"),
+      providerThreadId: providerThread.id,
+    };
+    const thread = {
+      ...base,
+      runs: [...base.runs.slice(0, -1), run],
+      providerThreads: [providerThread],
+      projection: {
+        ...(status === "failed"
+          ? {
+              turnItems: [
+                {
+                  id: TurnItemId.make("error"),
+                  threadId: base.id,
+                  runId: run.id,
+                  nodeId: run.rootNodeId,
+                  providerThreadId: null,
+                  providerTurnId: null,
+                  nativeItemRef: null,
+                  parentItemId: null,
+                  ordinal: 9,
+                  type: "error",
+                  status: "failed",
+                  title: "Failed",
+                  startedAt: at,
+                  completedAt: at,
+                  updatedAt: at,
+                  failure: {
+                    class: "provider_error",
+                    message: "Something broke.",
+                    code: null,
+                    retryable: null,
+                  },
+                },
+              ],
+            }
+          : {}),
+        attempts: [{ id: attemptId, runId: run.id, attemptOrdinal: 1, reason: "initial" }],
+        providerTurns: [{ runAttemptId: attemptId, status }],
+        providerSessions: [
+          {
+            id: sessionId,
+            driver: CLAUDE_DRIVER,
+            providerInstanceId: CLAUDE,
+            status: "stopped",
+            lastError: null,
+            createdAt: at,
+            updatedAt: at,
+            capabilities: {
+              sessions: {},
+              threads: {},
+              turns: { supportsNativeResume: false },
+              context: {},
+              checkpointing: {},
+            },
+          },
+        ],
+        messages: [
+          {
+            id: run.userMessageId,
+            threadId: base.id,
+            runId: run.id,
+            role: "user",
+            createdBy: "user",
+            creationSource: "web",
+            text: "Fix the parser",
+            attachments: [
+              {
+                type: "image",
+                id: "picture",
+                name: "parser.png",
+                mimeType: "image/png",
+                sizeBytes: 8,
+              },
+            ],
+            streaming: false,
+            createdAt: at,
+            updatedAt: at,
+          },
+        ],
+      } as never,
+    };
+    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+    const editor = page.getByTestId("composer-editor");
+    await userEvent.click(editor);
+    await userEvent.keyboard("Also this");
+
+    await expect.element(page.getByText("Add the attachments again.")).toBeVisible();
+    await page.getByRole("button", { name: "Send again" }).click();
+
+    await expect.element(editor).toHaveTextContent("Also thisFix the parser");
+    expect(dispatchedCommands().map((command) => command.type)).not.toContain("message.dispatch");
+  },
+);
 
 it("Escape in the empty composer shows Stop as Stopping, like a click", async () => {
   await page.viewport(1280, 900);

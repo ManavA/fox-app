@@ -1,5 +1,6 @@
 import { sidebarRaceStatusesAtom } from "../state/raceStatuses";
 import { workspaceLayoutStore } from "../workspaceLayoutStore";
+import { archiveQuestion } from "../lib/workingAgents";
 import { openAskingWorker } from "../lib/askingWorker";
 import { useShallow } from "zustand/react/shallow";
 import {
@@ -4097,7 +4098,7 @@ export default function Sidebar({
           case "archive": {
             if (confirmThreadArchive) {
               const confirmed = await settlePromise(() =>
-                api.dialogs.confirm(gt`Archive chat "${{ title: thread.title }}"?`),
+                api.dialogs.confirm(archiveQuestion(threadRef, thread.title, messages)),
               );
               if (confirmed._tag === "Failure" || !confirmed.value) return;
             }

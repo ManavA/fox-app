@@ -688,6 +688,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   guestShare: Schema.optional(Schema.NullOr(ThreadGuestShare)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
+  /** No alert of this chat or its workers reaches any device. */
+  muted: Schema.optional(Schema.Boolean),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   pinOrderKey: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   activeOrderKey: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
@@ -774,6 +776,14 @@ export const isDelegatedAppThread = (
   // MCP-launched threads store `delegatedFrom: null` at runtime, so check both absent shapes.
   thread.lineage.relationshipToParent === "subagent" || thread.delegatedFrom != null;
 
+/** The chat whose mute also quiets this one: it started the subagent, holds the side chat or gave the work. */
+export const mutedWith = (
+  thread: Pick<OrchestrationV2AppThread, "lineage" | "delegatedFrom">,
+): ThreadId | null =>
+  thread.lineage.relationshipToParent === "subagent" || thread.lineage.sideChat === true
+    ? thread.lineage.parentThreadId
+    : (thread.delegatedFrom?.threadId ?? null);
+
 /** Provider-native children cannot receive messages; T3 delegate_task children can. */
 export function isProviderNativeSubagentThread(thread: {
   readonly lineage: Pick<OrchestrationV2AppThreadLineage, "relationshipToParent">;
@@ -793,6 +803,13 @@ export const RUN_STOPPED_BY_PROVIDER_REASON = "Stopped by the provider";
 
 /** The notice of a run that offers to go on after a restart. Clients show these translated. */
 export const RESTART_CUT_NOTICE = "Fox restarted while this was running.";
+/** Minutes before each try after a failure of the agent's service. */
+export const OUTAGE_RETRY_MINUTES = [1, 3, 10, 30, 60] as const;
+/** Clients show this translated. */
+export const outageRetryNotice = (attempt: number) =>
+  `The agent's service does not answer. Fox tries again in ${OUTAGE_RETRY_MINUTES[attempt - 1]} min (${attempt} of ${OUTAGE_RETRY_MINUTES.length}).`;
+export const isOutageRetryNotice = (message: string) =>
+  OUTAGE_RETRY_MINUTES.some((_, i) => message === outageRetryNotice(i + 1));
 /** The same for a chat that waited for the person when an update took the gap between turns. */
 export const UPDATE_CLOSED_REQUEST_NOTICE =
   "An update ended this turn and closed its request. The agent can ask again when the chat goes on.";
@@ -3087,6 +3104,8 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
+  /** No alert of this chat or its workers reaches any device. */
+  muted: Schema.optional(Schema.Boolean),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   pinOrderKey: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   activeOrderKey: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
@@ -3194,6 +3213,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   snoozedAt: OrchestrationV2ThreadShell.fields.snoozedAt,
   limitRecovery: OrchestrationV2ThreadShell.fields.limitRecovery,
   pinnedAt: OrchestrationV2ThreadShell.fields.pinnedAt,
+  muted: OrchestrationV2ThreadShell.fields.muted,
   autoSettleDisabledAt: OrchestrationV2ThreadShell.fields.autoSettleDisabledAt,
   pinOrderKey: OrchestrationV2ThreadShell.fields.pinOrderKey,
   activeOrderKey: OrchestrationV2ThreadShell.fields.activeOrderKey,
@@ -4087,6 +4107,7 @@ export const OrchestrationV2Command = Schema.Union([
     /** Reject unless no message or run has landed on this thread. */
     expectedEmpty: Schema.optional(Schema.Boolean),
     limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecoveryUpdate)),
+    muted: Schema.optional(Schema.Boolean),
     /** Link (object) or unlink (null) a pull request; absent leaves it unchanged. */
     linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   }),

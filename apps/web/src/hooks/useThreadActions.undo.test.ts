@@ -82,14 +82,17 @@ const threadShell = vi.hoisted(() => ({
   projectId: "project",
   environmentId: "undo-env",
   session: null,
+  runtime: null as { status: string } | null,
 }));
 // Archived rows have no loaded shell, so deleting one takes the unresolved path.
+const shells = vi.hoisted(() => ({ current: [] as unknown[] }));
 const shellLoaded = vi.hoisted(() => ({ current: true }));
 const waitForThreadShell = vi.hoisted(() => vi.fn(async (_ref: unknown) => true));
 vi.mock("../state/entities", async (original) => ({
   ...(await original<typeof import("../state/entities")>()),
   readEnvironmentServerConfigLoaded: () => true,
   readThreadShell: () => (shellLoaded.current ? threadShell : null),
+  readThreadShells: () => shells.current,
   waitForThreadShell,
 }));
 vi.mock("../state/use-atom-command", () => ({
@@ -144,6 +147,7 @@ beforeEach(() => {
   threadShell.activeOrderKey = null;
   threadShell.unsettledAt = null;
   threadShell.snoozedUntil = null;
+  threadShell.runtime = null;
   shellLoaded.current = true;
 });
 afterEach(() => {
@@ -175,47 +179,68 @@ describe("unpin Undo", () => {
 });
 
 describe("archive Undo", () => {
-  it.each([{ name: "returns to the thread when archiving left it", leaves: false }])(
-    "unarchives and $name",
-    async ({ leaves }) => {
-      const add = vi.spyOn(toastManager, "add").mockReturnValue("toast");
-      router.state.matches[0]!.params = {
+  it.each([
+    { status: "running", told: 1 },
+    { status: "completed", told: 0 },
+  ])("tells that an agent with the state $status was stopped: $told", async ({ status, told }) => {
+    shells.current = [
+      {
         environmentId: target.environmentId,
-        threadId: target.threadId,
-      };
-      const actions = useThreadActions();
-      await actions.archiveThread(target);
-      expect(useThreadUndoNotice.getState().notice).toMatchObject({ action: "Archived", count: 1 });
-      expect(add).not.toHaveBeenCalled();
-      // The unarchive reply arrives before the shell stream lists the thread again.
-      let listThread!: () => void;
-      waitForThreadShell.mockReturnValueOnce(
-        new Promise((resolve) => {
-          listThread = () => resolve(true);
+        lineage: { parentThreadId: target.threadId, relationshipToParent: "subagent" },
+        runtime: { status },
+      },
+    ];
+    const add = vi.spyOn(toastManager, "add").mockReturnValue("toast");
+    await useThreadActions().archiveThread(target);
+    shells.current = [];
+    expect(add).toHaveBeenCalledTimes(told);
+    if (told > 0) {
+      expect(add.mock.calls[0]![0]).toMatchObject({ description: "Its agents were stopped." });
+    }
+  });
+
+  it.each([
+    { name: "returns to the thread when archiving left it", leaves: false, status: "idle" },
+    { name: "returns to a thread that was working", leaves: false, status: "running" },
+  ])("unarchives and $name", async ({ leaves, status }) => {
+    threadShell.runtime = { status };
+    const add = vi.spyOn(toastManager, "add").mockReturnValue("toast");
+    router.state.matches[0]!.params = {
+      environmentId: target.environmentId,
+      threadId: target.threadId,
+    };
+    const actions = useThreadActions();
+    await actions.archiveThread(target);
+    expect(useThreadUndoNotice.getState().notice).toMatchObject({ action: "Archived", count: 1 });
+    expect(add).not.toHaveBeenCalled();
+    // The unarchive reply arrives before the shell stream lists the thread again.
+    let listThread!: () => void;
+    waitForThreadShell.mockReturnValueOnce(
+      new Promise((resolve) => {
+        listThread = () => resolve(true);
+      }),
+    );
+    const undone = currentUndo()();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(commands.unarchive).toHaveBeenCalledExactlyOnceWith({
+      environmentId: target.environmentId,
+      input: { threadId: target.threadId },
+    });
+    expect(router.navigate).not.toHaveBeenCalled();
+    if (leaves) router.state.location.href = "/settings";
+    listThread();
+    await undone;
+    if (leaves) {
+      expect(router.navigate).not.toHaveBeenCalled();
+    } else {
+      expect(router.navigate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: "/$environmentId/$threadId",
+          params: { environmentId: target.environmentId, threadId: target.threadId },
         }),
       );
-      const undone = currentUndo()();
-      await vi.advanceTimersByTimeAsync(0);
-      expect(commands.unarchive).toHaveBeenCalledExactlyOnceWith({
-        environmentId: target.environmentId,
-        input: { threadId: target.threadId },
-      });
-      expect(router.navigate).not.toHaveBeenCalled();
-      if (leaves) router.state.location.href = "/settings";
-      listThread();
-      await undone;
-      if (leaves) {
-        expect(router.navigate).not.toHaveBeenCalled();
-      } else {
-        expect(router.navigate).toHaveBeenCalledWith(
-          expect.objectContaining({
-            to: "/$environmentId/$threadId",
-            params: { environmentId: target.environmentId, threadId: target.threadId },
-          }),
-        );
-      }
-    },
-  );
+    }
+  });
 });
 
 describe("archive navigation", () => {

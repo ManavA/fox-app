@@ -2,6 +2,7 @@ import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
+  EnvironmentId,
   EventId,
   MessageId,
   NodeId,
@@ -115,7 +116,7 @@ const envelope = (id: string) => ({
   isSubagentChild: false,
 });
 const settled = (
-  outcome: "completed" | "interrupted" = "completed",
+  outcome: "completed" | "interrupted" | "failed" = "completed",
   threadId = CHAT,
 ): MilestoneEvent => ({
   ...envelope(`settled:${outcome}`),
@@ -427,7 +428,12 @@ describe("PhoneAlerts", () => {
       });
       let changes = 0;
       const change = (
-        type: "thread.archived" | "thread.snoozed" | "thread.unarchived" | "thread.unsnoozed",
+        type:
+          | "thread.archived"
+          | "thread.snoozed"
+          | "thread.unarchived"
+          | "thread.unsnoozed"
+          | "thread.metadata-updated",
         payload: Partial<OrchestrationV2AppThread> = {},
       ) =>
         store({
@@ -450,6 +456,17 @@ describe("PhoneAlerts", () => {
       });
       yield* silent("the chat is snoozed", settled());
       yield* change("thread.unsnoozed");
+      yield* change("thread.metadata-updated", { muted: true });
+      yield* silent("the chat is muted", settled());
+      const worker = ThreadId.make("thread-worker");
+      yield* finishedChat(worker, {
+        delegatedFrom: { environmentId: EnvironmentId.make("here"), threadId: CHAT, title: "Chat" },
+      });
+      yield* silent("the chat that gave it the work is muted", {
+        ...settled("completed", worker),
+        isSubagentChild: false,
+      });
+      yield* change("thread.metadata-updated");
       yield* alerts.setOptions({ ...OPTIONS, onlyWhenNeeded: true });
       yield* silent("only what needs the person", settled());
       yield* alerts.setOptions({ ...OPTIONS, chats: "pinned" });
@@ -493,6 +510,51 @@ describe("PhoneAlerts", () => {
       );
       yield* tell(settled());
       assert.lengthOf(pushService.sent, 2, "a queued message went on");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("tells of an outage only after the last try", () => {
+    const { pushService, layer } = setup();
+    return Effect.gen(function* () {
+      const now = yield* DateTime.now;
+      yield* store(threadCreatedEvent(`created:${CHAT}`, makeThread(CHAT, now)));
+      yield* joinPhone;
+      for (const attempt of [0, 1, 2, 3, 4, 5]) {
+        const runId = RunId.make(`try-${attempt}`);
+        const nodeId = NodeId.make(`try-${attempt}`);
+        yield* store(
+          nodeUpdatedEvent(`node:${attempt}`, makeNode(CHAT, nodeId, now)),
+          runEvent(
+            runId,
+            "run.created",
+            makeRun(CHAT, runId, now, {
+              ordinal: attempt + 1,
+              status: "failed",
+              rootNodeId: nodeId,
+              ...(attempt === 0
+                ? {}
+                : { manualContinuationOfRunId: RunId.make(`try-${attempt - 1}`) }),
+            }),
+          ),
+          turnItemUpdatedEvent(
+            `error:${attempt}`,
+            makeTurnItem(CHAT, TurnItemId.make(`error:${attempt}`), now, {
+              type: "error",
+              status: "failed",
+              runId,
+              nodeId,
+              failure: {
+                class: "provider_error",
+                message: "Overloaded",
+                code: "api_error_529",
+                retryable: null,
+              },
+            }),
+          ),
+        );
+        yield* tell({ ...settled("failed"), runId } as MilestoneEvent);
+        assert.lengthOf(pushService.sent, attempt === 5 ? 1 : 0, `try ${attempt}`);
+      }
     }).pipe(Effect.provide(layer));
   });
 

@@ -13,8 +13,11 @@ import {
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
 import type {
+  OrchestrationV2AppThread,
   OrchestrationV2DomainEvent,
+  OrchestrationV2Run,
   OrchestrationV2ThreadShell,
+  OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import type { Project } from "@t3tools/contracts/project";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -32,6 +35,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
+import { makeRun, makeThread, makeTurnItem } from "../../testkit/PersistenceFixtures.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as EnvironmentKeys from "../cloud/environmentKeys.ts";
@@ -172,6 +176,12 @@ const makeTestRelay = Effect.fnUntraced(function* (
     readonly domainEvents?: Stream.Stream<OrchestrationV2DomainEvent>;
     readonly catchUpThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
     readonly sharedSecrets?: ServerSecretStore.ServerSecretStore["Service"];
+    /** Read only for a failed thread. */
+    readonly records?: {
+      readonly thread: OrchestrationV2AppThread;
+      readonly runs: ReadonlyArray<OrchestrationV2Run>;
+      readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
+    };
   } = {},
 ) {
   const layerPlatform = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
@@ -226,6 +236,8 @@ const makeTestRelay = Effect.fnUntraced(function* (
             Effect.map((thread) => ({ threads: thread === null ? [] : [thread] })),
           ),
     streamReactorEvents: () => options.domainEvents ?? Stream.empty,
+    getThreadRecords: () =>
+      Effect.succeed((options.records ?? { thread: shell(), runs: [], turnItems: [] }) as never),
   };
   const publications: Array<{
     readonly url: string;
@@ -858,6 +870,64 @@ describe("AgentAwarenessRelay", () => {
       assert.deepEqual(
         publications.map((publication) => publication.state?.phase ?? null),
         ["completed", null, "failed"],
+      );
+    }),
+  );
+
+  it.effect("publishes nothing of a muted chat", () =>
+    Effect.gen(function* () {
+      const { relay, currentShell, publications } = yield* makeTestRelay();
+      yield* Ref.set(
+        currentShell,
+        shell({
+          muted: true,
+          status: "completed",
+          latestRunCompletedAt: DateTime.makeUnsafe(NOW),
+        }),
+      );
+      yield* relay.publishThread(THREAD_ID);
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      assert.deepEqual(
+        publications.flatMap(({ state }) => (state === null ? [] : [state.phase])),
+        [],
+      );
+    }),
+  );
+
+  it.effect("shows a chat as working while it waits for the agent's service", () =>
+    Effect.gen(function* () {
+      const now = DateTime.makeUnsafe(NOW);
+      const runId = RunId.make("first");
+      const nodeId = NodeId.make("first");
+      const { relay, currentShell, publications } = yield* makeTestRelay({
+        records: {
+          thread: makeThread(THREAD_ID, now),
+          runs: [makeRun(THREAD_ID, runId, now, { status: "failed", rootNodeId: nodeId })],
+          turnItems: [
+            makeTurnItem(THREAD_ID, TurnItemId.make("error"), now, {
+              type: "error",
+              status: "failed",
+              runId,
+              nodeId,
+              failure: {
+                class: "provider_error",
+                message: "Overloaded",
+                code: "serverOverloaded",
+                retryable: null,
+              },
+            }),
+          ],
+        },
+      });
+      yield* relay.publishThread(THREAD_ID);
+      yield* Ref.set(currentShell, shell({ status: "failed", latestRunId: runId }));
+      yield* relay.publishThread(THREAD_ID);
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      assert.deepEqual(
+        publications.map(({ state }) => state?.phase),
+        ["running"],
       );
     }),
   );

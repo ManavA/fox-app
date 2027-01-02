@@ -187,13 +187,6 @@ function useThreadActionExecutor(
         );
         return false;
       }
-      if (action === "archive" && !threadCanArchive(thread.runtime)) {
-        Dialog.alert(
-          actionFailureTitle(m, action),
-          m(msg("This chat is working. Interrupt it first, then try again.")),
-        );
-        return false;
-      }
       if (action === "unsettle") ThreadUndo.invalidate("settle", key);
       onStarted?.();
       const result = await withThreadDismissal(
@@ -1537,10 +1530,6 @@ export function useThreadListActions(): {
     for (const thread of threads) {
       if (!hasThreadOperationPermission(thread)) {
         failures.push(m(msg("This connection cannot change chats.")));
-        continue;
-      }
-      if (!threadCanArchive(thread.runtime)) {
-        failures.push(m(msg("This chat is working. Interrupt it first, then try again.")));
         continue;
       }
       eligible.push(thread);

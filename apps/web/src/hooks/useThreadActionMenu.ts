@@ -46,6 +46,7 @@ import {
 } from "../components/threadActionMenu.logic";
 import { titleRegenerationToast } from "../components/threadTitleRegenerationToast";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
+import { archiveQuestion } from "../lib/workingAgents";
 import { copyThreadReference } from "../lib/copyThreadReference";
 import { popOutThread } from "../threadPopoutActions";
 import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
@@ -438,7 +439,7 @@ export function useThreadActionMenu(input: {
         case "archive": {
           if (confirmThreadArchive) {
             const confirmed = await settlePromise(() =>
-              api.dialogs.confirm(m(msg`Archive chat "${{ title: thread.title }}"?`)),
+              api.dialogs.confirm(archiveQuestion(threadRef, thread.title, m)),
             );
             if (confirmed._tag === "Failure" || !confirmed.value) return;
           }

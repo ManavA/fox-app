@@ -1,3 +1,5 @@
+import { NOTHING_NEW } from "./nothingNew.ts";
+
 /** A text inside a block must not be able to close it. It gets no longer: Codex cuts long ones. */
 const inside = (text: string) => text.replaceAll(/<(?=\s*\/?\s*bot_)/giu, "(").trim();
 
@@ -26,7 +28,7 @@ export const botStanding = (bot: {
         RULES,
         ...(bot.isRoutine
           ? [
-              "This chat belongs to one of your routines. Each run starts with a fresh memory, so do what its message asks and end with a short report.",
+              `Each run of this routine starts fresh: do what its message asks and report briefly, or only "${NOTHING_NEW}" if nothing failed or is new. Report failures.`,
             ]
           : []),
         ...(role === "" ? [] : [role]),

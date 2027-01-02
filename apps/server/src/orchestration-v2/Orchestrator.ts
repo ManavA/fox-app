@@ -88,8 +88,10 @@ import {
   parseGoalCommand,
   orchestrationV2RunWorkStartedAt,
   RUN_STOPPED_BY_USER_REASON,
-  WORKSPACE_MISSING_ERROR_CODE,
+  OUTAGE_RETRY_MINUTES,
+  outageRetryNotice,
 } from "@t3tools/contracts/orchestrationV2";
+import { outageRetryAttempt } from "./providerOutage.ts";
 import { orchestratorMcpQuestionBlocksSend } from "@t3tools/contracts/orchestratorMcp";
 import { ProviderInstanceId, type ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import {
@@ -4516,6 +4518,62 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return true;
   });
 
+  const retryAfterOutage = Effect.fn("Orchestrator.retryAfterOutage")(function* (
+    threadId: ThreadId,
+    runId: RunId,
+  ) {
+    const { thread, runs, turnItems } = yield* projectionStore.getThreadRecords(
+      threadId,
+      ["runs", "turnItems"],
+      { turnItemTypes: ["error"] },
+    );
+    const run = latestExecutedRun(runs);
+    if (run?.id !== runId || isDelegatedAppThread(thread)) return;
+    const attempt = outageRetryAttempt(run, runs, turnItems);
+    if (attempt === null) return;
+    const now = yield* DateTime.now;
+    yield* writeSystemEvents(
+      [
+        {
+          type: "turn-item.updated",
+          threadId,
+          runId,
+          ...(run.rootNodeId === null ? {} : { nodeId: run.rootNodeId }),
+          providerInstanceId: run.providerInstanceId,
+          occurredAt: now,
+          payload: {
+            id: idAllocator.derive.runSignalTurnItem({ runId, signal: "outage-retry" }),
+            threadId,
+            runId,
+            nodeId: run.rootNodeId,
+            providerThreadId: run.providerThreadId,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 0,
+            type: "system_notice",
+            status: "completed",
+            title: "Trying again",
+            message: outageRetryNotice(attempt),
+            level: "info",
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+          },
+        },
+      ],
+      [
+        {
+          id: `effect:outage-retry:${runId}`,
+          commandId: CommandId.make(`command:outage-retry-wait:${runId}`),
+          threadId,
+          request: { type: "provider-outage.retry", sourceRunId: runId },
+          availableAt: DateTime.add(now, { minutes: OUTAGE_RETRY_MINUTES[attempt - 1]! }),
+        },
+      ],
+    );
+  });
+
   /**
    * A restart continuation loads its provider thread before its turn starts, and the provider
    * can keep work running for that turn. This stops that work once a Stop or a failure ended the
@@ -6145,14 +6203,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             },
           )
         : undefined;
-    if (archive && hasRunningDelegatedTasks(archive.subagents)) {
-      if (origin === "side-chat") return;
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: `Chat ${command.threadId} has running delegated tasks. Wait for them or cancel them before archiving.`,
-      });
-    }
+    const stopsDelegatedTasks =
+      archive !== undefined && hasRunningDelegatedTasks(archive.subagents);
+    if (stopsDelegatedTasks && origin === "side-chat") return;
     if (command.type === "thread.unarchive" && thread.archivedAt === null) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
@@ -6938,6 +6991,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     Date.parse(thread.limitRecovery.resetAt)
                 ? { snoozedUntil: null, snoozedAt: null, lastSnoozeWakeAt: now }
                 : {}),
+            ...(command.muted === undefined ? {} : { muted: command.muted }),
             ...(command.branch === undefined ? {} : { branch: command.branch }),
             ...(command.worktreePath === undefined ? {} : { worktreePath: command.worktreePath }),
             ...(command.linkedPullRequest === undefined
@@ -6972,7 +7026,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               : command.regenerateTitle === false || command.title !== undefined
                 ? { titleRegeneration: null }
                 : {}),
-            updatedAt: now,
+            updatedAt: command.muted === undefined ? now : thread.updatedAt,
           };
         }
         case "thread.pull-request.link":
@@ -7780,6 +7834,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           threadId: command.threadId,
           request: { type: "terminal.cleanup" },
         } satisfies PendingOrchestrationEffectV2,
+        ...(stopsDelegatedTasks
+          ? [
+              delegatedTasksStopEffect({
+                commandId: command.commandId,
+                threadId: command.threadId,
+                reason: "Chat archived.",
+              }),
+            ]
+          : []),
       ]);
     }
     return abandonedEffects;
@@ -9531,9 +9594,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         command.dispatchMode.type !== "start_immediately" ||
         source === undefined ||
         (source.status !== "interrupted" &&
-          source.cutByRestart !== true &&
-          failure?.class !== "usage_limit" &&
-          failure?.code !== WORKSPACE_MISSING_ERROR_CODE) ||
+          source.status !== "failed" &&
+          source.cutByRestart !== true) ||
         latestExecutedRun(projection.runs)?.id !== source.id ||
         projection.thread.archivedAt !== null ||
         projection.thread.deletedAt !== null ||
@@ -20852,6 +20914,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             threadIds: [command.threadId, ...cascadeIds],
             effectTypes: [
               "provider-runtime.continue",
+              "provider-outage.retry",
               "thread-title.generate",
               "provider-turn.start",
               "provider-turn.restart",
@@ -22205,6 +22268,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ));
           // The retry takes over what the run's load kept running.
           if (!retries) yield* endRestartLoad(threadId, run.id);
+        }
+        if (run.status === "failed") {
+          yield* threadDispatch.withLock(threadId, retryAfterOutage(threadId, run.id)).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Failed to schedule a retry after an outage", {
+                threadId,
+                runId: run.id,
+                cause,
+              }),
+            ),
+          );
         }
         yield* threadDispatch
           .withLock(

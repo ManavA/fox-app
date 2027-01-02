@@ -137,6 +137,21 @@ describe("Spec: Thread Lifecycle (Settle and Archive)", () => {
     );
   });
 
+  it.effect("keeps a mute on the chat for every device and leaves its place in the list", () => {
+    const story = Story.make({ name: "lifecycle-mute" });
+    const t1 = Thread.ref("mute");
+    return story(
+      Story.when(Thread.create(t1)),
+      Story.when(Thread.updateMetadata(t1, { muted: true })),
+      Story.projection(t1, (p) => {
+        assert.isTrue(threadShellFromProjection(p).muted);
+        assert.deepEqual(p.thread.updatedAt, p.thread.createdAt);
+      }),
+      Story.when(Thread.updateMetadata(t1, { muted: false })),
+      Story.projection(t1, (p) => assert.isUndefined(threadShellFromProjection(p).muted)),
+    );
+  });
+
   it.effect("unsettles a settled native child when the parent resumes its task", () => {
     const story = Story.make({ name: "lifecycle-native-child-resume" });
     const parent = Thread.ref("native-resume-parent");
@@ -249,6 +264,16 @@ describe("Spec: Thread Lifecycle (Settle and Archive)", () => {
       Story.when(Thread.send(t1, "check 5", scheduled)),
       ...quietRun(/check 5/),
       lastResultIs(null),
+
+      // A model that must say something says this, whatever it told about its steps before.
+      Story.when(Thread.send(t1, "check 6", scheduled)),
+      Story.turnStarts(t1, /check 6/),
+      Story.emit(Provider.assistantMessage(t1, "I look at the builds.")),
+      Story.emit(Provider.assistantMessage(t1, "Nothing new.")),
+      Story.advance("1 minute"),
+      Story.emit(Provider.turnCompleted(t1)),
+      lastResultIs(null),
+      Story.shell(t1, (shell) => assert.isTrue(shell.latestRunQuiet)),
     );
   });
 
@@ -325,7 +350,7 @@ describe("Spec: Thread Lifecycle (Settle and Archive)", () => {
     );
   });
 
-  it.effect("rejects archiving an idle parent until its delegated child completes", () => {
+  it.effect("archives a parent at once and stops its delegated child", () => {
     const story = Story.make({ name: "lifecycle-archive-delegated-parent" });
     const parent = Thread.ref("archive-parent");
     const child = Thread.ref("archive-child");
@@ -338,22 +363,13 @@ describe("Spec: Thread Lifecycle (Settle and Archive)", () => {
       Story.emit(Provider.turnCompleted(parent)),
 
       Story.when(Thread.archive(parent)),
-      Story.rejected("OrchestratorDispatchError", /has running delegated tasks/),
-      Story.projection(parent, (p) => {
-        assert.isNull(p.thread.archivedAt);
-      }),
-
-      Story.emit(Provider.assistantMessage(child, "Done")),
-      Story.emit(Provider.turnCompleted(child)),
-      Story.call(Provider.startTurn, { threadId: parent, text: /Done/ }),
-      Story.succeed(Provider.startTurn),
-      Story.emit(Provider.turnRunning(parent)),
-      Story.emit(Provider.turnCompleted(parent)),
-      Story.when(Thread.archive(parent)),
       Story.call(Provider.unloadThread, { threadId: parent }),
       Story.succeed(Provider.unloadThread),
+      Story.turnInterrupts(child),
+      Story.runs(child, ["interrupted"]),
       Story.projection(parent, (p) => {
         assert.isNotNull(p.thread.archivedAt);
+        assert.lengthOf(p.runs, 1);
       }),
     );
   });

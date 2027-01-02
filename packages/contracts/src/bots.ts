@@ -88,6 +88,8 @@ export const BotRoutine = Schema.Struct({
   nextRunAt: Schema.NullOr(Schema.String),
   lastRunAt: Schema.NullOr(Schema.String),
   lastRunFailed: Schema.Boolean,
+  /** The last run ended with "Nothing new". Older servers omit it. */
+  foundNothing: Schema.optionalKey(Schema.Boolean),
   /** The newest line of its history: a kind of `ScheduledTaskHistoryEntry`, or a later one. */
   last: Schema.NullOr(
     Schema.Struct({

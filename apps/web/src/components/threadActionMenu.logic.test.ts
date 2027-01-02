@@ -96,14 +96,14 @@ describe("buildThreadActionMenuItems", () => {
     expect(canSaveAsSkill({ latestRun: null, runtime: null })).toBe(false);
   });
 
-  it("disables archive, moving and turning into a project while the thread is running", () => {
+  it("keeps archive but disables moving while the thread is running", () => {
     const items = buildThreadActionMenuItems({
       ...baseState,
       isRunning: true,
       canTurnIntoProject: true,
       canContinueElsewhere: true,
     });
-    expect(items.find((item) => item.id === "archive")?.disabled).toBe(true);
+    expect(items.find((item) => item.id === "archive")?.disabled).toBeFalsy();
     expect(items.find((item) => item.id === "turn-into-project")?.disabled).toBe(true);
     expect(items.find((item) => item.id === "continue-elsewhere")?.disabled).toBe(true);
   });

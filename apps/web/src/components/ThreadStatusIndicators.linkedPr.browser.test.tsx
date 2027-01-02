@@ -7,7 +7,8 @@ import { getThemeSnapshot, setAppearanceMode, setTheme } from "../hooks/useTheme
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { makeThreadFixture } from "../test-fixtures";
-import { ThreadRowLeadingStatus } from "./ThreadStatusIndicators";
+import { InlineButton } from "./ui/button";
+import { ThreadPullRequestBadgeControl, ThreadRowLeadingStatus } from "./ThreadStatusIndicators";
 
 const environmentId = EnvironmentId.make("environment-test");
 
@@ -112,3 +113,68 @@ it.each(["fox-red-green-safe", "fox-blue-yellow-safe"])(
     }
   },
 );
+
+it("says how many pull requests need work and opens the first of them", async () => {
+  const link = (
+    number: number,
+    snapshot: Partial<NonNullable<ThreadPullRequestLink["snapshot"]>>,
+  ): ThreadPullRequestLink => ({
+    host: "github.com",
+    repository: "example/repo",
+    number,
+    url: `https://github.com/example/repo/pull/${number}`,
+    source: "created",
+    linkedAt: "2026-01-01T00:00:00Z",
+    stack: null,
+    snapshot: {
+      state: "open",
+      title: `Change ${number}`,
+      headBranch: `change-${number}`,
+      baseBranch: "main",
+      isDraft: false,
+      updatedAt: null,
+      syncedAt: "2026-01-03T00:00:00Z",
+      ...snapshot,
+    },
+  });
+  const onOpenList = vi.fn();
+  const onOpenPullRequest = vi.fn((event: { preventDefault(): void }, _url?: string) =>
+    event.preventDefault(),
+  );
+  const badge = (pullRequests: ThreadPullRequestLink[]) => (
+    <AppAtomRegistryProvider>
+      <ThreadPullRequestBadgeControl
+        render={<InlineButton />}
+        badge={{ kind: "pull-request", others: pullRequests.length - 1, state: "open" }}
+        environmentId={environmentId}
+        projectId={null}
+        pullRequests={pullRequests}
+        number={3}
+        url="https://github.com/example/repo/pull/3"
+        status={null}
+        onOpenList={onOpenList}
+        onOpenPullRequest={onOpenPullRequest}
+      />
+    </AppAtomRegistryProvider>
+  );
+  const healthy = link(3, { checksState: "passing", mergeability: "mergeable" });
+  await using screen = await render(
+    badge([
+      link(1, { checksState: "failing" }),
+      link(2, { state: "merged", checksState: "failing" }),
+      healthy,
+    ]),
+  );
+  await screen.getByText("3 PRs · 1 needs work").click();
+  expect(onOpenPullRequest.mock.calls[0]?.[1]).toBe("https://github.com/example/repo/pull/1");
+  expect(onOpenList).not.toHaveBeenCalled();
+
+  await screen.rerender(
+    badge([link(1, { checksState: "failing" }), link(2, { mergeability: "conflicting" }), healthy]),
+  );
+  await expect.element(screen.getByText("3 PRs · 2 need work")).toBeVisible();
+
+  await screen.rerender(badge([link(1, { checksState: "pending" }), healthy]));
+  await screen.getByText("+2").click();
+  expect(onOpenList).toHaveBeenCalledOnce();
+});

@@ -51,6 +51,10 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
     cause: Schema.optional(Schema.Literal("provider_exit")),
   }),
   Schema.Struct({
+    type: Schema.Literal("provider-outage.retry"),
+    sourceRunId: RunId,
+  }),
+  Schema.Struct({
     type: Schema.Literal("provider-session.detach"),
     providerSessionId: ProviderSessionId,
     detail: Schema.optional(Schema.String),
@@ -165,6 +169,7 @@ export type OrchestrationEffectRequestV2 = typeof OrchestrationEffectRequestV2.T
 
 export const REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS = [
   "provider-runtime.continue",
+  "provider-outage.retry",
   "provider-session.detach",
   "provider-thread.rollback",
   "checkpoint.capture",
@@ -203,6 +208,7 @@ const EFFECT_LANE_BY_TYPE: Record<OrchestrationEffectRequestV2["type"], EffectLa
   "provider-turn.restart": "turns",
   "provider-turn.steer": "turns",
   "provider-runtime.continue": "turns",
+  "provider-outage.retry": "turns",
   "thread-title.generate": "titles",
   "checkpoint.capture": "housekeeping",
   "scheduled-tasks.cleanup": "housekeeping",
@@ -552,6 +558,8 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
               active.status = 'running'
               OR (
                 active.status = 'pending'
+                -- It waits for minutes, and a message the person sends meanwhile replaces it.
+                AND active.effect_type != 'provider-outage.retry'
                 AND active.rowid < candidate.rowid
                 AND ${
                   excludeRestartContinuations

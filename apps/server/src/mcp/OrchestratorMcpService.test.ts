@@ -3969,6 +3969,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       saved: ScheduledTask = tasks[0]!,
       /** Stores each keyed create under the id its key derives, as the real service does. */
       created?: Ref.Ref<ReadonlyArray<ScheduledTask>>,
+      saves: Array<ScheduledTaskUpsertInput> = [],
     ) =>
       layerOrchestratorMcp({
         wrapGit: (real) =>
@@ -4003,9 +4004,27 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
               created === undefined
                 ? Effect.succeed({ tasks })
                 : Ref.get(created).pipe(Effect.map((stored) => ({ tasks: stored }))),
+            tryCheck: ({ gateScript }) =>
+              Effect.succeed(
+                gateScript === "no-such-program"
+                  ? {
+                      outcome: "failed",
+                      detail: "The check could not run (exit code 127).",
+                      exitCode: 127,
+                      output: "",
+                      outputCut: false,
+                    }
+                  : {
+                      outcome: "nothing_to_do",
+                      detail: null,
+                      exitCode: 1,
+                      output: "",
+                      outputCut: false,
+                    },
+              ),
             upsert: (input) =>
               (upserted === undefined
-                ? Effect.void
+                ? Effect.sync(() => void saves.push(input))
                 : Ref.update(upserted, (count) => count + 1)
               ).pipe(
                 Effect.andThen(
@@ -4052,6 +4071,40 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           scheduledTaskId: named.id,
         });
         assert.equal(one.tasks[0]?.prompt, named.prompt);
+      }),
+    );
+
+    it.effect("saves a watch that ran once, and only for a caller that needs no approval", () =>
+      Effect.gen(function* () {
+        const saves: Array<ScheduledTaskUpsertInput> = [];
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.provide(service([task({})], null, undefined, undefined, undefined, saves)),
+        );
+        const free: McpInvocationScope = {
+          ...supervisedClient,
+          client: { ...supervisedClient.client!, access: "full-access" },
+        };
+        const watch = (caller: McpInvocationScope, command: string) =>
+          mcp.scheduleTask(caller, {
+            projectId,
+            prompt: "Tell me what broke.",
+            schedule: { type: "interval", everyMs: 600_000 },
+            check: { command, when: "changed" },
+          });
+        const supervised = yield* watch(supervisedClient, "gh run list").pipe(Effect.flip);
+        assert.equal(supervised.code, "runtime_mode_escalation_denied");
+        const broken = yield* watch(free, "no-such-program").pipe(Effect.flip);
+        assert.include(broken.message, "exit code 127");
+        assert.lengthOf(saves, 0);
+        yield* watch(free, "gh run list");
+        yield* mcp.updateScheduledTask(free, { scheduledTaskId: task({}).id, check: null });
+        assert.deepEqual(
+          saves.map(({ gateScript, gateWhen }) => [gateScript, gateWhen]),
+          [
+            ["gh run list", "changed"],
+            [null, undefined],
+          ],
+        );
       }),
     );
 

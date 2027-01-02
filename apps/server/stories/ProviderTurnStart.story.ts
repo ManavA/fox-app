@@ -3,6 +3,7 @@ import * as NodeVM from "node:vm";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import { outageRetryNotice } from "@t3tools/contracts/orchestrationV2";
 import { ProviderSessionId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -10,6 +11,12 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
+
+const OVERLOADED = {
+  message: "Overloaded",
+  class: "provider_error",
+  code: "serverOverloaded",
+} as const;
 
 describe("Spec: Provider turn startup", () => {
   const story = Story.make({
@@ -42,6 +49,121 @@ describe("Spec: Provider turn startup", () => {
       );
     },
   );
+
+  it.effect.each([true, false])(
+    "goes on after a failed turn that the agent received = %s",
+    (received) => {
+      const thread = Thread.ref("failed-continuation");
+      return story(
+        Story.runningTurn(thread, "Original request"),
+        Story.emit(
+          Provider.turnFailed(thread, {
+            message: "Something broke.",
+            class: "provider_error",
+            ...(received ? {} : { promptDropped: true }),
+          }),
+        ),
+        Story.when(Thread.continue(thread)),
+        Story.turnStarts(thread, received ? /may have finished/ : /Original request$/),
+        Story.runs(thread, ["failed", "running"]),
+      );
+    },
+  );
+
+  it.effect("tries again by itself while the agent's service is down", () => {
+    const thread = Thread.ref("outage");
+    const overloaded = Provider.turnFailed(thread, {
+      message: "Claude API is overloaded (529). Try again shortly.",
+      class: "provider_error",
+      code: "api_error_529",
+    });
+    return story(
+      Story.runningTurn(thread, "Original request"),
+      Story.when(Thread.queue(thread, "Then this")),
+      Story.emit(overloaded),
+      Story.projection(thread, ({ turnItems }) => {
+        const notice = turnItems.find((item) => item.type === "system_notice");
+        assert.equal(notice?.message, outageRetryNotice(1));
+      }),
+      Story.advance("61 seconds"),
+      Story.turnStarts(thread, /may have finished/),
+      Story.emit(overloaded),
+      Story.advance("61 seconds"),
+      Story.runs(thread, ["failed", "queued:held", "failed"]),
+      Story.advance("2 minutes"),
+      Story.turnStarts(thread, /may have finished/),
+      Story.emit(Provider.turnCompleted(thread)),
+      Story.turnStarts(thread, "Then this"),
+    );
+  });
+
+  it.effect.each([
+    "API Error: Unable to connect to API (ConnectionRefused)",
+    "API Error: Unable to connect to API (ECONNRESET)",
+    "API Error: Can't reach the API server (EAI_AGAIN)",
+    "API Error: No response from API",
+    "API Error: Server error mid-response. The response above may be incomplete.",
+  ])("tries again after a lost connection: %s", (message) => {
+    const thread = Thread.ref("outage-connection");
+    return story(
+      Story.runningTurn(thread, "Original request"),
+      Story.emit(
+        Provider.turnFailed(thread, { message, class: "provider_error", code: "api_error" }),
+      ),
+      Story.advance("61 seconds"),
+      Story.turnStarts(thread, /may have finished/),
+    );
+  });
+
+  it.effect("tries again with the model that the person chose while waiting", () => {
+    const thread = Thread.ref("outage-model");
+    return story(
+      Story.runningTurn(thread, "Original request"),
+      Story.emit(Provider.turnFailed(thread, OVERLOADED)),
+      Story.when(
+        Thread.setModel(thread, {
+          instanceId: ProviderInstanceId.make("codex"),
+          model: "another-model",
+        }),
+      ),
+      Story.advance("61 seconds"),
+      Story.call(Provider.startTurn, { threadId: thread, model: "another-model" }),
+      Story.succeed(Provider.startTurn),
+      Story.emit(Provider.turnRunning(thread)),
+      Story.runs(thread, ["failed", "running"]),
+    );
+  });
+
+  it.effect("stops waiting for the service when the person presses Stop", () => {
+    const thread = Thread.ref("outage-stop");
+    return story(
+      Story.runningTurn(thread, "Original request"),
+      Story.when(Thread.queue(thread, "Then this")),
+      Story.emit(Provider.turnFailed(thread, OVERLOADED)),
+      Story.when(Thread.stop(thread)),
+      Story.advance("2 minutes"),
+      Story.runs(thread, ["failed", "queued:held"]),
+    );
+  });
+
+  it.effect("stops waiting for the service when the person sends a message", () => {
+    const thread = Thread.ref("outage-message");
+    return story(
+      Story.runningTurn(thread, "Original request"),
+      Story.emit(
+        Provider.turnFailed(thread, {
+          message: "Overloaded",
+          class: "provider_error",
+          code: "serverOverloaded",
+        }),
+      ),
+      Story.when(Thread.send(thread, "Do this instead")),
+      Story.turnStarts(thread, /Do this instead$/),
+      Story.emit(Provider.turnCompleted(thread)),
+      Story.advance("2 minutes"),
+      Story.runs(thread, ["failed", "completed"]),
+    );
+  });
 
   it.effect("resends a message that failed on a missing workspace once the thread moves", () =>
     Effect.gen(function* () {

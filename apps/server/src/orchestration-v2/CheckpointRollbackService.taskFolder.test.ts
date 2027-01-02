@@ -71,12 +71,15 @@ interface Options {
   readonly projectIsRepository: boolean;
   /** Every agent that ever worked in the folders had full access. */
   readonly alwaysFullAccess?: boolean;
+  /** The agent cannot give back messages it forgot, as Codex. */
+  readonly conversationIsCut?: boolean;
 }
 
 /** What the test supplies before the layer is built; the last commit's events land in `committed`. */
 interface State extends TaskFoldersTestState {
   readonly committed: Array<OrchestrationV2DomainEvent>;
   onRollbackThread?: () => Effect.Effect<void>;
+  onPrepareRollback?: () => Effect.Effect<void>;
   prepareFolders?: FolderProgramsShape["prepare"];
 }
 
@@ -113,6 +116,9 @@ const layerFor = (state: State, options: Options) => {
         instanceId: providerInstanceId,
         driver,
         onRollbackThread: () => state.onRollbackThread?.() ?? Effect.void,
+        ...(options.conversationIsCut
+          ? { onPrepareRollback: () => state.onPrepareRollback?.() ?? Effect.void }
+          : {}),
       }),
     ]),
     {
@@ -478,6 +484,9 @@ const taskFolderThread = Effect.fn(function* (state: State, options: Options) {
     rewind,
     onRollbackThread: (hook: () => Effect.Effect<void>) => {
       state.onRollbackThread = hook;
+    },
+    onPrepareRollback: (hook: () => Effect.Effect<void>) => {
+      state.onPrepareRollback = hook;
     },
     onPrepareFolders: (hook: FolderProgramsShape["prepare"]) => {
       state.prepareFolders = hook;
@@ -875,6 +884,35 @@ it.live("puts restored folders back when a later folder's restore fails", () =>
       const recorded = yield* thread.recorded;
       assert.deepEqual(recorded.runs, ["completed", "completed"]);
       assert.deepEqual(recorded.checkpoints.api, { 0: "ready", 1: "ready", 2: "ready" });
+    }),
+  ),
+);
+
+it.live("keeps the agent's messages when the files cannot be restored", () =>
+  withThread({ projectIsRepository: true, conversationIsCut: true }, (thread) =>
+    Effect.gen(function* () {
+      const file = thread.path.join(thread.folders.shop, "a.txt");
+      yield* thread.turn(1, thread.write(file, "1"));
+      yield* thread.turn(2, thread.write(file, "2"));
+      const lock = thread.path.resolve(
+        thread.folders.shop,
+        yield* thread.run(thread.folders.shop, "rev-parse", "--git-path", "index.lock"),
+      );
+      const conversations: Array<string | null> = [];
+      thread.onPrepareRollback(() => thread.write(lock, ""));
+      thread.onRollbackThread(() =>
+        thread.read(file).pipe(Effect.map((text) => conversations.push(text))),
+      );
+
+      yield* thread.rewind(1).pipe(Effect.flip);
+      assert.deepEqual(conversations, []);
+      assert.equal(yield* thread.read(file), "2");
+
+      yield* thread.fileSystem.remove(lock);
+      thread.onPrepareRollback(() => Effect.void);
+      yield* thread.rewind(1);
+      assert.deepEqual(conversations, ["1"]);
+      assert.deepEqual((yield* thread.recorded).runs, ["completed", "rolled_back"]);
     }),
   ),
 );

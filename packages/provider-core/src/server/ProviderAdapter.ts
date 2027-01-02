@@ -1190,6 +1190,10 @@ export interface ProviderAdapterSessionRuntime {
   readonly mcpApps?: ProviderAdapterMcpApps;
   /** Absent when the agent has no way to sign an MCP server in. */
   readonly mcpSignIn?: ProviderAdapterMcpSignIn;
+  /** Present when `rollbackThread` cannot be taken back; files are then restored in between. */
+  readonly prepareRollback?: (
+    input: ProviderAdapterRollbackThreadInput,
+  ) => Effect.Effect<void, ProviderAdapterError>;
   readonly rollbackThread: (
     input: ProviderAdapterRollbackThreadInput,
   ) => Effect.Effect<ProviderAdapterThreadSnapshot, ProviderAdapterError>;

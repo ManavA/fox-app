@@ -85,6 +85,7 @@ import {
 } from "@t3tools/contracts/providerPolicy";
 import {
   type ScheduledTask,
+  type ScheduledTaskTryCheckInput,
   type ScheduledTaskUpsertInput,
   scheduledTaskEffectiveSendMode,
   scheduledTaskThreadMode,
@@ -425,6 +426,7 @@ function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): Orchestrato
     freshSession: scheduledTaskThreadMode(task) === "fresh_session",
     // A fresh-session or new-thread task always queues; the stored mode returns with `continue`.
     sendMode: scheduledTaskEffectiveSendMode(task),
+    ...(task.gateScript === undefined ? {} : { check: task.gateScript }),
     schedule: task.schedule,
     nextRunAt: task.nextRunAt,
     lastRunStatus:
@@ -3113,6 +3115,36 @@ const make = Effect.gen(function* () {
     return task;
   });
 
+  /** A watch runs its command with nobody to approve it, and a broken one would look like a quiet one. */
+  const resolveCheck = Effect.fn("OrchestratorMcpService.resolveCheck")(function* (
+    check: OrchestratorMcpScheduleTaskInput["check"],
+    runtimeMode: RuntimeMode,
+    where: Pick<ScheduledTaskTryCheckInput, "projectId" | "threadId" | "workspaceStrategy">,
+  ) {
+    if (check === undefined) return {};
+    if (check === null) return { gateScript: null };
+    if (runtimeMode !== "full-access") {
+      return yield* failure(
+        "runtime_mode_escalation_denied",
+        "A check runs its command without asking, so it needs a thread with full access. Schedule the task without one, or ask the user to add it in Settings, Scheduled tasks.",
+      );
+    }
+    const tried = yield* scheduledTasks
+      .tryCheck({ ...where, gateScript: check.command })
+      .pipe(
+        Effect.mapError((error) =>
+          failure("orchestration_error", `Could not try the check: ${error.message}`),
+        ),
+      );
+    if (tried.outcome === "failed") {
+      return yield* failure(
+        "invalid_request",
+        `Nothing was saved, because the check did not work when Fox tried it. ${tried.detail ?? ""}`.trim(),
+      );
+    }
+    return { gateScript: check.command, gateWhen: check.when };
+  });
+
   return OrchestratorMcpService.of({
     scheduleTask: Effect.fn("OrchestratorMcpService.scheduleTask")(function* (scope, input) {
       const { parent, limits } = yield* loadCaller(scope, ["runs"]);
@@ -3146,19 +3178,29 @@ const make = Effect.gen(function* () {
               operation: "schedule-task",
             });
       const createdFrom = callerThread(scope);
+      const threadId = bindToCurrentThread && parent !== undefined ? parent.thread.id : null;
+      const workspaceStrategy = yield* scheduledTaskWorkspaceStrategy(
+        bindToCurrentThread,
+        projectId,
+      );
       const upsertInput: ScheduledTaskUpsertInput = {
         title,
         prompt: input.prompt,
         enabled: input.enabled ?? true,
         schedule: input.schedule,
         projectId,
-        threadId: bindToCurrentThread && parent !== undefined ? parent.thread.id : null,
+        threadId,
         threadMode: input.freshSession
           ? "fresh_session"
           : bindToCurrentThread
             ? "continue"
             : "new_thread",
-        workspaceStrategy: yield* scheduledTaskWorkspaceStrategy(bindToCurrentThread, projectId),
+        workspaceStrategy,
+        ...(yield* resolveCheck(input.check, limits.runtimeMode, {
+          projectId,
+          threadId,
+          workspaceStrategy,
+        })),
         modelSelection,
         runtimeMode: limits.runtimeMode,
         interactionMode: limits.interactionMode,
@@ -3280,6 +3322,11 @@ const make = Effect.gen(function* () {
           workspaceStrategy,
           // Omitted keeps the stored mode, which may be one only Settings offers.
           ...(input.sendMode === undefined ? {} : { sendMode: input.sendMode }),
+          ...(yield* resolveCheck(input.check, limits.runtimeMode, {
+            projectId: existing.projectId,
+            threadId,
+            workspaceStrategy,
+          })),
           modelSelection: existing.modelSelection,
           runtimeMode: existing.runtimeMode,
           interactionMode: existing.interactionMode,

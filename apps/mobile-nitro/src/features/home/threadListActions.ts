@@ -143,10 +143,6 @@ async function executeAction(
       alert(title, m(msg("Update Fox on this computer to mark chats as done.")));
       return false;
     }
-    if (action === "archive" && !threadRuntimeCanArchive(thread.runtime)) {
-      alert(title, m(msg("This chat is working. Interrupt it first, then try again.")));
-      return false;
-    }
     if (action === "unsettle") ThreadUndo.invalidate("settle", key);
     options.onStarted?.();
     const target = { environmentId: thread.environmentId, input: { threadId: thread.id } };
@@ -1453,10 +1449,6 @@ export async function archiveThreads(inputThreads: ReadonlyArray<Thread>): Promi
   for (const thread of threads) {
     if (!hasPermission(thread)) {
       failures.push(m(msg("This connection cannot change chats.")));
-      continue;
-    }
-    if (!threadRuntimeCanArchive(thread.runtime)) {
-      failures.push(m(msg("This chat is working. Interrupt it first, then try again.")));
       continue;
     }
     eligible.push(thread);

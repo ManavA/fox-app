@@ -10,6 +10,7 @@ import {
   RuntimeRequestId,
 } from "@t3tools/contracts/baseSchemas";
 import {
+  outageRetryNotice,
   WORKSPACE_MISSING_ERROR_CODE,
   type OrchestrationV2RunStatus,
   type OrchestrationV2RuntimeRequest,
@@ -29,6 +30,8 @@ import {
   canResumeThread,
   deriveLatestThreadRun,
   deriveResumableRunId,
+  deriveFailedTurn,
+  deriveOutageWait,
   deriveRestartStop,
   deriveThreadActivityRun,
   deriveThreadRuntime,
@@ -216,6 +219,26 @@ describe("thread execution presentation", () => {
     const settled = { ...thread, settledOverride: "settled" as const };
     expect(deriveRestartStop({ ...afterRestart, thread: settled })).toBeNull();
     expect(deriveRestartStop(projection)).toBeNull();
+
+    const failed = { ...afterRestart, runs: [{ ...stopped, status: "failed" as const }] };
+    expect(deriveFailedTurn(failed)).toEqual(
+      !resumes
+        ? { action: "send-again", text: "Fix the parser", hasAttachments: false }
+        : { action: delivered ? "continue" : "resend" },
+    );
+    expect(deriveFailedTurn(afterRestart)).toBeNull();
+  });
+
+  it("waits for the agent's service until a stop or a later turn", () => {
+    const failed = { ...run("failed", 1, "failed"), rootNodeId: NodeId.make("root") };
+    const notice = { runId: failed.id, type: "system_notice", message: outageRetryNotice(3) };
+    const request = { runId: failed.id, type: "run_interrupt_request", status: "completed" };
+    const waits = (runs: ReadonlyArray<object>, turnItems: ReadonlyArray<object>) =>
+      deriveOutageWait({ ...v2Projection, runs, turnItems } as never);
+    expect(waits([failed], [notice])).toBe(true);
+    expect(waits([failed], [])).toBe(false);
+    expect(waits([failed], [notice, request])).toBe(false);
+    expect(waits([failed, run("next", 2, "running")], [notice])).toBe(false);
   });
 
   it("keeps a subscription limit visible while later messages stay queued", () => {
@@ -277,7 +300,8 @@ describe("thread execution presentation", () => {
       status: "queued",
       lastErrorClass: null,
     });
-    expect(deriveResumableRunId(providerError, deriveThreadRuntime(providerError))).toBeNull();
+    expect(deriveResumableRunId(providerError, deriveThreadRuntime(providerError))).toBe(failed.id);
+    expect(deriveFailedTurn(projection)).toBeNull();
     const workspaceMissing = {
       ...projection,
       turnItems: [

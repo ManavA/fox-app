@@ -3,6 +3,7 @@ import type { AgentAwarenessThread } from "../orchestration-v2/ProjectionStore.t
 import { ThreadId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   isListedThreadLineage,
+  mutedWith,
   type OrchestrationV2DomainEvent,
 } from "@t3tools/contracts/orchestrationV2";
 import type { Project } from "@t3tools/contracts/project";
@@ -53,6 +54,7 @@ import {
 } from "../cloud/config.ts";
 import { EnvironmentSigningKey } from "../cloud/environmentKeys.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { awaitsOutageRetry } from "../orchestration-v2/providerOutage.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -456,7 +458,7 @@ export function resolveAgentAwarenessRelayActiveThreadIds(input: {
 export interface AgentAwarenessSource {
   readonly threads: Pick<
     ThreadManagement.ThreadManagementService["Service"],
-    "getAgentAwarenessSnapshot" | "streamReactorEvents"
+    "getAgentAwarenessSnapshot" | "getThreadRecords" | "streamReactorEvents"
   >;
   readonly projects: Pick<ProjectService.ProjectService["Service"], "getById" | "snapshot">;
 }
@@ -742,10 +744,19 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
       heldCompletions.delete(threadId);
       return;
     }
+    const waitsForService =
+      threadShell?.status === "failed" &&
+      awaitsOutageRetry(
+        yield* threads.getThreadRecords(threadId, ["runs", "turnItems"], {
+          turnItemTypes: ["error", "run_interrupt_request"],
+        }),
+      );
     const thread =
-      threadShell === null || threadShell.archivedAt !== null
+      threadShell === null || threadShell.archivedAt !== null || (yield* isMuted(threadShell))
         ? Option.none<AgentAwarenessThread>()
-        : Option.some(threadShell);
+        : Option.some<AgentAwarenessThread>(
+            waitsForService ? { ...threadShell, activityRunStatus: "waiting" } : threadShell,
+          );
     const project = Option.isSome(thread)
       ? yield* projects.getById(thread.value.projectId)
       : Option.none<Project>();
@@ -936,6 +947,18 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     threads
       .getAgentAwarenessSnapshot(threadId)
       .pipe(Effect.map((snapshot) => snapshot.threads[0] ?? null));
+
+  const isMuted = Effect.fnUntraced(function* (from: AgentAwarenessThread) {
+    const seen = new Set<ThreadId>();
+    let thread: AgentAwarenessThread | null = from;
+    while (thread !== null && !seen.has(thread.id)) {
+      if (thread.muted === true) return true;
+      seen.add(thread.id);
+      const above: ThreadId | null = mutedWith(thread);
+      thread = above === null ? null : yield* readAwarenessThread(above);
+    }
+    return false;
+  });
 
   // The subagent helpers below are untraced: they run per event inside
   // publishThreadUnsafe, whose span already covers them.

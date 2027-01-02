@@ -464,6 +464,7 @@ import type {
   TimelineTurnNavigation,
 } from "./chat/MessagesTimeline";
 import { ThreadTimeline } from "./chat/ThreadTimeline";
+import { useLastReadAtOpening } from "./chat/newSinceRead";
 import { NativeChildWorkDialog } from "./chat/NativeChildWorkDialog";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
@@ -1331,6 +1332,7 @@ export default function ChatView(props: ChatViewProps) {
       true;
   const resumableRunId = isServerThread ? (serverRunState?.resumableRunId ?? null) : null;
   const restartStop = isServerThread ? (serverRunState?.restartStop ?? null) : null;
+  const failedTurn = isServerThread ? (serverRunState?.failedTurn ?? null) : null;
   const canResume =
     serverProjection !== null &&
     canResumeThread(serverProjection, resumableRunId, hasHeldQueuedRuns);
@@ -1450,6 +1452,7 @@ export default function ChatView(props: ChatViewProps) {
   const activeThreadRef = useActiveThreadRef(activeThread);
   const hasGroupWorkers = useThreadHasSubagents(activeThreadRef);
   const activeThreadKey = activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
+  const lastReadAt = useLastReadAtOpening(activeThreadKey, serverThread);
   const workerGroups = useThreadSwarms(isServerThread ? activeThreadRef : null);
   const activeEnvironmentServerBrowser = useEnvironmentSupportsServerBrowser(
     activeThreadRef?.environmentId ?? null,
@@ -4145,6 +4148,20 @@ export default function ChatView(props: ChatViewProps) {
     composerRef.current?.resetCursorState({ prompt: next, cursor: next.length });
     focusComposerStable();
   });
+  const stopWaitingStable = useStableCallback(() => void interruptSentTurn(threadId));
+  const failedTurnRetry =
+    failedTurn === null || !canOperateThread || !threadErrorIsServerRuntimeError || inAgentTerminal
+      ? null
+      : {
+          continues: failedTurn.action === "continue",
+          disabled: isResuming || isSendBusy || threadDetailLoading || activeEnvironmentUnavailable,
+          losesAttachments: failedTurn.action === "send-again" && failedTurn.hasAttachments,
+          stopWaiting: serverRunState?.waitsForService === true ? stopWaitingStable : null,
+          run: () =>
+            failedTurn.action === "send-again"
+              ? sendAgainStable(failedTurn.text)
+              : void onComposerResumeStable(),
+        };
   const composerBannerItems =
     restartStop === null || !canOperateThread || missingWorkspace !== null || inAgentTerminal
       ? statusBannerItems
@@ -5025,6 +5042,7 @@ export default function ChatView(props: ChatViewProps) {
                 threadErrorIsServerRuntimeError ? (serverRuntime?.lastErrorCode ?? null) : null
               }
               threadErrorBannerKey={threadErrorBannerKey}
+              retry={failedTurnRetry}
               setThreadError={setThreadError}
               setThreadErrorBannerDismissTick={setThreadErrorBannerDismissTick}
             />
@@ -5046,6 +5064,7 @@ export default function ChatView(props: ChatViewProps) {
             >
               <ThreadWorkspaceMutationIdProvider workspace={threadWorkspace}>
                 <ThreadTimeline
+                  lastReadAt={lastReadAt}
                   turnNavigationRef={turnNavigationRef}
                   pendingApprovals={pendingApprovals}
                   heldApprovalRequestIds={heldApprovalRequestIds}

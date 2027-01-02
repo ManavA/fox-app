@@ -108,10 +108,9 @@ export function startTerminalNotifications(
     const threads = Option.getOrUndefined(shell.snapshot)?.threads;
     const thread = threads?.find(({ id }) => id === threadRef.threadId);
     const muted = () =>
-      workspaceNotificationsMuted(threadRef, terminalId, (id) => {
-        const lineage = threads?.find((entry) => entry.id === id)?.lineage;
-        return lineage?.relationshipToParent === "subagent" ? lineage.parentThreadId : undefined;
-      });
+      workspaceNotificationsMuted(threadRef, terminalId, (id) =>
+        threads?.find((entry) => entry.id === id),
+      );
     if (muted()) return;
     if (thread?.archivedAt) return;
     const drafts = useComposerDraftStore.getState();

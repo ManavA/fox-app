@@ -195,6 +195,7 @@ import {
 } from "./timelineViewport";
 import { useThreadFindPositionReader } from "./useThreadFindPositionReader";
 import { ThreadActivityAnnouncer } from "./ThreadActivityAnnouncer";
+import { firstNewRowId } from "./newSinceRead";
 import { useStableHandoffRuns, useIncrementalTimelineRows, useStableRows } from "./useTimelineRows";
 import { useTerminalViewStore } from "../../terminalViewStore";
 import {
@@ -205,6 +206,24 @@ import {
 import { useClientSettings } from "../../hooks/useSettings";
 import { useAtomValue } from "@effect/atom-react";
 import { serverEnvironment } from "../../state/server";
+
+function NewLine() {
+  const labelId = useId();
+  return (
+    <div className="messages-timeline-row-frame">
+      <div
+        role="separator"
+        aria-labelledby={labelId}
+        className="chat-content-lane flex items-center gap-3 px-1 py-2 text-xs font-medium text-primary"
+      >
+        <span id={labelId}>
+          <T context="line above the first unread part of a chat">New</T>
+        </span>
+        <span className="h-px flex-1 bg-primary/40" />
+      </div>
+    </div>
+  );
+}
 
 function timelineListStateFor(
   identity: string,
@@ -354,6 +373,8 @@ interface MessagesTimelineProps {
   turnDiffSummaries: ReadonlyArray<TurnDiffSummary>;
   routeThreadKey: string;
   displayThreadKey?: string;
+  /** When the person last saw the thread before they opened it now. */
+  lastReadAt?: string | undefined;
   /** Off where another region already speaks the thread's status, like a subagent's bar. */
   announceTurnStatus?: boolean;
   onOpenToolDiff?: (target: ToolCallDiffTarget) => void;
@@ -503,6 +524,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   turnDiffSummaries,
   routeThreadKey,
   displayThreadKey,
+  lastReadAt,
   announceTurnStatus = true,
   onOpenToolDiff,
   onOpenThread,
@@ -628,7 +650,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
   // A list that opens on a thread with find open takes the opening step below,
   // so the restore runs and releases follow once for find.
   const [positionedThreadKey, setPositionedThreadKey] = useState<string | null>(() =>
-    listState.rememberedPosition?.atEnd === false || openAtLastUserMessage || findOpen
+    listState.rememberedPosition?.atEnd === false ||
+    openAtLastUserMessage ||
+    findOpen ||
+    (lastReadAt !== undefined &&
+      (timelineEntries.length === 0 ||
+        timelineEntries.some(({ createdAt }) => Date.parse(createdAt) > Date.parse(lastReadAt))))
       ? null
       : listIdentityKey,
   );
@@ -908,11 +935,20 @@ const ConversationTimeline = memo(function ConversationTimeline({
     citationThreadRef !== null &&
     clashesForThread(swarm, citationThreadRef.threadId, true).length > 0;
   // A long turn can page its user message out; that thread opens at the end like any other.
-  const anchorLastUserMessage =
-    openAtLastUserMessage &&
-    rememberedPosition?.atEnd !== false &&
-    lastUserMessageRowIndex(rows) >= 0;
-  const opensAwayFromEnd = rememberedPosition?.atEnd === false || anchorLastUserMessage;
+  const lastUserMessageRowId = openAtLastUserMessage
+    ? (rows[lastUserMessageRowIndex(rows)]?.id ?? null)
+    : null;
+  // The line stays where the opening put it; what arrives while the person watches is not new.
+  const [newLine, setNewLine] = useState<{ identity: string; rowId: string | null } | null>(null);
+  const newRowId =
+    newLine?.identity === listIdentityKey ? newLine.rowId : firstNewRowId(rows, lastReadAt);
+  if (newLine?.identity !== listIdentityKey && rows.length > 0 && !syncing)
+    setNewLine({ identity: listIdentityKey, rowId: newRowId });
+  const anchorRowId =
+    rememberedPosition?.atEnd === false
+      ? null
+      : (lastUserMessageRowId ?? (isWorking ? null : newRowId));
+  const opensAwayFromEnd = rememberedPosition?.atEnd === false || anchorRowId !== null;
   // A shrinking bottom inset is a layout settle: it can reveal an earlier row whose measured
   // height the animated follow only chases, so the end follows instantly until new rows land.
   const [insetShrink, setInsetShrink] = useState({
@@ -992,7 +1028,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const minimapItems = deriveTimelineMinimapItems(rows);
   const minimapRowIndices = minimapItems.map((item) => item.rowIndex);
   const restoreRowIndex = restoringThreadPosition
-    ? (resolveTimelineOpeningTarget(rows, rememberedPosition, anchorLastUserMessage)?.index ?? -1)
+    ? (resolveTimelineOpeningTarget(rows, rememberedPosition, anchorRowId)?.index ?? -1)
     : -1;
   const restoringAlwaysRender =
     restoringThreadPosition && restoreRowIndex >= 0 ? { indices: [restoreRowIndex] } : undefined;
@@ -1083,7 +1119,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       listIdentityKey,
       listOpenedOn,
       rememberedPosition,
-      anchorLastUserMessage,
+      anchorRowId,
       citationPending: citationRequest !== null,
       releaseForFind: findOpenAtOpening,
       onLeftEnd: reportLeftEnd,
@@ -1092,7 +1128,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       onPositioned: setPositionedThreadKey,
     });
   }, [
-    anchorLastUserMessage,
+    anchorRowId,
     attachedViewport,
     citationRequest,
     findOpenAtOpening,
@@ -2077,6 +2113,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const renderItem = ({ item }: { item: MessagesTimelineRow }) => (
     <TimelineRowCtx value={sharedState}>
       {gapControls(item.id)}
+      {item.id === newRowId ? <NewLine /> : null}
       <div
         className={cn(
           "messages-timeline-row-frame",
@@ -2104,6 +2141,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     identity: listIdentityKey,
     sharedState,
     stepEntryId,
+    newRowId,
     gapRowsKey,
     gapLoading: gapSeamsByRow.size > 0 && historyLoading,
   };
@@ -2268,7 +2306,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
                       topFadeEnabled && "topbar-scroll-fade",
                       // Scrolling to an unmeasured row lands a frame late; don't paint the rows it passes.
                       restoringThreadPosition &&
-                        anchorLastUserMessage &&
+                        anchorRowId !== null &&
                         restoreRowIndex >= 0 &&
                         alignedThreadKey !== listIdentityKey &&
                         "invisible",

@@ -1,3 +1,4 @@
+import { saysNothingNew } from "../bots/nothingNew.ts";
 import { approvalCommandText, approvalDirectory } from "@t3tools/shared/approvalCommand";
 import type { ProjectThreadAwarenessV2Input } from "@t3tools/shared/agentAwareness";
 import {
@@ -1944,6 +1945,7 @@ export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] &
     | "archivedAt"
     | "snoozedUntil"
     | "snoozedAt"
+    | "muted"
     | "pendingGuestMessageCount"
     | "activeRunId"
     | "latestRunId"
@@ -2966,6 +2968,7 @@ export function threadShellFromProjection(
     snoozedUntil: projection.thread.snoozedUntil ?? null,
     snoozedAt: projection.thread.snoozedAt ?? null,
     pinnedAt: projection.thread.pinnedAt ?? null,
+    ...(projection.thread.muted ? { muted: true } : {}),
 
     autoSettleDisabledAt: projection.thread.autoSettleDisabledAt ?? null,
     pinOrderKey: projection.thread.pinOrderKey ?? null,
@@ -3047,13 +3050,17 @@ function isBackgroundWakeRunForShell(
 }
 
 /**
- * A scheduled task run that completed and said nothing: no text, attachment, steer, output,
- * sent message or rendered page.
+ * A scheduled task run that completed and said nothing, or "Nothing new" at its end: no other text,
+ * attachment, steer, output, sent message or rendered page.
  */
 export function isQuietRunForShell(
   run: OrchestrationV2ThreadProjection["runs"][number],
   projection: Pick<OrchestrationV2ThreadProjection, "messages" | "turnItems">,
 ): boolean {
+  const lastSaid = projection.messages.findLast(
+    (message) => message.runId === run.id && message.role === "assistant",
+  );
+  const endsWithNothingNew = lastSaid !== undefined && saysNothingNew(lastSaid.text);
   return (
     run.status === "completed" &&
     run.output === undefined &&
@@ -3064,7 +3071,8 @@ export function isQuietRunForShell(
       (message) =>
         message.runId === run.id &&
         message.id !== run.userMessageId &&
-        (message.text.trim() !== "" || message.attachments.length > 0),
+        (message.attachments.length > 0 ||
+          (message.text.trim() !== "" && !(endsWithNothingNew && message.role === "assistant"))),
     ) &&
     !projection.turnItems.some(
       (item) =>
@@ -3262,6 +3270,7 @@ function shellFromState(input: {
     snoozedUntil: input.state.thread.snoozedUntil ?? null,
     snoozedAt: input.state.thread.snoozedAt ?? null,
     pinnedAt: input.state.thread.pinnedAt ?? null,
+    ...(input.state.thread.muted ? { muted: true } : {}),
 
     autoSettleDisabledAt: input.state.thread.autoSettleDisabledAt ?? null,
     pinOrderKey: input.state.thread.pinOrderKey ?? null,
@@ -13753,8 +13762,20 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           WHERE said.run_id = ${run}.run_id
             AND said.message_id <> json_extract(${run}.payload_json, '$.userMessageId')
             AND (
-              ${trimmedMessageText("said")} <> ''
-              OR coalesce(json_array_length(said.payload_json, '$.attachments'), 0) > 0
+              coalesce(json_array_length(said.payload_json, '$.attachments'), 0) > 0
+              OR (
+                ${trimmedMessageText("said")} <> ''
+                AND NOT (said.role = 'assistant' AND EXISTS (
+                  SELECT 1 FROM orchestration_v2_projection_messages last
+                  WHERE last.run_id = ${run}.run_id AND last.role = 'assistant'
+                    AND lower(${trimmedMessageText("last")}) IN ('nothing new', 'nothing new.')
+                    AND NOT EXISTS (
+                      SELECT 1 FROM orchestration_v2_projection_messages later
+                      WHERE later.run_id = ${run}.run_id AND later.role = 'assistant'
+                        AND (later.created_at, later.message_id) > (last.created_at, last.message_id)
+                    )
+                ))
+              )
             )
         ) THEN NULL
         ELSE (
@@ -15293,6 +15314,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               archivedAt: state.thread.archivedAt,
               snoozedUntil: state.thread.snoozedUntil ?? null,
               snoozedAt: state.thread.snoozedAt ?? null,
+              ...(state.thread.muted ? { muted: true } : {}),
               pendingGuestMessageCount: pendingGuestMessageCount(state.thread.guestShare),
               activeRunId: state.activeRunId,
               latestRunId: state.latestRunId,

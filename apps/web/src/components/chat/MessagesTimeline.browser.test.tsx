@@ -2021,6 +2021,48 @@ describe("MessagesTimeline messages", () => {
     expect(screen.text()).toContain("Latest answer.");
   });
 
+  it("marks the first new answer with a line, opens there and keeps the line in place", async () => {
+    const props = baseProps();
+    const at = (id: string, minute: number, role: "user" | "assistant", text: string): Entry => {
+      const createdAt = `2026-03-17T19:${minute}:00.000Z`;
+      return { ...message(text, { role, createdAt }, id), createdAt };
+    };
+    const entries = [
+      at("question-0", 10, "user", "Earlier question."),
+      at("answer-0", 11, "assistant", "Earlier answer.\n\n".repeat(40)),
+      at("question-1", 20, "user", "Latest question."),
+      at("answer-1", 21, "assistant", `First new words.\n\n${"Latest answer.\n\n".repeat(80)}`),
+    ];
+    const timeline = (timelineEntries: Entry[], key = "env:read") => (
+      <MessagesTimeline
+        {...props}
+        displayThreadKey={key}
+        lastReadAt="2026-03-17T19:12:00.000Z"
+        timelineEntries={timelineEntries}
+      />
+    );
+    await using screen = await renderElement(timeline(entries));
+    const line = page.getByRole("separator", { name: "New" });
+    const viewport = props.listRef.current!.getScrollableNode()!;
+    await vi.waitFor(() => {
+      const offset =
+        line.element().getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+      expect(offset).toBeGreaterThanOrEqual(0);
+      expect(offset).toBeLessThan(80);
+    });
+    expect(
+      line.element().compareDocumentPosition(page.getByText("First new words.").element()) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    const read = entries.slice(0, 2);
+    await screen.rerender(timeline(read, "env:seen"));
+    await expect.element(page.getByText("Earlier question.")).toBeInTheDocument();
+    await screen.rerender(timeline(entries, "env:seen"));
+    await expect.element(page.getByText("Latest question.")).toBeInTheDocument();
+    expect(line.query()).toBeNull();
+  });
+
   it.each([
     { role: "assistant" as const, action: "Reply to this response" },
     { role: "user" as const, action: "Copy message" },

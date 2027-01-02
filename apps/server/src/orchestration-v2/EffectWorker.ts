@@ -41,6 +41,7 @@ import * as RuntimeRequestService from "./RuntimeRequestService.ts";
 import * as ThreadTitleRegenerationService from "./ThreadTitleRegenerationService.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { continueAfterOutage } from "./ProviderOutageRetry.ts";
 import { continueRestartedRun } from "./RestartContinuation.ts";
 
 const isProviderTurnControlError = Schema.is(ProviderTurnControlService.ProviderTurnControlError);
@@ -234,6 +235,18 @@ export const layerExecutor: Layer.Layer<
               ),
             );
           }
+          case "provider-outage.retry":
+            return continueAfterOutage(effect.threadId, effect.request.sourceRunId).pipe(
+              Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
+              Effect.mapError(
+                (cause) =>
+                  new OrchestrationEffectExecutionError({
+                    effectId: effect.id,
+                    effectType: effect.request.type,
+                    cause,
+                  }),
+              ),
+            );
           case "provider-session.detach": {
             const { handoffRunId } = effect.request;
             const detach = providerSessions.detach({

@@ -132,7 +132,8 @@ import {
   stoppedDelegatedTasksNote,
   stoppedPullRequestWatchesNote,
 } from "./RestartBackgroundNote.ts";
-import { CONTINUE_PROMPT } from "./RestartContinuation.ts";
+import { latestRootProviderFailure } from "@t3tools/shared/orchestrationV2ThreadError";
+import { continuePrompt, cutCommands } from "./RestartContinuation.ts";
 
 export class ProviderTurnStartError extends Schema.TaggedError<ProviderTurnStartError>()(
   "ProviderTurnStartError",
@@ -3331,9 +3332,23 @@ export const layer: Layer.Layer<
         );
       };
       // A command the restart cut off may have finished, so the agent is told to check first.
-      const continuesCutRun = projection.runs.some(
-        (source) => source.id === run.manualContinuationOfRunId && source.cutByRestart,
+      const continuedRun = projection.runs.find(
+        (source) =>
+          source.id === run.manualContinuationOfRunId &&
+          (source.cutByRestart === true ||
+            (source.status === "failed" && unsentResumeMessage === undefined)),
       );
+      const continuedItems =
+        continuedRun === undefined
+          ? []
+          : (yield* projectionStore.getThreadRecords(run.threadId, ["turnItems"], {
+              turnItemRunId: continuedRun.id,
+              turnItemTypes: ["command_execution", "error"],
+              turnItemStatuses: ["cancelled", "interrupted", "failed"],
+            })).turnItems;
+      const continuesCutRun =
+        continuedRun !== undefined &&
+        latestRootProviderFailure(continuedRun, continuedItems)?.class !== "usage_limit";
       const carriesPendingContext =
         continuesCutRun ||
         effectiveHandoffs.length > 0 ||
@@ -3690,7 +3705,7 @@ export const layer: Layer.Layer<
           const requestText =
             turnInput.resume && prompted && ownText === ""
               ? continuesCutRun
-                ? CONTINUE_PROMPT
+                ? continuePrompt(cutCommands(continuedRun, continuedItems))
                 : RESUME_PROMPT
               : ownText;
           const text = slashCommand ? ownText : withInlineContext(context, requestText);

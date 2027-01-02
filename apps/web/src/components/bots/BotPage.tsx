@@ -364,12 +364,22 @@ function Routine({
                   : "text-xs text-muted-foreground wrap-anywhere"
               }
             >
-              <T>
-                Last: <Var>{scheduledTaskHistoryLabel({ kind: last.kind, count: 1 }, m)}</Var>,{" "}
-                <Var>
-                  <ScheduledRelativeLabel value={last.at} />
-                </Var>
-              </T>
+              {routine.foundNothing === true ? (
+                <T>
+                  Checked{" "}
+                  <Var>
+                    <ScheduledRelativeLabel value={last.at} />
+                  </Var>
+                  , nothing new
+                </T>
+              ) : (
+                <T>
+                  Last: <Var>{scheduledTaskHistoryLabel({ kind: last.kind, count: 1 }, m)}</Var>,{" "}
+                  <Var>
+                    <ScheduledRelativeLabel value={last.at} />
+                  </Var>
+                </T>
+              )}
               {last.detail === null ? null : ` · ${last.detail}`}
             </p>
           )}

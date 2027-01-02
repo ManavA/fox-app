@@ -1,6 +1,6 @@
 import type { AuthSessionId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { MilestoneEvent } from "@t3tools/contracts/milestones";
-import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import { mutedWith, type OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import {
   type PhoneAlertAddress,
   PhoneAlertError,
@@ -34,6 +34,7 @@ import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as MilestoneHub from "../milestones/MilestoneHub.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { awaitsOutageRetry } from "../orchestration-v2/providerOutage.ts";
 import { forkParked } from "../serverActivation.ts";
 import { WATCH_FOUND, WATCH_PAGE } from "../workflows/watchPage.ts";
 import * as PhoneAddress from "./PhoneAddress.ts";
@@ -432,6 +433,19 @@ const make = Effect.gen(function* () {
     return messages.at(-1)?.text;
   });
 
+  /** A muted chat also quiets its subagents, its side chats and the chats it gave work. */
+  const isMuted = Effect.fn("PhoneAlerts.isMuted")(function* (from: OrchestrationV2ThreadShell) {
+    const seen = new Set<ThreadId>();
+    let thread: OrchestrationV2ThreadShell | null = from;
+    while (thread !== null && !seen.has(thread.id)) {
+      if (thread.muted === true) return true;
+      seen.add(thread.id);
+      const above: ThreadId | null = mutedWith(thread);
+      thread = above === null ? null : yield* projections.getThreadShell(above);
+    }
+    return false;
+  });
+
   /** The alert for an event that is still news once things have settled, or undefined. */
   const alertFor = Effect.fn("PhoneAlerts.alertFor")(function* (
     event: MilestoneEvent,
@@ -484,6 +498,7 @@ const make = Effect.gen(function* () {
     const chat = chatId === null ? thread : yield* projections.getThreadShell(chatId);
     if (chat === null || chat.archivedAt !== null || chat.deletedAt !== null) return undefined;
     if (options.chats === "pinned" && chat.pinnedAt == null) return undefined;
+    if (yield* isMuted(thread)) return undefined;
     if (yield* isWatched([thread.id, chat.id])) return undefined;
     const alert = (text: Alert["text"], contents: string | undefined): Alert => ({
       text,
@@ -508,6 +523,10 @@ const make = Effect.gen(function* () {
       return undefined;
     }
     if (event.outcome === "failed" && thread.status === "failed") {
+      const records = yield* projections.getThreadRecords(thread.id, ["runs", "turnItems"], {
+        turnItemTypes: ["error", "run_interrupt_request"],
+      });
+      if (awaitsOutageRetry(records)) return undefined;
       const limited = thread.lastErrorClass === "usage_limit";
       return alert(limited ? "limited" : "failed", thread.lastError ?? undefined);
     }

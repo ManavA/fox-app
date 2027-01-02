@@ -1621,6 +1621,7 @@ describe("thread multi-select state and bulk action planning", () => {
       "active",
       "settled",
       "snoozed",
+      "pinned-working",
       "queued",
       "legacy",
     ]);
