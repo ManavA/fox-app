@@ -799,6 +799,8 @@ export const UPDATE_CLOSED_REQUEST_NOTICE =
 export const UPDATE_KEPT_QUESTION_NOTICE =
   "An update ended this turn. Its question stays open: your answer starts the next turn.";
 export const RESTART_CONTINUED_SUMMARY = "Fox restarted and continued.";
+/** The same when the restart was an update that could wait no longer or took a gap. */
+export const UPDATE_CONTINUED_SUMMARY = "Fox had to update. The chat goes on.";
 export const RESTART_STOPPED_WORK_SUMMARY = "Fox restarted and stopped background work";
 
 /** The notice of a turn whose start or end was over the checkpoint size limit. Clients show it translated. */

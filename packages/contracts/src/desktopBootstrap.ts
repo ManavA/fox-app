@@ -73,9 +73,10 @@ export const DESKTOP_HANDOFF_HEADER = "x-t3-desktop-handoff";
 /**
  * For an update that has waited its day. Only turns and what agents wait for count as work then.
  * "hold" also keeps new turns in their queues until the update is in or nobody asks any more.
+ * "force" is for an update that has waited its last hour too: the server is free whatever runs.
  */
 export const DESKTOP_HANDOFF_GAP_PARAM = "gap";
-export const DesktopHandoffGap = Schema.Literals(["look", "hold"]);
+export const DesktopHandoffGap = Schema.Literals(["look", "hold", "force"]);
 export type DesktopHandoffGap = typeof DesktopHandoffGap.Type;
 
 /** Something a restart of the server would stop. "unknown" is work the server could not rule out. */

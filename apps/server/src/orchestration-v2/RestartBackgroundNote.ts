@@ -150,7 +150,7 @@ export function cancelledRosterTaskWork(task: OrchestrationV2PendingBackgroundTa
 const MAX_NOTE_ENTRIES = 10;
 
 /** Why background work stopped: a T3 server restart, or the provider process exiting under a live server. */
-export type BackgroundWorkLossCause = "server_restart" | "provider_exit";
+export type BackgroundWorkLossCause = "server_restart" | "provider_exit" | "update";
 
 /** Bounds entries and labels to protect the context budget. */
 export function restartCancelledBackgroundWorkNote(

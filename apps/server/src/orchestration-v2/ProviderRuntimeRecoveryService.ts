@@ -493,8 +493,29 @@ export const make = Effect.gen(function* () {
       // Behind a cut turn, as one that asked the person something, the person decides.
       const updatesInGap = yield* UpdateGap.KeepsQueuedTurns;
       const cutsTurn = nonterminalRuns(projection).length > 0;
-      // The gap is free only while every open turn waits for the person.
-      const cutNotice = !updatesInGap
+      const openTurnIds = new Set(projection.providerTurns.map((turn) => turn.id));
+      const closedRequest =
+        updatesInGap &&
+        cutsTurn &&
+        (pendingRequests.length > 0 ||
+          // A clean stop closed them with their session.
+          (yield* projections
+            .getThreadRecords(projection.thread.id, ["runtimeRequests"], {
+              runtimeRequestStatuses: ["cancelled"],
+            })
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ProviderRuntimeRecoveryError({
+                    operation: "reconcile",
+                    threadId: projection.thread.id,
+                    cause,
+                  }),
+              ),
+            )).runtimeRequests.some(
+            ({ providerTurnId }) => providerTurnId !== null && openTurnIds.has(providerTurnId),
+          ));
+      const cutNotice = !closedRequest
         ? RESTART_CUT_NOTICE
         : questions.length > 0
           ? UPDATE_KEPT_QUESTION_NOTICE
@@ -1297,6 +1318,7 @@ export const make = Effect.gen(function* () {
                 sourceRunId: continuationRun.id,
                 processLossCount,
                 ...waitingRuns,
+                ...(updatesInGap ? { cause: "update" as const } : {}),
               },
             },
           ]
@@ -1572,6 +1594,7 @@ export const make = Effect.gen(function* () {
                   sourceRunId: run.id,
                   processLossCount: 0,
                   ...waitingRuns,
+                  ...((yield* UpdateGap.KeepsQueuedTurns) ? { cause: "update" as const } : {}),
                 },
               },
             ],

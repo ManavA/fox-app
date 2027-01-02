@@ -823,7 +823,11 @@ export const layerPrepareDesktopHandoffRoute = HttpRouter.add(
     let blockers: ReadonlyArray<RunningWork.RunningWork> = RunningWork.UNKNOWN_WORK;
     const url = HttpServerRequest.toURL(request);
     const gap = Option.isSome(url) ? url.value.searchParams.get(DESKTOP_HANDOFF_GAP_PARAM) : null;
-    if (gap === "hold") yield* gate.hold;
+    if (gap === "hold" || gap === "force") yield* gate.hold;
+    if (gap === "force") {
+      yield* UpdateGap.note;
+      return HttpServerResponse.empty({ status: 204 });
+    }
     const ready = yield* gate.prepare(
       id,
       (gap === null ? RunningWork.list : RunningWork.listTurns).pipe(

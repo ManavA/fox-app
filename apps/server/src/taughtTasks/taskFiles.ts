@@ -40,6 +40,29 @@ export const writeTask = Effect.fn("writeTask")(function* (
   yield* fs.rename(`${file}.new`, file);
 });
 
+/** The steps that nobody has saved yet, so that a restart of Fox does not lose them. */
+const draftOf = (path: Path.Path, stateDir: string) =>
+  path.join(stateDir, "taught-task-draft.json");
+
+export const readDraft = Effect.fn("readDraft")(function* (stateDir: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const draft = yield* fs
+    .readFileString(draftOf(yield* Path.Path, stateDir))
+    .pipe(Effect.flatMap(decode), Effect.option);
+  return draft._tag === "Some" ? draft.value : null;
+});
+
+export const writeDraft = Effect.fn("writeDraft")(function* (
+  stateDir: string,
+  draft: TaughtTask | null,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const file = draftOf(yield* Path.Path, stateDir);
+  if (draft === null) return yield* fs.remove(file, { force: true });
+  yield* fs.writeFileString(`${file}.new`, yield* encode(draft), { mode: 0o600 });
+  yield* fs.rename(`${file}.new`, file);
+});
+
 const INTRODUCTION = "A person showed Fox this task once.";
 
 /** Also true for a file that cannot be read. */

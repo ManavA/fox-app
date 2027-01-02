@@ -17,6 +17,7 @@ import {
   RUN_STOPPED_BY_PROVIDER_REASON,
   RUN_STOPPED_BY_USER_REASON,
   UPDATE_CLOSED_REQUEST_NOTICE,
+  UPDATE_CONTINUED_SUMMARY,
   UPDATE_KEPT_QUESTION_NOTICE,
 } from "@t3tools/contracts/orchestrationV2";
 import type { ProjectCloneSnapshot, ProjectCloneStage } from "@t3tools/contracts/projectClone";
@@ -90,6 +91,7 @@ export function systemNoticeLabel(message: string, resolve: M = mSource): string
 
 const NOTIFICATION_LABELS: Readonly<Record<string, string>> = {
   [RESTART_CONTINUED_SUMMARY]: msg("Fox restarted and continued."),
+  [UPDATE_CONTINUED_SUMMARY]: msg("Fox had to update. The chat goes on."),
   [RESTART_STOPPED_WORK_SUMMARY]: msg("Fox restarted and stopped background work"),
 };
 

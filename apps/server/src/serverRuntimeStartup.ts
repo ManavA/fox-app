@@ -595,15 +595,17 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
         yield* Fiber.interrupt(workerFiber).pipe(Effect.ignore);
       }
       yield* Option.getOrUndefined(rebootWork)?.capture ?? Effect.void;
+      const updatesInGap = yield* UpdateGap.isNoted;
       yield* providerRuntimeRecovery.prepareForShutdown.pipe(
         Effect.ensuring(providerSessions.shutdown),
+        Effect.provideService(UpdateGap.KeepsQueuedTurns, updatesInGap),
       );
       // Provider sessions no longer need the device helpers. Keep the database alive for reconciliation.
       const [reconciliation] = yield* Effect.all(
         [
           providerRuntimeRecovery
             .reconcile("shutdown")
-            .pipe(Effect.provideService(UpdateGap.KeepsQueuedTurns, yield* UpdateGap.isNoted)),
+            .pipe(Effect.provideService(UpdateGap.KeepsQueuedTurns, updatesInGap)),
           devices.stopLocalHelpers.pipe(
             Effect.withSpan("server.shutdown.deviceHelpers"),
             Effect.ignoreCause({ log: true }),

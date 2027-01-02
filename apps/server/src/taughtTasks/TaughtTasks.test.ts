@@ -79,10 +79,15 @@ const seenBy = (client: Effect.Success<ReturnType<typeof clientWith>>) =>
 
 const sample = (name: string) => samples.find((sample) => sample.name.includes(name))!;
 
-const setup = Effect.fn("setup")(function* (app: TestApp, change: Change = {}, sign = true) {
+const setup = Effect.fn("setup")(function* (
+  app: TestApp,
+  change: Change = {},
+  sign = true,
+  home?: string,
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const root = yield* fs.makeTempDirectoryScoped();
+  const root = home ?? (yield* fs.makeTempDirectoryScoped());
   const { stateDir } = yield* ServerConfig.ServerConfig.pipe(
     Effect.provide(ServerConfig.layerTest(root, path.join(root, "state"))),
   );
@@ -182,8 +187,10 @@ const setup = Effect.fn("setup")(function* (app: TestApp, change: Change = {}, s
   };
 });
 
-const teach = Effect.fn("teach")(function* (
-  { tasks, recorded, left, until }: Effect.Success<ReturnType<typeof setup>>,
+type World = Effect.Success<ReturnType<typeof setup>>;
+
+const show = Effect.fn("show")(function* (
+  { tasks, recorded, left }: World,
   wanted: (typeof samples)[number],
 ) {
   const teacher = person(wanted.make({}));
@@ -192,6 +199,11 @@ const teach = Effect.fn("teach")(function* (
   // The last step comes with the answer to Stop.
   yield* PubSub.publishAll(recorded, teacher.items.slice(0, -1));
   left.push(...teacher.items.slice(-1));
+});
+
+const teach = Effect.fn("teach")(function* (world: World, wanted: (typeof samples)[number]) {
+  const { tasks, until } = world;
+  yield* show(world, wanted);
   yield* tasks.record("stop");
   const { draft } = yield* until(({ draft }) => draft !== null);
   return draft!;
@@ -517,6 +529,32 @@ it.effect("tries a task one step at a time and stops where the person stops", ()
     expect((yield* tasks.run({ task: { draft }, values: [], stepwise: true })).status).toBe(
       "running",
     );
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("keeps unsaved steps and a recording that a restart of Fox ends", () =>
+  Effect.gen(function* () {
+    const root = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+    const start = setup(sample("reminder").make({}), {}, true, root);
+    const draftOf = ({ until }: World) =>
+      Effect.map(
+        until(() => true),
+        ({ draft }) => draft,
+      );
+    const taught = yield* Effect.flatMap(start, (world) => teach(world, sample("reminder"))).pipe(
+      Effect.scoped,
+    );
+    yield* Effect.gen(function* () {
+      const world = yield* start;
+      expect(yield* draftOf(world)).toEqual(taught);
+      yield* world.tasks.record("discard");
+    }).pipe(Effect.scoped);
+    yield* Effect.gen(function* () {
+      const world = yield* start;
+      expect(yield* draftOf(world)).toBeNull();
+      yield* show(world, sample("reminder"));
+    }).pipe(Effect.scoped);
+    expect(yield* Effect.flatMap(start, draftOf).pipe(Effect.scoped)).toEqual(taught);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 

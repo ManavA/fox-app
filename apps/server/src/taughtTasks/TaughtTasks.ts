@@ -59,9 +59,11 @@ import { readRecording } from "./readRecording.ts";
 import { dateFor } from "./taskDates.ts";
 import {
   isTaughtSkill,
+  readDraft,
   readTask,
   skillWithoutTyped,
   taskInstructions,
+  writeDraft,
   writeTask,
 } from "./taskFiles.ts";
 
@@ -156,12 +158,21 @@ const make = Effect.gen(function* () {
   const writing = yield* Semaphore.make(1);
 
   let recording: Recording | undefined;
-  let draft: TaughtTask | null = null;
-  let draftAt = 0;
+  let draft = yield* readDraft(stateDir).pipe(Effect.provide(files));
+  let draftAt = yield* Clock.currentTimeMillis;
   let running: Running | undefined;
   let runs = 0;
 
   const changed = PubSub.publish(changes, undefined);
+
+  const keepDraft = Effect.fn("TaughtTasks.keepDraft")(function* (next: TaughtTask | null) {
+    draft = next;
+    draftAt = yield* Clock.currentTimeMillis;
+    yield* writeDraft(stateDir, next).pipe(
+      Effect.provide(files),
+      Effect.catch((cause) => Effect.logWarning("Could not keep the steps of a task", cause)),
+    );
+  });
 
   const today = Effect.map(DateTime.now, (now) => {
     const local = DateTime.toParts(DateTime.setZone(now, DateTime.zoneMakeLocal()));
@@ -205,10 +216,7 @@ const make = Effect.gen(function* () {
 
   const ended = Effect.fnUntraced(function* (kept: Recording) {
     recording = undefined;
-    if (kept.keep) {
-      draft = readRecording(kept.items, yield* today, system);
-      draftAt = yield* Clock.currentTimeMillis;
-    }
+    if (kept.keep) yield* keepDraft(readRecording(kept.items, yield* today, system));
     yield* changed;
   });
 
@@ -238,7 +246,7 @@ const make = Effect.gen(function* () {
       ended: Effect.suspend(() => ended(kept)),
     });
     recording = kept;
-    draft = null;
+    yield* keepDraft(null);
     yield* changed;
   });
 
@@ -251,7 +259,7 @@ const make = Effect.gen(function* () {
         recording.keep = false;
         yield* recorder.stop;
       }
-      draft = null;
+      yield* keepDraft(null);
       yield* changed;
       return;
     }
@@ -276,7 +284,7 @@ const make = Effect.gen(function* () {
       yield* writeTask(stateDir, { projectId, name, task }).pipe(Effect.provide(files));
       if (replaces !== null && !isSame)
         yield* skills.remove({ projectId: replaces.projectId, name: replaces.name });
-      draft = null;
+      yield* keepDraft(null);
       yield* changed;
       return result;
     },
@@ -374,10 +382,7 @@ const make = Effect.gen(function* () {
     if (problem !== undefined) return yield* refuse("invalid", problem);
 
     // The edited steps are the draft now, so nothing is lost and a trial can add to them.
-    if ("draft" in input.task) {
-      draft = input.task.draft;
-      draftAt = yield* Clock.currentTimeMillis;
-    }
+    if ("draft" in input.task) yield* keepDraft(input.task.draft);
     const id = `run${++runs}`;
     const name = saved?.name ?? "Trial";
     const caller = from ?? {
@@ -444,7 +449,7 @@ const make = Effect.gen(function* () {
               );
             }
             if (saved === undefined && draft !== null && learned.length > 0)
-              draft = withLearned(draft, learned);
+              yield* keepDraft(withLearned(draft, learned));
             return yield* show({ id, name, status: "done", done });
           }
           const { step, words, done } = own.state;

@@ -3082,6 +3082,7 @@
   "0d152217ba893473": "Stoppad av leverantören",
   "f8f6f073d678ce29": "Kontrollpunkten hoppades över: mer än 256 MB nya data i en projektmapp. Mappens ändringar under den här turen kan inte visas som diff, och den kanske inte återställs vid tillbakaspolning. Lägg till stora bygg- eller cachemappar i .gitignore för att spara kontrollpunkter igen.",
   "9485822e461ac159": "Fox startade om och fortsatte.",
+  "ffcf71846295f308": "Fox behövde uppdateras. Chatten fortsätter.",
   "f1de537c2e056822": "Fox startade om och stoppade bakgrundsarbete",
   "85d9772349b69d25": "Ansluter",
   "24356fad345e8d70": "Räknar objekt",
