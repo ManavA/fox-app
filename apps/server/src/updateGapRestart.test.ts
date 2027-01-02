@@ -117,12 +117,17 @@ describe.concurrent("an update in the gap between turns", () => {
           ["say-E1"],
         ]);
         expect(statuses(yield* chat("A"))).toEqual(["completed"]);
-        for (const [name, request, line] of [
-          ["D", signal === "SIGTERM" ? "cancelled" : "expired", UPDATE_CLOSED_REQUEST_NOTICE],
-          ["E", "pending", UPDATE_KEPT_QUESTION_NOTICE],
+        for (const [name, run, request, line] of [
+          [
+            "D",
+            "failed",
+            signal === "SIGTERM" ? "cancelled" : "expired",
+            UPDATE_CLOSED_REQUEST_NOTICE,
+          ],
+          ["E", "cancelled", "pending", UPDATE_KEPT_QUESTION_NOTICE],
         ] as const) {
           const value = yield* chat(name);
-          expect(statuses(value)).toEqual(["cancelled"]);
+          expect(statuses(value)).toEqual([run]);
           expect(value.runtimeRequests.map(({ status }) => status)).toEqual([request]);
           expect(
             value.turnItems.flatMap((item) =>

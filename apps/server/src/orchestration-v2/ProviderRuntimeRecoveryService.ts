@@ -1011,7 +1011,10 @@ export const make = Effect.gen(function* () {
           payload: {
             ...run,
             // A cancelled run asks for nobody, and this chat waited for the person.
-            status: cutByRestart && closedRequest ? "failed" : status,
+            status:
+              cutByRestart && (closedRequest || cutNotice === UPDATE_CLOSED_REQUEST_NOTICE)
+                ? "failed"
+                : status,
             queuePosition: null,
             completedAt: now,
             ...(cutByRestart ? { cutByRestart } : {}),
