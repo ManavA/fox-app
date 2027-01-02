@@ -91,6 +91,8 @@ function stripTiff(rowsPerStrip: number) {
 }
 
 it("decodes a TIFF with one strip per row and rejects strips beyond its rows", async () => {
+  // A language that another file left in the browser would translate the refusal.
+  await setLocale("en");
   for (const [rowsPerStrip, expected] of [
     [1, null],
     [2, "Unsupported TIFF strip layout."],

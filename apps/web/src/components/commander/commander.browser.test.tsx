@@ -186,6 +186,7 @@ it("a new Commander starts work at once, with the access that new chats have", a
   await expect
     .element(page.getByRole("button", { name: "Open Commander", exact: true }))
     .toBeVisible();
+  await using _english = { [Symbol.asyncDispose]: async () => act(() => setLocale("en")) };
   await act(() => setLocale("fr"));
   await page.getByRole("button", { name: "Ouvrir Commander", exact: true }).click();
   const editor = page.getByTestId("composer-editor");

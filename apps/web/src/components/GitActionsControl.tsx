@@ -1205,8 +1205,7 @@ function CheckoutGitActionsControl({
   const isCommitFilesLoading =
     isCommitDialogOpen &&
     ((chatChanges.isPending && chatChanges.data === null) ||
-      (Boolean(commitFilesStatusQuery.isPending) &&
-        (!hasFullCommitFiles || rawCommitFilesError !== null)) ||
+      (commitFilesStatusQuery.isPending && (!hasFullCommitFiles || rawCommitFilesError !== null)) ||
       (commitFilesStatus !== null && !hasFullCommitFiles && rawCommitFilesError === null));
   const commitFilesError = isCommitFilesLoading ? null : rawCommitFilesError;
   const hasCurrentCommitFiles = hasFullCommitFiles && rawCommitFilesError === null;

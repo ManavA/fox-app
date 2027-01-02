@@ -10,7 +10,7 @@ import { CHANCE, MIN_TASKS, RUNS_PER_TRIAL } from "./trialDecision.ts";
 const day = 86_400_000;
 const expiry = 90 * day;
 const limit = 30;
-/** Then the test of a rule is over. Looks without an end would take chance for an effect. */
+/** The samples after which the test of a rule ends, so that many looks do not pass chance off as an effect. */
 const MOST_SAMPLES = 64;
 export const lessonDailyLimit = 5;
 
