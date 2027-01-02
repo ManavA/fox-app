@@ -1,4 +1,4 @@
-import type { Goal, GoalCheckResult, GoalTurn } from "@t3tools/contracts/goal";
+import type { Goal, GoalCheckResult, GoalEasierTest, GoalTurn } from "@t3tools/contracts/goal";
 import { goalPassed, type GoalState } from "@t3tools/client-runtime/state/goals";
 import { useGT, useMessages } from "gt-react";
 import { goalStopReasons, type GoalStopReason } from "./goalStopReasons";
@@ -35,8 +35,18 @@ export function useGoalLabels() {
     reached: gt`Reached`,
     stopped: gt`Stopped`,
   } satisfies Record<GoalTurn["next"], string>;
+  const easier = {
+    "bar-lowered": gt`Test made easier: pass mark lowered`,
+    "cases-removed": gt`Test made easier: cases removed`,
+    "expected-changed": gt`Test made easier: expected answer changed`,
+    "grader-changed": gt`Test made easier: grader changed`,
+    "judge-added": gt`Test made easier: judged by a model`,
+    skipped: gt`Test made easier: some tests are skipped`,
+    "checks-removed": gt`Test made easier: checks removed`,
+  } satisfies Record<GoalEasierTest["kind"], string>;
   return {
     states,
+    easier,
     reasons,
     results,
     next,

@@ -568,6 +568,7 @@ it.live("a fix that breaks another check, or edits the test, is not hidden", () 
           status: "stopped",
           stopReason: "turns",
           editedTests: ["check.test.sh"],
+          easierTests: [{ file: "check.test.sh", kind: "checks-removed" }],
           missing: ["test is fake"],
         });
         expect(machine.reviews[0]!.text).toContain("check.test.sh");
@@ -1169,6 +1170,14 @@ it("only files that decide a check count as edited tests", () => {
       new Set(["src/new.test.ts", "vitest.config.ts", "conftest.py"]),
     ),
   ).toEqual(["vitest.config.ts", "conftest.py"]);
+  const evals = [
+    "evals/reply/cases.json",
+    "evals/reply/grader.ts",
+    "evals/reply/prompt.md",
+    "promptfooconfig.yaml",
+    "src/reply.eval.ts",
+  ];
+  expect(editedTestFiles(["src/evaluate.ts", ...evals], [command("npm test")])).toEqual(evals);
   const settings = ["vitest.workspace.ts", "jest.setup.ts", "biome.json"];
   expect(editedTestFiles(settings, [command("npm test")])).toEqual(settings);
 });

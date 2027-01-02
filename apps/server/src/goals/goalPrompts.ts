@@ -83,6 +83,11 @@ export const reviewPrompt = (input: {
       : [
           `These tests or check settings changed too: ${goal.editedTests.slice(0, 40).join(", ")}. Look whether they still prove the goal, or were made weaker so that they pass.`,
         ]),
+    ...(goal.easierTests === undefined || goal.easierTests.length === 0
+      ? []
+      : [
+          `These lines look easier to pass than before:\n\n${fenced(goal.easierTests.map(({ file, line }) => `${file}: ${line}`).join("\n"))}`,
+        ]),
     "Say it is not reached only for something the goal asks for that is missing, wrong or faked. Style and extra ideas do not count.",
     "End with exactly one line: Goal reached, or Goal not reached: and what is missing in one or two sentences.",
   ].join("\n\n");

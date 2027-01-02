@@ -81,6 +81,32 @@ it("says what is missing and which tests the agent changed", async () => {
     await expect.element(screen.getByText(text, { exact: true })).toBeVisible();
 });
 
+it("names what is missing and how a test was made easier without opening it", async () => {
+  await using screen = await render(
+    line(
+      goal({
+        status: "working",
+        endedAt: null,
+        missing: ["npm run lint fails"],
+        editedTests: ["evals/reply.yaml", "src/list.test.ts"],
+        easierTests: [
+          {
+            file: "evals/reply.yaml",
+            kind: "bar-lowered",
+            line: "threshold: 0.9 → threshold: 0.7",
+          },
+        ],
+      }),
+    ),
+  );
+  await expect.element(screen.getByText("Still missing: npm run lint fails")).toBeVisible();
+  await expect.element(screen.getByText("Test made easier: pass mark lowered")).toBeVisible();
+  await expect.element(screen.getByText("threshold: 0.9 → threshold: 0.7")).toBeVisible();
+  await screen.getByRole("button", { name: /The harbour list loads/ }).click();
+  await expect.element(screen.getByText("src/list.test.ts", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("evals/reply.yaml", { exact: true })).toBeVisible();
+});
+
 it("pauses with one button", async () => {
   const onAction = vi.fn();
   await using screen = await render(
