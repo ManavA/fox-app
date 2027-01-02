@@ -395,6 +395,21 @@ export function resolveQuickAction(
     };
   }
 
+  const termKind = changeRequestTermKind(terminology);
+  const createRequest: GitQuickAction = {
+    label: resolve(
+      msg`Create ${select({ term: termKind }, { mr: "MR", cr: "change request", other: "PR" })}`,
+    ),
+    disabled: false,
+    kind: "run_action",
+    action: "create_pr",
+  };
+  const createNextRequest: GitQuickAction = {
+    ...createRequest,
+    label: resolve(
+      msg`Create ${select({ term: termKind }, { mr: "MR", cr: "change request", other: "PR" })} for the new work`,
+    ),
+  };
   const openPublishAction = (): GitQuickAction => ({
     label: resolve(msg("Publish repository")),
     disabled: false,
@@ -429,6 +444,7 @@ export function resolveQuickAction(
         action: "push",
       };
     }
+    if (gitStatus.pr?.state === "merged") return createNextRequest;
     return {
       label: resolve(
         msg`Push & create ${select(
@@ -467,7 +483,8 @@ export function resolveQuickAction(
     if (!hasPrimaryRemote) {
       return openPublishAction();
     }
-    if (hasOpenPr || isDefaultRef) {
+    const host = gitStatus.sourceControlProvider?.kind ?? "unknown";
+    if (hasOpenPr || (isDefaultRef && host === "unknown")) {
       return {
         label: resolve(msg({ context: "verb, git action" })`Push`),
         disabled: false,
@@ -475,6 +492,8 @@ export function resolveQuickAction(
         action: "push",
       };
     }
+    if (isDefaultRef) return createRequest;
+    if (gitStatus.pr?.state === "merged") return createNextRequest;
     return {
       label: resolve(
         msg`Push & create ${select(
@@ -505,21 +524,7 @@ export function resolveQuickAction(
     if (!hasPrimaryRemote) {
       return openPublishAction();
     }
-    return {
-      label: resolve(
-        msg`Create ${select(
-          { term: changeRequestTermKind(terminology) },
-          {
-            mr: "MR",
-            cr: "change request",
-            other: "PR",
-          },
-        )}`,
-      ),
-      disabled: false,
-      kind: "run_action",
-      action: "create_pr",
-    };
+    return gitStatus.pr?.state === "merged" ? createNextRequest : createRequest;
   }
 
   return {
@@ -528,6 +533,16 @@ export function resolveQuickAction(
     kind: "show_hint",
     hint: resolve(msg("Branch is up to date. No action needed.")),
   };
+}
+
+/** Changed files that the chat did not change. Empty while it is not known what it changed. */
+export function filesOfOtherWork(
+  changed: ReadonlyArray<{ readonly path: string }>,
+  own: ReadonlyArray<{ readonly path: string }> | undefined,
+): ReadonlySet<string> {
+  if (!own?.length) return new Set();
+  const mine = new Set(own.map((file) => file.path));
+  return new Set(changed.flatMap(({ path }) => (mine.has(path) ? [] : [path])));
 }
 
 export function resolveDefaultBranchActionDialogCopy(

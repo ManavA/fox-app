@@ -2,7 +2,7 @@ import { gitActionFailureTitle } from "./gitActionFailure";
 import { observeGrowth } from "../fold";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { sourceControlInstallHintText } from "@t3tools/client-runtime/contract-labels";
-import { mSource, msg, T, useGT, useMessages, Var, select } from "gt-react";
+import { mSource, msg, part, plural, T, useGT, useMessages, Var, select } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
 import { changeRequestTermKind } from "./pullRequest/changeRequestTerm";
 import { useDiffTotalFormat } from "./chat/DiffStatLabel";
@@ -71,6 +71,7 @@ import {
   getMenuActionDisabledReason,
   resolveThreadBranchMetadataPatch,
   resolveQuickAction,
+  filesOfOtherWork,
   resolveThreadBranchUpdate,
 } from "./GitActionsControl.logic";
 import { useChatChanges, useSupportsChatChanges } from "./home/useChatChanges";
@@ -199,6 +200,7 @@ interface PendingDefaultBranchAction {
   commitMessage?: string;
   onConfirmed?: () => void;
   filePaths?: string[];
+  chatFilesOnly?: boolean;
 }
 
 interface RunGitActionWithToastInput {
@@ -210,6 +212,7 @@ interface RunGitActionWithToastInput {
   statusOverride?: VcsStatusResult | null;
   featureBranch?: boolean;
   filePaths?: string[];
+  chatFilesOnly?: boolean;
   onFailed?: (createdBranch: string | undefined) => void;
 }
 
@@ -1070,7 +1073,8 @@ function CheckoutGitActionsControl({
   const canCreateFeatureBranch = canWriteSourceControl && (branchFollower?.canFollow() ?? true);
   const [isCommitDialogOpen, setIsCommitDialogOpen] = useState(false);
   const [dialogCommitMessage, setDialogCommitMessage] = useState("");
-  const [excludedFiles, setExcludedFiles] = useState<ReadonlySet<string>>(new Set());
+  /** Null until the person ticks something: then the files of other chats stay out. */
+  const [pickedExclusions, setExcludedFiles] = useState<ReadonlySet<string> | null>(null);
   const failedCommitKey = JSON.stringify([activeEnvironmentId, gitCwd]);
   const [featureCommitSelection, setFeatureCommitSelection] = useState<{
     readonly createdBranch: string | null;
@@ -1114,7 +1118,7 @@ function CheckoutGitActionsControl({
   const countsChat = composerStatus && supportsChatChanges;
   const chatChanges = useChatChanges({
     threadRef: activeThreadRef,
-    enabled: countsChat && showChanges && isRepo,
+    enabled: supportsChatChanges && isRepo && ((countsChat && showChanges) || isCommitDialogOpen),
     patch: false,
     ignoreWhitespace,
     revision: workspaceMutationId,
@@ -1189,7 +1193,7 @@ function CheckoutGitActionsControl({
     setSelectionBranch(commitFilesStatus.refName);
     setFeatureCommitSelection(null);
     if (featureCommitSelection?.createdBranch !== commitFilesStatus.refName) {
-      setExcludedFiles(new Set());
+      setExcludedFiles(null);
     }
   }
   const rawCommitFilesError = isCommitDialogOpen
@@ -1197,8 +1201,9 @@ function CheckoutGitActionsControl({
     : null;
   const isCommitFilesLoading =
     isCommitDialogOpen &&
-    ((Boolean(commitFilesStatusQuery.isPending) &&
-      (!hasFullCommitFiles || rawCommitFilesError !== null)) ||
+    ((chatChanges.isPending && chatChanges.data === null) ||
+      (Boolean(commitFilesStatusQuery.isPending) &&
+        (!hasFullCommitFiles || rawCommitFilesError !== null)) ||
       (commitFilesStatus !== null && !hasFullCommitFiles && rawCommitFilesError === null));
   const commitFilesError = isCommitFilesLoading ? null : rawCommitFilesError;
   const hasCurrentCommitFiles = hasFullCommitFiles && rawCommitFilesError === null;
@@ -1206,6 +1211,8 @@ function CheckoutGitActionsControl({
   // Changed-file paths are repository-relative, so they must resolve against
   // the worktree root from the same status snapshot, not the project cwd.
   const workingTreeRoot = commitFilesStatus?.workingTree.rootPath ?? null;
+  const otherWork = filesOfOtherWork(allFiles, chatChanges.data?.files);
+  const excludedFiles = pickedExclusions ?? otherWork;
   // A stash can temporarily hide excluded paths. Only current files affect the commit.
   const selectedFiles = allFiles.filter((f) => !excludedFiles.has(f.path));
   const allSelected = selectedFiles.length === allFiles.length;
@@ -1289,8 +1296,17 @@ function CheckoutGitActionsControl({
     statusOverride,
     featureBranch = false,
     filePaths,
+    chatFilesOnly,
     onFailed,
   }: RunGitActionWithToastInput) {
+    const requestStatus = statusOverride ?? gitStatusForActions;
+    if (action === "create_pr" && !featureBranch && requestStatus?.isDefaultRef) {
+      return runGitActionWithToast({
+        action,
+        featureBranch: true,
+        ...(requestStatus.refName ? { expectedBranch: requestStatus.refName } : {}),
+      });
+    }
     if (
       activeEnvironmentId === null ||
       !readEnvironmentScope(activeEnvironmentId, AuthSourceControlWriteScope) ||
@@ -1325,6 +1341,7 @@ function CheckoutGitActionsControl({
         ...(commitMessage ? { commitMessage } : {}),
         ...(onConfirmed ? { onConfirmed } : {}),
         ...(filePaths ? { filePaths } : {}),
+        ...(chatFilesOnly ? { chatFilesOnly } : {}),
       });
       return false;
     }
@@ -1345,6 +1362,7 @@ function CheckoutGitActionsControl({
       ...(featureBranch ? { featureBranch } : {}),
       ...(expectedBranch !== undefined ? { expectedBranch } : {}),
       ...(filePaths ? { filePaths } : {}),
+      ...(chatFilesOnly ? { chatFilesOnly } : {}),
       ...(owner?.threadId ? { threadId: owner.threadId } : {}),
       ...(owner?.projectId ? { projectId: owner.projectId } : {}),
       onProgress: (event) => {
@@ -1404,11 +1422,30 @@ function CheckoutGitActionsControl({
     const actionResult = result.value;
     if (actionResult.commit.status === "created") {
       failedCommits.delete(failedCommitKey);
-      setExcludedFiles((current) => (current === excludedFiles ? new Set() : current));
+      setExcludedFiles((current) => (current === pickedExclusions ? null : current));
     }
     const branchUpdate = resolveThreadBranchUpdate(actionResult);
     if (branchUpdate) branchFollower?.follow(branchUpdate.branch);
     const createdPullRequest = actionResult.pr.status === "created";
+    const { leftOutFiles = 0 } = actionResult.commit;
+    const { resetBranch, name: newBranch } = actionResult.branch;
+    const nothingOwn =
+      leftOutFiles > 0 &&
+      actionResult.commit.status === "skipped_no_changes" &&
+      actionResult.push.status !== "pushed" &&
+      !createdPullRequest;
+    const aside =
+      leftOutFiles > 0
+        ? gt`${plural(
+            { count: leftOutFiles },
+            {
+              one: part`${{ count: leftOutFiles }} file not from this chat left out`,
+              other: part`${{ count: leftOutFiles }} files not from this chat left out`,
+            },
+          )}`
+        : resetBranch && newBranch
+          ? gt`The commits moved from ${{ from: resetBranch }} to ${{ to: newBranch }}`
+          : null;
     setInlineSuccess({
       title: createdPullRequest
         ? gt`Created ${select(
@@ -1419,8 +1456,10 @@ function CheckoutGitActionsControl({
               other: "PR",
             },
           )}`
-        : actionResult.toast.title,
-      description: createdPullRequest ? null : (actionResult.toast.description ?? null),
+        : nothingOwn
+          ? gt`This chat has nothing to commit`
+          : actionResult.toast.title,
+      description: aside ?? (createdPullRequest ? null : (actionResult.toast.description ?? null)),
       expiresAtMs: inlineSuccessExpiresAt(),
     });
     return true;
@@ -1430,7 +1469,7 @@ function CheckoutGitActionsControl({
     if (!pendingDefaultBranchAction || !canWriteSourceControl) return;
     if (featureBranch && (!canCreateFeatureBranch || featureBranchUnavailableReason !== null))
       return;
-    const { action, branchName, commitMessage, onConfirmed, filePaths } =
+    const { action, branchName, commitMessage, onConfirmed, filePaths, chatFilesOnly } =
       pendingDefaultBranchAction;
     setPendingDefaultBranchAction(null);
     void runGitActionWithToast({
@@ -1438,6 +1477,7 @@ function CheckoutGitActionsControl({
       ...(commitMessage ? { commitMessage } : {}),
       ...(onConfirmed ? { onConfirmed } : {}),
       ...(filePaths ? { filePaths } : {}),
+      ...(chatFilesOnly ? { chatFilesOnly } : {}),
       featureBranch,
       skipDefaultBranchPrompt: true,
       expectedBranch: branchName,
@@ -1480,7 +1520,7 @@ function CheckoutGitActionsControl({
     failedCommits.delete(failedCommitKey);
     setIsCommitDialogOpen(false);
     setDialogCommitMessage("");
-    setExcludedFiles(new Set());
+    setExcludedFiles(null);
     setIsEditingFiles(false);
   };
 
@@ -1537,7 +1577,10 @@ function CheckoutGitActionsControl({
       return;
     }
     if (quickAction.action) {
-      void runGitActionWithToast({ action: quickAction.action });
+      void runGitActionWithToast({
+        action: quickAction.action,
+        chatFilesOnly: supportsChatChanges && owner?.threadId !== undefined,
+      });
     }
   };
 
@@ -1552,7 +1595,7 @@ function CheckoutGitActionsControl({
       return;
     }
     const saved = failedCommits.get(failedCommitKey);
-    if (saved && !dialogCommitMessage && excludedFiles.size === 0) {
+    if (saved && !dialogCommitMessage && pickedExclusions === null) {
       setDialogCommitMessage(saved.message);
       setExcludedFiles(saved.excludedFiles);
       setSelectionBranch(saved.selectionBranch);
@@ -2087,6 +2130,22 @@ function CheckoutGitActionsControl({
                     </Button>
                   )}
                 </div>
+                {pickedExclusions === null && otherWork.size > 0 && !isCommitFilesLoading && (
+                  <div className="flex items-center justify-between gap-2 text-muted-foreground">
+                    <span>
+                      {gt`${plural(
+                        { count: otherWork.size },
+                        {
+                          one: part`${{ count: otherWork.size }} file not from this chat left out`,
+                          other: part`${{ count: otherWork.size }} files not from this chat left out`,
+                        },
+                      )}`}
+                    </span>
+                    <Button variant="ghost" size="xs" onClick={() => setExcludedFiles(new Set())}>
+                      <T>Take all</T>
+                    </Button>
+                  </div>
+                )}
                 {isCommitFilesLoading ? (
                   <div className="flex items-center py-2">
                     <Spinner size="sm" />

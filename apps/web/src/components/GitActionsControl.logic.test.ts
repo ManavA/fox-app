@@ -1,4 +1,5 @@
 import type { VcsStatusResult } from "@t3tools/contracts/git";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { resolveAutoFeatureBranchName } from "@t3tools/shared/git";
 import { assert, describe, it, expect } from "vite-plus/test";
 import {
@@ -6,6 +7,7 @@ import {
   requiresDefaultBranchConfirmation,
   resolveChangesTotals,
   resolveChatTotals,
+  filesOfOtherWork,
   resolveLiveThreadBranchUpdate,
   resolveQuickAction,
   getMenuActionDisabledReason,
@@ -54,6 +56,47 @@ describe("when: ref is clean, ahead, and has an open PR", () => {
       false,
     );
     assert.deepInclude(quick, { kind: "run_action", action: "push", label: "Push" });
+  });
+});
+
+describe("when: commits were made on the default branch", () => {
+  const github = {
+    kind: SourceControlProviderKind.make("github"),
+    name: "GitHub",
+    baseUrl: "https://github.com",
+  };
+  it("offers a pull request from a new branch in one press, and a push where there are none", () => {
+    const onMain = { refName: "main", isDefaultRef: true, aheadCount: 2 };
+    assert.deepInclude(
+      resolveQuickAction(status({ ...onMain, sourceControlProvider: github }), false, true),
+      { kind: "run_action", action: "create_pr", label: "Create PR" },
+    );
+    assert.deepInclude(resolveQuickAction(status(onMain), false, true), { action: "push" });
+  });
+
+  it("names the new work after a merge", () => {
+    const merged = status({
+      aheadCount: 1,
+      aheadOfDefaultCount: 1,
+      pr: {
+        number: 13,
+        title: "Merged",
+        url: "https://example.com/pr/13",
+        baseRef: "main",
+        headRef: "feature/test",
+        state: "merged",
+      },
+    });
+    assert.equal(resolveQuickAction(merged, false).label, "Create PR for the new work");
+  });
+});
+
+describe("filesOfOtherWork", () => {
+  const files = ["a", "b"].map((path) => ({ path, insertions: 1, deletions: 0 }));
+  it("leaves out what the chat did not change, and nothing while that is unknown", () => {
+    expect([...filesOfOtherWork(files, [{ path: "a" }, { path: "gone" }])]).toEqual(["b"]);
+    expect([...filesOfOtherWork(files, [])]).toEqual([]);
+    expect([...filesOfOtherWork(files, undefined)]).toEqual([]);
   });
 });
 
