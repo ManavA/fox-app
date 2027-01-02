@@ -8408,6 +8408,7 @@
   "912e399e7987bff4": "Você atingiu o limite de perfis. Exclua um perfil ou importe para um existente.",
   "912fdb97fe4427d7": "Cancelar geração de voz",
   "89131d474e939510": "O Fox reiniciou enquanto isto estava em execução.",
+  "6f06d2556893a1ac": "O Fox reiniciou enquanto enviava isto. O agente pode já ter começado o trabalho. Verifique antes de enviar de novo.",
   "ef7cfc119cc3be58": "Adicione os anexos novamente.",
   "de5dd95927ea9cdb": "Enviar novamente",
   "9133aab202ae40be": ["Modelo: ", ["model"]],

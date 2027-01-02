@@ -716,7 +716,7 @@ export interface ProviderAdapterTurnInput {
    */
   readonly bareCommand?: {
     readonly text: string;
-    readonly onSend: Effect.Effect<void>;
+    readonly onSend: Effect.Effect<void, ProviderAdapterTurnStartError>;
   };
   readonly modelSelection: ModelSelection;
   readonly runtimePolicy: ProviderAdapterRuntimePolicy;

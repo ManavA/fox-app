@@ -9424,6 +9424,7 @@
   "09a0aa7f2856292b": ["Po zatrzymaniu ", ["environment"], " wysyła nagranie do OpenRouter. OpenRouter wybiera, kto uruchamia Twój model. Fox żąda zerowego przechowywania danych; Twoje konto OpenRouter może zezwalać na przechowywanie ze względów bezpieczeństwa."],
   "4a6c409cea3fd8b4": "Git potrzebuje nazwy i adresu e-mail do Twoich commitów. W terminalu uruchom git config --global user.name \"Twoje imię\" i git config --global user.email \"you@example.com\", a potem ponów commit.",
   "8ca53b41d5b2fd34": ["Usługa agenta nie odpowiada. Fox spróbuje ponownie za ", ["minutes"], " min (", ["attempt"], " z ", ["attempts"], ")."],
+  "6f06d2556893a1ac": "Fox uruchomił się ponownie podczas wysyłania. Agent mógł już zacząć pracę. Sprawdź to, zanim wyślesz ponownie.",
   "ffcf71846295f308": "Fox musiał się zaktualizować. Czat trwa dalej.",
   "0f36f7974f1c1240": "Agent skończył pracę",
   "6b28d1cd916feee6": "Obaj agenci skończyli pracę",

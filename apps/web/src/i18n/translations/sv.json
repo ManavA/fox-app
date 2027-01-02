@@ -8358,6 +8358,7 @@
   "912e399e7987bff4": "Du har nått gränsen för profiler. Ta bort en profil eller importera till en befintlig.",
   "912fdb97fe4427d7": "Avbryt talgenereringen",
   "89131d474e939510": "Fox startade om medan det här kördes.",
+  "6f06d2556893a1ac": "Fox startade om medan detta skickades. Agenten kan redan ha börjat arbeta. Kontrollera innan du skickar igen.",
   "ef7cfc119cc3be58": "Lägg till bilagorna igen.",
   "de5dd95927ea9cdb": "Skicka igen",
   "9133aab202ae40be": ["Modell: ", ["model"]],

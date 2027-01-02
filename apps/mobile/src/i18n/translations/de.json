@@ -8920,6 +8920,7 @@
   "09a0aa7f2856292b": ["Wenn du stoppst, sendet ", ["environment"], " die Aufnahme an OpenRouter. OpenRouter wählt aus, wer dein Modell ausführt. Fox fordert keine Datenspeicherung an; dein OpenRouter-Konto erlaubt möglicherweise eine Speicherung aus Sicherheitsgründen."],
   "4a6c409cea3fd8b4": "Git braucht einen Namen und eine E-Mail-Adresse für deine Commits. Führe in einem Terminal git config --global user.name \"Dein Name\" und git config --global user.email \"you@example.com\" aus und committe dann erneut.",
   "8ca53b41d5b2fd34": ["Der Dienst des Agenten antwortet nicht. Fox versucht es in ", ["minutes"], " Min. erneut (", ["attempt"], " von ", ["attempts"], ")."],
+  "6f06d2556893a1ac": "Fox wurde beim Senden neu gestartet. Der Agent hat die Arbeit vielleicht schon begonnen. Sieh nach, bevor du es noch einmal sendest.",
   "ffcf71846295f308": "Fox musste aktualisiert werden. Der Chat geht weiter.",
   "0f36f7974f1c1240": "Der Agent ist fertig",
   "6b28d1cd916feee6": "Beide Agenten sind fertig",

@@ -8560,6 +8560,7 @@
   "09a0aa7f2856292b": ["När du stoppar skickar ", ["environment"], " inspelningen till OpenRouter. OpenRouter väljer vem som kör din modell. Fox begär att ingen data sparas; ditt OpenRouter-konto kan tillåta lagring av säkerhetsskäl."],
   "4a6c409cea3fd8b4": "Git behöver ett namn och en e-postadress för dina commits. Kör git config --global user.name \"Ditt namn\" och git config --global user.email \"you@example.com\" i en terminal och gör sedan om din commit.",
   "8ca53b41d5b2fd34": ["Agentens tjänst svarar inte. Fox försöker igen om ", ["minutes"], " min (", ["attempt"], " av ", ["attempts"], ")."],
+  "6f06d2556893a1ac": "Fox startade om medan detta skickades. Agenten kan redan ha börjat arbeta. Kontrollera innan du skickar igen.",
   "ffcf71846295f308": "Fox behövde uppdateras. Chatten fortsätter.",
   "0f36f7974f1c1240": "Agenten är klar",
   "6b28d1cd916feee6": "Båda agenterna är klara",

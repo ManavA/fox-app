@@ -8214,6 +8214,7 @@
   "912e399e7987bff4": "You've reached the profile limit. Delete a profile or import into an existing one.",
   "912fdb97fe4427d7": "Cancel speech generation",
   "89131d474e939510": "Fox restarted while this was running.",
+  "6f06d2556893a1ac": "Fox restarted while it sent this. The agent may have started the work. Check before you send it again.",
   "ef7cfc119cc3be58": "Add the attachments again.",
   "de5dd95927ea9cdb": "Send again",
   "9133aab202ae40be": ["Model: ", ["model"]],

@@ -18,6 +18,7 @@ import {
   type OrchestrationV2ThreadProjection,
   RESTART_CUT_NOTICE,
   RESTART_LIMIT_NOTICE,
+  RESTART_UNKNOWN_SEND_NOTICE,
   UPDATE_CLOSED_REQUEST_NOTICE,
   UPDATE_KEPT_QUESTION_NOTICE,
 } from "@t3tools/contracts/orchestrationV2";
@@ -313,7 +314,9 @@ export const make = Effect.gen(function* () {
 
   /**
    * A run is marked running before its provider accepts the prompt, so only a provider turn of
-   * one of its attempts proves the prompt arrived. Recovery treats the others as never started.
+   * one of its attempts proves the prompt arrived. Recovery treats the others as never started,
+   * except a prompt that was already going out: nobody knows if it arrived, so it is not sent
+   * again. A continuation tells the agent to check first, so that one may go out twice.
    */
   const rewindUnacceptedRuns = Effect.fn("ProviderRuntimeRecoveryService.rewindUnacceptedRuns")(
     function* (projection: ProjectionStore.ProjectionRuntimeRecoveryState) {
@@ -325,7 +328,7 @@ export const make = Effect.gen(function* () {
             : [],
         ),
       );
-      if (runIdByAttempt.size === 0) return projection;
+      if (runIdByAttempt.size === 0) return { projection, unknownSends: new Set<RunId>() };
       const unaccepted = new Set(runIdByAttempt.values());
       const accept = (turns: ReadonlyArray<{ readonly runAttemptId: RunAttemptId | null }>) => {
         for (const turn of turns) {
@@ -335,7 +338,7 @@ export const make = Effect.gen(function* () {
         }
       };
       accept(projection.providerTurns);
-      if (unaccepted.size === 0) return projection;
+      if (unaccepted.size === 0) return { projection, unknownSends: new Set<RunId>() };
       for (const attempt of projection.attempts) {
         if (unaccepted.has(attempt.runId)) runIdByAttempt.set(attempt.id, attempt.runId);
       }
@@ -358,12 +361,25 @@ export const make = Effect.gen(function* () {
             ),
           )).providerTurns,
       );
-      return {
-        ...projection,
-        runs: projection.runs.map((run) =>
-          unaccepted.has(run.id) ? { ...run, status: "starting" as const, startedAt: null } : run,
+      const offered = new Set(
+        projection.attempts.flatMap((attempt) =>
+          attempt.promptOffered === true ? [attempt.id] : [],
         ),
-      };
+      );
+      const unknownSends = new Set<RunId>();
+      const runs = projection.runs.map((run) => {
+        if (!unaccepted.has(run.id)) return run;
+        if (
+          run.restartContinuationOfRunId === undefined &&
+          run.activeAttemptId !== null &&
+          offered.has(run.activeAttemptId)
+        ) {
+          unknownSends.add(run.id);
+          return run;
+        }
+        return { ...run, status: "starting" as const, startedAt: null };
+      });
+      return { projection: { ...projection, runs }, unknownSends };
     },
   );
 
@@ -375,7 +391,7 @@ export const make = Effect.gen(function* () {
       stoppedThisPass: ReadonlyMap<string, RecoverySession> = new Map(),
     ) {
       const now = yield* DateTime.now;
-      const projection = yield* rewindUnacceptedRuns(stored);
+      const { projection, unknownSends } = yield* rewindUnacceptedRuns(stored);
       let runs = [] as Array<OrchestrationV2ThreadProjection["runs"][number]>;
       for (const run of nonterminalRuns(projection)) {
         if (run.status === "waiting") {
@@ -1150,8 +1166,12 @@ export const make = Effect.gen(function* () {
                   type: "system_notice" as const,
                   status: "completed" as const,
                   title: trigger === "startup" ? "Server restarted" : "Server shut down",
-                  message: cutByRestart ? cutNotice : detail,
-                  ...(cutByRestart ? { level: "info" as const } : {}),
+                  message: unknownSends.has(run.id)
+                    ? RESTART_UNKNOWN_SEND_NOTICE
+                    : cutByRestart
+                      ? cutNotice
+                      : detail,
+                  ...(cutByRestart || unknownSends.has(run.id) ? { level: "info" as const } : {}),
                 }),
           },
         });
@@ -1606,7 +1626,7 @@ export const make = Effect.gen(function* () {
           )
             return;
           const run = restartContinuationRun(
-            yield* rewindUnacceptedRuns(projection),
+            (yield* rewindUnacceptedRuns(projection)).projection,
             yield* DateTime.now,
           );
           if (!run) return;

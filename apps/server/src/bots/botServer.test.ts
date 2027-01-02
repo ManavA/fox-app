@@ -5,6 +5,7 @@ import * as NodeSqlite from "node:sqlite";
 import { expect, it } from "@effect/vitest";
 import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { Bot, BotAction } from "@t3tools/contracts/bots";
+import { RESTART_UNKNOWN_SEND_NOTICE } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
@@ -99,6 +100,59 @@ it.live.runIf(unix)(
       );
       expect(NodeFS.readFileSync(file("prompts"), "utf8")).toContain("ROLE-TEXT");
       expect(prompts()).toHaveLength(1);
+    }).pipe(Effect.scoped, Effect.provide(NetService.layer)),
+);
+
+it.live.runIf(unix)(
+  "a routine whose server dies between the send and its record is not sent again, and the chat says so",
+  () =>
+    Effect.gen(function* () {
+      const { home, file } = yield* makeHome();
+      const port = yield* freePort;
+      const prompts = () => NodeFS.readFileSync(file("prompts"), "utf8").match(/say-R1/gu) ?? [];
+      const before = yield* startServer(home, port);
+      yield* Effect.gen(function* () {
+        const { client, createProject } = yield* connect(port);
+        yield* createProject(projectId, file("project"));
+        const made = (yield* client["bot.action"](make("say-R1")))!;
+        yield* client["bot.action"]({
+          action: "turn-routine-on",
+          botId: made.botId,
+          taskId: made.routines[0]!.taskId,
+        });
+      }).pipe(Effect.scoped);
+
+      const edit = (change: (database: NodeSqlite.DatabaseSync) => void) => {
+        const database = new NodeSqlite.DatabaseSync(file("userdata", "statev2.sqlite"));
+        change(database);
+        database.close();
+      };
+      const justNow = DateTime.formatIso(DateTime.subtract(yield* DateTime.now, { seconds: 1 }));
+      NodeFS.writeFileSync(file("kill"), String(before.pid));
+      edit((database) => {
+        // The record of the send never lands, and the agent kills the server as the prompt arrives.
+        database.exec(`CREATE TRIGGER no_record BEFORE INSERT
+          ON orchestration_v2_projection_provider_turns
+          BEGIN SELECT RAISE(ABORT, 'no record'); END`);
+        database.prepare("UPDATE scheduled_tasks SET next_run_at = ?").run(justNow);
+      });
+      yield* until("the run", Effect.sync(prompts), (found) => found.length === 1);
+      yield* Effect.promise(() => before.exited);
+      edit((database) => database.exec("DROP TRIGGER no_record"));
+
+      yield* startServer(home, port);
+      const { client } = yield* connect(port);
+      const bot = Option.getOrThrow(yield* Stream.runHead(client["bot.subscribe"]({}))).bots[0]!;
+      const { runs, turnItems } = yield* until(
+        "its end",
+        client["orchestration.getThreadProjection"]({ threadId: bot.routines[0]!.threadId! }),
+        (chat) => chat.runs.every(({ completedAt }) => completedAt !== null),
+      );
+      expect(prompts()).toHaveLength(1);
+      expect(runs.map(({ status }) => status)).toEqual(["cancelled"]);
+      expect(turnItems).toContainEqual(
+        expect.objectContaining({ type: "system_notice", message: RESTART_UNKNOWN_SEND_NOTICE }),
+      );
     }).pipe(Effect.scoped, Effect.provide(NetService.layer)),
 );
 

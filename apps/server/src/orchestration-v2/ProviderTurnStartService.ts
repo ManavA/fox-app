@@ -3623,6 +3623,43 @@ export const layer: Layer.Layer<
         deliveredItemIds,
         retryHandoff,
       };
+      const offerFailed = (cause: unknown) =>
+        new ProviderAdapter.ProviderAdapterTurnStartError({
+          driver: session.driver,
+          threadId: projection.thread.id,
+          providerThreadId: deliveryTarget.providerThread.id,
+          runId: run.id,
+          cause,
+          refusedBeforePrompt: true,
+        });
+      // After a restart this mark means that the prompt may have arrived.
+      const recordOffer = Effect.gen(function* () {
+        const now = yield* DateTime.now;
+        yield* eventSink.writeIfRunCurrent({
+          threadId: projection.thread.id,
+          runId: run.id,
+          activeAttemptId: attempt.id,
+          expectedStatus: "running",
+          events: [
+            {
+              id: yield* idAllocator.allocate.event({ threadId: projection.thread.id }),
+              type: "run-attempt.updated",
+              threadId: projection.thread.id,
+              runId: run.id,
+              nodeId: rootNode.id,
+              providerInstanceId: run.providerInstanceId,
+              occurredAt: now,
+              payload: {
+                ...runningAttempt,
+                ...(deliveryTarget.providerThread.nativeThreadRef?.nativeId == null
+                  ? {}
+                  : { nativeThreadId: deliveryTarget.providerThread.nativeThreadRef.nativeId }),
+                promptOffered: true,
+              },
+            },
+          ],
+        });
+      }).pipe(Effect.mapError(offerFailed));
       const startWithHandoffs = Effect.fn("ProviderTurnStartService.startWithHandoffs")(
         function* (turnInput: Parameters<typeof session.startTurn>[0], compact = false) {
           const { providerThread: targetThread, retryHandoff } = deliveryTarget;
@@ -3725,11 +3762,15 @@ export const layer: Layer.Layer<
             commandName !== undefined && (yield* isCachedCommand(commandName))
               ? {
                   text: ownText,
-                  onSend: Effect.sync(() => {
-                    ranBareCommand = true;
-                    inlineDeliveredHandoffs =
-                      pendingSideChatHandoff === undefined ? [] : [pendingSideChatHandoff];
-                  }),
+                  onSend: recordOffer.pipe(
+                    Effect.tap(() =>
+                      Effect.sync(() => {
+                        ranBareCommand = true;
+                        inlineDeliveredHandoffs =
+                          pendingSideChatHandoff === undefined ? [] : [pendingSideChatHandoff];
+                      }),
+                    ),
+                  ),
                 }
               : undefined;
           let offerRecorded = false;
@@ -3744,17 +3785,8 @@ export const layer: Layer.Layer<
                   }),
                 ),
                 // Sent without this mark, a lost acceptance would send the history twice.
-                Effect.mapError(
-                  (cause) =>
-                    new ProviderAdapter.ProviderAdapterTurnStartError({
-                      driver: session.driver,
-                      threadId: projection.thread.id,
-                      providerThreadId: targetThread.id,
-                      runId: run.id,
-                      cause,
-                      refusedBeforePrompt: true,
-                    }),
-                ),
+                Effect.mapError(offerFailed),
+                Effect.andThen(recordOffer),
               ),
             );
           });
@@ -3779,7 +3811,7 @@ export const layer: Layer.Layer<
                   ...(text === ownText
                     ? {}
                     : { inlineContextLength: text.length - ownText.length }),
-                  ...(delivery.inlineHandoffs.length === 0 ? {} : { onPromptOffer }),
+                  onPromptOffer,
                   ...(bareCommand === undefined ? {} : { bareCommand }),
                 });
           yield* operation.pipe(
@@ -3976,7 +4008,11 @@ export const layer: Layer.Layer<
       );
       const deliverySession = carriesPendingContext
         ? makeDeliverySession(session, startWithHandoffs)
-        : session;
+        : {
+            ...session,
+            startTurn: (turnInput: Parameters<typeof session.startTurn>[0]) =>
+              session.startTurn({ ...turnInput, onPromptOffer: recordOffer }),
+          };
       // Read last, so a steer edited or cancelled during startup is not sent as it was.
       const alone = { steers: [], promptText: userText, attachments: promptAttachments };
       const prompt =

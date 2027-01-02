@@ -8407,6 +8407,7 @@
   "912e399e7987bff4": "Has alcanzado el límite de perfiles. Elimina un perfil o importa en uno existente.",
   "912fdb97fe4427d7": "Cancelar la generación de voz",
   "89131d474e939510": "Fox se reinició mientras esto estaba en curso.",
+  "6f06d2556893a1ac": "Fox se reinició mientras enviaba esto. Puede que el agente ya haya empezado el trabajo. Compruébalo antes de volver a enviarlo.",
   "ef7cfc119cc3be58": "Vuelve a añadir los archivos adjuntos.",
   "de5dd95927ea9cdb": "Enviar de nuevo",
   "9133aab202ae40be": ["Modelo: ", ["model"]],

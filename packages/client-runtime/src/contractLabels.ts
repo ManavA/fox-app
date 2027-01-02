@@ -18,6 +18,7 @@ import {
   RESTART_CUT_NOTICE,
   RESTART_LIMIT_NOTICE,
   RESTART_STOPPED_WORK_SUMMARY,
+  RESTART_UNKNOWN_SEND_NOTICE,
   RUN_STOPPED_BY_PROVIDER_REASON,
   RUN_STOPPED_BY_USER_REASON,
   UPDATE_CLOSED_REQUEST_NOTICE,
@@ -71,6 +72,13 @@ export function systemNoticeLabel(message: string, resolve: M = mSource): string
     );
   }
   if (message === RESTART_CUT_NOTICE) return resolve(msg("Fox restarted while this was running."));
+  if (message === RESTART_UNKNOWN_SEND_NOTICE) {
+    return resolve(
+      msg(
+        "Fox restarted while it sent this. The agent may have started the work. Check before you send it again.",
+      ),
+    );
+  }
   if (message === RESTART_LIMIT_NOTICE) {
     return resolve(
       msg(

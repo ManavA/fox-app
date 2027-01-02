@@ -8826,6 +8826,7 @@
   "09a0aa7f2856292b": ["Une fois l’enregistrement arrêté, ", ["environment"], " l’envoie à OpenRouter. OpenRouter choisit qui exécute votre modèle. Fox demande une conservation nulle des données ; votre compte OpenRouter peut autoriser une conservation à des fins de sécurité."],
   "4a6c409cea3fd8b4": "Git a besoin d’un nom et d’une adresse e-mail pour vos commits. Dans un terminal, exécutez git config --global user.name \"Votre nom\" et git config --global user.email \"you@example.com\", puis refaites le commit.",
   "8ca53b41d5b2fd34": ["Le service de l'agent ne répond pas. Fox réessaie dans ", ["minutes"], " min (", ["attempt"], " sur ", ["attempts"], ")."],
+  "6f06d2556893a1ac": "Fox a redémarré pendant l’envoi. L’agent a peut-être déjà commencé le travail. Vérifiez avant de renvoyer.",
   "ffcf71846295f308": "Fox a dû se mettre à jour. Le chat continue.",
   "0f36f7974f1c1240": "L’agent a terminé",
   "6b28d1cd916feee6": "Les deux agents ont terminé",

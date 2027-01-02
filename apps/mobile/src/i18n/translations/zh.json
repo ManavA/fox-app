@@ -7841,6 +7841,7 @@
   "09a0aa7f2856292b": ["停止录音后，", ["environment"], " 会将录音发送至 OpenRouter。OpenRouter 决定由谁运行模型。Fox 会请求不保留数据；你的 OpenRouter 账户可能允许出于安全目的保留数据。"],
   "4a6c409cea3fd8b4": "Git 需要姓名和邮箱才能提交。请在终端中运行 git config --global user.name \"你的名字\" 和 git config --global user.email \"you@example.com\"，然后重新提交。",
   "8ca53b41d5b2fd34": ["智能体的服务没有响应。Fox 将在 ", ["minutes"], " 分钟后重试（第 ", ["attempt"], " 次，共 ", ["attempts"], " 次）。"],
+  "6f06d2556893a1ac": "Fox 在发送时重新启动了。智能体可能已经开始工作。再次发送前请先检查。",
   "ffcf71846295f308": "Fox 必须更新。聊天会继续。",
   "0f36f7974f1c1240": "智能体已完成",
   "6b28d1cd916feee6": "两个智能体都已完成",

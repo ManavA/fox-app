@@ -56,6 +56,7 @@ import {
   type OrchestrationV2Run,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2RuntimeRequest,
+  RESTART_UNKNOWN_SEND_NOTICE,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
@@ -5406,14 +5407,14 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
     }),
   );
 
-  it.effect.each(["startup"] as const)(
-    "sends a delegated task's prompt again after a %s cut it before the provider accepted it",
-    (trigger) =>
+  it.effect.each(["not sent", "on its way"] as const)(
+    "a restart sends a delegated task's prompt again only if it never went out: %s",
+    (prompt) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
         const outbox = yield* EffectOutbox.EffectOutboxV2;
-        const parentThreadId = ThreadId.make(`delegate-resend-${trigger}`);
+        const parentThreadId = ThreadId.make(`delegate-resend-${prompt.replaceAll(" ", "-")}`);
         yield* orchestrator.dispatch({
           type: "thread.create",
           createdBy: "user",
@@ -5508,7 +5509,36 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
             [{ type: "provider-turn.start", runId: run.id }],
           );
         });
-        yield* recovery.reconcile(trigger);
+        if (prompt === "on its way") {
+          yield* (yield* EventSink.EventSinkV2).write({
+            events: [
+              {
+                id: EventId.make(`${threadId}:offered`),
+                type: "run-attempt.updated",
+                threadId,
+                runId: run.id,
+                nodeId: rootNode.id,
+                occurredAt: startedAt,
+                payload: { ...attempt, status: "running", startedAt, promptOffered: true },
+              },
+            ],
+          });
+          yield* recovery.reconcile("startup");
+          const child = yield* orchestrator.getThreadProjection(threadId);
+          assert.equal(child.runs[0]?.status, "cancelled");
+          assert.isTrue(
+            child.turnItems.some(
+              (item) =>
+                item.type === "system_notice" && item.message === RESTART_UNKNOWN_SEND_NOTICE,
+            ),
+          );
+          const starts = yield* outbox.listByCommandId(
+            CommandId.make(`command:restart-resend:${run.id}`),
+          );
+          assert.deepEqual(starts, []);
+          return;
+        }
+        yield* recovery.reconcile("startup");
         yield* expectResent;
         // The server stops again before the worker sent the prompt.
         yield* TestClock.adjust("1 second");

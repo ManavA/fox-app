@@ -87,7 +87,7 @@ export const startServer = (home: string, port: number, more: Record<string, str
         server.kill(signal);
         return exited;
       };
-      return { stop };
+      return { stop, exited, pid: server.pid! };
     }),
     ({ stop }) => Effect.promise(() => stop("SIGKILL")),
   );

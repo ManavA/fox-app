@@ -8803,6 +8803,7 @@
   "09a0aa7f2856292b": ["Depois que você parar, ", ["environment"], " envia a gravação para o OpenRouter. O OpenRouter escolhe quem executa seu modelo. O Fox solicita retenção zero de dados; sua conta do OpenRouter pode permitir retenção por segurança."],
   "4a6c409cea3fd8b4": "O Git precisa de um nome e um e-mail para seus commits. Em um terminal, execute git config --global user.name \"Seu nome\" e git config --global user.email \"you@example.com\" e faça o commit novamente.",
   "8ca53b41d5b2fd34": ["O serviço do agente não responde. O Fox tenta de novo em ", ["minutes"], " min (", ["attempt"], " de ", ["attempts"], ")."],
+  "6f06d2556893a1ac": "O Fox reiniciou enquanto enviava isto. O agente pode já ter começado o trabalho. Verifique antes de enviar de novo.",
   "ffcf71846295f308": "O Fox precisou ser atualizado. A conversa continua.",
   "0f36f7974f1c1240": "O agente terminou",
   "6b28d1cd916feee6": "Os dois agentes terminaram",

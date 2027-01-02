@@ -830,6 +830,9 @@ export const RUN_STOPPED_BY_PROVIDER_REASON = "Stopped by the provider";
 
 /** The notice of a run that offers to go on after a restart. Clients show these translated. */
 export const RESTART_CUT_NOTICE = "Fox restarted while this was running.";
+/** The same when the restart came between the send and its record. Fox does not send it again. */
+export const RESTART_UNKNOWN_SEND_NOTICE =
+  "Fox restarted while it sent this. The agent may have started the work. Check before you send it again.";
 /** Minutes before each try after a failure of the agent's service. */
 export const OUTAGE_RETRY_MINUTES = [1, 3, 10, 30, 60] as const;
 /** Clients show this translated. */
@@ -1227,6 +1230,8 @@ export const OrchestrationV2RunAttempt = Schema.Struct({
   ]),
   startedAt: Schema.NullOr(Schema.DateTimeUtc),
   completedAt: Schema.NullOr(Schema.DateTimeUtc),
+  /** Set right before the prompt goes out. Without a provider turn it is unknown if it arrived. */
+  promptOffered: Schema.optional(Schema.Literal(true)),
   /** The thread's modes when this attempt's turn started. A later change reaches only the next turn. */
   startedModes: Schema.optional(
     Schema.Struct({ runtimeMode: RuntimeMode, interactionMode: ProviderInteractionMode }),

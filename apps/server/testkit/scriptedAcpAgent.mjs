@@ -14,6 +14,8 @@ if (command !== "acp") {
 
 const logFile = NodePath.join(import.meta.dirname, "prompts");
 const releaseFile = NodePath.join(import.meta.dirname, "release");
+// Holds the process id of a server that must die as the next prompt arrives.
+const killFile = NodePath.join(import.meta.dirname, "kill");
 const send = (message) =>
   process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
 let sessions = 0;
@@ -39,6 +41,11 @@ NodeReadline.createInterface({ input: process.stdin }).on("line", (line) => {
     const text = params.prompt.map((block) => block.text ?? "").join("");
     const { sessionId } = params;
     NodeFS.appendFileSync(logFile, `${JSON.stringify(text)}\n`);
+    if (NodeFS.existsSync(killFile)) {
+      process.kill(Number(NodeFS.readFileSync(killFile, "utf8")), "SIGKILL");
+      NodeFS.rmSync(killFile);
+      return;
+    }
     const finish = () => {
       send({
         method: "session/update",
