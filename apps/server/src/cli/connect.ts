@@ -393,7 +393,7 @@ export const waitForReachability = Effect.fn("cloud.cli.wait_for_reachability")(
   yield* Console.error(
     formatAlertBox(
       last === null
-        ? "✕ Could not check Fox Connect\n  The T3 server on this machine did not answer.\n  Fix: run `fox-app service status`, then `fox-app connect status`."
+        ? "✕ Could not check Fox Connect\n  The Fox server on this machine did not answer.\n  Fix: run `fox-app service status`, then `fox-app connect status`."
         : formatReachabilityFailure(last),
     ),
   );

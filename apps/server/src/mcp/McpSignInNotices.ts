@@ -35,7 +35,7 @@ const make = Effect.gen(function* () {
         title: requested ? `Sign in to ${server}` : `MCP server ${server} needs a sign-in`,
         message: requested
           ? `Sign in to ${server} to finish setting it up.`
-          : `Sign in to ${server} in T3 Code for the agent to use it.`,
+          : `Sign in to ${server} in Fox for the agent to use it.`,
         mcpSignIn: requested ? { server, requested: true } : { server },
       });
     },

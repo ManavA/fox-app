@@ -111,6 +111,7 @@ function makeExecutorLayer(input: {
       CheckpointRollbackService.CheckpointRollbackServiceV2,
       CheckpointRollbackService.CheckpointRollbackServiceV2.of({
         execute: input.rollback ?? (() => Effect.void),
+        undoFiles: () => Effect.void,
       }),
     ),
   );
