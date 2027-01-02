@@ -48,6 +48,18 @@ const LeftOut = Schema.fromJsonString(Schema.Struct(CommitsLeftOut));
 const encodeLeftOut = Schema.encodeEffect(LeftOut);
 const decodeLeftOut = Schema.decodeEffect(LeftOut);
 
+/** Files that by their name hold keys, without the samples people share on purpose. */
+const holdsSecrets = (file: string) => {
+  const name = file.slice(file.lastIndexOf("/") + 1);
+  return (
+    /^(?:\.env(?:\..+)?|.+\.env|id_(?:rsa|dsa|ecdsa|ed25519)|.+\.(?:pem|p12|pfx|jks|keystore))$/i.test(
+      name,
+    ) && !/\b(?:example|sample|template|dist|defaults?)\b/i.test(name)
+  );
+};
+const leftOutSecrets = (files: ReadonlyArray<string>) =>
+  `Fox left out new files that can hold secrets: ${files.join(", ")}. Name one in \`paths\` to commit it.`;
+
 const refuse = (message: string) => new WorktreeMcpFailure({ code: "invalid_request", message });
 const failed = (prefix: string) =>
   Effect.mapError(
@@ -220,6 +232,23 @@ const make = Effect.gen(function* () {
       Effect.map((chosen) => (chosen.includes("") ? undefined : chosen)),
     );
 
+  const names = (workTree: string, args: ReadonlyArray<string>) =>
+    read(workTree, [...args, "-z"]).pipe(Effect.map((list) => list.split("\0").filter(Boolean)));
+  const untracked = (workTree: string) =>
+    names(workTree, ["ls-files", "--others", "--exclude-standard"]);
+  const newSecretFiles = (workTree: string) =>
+    Effect.zipWith(
+      untracked(workTree),
+      names(workTree, ["diff", "--cached", "--name-only", "--no-renames", "--diff-filter=A"]),
+      (loose, staged) => [...new Set([...loose, ...staged])].filter(holdsSecrets).toSorted(),
+    );
+  const changedFiles = (workTree: string) =>
+    Effect.zipWith(
+      untracked(workTree),
+      names(workTree, ["diff", "--name-only", "--no-renames", "HEAD"]),
+      (loose, tracked) => [...new Set([...loose, ...tracked])],
+    );
+
   /** Which hooks of the repository a commit would run. */
   const commitHooks = Effect.fnUntraced(function* (workTree: string) {
     const folder = path.resolve(
@@ -329,9 +358,20 @@ const make = Effect.gen(function* () {
           !runsHooks &&
           (yield* read(workTree, ["config", "--type=bool", "commit.gpgSign"])).trim() === "true";
         const [subject = "", ...body] = input.message.split("\n");
+        const secrets = filePaths === undefined ? yield* newSecretFiles(workTree) : [];
+        const stagedPaths =
+          secrets.length === 0
+            ? filePaths
+            : (yield* changedFiles(workTree)).filter((file) => !secrets.includes(file));
+        if (stagedPaths?.length === 0) {
+          return yield* refuse(`There is nothing to commit. ${leftOutSecrets(secrets)}`);
+        }
         const { commitSha } = yield* git.commit(workTree, subject.trimEnd(), body.join("\n"), {
           expectedBranch: branch,
-          stage: { unverified: true, ...(filePaths === undefined ? {} : { filePaths }) },
+          stage: {
+            unverified: true,
+            ...(stagedPaths === undefined ? {} : { filePaths: stagedPaths }),
+          },
           timeoutMs: COMMIT_TIMEOUT_MS,
           unsigned: !runsHooks,
         });
@@ -357,7 +397,7 @@ const make = Effect.gen(function* () {
           files: files.length,
           fileNames: files.slice(0, MAX_FILE_NAMES),
         };
-        return { result, leftOut };
+        return { result, leftOut, secrets };
       }).pipe(
         Effect.provideService(BoundRepository, repository),
         Effect.provideService(GitVcsDriver.RepositoryHooks, { _tag: runsHooks ? "all" : "none" }),
@@ -375,8 +415,9 @@ const make = Effect.gen(function* () {
         Effect.tap(() =>
           statuses.refreshLocalStatus(worktreePath).pipe(Effect.ignore({ log: true })),
         ),
-        Effect.map(({ result, leftOut }) => {
+        Effect.map(({ result, leftOut, secrets }) => {
           const notes = [
+            ...(secrets.length === 0 ? [] : [leftOutSecrets(secrets)]),
             ...(leftOut.hooksNotRun === undefined
               ? []
               : [

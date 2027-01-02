@@ -505,6 +505,31 @@ describe("t3_worktree_commit", () => {
     ),
   );
 
+  it.live("leaves a new .env out until it is named, and commits changes to a tracked one", () =>
+    handoffFrom(workerModes, ({ handoff, commit, run }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { worktreePath } = yield* handoff;
+        yield* fs.makeDirectory(`${worktreePath}/web`);
+        yield* fs.writeFileString(`${worktreePath}/web/.env.local`, "TOKEN=1\n");
+        yield* fs.writeFileString(`${worktreePath}/web/.env.example`, "TOKEN=\n");
+        yield* fs.writeFileString(`${worktreePath}/.env`, "TOKEN=1\n");
+        yield* run(worktreePath, "add", ".env");
+
+        const first = yield* commit({ message: "Everything" });
+        assert.deepEqual(first.fileNames, ["web/.env.example"]);
+        assert.include(first.note, ".env, web/.env.local");
+        assert.include((yield* commit({ message: "Again" })).message, "web/.env.local");
+
+        assert.deepEqual((yield* commit({ message: "Named", paths: [".env"] })).fileNames, [
+          ".env",
+        ]);
+        yield* fs.writeFileString(`${worktreePath}/.env`, "TOKEN=2\n");
+        assert.deepEqual((yield* commit({ message: "Tracked" })).fileNames, [".env"]);
+      }),
+    ),
+  );
+
   it.live.each([
     { modes: workerModes, runs: false },
     { modes: fullAccess, runs: true },
