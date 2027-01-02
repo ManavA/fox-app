@@ -1,14 +1,16 @@
 //! Shows the permission card and keeps it beside System Settings.
 mod layers;
+mod overview;
 mod read;
 mod view;
 
 use super::{Listed, listed, on_screen};
-use crate::card::flow::{Do, Event, Flow, Look, Picker};
-use crate::card::place::{self, Display, Side};
+use crate::card::flow::{Do, Event, Flow, Line, Look, Picker};
+use crate::card::place::{self, Display, Place, Side};
+use crate::card::sheet::{Sheet, Sheets, is_sheet};
 use crate::card::{Message, Setup, Source};
 use crate::model::{Point, Rect};
-use layers::{Dark, Ghost};
+use layers::{Dark, Ghost, Pointer};
 use objc2::rc::Retained;
 use objc2::{AllocAnyThread, MainThreadMarker, sel};
 use objc2_app_kit::{
@@ -42,6 +44,10 @@ const SEARCH: Duration = Duration::from_secs(6);
 const GLIDE: Duration = Duration::from_millis(300);
 /// macOS moves windows itself after a display comes or goes.
 const DISPLAYS_SETTLE: Duration = Duration::from_secs(2);
+/// By then an opened System Settings shows its page.
+const PAGE_SETTLES: Duration = Duration::from_millis(600);
+/// Between two looks at the overview.
+const LOOK_AGAIN: Duration = Duration::from_millis(500);
 /// Two equal readings this far apart: the window has finished opening.
 const STILL: Duration = Duration::from_millis(90);
 const PICKER_LAYER: i64 = 8;
@@ -49,6 +55,7 @@ const PICKER_LAYER: i64 = 8;
 pub enum In {
     Message(Message),
     Read(Answers),
+    Page(overview::Seen),
     /// The desktop app went away.
     Gone,
 }
@@ -75,6 +82,7 @@ pub struct Card {
     image: Retained<NSImage>,
     dark: Dark,
     ghost: Ghost,
+    pointer: Pointer,
     inbox: Receiver<In>,
     signals: Arc<Signals>,
     link: Option<Retained<CADisplayLink>>,
@@ -87,6 +95,9 @@ pub struct Card {
     /// System Settings was told to quit, and this page opens after that.
     anew: Option<Instant>,
     page: Option<usize>,
+    page_opened: Option<Instant>,
+    overview: overview::Overview,
+    sheets: Sheets,
     /// The fewest windows that System Settings had.
     windows: Option<usize>,
     /// What the desktop app knows of `Flow::missing`.
@@ -100,6 +111,8 @@ pub struct Card {
     glide: Option<Glide>,
     drawn: Option<(Look, Option<Side>, Vec<bool>, Option<String>)>,
     over_list: bool,
+    /// The way was shown once for this page. The compact card shows it no more.
+    flown: bool,
     /// The flight starts again only when both windows have been still for a moment.
     moved_at: Instant,
 }
@@ -127,6 +140,15 @@ fn emit(value: &serde_json::Value) {
 fn end(event: &str, done: bool) -> ! {
     emit(&json!({ "event": event, "done": done }));
     std::process::exit(0);
+}
+
+fn finish(close_settings: bool) -> ! {
+    if close_settings {
+        for app in settings_apps() {
+            app.terminate();
+        }
+    }
+    end("end", true);
 }
 
 /// AppKit counts from the bottom of the first display.
@@ -244,14 +266,8 @@ impl Card {
                 (id.to_owned(), true)
             }
             Some(Do::AskSystem(id)) => (id.to_owned(), false),
-            Some(Do::End { close_settings }) => {
-                if close_settings {
-                    for app in settings_apps() {
-                        app.terminate();
-                    }
-                }
-                end("end", true);
-            }
+            Some(Do::End { close_settings }) => finish(close_settings),
+            Some(Do::GiveUp) => end("end", false),
         };
         if let Event::Grant(id) | Event::Anew(id) = event {
             emit(&json!({ "event": "focus", "id": id }));
@@ -314,6 +330,53 @@ impl Card {
             NSWorkspace::sharedWorkspace().openURL(&url);
         }
         self.search_until = Instant::now() + SEARCH;
+        self.page_opened = Some(Instant::now());
+        self.overview.forget();
+        self.flown = false;
+    }
+
+    /// Looks whether the page is open, or only the overview that leads to it, and where its + is.
+    fn check_page(&mut self) {
+        let (None, Some(target), Some(opened)) = (self.anew, &self.target, self.page_opened) else {
+            return;
+        };
+        let line = self.flow.look(self.now()).line;
+        if opened.elapsed() < PAGE_SETTLES
+            || !matches!(line, Some(Line::Choose | Line::Plus))
+            || self.overview.looked_since(LOOK_AGAIN)
+        {
+            return;
+        }
+        let Some(window) = read_window(target.window) else {
+            return;
+        };
+        if line == Some(Line::Plus) {
+            self.overview.look_for_plus(window.pid);
+            return;
+        }
+        let id = self.flow.led().map(|row| row.id.clone());
+        let Some(row) = self
+            .setup
+            .rows
+            .iter()
+            .find(|row| Some(&row.id) == id.as_ref())
+        else {
+            return;
+        };
+        if row.titles.contains(&window.title) {
+            self.event(Event::Confirmed);
+            return;
+        }
+        let asked = on_screen().iter().any(|window| is_question(&window.owner));
+        let active = settings_apps().iter().any(|app| app.isActive());
+        self.overview
+            .look(window.pid, row.titles.clone(), active && !asked);
+    }
+
+    fn saw_page(&mut self, seen: overview::Seen) {
+        if self.overview.take(seen) && self.flow.look(self.now()).line == Some(Line::Choose) {
+            self.event(Event::Confirmed);
+        }
     }
 
     fn receive(&mut self) {
@@ -322,6 +385,11 @@ impl Card {
                 In::Gone => std::process::exit(0),
                 In::Message(Message::Start { id, anew: false }) => self.event(Event::Grant(&id)),
                 In::Message(Message::Start { id, anew: true }) => self.event(Event::Anew(&id)),
+                In::Message(Message::Finish) => {
+                    if let Do::End { close_settings } = self.flow.finish() {
+                        finish(close_settings);
+                    }
+                }
                 In::Message(Message::Focus { id }) => self.flow.focus(Some(id)),
                 In::Message(Message::State {
                     id,
@@ -333,7 +401,9 @@ impl Card {
                     }
                     self.event(Event::Read { id: &id, granted });
                 }
+                In::Page(seen) => self.saw_page(seen),
                 In::Read(answers) => {
+                    self.overview.allowed = answers.accessibility;
                     let rows: Vec<_> = self
                         .setup
                         .rows
@@ -373,6 +443,9 @@ impl Card {
         if self.ticks.is_multiple_of(8) && self.happens() {
             self.event(Event::Active);
         }
+        if self.ticks.is_multiple_of(8) {
+            self.check_page();
+        }
         let missing = self.flow.missing(self.now()).map(str::to_owned);
         if missing != self.missing {
             emit(&json!({ "event": "missing", "id": missing }));
@@ -403,6 +476,7 @@ impl Card {
             link.setPaused(self.glide.is_none() && !is_button_down());
         }
         self.show_flight();
+        self.show_pointer();
     }
 
     fn search(&mut self) {
@@ -466,12 +540,25 @@ impl Card {
             .map(|window| window.rect)
             .collect();
         target.covered = place::is_covered(target.rect, &above);
+        let sheet = windows
+            .iter()
+            .take_while(|window| window.number != target.window)
+            .find(|window| {
+                target.picker.is_none()
+                    && pids.contains(&window.pid)
+                    && (0..=3).contains(&window.layer)
+                    && window.alpha > 0.05
+                    && is_sheet(window.rect, target.rect)
+            })
+            .map(|window| (window.number, window.rect));
         let picker = match (self.needs_picker, target.picker) {
             (false, _) => Picker::NotNeeded,
             (true, None) => Picker::Closed,
             (true, Some(_)) => Picker::Open,
         };
         self.event(Event::Picker(picker));
+        let sheet = self.sheets.see(self.opened.elapsed(), sheet);
+        self.event(Event::Sheet(sheet));
     }
 
     fn top_left(&self) -> Point {
@@ -504,6 +591,7 @@ impl Card {
                 Some(window) => {
                     if target.rect != window.rect {
                         target.rect = window.rect;
+                        self.overview.moved();
                         self.moved_at = Instant::now();
                     }
                     let covered = target.covered || !window.shown;
@@ -515,6 +603,8 @@ impl Card {
                 None => {
                     self.target = None;
                     self.event(Event::Picker(Picker::NotNeeded));
+                    self.sheets = Sheets::default();
+                    self.event(Event::Sheet(Sheet::None));
                     self.event(Event::Settings {
                         open: false,
                         covered: false,
@@ -560,15 +650,35 @@ impl Card {
         Some(target.picker.unwrap_or_else(|| place::pane(target.rect)))
     }
 
+    fn place_at(&self, settings: Rect) -> Option<Place> {
+        let size = (self.size.width, self.size.height);
+        let below = self
+            .setup
+            .compact
+            .then(|| place::below(settings, size, &self.displays))
+            .flatten();
+        below.map_or_else(
+            || {
+                let beside = if self.setup.compact {
+                    place::beside_foot
+                } else {
+                    place::beside
+                };
+                beside(settings, size, &self.displays, self.side)
+            },
+            |at| {
+                Some(Place {
+                    at,
+                    side: self.side.unwrap_or(Side::Right),
+                })
+            },
+        )
+    }
+
     fn place(&mut self) {
         let follows = self.flow.look(self.now()).follows;
         if let (true, Some(target)) = (follows, &self.target)
-            && let Some(place) = place::beside(
-                target.rect,
-                (self.size.width, self.size.height),
-                &self.displays,
-                self.side,
-            )
+            && let Some(place) = self.place_at(target.rect)
         {
             self.side = Some(place.side);
             let goal = self.glide.as_ref().map_or(self.at, |glide| Some(glide.to));
@@ -619,9 +729,43 @@ impl Card {
         self.at = Some(at);
     }
 
+    fn show_pointer(&mut self) {
+        const REST: Duration = Duration::from_millis(250);
+        let look = self.flow.look(self.now());
+        let wanted = self.setup.compact
+            && look.shown
+            && matches!(look.line, Some(Line::Plus | Line::Choose))
+            && self.glide.is_none()
+            && !is_button_down()
+            && self.moved_at.elapsed() >= REST;
+        let goal = self.target.as_ref().and_then(|target| {
+            if target.picker.is_some() {
+                None
+            } else if look.line == Some(Line::Choose) {
+                self.overview.row_in(target.rect)
+            } else {
+                self.overview.plus_in(target.rect)
+            }
+        });
+        match (goal, self.at) {
+            (Some(goal), Some(at)) if wanted => {
+                let card = Rect {
+                    x: at.x,
+                    y: at.y,
+                    width: self.size.width,
+                    height: self.size.height,
+                };
+                self.pointer.show(self.main, card, goal);
+            }
+            _ => self.pointer.hide(),
+        }
+    }
+
     fn show_flight(&mut self) {
         const REST: Duration = Duration::from_millis(400);
+        self.flown |= self.ghost.has_arrived();
         let wanted = self.flow.look(self.now()).flight
+            && !(self.setup.compact && self.flown)
             && self.glide.is_none()
             && self.moved_at.elapsed() >= REST
             && !NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
@@ -643,6 +787,7 @@ impl Card {
         self.over_list = false;
         self.event(Event::PickedUp);
         self.ghost.hide();
+        self.pointer.hide();
         self.draw();
     }
 
@@ -708,6 +853,7 @@ pub fn run(main: MainThreadMarker) {
     let (send, inbox) = channel();
     let signals = Arc::new(Signals::default());
     read::start(signals.clone(), send.clone());
+    let overview = overview::Overview::new(send.clone());
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines() {
             let Ok(line) = line else { break };
@@ -738,6 +884,7 @@ pub fn run(main: MainThreadMarker) {
         image,
         dark: Dark::default(),
         ghost: Ghost::default(),
+        pointer: Pointer::default(),
         inbox,
         signals,
         link: None,
@@ -748,6 +895,9 @@ pub fn run(main: MainThreadMarker) {
         needs_picker,
         anew: None,
         page: None,
+        page_opened: None,
+        overview,
+        sheets: Sheets::default(),
         windows: None,
         missing: None,
         displays: displays(main),
@@ -758,6 +908,7 @@ pub fn run(main: MainThreadMarker) {
         glide: None,
         drawn: None,
         over_list: false,
+        flown: false,
         moved_at: now,
     };
     let look = card.flow.look(Duration::ZERO);

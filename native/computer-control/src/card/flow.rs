@@ -1,4 +1,5 @@
 //! What the permission card does and shows, apart from drawing. Times count from its opening.
+use super::sheet::Sheet;
 use std::time::Duration;
 
 /// Long enough to see the last row turn green.
@@ -7,6 +8,8 @@ const SHOW_LAST: Duration = Duration::from_millis(700);
 const OFFER_RESTART: Duration = Duration::from_secs(25);
 /// With nothing done on the page. macOS lets the person read and confirm several points.
 const MISSING: Duration = Duration::from_secs(90);
+/// System Settings may be gone for a moment while it changes its page.
+const SETTINGS_GONE: Duration = Duration::from_millis(1_500);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Way {
@@ -31,6 +34,10 @@ pub struct Row {
     pub listed: bool,
     /// Allowed for some apps only.
     pub part: bool,
+    /// Its address opens only the overview, where the person chooses its row.
+    pub chooses: bool,
+    /// macOS asks in a sheet whether the app may pass its protections.
+    pub guarded: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +45,8 @@ pub enum Event<'a> {
     Grant(&'a str),
     /// The person agreed that System Settings may quit for this.
     Anew(&'a str),
+    /// The page itself is open, and not only the overview that leads to it.
+    Confirmed,
     /// The person does something in System Settings, or macOS asks them something.
     Active,
     Read {
@@ -55,6 +64,7 @@ pub enum Event<'a> {
         covered: bool,
     },
     Picker(Picker),
+    Sheet(Sheet),
     PickedUp,
     Dropped {
         taken: bool,
@@ -81,14 +91,20 @@ pub enum Do<'a> {
     End {
         close_settings: bool,
     },
+    /// The person closed System Settings, and this card has no buttons to open it again.
+    GiveUp,
 }
 
 /// The one highlighted line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Line {
+    /// Choose the page in the overview.
+    Choose,
     Drag,
     /// Press + below the list, which opens the picker.
     Plus,
+    /// The sheet that asks whether the app may pass the protections.
+    Bypass,
     /// The picker has the app and waits for its button.
     Add,
     /// The icon is in the list. macOS may ask for a password, or want the switch.
@@ -120,6 +136,7 @@ pub struct Flow {
     settings: bool,
     covered: bool,
     picker: Picker,
+    sheet: Sheet,
     /// System Settings was closed when the card first opened a page.
     opened_settings: bool,
     dragging: bool,
@@ -131,6 +148,11 @@ pub struct Flow {
     ended: bool,
     /// Its lists take no icons, so the way begins with + before System Settings is open.
     plus_first: bool,
+    /// The card ends when the person closes the page that it opened.
+    needs_settings: bool,
+    page_seen: bool,
+    settings_gone: Option<Duration>,
+    confirmed: bool,
 }
 
 impl Flow {
@@ -142,6 +164,7 @@ impl Flow {
             settings: false,
             covered: false,
             picker: Picker::NotNeeded,
+            sheet: Sheet::None,
             opened_settings: false,
             dragging: false,
             dropped: None,
@@ -150,11 +173,27 @@ impl Flow {
             all_since: None,
             ended: false,
             plus_first: false,
+            needs_settings: false,
+            page_seen: false,
+            settings_gone: None,
+            confirmed: false,
         }
     }
 
     pub fn starts_with_plus(&mut self) {
         self.plus_first = true;
+    }
+
+    pub fn ends_with_settings(&mut self) {
+        self.needs_settings = true;
+    }
+
+    /// The desktop app knows that nothing is left to do.
+    pub fn finish(&mut self) -> Do<'_> {
+        self.ended = true;
+        Do::End {
+            close_settings: self.opened_settings && self.settings,
+        }
     }
 
     pub fn focus(&mut self, id: Option<String>) {
@@ -213,8 +252,11 @@ impl Flow {
                 self.active = Some(index);
                 self.dropped = None;
                 self.waits = Some(now);
+                self.page_seen = false;
+                self.settings_gone = None;
                 // A person who asks for the next page wants the card there.
                 self.moved = false;
+                self.confirmed = false;
                 let row = &self.rows[index];
                 if row.way == Way::Question && !row.refused {
                     return Some(Do::AskSystem(&row.id));
@@ -249,14 +291,31 @@ impl Flow {
             }
             Event::Settings { open, covered } => {
                 self.settings = open;
+                self.page_seen |= open && self.active.is_some();
+                self.settings_gone = if open || !self.page_seen {
+                    None
+                } else {
+                    self.settings_gone.or(Some(now))
+                };
                 self.covered = covered;
             }
+            Event::Confirmed => self.confirmed = true,
             Event::Active => self.waits = self.waits.and(Some(now)),
             Event::Picker(picker) => {
                 if self.picker == Picker::Open {
                     self.waits = self.waits.and(Some(now));
                 }
+                // Only the page itself has the + that opens it.
+                self.confirmed |= picker == Picker::Open;
                 self.picker = picker;
+            }
+            Event::Sheet(sheet) => {
+                // It comes only from the page itself.
+                self.confirmed |= sheet != Sheet::None && self.active.is_some();
+                if sheet != self.sheet {
+                    self.waits = self.waits.and(Some(now));
+                }
+                self.sheet = sheet;
             }
             Event::PickedUp => self.dragging = true,
             Event::Dropped { taken } => {
@@ -271,6 +330,20 @@ impl Flow {
             }
             Event::MovedByPerson => self.moved = true,
             Event::Tick => {
+                if self.needs_settings
+                    && !self.ended
+                    && !self.dragging
+                    // macOS asks some questions itself. They need no page.
+                    && self
+                        .open()
+                        .is_some_and(|row| row.way == Way::List || row.refused)
+                    && self
+                        .settings_gone
+                        .is_some_and(|since| now.saturating_sub(since) >= SETTINGS_GONE)
+                {
+                    self.ended = true;
+                    return Some(Do::GiveUp);
+                }
                 if !self.ended
                     && self
                         .all_since
@@ -296,10 +369,13 @@ impl Flow {
             Some(row) if row.way == Way::Question && row.refused => Some(Line::Switch),
             Some(row) if row.way == Way::Question => Some(Line::Answer),
             Some(row) if row.part => Some(Line::Part),
+            Some(row) if row.guarded && self.sheet == Sheet::First => Some(Line::Bypass),
+            Some(row) if row.guarded && self.sheet == Sheet::Later => Some(Line::Confirm),
             Some(_) if self.missing(now).is_some() => Some(Line::Missing),
             Some(_) if self.dropped.is_some() && self.picker == Picker::Open => Some(Line::Add),
             Some(_) if self.dropped.is_some() => Some(Line::Confirm),
             Some(row) if row.listed && self.picker != Picker::Open => Some(Line::Switch),
+            Some(row) if row.chooses && !self.confirmed => Some(Line::Choose),
             Some(_) if self.settings && self.picker == Picker::Closed => Some(Line::Plus),
             _ if self.plus_first && self.picker != Picker::Open => list_left.then_some(Line::Plus),
             _ => list_left.then_some(Line::Drag),
@@ -345,6 +421,8 @@ mod tests {
                     tried: false,
                     listed: false,
                     part: false,
+                    chooses: *id == "disk",
+                    guarded: *id != "screen",
                 })
                 .collect(),
         )
@@ -389,6 +467,28 @@ mod tests {
 
     fn read(id: &str, granted: bool) -> Event<'_> {
         Event::Read { id, granted }
+    }
+
+    #[test]
+    fn a_page_behind_the_overview_begins_with_its_row() {
+        let mut card = flow(&[("disk", Way::List), ("screen", Way::List)]);
+        card.starts_with_plus();
+        card.on(ms(0), Event::Grant("disk"));
+        card.on(ms(1), BESIDE);
+        card.on(ms(2), Event::Picker(Picker::Closed));
+        assert_eq!(card.look(ms(3)).line, Some(Line::Choose));
+        card.on(ms(4), Event::Confirmed);
+        assert_eq!(card.look(ms(5)).line, Some(Line::Plus));
+
+        // Asked for anew, it is the overview again. Nobody has to tell that the + was there.
+        card.on(ms(6), Event::Grant("disk"));
+        assert_eq!(card.look(ms(7)).line, Some(Line::Choose));
+        card.on(ms(8), Event::Picker(Picker::Open));
+        card.on(ms(9), Event::Picker(Picker::Closed));
+        assert_eq!(card.look(ms(10)).line, Some(Line::Plus));
+
+        card.on(ms(11), Event::Grant("screen"));
+        assert_eq!(card.look(ms(12)).line, Some(Line::Plus));
     }
 
     #[test]
@@ -539,6 +639,34 @@ mod tests {
     }
 
     #[test]
+    fn says_only_what_the_sheet_over_the_page_needs() {
+        for id in ["accessibility", "disk"] {
+            let mut card = flow(&[(id, Way::List), ("screen", Way::List)]);
+            card.starts_with_plus();
+            card.on(ms(0), Event::Grant(id));
+            card.on(ms(1), BESIDE);
+            card.on(ms(2), Event::Picker(Picker::Closed));
+            card.on(ms(3), Event::Sheet(Sheet::First));
+            assert_eq!(card.look(ms(4)).line, Some(Line::Bypass));
+            card.on(ms(5), Event::Sheet(Sheet::Later));
+            assert_eq!(card.look(ms(6)).line, Some(Line::Confirm));
+            // Cancelled, the page is there again with its +.
+            card.on(ms(7), Event::Sheet(Sheet::None));
+            assert_eq!(card.look(ms(8)).line, Some(Line::Plus));
+            // After the chooser the same sheet comes.
+            card.on(ms(9), Event::Picker(Picker::Open));
+            card.on(ms(10), Event::Dropped { taken: true });
+            card.on(ms(11), Event::Picker(Picker::Closed));
+            card.on(ms(12), Event::Sheet(Sheet::First));
+            assert_eq!(card.look(ms(13)).line, Some(Line::Bypass));
+            card.on(ms(14), Event::Sheet(Sheet::None));
+            card.on(ms(15), Event::Grant("screen"));
+            card.on(ms(16), Event::Sheet(Sheet::First));
+            assert_eq!(card.look(ms(17)).line, Some(Line::Plus));
+        }
+    }
+
+    #[test]
     fn leads_through_the_picker_where_the_list_takes_no_icons() {
         let mut card = two();
         card.on(ms(0), Event::Grant("screen"));
@@ -556,6 +684,55 @@ mod tests {
     }
 
     #[test]
+    fn says_plus_from_the_start_where_the_list_takes_no_icons() {
+        let mut card = two();
+        card.starts_with_plus();
+        assert_eq!(card.look(ms(0)).line, Some(Line::Plus));
+        card.on(ms(0), Event::Grant("screen"));
+        assert_eq!(card.look(ms(0)).line, Some(Line::Plus));
+        card.on(ms(1), BESIDE);
+        card.on(ms(2), Event::Picker(Picker::Open));
+        assert_eq!(card.look(ms(2)).line, Some(Line::Drag));
+    }
+
+    #[test]
+    fn a_card_without_buttons_ends_when_the_person_closes_settings() {
+        let closed = Event::Settings {
+            open: false,
+            covered: false,
+        };
+        for compact in [true, false] {
+            let mut card = two();
+            if compact {
+                card.ends_with_settings();
+            }
+            card.on(ms(0), Event::Grant("accessibility"));
+            card.on(ms(10), closed);
+            assert_eq!(card.on(ms(9_000), Event::Tick), None);
+            card.on(ms(9_100), BESIDE);
+            card.on(ms(9_200), closed);
+            assert_eq!(card.on(ms(9_900), Event::Tick), None);
+            card.on(ms(10_000), BESIDE);
+            card.on(ms(11_000), closed);
+            card.on(ms(11_900), closed);
+            let end = card.on(ms(12_600), Event::Tick);
+            assert_eq!(end, compact.then_some(Do::GiveUp));
+            assert_eq!(card.on(ms(20_000), Event::Tick), None);
+        }
+    }
+
+    #[test]
+    fn finishing_closes_only_the_settings_it_opened() {
+        let mut card = two();
+        card.on(ms(0), Event::Grant("screen"));
+        card.on(ms(1), BESIDE);
+        let closes = Do::End {
+            close_settings: true,
+        };
+        assert_eq!(card.finish(), closes);
+    }
+
+    #[test]
     fn offers_a_restart_when_the_drop_does_not_count() {
         let mut card = two();
         card.on(ms(0), Event::Grant("screen"));
@@ -564,6 +741,33 @@ mod tests {
         assert!(card.look(ms(26_000)).offers_restart);
         card.on(ms(26_500), read("screen", true));
         assert!(!card.look(ms(26_500)).offers_restart);
+    }
+
+    #[test]
+    fn a_question_outlives_system_settings() {
+        let mut flow = flow(&[("notifications", Way::Question), ("screen", Way::List)]);
+        flow.ends_with_settings();
+        flow.on(ms(0), Event::Grant("notifications"));
+        flow.on(ms(10), BESIDE);
+        flow.on(
+            ms(20),
+            Event::Settings {
+                open: false,
+                covered: false,
+            },
+        );
+        assert_eq!(flow.on(ms(5_000), Event::Tick), None);
+        flow.on(
+            ms(5_100),
+            Event::Read {
+                id: "notifications",
+                granted: true,
+            },
+        );
+        assert_eq!(
+            flow.on(ms(5_200), Event::Grant("screen")),
+            Some(Do::OpenPage("screen"))
+        );
     }
 
     fn new_lists() -> Flow {
@@ -626,7 +830,12 @@ mod tests {
         );
         assert_eq!(card.missing(ms(171_001)), None);
         assert_eq!(card.look(ms(171_001)).line, Some(Line::Plus));
-        assert!(card.opened_settings);
+        assert_eq!(
+            card.finish(),
+            Do::End {
+                close_settings: true
+            }
+        );
     }
 
     #[test]

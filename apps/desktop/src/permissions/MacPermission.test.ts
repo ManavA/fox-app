@@ -42,8 +42,17 @@ it("tells the way of each list from macOS 27.3", () => {
       start: null,
     });
   const own = (id: string) => setup("27.3.1").rows.find((row) => row.id === id);
-  expect(own("accessibility")?.text?.plus).toContain("Override System Protections");
   expect(own("full-disk-access")?.text?.plus).toContain("Turn On Full Disk Access");
+  // Its address opens only the overview, and a sheet comes after the +.
+  expect(own("full-disk-access")).toMatchObject({
+    titles: ["Full Disk Access"],
+    path: "Privacy & Security > Full Disk Access",
+    text: { choose: expect.stringContaining("Open “Full Disk Access” in the list") },
+  });
+  expect(own("accessibility")?.text?.choose).toBeUndefined();
+  expect(own("accessibility")?.text?.plus).toContain("Recently Requested");
+  expect(own("accessibility")?.text?.bypass).toBe("Press “Override System Protections”");
+  expect(own("full-disk-access")?.text?.bypass).toBe("Press “Bypass System Protections”");
   for (const id of ["accessibility", "full-disk-access"]) {
     expect(Object.values(own(id)?.text ?? {}).join()).not.toContain("switch");
     expect(own(id)?.listed).toBeUndefined();

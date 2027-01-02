@@ -15,9 +15,10 @@ use objc2_foundation::{NSArray, NSNumber, NSRect, NSString, ns_string};
 use objc2_quartz_core::{
     CAAnimation, CAAnimationGroup, CABasicAnimation, CAKeyframeAnimation, CALayer, CAMediaTiming,
     CAMediaTimingFunction, CAShapeLayer, CATransaction, kCAFillModeBoth, kCAFillRuleEvenOdd,
-    kCAMediaTimingFunctionEaseInEaseOut,
+    kCALineCapRound, kCALineJoinRound, kCAMediaTimingFunctionEaseInEaseOut,
 };
 use std::ptr::null;
+use std::time::Instant;
 
 const DARK_LEVEL: isize = 4;
 /// Above an open window that chooses an app.
@@ -183,6 +184,111 @@ impl Dark {
     }
 }
 
+/// A line from the card to the button that adds an app.
+#[derive(Default)]
+pub struct Pointer {
+    panel: Option<Retained<Overlay>>,
+    drawn: Option<[Point; 4]>,
+}
+
+impl Pointer {
+    pub fn show(&mut self, main: MainThreadMarker, card: Rect, plus: Point) {
+        let [start, bend, end] = place::pointer(card, plus);
+        let all = [start, bend, end, plus];
+        if self.drawn == Some(all) {
+            return;
+        }
+        self.hide();
+        self.drawn = Some(all);
+        let low = all.iter().fold((f64::MAX, f64::MAX), |low, point| {
+            (low.0.min(point.x), low.1.min(point.y))
+        });
+        let high = all.iter().fold((f64::MIN, f64::MIN), |high, point| {
+            (high.0.max(point.x), high.1.max(point.y))
+        });
+        let frame = to_screen(
+            main,
+            Rect {
+                x: low.0 - POINTER_ROOM,
+                y: low.1 - POINTER_ROOM,
+                width: high.0 - low.0 + POINTER_ROOM * 2.0,
+                height: high.1 - low.1 + POINTER_ROOM * 2.0,
+            },
+        );
+        let (panel, layer) = overlay(main, frame, DARK_LEVEL);
+        let local = all.map(|point| {
+            CGPoint::new(
+                point.x - low.0 + POINTER_ROOM,
+                high.1 - point.y + POINTER_ROOM,
+            )
+        });
+        for shape in pointer_shapes(local) {
+            layer.addSublayer(&shape);
+        }
+        let appear = CABasicAnimation::animationWithKeyPath(Some(ns_string!("opacity")));
+        // SAFETY: opacity is a number.
+        unsafe { appear.setFromValue(Some(&NSNumber::new_f64(0.0))) };
+        appear.setDuration(0.2);
+        layer.addAnimation_forKey(&appear, Some(ns_string!("appear")));
+        panel.orderFrontRegardless();
+        self.panel = Some(panel);
+    }
+
+    pub fn hide(&mut self) {
+        if let Some(panel) = self.panel.take() {
+            panel.orderOut(None);
+        }
+        self.drawn = None;
+    }
+}
+
+const POINTER_ROOM: f64 = 24.0;
+
+/// A dark rim under the accent colour keeps the line visible on every background.
+pub fn pointer_shapes([start, bend, end, plus]: [CGPoint; 4]) -> [Retained<CAShapeLayer>; 2] {
+    let path = CGMutablePath::new();
+    let (dx, dy) = (end.x - bend.x, end.y - bend.y);
+    let far = dx.hypot(dy).max(1.0);
+    let (dx, dy) = (dx / far * 9.0, dy / far * 9.0);
+    let wing = |side: f64| CGPoint::new(end.x - dx - dy * side, end.y - dy + dx * side);
+    let (left, right) = (wing(0.7), wing(-0.7));
+    let radius = place::PLUS_RADIUS - 4.0;
+    // SAFETY: a null transform means none.
+    unsafe {
+        CGMutablePath::move_to_point(Some(&path), null(), start.x, start.y);
+        CGMutablePath::add_quad_curve_to_point(Some(&path), null(), bend.x, bend.y, end.x, end.y);
+        CGMutablePath::move_to_point(Some(&path), null(), left.x, left.y);
+        CGMutablePath::add_line_to_point(Some(&path), null(), end.x, end.y);
+        CGMutablePath::add_line_to_point(Some(&path), null(), right.x, right.y);
+        CGMutablePath::add_ellipse_in_rect(
+            Some(&path),
+            null(),
+            CGRect::new(
+                CGPoint::new(plus.x - radius, plus.y - radius),
+                CGSize::new(radius * 2.0, radius * 2.0),
+            ),
+        );
+    }
+    let stroke = |color: &NSColor, width: f64, opacity: f32| {
+        let shape = CAShapeLayer::new();
+        shape.setPath(Some(&path));
+        shape.setFillColor(None);
+        shape.setStrokeColor(Some(&color.CGColor()));
+        shape.setLineWidth(width);
+        shape.setOpacity(opacity);
+        // SAFETY: system constants.
+        unsafe {
+            shape.setLineCap(kCALineCapRound);
+            shape.setLineJoin(kCALineJoinRound);
+        }
+        shape
+    };
+    [
+        stroke(&NSColor::blackColor(), 5.0, 0.35),
+        stroke(&NSColor::controlAccentColor(), 2.5, 1.0),
+    ]
+}
+
 fn rounded(area: CGRect) -> objc2_core_foundation::CFRetained<CGPath> {
     // CGPath stops the program for a corner larger than half a side.
     let corner = CORNER
@@ -208,9 +314,16 @@ const FADE: [(f64, f64); 5] = [
 pub struct Ghost {
     panel: Option<Retained<Overlay>>,
     drawn: Option<(Point, Rect)>,
+    since: Option<Instant>,
 }
 
 impl Ghost {
+    /// Whether the copy has gone the whole way once.
+    pub fn has_arrived(&self) -> bool {
+        self.since
+            .is_some_and(|since| since.elapsed().as_secs_f64() >= FADE[3].0)
+    }
+
     pub fn show(&mut self, main: MainThreadMarker, image: &NSImage, icon: Point, list: Rect) {
         if self.drawn == Some((icon, list)) {
             return;
@@ -309,6 +422,7 @@ impl Ghost {
         copy.addAnimation_forKey(&both, Some(&NSString::from_str("flight")));
         panel.orderFrontRegardless();
         self.panel = Some(panel);
+        self.since = Some(Instant::now());
     }
 
     pub fn hide(&mut self) {
@@ -316,5 +430,6 @@ impl Ghost {
             panel.orderOut(None);
         }
         self.drawn = None;
+        self.since = None;
     }
 }

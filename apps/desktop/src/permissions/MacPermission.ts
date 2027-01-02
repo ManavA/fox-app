@@ -34,8 +34,12 @@ export function listsNeedPlus(systemVersion: string) {
 
 /** Other words than the rest, for a list that works differently. */
 interface CardSteps {
+  /** Only where the address opens the overview, and not the page. */
+  readonly choose?: string;
   readonly drag?: string;
   readonly plus?: string;
+  /** Only where a sheet asks first whether the app may pass the protections of macOS. */
+  readonly bypass?: string;
   readonly confirm?: string;
   readonly switch?: string;
 }
@@ -109,28 +113,43 @@ export function macPermissionCardSetup(input: {
   const window = m(
     msg`Drag this icon into the window, or choose ${{ app: appName }} there and press the button that adds it`,
   );
-  const steps: Partial<Record<MacPermissionId, { listed?: true; text: CardSteps }>> = plus
+  const disk = rows["full-disk-access"].name;
+  const steps: Partial<
+    Record<
+      MacPermissionId,
+      { listed?: true; titles?: ReadonlyArray<string>; path?: string; text: CardSteps }
+    >
+  > = plus
     ? {
         accessibility: {
           text: {
             drag: window,
             plus: m(
-              msg`Press + below the list and choose ${{ app: appName }}. Then choose “Override System Protections”, read each point, press OK and allow it`,
+              msg`Press +, then choose ${{ app: appName }} under “Recently Requested”. Five points follow: press OK on each, and scroll down for the last ones. Your Mac password comes last`,
             ),
+            bypass: m(msg("Press “Override System Protections”")),
             confirm: m(
-              msg("Choose “Override System Protections”, read each point, press OK and allow it"),
+              msg(
+                "Read each point, press OK, then Allow. Scroll down for the last ones. Your Mac password comes last",
+              ),
             ),
           },
         },
         "full-disk-access": {
+          titles: [...new Set(["Full Disk Access", disk])],
+          path: `${m(msg("Privacy & Security"))} > ${disk}`,
           text: {
+            choose: m(
+              msg`Open “${{ page: disk }}” in the list, then press + there and choose ${{ app: appName }}`,
+            ),
             drag: window,
             plus: m(
-              msg`Press + below the list and choose ${{ app: appName }}. Then choose “Bypass System Protections”, read each point, press OK and press “Turn On Full Disk Access”`,
+              msg`Press +, then choose ${{ app: appName }}. Then press “Bypass System Protections”, read each point, press OK and press “Turn On Full Disk Access”`,
             ),
+            bypass: m(msg("Press “Bypass System Protections”")),
             confirm: m(
               msg(
-                "Choose “Bypass System Protections”, read each point, press OK and press “Turn On Full Disk Access”",
+                "Read each point, press OK, then press “Turn On Full Disk Access”. Scroll down for the last ones. Your Mac password comes last",
               ),
             ),
           },
@@ -180,6 +199,7 @@ export function macPermissionCardSetup(input: {
         msg`${{ app: appName }} is not in the list yet. Press Grant again, which opens System Settings anew`,
       ),
       restart: m(msg`Already allowed? Restart ${{ app: appName }}`),
+      ...(plus ? { openAgain: m(msg("Open again")) } : {}),
     },
   };
 }

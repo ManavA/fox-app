@@ -1,7 +1,9 @@
 //! The small floating card that leads through the permissions macOS keeps in System Settings.
 //! The desktop app starts it, gives it `Setup`, and reads one JSON event per line.
 pub mod flow;
+pub mod page;
 pub mod place;
+pub mod sheet;
 
 use serde::Deserialize;
 
@@ -32,6 +34,12 @@ pub struct RowText {
     pub optional: bool,
     #[serde(default)]
     pub listed: bool,
+    /// What System Settings calls the page, in the languages it may have.
+    #[serde(default)]
+    pub titles: Vec<String>,
+    /// The way to the page in words.
+    #[serde(default)]
+    pub path: String,
     /// Where this list needs other words than the rest.
     #[serde(default)]
     pub text: Steps,
@@ -39,8 +47,12 @@ pub struct RowText {
 
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct Steps {
+    /// Present where the address opens only the overview.
+    pub choose: Option<String>,
     pub drag: Option<String>,
     pub plus: Option<String>,
+    /// Present where a sheet asks whether the app may pass the protections of the system.
+    pub bypass: Option<String>,
     pub confirm: Option<String>,
     pub switch: Option<String>,
 }
@@ -61,6 +73,8 @@ pub struct Text {
     pub part: String,
     pub missing: String,
     pub restart: String,
+    #[serde(default)]
+    pub open_again: String,
 }
 
 impl Setup {
@@ -70,17 +84,19 @@ impl Setup {
             .and_then(|id| self.rows.iter().find(|row| row.id == id))
             .map(|row| &row.text);
         let own = steps.and_then(|steps| match line {
+            Line::Choose => steps.choose.as_ref(),
             Line::Drag => steps.drag.as_ref(),
             Line::Plus => steps.plus.as_ref(),
+            Line::Bypass => steps.bypass.as_ref(),
             Line::Confirm => steps.confirm.as_ref(),
             Line::Switch => steps.switch.as_ref(),
             _ => None,
         });
         own.unwrap_or(match line {
-            Line::Drag => &self.text.drag,
+            Line::Choose | Line::Drag => &self.text.drag,
             Line::Plus => &self.text.plus,
             Line::Add => &self.text.add,
-            Line::Confirm => &self.text.confirm,
+            Line::Confirm | Line::Bypass => &self.text.confirm,
             Line::Answer => &self.text.answer,
             Line::Switch => &self.text.switch,
             Line::Part => &self.text.part,
@@ -101,6 +117,9 @@ pub struct Setup {
     /// The permission to start with.
     pub start: Option<String>,
     pub focus: Option<String>,
+    /// Only the icon and one line, under the list. A line break in a text parts it from the hint.
+    #[serde(default)]
+    pub compact: bool,
 }
 
 /// The desktop app has a test with the same file.
@@ -109,6 +128,7 @@ pub struct Setup {
 fn reads_what_the_desktop_app_writes() {
     let setup: Setup = serde_json::from_str(include_str!("setup.json")).unwrap();
     assert_eq!(setup.start.as_deref(), Some("accessibility"));
+    assert!(!setup.compact);
     assert_eq!(setup.flow().rows().len(), 5);
     assert_eq!(setup.flow().next().unwrap().id, "accessibility");
 }
@@ -166,6 +186,8 @@ pub enum Message {
     Focus {
         id: String,
     },
+    /// Nothing is left to do.
+    Finish,
 }
 
 impl Setup {
@@ -186,10 +208,15 @@ impl Setup {
                     tried: false,
                     listed: row.listed,
                     part: false,
+                    chooses: row.text.choose.is_some(),
+                    guarded: row.text.bypass.is_some(),
                 })
                 .collect(),
         );
         flow.focus(self.focus.clone());
+        if self.compact {
+            flow.ends_with_settings();
+        }
         flow
     }
 }
