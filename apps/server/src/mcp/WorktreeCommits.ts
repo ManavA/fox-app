@@ -358,11 +358,25 @@ const make = Effect.gen(function* () {
           !runsHooks &&
           (yield* read(workTree, ["config", "--type=bool", "commit.gpgSign"])).trim() === "true";
         const [subject = "", ...body] = input.message.split("\n");
-        const secrets = filePaths === undefined ? yield* newSecretFiles(workTree) : [];
+        const isIn = (file: string, chosen: string) => file.startsWith(`${chosen}/`);
+        const secrets = (yield* newSecretFiles(workTree)).filter(
+          (file) =>
+            filePaths === undefined ||
+            (!filePaths.includes(file) && filePaths.some((chosen) => isIn(file, chosen))),
+        );
+        const holdsSecret = (chosen: string) => secrets.some((file) => isIn(file, chosen));
         const stagedPaths =
           secrets.length === 0
             ? filePaths
-            : (yield* changedFiles(workTree)).filter((file) => !secrets.includes(file));
+            : [
+                ...(filePaths ?? []).filter((chosen) => !holdsSecret(chosen)),
+                ...(yield* changedFiles(workTree)).filter(
+                  (file) =>
+                    !secrets.includes(file) &&
+                    (filePaths === undefined ||
+                      filePaths.some((chosen) => holdsSecret(chosen) && isIn(file, chosen))),
+                ),
+              ];
         if (stagedPaths?.length === 0) {
           return yield* refuse(`There is nothing to commit. ${leftOutSecrets(secrets)}`);
         }

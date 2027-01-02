@@ -521,6 +521,22 @@ describe("t3_worktree_commit", () => {
         assert.include(first.note, ".env, web/.env.local");
         assert.include((yield* commit({ message: "Again" })).message, "web/.env.local");
 
+        yield* fs.writeFileString(`${worktreePath}/web/page.ts`, "1\n");
+        yield* fs.writeFileString(`${worktreePath}/other.ts`, "1\n");
+        const folder = yield* commit({ message: "Folder", paths: ["web"] });
+        assert.deepEqual(folder.fileNames, ["web/page.ts"]);
+        assert.include(folder.note, "web/.env.local");
+        assert.notInclude(folder.note, ".env,");
+        assert.include(
+          (yield* commit({ message: "Folder", paths: ["web"] })).message,
+          "web/.env.local",
+        );
+        assert.deepEqual(
+          (yield* commit({ message: "Both", paths: ["web", "web/.env.local", "other.ts"] }))
+            .fileNames,
+          ["other.ts", "web/.env.local"],
+        );
+
         assert.deepEqual((yield* commit({ message: "Named", paths: [".env"] })).fileNames, [
           ".env",
         ]);
