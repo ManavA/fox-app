@@ -4170,6 +4170,7 @@ export const make = Effect.gen(function* () {
               operation: "readCheckLog",
               path: `repos/${owner}/${name}/actions/jobs/${jobId}/logs`,
               maxResponseBytes: CHECK_LOG_MAX_BYTES,
+              keep: "end",
               timeout: "60 seconds",
             })
             .pipe(
@@ -4179,9 +4180,7 @@ export const make = Effect.gen(function* () {
                   ...check,
                   log: tail.log,
                   truncated: tail.truncated || response.truncated,
-                  detail: response.truncated
-                    ? "The log is too large; this is from its start."
-                    : null,
+                  detail: null,
                 };
               }),
               // Sign-in and rate-limit failures fail the call; the rest are this check's.
