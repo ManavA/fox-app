@@ -501,7 +501,7 @@ function projectedWorkEntry(
         ...(item.level === "info" ? {} : { sourceActivityKind: "runtime.warning" }),
       };
     case "error": {
-      const presentation = providerErrorPresentation(item, resolve, locale);
+      const presentation = providerErrorPresentation(item, resolve);
       return {
         ...common,
         ...presentation,

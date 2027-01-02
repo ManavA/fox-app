@@ -79,8 +79,25 @@ describe("runtime diagnostics in the v2 work log", () => {
       }),
     );
 
-    expect(workEntryDisplayLabel(entry, undefined)).toBe("Retrying provider (2/5)");
-    expect(entry.detail).toBe(`${retainedMessage} Waiting 1.5s before retry.`);
+    expect(workEntryDisplayLabel(entry, undefined)).toBe(
+      "The model did not answer. Trying again after 2s (2 of 5)",
+    );
+    expect(entry.detail).toBe(retainedMessage);
+  });
+
+  it.each([
+    ["transport_error", "connection", "No connection to the model. Trying again (1 of 5)"],
+    ["provider_error", "api_error_529", "The model is busy. Trying again (1 of 5)"],
+    ["usage_limit", "api_error_429", "Too many requests. Trying again (1 of 5)"],
+  ] as const)("says why a %s %s is tried again", (reason, code, label) => {
+    const entry = workEntry(
+      errorItem({
+        status: "running",
+        failure: { class: reason, message: retainedMessage, code, retryable: true },
+        retry: { attempt: 1, maxAttempts: 5, retryDelayMs: null },
+      }),
+    );
+    expect(workEntryDisplayLabel(entry, undefined)).toBe(label);
   });
 
   it("keeps a diagnostic separate from adjacent tool summaries", () => {

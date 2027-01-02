@@ -691,7 +691,7 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
         <ChatMarkdown
           agent
           cwd={props.cwd}
-          text={providerErrorPresentation(item, m, locale).detail}
+          text={providerErrorPresentation(item, m).detail}
           lineBreaks
         />
       ) : null}

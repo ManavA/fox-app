@@ -1369,10 +1369,10 @@ describe("buildThreadFeed", () => {
       ]).flatMap((entry) => (entry.type === "activity-group" ? entry.activities : []))[0]!;
 
     const running = activityFor("running");
-    expect(workEntryRowLabel(running.workEntry)).toBe("Retrying provider (2)");
-    expect(workEntryRowLabel(running.workEntry, true)).toBe(
-      `${message} Waiting 3600s before retry.`,
+    expect(workEntryRowLabel(running.workEntry)).toBe(
+      "Too many requests. Trying again after 1h (2)",
     );
+    expect(workEntryRowLabel(running.workEntry, true)).toBe(message);
     const recovered = activityFor("completed");
     expect(workEntryRowLabel(recovered.workEntry)).toBe("Provider recovered (2 retries)");
   });
