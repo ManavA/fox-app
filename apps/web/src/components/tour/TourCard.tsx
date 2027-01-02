@@ -12,7 +12,7 @@ import { useComposerDraftStore } from "../../composerDraftStore";
 import { useConnectAgent } from "../../hooks/useConnectAgent";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useThreadRouteTarget } from "../../hooks/useThreadRouteTarget";
-import { useVisibleThreadShells } from "../../state/entities";
+import { useThreadCheckpointSummaries, useVisibleThreadShells } from "../../state/entities";
 import { providersIgnoringCheckedAtAtom } from "../../state/server";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { Button } from "../ui/button";
@@ -78,14 +78,14 @@ function usePlace({ step, chat, projectId }: Tour) {
   return { isAway, isReadyToSend, isMissing: isAway || (step === "ask" && !isReadyToSend) };
 }
 
-const CHANGES_ARRIVE_MS = 3_000;
-/** The changes of a run arrive a moment after its end. */
+const NO_RECORD_MS = 15_000;
+/** Whether the server had its time to record what a run changed. */
 function useSettled(hasEnded: boolean) {
   const [isSettled, setIsSettled] = useState(false);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only time tells that no change is on its way
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only time tells that no record is on its way
   useEffect(() => {
     if (!hasEnded) return;
-    const timer = window.setTimeout(() => setIsSettled(true), CHANGES_ARRIVE_MS);
+    const timer = window.setTimeout(() => setIsSettled(true), NO_RECORD_MS);
     return () => {
       window.clearTimeout(timer);
       setIsSettled(false);
@@ -118,8 +118,11 @@ function useContent(
     draftId === null ? null : (state.getComposerDraft(draftId)?.activeProvider ?? null),
   );
   const chatId = tour.chat;
-  const isWorking = threadRuntimeIsActive(chat?.runtime);
-  const hasEnded = useSettled(!isWorking && chat?.latestRun?.completedAt != null);
+  const hasEnded = !threadRuntimeIsActive(chat?.runtime) && chat?.latestRun?.completedAt != null;
+  const isOverdue = useSettled(hasEnded);
+  const record = useThreadCheckpointSummaries(
+    tour.step === "changes" && chatId !== null ? scopeThreadRef(tour.environmentId, chatId) : null,
+  ).findLast(({ runId }) => runId === chat?.latestRun?.runId);
   const playInstead = { label: gt`Play an example instead`, run: () => playExample(tour) };
 
   switch (tour.step) {
@@ -183,7 +186,6 @@ function useContent(
           text: gt`Look at the lines: green is new, red is gone. The arrow beside the file name takes the change back.`,
         };
       }
-      const changedNothing = mark !== "pane-changes" && !isWorking && (hasEnded || !tour.example);
       if (chat?.latestRun?.status === "failed" && !tour.example) {
         return {
           title: gt`The agent could not finish`,
@@ -191,6 +193,16 @@ function useContent(
           actions: [playInstead],
         };
       }
+      if (!hasEnded) {
+        return {
+          title: gt`Working…`,
+          text: gt`Wait a moment, the agent is still working. The button "Changes" comes here as soon as a file changed.`,
+        };
+      }
+      const hasChanged =
+        record !== undefined && (record.files.length > 0 || record.repositories !== undefined);
+      const changedNothing =
+        mark !== "pane-changes" && !hasChanged && (record?.status === "ready" || isOverdue);
       return {
         title,
         text:
@@ -198,7 +210,7 @@ function useContent(
             ? gt`Press "Changes". Green lines are new, red lines are gone.`
             : changedNothing
               ? gt`This chat changed no file. Press the button below to see one that does.`
-              : gt`Wait a moment, the agent is still working. The button "Changes" comes here as soon as a file changed.`,
+              : gt`The agent is done. The button "Changes" comes here in a moment.`,
         ...(changedNothing
           ? {
               actions: [tour.example ? { ...playInstead, label: gt`Start again` } : playInstead],

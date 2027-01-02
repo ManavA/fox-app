@@ -1,7 +1,14 @@
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { EXAMPLE_AGENT_INSTANCE_ID } from "@t3tools/contracts/sampleProject";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
+import {
+  CheckpointId,
+  CheckpointRef,
+  CheckpointScopeId,
+  NodeId,
+} from "@t3tools/contracts/baseSchemas";
 import type * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -16,6 +23,7 @@ import {
   ENVIRONMENT_ID,
   installFakeEnvironment,
   PROJECT_ID,
+  publishLaunchedThread,
   threadWithHistory,
 } from "../../../test/fakeEnvironment";
 import { openApp } from "../../../test/openApp";
@@ -270,16 +278,56 @@ it("opens the sample with one press, and offers no other start on the way", asyn
   expect(seen.filter((text) => text.includes("Start a project"))).toEqual([]);
 });
 
-it("says so when a recorded run ended without a change", async () => {
+/** The chat after its run, with what the server recorded of the files. */
+const withChanges = (paths: ReadonlyArray<string>) => ({
+  ...chat,
+  projection: {
+    checkpoints: [
+      {
+        id: CheckpointId.make("sample-checkpoint"),
+        threadId: chat.id,
+        scopeId: CheckpointScopeId.make("sample-scope"),
+        runId: chat.runs[0]!.id,
+        nodeId: NodeId.make("sample-node"),
+        parentCheckpointId: null,
+        ordinalWithinScope: 1,
+        appRunOrdinal: 1,
+        ref: CheckpointRef.make("sample-ref"),
+        status: "ready" as const,
+        files: paths.map((path) => ({ path, kind: "modified", additions: 1, deletions: 1 })),
+        capturedAt: DateTime.makeUnsafe("2026-03-17T19:12:28.000Z"),
+      },
+    ],
+  },
+});
+const changedNothing = card.getByText(/^This chat changed no file/u);
+
+it.each([true, false])("says so when a run changed nothing, example %s", async (example) => {
   await page.viewport(1280, 800);
-  await using _app = await open();
-  openSampleTour({ step: "changes", chat: chat.id, chats: [chat.id], example: true });
-  await expect
-    .element(
-      card.getByText("This chat changed no file. Press the button below to see one that does."),
-    )
-    .toBeVisible();
-  await expect.element(inCard("Start again")).toBeVisible();
+  await using _app = await open(undefined, undefined, withChanges([]));
+  openSampleTour({ step: "changes", chat: chat.id, chats: [chat.id], example });
+  await expect.element(changedNothing).toBeVisible();
+  await expect.element(inCard(example ? "Start again" : "Play an example instead")).toBeVisible();
+});
+
+it.each([true, false])("waits for the end of the run, example %s", async (example) => {
+  await page.viewport(1280, 800);
+  const working = {
+    ...chat,
+    runs: chat.runs.map((run) => ({ ...run, status: "running" as const, completedAt: null })),
+    shell: { status: "running" as const, activeRunId: chat.runs[0]!.id },
+  };
+  await using _app = await open(undefined, undefined, working);
+  openSampleTour({ step: "changes", chat: chat.id, chats: [chat.id], example });
+  await expect.element(card.getByText("Working…")).toBeVisible();
+  const seen: string[] = [];
+  const observer = new MutationObserver(() => seen.push(document.body.textContent ?? ""));
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+  publishLaunchedThread(withChanges(["src/totals.js"]));
+  await expect.element(card.getByText("See what changed")).toBeVisible();
+  await expect.element(card.getByText(/^The agent is done/u)).toBeVisible();
+  observer.disconnect();
+  expect(seen.filter((text) => text.includes("This chat changed no file"))).toEqual([]);
 });
 
 it("puts the error back before the walk when a card had it fixed", async () => {
