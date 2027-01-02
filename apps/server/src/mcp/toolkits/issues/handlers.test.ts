@@ -447,6 +447,29 @@ describe("issue toolkit handlers", () => {
     ),
   );
 
+  it.effect("says so when the title of a new issue held a key", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const linear = makeLinearTracker({
+          parseIssueUrl: () => null,
+          create: ({ scope }) =>
+            Effect.succeed({ key: `${scope}-1`, url: "https://linear.app/x/1", displayKey: "1" }),
+        });
+        const harness = yield* makeHarness({
+          trackers: [linear],
+          binding: { tracker: LINEAR, scope: "ENG" },
+          issueOverrides: null,
+        });
+        expect(
+          yield* harness.call("create_issue", { title: `Key sk-${"a1B2".repeat(8)} leaks` }),
+        ).toMatchObject({ changedTitle: "Key [removed] leaks" });
+        expect(
+          yield* harness.call("create_issue", { title: "npm_config_registry is ignored" }),
+        ).not.toHaveProperty("changedTitle");
+      }),
+    ),
+  );
+
   it.effect("posts a comment without keys and says which line changed", () =>
     Effect.scoped(
       Effect.gen(function* () {

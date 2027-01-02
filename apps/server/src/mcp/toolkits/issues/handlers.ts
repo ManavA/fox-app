@@ -9,6 +9,7 @@ import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestratio
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as IssueService from "../../../issue/IssueService.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
@@ -262,10 +263,12 @@ const make = Effect.gen(function* () {
     create_issue: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
         const scope = yield* requireProjectScope(input.projectId, { scope: input.scope });
-        const body = cleanAgentText(input.body ?? "");
+        const home = yield* HostProcess.HomeDirectory;
+        const title = cleanAgentText(input.title, home);
+        const body = cleanAgentText(input.body ?? "", home);
         const created = yield* issues.create({
           ...scope,
-          title: cleanAgentText(input.title).text,
+          title: title.text,
           body: body.text,
           labels: input.labels ?? [],
           assignees: input.assignees ?? [],
@@ -276,13 +279,14 @@ const make = Effect.gen(function* () {
           url: created.url,
           displayKey: created.displayKey,
           ...changed(body),
+          ...(title.changedLines.length > 0 ? { changedTitle: title.text } : {}),
         };
       }),
     ),
     comment_on_issue: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
         const target = yield* resolveTarget(input);
-        const body = cleanAgentText(input.body);
+        const body = cleanAgentText(input.body, yield* HostProcess.HomeDirectory);
         yield* issues.comment({ ...refOf(target), body: body.text, audience: input.audience });
         return { ...identityOf(target), ...changed(body) };
       }),

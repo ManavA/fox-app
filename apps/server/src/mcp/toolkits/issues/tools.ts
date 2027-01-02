@@ -211,6 +211,11 @@ const ChangedLines = Schema.optional(
 export const CreateIssueResult = Schema.Struct({
   ...IssueIdentity,
   displayKey: Schema.String,
+  changedTitle: Schema.optional(
+    Schema.String.annotate({
+      description: "The title Fox posted, when it took a key or a home folder out of yours.",
+    }),
+  ),
   changedLines: ChangedLines,
 });
 export type CreateIssueResult = typeof CreateIssueResult.Type;
