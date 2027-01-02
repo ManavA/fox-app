@@ -748,6 +748,7 @@ function isNamelessCheck(raw: CheckFields): boolean {
   return trimmed(raw.name) === null && trimmed(raw.context) === null;
 }
 
+const SUMMARY_JOB_MS = 15_000;
 const PULL_REQUEST_EVENTS = new Set(["pull_request", "pull_request_target"]);
 
 /**
@@ -774,10 +775,40 @@ function toCheckEntries(raw: ReadonlyArray<CheckFields> | null | undefined): Rea
     note(lineageOf(run), run.runNumber);
     note(`${lineageOf(run)} ${trimmed(check.name) ?? ""}`, run.runNumber);
   }
+  const failedByRun = new Map<string, Array<{ readonly name: string; readonly end: number }>>();
+  const runOf = (run: WorkflowRunFields) => `${lineageOf(run)} ${run.runNumber}`;
+  for (const check of raw ?? []) {
+    const name = trimmed(check.name);
+    const end = realTimestamp(check.completedAt);
+    if (check.workflowRun == null || name === null || end === null) continue;
+    if (toCheckStatus(check) !== "failure") continue;
+    const key = runOf(check.workflowRun);
+    failedByRun.set(key, [...(failedByRun.get(key) ?? []), { name, end: Date.parse(end) }]);
+  }
+  /** GitHub does not say which job waits for which. A summary runs last of its run and ends at once. */
+  const causesOf = (check: CheckFields) => {
+    const start = Date.parse(realTimestamp(check.startedAt) ?? "");
+    const end = Date.parse(realTimestamp(check.completedAt) ?? "");
+    const run = check.workflowRun;
+    if (run == null || !(end - start <= SUMMARY_JOB_MS)) return [];
+    const isLast = (raw ?? []).every(
+      (other) =>
+        other === check ||
+        other.workflowRun == null ||
+        runOf(other.workflowRun) !== runOf(run) ||
+        Date.parse(realTimestamp(other.completedAt) ?? "") <= start,
+    );
+    return isLast
+      ? (failedByRun.get(runOf(run)) ?? []).flatMap(({ name }) =>
+          name === trimmed(check.name) ? [] : [name],
+        )
+      : [];
+  };
   return (raw ?? []).flatMap((check) => {
     const name = trimmed(check.name) ?? trimmed(check.context);
     if (name === null) return [];
     const status = toCheckStatus(check);
+    const because = status === "failure" ? causesOf(check) : [];
     const run = check.workflowRun;
     if (status === "cancelled" && run != null) {
       // Branch protection names required checks, so only a newer same-name check replaces one.
@@ -798,6 +829,7 @@ function toCheckEntries(raw: ReadonlyArray<CheckFields> | null | undefined): Rea
           ...(typeof check.isRequired === "boolean" ? { required: check.isRequired } : {}),
           ...(check.placeholder ? { placeholder: true } : {}),
           ...(check.unreported ? { unreported: true } : {}),
+          ...(because.length > 0 && { because }),
         },
         workflowName: trimmed(check.workflowName),
         at:

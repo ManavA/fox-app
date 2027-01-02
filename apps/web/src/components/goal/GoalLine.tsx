@@ -75,6 +75,8 @@ export function GoalLine({
         : { ref: tickLiveDuration(environmentId, clock, m, locale) })}
     />
   );
+  const easier = goal.easierTests ?? [];
+  const unread = goal.editedTests.filter((file) => easier.every((test) => test.file !== file));
   const recheck =
     over && goal.checks.length > 0 && (goal.changedSince || goal.status === "stopped");
   return (
@@ -151,6 +153,19 @@ export function GoalLine({
           </Button>
         )}
       </div>
+      {!over && goal.missing.length > 0 ? (
+        <p dir="auto" className="truncate px-1 ps-6.5">
+          {gt`Still missing: ${{ missing: goal.missing.join(", ") }}`}
+        </p>
+      ) : null}
+      {easier[0] === undefined ? null : (
+        <p className="flex min-w-0 gap-2 px-1 ps-6.5 text-warning-foreground">
+          <span className="shrink-0">{labels.easier[easier[0].kind]}</span>
+          <code dir="ltr" className="min-w-0 truncate max-sm:hidden">
+            {easier[0].line}
+          </code>
+        </p>
+      )}
       {error === null ? null : (
         <p role="alert" className="px-1 pt-1 wrap-anywhere text-destructive-foreground">
           {error}
@@ -217,13 +232,28 @@ export function GoalLine({
                 })}
               </ul>
             )}
-            {goal.editedTests.length === 0 ? null : (
+            {easier.length === 0 ? null : (
+              <ul className="space-y-1 text-warning-foreground">
+                {easier.map(({ file, kind, line }) => (
+                  <li key={`${file} ${kind} ${line}`}>
+                    <p className="font-medium">{labels.easier[kind]}</p>
+                    <p dir="ltr" className="font-mono wrap-anywhere">
+                      {file}
+                    </p>
+                    <p dir="ltr" className="font-mono wrap-anywhere">
+                      {line}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {unread.length === 0 ? null : (
               <div className="text-warning-foreground">
                 <h3 className="font-medium">
                   <T>Tests were changed</T>
                 </h3>
                 <ul>
-                  {goal.editedTests.map((file) => (
+                  {unread.map((file) => (
                     <li key={file} dir="ltr" className="font-mono wrap-anywhere">
                       {file}
                     </li>

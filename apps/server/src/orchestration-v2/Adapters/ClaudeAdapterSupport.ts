@@ -40,6 +40,7 @@ import type * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../config.ts";
 import { isProcessAlive } from "../../serverRuntimeState.ts";
+import type { ClaudeContextFill } from "./claudeContextFill.ts";
 import type * as PortScanner from "../../preview/PortScanner.ts";
 import type * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
 
@@ -241,6 +242,11 @@ export interface ClaudeAgentSdkQuerySession {
   }) => Effect.Effect<unknown, ClaudeAgentSdkQueryRunnerError>;
   /** Where Claude auto-compacts this session, or undefined with auto-compaction off. */
   readonly autoCompactThreshold?: Effect.Effect<number | undefined, ClaudeAgentSdkQueryRunnerError>;
+  /** What fills the context besides the conversation, by Claude's own local estimate. */
+  readonly contextFill?: Effect.Effect<
+    ClaudeContextFill | undefined,
+    ClaudeAgentSdkQueryRunnerError
+  >;
   readonly claimBackgroundCompaction?: Effect.Effect<boolean>;
   readonly listPermissionRules: Effect.Effect<
     ReadonlyArray<ClaudePermissionRule>,

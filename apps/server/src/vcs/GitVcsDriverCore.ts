@@ -7640,7 +7640,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
 
   const readRangeContext: GitVcsDriver.GitVcsDriver["Service"]["readRangeContext"] = Effect.fn(
     "readRangeContext",
-  )(function* (cwd, baseRef) {
+  )(function* (cwd, baseRef, without) {
     const commitRange = `${baseRef}..HEAD`;
     const diffRange = `${baseRef}...HEAD`;
     const [commitSummary, diffSummary, diffPatch] = yield* Effect.all(
@@ -7657,6 +7657,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             "--encoding=UTF-8",
             "--end-of-options",
             commitRange,
+            ...(without === undefined ? [] : [`^${without}`]),
           ],
           {
             maxOutputBytes: RANGE_COMMIT_SUMMARY_MAX_OUTPUT_BYTES,

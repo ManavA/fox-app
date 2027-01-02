@@ -944,6 +944,9 @@ const observeRead = Effect.fnUntraced(function* <A, E, R>(read: Effect.Effect<A,
   return { value: yield* read, observedAt };
 });
 
+/** Hosts change line ends and drop trailing space on their own. */
+const plainText = (text: string) => text.replaceAll("\r\n", "\n").trimEnd();
+
 const make = Effect.gen(function* () {
   const mergedPullRequests = yield* PubSub.sliding<PullRequestMergeEvent>(64);
   const stateChanges = yield* PubSub.sliding<ThreadPullRequestKey>(64);
@@ -3070,17 +3073,39 @@ const make = Effect.gen(function* () {
             }),
           );
         }
-        return rewrite({
+        const ref = {
           cwd: project.project.workspaceRoot,
           repository: project.repository,
           host: project.host,
           number: input.number,
+        };
+        const { expectedBody } = input;
+        const unchanged =
+          expectedBody === undefined || input.body === undefined
+            ? Effect.void
+            : project.api.getChangeRequest(ref).pipe(
+                Effect.mapError(toPullRequestError("update")),
+                Effect.flatMap(({ body }) =>
+                  plainText(body) === plainText(expectedBody)
+                    ? Effect.void
+                    : Effect.fail(
+                        new PullRequestOperationError({
+                          operation: "update",
+                          detail: "The description was changed meanwhile.",
+                          currentBody: body,
+                        }),
+                      ),
+                ),
+              );
+        const write = rewrite({
+          ...ref,
           ...(input.maintainerCanModify === undefined
             ? {}
             : { maintainerCanModify: input.maintainerCanModify }),
           ...(input.title === undefined ? {} : { title: input.title }),
           ...(input.body === undefined ? {} : { body: input.body }),
         }).pipe(Effect.mapError(toPullRequestError("update")));
+        return Effect.andThen(unchanged, write);
       }),
     );
 
@@ -5068,7 +5093,16 @@ const make = Effect.gen(function* () {
         detail: `No check is named ${input.check}. Checks: ${checks.map((check) => check.name).join(", ") || "none"}.`,
       });
     }
-    return matches.map(({ name, url, nativeId }) => ({
+    const ordered =
+      operation === "checkLogs"
+        ? [
+            ...checks.filter((check) =>
+              matches.some(({ because }) => because?.includes(check.name)),
+            ),
+            ...matches,
+          ]
+        : matches;
+    return [...new Set(ordered)].map(({ name, url, nativeId }) => ({
       name,
       url,
       ...(nativeId === undefined ? {} : { nativeId }),

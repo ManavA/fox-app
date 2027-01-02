@@ -894,7 +894,7 @@ export class BootServiceDowngradeRefusedError extends Schema.TaggedError<BootSer
   },
 ) {
   override get message(): string {
-    return `Refusing to replace t3@${this.installedVersion} with older t3@${this.targetVersion}. Run the command again with --allow-downgrade to continue.`;
+    return `Refusing to replace Fox ${this.installedVersion} with older Fox ${this.targetVersion}. Run the command again with --allow-downgrade to continue.`;
   }
 
   override get [CliError.userMessage]() {
@@ -940,7 +940,7 @@ export class BootServiceBaseDirUnsupportedError extends Schema.TaggedError<BootS
   { baseDir: Schema.String },
 ) {
   override get message(): string {
-    return `systemd cannot run Fox from ${JSON.stringify(this.baseDir)}: the path contains a quote, backslash or control character. Choose another T3 home with --base-dir.`;
+    return `systemd cannot run Fox from ${JSON.stringify(this.baseDir)}: the path contains a quote, backslash or control character. Choose another Fox home with --base-dir.`;
   }
 
   override get [CliError.userMessage]() {

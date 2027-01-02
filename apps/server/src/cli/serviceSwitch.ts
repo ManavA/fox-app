@@ -150,7 +150,7 @@ export const describeWaitingSwitch = (input: {
   const ready =
     input.targetVersion === undefined
       ? "The restart is ready."
-      : `t3@${input.targetVersion} is ready.`;
+      : `Fox ${input.targetVersion} is ready.`;
   return [
     ready,
     input.readiness._tag === "Unknown"

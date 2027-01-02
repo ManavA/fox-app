@@ -1208,6 +1208,60 @@ The guide gains a section called Failed checks.
     assert.equal(read.next.mergeQueueRemovalId, "landed");
   });
 
+  it("names the job behind a failed summary check, and the files of a conflict", () => {
+    const failed = [
+      { ...check("all-checks", "failure"), because: ["test-linux"] },
+      check("test-linux", "failure"),
+    ];
+    const { text, notification } = pullRequestWatchMessage({
+      number: 42,
+      url: "https://github.com/acme/app/pull/42",
+      baseBranch: "main",
+      headSha: "0123456789abcdef",
+      conflict: {
+        files: ["src/a.ts", "src/b.ts"],
+        commits: [{ sha: "1234567", subject: "Rename the parser" }],
+      },
+      report: {
+        changes: [{ kind: "checks-failed", failed }, { kind: "conflicting" }],
+        currentFailures: failed,
+        next: watch(),
+        exhausted: false,
+      },
+    });
+    assert.include(text, "  - all-checks, probably because of test-linux");
+    assert.include(text, "conflicts with main in src/a.ts, src/b.ts.");
+    assert.include(text, '  - 1234567 "Rename the parser"');
+    assert.equal(notification.summary, "#42: checks failed, merge conflict in 2 files");
+  });
+
+  it("tells once per head of a required check that never started", () => {
+    const missing = { ...check("build", "pending"), url: null, required: true, unreported: true };
+    const stuck = detail({ checks: [check("lint", "success"), missing] });
+    assert.deepEqual(anHourLater(watch(), stuck), [[], [], ["checks-not-started"], [], [], [], []]);
+
+    // A check that runs explains the wait, and so does a conflict.
+    const running = detail({ checks: [check("test", "pending"), missing] });
+    assert.deepEqual(anHourLater(watch(), running).flat(), []);
+    const conflict = detail({ checks: [missing], mergeability: "conflicting" });
+    assert.deepEqual(anHourLater(watch({ conflicting: true }), conflict).flat(), []);
+
+    const { text } = pullRequestWatchMessage({
+      number: 42,
+      url: "https://github.com/acme/app/pull/42",
+      baseBranch: "main",
+      headSha: "0123456789abcdef",
+      report: {
+        changes: [{ kind: "checks-not-started", names: ["build"], minutes: 20 }],
+        currentFailures: [],
+        next: watch(),
+        exhausted: false,
+      },
+    });
+    assert.include(text, "build");
+    assert.include(text, "never started");
+  });
+
   it("stops after the wake limit unless the head moves", () => {
     const comments = [remark("reviewer", "2026-10-02T12:10:00Z")];
     const tired = watch({ headSha: "aaaaaaaaaa", wakes: PULL_REQUEST_WATCH_WAKE_LIMIT - 1 });
@@ -1251,7 +1305,7 @@ The guide gains a section called Failed checks.
     const silent = detail({ checks: [{ ...missing, required: true, unreported: true }] });
     const first = evaluate(watch({ headSha: "old" }), silent, noRemarks, 0);
     const told = evaluate(first.next, silent, noRemarks, 15 * 60_000);
-    assert.deepEqual(told.changes, [{ kind: "no-checks", minutes: 15 }]);
+    assert.deepEqual(told.changes, [{ kind: "checks-not-started", names: ["build"], minutes: 15 }]);
     const after = evaluate(told.next, silent, noRemarks, 40 * 60_000);
     assert.deepEqual(after.changes, []);
     assert.isFalse(after.next.checksPending);

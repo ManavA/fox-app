@@ -362,11 +362,18 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
   const m = useMessages();
   const locale = useFormattingLocale();
   const usedTokens = formatContextWindowTokens(usage.usedTokens, locale);
+  const { contextFill } = usage;
+  const fill =
+    contextFill &&
+    gt({
+      context: "what fills the context window, as token counts",
+    })`Tools ${{ tools: formatContextWindowTokens(contextFill.tools, locale) }}, instructions ${{ instructions: formatContextWindowTokens(contextFill.instructions, locale) }}, conversation ${{ conversation: formatContextWindowTokens(Math.max(0, usage.usedTokens - contextFill.tools - contextFill.instructions), locale) }}`;
   // NVDA splits browse mode lines at 100 characters, so the spoken details stay shorter than the tooltip.
   const description = [
     maxTokens !== null
       ? gt`${{ used: usedTokens }} of ${{ max: formatContextWindowTokens(maxTokens, locale) }} tokens`
       : null,
+    fill ?? null,
     inputTokens !== null
       ? gt`Input: ${{ tokens: formatContextWindowTokens(inputTokens, locale) }}`
       : null,
@@ -417,6 +424,7 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
                   {gt`${{ used: usage.usedTokens.toLocaleString(locale) }} of ${{ max: maxTokens.toLocaleString(locale) }} tokens`}
                 </span>
               ) : null}
+              {fill ? <span className="text-muted-foreground">{fill}</span> : null}
               {inputTokens !== null ? (
                 <span className="text-muted-foreground">
                   {cachedInputTokens !== null && cachedInputTokens > 0

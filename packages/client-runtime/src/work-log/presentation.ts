@@ -3,6 +3,8 @@ import type { AssetImageDimensions, AssetResource } from "@t3tools/contracts/ass
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   isOrchestrationV2WorkActive,
+  type OrchestrationV2ProviderFailure,
+  type OrchestrationV2ProviderRetry,
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import {
@@ -25,6 +27,7 @@ import { resolveMediaSource } from "@t3tools/client-runtime/media-source";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { viewedImageMarkdownSource } from "@t3tools/shared/markdownLinks";
 import { viewedImagePreviewPath } from "@t3tools/shared/mediaPreview";
+import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { formatTokens } from "@t3tools/shared/usageFormat";
 import {
   classifyToolActivity,
@@ -118,10 +121,36 @@ export function contextCompactionLabel(
     : resolve(msg("Context compacted"));
 }
 
+function retryingLabel(
+  failure: OrchestrationV2ProviderFailure,
+  { attempt, maxAttempts, retryDelayMs }: OrchestrationV2ProviderRetry,
+  resolve: M,
+): string {
+  const reason = resolve(
+    failure.class === "usage_limit"
+      ? msg("Too many requests.")
+      : failure.class === "transport_error"
+        ? msg("No connection to the model.")
+        : failure.code === "api_error_529" || /overloaded/iu.test(failure.message)
+          ? msg("The model is busy.")
+          : msg("The model did not answer."),
+  );
+  const progress =
+    maxAttempts === null
+      ? `${attempt}`
+      : resolve(msg`${{ attempt }} of ${{ attempts: maxAttempts }}`);
+  const again =
+    retryDelayMs === null || retryDelayMs < 1_000
+      ? resolve(msg`Trying again (${{ progress }})`)
+      : resolve(
+          msg`Trying again after ${{ delay: formatDuration(Math.ceil(retryDelayMs / 1_000) * 1_000, resolve) }} (${{ progress }})`,
+        );
+  return `${reason} ${again}`;
+}
+
 export function providerErrorPresentation(
   item: Extract<OrchestrationV2TurnItem, { readonly type: "error" }>,
   resolve: M = mSource,
-  locale?: string,
 ): { readonly label: string; readonly detail: string } {
   if (item.retry === undefined) {
     return {
@@ -139,7 +168,7 @@ export function providerErrorPresentation(
   const counts = { progress, attempt: item.retry.attempt };
   const label =
     item.status === "running"
-      ? resolve(msg`Retrying provider (${{ progress }})`)
+      ? retryingLabel(item.failure, item.retry, resolve)
       : item.status === "completed"
         ? resolve(
             msg`${plural(
@@ -171,18 +200,7 @@ export function providerErrorPresentation(
                 )}`,
               )
           : resolve(msg`Provider retry stopped (${{ progress }})`);
-  const retryDelay =
-    item.status === "running" && item.retry.retryDelayMs !== null && item.retry.retryDelayMs > 0
-      ? item.retry.retryDelayMs < 1_000
-        ? ` ${resolve(msg`Waiting ${{ delay: item.retry.retryDelayMs }}ms before retry.`)}`
-        : ` ${resolve(
-            msg`Waiting ${{ delay: new Intl.NumberFormat(locale ?? "en-US", { maximumFractionDigits: 1, useGrouping: false }).format(item.retry.retryDelayMs / 1_000) }}s before retry.`,
-          )}`
-      : "";
-  return {
-    label,
-    detail: `${item.failure.message}${retryDelay}`,
-  };
+  return { label, detail: item.failure.message };
 }
 
 export interface WorkLogPresentationEntry {

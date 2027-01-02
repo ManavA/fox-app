@@ -353,6 +353,7 @@ import {
   type ClaudePermissionRule,
   type ClaudeQueryRunnerLayerEnv,
 } from "./ClaudeAdapterSupport.ts";
+import { type ClaudeContextFill, claudeContextFill } from "./claudeContextFill.ts";
 import {
   ClaudeBypassSettings,
   claudeSdkBypassSettings,
@@ -2728,6 +2729,10 @@ export const makeClaudeQueryRunner = (
             usage.isAutoCompactEnabled ? usage.autoCompactThreshold : undefined,
           ),
         ),
+        contextFill: Effect.tryPromise({
+          try: () => queryRuntime.getContextUsage({ detail: "summary" }),
+          catch: (cause) => queryRunnerError(cause, "getContextUsage"),
+        }).pipe(Effect.map((usage) => claudeContextFill(usage.categories))),
         listPermissionRules: Effect.tryPromise({
           try: () => sendClaudeControlRequest(queryRuntime, { subtype: "list_permission_rules" }),
           catch: (cause) => queryRunnerError(cause, "listPermissionRules"),
@@ -8097,6 +8102,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         // session once per turn. Only background compaction uses it: token usage leaves it out.
         const autoCompactThresholds = new Map<string, number>();
         const autoCompactThresholdReads = new WeakSet<ActiveClaudeTurnContext>();
+        const contextFills = new WeakMap<ClaudeAgentSdkQuerySession, ClaudeContextFill>();
+        const contextFillReads = new WeakSet<ActiveClaudeTurnContext>();
         const goalCheckedTurns = new Set<string>();
         // Background subagents can finish after root settlement; retain their registry for wake evidence and hydration.
         const sessionSubagentsByTaskId = yield* Ref.make(new Map<string, ActiveClaudeSubagent>());
@@ -8779,6 +8786,19 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               );
             }
           }
+          const query = (yield* Ref.get(queryContext))?.query;
+          const contextFill = query && contextFills.get(query);
+          if (query?.contextFill !== undefined && !contextFillReads.has(context)) {
+            contextFillReads.add(context);
+            yield* query.contextFill.pipe(
+              Effect.timeout("15 seconds"),
+              Effect.tap((fill) =>
+                Effect.sync(() => fill !== undefined && contextFills.set(query, fill)),
+              ),
+              Effect.ignore,
+              Effect.forkIn(sessionScope),
+            );
+          }
           yield* emitProviderEvent({
             type: "provider_turn.updated",
             driver: CLAUDE_PROVIDER,
@@ -8786,7 +8806,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             // A worktree handoff settles this snapshot, so it carries the message cursor.
             providerTurn: {
               ...providerTurnPayload({ context, status: "running", completedAt: null }),
-              tokenUsage,
+              tokenUsage: contextFill === undefined ? tokenUsage : { ...tokenUsage, contextFill },
             },
           });
         });

@@ -5,10 +5,13 @@ import { SkillImprovementEvidence } from "@t3tools/contracts/savedSkills";
 import * as Schema from "effect/Schema";
 
 import type { LearningCheck } from "./improvementEvidence.ts";
+import { CHANCE, MIN_TASKS, RUNS_PER_TRIAL } from "./trialDecision.ts";
 
 const day = 86_400_000;
 const expiry = 90 * day;
 const limit = 30;
+/** Then the test of a rule is over. Looks without an end would take chance for an effect. */
+const MOST_SAMPLES = 64;
 export const lessonDailyLimit = 5;
 
 const LessonEffect = Schema.Literals(["insufficient", "helped", "no-effect", "harmful"]);
@@ -131,6 +134,30 @@ export const toCandidate = (lesson: Lesson): LearningCandidate => ({
   evidence: lesson.sources,
   measured: { ...counts(lesson.samples), effect: lesson.effect },
 });
+
+/** Fisher's exact test: how often chance alone puts at least these `failures` in the worse group. */
+function byChance(failures: number, size: number, otherFailures: number, otherSize: number) {
+  const choose = (from: number, take: number) => {
+    let ways = 1;
+    for (let index = 0; index < take; index++) ways = (ways * (from - index)) / (index + 1);
+    return take > from ? 0 : ways;
+  };
+  const all = failures + otherFailures;
+  let tail = 0;
+  for (let count = failures; count <= Math.min(all, size); count++)
+    tail += choose(size, count) * choose(otherSize, all - count);
+  return tail / choose(size + otherSize, all);
+}
+
+function judge(lesson: Lesson, samples: Lesson["samples"]): Lesson["effect"] {
+  if (samples.length < MIN_TASKS) return "insufficient";
+  // A look after every chat would take chance for an effect sooner or later.
+  if (samples.length % MIN_TASKS !== 0) return lesson.effect;
+  const { given, givenFailures, heldOut, heldOutFailures } = counts(samples);
+  if (byChance(heldOutFailures, heldOut, givenFailures, given) <= CHANCE) return "helped";
+  if (byChance(givenFailures, given, heldOutFailures, heldOut) <= CHANCE) return "harmful";
+  return samples.length >= RUNS_PER_TRIAL ? "no-effect" : "insufficient";
+}
 
 function value(lesson: Lesson) {
   return gain(counts(lesson.samples)) ?? 0;
@@ -300,7 +327,7 @@ export function offerLessons(
     )
     .toSorted((a, b) => value(b) - value(a) || b.seenAt - a.seenAt)
     .slice(0, 3)
-    .map((lesson) => ({ lesson, given: random() >= 0.25 }));
+    .map((lesson) => ({ lesson, given: random() >= (value(lesson) < 0 ? 0.5 : 0.25) }));
 }
 
 export function recordLessonOutcome(
@@ -327,25 +354,20 @@ export function recordLessonOutcome(
           )
         : previous || !offer || !check
           ? undefined
-          : [
-              ...lesson.samples.slice(-63),
-              {
-                threadId,
-                given: offer.given,
-                failed: check.firstFailed,
-                ...(runId === undefined ? {} : { runId }),
-              },
-            ];
+          : lesson.samples.length >= MOST_SAMPLES
+            ? lesson.samples
+            : [
+                ...lesson.samples,
+                {
+                  threadId,
+                  given: offer.given,
+                  failed: check.firstFailed,
+                  ...(runId === undefined ? {} : { runId }),
+                },
+              ];
       if (samples === undefined) return lesson;
-      const change = gain(counts(samples));
-      const effect =
-        change === undefined
-          ? "insufficient"
-          : change >= 0.25
-            ? "helped"
-            : change <= -0.25
-              ? "harmful"
-              : "no-effect";
+      if (samples === lesson.samples) return { ...lesson, seenAt: now };
+      const effect = judge(lesson, samples);
       return { ...lesson, samples, effect, disabled: effect === "harmful", seenAt: now };
     }),
   });

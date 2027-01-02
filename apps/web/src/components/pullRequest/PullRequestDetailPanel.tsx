@@ -2243,6 +2243,7 @@ export function PullRequestDetailPanel({
                     checksState !== null ? (
                       <PullRequestChecksPopover
                         checks={detail.checks}
+                        updatedAt={detail.updatedAt}
                         stale={checksStale}
                         checksState={checksState}
                         threadRef={threadRef}

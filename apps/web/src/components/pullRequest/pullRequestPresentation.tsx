@@ -27,6 +27,7 @@ import { Children, type CSSProperties, isValidElement, type ReactNode, useState 
 
 import type { MessageResolver } from "~/i18n/messages";
 import { useOpenLink } from "~/browser/useOpenLink";
+import { useDeadlinePassed } from "~/hooks/useDeadline";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 
@@ -277,12 +278,35 @@ function isWorkflowApprovalCheck(check: Pick<PullRequestCheck, "status" | "url">
 }
 
 export function pullRequestCheckStatusLabel(
-  check: Pick<PullRequestCheck, "status" | "url">,
+  check: Pick<PullRequestCheck, "status" | "url" | "unreported">,
   resolve: MessageResolver = mSource,
 ): string {
+  if (check.unreported) return resolve(msg("Not started yet"));
   return isWorkflowApprovalCheck(check)
     ? resolve(msg("Awaiting approval"))
     : resolve(CHECK_STATUS_PRESENTATION[check.status].label);
+}
+
+const NEVER_STARTED_MS = 15 * 60_000;
+
+/** Why a check failed or waits, behind its name. A push would have moved `updatedAt`. */
+export function PullRequestCheckReason({
+  check,
+  updatedAt,
+}: {
+  check: Pick<PullRequestCheck, "because" | "unreported">;
+  updatedAt: string | undefined;
+}) {
+  const gt = useGT();
+  const late = useDeadlinePassed(
+    check.unreported && updatedAt ? Date.parse(updatedAt) + NEVER_STARTED_MS : null,
+  );
+  const reason = check.because
+    ? gt`Probably because of ${{ checks: check.because.join(", ") }}`
+    : late
+      ? gt`Waiting for a long time. The merge needs this check.`
+      : null;
+  return reason && <span className="block whitespace-normal text-muted-foreground"> {reason}</span>;
 }
 
 export function PullRequestCheckStatusIcon({ status }: { status: PullRequestCheckStatus }) {

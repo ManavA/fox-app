@@ -447,6 +447,53 @@ describe("issue toolkit handlers", () => {
     ),
   );
 
+  it.effect("says so when the title of a new issue held a key", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const linear = makeLinearTracker({
+          parseIssueUrl: () => null,
+          create: ({ scope }) =>
+            Effect.succeed({ key: `${scope}-1`, url: "https://linear.app/x/1", displayKey: "1" }),
+        });
+        const harness = yield* makeHarness({
+          trackers: [linear],
+          binding: { tracker: LINEAR, scope: "ENG" },
+          issueOverrides: null,
+        });
+        expect(
+          yield* harness.call("create_issue", { title: `Key sk-${"a1B2".repeat(8)} leaks` }),
+        ).toMatchObject({ changedTitle: "Key [removed] leaks" });
+        expect(
+          yield* harness.call("create_issue", { title: "npm_config_registry is ignored" }),
+        ).not.toHaveProperty("changedTitle");
+      }),
+    ),
+  );
+
+  it.effect("posts a comment without keys and says which line changed", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const posted = yield* Ref.make<ReadonlyArray<string>>([]);
+        const linear = makeLinearTracker({
+          parseIssueUrl: () => null,
+          comment: ({ body }) => Ref.update(posted, (bodies) => [...bodies, body]),
+        });
+        const harness = yield* makeHarness({
+          trackers: [linear],
+          binding: { tracker: LINEAR, scope: "ENG" },
+          issueOverrides: null,
+        });
+        const comment = (body: string) =>
+          harness.call("comment_on_issue", { projectId: PROJECT_ID, key: "ENG-7", body });
+        expect(yield* comment(`It fails with\nAPI_KEY=sk-${"a1B2".repeat(8)}`)).toMatchObject({
+          changedLines: [2],
+        });
+        expect(yield* comment("Fixed.")).not.toHaveProperty("changedLines");
+        expect(yield* Ref.get(posted)).toEqual(["It fails with\nAPI_KEY=[removed]", "Fixed."]);
+      }),
+    ),
+  );
+
   it.effect("refuses a credential without the issues capability", () =>
     Effect.scoped(
       Effect.gen(function* () {

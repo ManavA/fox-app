@@ -45,9 +45,9 @@ import { type HomeCopy, type HomeRow, makeHomeStore, type PeerRun } from "./home
 
 export interface BringInput {
   readonly threadId: ThreadId;
-  /** The folder that gets the result, and the copy that holds it. */
   readonly folder: string;
-  readonly copy: string;
+  /** The copy that holds the result. Null when only Git still keeps it. */
+  readonly copy: string | null;
   readonly base: string;
   readonly result: string;
   readonly kind: HomeKind;
@@ -85,6 +85,9 @@ export class ResultHome extends Context.Service<
 
 const fail = (code: HomeFailure["code"], detail: string) => new HomeFailure({ code, detail });
 const failed = (detail: string) => () => fail("git", detail);
+
+/** Turns of other chats that are looked at when a turn of this chat has no snapshot. */
+const MOST_PEERS = 100;
 
 const NOTHING: HomeStatus = {
   state: "none",
@@ -311,14 +314,26 @@ const make = Effect.gen(function* () {
         Effect.mapError(failed("Fox could not check the ignored files of this copy.")),
       );
 
+  /** The last result, when it was taken back and Git still keeps its files. */
+  const takenBack = Effect.fnUntraced(function* (threadId: ThreadId, copyExists: boolean) {
+    const row = yield* stored(store.latest(threadId));
+    if (row === null || row.state !== "undone") return null;
+    if (copyExists && row.undo?.copyHeld === true) return null;
+    return (yield* git.keeps(row.operation, refOf(threadId, row.id))) ? row : null;
+  });
+
   const status: ResultHome["Service"]["status"] = Effect.fn("ResultHome.status")(
     function* (threadId) {
       const shell = yield* openShell(threadId);
       const copy = shell.worktreePath;
       if (copy === null) return NOTHING;
       const added = addedOf(yield* stored(store.latestAdded(threadId)));
-      if (!(yield* exists(copy)))
-        return { ...NOTHING, state: added === null ? "none" : "added", added };
+      if (!(yield* exists(copy))) {
+        const away = added === null ? yield* takenBack(threadId, false) : null;
+        return away === null
+          ? { ...NOTHING, state: added === null ? "none" : "added", added }
+          : { ...NOTHING, state: "ready", files: away.files };
+      }
       const target = yield* targetOf(shell);
       const known = yield* git
         .sameRepository(copy, target.folder)
@@ -351,7 +366,10 @@ const make = Effect.gen(function* () {
         if (added === null) return { ...base, state: "empty" as const };
         return { ...base, state: "added" as const, ignored: yield* onlyThere(copy) };
       });
-      if (start.base === result) return yield* settledBase;
+      if (start.base === result) {
+        const away = added === null ? yield* takenBack(threadId, true) : null;
+        return away === null ? yield* settledBase : { ...base, state: "ready", files: away.files };
+      }
       const found = yield* git.preview({ cwd: target.folder, base: start.base, result });
       if (found.clashes.length === 0 && found.files === 0) return yield* settledBase;
       return {
@@ -372,7 +390,7 @@ const make = Effect.gen(function* () {
   const bring: ResultHome["Service"]["bring"] = Effect.fn("ResultHome.bring")(
     function* (input) {
       yield* recovered;
-      if (!(yield* git.sameRepository(input.copy, input.folder)))
+      if (input.copy !== null && !(yield* git.sameRepository(input.copy, input.folder)))
         return yield* fail("no-repository", "The copy belongs to another repository.");
       const id = yield* newId;
       const operation = yield* git.prepareAdd({
@@ -399,7 +417,8 @@ const make = Effect.gen(function* () {
         .perform(operation)
         .pipe(Effect.onError(() => stored(store.forget(id)).pipe(Effect.ignore)));
       yield* stored(store.settle(id, "added"));
-      yield* moveBase({ ...row, state: "added", undo: null }, input.result);
+      if (input.copy !== null)
+        yield* moveBase({ ...row, state: "added", undo: null }, input.result);
       return { ...row, state: "added" as const, undo: null };
     },
     (effect) => lock.withPermits(1)(Effect.uninterruptible(effect)),
@@ -430,13 +449,14 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const takeBack: ResultHome["Service"]["takeBack"] = Effect.fn("ResultHome.takeBack")(
-    function* (id) {
+  const takeOut = Effect.fn("ResultHome.takeOut")(
+    function* (id: string, from: "copy" | "anywhere") {
       yield* recovered;
       const row = yield* stored(store.operation(id));
       if (row === null || row.state !== "added")
         return yield* fail("not-added", "This result is not in the folder.");
-      if (!(yield* copyHolds(row)))
+      const held = yield* copyHolds(row);
+      if (!held && (from === "copy" || !(yield* git.keeps(row.operation, refOf(row.threadId, id)))))
         return yield* fail(
           "no-copy",
           "The copy was removed, so this is the only place with the result.",
@@ -446,12 +466,12 @@ const make = Effect.gen(function* () {
         message: "Take back a result",
         refName: refOf(row.threadId, `${id}-undo`),
       });
-      yield* stored(store.beginUndo(id, undo));
+      yield* stored(store.beginUndo(id, { ...undo, copyHeld: held }));
       yield* git
         .perform(undo)
         .pipe(Effect.onError(() => stored(store.settle(id, "added")).pipe(Effect.ignore)));
       yield* stored(store.settle(id, "undone"));
-      yield* moveBase(row, row.base);
+      if (held) yield* moveBase(row, row.base);
     },
     (effect) => lock.withPermits(1)(Effect.uninterruptible(effect)),
   );
@@ -467,7 +487,42 @@ const make = Effect.gen(function* () {
     return { shell, copy, target, start: yield* copyOf(shell, copy, target.folder) };
   });
 
+  /** A result that was taken back and that the chat's copy does not have. */
+  const putBackOf = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const shell = yield* openShell(threadId);
+    const copy = shell.worktreePath;
+    const copyExists = copy !== null && (yield* exists(copy));
+    const row = shell.activeRunId === null ? yield* takenBack(threadId, copyExists) : null;
+    if (row === null) return null;
+    if (copyExists) {
+      const { base } = yield* copyOf(
+        shell,
+        copy,
+        yield* folderOf({ ...shell, worktreePath: null }),
+      );
+      if (base !== (yield* git.treeOf(copy))) return null;
+    }
+    return { shell, row };
+  });
+
   const add: ResultHome["Service"]["add"] = Effect.fn("ResultHome.add")(function* (input) {
+    const away = yield* putBackOf(input.threadId);
+    if (away !== null) {
+      const { folder } = yield* targetOf(away.shell);
+      yield* withWorkspaceLeases(
+        [folder],
+        bring({
+          threadId: input.threadId,
+          folder,
+          copy: null,
+          base: away.row.operation.from,
+          result: away.row.operation.to,
+          kind: input.kind,
+          message: input.message ?? away.shell.title,
+        }),
+      );
+      return yield* status(input.threadId);
+    }
     const { shell, copy, target, start } = yield* ready(input.threadId);
     yield* withWorkspaceLeases(
       [copy, target.folder],
@@ -495,7 +550,7 @@ const make = Effect.gen(function* () {
     const row = yield* stored(store.operation(input.id));
     if (row === null || row.threadId !== input.threadId)
       return yield* fail("not-added", "This result is not in the folder.");
-    yield* withWorkspaceLeases([row.operation.root], takeBack(input.id));
+    yield* withWorkspaceLeases([row.operation.root], takeOut(input.id, "anywhere"));
     return yield* status(input.threadId);
   });
 
@@ -685,7 +740,9 @@ const make = Effect.gen(function* () {
       const shared = new Map<string, Map<ThreadId, string>>();
       let from: string;
       let to: string;
-      let known = true;
+      const open: PeerRun[] = [];
+      let others: ReadonlyArray<string> = [];
+      const evidence = () => (open.length === 0 ? { known: true } : { known: false, others });
       if (shell.worktreePath !== null && alone) {
         const target = yield* targetOf(shell);
         from = (yield* copyOf(shell, cwd, target.folder)).start;
@@ -718,12 +775,12 @@ const make = Effect.gen(function* () {
           if (done === undefined) {
             const trees = yield* treesOf(root, run);
             if (trees === null || trees.from === null) {
-              known = false;
+              open.push(run);
               continue;
             }
             const end = run.endedAt === null ? yield* git.treeOf(root) : trees.to;
             if (end === null) {
-              known = false;
+              open.push(run);
               continue;
             }
             const turn: Turn = { from: trees.from, to: end };
@@ -810,7 +867,34 @@ const make = Effect.gen(function* () {
             paths: [...done.own.keys()],
           });
         }
-        if (first === null || sum === null) return { ...nothing, known };
+        if (open.length > 0) {
+          const taken = new Set<string>();
+          const now = yield* git.treeOf(root);
+          const peers = (yield* stored(store.runsIn(shell.id, cwd, true))).filter(
+            (run) => !run.family,
+          );
+          for (const peer of peers.slice(-MOST_PEERS)) {
+            const { edits } = yield* editsOf(peer);
+            const trees = yield* treesOf(root, peer);
+            if (trees?.to == null) {
+              for (const file of edits) taken.add(file);
+              continue;
+            }
+            const alone = open.every(
+              (run) =>
+                run.startedAt > (peer.endedAt ?? "9999") ||
+                (run.endedAt ?? "9999") < peer.startedAt,
+            );
+            const wrote = alone ? yield* pathsBetween(trees.from, trees.to) : new Set<string>();
+            const changedSince = yield* pathsBetween(trees.to, now);
+            for (const file of [...edits, ...wrote]) if (!changedSince.has(file)) taken.add(file);
+          }
+          for (const run of open)
+            for (const file of (yield* editsOf(run)).edits) taken.delete(file);
+          for (const file of shared.keys()) taken.delete(file);
+          others = [...taken].toSorted();
+        }
+        if (first === null || sum === null) return { ...nothing, ...evidence() };
         from = first;
         to = sum;
       }
@@ -825,7 +909,7 @@ const make = Effect.gen(function* () {
           })),
         }));
       if (input.patch !== true || files.length === 0)
-        return { files, patch: "", truncated: false, known };
+        return { files, patch: "", truncated: false, ...evidence() };
       const { patch, truncated } = yield* git.patch({
         root,
         from,
@@ -836,7 +920,7 @@ const make = Effect.gen(function* () {
         ignoreWhitespace: input.ignoreWhitespace ?? false,
         maxBytes: CHECKPOINT_DIFF_MAX_OUTPUT_BYTES,
       });
-      return { files, patch, truncated, known };
+      return { files, patch, truncated, ...evidence() };
     },
   );
 
@@ -852,7 +936,7 @@ const make = Effect.gen(function* () {
     continueFrom,
     chatChanges,
     bring,
-    takeBack,
+    takeBack: Effect.fn("ResultHome.takeBack")((id) => takeOut(id, "copy")),
     canTakeBack: Effect.fn("ResultHome.canTakeBack")(function* (id) {
       const row = yield* stored(store.operation(id));
       return row?.state === "added" && (yield* copyHolds(row));

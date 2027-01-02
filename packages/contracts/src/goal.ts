@@ -81,6 +81,22 @@ export const GoalReview = Schema.Struct({
 });
 export type GoalReview = typeof GoalReview.Type;
 
+/** One way in which a changed test became easier to pass, with the line that shows it. */
+export const GoalEasierTest = Schema.Struct({
+  file: Schema.String,
+  kind: Schema.Literals([
+    "bar-lowered",
+    "cases-removed",
+    "expected-changed",
+    "grader-changed",
+    "judge-added",
+    "skipped",
+    "checks-removed",
+  ]),
+  line: Schema.String,
+});
+export type GoalEasierTest = typeof GoalEasierTest.Type;
+
 export const Goal = Schema.Struct({
   goalId: TrimmedNonEmptyString,
   threadId: ThreadId,
@@ -113,6 +129,7 @@ export const Goal = Schema.Struct({
   review: Schema.NullOr(GoalReview),
   /** Test files and check settings that changed since the goal began. */
   editedTests: Schema.Array(Schema.String),
+  easierTests: Schema.optionalKey(Schema.Array(GoalEasierTest)),
   createdAt: Schema.String,
   updatedAt: Schema.String,
   endedAt: Schema.NullOr(Schema.String),

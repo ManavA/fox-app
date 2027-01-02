@@ -145,7 +145,7 @@ it.each([
       nextLauncherVersion: "0.1.17-nightly.20261217.6347",
       restartCommand: "fox-app service restart --base-dir /home/me/.t3",
     },
-    "The running t3@0.1.17-nightly.20261217.6347 service launcher cannot update safely.",
+    "The running Fox 0.1.17-nightly.20261217.6347 service launcher cannot update safely.",
     true,
   ],
   [

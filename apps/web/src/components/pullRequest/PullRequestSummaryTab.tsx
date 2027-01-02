@@ -60,11 +60,13 @@ import {
   MenuPopup,
   MenuTrigger,
 } from "../ui/menu";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { toastManager } from "../ui/toast";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import {
   PullRequestActorLabel,
   PullRequestCheckStatusIcon,
+  PullRequestCheckReason,
   pullRequestCheckStatusLabel,
   PullRequestLabelChip,
   PullRequestReviewDecisionGlyph,
@@ -94,6 +96,7 @@ import {
   type PullRequestCodeReveal,
   type PullRequestConversationItem,
   type PullRequestFinding,
+  changedDescription,
 } from "./pullRequestDetail.logic";
 import {
   canEditPullRequestChangeRequest,
@@ -720,6 +723,8 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
   const [bodyScope, setBodyScope] = useState<{
     readonly url: string;
     readonly body: string;
+    /** The host's text that a save replaces. */
+    readonly replaces: string;
   } | null>(null);
   const [descriptionDraft, setDescriptionDraft] = useState<DescriptionDraft | null>(null);
   const descriptionDraftKept = descriptionDraftInForce(descriptionDraft, detail.url, observedAt);
@@ -818,30 +823,46 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the hold observes DOM outside React and must end with the tab
   useEffect(() => () => stopHolding.current?.(), []);
   // Checkbox ticks and the editor share one draft, so each starts from the other's latest body.
-  const saveDescription = async (body: string) => {
+  const saveDescription = async (body: string, expectedBody: string) => {
     const key = detail.url;
     // The shown detail keeps its older stamp across refreshes; the draft must use the live one.
     setDescriptionDraft((draft) =>
       startDescriptionSave(draft, { url: detail.url, observedAt }, body),
     );
     descriptionSavesRunning.current += 1;
-    const result = await update({ environmentId, input: { ...reference, body } });
+    const result = await update({ environmentId, input: { ...reference, body, expectedBody } });
     descriptionSavesRunning.current -= 1;
     const saved = result._tag === "Success";
     setDescriptionDraft((draft) => settleDescriptionSave(draft, key, saved));
     if (result._tag === "Failure") {
-      showPullRequestFailure(result, resolve(msg("Could not save the description")), resolve);
+      const newer = changedDescription(squashAtomCommandFailure(result));
+      if (newer === null) {
+        showPullRequestFailure(result, resolve(msg("Could not save the description")), resolve);
+      } else {
+        setBodyScope((scope) => (scope === null ? null : { ...scope, replaces: newer }));
+        toastManager.add({
+          type: "warning",
+          title: resolve(msg("The description was changed meanwhile")),
+          description: resolve(
+            editingDescription
+              ? msg(
+                  "Your text is still here. Save again to replace the new one, or cancel to see it.",
+                )
+              : msg("The new one is shown now. Try again."),
+          ),
+        });
+      }
     }
     if (descriptionSavesRunning.current === 0) onRefresh();
     return saved;
   };
   const saveBody = async (body: string) => {
     if (descriptionSaving) return;
-    if (await saveDescription(body)) setBodyScope(null);
+    if (bodyScope && (await saveDescription(body, bodyScope.replaces))) setBodyScope(null);
   };
   const toggleTask = ({ markerOffset, checked }: { markerOffset: number; checked: boolean }) => {
     const body = setMarkdownTaskChecked(description, markerOffset, checked);
-    if (body !== description) void saveDescription(body);
+    if (body !== description) void saveDescription(body, description);
   };
 
   const completionScope = pullRequestCompletionScope(detail, environmentId, reference);
@@ -1194,7 +1215,9 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
               {canEditDescription ? (
                 <PullRequestEditButton
                   aria-label={gt`Edit description`}
-                  onClick={() => setBodyScope({ url: detail.url, body: description })}
+                  onClick={() =>
+                    setBodyScope({ url: detail.url, body: description, replaces: description })
+                  }
                 />
               ) : null}
             </div>
@@ -1231,6 +1254,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
             ) => /* oxlint-disable react/no-array-index-key -- Check names and URLs can repeat; these status rows have no local state. */ {
                 const finding = { kind: "check", check } as const;
                 const failing = check.status === "failure" || check.status === "cancelled";
+                const link = check.url;
                 return (
                   <div
                     key={`${index}:${check.name}:${check.url ?? ""}`}
@@ -1238,15 +1262,18 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
                   >
                     <button
                       type="button"
-                      disabled={!check.url}
-                      onClick={() => check.url && openCheck(check.url)}
+                      disabled={!link}
+                      onClick={() => link && openCheck(link)}
                       className={cn(
                         "flex min-w-0 flex-1 items-start gap-2 rounded-md px-2 py-2 text-left text-xs leading-5 [&>svg]:mt-0.5",
-                        check.url ? "cursor-pointer" : "cursor-default",
+                        link ? "cursor-pointer" : "cursor-default",
                       )}
                     >
                       <PullRequestCheckStatusIcon status={check.status} />
-                      <span className="min-w-0 flex-1 wrap-anywhere">{check.name}</span>
+                      <span className="min-w-0 flex-1 wrap-anywhere">
+                        {check.name}
+                        <PullRequestCheckReason check={check} updatedAt={detail.updatedAt} />
+                      </span>
                       <span className="shrink-0 text-muted-foreground">
                         {pullRequestCheckStatusLabel(check, resolve)}
                       </span>

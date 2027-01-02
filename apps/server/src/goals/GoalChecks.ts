@@ -196,7 +196,7 @@ export const failureSignature = (results: ReadonlyArray<GoalCheckResult>) =>
   );
 
 const TEST_FILE =
-  /(?:^|\/)(?:__tests__|__snapshots__|tests?|spec|e2e|fixtures)\/|(?:^|\/)(?:test_[^/]+|[^/]+[._-](?:test|tests|spec|e2e|snap))(?:\.[^/]+)*$|(?:^|\/)conftest\.py$/iu;
+  /(?:^|\/)(?:__tests__|__snapshots__|tests?|spec|e2e|evals?|fixtures)\/|(?:^|\/)(?:test_[^/]+|[^/]+[._-](?:test|tests|spec|e2e|eval|snap))(?:\.[^/]+)*$|(?:^|\/)(?:conftest\.py|promptfooconfig\.[^/]+)$/iu;
 const CHECK_SETTINGS =
   /(?:^|\/)(?:(?:vitest|vite|jest|playwright|karma|cypress|babel|eslint|prettier|ava|nyc)\.config\.[^/]+|(?:vitest|jest)\.(?:workspace|projects|setup)[^/]*|setup-?tests?\.[^/]+|\.(?:eslintrc|oxlintrc|mocharc|prettierrc|nycrc|c8rc|coveragerc|rspec)[^/]*|biome\.jsonc?|(?:turbo|nx|deno)\.jsonc?|bunfig\.toml|tsconfig[^/]*\.json|conftest\.py|pytest\.ini|mypy\.ini|ruff\.toml|noxfile\.py|tox\.ini|setup\.cfg|phpunit\.xml[^/]*|Makefile|package\.json)$/u;
 

@@ -9,6 +9,7 @@ import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestratio
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as IssueService from "../../../issue/IssueService.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
@@ -16,6 +17,7 @@ import * as ThreadIssueService from "../../../orchestration-v2/ThreadIssueServic
 import { endedNote } from "../../../sourceControl/mergedListPage.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import { type CleanText, cleanAgentText } from "./agentText.ts";
 import {
   IssueLinkFailedError,
   IssueProjectNotFoundError,
@@ -261,10 +263,13 @@ const make = Effect.gen(function* () {
     create_issue: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
         const scope = yield* requireProjectScope(input.projectId, { scope: input.scope });
+        const home = yield* HostProcess.HomeDirectory;
+        const title = cleanAgentText(input.title, home);
+        const body = cleanAgentText(input.body ?? "", home);
         const created = yield* issues.create({
           ...scope,
-          title: input.title,
-          body: input.body ?? "",
+          title: title.text,
+          body: body.text,
           labels: input.labels ?? [],
           assignees: input.assignees ?? [],
         });
@@ -273,14 +278,17 @@ const make = Effect.gen(function* () {
           key: created.key,
           url: created.url,
           displayKey: created.displayKey,
+          ...changed(body),
+          ...(title.changedLines.length > 0 ? { changedTitle: title.text } : {}),
         };
       }),
     ),
     comment_on_issue: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
         const target = yield* resolveTarget(input);
-        yield* issues.comment({ ...refOf(target), body: input.body, audience: input.audience });
-        return identityOf(target);
+        const body = cleanAgentText(input.body, yield* HostProcess.HomeDirectory);
+        yield* issues.comment({ ...refOf(target), body: body.text, audience: input.audience });
+        return { ...identityOf(target), ...changed(body) };
       }),
     ),
     set_issue_state: McpToolAccess.writesWithCapability((input) =>
@@ -347,5 +355,7 @@ const make = Effect.gen(function* () {
     ),
   } satisfies McpToolAccess.Handlers<typeof IssuesToolkit.tools>;
 });
+
+const changed = ({ changedLines }: CleanText) => (changedLines.length > 0 ? { changedLines } : {});
 
 export const layer = McpToolAccess.toLayer(IssuesToolkit, make);

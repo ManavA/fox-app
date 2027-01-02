@@ -50,7 +50,7 @@ export const MIN_TASKS = 8;
 const MAX_PAIRS = 12;
 const BLOCKED_PAIRS = 3;
 const FIRST_PAIRS = 4;
-const CHANCE = 0.05;
+export const CHANCE = 0.05;
 /** A smaller difference in tokens is not worth a verdict. */
 const LEAST_PERCENT = 10;
 const WIN = 1.9;

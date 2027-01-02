@@ -2267,6 +2267,39 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
       }),
     );
 
+    it.effect("hands back a description the agent has not read instead of replacing it", () =>
+      Effect.gen(function* () {
+        let current = "Written by a person";
+        const harness = yield* makeHarness({
+          thread: branchThread,
+          pullRequests: {
+            update: (input) =>
+              Effect.suspend(() => {
+                if (input.expectedBody !== current) {
+                  return Effect.fail(
+                    new PullRequestOperationError({
+                      operation: "update",
+                      detail: "The description changed meanwhile.",
+                      currentBody: current,
+                    }),
+                  );
+                }
+                current = input.body ?? current;
+                return Effect.void;
+              }),
+          },
+        });
+        const refused = yield* harness
+          .call("pull_request_update", { body: "Mine" })
+          .pipe(Effect.flip);
+        expect(refused.message).toContain("Written by a person");
+        expect(current).toBe("Written by a person");
+        yield* harness.call("pull_request_update", { body: "Written by a person. Mine too." });
+        yield* harness.call("pull_request_update", { body: "Mine again" });
+        expect(current).toBe("Mine again");
+      }),
+    );
+
     it.effect("updates labels, requests reviewers by login, and closes the PR", () =>
       Effect.gen(function* () {
         const calls: Array<unknown> = [];

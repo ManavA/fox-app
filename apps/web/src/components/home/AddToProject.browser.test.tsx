@@ -77,11 +77,14 @@ it("offers undo and removing the copy once the result is added", async () => {
   expect(calls.onRemoveCopy).toHaveBeenCalledOnce();
 });
 
-it("offers no undo once the copy is gone", async () => {
-  const { element } = view({ ...ready, state: "added", added, copyExists: false });
+it("still offers undo once the copy is gone", async () => {
+  const { calls, element } = view({ ...ready, state: "added", added, copyExists: false });
   await using screen = await render(element);
-  await expect.element(screen.getByText("Added", { exact: true })).toBeVisible();
-  await expect.element(screen.getByRole("button")).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("button", { name: "Remove the copy" }))
+    .not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Undo" }).click();
+  expect(calls.onUndo).toHaveBeenCalledWith("one");
 });
 
 it("asks before a copy goes away with files that Git ignores", async () => {

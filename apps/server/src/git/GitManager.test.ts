@@ -500,7 +500,9 @@ function createFakeSourceControlProvider(scenario: FakeProviderScenario = {}): {
               : (prListQueueByHeadSelector.get(input.headSelector)?.shift() ??
                 scenario.prListByHeadSelector?.[input.headSelector] ??
                 prListQueue.shift() ??
-                scenario.prListOtherwise ??
+                scenario.prListOtherwise?.filter(
+                  (pr) => input.state !== "open" || (pr.state ?? "open") === "open",
+                ) ??
                 [])
             ).map(toChangeRequest),
           ),
@@ -1707,7 +1709,170 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
 
       expect(status.pr?.state).toBe("merged");
       expect(status.aheadCount).toBe(1);
-      expect(status.aheadOfDefaultCount).toBe(2);
+      expect(status.aheadOfDefaultCount).toBe(1);
+    }),
+  );
+
+  it.effect("commits of the base are no new work after a squash merge", () =>
+    Effect.gen(function* () {
+      const repoDir = yield* makeTempDir("t3code-git-manager-");
+      yield* initRepo(repoDir);
+      const remoteDir = yield* createBareRemote();
+      yield* runGit(repoDir, ["remote", "add", "origin", remoteDir]);
+      const branch = "feature/squash-then-base";
+      const headSha = yield* squashMergeIntoRemoteMain(repoDir, branch);
+      yield* runGit(repoDir, ["push", "origin", "--delete", branch]);
+      yield* runGit(repoDir, ["fetch", "--prune", "origin"]);
+      yield* runGit(repoDir, ["merge", "--no-edit", "origin/main"]);
+
+      const { manager } = yield* makeManager({
+        providerScenario: { prListSequence: [[squashMergedPr(branch, headSha)]] },
+      });
+      const status = yield* manager.status({ cwd: repoDir });
+      expect(status.pr?.state).toBe("merged");
+      expect([status.aheadCount, status.aheadOfDefaultCount]).toEqual([0, 0]);
+    }),
+  );
+
+  it.effect("new work after a squash merge gets its own pull request without the merged work", () =>
+    Effect.gen(function* () {
+      const repoDir = yield* makeTempDir("t3code-git-manager-");
+      yield* initRepo(repoDir);
+      const remoteDir = yield* createBareRemote();
+      yield* runGit(repoDir, ["remote", "add", "origin", remoteDir]);
+      const branch = "feature/squash-then-more";
+      const headSha = yield* squashMergeIntoRemoteMain(repoDir, branch);
+      // The base moved on after the merge, and nobody fetched it here.
+      const other = yield* makeTempDir("t3code-git-manager-other-");
+      yield* runGit(other, ["clone", "--branch", "main", remoteDir, "."]);
+      yield* runGit(other, ["config", "user.name", "Other"]);
+      yield* runGit(other, ["config", "user.email", "other@example.com"]);
+      NodeFS.writeFileSync(NodePath.join(other, "squash.txt"), "one\ntwo\nthree\n");
+      yield* runGit(other, ["commit", "-am", "Base work"]);
+      yield* runGit(other, ["push", "origin", "main"]);
+      NodeFS.writeFileSync(NodePath.join(repoDir, "follow-up.txt"), "after merge\n");
+      yield* runGit(repoDir, ["add", "follow-up.txt"]);
+      yield* runGit(repoDir, ["commit", "-m", "Follow-up work"]);
+      NodeFS.writeFileSync(NodePath.join(repoDir, "README.md"), "still editing\n");
+
+      const contexts: Array<{ commitSummary: string; diffPatch: string }> = [];
+      const merged = squashMergedPr(branch, headSha);
+      const { manager, providerCalls } = yield* makeManager({
+        providerScenario: { prListOtherwise: [merged] },
+        textGeneration: {
+          generatePrContent: (input) =>
+            Effect.sync(() => {
+              contexts.push(input);
+              return { title: "Follow-up", body: "" };
+            }),
+        },
+      });
+
+      yield* manager.status({ cwd: repoDir });
+      yield* runStackedAction(manager, { cwd: repoDir, action: "create_pr" });
+
+      expect(created(providerCalls)).toHaveLength(1);
+      expect(contexts[0]?.commitSummary).toContain("Follow-up work");
+      expect(contexts[0]?.commitSummary).not.toContain("Feature work");
+      expect(contexts[0]?.diffPatch).toContain("follow-up.txt");
+      expect(contexts[0]?.diffPatch).not.toContain("squash.txt");
+      // What the host compares for the request.
+      const files = yield* runGit(repoDir, [
+        "diff",
+        "--name-only",
+        `origin/main...origin/${branch}`,
+      ]);
+      expect(files.stdout.trim()).toBe("follow-up.txt");
+      expect(NodeFS.readFileSync(NodePath.join(repoDir, "squash.txt"), "utf8")).toContain("three");
+      expect(NodeFS.readFileSync(NodePath.join(repoDir, "README.md"), "utf8")).toBe(
+        "still editing\n",
+      );
+    }),
+  );
+
+  it.effect("commits made on main move to a branch with a pull request, and main goes back", () =>
+    Effect.gen(function* () {
+      const repoDir = yield* makeTempDir("t3code-git-manager-");
+      yield* initRepo(repoDir);
+      const remoteDir = yield* createBareRemote();
+      yield* runGit(repoDir, ["remote", "add", "origin", remoteDir]);
+      yield* runGit(repoDir, ["push", "-u", "origin", "main"]);
+      const before = (yield* runGit(repoDir, ["rev-parse", "HEAD"])).stdout.trim();
+      NodeFS.writeFileSync(NodePath.join(repoDir, "dark.txt"), "dark\n");
+      yield* runGit(repoDir, ["add", "dark.txt"]);
+      yield* runGit(repoDir, ["commit", "-m", "Add dark mode"]);
+      const work = (yield* runGit(repoDir, ["rev-parse", "HEAD"])).stdout.trim();
+      NodeFS.writeFileSync(NodePath.join(repoDir, "README.md"), "still editing\n");
+
+      const { manager, providerCalls } = yield* makeManager({
+        providerScenario: { prListOtherwise: [] },
+      });
+      const result = yield* runStackedAction(manager, {
+        cwd: repoDir,
+        action: "create_pr",
+        featureBranch: true,
+        expectedBranch: "main",
+      });
+
+      expect(result.branch).toMatchObject({
+        status: "created",
+        name: "feature/add-dark-mode",
+        resetBranch: "main",
+      });
+      expect(created(providerCalls)).toMatchObject([
+        { baseRefName: "main", headSelector: "feature/add-dark-mode" },
+      ]);
+      const ref = (name: string) =>
+        runGit(repoDir, ["rev-parse", name]).pipe(Effect.map((r) => r.stdout.trim()));
+      expect(yield* ref("HEAD")).toBe(work);
+      expect(yield* ref("origin/feature/add-dark-mode")).toBe(work);
+      expect(yield* ref("main")).toBe(before);
+      expect((yield* runGit(repoDir, ["ls-remote", "origin", "refs/heads/main"])).stdout).toContain(
+        before,
+      );
+      expect(NodeFS.readFileSync(NodePath.join(repoDir, "README.md"), "utf8")).toBe(
+        "still editing\n",
+      );
+    }),
+  );
+
+  it.effect("a commit for one chat leaves the files of other chats out and counts them", () =>
+    Effect.gen(function* () {
+      const repoDir = yield* makeTempDir("t3code-git-manager-");
+      yield* initRepo(repoDir);
+      for (const name of ["mine.txt", "theirs.txt", "other.txt"])
+        NodeFS.writeFileSync(NodePath.join(repoDir, name), `${name}\n`);
+      const { manager } = yield* makeManager();
+      const commit = () =>
+        runStackedAction(
+          manager,
+          { cwd: repoDir, action: "commit", commitMessage: "Mine" },
+          { chatFiles: Effect.succeed((file) => file === "mine.txt") },
+        );
+
+      const first = yield* commit();
+      expect(first.commit).toMatchObject({ status: "created", leftOutFiles: 2 });
+      expect(
+        (yield* runGit(repoDir, ["show", "--name-only", "--format=", "HEAD"])).stdout.trim(),
+      ).toBe("mine.txt");
+      // Nothing of this chat is left, so a second press still takes nobody else's work.
+      const second = yield* commit();
+      expect(second.commit).toMatchObject({ status: "skipped_no_changes", leftOutFiles: 2 });
+
+      const reader = yield* runStackedAction(
+        manager,
+        { cwd: repoDir, action: "commit" },
+        { chatFiles: Effect.succeed(() => false) },
+      );
+      expect(reader.commit).toMatchObject({ status: "skipped_no_changes", leftOutFiles: 2 });
+
+      const all = yield* runStackedAction(
+        manager,
+        { cwd: repoDir, action: "commit", commitMessage: "All" },
+        { chatFiles: Effect.succeed(() => true) },
+      );
+      expect(all.commit).toMatchObject({ status: "created" });
+      expect(all.commit.leftOutFiles).toBeUndefined();
     }),
   );
 

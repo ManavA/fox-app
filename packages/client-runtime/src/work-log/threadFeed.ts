@@ -767,7 +767,7 @@ function itemSummary(
   if (item.type === "notification") return notificationLabel(item.summary, resolve);
   if (item.type === "system_notice") return systemNoticeLabel(item.message, resolve);
   if (item.type === "compaction") return contextCompactionLabel(item, resolve, locale);
-  if (item.type === "error") return providerErrorPresentation(item, resolve, locale).label;
+  if (item.type === "error") return providerErrorPresentation(item, resolve).label;
   const title =
     (item.type === "dynamic_tool"
       ? dynamicToolTitle(item.toolName, item.input, item.title, resolve)
@@ -853,7 +853,7 @@ function itemSummary(
   }
 }
 
-function itemPreview(item: OrchestrationV2TurnItem, resolve: M, locale?: string): string | null {
+function itemPreview(item: OrchestrationV2TurnItem, resolve: M): string | null {
   switch (item.type) {
     case "reasoning":
       return item.text || null;
@@ -891,7 +891,7 @@ function itemPreview(item: OrchestrationV2TurnItem, resolve: M, locale?: string)
     case "system_notice":
       return systemNoticeLabel(item.message, resolve) || null;
     case "error":
-      return providerErrorPresentation(item, resolve, locale).detail;
+      return providerErrorPresentation(item, resolve).detail;
     case "compaction":
     case "handoff":
       return item.summary ?? null;
@@ -1226,7 +1226,7 @@ function toFeedActivity(
       : undefined;
   const summary =
     computerWords ?? connectedWords ?? itemSummary(item, toolPresentation, resolve, locale);
-  const detail = item.type === "notification" ? null : itemPreview(item, resolve, locale);
+  const detail = item.type === "notification" ? null : itemPreview(item, resolve);
   const createdAt = DateTime.formatIso(item.startedAt ?? item.updatedAt);
   const baseWorkEntry = {
     ...toWorkLogEntry(item, createdAt, summary, detail, resolve),

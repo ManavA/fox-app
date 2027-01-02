@@ -149,6 +149,8 @@ export const GitRunStackedActionInput = Schema.Struct({
   /** The branch the user confirmed; the action fails if the checkout has moved off it. */
   expectedBranch: Schema.optional(GitRefName),
   filePaths: Schema.optional(Schema.Array(GitFilePath).check(Schema.isMinLength(1))),
+  /** Commits only what `threadId` changed. Ignored with `filePaths`, and when nothing is known. */
+  chatFilesOnly: Schema.optional(Schema.Boolean),
   threadId: Schema.optional(ThreadId),
   projectId: Schema.optional(ProjectId),
 });
@@ -399,11 +401,15 @@ export const GitRunStackedActionResult = Schema.Struct({
   branch: Schema.Struct({
     status: GitBranchStepStatus,
     name: Schema.optional(GitRefName),
+    /** Its commits moved to the new branch, and it went back to what its remote has. */
+    resetBranch: Schema.optional(GitRefName),
   }),
   commit: Schema.Struct({
     status: GitCommitStepStatus,
     commitSha: Schema.optional(TrimmedNonEmptyStringSchema),
     subject: Schema.optional(TrimmedNonEmptyStringSchema),
+    /** Changed files that `chatFilesOnly` did not commit. */
+    leftOutFiles: Schema.optional(NonNegativeInt),
   }),
   push: Schema.Struct({
     status: GitPushStepStatus,

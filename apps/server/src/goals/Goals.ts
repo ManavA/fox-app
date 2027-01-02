@@ -66,6 +66,7 @@ import {
   proposeChecks,
   runCheck,
 } from "./GoalChecks.ts";
+import { easierTests } from "./easierTests.ts";
 import { type Approach, continuePrompt, readVerdict, reviewPrompt } from "./goalPrompts.ts";
 import {
   GOAL_PAUSED,
@@ -809,6 +810,29 @@ const make = Effect.gen(function* () {
     const files = base === null || tree === null ? [] : yield* changedFiles(cwd, base, tree);
     const editedTests =
       base === null || tree === null ? [] : yield* testEdits(cwd, base, tree, files, checking.goal);
+    const easier =
+      base === null || tree === null || editedTests.length === 0
+        ? []
+        : easierTests(
+            yield* gitText(cwd, [
+              "diff",
+              "--no-ext-diff",
+              "--no-color",
+              "--no-renames",
+              "--unified=0",
+              "--src-prefix=a/",
+              "--dst-prefix=b/",
+              base,
+              tree,
+              "--",
+              ...[
+                ...editedTests,
+                ...editedTestFiles(files, checking.goal.checks)
+                  .filter((file) => !editedTests.includes(file))
+                  .slice(0, 200),
+              ].map((file) => `:(top,literal)${file}`),
+            ]),
+          );
     /** Someone else went on in the chat or changed the checks, so this look is out of date. */
     const outdated = Effect.fnUntraced(function* () {
       const [currentShell, current] = yield* Effect.all([
@@ -827,7 +851,14 @@ const make = Effect.gen(function* () {
     row = yield* change(goalId, (current) => ({
       ...current,
       checkedTree: tree,
-      goal: { ...current.goal, results, editedTests, review: null, changedSince: false },
+      goal: {
+        ...current.goal,
+        results,
+        editedTests,
+        easierTests: easier,
+        review: null,
+        changedSince: false,
+      },
     }));
     if (row === undefined) return;
 

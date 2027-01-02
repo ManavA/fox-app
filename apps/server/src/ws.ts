@@ -69,6 +69,7 @@ import { type FilesystemBrowseFailure, FilesystemBrowseError } from "@t3tools/co
 import {
   GitCommandError,
   type GitActionProgressEvent,
+  GitManagerError,
   type GitManagerServiceError,
   type GitRunStackedActionInput,
   type GitRunStackedActionResult,
@@ -169,6 +170,7 @@ import * as Bots from "./bots/Bots.ts";
 import * as Commander from "./commander/Commander.ts";
 import * as Goals from "./goals/Goals.ts";
 import * as RunStepsRpc from "./runSteps/wsRpc.ts";
+import { goesInto } from "./home/chatChanges.ts";
 import * as HomeRpc from "./home/wsRpc.ts";
 import * as ResultHome from "./home/ResultHome.ts";
 import * as PageChanges from "./pageChanges/PageChanges.ts";
@@ -2657,6 +2659,9 @@ export const runGitStackedActionStream = (
     readonly refreshStatus: (cwd: string) => Effect.Effect<void>;
     readonly beforeCheckout: Effect.Effect<void, GitManagerServiceError>;
     readonly onSuccess: (result: GitRunStackedActionResult) => Effect.Effect<void>;
+    readonly chatFiles?:
+      | Effect.Effect<(file: string) => boolean, GitManagerServiceError>
+      | undefined;
   },
 ) =>
   Stream.callback<GitActionProgressEvent, GitManagerServiceError>((queue) =>
@@ -2668,6 +2673,7 @@ export const runGitStackedActionStream = (
         },
         // Checked once the branch name is ready: preparing it can take a while.
         beforeCheckout: deps.beforeCheckout,
+        ...(deps.chatFiles ? { chatFiles: deps.chatFiles } : {}),
       })
       .pipe(
         Effect.tap(deps.onSuccess),
@@ -4218,6 +4224,7 @@ const layerWsRpc = (
         const nativeChildWork = yield* NativeChildWorkQuery.NativeChildWorkQuery;
         const externalLauncher = yield* ExternalLauncher.ExternalLauncher;
         const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
+        const resultHome = yield* ResultHome.ResultHome;
         const review = yield* ReviewService.ReviewService;
         const vcsProvisioning = yield* VcsProvisioningService.VcsProvisioningService;
         const vcsStatusBroadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
@@ -5890,6 +5897,22 @@ const layerWsRpc = (
                 Effect.map((services) =>
                   runGitStackedActionStream(input, {
                     gitWorkflow,
+                    chatFiles:
+                      input.chatFilesOnly && input.threadId !== undefined
+                        ? resultHome.chatChanges({ threadId: input.threadId }).pipe(
+                            Effect.map(goesInto),
+                            Effect.mapError(
+                              (cause) =>
+                                new GitManagerError({
+                                  operation: "runStackedAction",
+                                  cwd: input.cwd,
+                                  detail:
+                                    "Fox could not find out which files this chat changed. Choose the files for the commit yourself.",
+                                  cause,
+                                }),
+                            ),
+                          )
+                        : undefined,
                     refreshStatus: refreshStatusForCwd,
                     beforeCheckout: assertCheckoutIdle(
                       "GitWorkflowService.runStackedAction",

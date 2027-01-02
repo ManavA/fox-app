@@ -22,6 +22,7 @@ import { toastManager } from "../ui/toast";
 import { groupPullRequestChecks } from "./pullRequestDetail.logic";
 import {
   PullRequestCheckStatusIcon,
+  PullRequestCheckReason,
   pullRequestChecksCountLabel,
   pullRequestCheckStatusLabel,
   pullRequestChecksStatePresentation,
@@ -54,14 +55,22 @@ function LazyChecksBody({
       </p>
     );
   }
-  return <ChecksBody checks={detailQuery.data.checks} threadRef={threadRef} />;
+  return (
+    <ChecksBody
+      checks={detailQuery.data.checks}
+      updatedAt={detailQuery.data.updatedAt}
+      threadRef={threadRef}
+    />
+  );
 }
 
 function ChecksBody({
   checks,
+  updatedAt,
   threadRef,
 }: {
   checks: ReadonlyArray<PullRequestCheck>;
+  updatedAt: string | undefined;
   threadRef: ScopedThreadRef | null;
 }) {
   const gt = useGT();
@@ -101,6 +110,7 @@ function ChecksBody({
                   render={
                     <span dir="auto" className="min-w-0 truncate">
                       {check.name}
+                      <PullRequestCheckReason check={check} updatedAt={updatedAt} />
                     </span>
                   }
                   label={check.description ?? check.name}
@@ -113,7 +123,7 @@ function ChecksBody({
                     type="button"
                     className="text-primary hover:underline"
                     onClick={() => {
-                      if (!check.url) return;
+                      if (check.url === null) return;
                       void openLink(check.url).catch((error: unknown) => {
                         console.error(error);
                         toastManager.add({
@@ -148,6 +158,7 @@ function ChecksBody({
 export function PullRequestChecksPopover({
   checksState,
   checks,
+  updatedAt,
   stale = false,
   environmentId,
   reference,
@@ -160,6 +171,8 @@ export function PullRequestChecksPopover({
 }: {
   checksState: PullRequestChecksState;
   checks?: ReadonlyArray<PullRequestCheck>;
+  /** When the pull request with these `checks` last changed. */
+  updatedAt?: string;
   stale?: boolean;
   environmentId?: EnvironmentId;
   reference?: PullRequestRef;
@@ -259,7 +272,7 @@ export function PullRequestChecksPopover({
             <T>Check details are out of date. Refresh the pull request to update them.</T>
           </p>
         ) : checks !== undefined ? (
-          <ChecksBody checks={checks} threadRef={threadRef} />
+          <ChecksBody checks={checks} updatedAt={updatedAt} threadRef={threadRef} />
         ) : environmentId !== undefined && reference !== undefined ? (
           <LazyChecksBody
             environmentId={environmentId}
