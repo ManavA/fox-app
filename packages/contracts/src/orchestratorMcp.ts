@@ -25,6 +25,7 @@ import {
 import { OrchestrationMessageContext } from "./composerContext.ts";
 import {
   ScheduledTask,
+  ScheduledTaskGateWhen,
   ScheduledTaskRunStatus,
   ScheduledTaskSchedule,
   ScheduledTaskUpsertSchedule,
@@ -1077,6 +1078,19 @@ export const OrchestratorMcpScheduleTaskInput = Schema.Struct({
       description: "Use `auto` when the bound thread's agent waits in one long turn.",
     }),
   ),
+  check: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        command: TrimmedNonEmptyString,
+        when: ScheduledTaskGateWhen.annotate({
+          description: "`changed`: exits 0 and prints something new. `succeeds`: exits 0.",
+        }),
+      }),
+    ).annotate({
+      description:
+        "A watch: this shell command runs at each time, and a model only when it says so. Needs full access. Null removes it.",
+    }),
+  ),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
 });
 export type OrchestratorMcpScheduleTaskInput = typeof OrchestratorMcpScheduleTaskInput.Type;
@@ -1102,6 +1116,7 @@ export const OrchestratorMcpScheduledTask = Schema.Struct({
   boundThreadId: Schema.NullOr(ThreadId),
   freshSession: Schema.Boolean,
   sendMode: ScheduledTask.fields.sendMode,
+  check: Schema.optional(Schema.String),
   schedule: ScheduledTaskSchedule,
   nextRunAt: Schema.NullOr(IsoDateTime),
   lastRunStatus: ScheduledTaskRunStatus,
@@ -1148,6 +1163,7 @@ export const OrchestratorMcpUpdateScheduledTaskInput = Schema.Struct({
   bindToCurrentThread: Schema.optional(Schema.Boolean),
   freshSession: Schema.optional(Schema.Boolean),
   sendMode: OrchestratorMcpScheduleTaskInput.fields.sendMode,
+  check: OrchestratorMcpScheduleTaskInput.fields.check,
 });
 export type OrchestratorMcpUpdateScheduledTaskInput =
   typeof OrchestratorMcpUpdateScheduledTaskInput.Type;
