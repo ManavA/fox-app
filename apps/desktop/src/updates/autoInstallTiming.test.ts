@@ -3,9 +3,12 @@ import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import type * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
 import * as DesktopUpdates from "./DesktopUpdates.ts";
 import { flushCallbacks, makeHarness, type UpdatesHarnessOptions } from "./updatesTestHarness.ts";
@@ -16,7 +19,7 @@ const HOUR = 60 * MINUTE;
 /** A computer with a person, work and a recording that a test can switch, and no release policy key. */
 const makeComputer = (options: UpdatesHarnessOptions = {}) => {
   const computer = { idleSeconds: 0, working: false, terminal: false, recording: false };
-  const asked: Array<"look" | "hold" | undefined> = [];
+  const asked: Array<"look" | "hold" | "force" | undefined> = [];
   let asleep: Deferred.Deferred<void> | undefined;
   const installed = Deferred.makeUnsafe<void>();
   const harness = makeHarness({
@@ -29,7 +32,7 @@ const makeComputer = (options: UpdatesHarnessOptions = {}) => {
     whileIdle: (operation, gap) =>
       Effect.gen(function* () {
         asked.push(gap);
-        if (computer.working || (computer.terminal && gap === undefined)) {
+        if ((computer.working && gap !== "force") || (computer.terminal && gap === undefined)) {
           return { outcome: "busy", blockers: [{ kind: "chat", title: "Work" }] } as const;
         }
         yield* operation;
@@ -37,10 +40,11 @@ const makeComputer = (options: UpdatesHarnessOptions = {}) => {
       }),
     ...options,
   });
-  const offer = Effect.gen(function* () {
-    harness.emit("update-available", { version: "1.2.4" });
+  const offerOf = Effect.fnUntraced(function* (version: string, more: object = {}) {
+    harness.emit("update-available", { version, ...more });
     yield* flushCallbacks;
   });
+  const offer = offerOf("1.2.4");
   const download = Effect.gen(function* () {
     harness.emit("update-downloaded", { version: "1.2.4" });
     yield* flushCallbacks;
@@ -67,7 +71,23 @@ const makeComputer = (options: UpdatesHarnessOptions = {}) => {
   });
   const run = <A, E>(test: Effect.Effect<A, E, DesktopUpdates.DesktopUpdates | Scope.Scope>) =>
     Effect.scoped(test).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
-  return { computer, asked, harness, installed, offer, download, start, sleep, minutesLeft, run };
+  const schedule = Effect.gen(function* () {
+    return (yield* (yield* DesktopUpdates.DesktopUpdates).getState).schedule;
+  });
+  return {
+    computer,
+    asked,
+    harness,
+    installed,
+    offer,
+    offerOf,
+    download,
+    start,
+    sleep,
+    minutesLeft,
+    schedule,
+    run,
+  };
 };
 
 const assertFreshCountdown = (minutes: number | undefined) => {
@@ -96,7 +116,7 @@ describe("when an update installs by itself", () => {
   });
 
   it.effect(
-    "only after ten minutes when the deadline passed during sleep, and never in running work",
+    "only after ten minutes when the deadline passed during sleep, also in running work",
     () => {
       const { computer, harness, installed, offer, download, start, sleep, minutesLeft, run } =
         makeComputer();
@@ -111,12 +131,8 @@ describe("when an update installs by itself", () => {
           assert.equal(harness.quitAndInstalls(), 0);
           assertFreshCountdown(yield* minutesLeft);
 
-          yield* TestClock.adjust(5 * HOUR);
+          yield* TestClock.adjust(9 * MINUTE);
           assert.equal(harness.quitAndInstalls(), 0);
-          computer.working = false;
-          yield* TestClock.adjust("10 seconds");
-          assert.equal(harness.quitAndInstalls(), 0);
-          assert.isAtMost((yield* minutesLeft)!, 1);
           yield* TestClock.adjust(MINUTE + 5_000);
           yield* Deferred.await(installed);
         }),
@@ -210,7 +226,7 @@ describe("when an update installs by itself", () => {
     );
   });
 
-  it.effect("never during a recording", () => {
+  it.effect("not during a recording within an hour after the day", () => {
     const { computer, harness, installed, offer, download, start, minutesLeft, run } =
       makeComputer();
     return run(
@@ -219,7 +235,7 @@ describe("when an update installs by itself", () => {
         yield* offer;
         yield* download;
         computer.recording = true;
-        yield* TestClock.adjust(30 * HOUR);
+        yield* TestClock.adjust(24 * HOUR + 50 * MINUTE);
         assert.equal(harness.quitAndInstalls(), 0);
         computer.recording = false;
         yield* TestClock.adjust("10 seconds");
@@ -404,6 +420,225 @@ describe("when an update installs by itself", () => {
         assertFreshCountdown(yield* minutesLeft);
         yield* TestClock.adjust(10 * MINUTE + 5_000);
         yield* Deferred.await(installed);
+      }),
+    );
+  });
+
+  it.effect.each(["working", "recording"] as const)(
+    "an hour after the day at the latest, over %s",
+    (block) => {
+      const { computer, asked, harness, installed, offer, download, start, schedule, run } =
+        makeComputer();
+      return run(
+        Effect.gen(function* () {
+          yield* start;
+          yield* offer;
+          yield* download;
+          assert.isUndefined((yield* schedule)?.mandatory);
+          computer[block] = true;
+          yield* TestClock.adjust(24 * HOUR + 5_000);
+          assert.isTrue((yield* schedule)?.mandatory);
+          assert.equal((yield* schedule)?.endsWorkAt, 25 * HOUR);
+          yield* TestClock.adjust(59 * MINUTE);
+          assert.equal(harness.quitAndInstalls(), 0);
+          assert.notInclude(asked, "force");
+          yield* TestClock.adjust(MINUTE + 5_000);
+          yield* Deferred.await(installed);
+          assert.equal(asked.at(-1), "force");
+        }),
+      );
+    },
+  );
+
+  it.effect("though a server does not answer once its hour is over", () => {
+    const { installed, offer, download, start, run } = makeComputer({
+      whileIdle: () =>
+        Effect.succeed({ outcome: "busy", blockers: [{ kind: "unknown", title: "" }] } as const),
+    });
+    return run(
+      Effect.gen(function* () {
+        yield* start;
+        yield* offer;
+        yield* download;
+        yield* TestClock.adjust(25 * HOUR + 10_000);
+        yield* Deferred.await(installed);
+      }),
+    );
+  });
+
+  it.effect("a day after the first newer version, also when a newer one came later", () => {
+    const { harness, offer, offerOf, start, schedule, minutesLeft, run } = makeComputer();
+    return run(
+      Effect.gen(function* () {
+        yield* start;
+        yield* offer;
+        yield* TestClock.adjust(23 * HOUR);
+        yield* offerOf("1.2.5");
+        harness.emit("update-downloaded", { version: "1.2.5" });
+        yield* flushCallbacks;
+        yield* TestClock.adjust(HOUR + 5_000);
+        assert.isTrue((yield* schedule)?.mandatory);
+        assertFreshCountdown(yield* minutesLeft);
+      }),
+    );
+  });
+
+  it.effect("with a day of its own after a version that was withdrawn", () => {
+    const { offer, offerOf, download, start, schedule, minutesLeft, run } = makeComputer();
+    return run(
+      Effect.gen(function* () {
+        yield* start;
+        yield* offer;
+        yield* download;
+        yield* TestClock.adjust(24 * HOUR + MINUTE);
+        assert.isTrue((yield* schedule)?.mandatory);
+        yield* offerOf("1.2.4", { withdrawn: true });
+        assert.isUndefined((yield* schedule)?.mandatory);
+        yield* offerOf("1.2.5");
+        yield* TestClock.adjust(HOUR);
+        assert.isUndefined((yield* schedule)?.mandatory);
+        assert.isUndefined(yield* minutesLeft);
+      }),
+    );
+  });
+
+  it.effect("not while the release is gone from the feed", () => {
+    const { harness, offer, download, start, schedule, run } = makeComputer();
+    return run(
+      Effect.gen(function* () {
+        yield* start;
+        yield* offer;
+        yield* download;
+        yield* TestClock.adjust(24 * HOUR + MINUTE);
+        harness.emit("update-not-available", {});
+        yield* flushCallbacks;
+        assert.isUndefined((yield* schedule)?.mandatory);
+        yield* TestClock.adjust(2 * HOUR);
+        assert.equal(harness.quitAndInstalls(), 0);
+        yield* offer;
+        assert.isTrue((yield* schedule)?.mandatory);
+      }),
+    );
+  });
+
+  it.effect("with a download over a metered connection once the day is over", () => {
+    const { harness, offer, start, schedule, run } = makeComputer({ metered: true });
+    return run(
+      Effect.gen(function* () {
+        yield* start;
+        yield* offer;
+        yield* TestClock.adjust(23 * HOUR);
+        assert.equal(harness.downloadCount(), 0);
+        yield* TestClock.adjust(HOUR + 10_000);
+        assert.equal(harness.downloadCount(), 1);
+        assert.isTrue((yield* schedule)?.metered);
+      }),
+    );
+  });
+
+  it.effect("again an hour after it failed, without closing Fox to the person", () => {
+    const { harness, offer, download, start, schedule, minutesLeft, run } = makeComputer({
+      quitAndInstall: Effect.fail(
+        new ElectronUpdater.ElectronUpdaterQuitAndInstallError({
+          channel: "latest",
+          isSilent: true,
+          isForceRunAfter: true,
+          cause: new Error("no space"),
+        }),
+      ),
+    });
+    return run(
+      Effect.gen(function* () {
+        const updates = yield* start;
+        const { changes } = yield* updates.subscribe;
+        const failure = changes.pipe(
+          Stream.filter(({ errorContext }) => errorContext === "install"),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        );
+        yield* offer;
+        yield* download;
+        yield* TestClock.adjust(24 * HOUR + 11 * MINUTE);
+        assert.include((yield* failure).message, "no space");
+        assert.equal(harness.quitAndInstalls(), 1);
+        yield* TestClock.adjust("10 seconds");
+        assert.isTrue((yield* schedule)?.mandatory);
+        assert.isUndefined(yield* minutesLeft);
+        yield* TestClock.adjust(57 * MINUTE);
+        assert.isUndefined(yield* minutesLeft);
+        assert.equal(harness.quitAndInstalls(), 1);
+        yield* TestClock.adjust(2 * MINUTE);
+        assertFreshCountdown(Math.ceil((yield* minutesLeft)!));
+        yield* TestClock.adjust(11 * MINUTE);
+        yield* failure;
+        assert.equal(harness.quitAndInstalls(), 2);
+      }),
+    );
+  });
+
+  it.effect("on Linux never, but with a notice that can be closed for an hour", () => {
+    const { harness, offer, start, schedule, run } = makeComputer({
+      platform: "linux",
+      extractedAppImage: true,
+    });
+    return run(
+      Effect.gen(function* () {
+        const updates = yield* start;
+        yield* offer;
+        assert.isUndefined((yield* schedule)?.mandatory);
+        yield* TestClock.adjust(24 * HOUR + 5_000);
+        assert.isTrue((yield* schedule)?.mandatory);
+        assert.isUndefined((yield* schedule)?.postponeUntil);
+        yield* updates.setPreferences({ postpone: "hour" });
+        assert.equal((yield* schedule)?.postponeUntil, 25 * HOUR + 5_000);
+        yield* TestClock.adjust(2 * HOUR);
+        assert.equal(harness.downloadCount(), 0);
+        assert.equal(harness.quitAndInstalls(), 0);
+      }),
+    );
+  });
+
+  it.effect(
+    "not the version that failed to start twice, and the next one after its own day",
+    () => {
+      const { harness, offer, offerOf, start, schedule, run } = makeComputer({
+        savedSchedule: JSON.stringify({ version: "1.2.4", availableAt: 0 }),
+        installRecord: JSON.stringify({
+          fromVersion: "1.2.3",
+          targetVersion: "1.2.4",
+          startupAttempts: 2,
+        }),
+      });
+      return run(
+        Effect.gen(function* () {
+          yield* TestClock.adjust(50 * HOUR);
+          yield* start;
+          yield* offer;
+          yield* TestClock.adjust(MINUTE);
+          assert.isUndefined((yield* schedule)?.mandatory);
+          assert.equal(harness.downloadCount(), 0);
+          yield* offerOf("1.2.5");
+          yield* TestClock.adjust(23 * HOUR);
+          assert.isUndefined((yield* schedule)?.mandatory);
+          yield* TestClock.adjust(HOUR);
+          assert.isTrue((yield* schedule)?.mandatory);
+        }),
+      );
+    },
+  );
+
+  it.effect("outside an administrator's window only when it opens", () => {
+    const { harness, offer, download, start, schedule, run } = withWindow(30 * HOUR, 33 * HOUR);
+    return run(
+      Effect.gen(function* () {
+        yield* start;
+        yield* offer;
+        yield* download;
+        yield* TestClock.adjust(26 * HOUR);
+        assert.isUndefined((yield* schedule)?.mandatory);
+        assert.equal(harness.quitAndInstalls(), 0);
+        yield* TestClock.adjust(4 * HOUR + MINUTE);
+        assert.isTrue((yield* schedule)?.mandatory);
       }),
     );
   });

@@ -1,6 +1,11 @@
 import { expect, it } from "vite-plus/test";
 
-import { evaluateAutoInstall, getAutoInstallPostponeUntil } from "./autoInstallPolicy.ts";
+import {
+  evaluateAutoInstall,
+  getAutoInstallPostponeUntil,
+  isMandatory,
+  measureOffer,
+} from "./autoInstallPolicy.ts";
 
 function localTime(hour: number, day = 17): number {
   // oxlint-disable-next-line effecttsgo/global-date -- Match the installation window's local time.
@@ -67,16 +72,27 @@ it("counts down to a required update within an hour, and still waits for running
   expect(evaluateAutoInstall({ ...over, runningWork: false })).toEqual({ action: "install" });
 });
 
-it("gives a missed deadline the whole countdown and never ends running work", () => {
-  const late = { ...update, now: start + 40 * hour, runningWork: false };
+it("gives a missed deadline the whole countdown and ends running work an hour after the day", () => {
+  const late = { ...update, now: start + 24.5 * hour, runningWork: false };
   expect(evaluateAutoInstall(late)).toEqual({
     action: "countdown",
-    installAt: start + 40 * hour + 10 * minute,
+    installAt: late.now + 10 * minute,
   });
   const over = { ...late, countdownAt: late.now };
   expect(evaluateAutoInstall(over)).toEqual({ action: "install" });
   expect(evaluateAutoInstall({ ...over, runningWork: true })).toEqual({ action: "wait" });
   expect(evaluateAutoInstall({ ...over, runningWork: undefined })).toEqual({ action: "wait" });
+  const lastMinute = { ...over, runningWork: true, now: start + 25 * hour - 1 };
+  expect(evaluateAutoInstall(lastMinute)).toEqual({ action: "wait" });
+  expect(evaluateAutoInstall({ ...lastMinute, now: start + 25 * hour })).toEqual({
+    action: "install",
+    endsWork: true,
+  });
+  const reopened = { ...update, now: start + 40 * hour, runningWork: true };
+  expect(evaluateAutoInstall(reopened)).toEqual({
+    action: "countdown",
+    installAt: reopened.now + 10 * minute,
+  });
   expect(evaluateAutoInstall({ ...late, requiredAt: start, installBy: start + minute })).toEqual({
     action: "countdown",
     installAt: late.now + 10 * minute,
@@ -110,4 +126,35 @@ it("honors managed restrictions even when a required update is overdue", () => {
   expect(evaluateAutoInstall({ ...input, now: localTime(3, 18), managed })).toEqual({
     action: "install",
   });
+});
+
+it("makes an update mandatory after a day, except where an administrator holds it back", () => {
+  expect(isMandatory({ ...update, now: start + 24 * hour - 1 })).toBe(false);
+  const due = { ...update, now: start + 24 * hour };
+  expect(isMandatory(due)).toBe(true);
+  expect(isMandatory({ ...due, managed: { off: true } })).toBe(false);
+  expect(isMandatory({ ...due, managed: { holdVersion: "2.0.0" } })).toBe(false);
+  const window = { startHour: 22, endHour: 6 };
+  expect(isMandatory({ ...due, managed: { window } })).toBe(false);
+  expect(isMandatory({ ...due, now: localTime(23, 18), managed: { window } })).toBe(true);
+});
+
+it("counts the largest believable time since the offer, whatever the clock says", () => {
+  const offer = { availableAt: start, waited: 0 };
+  expect(measureOffer(offer, start + 5 * hour, undefined)).toEqual({
+    availableAt: start,
+    waited: 5 * hour,
+  });
+  // The clock went back a week. What has passed already still counts, and time goes on from there.
+  const known = { availableAt: start, waited: 20 * hour };
+  const back = start - 7 * 24 * hour;
+  const moved = measureOffer(known, back, back - start - 20 * hour);
+  expect(moved).toEqual({ availableAt: back - 20 * hour, waited: 20 * hour });
+  expect(measureOffer(moved, back + 4 * hour, undefined).waited).toBe(24 * hour);
+  // A first offer in 1970 or in the future says nothing about the time that passed.
+  expect(measureOffer({ availableAt: 0, waited: 0 }, start, 5_000)).toEqual({
+    availableAt: start - 5_000,
+    waited: 5_000,
+  });
+  expect(measureOffer({ availableAt: start + hour, waited: 0 }, start, undefined).waited).toBe(0);
 });

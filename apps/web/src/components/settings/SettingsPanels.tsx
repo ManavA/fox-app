@@ -221,6 +221,7 @@ function UpdatePreferences({ state }: { readonly state: DesktopUpdateState }) {
       {state.enabled ? (
         <SettingsRow
           {...setting("automatic-updates")}
+          description={gt`You choose the time during the first day. After that, Fox installs the update by itself.`}
           control={
             <Select
               value={state.installPreference ?? "away"}
@@ -244,6 +245,7 @@ function UpdatePreferences({ state }: { readonly state: DesktopUpdateState }) {
       {state.enabled &&
       state.schedule &&
       !state.schedule.required &&
+      !state.schedule.mandatory &&
       state.schedule.countdownUntil === undefined ? (
         <SettingsRow
           title={gt`Postpone installation`}

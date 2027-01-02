@@ -62,8 +62,12 @@ import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
 import {
   AWAY_NOTICE,
   GAP_COUNTDOWN,
+  MANDATORY_RETRY,
+  endsWorkAt,
   evaluateAutoInstall,
   getAutoInstallPostponeUntil,
+  isMandatory,
+  measureOffer,
 } from "./autoInstallPolicy.ts";
 import {
   getBuildReleasePolicyPublicKey,
@@ -108,6 +112,10 @@ const AutoInstallRecord = Schema.fromJsonString(
   Schema.Struct({
     version: Schema.String,
     availableAt: Schema.Finite,
+    waited: Schema.optionalKey(Schema.Finite),
+    withdrawn: Schema.optionalKey(Schema.Boolean),
+    installAttempts: Schema.optionalKey(Schema.Finite),
+    retryInstallAt: Schema.optionalKey(Schema.Finite),
     requiredOfferedAt: Schema.optionalKey(Schema.Finite),
     postponeUntil: Schema.optionalKey(Schema.Finite),
     countdownAt: Schema.optionalKey(Schema.Finite),
@@ -124,6 +132,13 @@ const sameBlockers = Schema.toEquivalence(Schema.Array(RunningWork));
 
 const HOUR_MS = 60 * 60_000;
 const UNSEEN_GAP_MS = 60_000;
+/** How much of the time since the offer a crash may lose. */
+const SAVE_WAITED_EVERY_MS = 5 * 60_000;
+/** The saved attempts decide when a failed download is due; this only looks at them. */
+const MANDATORY_DOWNLOAD_LOOK_MS = 5 * 60_000;
+const LONGEST_INSTALL_RETRY_MS = 24 * HOUR_MS;
+const installRetryDelayMs = (attempts: number) =>
+  Math.min(MANDATORY_RETRY * 4 ** (attempts - 1), LONGEST_INSTALL_RETRY_MS);
 const downloadRetryDelayMs = (failures: number) => Math.min(4 ** (failures - 1), 72) * HOUR_MS;
 const DOWNLOAD_HISTORY_LIMIT = 8;
 const UPDATE_CHECK_WAIT = Duration.seconds(90);
@@ -609,6 +624,10 @@ export const make = Effect.gen(function* () {
   let workOutlastedCountdown = false;
   let gapCountdown = false;
   let awayInstallAt: number | undefined;
+  let mandatoryShown = false;
+  let nextMandatoryDownloadAt = 0;
+  let meteredDownload = false;
+  let savedWaited = 0;
   const scheduleMutex = yield* Semaphore.make(1);
   const updateStateRef = yield* Ref.make<DesktopUpdateState>(
     createInitialDesktopUpdateState(
@@ -622,7 +641,30 @@ export const make = Effect.gen(function* () {
   // Serialize writes and publishes against subscription so snapshots cannot overlap the first change.
   const stateMutex = yield* Semaphore.make(1);
 
+  const managedInstalls = {
+    off: policy.mode === "off",
+    holdVersion: policy.holdVersion,
+    window: policy.installWindow,
+  };
+  const isMandatoryNow = Effect.gen(function* () {
+    const record = autoInstallRecord;
+    const state = yield* Ref.get(updateStateRef);
+    return (
+      record !== undefined &&
+      record.withdrawn !== true &&
+      record.version === state.availableVersion &&
+      (state.enabled || state.status === "manual") &&
+      isMandatory({
+        now: DateTime.toEpochMillis(yield* DateTime.now),
+        availableAt: record.availableAt,
+        version: record.version,
+        managed: managedInstalls,
+      })
+    );
+  });
+
   const getState = Effect.gen(function* () {
+    const mandatory = yield* isMandatoryNow;
     const state = yield* Ref.get(updateStateRef);
     const waiting = yield* SubscriptionRef.get(waitingSwitch.state);
     const saved = autoInstallRecord;
@@ -650,6 +692,13 @@ export const make = Effect.gen(function* () {
                 : { required: true, requiredVersion: record.version }),
               ...(record.reason === undefined ? {} : { reason: record.reason }),
               ...(belowMinimum ? { belowMinimum: true } : {}),
+              ...(mandatory
+                ? {
+                    mandatory,
+                    ...(state.enabled ? { endsWorkAt: endsWorkAt(record.availableAt) } : {}),
+                    ...(meteredDownload && state.status === "downloading" ? { metered: true } : {}),
+                  }
+                : {}),
               ...(scheduleBlockers.length === 0 ? {} : { blockers: scheduleBlockers }),
             },
           }),
@@ -994,7 +1043,12 @@ export const make = Effect.gen(function* () {
       const remaining = attempts.filter((attempt) => attempt.version !== version);
       if (action !== "complete") {
         const now = DateTime.toEpochMillis(yield* DateTime.now);
-        if (action === "background" && previous && now < previous.retryAt) return false;
+        const mandatory = yield* isMandatoryNow;
+        const retryAt =
+          previous &&
+          previous.retryAt -
+            (mandatory ? downloadRetryDelayMs(previous.failures) - MANDATORY_RETRY : 0);
+        if (action === "background" && retryAt !== undefined && now < retryAt) return false;
         // A lagging mirror can alternate between failed offers. Each one keeps its own waits.
         const failures = (previous?.failures ?? 0) + 1;
         remaining.unshift({ version, retryAt: now + downloadRetryDelayMs(failures), failures });
@@ -1693,38 +1747,81 @@ export const make = Effect.gen(function* () {
     return { accepted: true, completed: false, failed: false, state: yield* getState };
   });
 
+  const measureWait = Effect.fnUntraced(function* (now: number, watched: number | undefined) {
+    const record = autoInstallRecord;
+    if (record === undefined) return;
+    const offer = measureOffer(
+      { availableAt: record.availableAt, waited: record.waited ?? 0 },
+      now,
+      watched,
+    );
+    if (offer.waited !== record.waited || offer.availableAt !== record.availableAt) {
+      autoInstallRecord = { ...record, ...offer };
+      if (
+        offer.availableAt !== record.availableAt ||
+        Math.abs(offer.waited - savedWaited) >= SAVE_WAITED_EVERY_MS
+      ) {
+        savedWaited = offer.waited;
+        yield* persistAutoInstall(autoInstallRecord);
+      }
+    }
+    const mandatory = yield* isMandatoryNow;
+    if (mandatory !== mandatoryShown) {
+      mandatoryShown = mandatory;
+      yield* emitState;
+    }
+  });
+
   const runAutomaticInstall = (quit?: QuitInstallSteps) =>
     scheduleMutex.withPermits(1)(
       Effect.gen(function* () {
         const quitting = quit !== undefined;
         const now = DateTime.toEpochMillis(yield* DateTime.now);
         if (!quitting) {
-          if (lastLookAt === undefined || Math.abs(now - lastLookAt) > UNSEEN_GAP_MS) {
+          const watched =
+            lastLookAt === undefined || Math.abs(now - lastLookAt) > UNSEEN_GAP_MS
+              ? undefined
+              : now - lastLookAt;
+          if (watched === undefined) {
             awakeSince = now;
             countdownUnseen = true;
           }
+          yield* measureWait(now, watched);
           lastLookAt = now;
         }
         const state = yield* Ref.get(updateStateRef);
         const record = autoInstallRecord;
         if (
           record === undefined ||
+          record.withdrawn === true ||
           state.availableVersion !== record.version ||
-          state.errorContext === "install" ||
           checkedWakeGeneration !== wakeGeneration ||
           !state.enabled ||
           (yield* Ref.get(desktopState.quitting)) ||
-          Option.isSome(yield* Ref.get(releaseFloorRef)) ||
-          state.notAppliedVersion === record.version
+          Option.isSome(yield* Ref.get(releaseFloorRef))
         )
           return false;
 
         const setCountdown = Effect.fnUntraced(function* (countdownAt: number | undefined) {
-          const { countdownAt: _previous, ...rest } = record;
+          const { countdownAt: _previous, ...rest } = autoInstallRecord ?? record;
           autoInstallRecord = { ...rest, ...(countdownAt === undefined ? {} : { countdownAt }) };
           yield* persistAutoInstall(autoInstallRecord);
           yield* emitState;
         });
+        const mandatory = yield* isMandatoryNow;
+        // The person decides about another try, until the update is mandatory.
+        if (state.errorContext === "install" || state.notAppliedVersion === record.version) {
+          const retryIn = (record.retryInstallAt ?? now) - now;
+          if (!mandatory || (retryIn > 0 && retryIn <= LONGEST_INSTALL_RETRY_MS)) {
+            if (record.countdownAt !== undefined) yield* setCountdown(undefined);
+            return false;
+          }
+        }
+        if (mandatory && state.status === "available" && now >= nextMandatoryDownloadAt) {
+          nextMandatoryDownloadAt = now + MANDATORY_DOWNLOAD_LOOK_MS;
+          meteredDownload = yield* networkCost.isMetered();
+          yield* downloadAvailableUpdate("background").pipe(Effect.forkIn(serviceScope));
+        }
         // Only a countdown that ran in front of the person counts.
         const countdownAt = countdownUnseen && !quitting ? undefined : record.countdownAt;
 
@@ -1743,11 +1840,7 @@ export const make = Effect.gen(function* () {
             quitting,
             postponeUntil: record.postponeUntil,
             countdownAt,
-            managed: {
-              off: policy.mode === "off",
-              holdVersion: policy.holdVersion,
-              window: policy.installWindow,
-            },
+            managed: managedInstalls,
           });
 
         const downloaded =
@@ -1774,7 +1867,25 @@ export const make = Effect.gen(function* () {
         if (nextCountdownAt !== record.countdownAt) yield* setCountdown(nextCountdownAt);
 
         const canInstall = whenIdle.action === "install";
+        const endsWork = whenIdle.action === "install" && whenIdle.endsWork === true;
         let installing = false;
+        const install = Effect.gen(function* () {
+          const attempts = (record.installAttempts ?? 0) + 1;
+          autoInstallRecord = {
+            ...(autoInstallRecord ?? record),
+            installAttempts: attempts,
+            retryInstallAt: now + installRetryDelayMs(attempts),
+          };
+          yield* persistAutoInstall(autoInstallRecord);
+          const result = yield* installWithExpectedVersion(record.version);
+          installing = result.accepted && !result.failed;
+        });
+        if (downloaded && endsWork) {
+          const asked = yield* waitingSwitch.whileIdle(install, "force");
+          // A server that does not answer cannot hold the update back either.
+          if (asked.outcome !== "switched") yield* install;
+          return installing;
+        }
         const isRecording = downloaded && (yield* activeRecording);
         const attempt: IdleAttempt =
           !downloaded || whenIdle.action === "wait"
@@ -1787,8 +1898,7 @@ export const make = Effect.gen(function* () {
               : yield* waitingSwitch.whileIdle(
                   Effect.gen(function* () {
                     if (!canInstall || workOutlastedCountdown) return;
-                    const result = yield* installWithExpectedVersion(record.version);
-                    installing = result.accepted && !result.failed;
+                    yield* install;
                   }),
                   nextCountdownAt === undefined
                     ? undefined
@@ -1826,12 +1936,16 @@ export const make = Effect.gen(function* () {
         if (
           record === undefined ||
           record.version !== state.availableVersion ||
-          record.requiredOfferedAt !== undefined ||
+          (state.enabled && record.requiredOfferedAt !== undefined) ||
           record.countdownAt !== undefined
         )
           return;
         const now = DateTime.toEpochMillis(yield* DateTime.now);
-        const postponeUntil = getAutoInstallPostponeUntil(choice, now, record.availableAt);
+        // Fox installs nothing here, so this only hides the notice.
+        const postponeUntil =
+          manualInstall && (yield* isMandatoryNow)
+            ? now + HOUR_MS
+            : getAutoInstallPostponeUntil(choice, now, record.availableAt);
         if (postponeUntil <= now) return;
         autoInstallRecord = { ...record, postponeUntil };
         yield* persistAutoInstall(autoInstallRecord);
@@ -1843,7 +1957,7 @@ export const make = Effect.gen(function* () {
   const pollForUpdates = Effect.fn("desktop.updates.pollForUpdates")(function* (
     poller: DesktopUpdatePollerError["poller"],
   ) {
-    if (!(yield* desktopSettings.get).automaticUpdates) return;
+    if (!(yield* desktopSettings.get).automaticUpdates && !(yield* isMandatoryNow)) return;
     if (!(yield* checkForUpdates(poller))) return;
     if (yield* Ref.get(lastCheckFailedRef)) {
       yield* Effect.sleep(AUTO_UPDATE_RETRY_DELAY);
@@ -1854,7 +1968,12 @@ export const make = Effect.gen(function* () {
     const state = yield* Ref.get(updateStateRef);
     if (state.status !== "available" || state.availableVersion === previousInstallTarget) return;
     // The offer stays on screen, so the user can still download it by hand.
-    if (autoInstallRecord?.requiredOfferedAt === undefined && (yield* networkCost.isMetered())) {
+    meteredDownload = yield* networkCost.isMetered();
+    if (
+      autoInstallRecord?.requiredOfferedAt === undefined &&
+      !(yield* isMandatoryNow) &&
+      meteredDownload
+    ) {
       yield* logUpdaterInfo("skipping background download on a metered network", {
         version: state.availableVersion,
       });
@@ -1883,12 +2002,10 @@ export const make = Effect.gen(function* () {
     );
 
   const startUpdatePollers: Effect.Effect<void, never, Scope.Scope> = Effect.gen(function* () {
-    if (!manualInstall) {
-      yield* runAutomaticInstall().pipe(
-        Effect.repeat(Schedule.spaced("5 seconds")),
-        Effect.forkScoped,
-      );
-    }
+    yield* runAutomaticInstall().pipe(
+      Effect.repeat(Schedule.spaced("5 seconds")),
+      Effect.forkScoped,
+    );
     if (powerMonitor.isOnline !== undefined) {
       const isOnline = powerMonitor.isOnline;
       let wasOnline = yield* isOnline;
@@ -1928,6 +2045,15 @@ export const make = Effect.gen(function* () {
     );
   }).pipe(Effect.withSpan("desktop.updates.startPollers"));
 
+  const saveAutoInstall = (version: string) =>
+    scheduleMutex.withPermits(1)(
+      Effect.suspend(() =>
+        autoInstallRecord?.version === version
+          ? persistAutoInstall(autoInstallRecord)
+          : Effect.void,
+      ),
+    );
+
   const handleUpdateAvailable = Effect.fn("desktop.updates.handleUpdateAvailable")(function* (
     raw: unknown,
   ) {
@@ -1951,13 +2077,9 @@ export const make = Effect.gen(function* () {
             const cleared = blocksDownload ? { ...state, downloadedVersion: null } : state;
             if (held && autoInstallRecord?.version === info.version) {
               const { minimumVersion: _minimum, reason: _reason, ...schedule } = autoInstallRecord;
-              autoInstallRecord = schedule;
+              autoInstallRecord = { ...schedule, withdrawn: true };
               yield* setState(yield* noOfferState(cleared, checkedAt));
-              yield* scheduleMutex.withPermits(1)(
-                Effect.suspend(() =>
-                  autoInstallRecord === schedule ? persistAutoInstall(schedule) : Effect.void,
-                ),
-              );
+              yield* saveAutoInstall(info.version);
             } else {
               yield* setState(yield* noOfferState(cleared, checkedAt));
             }
@@ -1977,10 +2099,22 @@ export const make = Effect.gen(function* () {
           const checkedAt = yield* currentIsoTimestamp;
           updateBytes = Math.max(0, ...(info.files?.map((file) => file.size ?? 0) ?? []));
           const now = Date.parse(checkedAt);
-          const previous =
+          // The day belongs to the first newer version that is not installed.
+          const earlier =
+            autoInstallRecord !== undefined &&
+            autoInstallRecord.withdrawn !== true &&
+            autoInstallRecord.version !== rejectedVersion &&
+            compareSemverVersions(autoInstallRecord.version, environment.appVersion) > 0
+              ? autoInstallRecord
+              : undefined;
+          const previous: AutoInstallRecord =
             autoInstallRecord?.version === info.version
               ? autoInstallRecord
-              : { version: info.version, availableAt: now };
+              : {
+                  version: info.version,
+                  availableAt: earlier?.availableAt ?? now,
+                  waited: earlier?.waited ?? 0,
+                };
           const required =
             metadata.required ||
             (metadata.minimumVersion !== undefined &&
@@ -1990,6 +2124,7 @@ export const make = Effect.gen(function* () {
             minimumVersion: _minimum,
             reason: _reason,
             installBy: _installBy,
+            withdrawn: _withdrawn,
             postponeUntil,
             countdownAt,
             ...schedule
@@ -2018,13 +2153,7 @@ export const make = Effect.gen(function* () {
               ...reduceDesktopUpdateStateOnUpdateAvailable(state, info.version, checkedAt),
               status: "manual",
             });
-            yield* scheduleMutex.withPermits(1)(
-              Effect.suspend(() =>
-                scheduleChanged && autoInstallRecord === record
-                  ? persistAutoInstall(record)
-                  : Effect.void,
-              ),
-            );
+            if (scheduleChanged) yield* saveAutoInstall(info.version);
             return;
           }
           const { releaseNotes, omittedReleaseCount } = normalizeDesktopUpdateReleaseNotes(
@@ -2047,13 +2176,7 @@ export const make = Effect.gen(function* () {
               ),
             );
           yield* Ref.set(lastLoggedDownloadMilestoneRef, -1);
-          yield* scheduleMutex.withPermits(1)(
-            Effect.suspend(() =>
-              scheduleChanged && autoInstallRecord === record
-                ? persistAutoInstall(record)
-                : Effect.void,
-            ),
-          );
+          if (scheduleChanged) yield* saveAutoInstall(info.version);
           yield* logUpdaterInfo("update available", {
             version: info.version,
             releaseNoteGroups: releaseNotes.length,
@@ -2078,6 +2201,10 @@ export const make = Effect.gen(function* () {
   const handleUpdateNotAvailable = Effect.gen(function* () {
     const checkedAt = yield* currentIsoTimestamp;
     const state = yield* Ref.get(updateStateRef);
+    if (autoInstallRecord !== undefined) {
+      autoInstallRecord = { ...autoInstallRecord, withdrawn: true };
+      yield* saveAutoInstall(autoInstallRecord.version);
+    }
     yield* setState(yield* noOfferState(state, checkedAt));
     yield* Ref.set(lastLoggedDownloadMilestoneRef, -1);
     yield* logUpdaterInfo("no updates available");

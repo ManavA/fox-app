@@ -1,4 +1,5 @@
 import { SuperAgentBanners } from "./superAgent/SuperAgent";
+import { MandatoryUpdateNotice } from "./MandatoryUpdateNotice";
 import { RebootWorkNotice } from "./RebootWorkNotice";
 import { RunningWorkProvider } from "./sidebar/SidebarRunningWork";
 import { useAtomValue } from "@effect/atom-react";
@@ -585,6 +586,7 @@ export function AppSidebarLayout({
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             {showSidebar ? <PhoneAttentionBar /> : null}
             {children}
+            {isElectron ? <MandatoryUpdateNotice /> : null}
             <RebootWorkNotice />
             <SuperAgentBanners />
           </div>
