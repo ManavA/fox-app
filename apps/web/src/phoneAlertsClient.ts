@@ -5,6 +5,7 @@ import { getMessages } from "gt-react";
 
 import { retainBackgroundScope } from "./lib/backgroundActivityReporter";
 import {
+  closeAlertsOf,
   phoneAlertTexts,
   readPhoneId,
   readPhoneSubscription,
@@ -56,6 +57,14 @@ export function startPhoneAlerts(router: AnyRouter): void {
   navigator.serviceWorker.addEventListener("message", ({ data }) => {
     if (data?.type === "fox-open" && typeof data.url === "string") router.history.push(data.url);
   });
+  const clearShown = async () => {
+    if (readPhoneId() === null || document.visibilityState !== "visible") return;
+    const worker = await navigator.serviceWorker.getRegistration("/");
+    if (worker) await closeAlertsOf(router.state.location.pathname, worker);
+  };
+  const clear = () => void clearShown().catch(() => undefined);
+  router.subscribe("onResolved", clear);
+  document.addEventListener("visibilitychange", clear);
   let renewed = false;
   appAtomRegistry.subscribe(
     primaryServerConfigAtom,

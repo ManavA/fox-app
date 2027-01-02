@@ -28,7 +28,7 @@ const StoredGoal = Schema.Struct({
   limited: Schema.Array(Schema.Struct({ instanceId: Schema.String, until: Schema.Number })),
   /** What counted before the person resumed it. */
   from: Schema.Struct({ turns: Schema.Int, workedMs: Schema.Int, tokens: Schema.Int }),
-  /** Fox ended the last turn at the time limit. */
+  /** Fox ended the last turn at the time or token limit. */
   timeUp: Schema.Boolean,
   /** Saved before it is sent, so a restart sends it once. */
   send: Schema.NullOr(

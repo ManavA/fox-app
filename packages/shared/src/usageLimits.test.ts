@@ -98,6 +98,19 @@ it("ranks ready continuation agents and skips exhausted, unsigned and unavailabl
     { instanceId: codex.instanceId, model: "gpt-6.2-sol" },
     { instanceId: claude.instanceId, model: "fable" },
   ]);
+
+  const secondAccount = { ...claude, instanceId: ProviderInstanceId.make("claude-work") };
+  const otherCompany = {
+    ...claude,
+    instanceId: ProviderInstanceId.make("claude-router"),
+    vendor: "openrouter",
+  };
+  expect(
+    limitContinuationChoices([claude, secondAccount, otherCompany, codex], claude.instanceId, now),
+  ).toEqual([
+    { instanceId: codex.instanceId, model: "gpt-6.2-sol" },
+    { instanceId: otherCompany.instanceId, model: "fable" },
+  ]);
 });
 
 describe("new thread model fallback", () => {

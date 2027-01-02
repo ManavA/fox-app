@@ -346,6 +346,10 @@ export function createFilesystemEnvironmentAtoms<R, E>(
       label: "environment-data:workspace:add-task-folder-repository",
       tag: WS_METHODS.workspaceAddTaskFolderRepository,
     }),
+    undoRewind: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:workspace:undo-rewind",
+      tag: WS_METHODS.workspaceUndoRewind,
+    }),
     /** A project's `worktreeLayout` commands as its `t3.json` holds them now, and whether each is approved. */
     layoutCommands: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:workspace:layout-commands",

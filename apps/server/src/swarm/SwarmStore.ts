@@ -350,6 +350,12 @@ const make = Effect.gen(function* () {
     open: sql<WorkerRecord>`
       SELECT * FROM swarm_workers WHERE state IN ('queued', 'starting', 'running') ORDER BY position
     `.pipe(Effect.map(workers)),
+    /** Workers that never started, and whose lead has not heard why. */
+    untoldStartFailures: sql<WorkerRecord>`
+      SELECT * FROM swarm_workers
+      WHERE state = 'failed' AND told = 0 AND task_id IS NULL AND race_target_json IS NULL
+      ORDER BY position
+    `.pipe(Effect.map(workers)),
     isIncoming: (threadId: ThreadId) =>
       sql`
         SELECT thread_id FROM orchestration_v2_projection_threads

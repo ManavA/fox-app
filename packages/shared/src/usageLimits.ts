@@ -157,6 +157,7 @@ export function exhaustedUsageWindow(
 export const LIMIT_CONTINUATION_PROMPT =
   "Continue the unfinished task. Check the current state before acting. Do not repeat commands that already ran or assume an interrupted command made no changes.";
 
+/** Other agents only: a limit never moves a chat to a second account of the same provider. */
 export function limitContinuationChoices(
   providers: ReadonlyArray<ServerProvider>,
   sourceId: ProviderInstanceId,
@@ -179,6 +180,7 @@ export function limitContinuationChoices(
           provider.supportedRuntimeModes?.includes(modes.runtimeMode) !== true) ||
         (modes?.interactionMode === "plan" && provider.showInteractionModeToggle !== true) ||
         provider.usageLimits?.zeroSpendCap === true ||
+        (provider.driver === source?.driver && provider.vendor === source.vendor) ||
         (sourceCredential !== undefined &&
           provider.usageLimits?.credentialFingerprint === sourceCredential)
       )

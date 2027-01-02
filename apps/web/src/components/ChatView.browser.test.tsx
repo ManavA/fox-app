@@ -42,6 +42,7 @@ import {
 } from "@t3tools/client-runtime/connection";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
+  CommandId,
   EnvironmentId,
   EventId,
   MessageId,
@@ -1158,6 +1159,59 @@ it.each(progressCases)(
         scale: "css",
       } as never);
     }
+  },
+);
+
+it.each([
+  { theme: "light", width: 1280, at: Date.UTC(2100, 0, 1), offered: true },
+  { theme: "dark", width: 1280, at: Date.UTC(2100, 0, 1), offered: true },
+  { theme: "light", width: 390, at: Date.UTC(2100, 0, 1), offered: true },
+  { theme: "light", width: 1280, at: Date.UTC(2020, 0, 1), offered: false },
+  { theme: "dark", width: 1280, at: Date.UTC(2100, 0, 1), offered: false, moved: true },
+] as const)(
+  "offers to undo a rewind's files: $offered ($theme, $width)",
+  async ({ theme, width, at, offered, ...rest }) => {
+    await import("~/index.css");
+    await page.viewport(width, 800);
+    const originalMode = getThemeSnapshot().appearanceMode;
+    using _theme = { [Symbol.dispose]: () => setAppearanceMode(originalMode) };
+    const requestId = CommandId.make("rewind");
+    const thread = {
+      ...threadWithHistory(`rewind-undo-${theme}-${width}-${offered}`, 1),
+      worktreePath: "/workspace/copy",
+      rollbackUndo: {
+        requestId,
+        at,
+        undone: false,
+        folders: [],
+        earlier: [],
+        worktreePath: "moved" in rest ? "/workspace/before" : "/workspace/copy",
+      },
+    };
+    using _environment = installFakeEnvironment([thread]);
+    const undone: Array<unknown> = [];
+    using _undo = answerRpc(WS_METHODS.workspaceUndoRewind, (input) => {
+      undone.push(input);
+      return Effect.void;
+    });
+    await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+    setAppearanceMode(theme);
+    const undo = page.getByRole("button", { name: "Undo", exact: true });
+    if (!offered) {
+      await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+      await expect.element(undo).not.toBeInTheDocument();
+      return;
+    }
+    await expect.element(undo).toBeInViewport({ ratio: 1 });
+    const pictures = import.meta.env.VITE_PROGRESS_PICTURES;
+    if (pictures) {
+      await page.screenshot({
+        path: `${pictures}/rewind-undo-${theme}-${width}.png`,
+        scale: "css",
+      } as never);
+    }
+    await undo.click();
+    await vi.waitFor(() => expect(undone).toMatchObject([{ threadId: thread.id, requestId }]));
   },
 );
 

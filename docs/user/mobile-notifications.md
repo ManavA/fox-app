@@ -22,6 +22,7 @@ Open **Settings → General → Phone** on the computer and press **Set up**. Th
 - One message for each event. A newer message about a chat replaces the older one.
 - Nothing about a chat you have open and used in the last minutes, about a turn you stopped, or about archived chats. Snoozed chats do not report finished turns.
 - A page or price you [watch](./workflows.md#watch-a-page-or-a-price), and any question a workflow asks. Tap it to open the run. With alerts limited to pinned chats, these stay silent.
+- A question you answer on the computer, or that ends without an answer, stops asking on the phone: its alert changes to "No longer waiting for you" without a sound. If the chat still has another open question, the phone shows that one. Opening a chat on the phone clears its alerts. A phone set up before this needs Fox opened once.
 - A question from a subagent comes under the name of the chat it works for.
 - The lock screen shows the chat's title and a short state. Turn on **Phone: show what the agent wrote** to add the start of the answer or question.
 - **Chats that alert the phone** limits alerts to pinned chats, **Phone: only when a chat needs you** leaves out finished turns, and **Phone: quiet hours** sends nothing in those hours, also not afterwards.

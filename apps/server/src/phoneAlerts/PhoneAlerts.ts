@@ -73,6 +73,8 @@ const PushPayload = Schema.Struct({
   url: Schema.String,
   tag: Schema.String,
   receipt: Schema.optionalKey(Schema.String),
+  /** Takes the place of an alert without a sound. */
+  quiet: Schema.optionalKey(Schema.Boolean),
 });
 type PushPayload = typeof PushPayload.Type;
 const encodePayload = Schema.encodeSync(Schema.fromJsonString(PushPayload));
@@ -92,7 +94,7 @@ const isSameSubscription = (one: PhonePushSubscription, other: PhonePushSubscrip
   one.keys.p256dh === other.keys.p256dh;
 
 interface Alert {
-  readonly text: Exclude<keyof PhoneAlertTexts, "test">;
+  readonly text: Exclude<keyof PhoneAlertTexts, "test" | "answered">;
   readonly title: string;
   readonly url: string;
   readonly tag: string;
@@ -166,6 +168,11 @@ const make = Effect.gen(function* () {
   const receipts = new Map<string, string>();
   /** Questions answered, and runs whose person just answered, within the settle time. */
   const answered = new Set<string>();
+  /** Open questions each phone was told of. Of those with one tag it shows only the last. */
+  const waiting = new Map<
+    string,
+    { readonly phoneId: string; readonly question: string; readonly payload: PushPayload }
+  >();
   const uuid = random.uuidV4().pipe(Effect.orDie);
   const now = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 
@@ -376,12 +383,12 @@ const make = Effect.gen(function* () {
     },
   );
 
-  /** Someone has this chat in front of them and used the app in the last minutes. */
-  const isWatched = Effect.fn("PhoneAlerts.isWatched")(function* (
-    threadIds: ReadonlyArray<ThreadId>,
+  /** Who has one of these chats in front of them and used the app in the last minutes. */
+  const watchersOf = Effect.fn("PhoneAlerts.watchersOf")(function* (
+    threadIds: ReadonlyArray<string>,
   ) {
     const { leases, updatedAt } = yield* policy.snapshot;
-    const watching = leases.filter(
+    return leases.filter(
       (lease) =>
         lease.visible &&
         lease.focused &&
@@ -389,6 +396,12 @@ const make = Effect.gen(function* () {
         DateTime.isGreaterThan(lease.expiresAt, updatedAt) &&
         lease.scopes.some((scope) => scope.type === "thread" && threadIds.includes(scope.threadId)),
     );
+  });
+
+  const isWatched = Effect.fn("PhoneAlerts.isWatched")(function* (
+    threadIds: ReadonlyArray<ThreadId>,
+  ) {
+    const watching = yield* watchersOf(threadIds);
     if (watching.length === 0) return false;
     // Whoever may only watch cannot answer, so the one who can must hear of it.
     const mayAnswer = new Set(
@@ -551,10 +564,38 @@ const make = Effect.gen(function* () {
     }
   });
 
+  /** Takes a question back that no longer waits, unless the phone shows another one by now. */
+  const takeBack = Effect.fn("PhoneAlerts.takeBack")(function* (
+    question: string,
+    threadId: ThreadId | null,
+  ) {
+    const { phones, vapid } = yield* current;
+    for (const [key, entry] of waiting) {
+      if (entry.question !== question) continue;
+      const { tag } = entry.payload;
+      const isBeside = (other: typeof entry) =>
+        other.phoneId === entry.phoneId && other.payload.tag === tag;
+      const isShown = [...waiting.values()].findLast(isBeside) === entry;
+      waiting.delete(key);
+      const phone = phones.find(({ id }) => id === entry.phoneId);
+      if (!isShown || phone === undefined) continue;
+      // Opening the chat on the phone cleared its alerts.
+      const watchers = yield* watchersOf(threadId === null ? [tag] : [tag, threadId]);
+      if (watchers.some(({ sessionId }) => sessionId === phone.sessionId)) continue;
+      const open = [...waiting.values()].findLast(isBeside);
+      const body = open?.payload.body ?? phone.texts.answered;
+      if (body === undefined) continue;
+      yield* push(phone, vapid, { ...entry.payload, ...open?.payload, body, quiet: true });
+    }
+  });
+
   const handle: PhoneAlerts["Service"]["handle"] = Effect.fn("PhoneAlerts.handle")(
     function* (event) {
       if ((yield* current).phones.length === 0) return;
+      if (event.type === "thread.input_resolved")
+        return yield* takeBack(event.requestId, event.threadId);
       if (event.type === "workflow.input_resolved") {
+        yield* takeBack(questionKey(event), null);
         const keys = [
           questionKey(event),
           ...(event.resolution === "answered" ? [event.workflowRunId] : []),
@@ -576,18 +617,36 @@ const make = Effect.gen(function* () {
       if (isQuietAt(options.quietHours, yield* DateTime.now)) return;
       const alert = yield* alertFor(event, options);
       if (alert === undefined) return;
+      const question =
+        event.type === "thread.needs_input"
+          ? event.requestId
+          : event.type === "workflow.needs_input"
+            ? questionKey(event)
+            : undefined;
       yield* Effect.forEach(
         yield* signedIn(phones),
-        ({ phone }) => {
+        Effect.fnUntraced(function* ({ phone }) {
           const state = phone.texts[alert.text] ?? phone.texts.input;
           const contents = options.showContents ? excerpt(alert.contents, CONTENTS_LENGTH) : "";
-          return push(phone, vapid, {
-            title: excerpt(alert.title, TITLE_LENGTH) || "Fox",
+          const title = excerpt(alert.title, TITLE_LENGTH) || "Fox";
+          const payload = {
+            title,
             body: contents === "" ? state : `${state}\n${contents}`,
             url: alert.url,
             tag: alert.tag,
-          });
-        },
+          };
+          if (question === undefined) {
+            for (const [key, earlier] of waiting) {
+              if (earlier.phoneId === phone.id && earlier.payload.tag === alert.tag)
+                waiting.delete(key);
+            }
+          } else {
+            const key = `${phone.id}:${question}`;
+            waiting.delete(key);
+            waiting.set(key, { phoneId: phone.id, question, payload });
+          }
+          yield* push(phone, vapid, payload);
+        }),
         { concurrency: 4, discard: true },
       );
     },

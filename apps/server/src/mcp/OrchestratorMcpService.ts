@@ -178,6 +178,7 @@ import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTit
 import { firstLineTitle } from "./firstLineTitle.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import { fileList, missingInCopy, uncommittedFiles } from "../vcs/uncommittedFiles.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -2526,6 +2527,19 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** What a finished task left without a commit in its own worktree. */
+  const leftInWorktree = Effect.fnUntraced(function* (parentId: ThreadId, worktreePath: string) {
+    const parent = yield* threadManagement
+      .getThreadShell(parentId)
+      .pipe(Effect.orElseSucceed(() => null));
+    // A task in the parent's own folder left nothing that the parent does not have.
+    if (parent === null || parent.worktreePath === worktreePath) return null;
+    const files = yield* uncommittedFiles(gitDriver, worktreePath);
+    return files.length === 0
+      ? null
+      : `The task left changes without a commit in ${worktreePath}, so its branch does not have them: ${fileList(files)}.`;
+  });
+
   const readTask = Effect.fn("OrchestratorMcpService.readTask")(function* (
     scope: McpThreadInvocationScope,
     taskId: NodeId,
@@ -2728,12 +2742,19 @@ const make = Effect.gen(function* () {
           : pendingTaskApproval(childControls, task.id, childRun),
       waitTimedOut,
     } satisfies OrchestratorMcpDelegateTaskResult;
+    const left =
+      isTerminalTaskStatus(status) && childControls.thread.worktreePath !== null
+        ? yield* leftInWorktree(scope.thread.threadId, childControls.thread.worktreePath)
+        : null;
     const response: OrchestratorMcpDelegateTaskResult =
-      endsTaskWait(result) ||
-      task.completionDelivery?.state === "disposed" ||
-      (isQuietFollowup(task, childControls.thread) && !followupWakesParent(childControls, task))
-        ? result
-        : { ...result, next: ORCHESTRATOR_MCP_RUNNING_TASK_NEXT };
+      left !== null
+        ? { ...result, next: left }
+        : endsTaskWait(result) ||
+            task.completionDelivery?.state === "disposed" ||
+            (isQuietFollowup(task, childControls.thread) &&
+              !followupWakesParent(childControls, task))
+          ? result
+          : { ...result, next: ORCHESTRATOR_MCP_RUNNING_TASK_NEXT };
     if (
       acknowledgeTerminal &&
       isTerminalTaskStatus(status) &&
@@ -3900,6 +3921,7 @@ const make = Effect.gen(function* () {
         input.interactionMode,
       );
       let workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy | undefined;
+      let missing: string | null = null;
       const childRepositories = Effect.fn("OrchestratorMcpService.childRepositories")(function* () {
         const repositories = yield* threadLaunch
           .childWorktreeRepositories({
@@ -3972,6 +3994,11 @@ const make = Effect.gen(function* () {
               Effect.map((resolved) => resolved.commitSha === base.commitSha),
               Effect.orElseSucceed(() => false),
             ));
+        if (input.worktreeBase === undefined) {
+          missing = missingInCopy(
+            yield* uncommittedFiles(gitDriver, parent.thread.worktreePath ?? project.workspaceRoot),
+          );
+        }
         if (input.saveWorktreeBase !== undefined) yield* input.saveWorktreeBase(base.commitSha);
         workspaceStrategy = {
           type: "worktree",
@@ -4064,9 +4091,12 @@ const make = Effect.gen(function* () {
               })
               .pipe(Effect.provideService(WorkOrigin, yield* turnOrigin(scope, parent)));
           }
-          return yield* input.mode === "wait"
+          const task = yield* input.mode === "wait"
             ? awaitTask(scope, taskId, key, input.timeoutMs, restore)
             : restore(readTask(scope, taskId, false, true));
+          return missing === null
+            ? task
+            : { ...task, next: task.next === undefined ? missing : `${missing} ${task.next}` };
         }),
       );
     }),

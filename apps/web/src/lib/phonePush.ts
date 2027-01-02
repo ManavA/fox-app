@@ -68,6 +68,7 @@ export const phoneAlertTexts = (m: MessageResolver): PhoneAlertTexts => ({
   approval: m(msg("Needs your approval")),
   guest: m(msg("Guest request")),
   watch: m(msg("A page you watch changed")),
+  answered: m(msg("No longer waiting for you")),
   test: m(msg("Alerts work on this phone.")),
 });
 
@@ -84,6 +85,19 @@ export function savePhoneId(id: string | null): void {
     if (id === null) window.localStorage.removeItem(PHONE_ID_KEY);
     else window.localStorage.setItem(PHONE_ID_KEY, id);
   } catch {}
+}
+
+interface ShownAlerts {
+  readonly getNotifications: () => Promise<
+    ReadonlyArray<{ readonly data: unknown; readonly close: () => void }>
+  >;
+}
+
+/** Whoever has the chat open no longer needs its alert on the lock screen. */
+export async function closeAlertsOf(path: string, shown: ShownAlerts): Promise<void> {
+  for (const alert of await shown.getNotifications()) {
+    if ((alert.data as { url?: unknown } | null)?.url === path) alert.close();
+  }
 }
 
 const toPhoneSubscription = (subscription: PushSubscription) =>

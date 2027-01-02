@@ -825,7 +825,7 @@ describe("evaluatePullRequestWatch", () => {
 
     const pushed = detail({ ...recovered, headSha: "bbbbbbbbbb" });
     assert.deepEqual(evaluatePullRequestWatch(rerun.next, pushed, noRemarks).changes, [
-      { kind: "checks-failed", failed: [labels] },
+      { kind: "checks-failed", failed: [labels], pushes: 2 },
       { kind: "checks-finished", passed: 1, failing: [labels] },
     ]);
   });
@@ -1246,6 +1246,17 @@ The guide gains a section called Failed checks.
     assert.deepEqual(anHourLater(watch({ headSha: "aaaaaaaaaa" }), withoutChecks).flat(), []);
   });
 
+  it("does not take a required check that never reported for a running one", () => {
+    const { required: _, ...missing } = check("build", "pending");
+    const silent = detail({ checks: [{ ...missing, required: true, unreported: true }] });
+    const first = evaluate(watch({ headSha: "old" }), silent, noRemarks, 0);
+    const told = evaluate(first.next, silent, noRemarks, 15 * 60_000);
+    assert.deepEqual(told.changes, [{ kind: "no-checks", minutes: 15 }]);
+    const after = evaluate(told.next, silent, noRemarks, 40 * 60_000);
+    assert.deepEqual(after.changes, []);
+    assert.isFalse(after.next.checksPending);
+  });
+
   it("tells an agent that holds its thread until merge that no checks reported on any host", () => {
     const host = { capabilities: capabilities(false) };
     assert.deepEqual(
@@ -1259,6 +1270,47 @@ The guide gains a section called Failed checks.
 });
 
 describe("pullRequestWatchMessage", () => {
+  const messageOf = (report: ReturnType<typeof evaluate>) =>
+    pullRequestWatchMessage({
+      number: 42,
+      url: "https://github.com/acme/app/pull/42",
+      baseBranch: "main",
+      headSha: report.next.headSha,
+      report,
+    }).text;
+  const failing = (headSha: string, status: PullRequestCheck["status"] = "failure") =>
+    detail({ headSha, checks: [check("lint", "success"), check("test", status)] });
+
+  it("asks for another way at the second failed push, and for the person at the third", () => {
+    let state = watch({ headSha: "a0", checksPending: true });
+    const texts = ["a1", "a2", "a3"].map((headSha) => {
+      const report = evaluatePullRequestWatch(state, failing(headSha), noRemarks);
+      state = report.next;
+      // A rerun on the same head is no new try.
+      state = evaluatePullRequestWatch(state, failing(headSha, "pending"), noRemarks).next;
+      state = evaluatePullRequestWatch(state, failing(headSha), noRemarks).next;
+      return messageOf(report);
+    });
+    assert.notInclude(texts[0]!, "in a row");
+    assert.include(texts[1]!, "failed on 2 pushes in a row");
+    assert.include(texts[1]!, "another way");
+    assert.include(texts[2]!, "If each push got past a different error, go on");
+    assert.include(texts[2]!, "failed on 3 pushes in a row");
+    assert.include(texts[2]!, "ask the user");
+
+    state = evaluatePullRequestWatch(state, failing("a4", "success"), noRemarks).next;
+    const after = evaluatePullRequestWatch(state, failing("a5"), noRemarks);
+    assert.notInclude(messageOf(after), "in a row");
+  });
+
+  it("says that a cancelled check proves nothing about the code", () => {
+    const state = watch({ headSha: "a1", checksPending: true });
+    const text = messageOf(evaluatePullRequestWatch(state, failing("a1", "cancelled"), noRemarks));
+    assert.notInclude(text, "Checks failed");
+    assert.include(text, "Checks were cancelled on a1");
+    assert.include(text, "Do not change code for them");
+  });
+
   it("is never offered back as a Tab suggestion", () => {
     const { text } = pullRequestWatchMessage({
       number: 42,

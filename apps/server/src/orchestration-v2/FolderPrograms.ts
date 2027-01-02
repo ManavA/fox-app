@@ -56,7 +56,7 @@ export interface FolderProgramsShape {
   /**
    * Before Fox writes files in the folders: fails while an agent works there or while a program of
    * an agent still runs for them. Ends only programs that `answer` names, so that the person saw
-   * each one, and returns once they are gone.
+   * each one, and returns once they are gone. Never fails where every agent had full access.
    */
   readonly prepare: (
     folders: ReadonlyArray<string>,
@@ -179,7 +179,7 @@ export const makeWithReader = Effect.fn("FolderPrograms.makeWithReader")(functio
 
   const running: FolderProgramsShape["running"] = Effect.fn("FolderPrograms.running")(
     function* (folders) {
-      return (yield* access.alwaysFull(folders)) ? [] : ((yield* look(folders)) ?? []);
+      return (yield* look(folders)) ?? [];
     },
   );
 
@@ -187,8 +187,10 @@ export const makeWithReader = Effect.fn("FolderPrograms.makeWithReader")(functio
     folders,
     { answer, threadId } = {},
   ) {
-    if (yield* access.alwaysFull(folders)) return;
-    const working = yield* workingChats(folders, threadId);
+    const free = yield* access.alwaysFull(folders);
+    // Nothing to ask where every agent may do anything; what the person agreed to stop still ends.
+    if (free && !(answer && "stop" in answer && answer.stop.length > 0)) return;
+    const working = free ? [] : yield* workingChats(folders, threadId);
     if (working.length > 0) {
       return yield* new FolderProgramsRunningError({
         programs: [],
@@ -201,6 +203,7 @@ export const makeWithReader = Effect.fn("FolderPrograms.makeWithReader")(functio
     for (let round = 0; ; round++) {
       const found = yield* look(folders);
       if (found === undefined) {
+        if (free) return;
         if (answer && "withoutLook" in answer) return;
         return yield* new FolderProgramsRunningError({ programs: [] });
       }
@@ -215,6 +218,7 @@ export const makeWithReader = Effect.fn("FolderPrograms.makeWithReader")(functio
         .filter((program) => agreed.has(AgentPrograms.keyOf(program)));
       // What a stopped program was waiting for often ends by itself; the rest needs a question.
       const lastRound = targets.length > 0 ? LAST_ROUND : asked.size > 0 ? GRACE_ROUNDS : round - 1;
+      if (free && (targets.length === 0 || round > lastRound)) return;
       if (round > lastRound) return yield* new FolderProgramsRunningError({ programs: found });
       if (round === 0) {
         yield* Effect.logInfo("Stopping programs of agents before files are written", {

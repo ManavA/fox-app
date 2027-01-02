@@ -55,7 +55,8 @@ import * as DocumentText from "../provider/DocumentText.ts";
 import * as HostResources from "../resourceTelemetry/HostResources.ts";
 import * as Swarms from "../swarm/Swarms.ts";
 import { editedTestFiles, failureSignature, proposeChecks } from "./GoalChecks.ts";
-import { readVerdict } from "./goalPrompts.ts";
+import { continuePrompt, readVerdict, reviewPrompt } from "./goalPrompts.ts";
+import { type GoalTrouble, troubleAfter } from "./goalStops.ts";
 import * as Goals from "./Goals.ts";
 
 const chat = ThreadId.make("thread:goal");
@@ -92,6 +93,8 @@ interface Answer {
   readonly limit?: string;
   /** The turn goes on until something else ends it. */
   readonly hang?: true;
+  /** Model requests the running turn reports, as their input tokens. */
+  readonly requests?: ReadonlyArray<number>;
   /** The turn asks the person and waits for this. */
   readonly asks?: Deferred.Deferred<void>;
 }
@@ -243,6 +246,33 @@ const makeMachine = Effect.fnUntraced(function* (options: {
       },
     });
   });
+  const report = Effect.fnUntraced(function* (
+    { turn, events }: McpToolkitSupport.ScriptedStartedTurn,
+    inputTokens: number,
+  ) {
+    const now = yield* DateTime.now;
+    yield* Queue.offer(events, {
+      type: "provider_turn.updated",
+      driver: turn.providerThread.driver,
+      providerTurn: {
+        id: ProviderTurnId.make(`provider-turn:${turn.attemptId}`),
+        providerThreadId: turn.providerThread.id,
+        nodeId: turn.rootNodeId,
+        runAttemptId: turn.attemptId,
+        nativeTurnRef: null,
+        ordinal: turn.providerTurnOrdinal,
+        status: "running",
+        startedAt: now,
+        completedAt: null,
+        tokenUsage: {
+          usedTokens: inputTokens + 100,
+          inputTokens,
+          outputTokens: 100,
+          updatedAt: DateTime.formatIso(now),
+        },
+      },
+    });
+  });
   const isReview = (entry: McpToolkitSupport.ScriptedStartedTurn) => entry.turn.threadId !== chat;
   const power = { hot: false };
   const update = DesktopHandoff.make();
@@ -262,6 +292,7 @@ const makeMachine = Effect.fnUntraced(function* (options: {
         list.push(turn);
         const script = isReview(entry) ? (options.review ?? agrees) : options.work;
         const answer = yield* script(turn);
+        for (const inputTokens of answer.requests ?? []) yield* report(entry, inputTokens);
         if (answer.hang) return;
         if (answer.asks) {
           yield* ask(entry, "pending");
@@ -680,6 +711,24 @@ it.live(
         });
       }),
     ),
+);
+
+it.live("a restart that closes the question of a goal's own turn pauses the goal", () =>
+  Effect.gen(function* () {
+    const never = yield* Deferred.make<void>();
+    const machine = yield* makeMachine({
+      work: ({ n }) => Effect.succeed(n === 1 ? {} : { asks: never }),
+    });
+    yield* Effect.gen(function* () {
+      yield* begin(machine);
+      yield* until(({ goal }) => goal.turns === 1 && goal.needsYou);
+    }).pipe(Effect.provide(machine.server()));
+    yield* Effect.gen(function* () {
+      const { goal } = yield* until(({ goal }) => goal.status === "paused" || goal.turns > 1);
+      expect(goal).toMatchObject({ status: "paused", turns: 1 });
+      expect(machine.seen).toHaveLength(2);
+    }).pipe(Effect.provide(machine.server()));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 it.live("a goal without checks needs a judge, and says when nobody could judge", () =>
@@ -1124,6 +1173,81 @@ it.live("the time limit ends a running turn and counts only working time", () =>
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.live("a check that passed before and fails once by chance does not cost a turn", () =>
+  run(
+    {
+      work: ({ n, write }) =>
+        n === 1
+          ? Effect.succeed({})
+          : Effect.all([write("trip", ""), write("result.txt", "ok")]).pipe(Effect.as({})),
+    },
+    (machine) =>
+      Effect.gen(function* () {
+        yield* begin(machine, {
+          checks: [
+            command("test ! -e trip || { rm trip; echo lost connection; exit 1; }"),
+            command("grep -q ok result.txt"),
+          ],
+        });
+        const { goal } = yield* over;
+        expect(goal).toMatchObject({ status: "reached", turns: 2 });
+        expect(goal.results[0]).toMatchObject({ status: "passed" });
+        expect(goal.results[0]!.output).toMatch(/^Passed on the second try\.[^]*lost connection/u);
+      }),
+  ),
+);
+
+it.live("the token limit ends a turn that is still running", () =>
+  run({ work: () => Effect.succeed({ hang: true, requests: [900] }) }, (machine) =>
+    Effect.gen(function* () {
+      yield* begin(machine, { limits: { tokens: 1_000 } });
+      expect((yield* over).goal).toMatchObject({
+        status: "stopped",
+        stopReason: "tokens",
+        turns: 1,
+        tokens: 1_000,
+      });
+    }),
+  ),
+);
+
+it("trouble ends a goal only when it lasts", () => {
+  const look = (from: GoalTrouble | undefined, second: number) =>
+    troubleAfter(from, second * 1_000);
+  let trouble = look(undefined, 0);
+  for (let second = 5; second <= 595; second += 5) trouble = look(trouble, second);
+  expect(trouble.lasting).toBe(false);
+  expect(look(trouble, 600).lasting).toBe(true);
+  // One look after a long sleep is not ten minutes of trouble.
+  expect(look(look(undefined, 0), 3_600).lasting).toBe(false);
+});
+
+it("the prompts say when a list is cut and that a slow check proves nothing", () => {
+  const goal = { text: "Make it work" } as Goal;
+  const changed = Array.from({ length: 90 }, (_, index) => `file-${index}.ts`);
+  expect(
+    reviewPrompt({ goal: { ...goal, editedTests: [] }, results: [], base: "abc", changed }),
+  ).toContain("and 10 more");
+  const text = continuePrompt({
+    goal,
+    results: [
+      {
+        check: command("npm test"),
+        status: "timed-out",
+        exitCode: null,
+        output: "",
+        durationMs: 1,
+      },
+    ],
+    objection: null,
+    failure: null,
+    approach: "other-agent",
+    changed,
+  });
+  expect(text).toContain("does not say that your change is wrong");
+  expect(text).toContain("and 50 more");
+});
+
 it.effect("a project's own scripts become the proposed checks", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -1177,6 +1301,8 @@ it.each([
   ["Fine.\nGOAL REACHED", { verdict: "reached", text: "Fine." }],
   ["**GOAL NOT REACHED: no docs**", { verdict: "not-reached", text: "no docs" }],
   ["The goal reached its end, maybe.", null],
+  ["Goal reached\n\nWait, the docs are still missing.", null],
+  ["Goal reached\n```", { verdict: "reached", text: "" }],
 ])("the judge's answer %j is read strictly", (text, verdict) => {
   expect(readVerdict(text)).toEqual(verdict);
 });

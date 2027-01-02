@@ -109,7 +109,7 @@ it.live("runs the declared test when the only recorded check is lint", () =>
       'require("node:test")("sample check", () => {});',
     );
     const run = yield* ProcessRunner;
-    const calls: string[] = [];
+    const calls: Array<unknown> = [];
     const recorded = recordedRaceChecks(
       [command({ input: "npm run lint", cwd, exitCode: 0 })],
       cwd,
@@ -118,12 +118,12 @@ it.live("runs the declared test when the only recorded check is lint", () =>
     const result = yield* checkRaceResult(undefined, cwd, "base", recorded, 1, true).pipe(
       Effect.provideService(ProcessRunner, {
         run: (input) => {
-          calls.push(input.cwd ?? "");
+          calls.push([input.cwd, input.timeout]);
           return run.run(input);
         },
       }),
     );
-    expect(calls).toEqual([cwd]);
+    expect(calls).toEqual([[cwd, "15 minutes"]]);
     expect(result.evidence).toMatchObject({ checks: "passed", checkCommands: ["npm test"] });
     expect(result.checkOutput).toContain("sample check");
 

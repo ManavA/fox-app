@@ -130,6 +130,22 @@ const setup = Effect.fnUntraced(function* (options: { readonly unborn?: boolean 
 
 type Provided = Layer.Success<typeof testLayer> | Scope.Scope;
 const live = <A, E>(name: string, body: Effect.Effect<A, E, never>) => it.effect(name, () => body);
+/** Saves a file between the last look at the folder and the first write. */
+const savesMeanwhile = (save: Effect.Effect<void>) =>
+  Effect.gen(function* () {
+    const driver = yield* GitVcsDriver;
+    let isSaved = false;
+    return yield* makeHomeGit.pipe(
+      Effect.provideService(GitVcsDriver, {
+        ...driver,
+        execute: (input) => {
+          if (isSaved || input.args[0] !== "cat-file") return driver.execute(input);
+          isSaved = true;
+          return Effect.andThen(save, driver.execute(input));
+        },
+      }),
+    );
+  });
 const scoped = <A, E>(effect: Effect.Effect<A, E, Provided>) =>
   effect.pipe(Effect.scoped, Effect.provide(testLayer));
 
@@ -170,6 +186,61 @@ describe("bringing a result home", () => {
         expect(yield* t.state).toEqual(before);
       }),
     ),
+  );
+
+  live(
+    "a save in the last moment stays, and the files written before it go back",
+    scoped(
+      Effect.gen(function* () {
+        const t = yield* setup();
+        const base = yield* t.start;
+        yield* t.put(t.copy, "a.txt", changed(NUMBERS, [3, "from the copy"]));
+        yield* t.put(t.copy, "b.txt", changed(NUMBERS, [3, "from the copy"]));
+        const operation = yield* t.home.prepareAdd({
+          cwd: t.project,
+          base,
+          result: yield* t.home.treeOf(t.copy),
+          kind: "changes",
+          message: "Add the result",
+          refName: "op/test",
+        });
+        const own = changed(NUMBERS, [30, "just saved"]);
+        const racing = yield* savesMeanwhile(t.put(t.project, "b.txt", own).pipe(Effect.orDie));
+        const error = yield* Effect.flip(racing.perform(operation));
+        expect(error).toMatchObject({ clashes: [{ path: "b.txt", reason: "running" }] });
+        expect(yield* t.get(t.project, "b.txt")).toBe(own);
+        expect(yield* t.get(t.project, "a.txt")).toBe(NUMBERS);
+      }),
+    ),
+  );
+
+  it.effect.each(["a folder", "a file"] as const)(
+    "replaces %s by the other kind, and back",
+    (was) =>
+      scoped(
+        Effect.gen(function* () {
+          const t = yield* setup();
+          if (was === "a folder") yield* t.put(t.project, "x/b.txt", "old\n");
+          else yield* t.put(t.project, "x", "old\n");
+          const before = yield* t.state;
+          const base = yield* t.start;
+          yield* t.fs.remove(t.path.join(t.copy, "x"), { recursive: true });
+          yield* was === "a folder"
+            ? t.put(t.copy, "x", "new\n")
+            : t.put(t.copy, "x/b.txt", "new\n");
+          const operation = yield* t.add(base);
+          expect(yield* t.get(t.project, was === "a folder" ? "x" : "x/b.txt")).toBe("new\n");
+          yield* t.undo(operation);
+          expect((yield* t.state).files).toEqual(before.files);
+          yield* t.home.perform(operation);
+          // The stop came after the files were written and before the branch moved.
+          yield* t.home.recover({
+            ...operation,
+            head: { branch: "main", old: null, new: "0".repeat(40) },
+          });
+          expect((yield* t.state).files).toEqual(before.files);
+        }),
+      ),
   );
 
   live(

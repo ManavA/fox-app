@@ -481,6 +481,7 @@ const layerThreadTerminalProvided = ThreadTerminalService.layer.pipe(
 export const layerProduction = Layer.mergeAll(
   layerThreadTerminalProvided,
   layerCommandReceiptStoreProvided,
+  layerCheckpointRollbackServiceProvided,
   WorktreeBranchSync.layer.pipe(Layer.provide(layerThreadManagementProvided)),
   layerCore,
   layerManagedProjectFoldersProvided,

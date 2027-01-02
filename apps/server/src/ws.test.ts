@@ -166,6 +166,7 @@ import * as ServerSettings from "./serverSettings.ts";
 import { CodexProviderCapabilities } from "./orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
+import { CheckpointRollbackServiceV2 } from "./orchestration-v2/CheckpointRollbackService.ts";
 import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts";
 import * as DocumentText from "./provider/DocumentText.ts";
 import * as WorkOrigin from "./auth/WorkOrigin.ts";
@@ -617,6 +618,7 @@ it.effect("takes a rewind with an answer about programs only from the person's a
       Layer.mergeAll(
         Layer.mock(ThreadManagement.ThreadManagementService, {}),
         Layer.mock(ThreadLaunchService.ThreadLaunchService, {}),
+        Layer.mock(CheckpointRollbackServiceV2, {}),
         Layer.mock(DocumentText.DocumentText, {}),
         Layer.mock(WorkOrigin.LinkedWork, {}),
         layerTestAnalytics,

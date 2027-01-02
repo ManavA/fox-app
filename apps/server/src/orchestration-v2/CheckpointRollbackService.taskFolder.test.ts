@@ -49,6 +49,7 @@ import {
   FolderProgramsRunningError,
   type FolderProgramsShape,
 } from "./FolderPrograms.ts";
+import type { AgentProgramsAnswer } from "@t3tools/contracts/agentPrograms";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -81,6 +82,7 @@ interface State extends TaskFoldersTestState {
   onRollbackThread?: () => Effect.Effect<void>;
   onPrepareRollback?: () => Effect.Effect<void>;
   prepareFolders?: FolderProgramsShape["prepare"];
+  runningPrograms?: FolderProgramsShape["running"];
 }
 
 const layerFor = (state: State, options: Options) => {
@@ -210,6 +212,7 @@ const layerFor = (state: State, options: Options) => {
         Layer.succeed(FolderPrograms, {
           ...FolderPrograms.defaultValue(),
           prepare: (...input) => state.prepareFolders?.(...input) ?? Effect.void,
+          running: (folders) => state.runningPrograms?.(folders) ?? Effect.succeed([]),
         }),
       ),
       Layer.provide(
@@ -482,6 +485,11 @@ const taskFolderThread = Effect.fn(function* (state: State, options: Options) {
     taskFolder,
     turn,
     rewind,
+    undoFiles: (requestId: CommandId, programsAnswer?: AgentProgramsAnswer) =>
+      rollbacks.undoFiles({ threadId, requestId, programsAnswer }),
+    onRunningPrograms: (hook: FolderProgramsShape["running"]) => {
+      state.runningPrograms = hook;
+    },
     onRollbackThread: (hook: () => Effect.Effect<void>) => {
       state.onRollbackThread = hook;
     },
@@ -560,6 +568,95 @@ it.live("rewinds the project folder and every repository a discarded turn change
       });
     }),
   ),
+);
+
+it.live("keeps the files a rewind replaced, and puts them back and forth", () =>
+  withThread({ projectIsRepository: true }, (thread) =>
+    Effect.gen(function* () {
+      const { shop, api } = thread.folders;
+      const file = thread.path.join(shop, "a.txt");
+      const own = thread.path.join(api, "own.txt");
+      const files = Effect.all([thread.read(file), thread.read(own)]);
+      yield* thread.turn(1, Effect.all([thread.write(file, "1"), thread.write(`${own}.1`, "1")]));
+      yield* thread.turn(2, thread.write(file, "2"));
+      yield* thread.write(file, "by hand");
+      yield* thread.write(own, "by hand");
+
+      const requestId = CommandId.make("command:rewind-kept");
+      yield* thread.rewind(1, requestId);
+      assert.deepEqual(yield* files, ["1", null]);
+      yield* thread.write(file, "edited since");
+
+      yield* thread.undoFiles(requestId);
+      assert.deepEqual(yield* files, ["by hand", "by hand"]);
+      assert.isTrue((yield* thread.records).thread.rollbackUndo?.undone);
+      assert.deepEqual((yield* thread.recorded).runs, ["completed", "rolled_back"]);
+
+      yield* thread.undoFiles(requestId);
+      assert.deepEqual(yield* files, ["edited since", null]);
+      assert.isFalse((yield* thread.records).thread.rollbackUndo?.undone);
+
+      const stale = yield* Effect.flip(thread.undoFiles(CommandId.make("command:other")));
+      assert.include(stale.message, "no longer");
+    }),
+  ),
+);
+
+it.live("undoes a rewind only in the folder where the chat still works", () =>
+  withThread({ projectIsRepository: true }, (thread) =>
+    Effect.gen(function* () {
+      const { shop } = thread.folders;
+      const file = thread.path.join(shop, "a.txt");
+      yield* thread.turn(1, thread.write(file, "1"));
+      yield* thread.turn(2, thread.write(file, "2"));
+      const requestId = CommandId.make("command:rewind-moved");
+      yield* thread.rewind(1, requestId);
+      const { thread: now } = yield* thread.records;
+      yield* thread.apply({
+        type: "thread.metadata-updated",
+        payload: { ...now, worktreePath: thread.folders.api },
+      });
+      yield* thread.write(file, "another chat");
+
+      const error = yield* Effect.flip(thread.undoFiles(requestId));
+      assert.equal(error.reason, "moved");
+      assert.equal(yield* thread.read(file), "another chat");
+
+      yield* thread.apply({ type: "thread.metadata-updated", payload: now });
+      yield* thread.undoFiles(requestId);
+      assert.equal(yield* thread.read(file), "2");
+    }),
+  ),
+);
+
+it.live(
+  "names running programs before it undoes a rewind, also where agents have full access",
+  () =>
+    withThread({ projectIsRepository: true, alwaysFullAccess: true }, (thread) =>
+      Effect.gen(function* () {
+        const file = thread.path.join(thread.folders.shop, "a.txt");
+        yield* thread.turn(1, thread.write(file, "1"));
+        yield* thread.turn(2, thread.write(file, "2"));
+        const requestId = CommandId.make("command:rewind-programs");
+        yield* thread.rewind(1, requestId);
+        const program = {
+          pid: 7,
+          startedAt: "1",
+          name: "npm run dev",
+          command: "npm run dev",
+          chat: "Shop",
+          since: "2026-01-01T00:00:00.000Z",
+        };
+        thread.onRunningPrograms(() => Effect.succeed([program]));
+
+        const error = yield* Effect.flip(thread.undoFiles(requestId));
+        assert.deepEqual(error.programs, [program]);
+        assert.equal(yield* thread.read(file), "1");
+
+        yield* thread.undoFiles(requestId, { stop: [{ pid: 7, startedAt: "1" }] });
+        assert.equal(yield* thread.read(file), "2");
+      }),
+    ),
 );
 
 it.live("a rewind cut off after its restore keeps edits made since, also when it is retried", () =>

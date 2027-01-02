@@ -127,12 +127,12 @@ const settled = (
   outcome,
 });
 const REQUEST = RuntimeRequestId.make("request");
-const asks = (threadId = CHAT): MilestoneEvent => ({
+const asks = (threadId = CHAT, requestId = REQUEST): MilestoneEvent => ({
   ...envelope("asks"),
   type: "thread.needs_input",
   threadId,
   isSubagentChild: threadId !== CHAT,
-  requestId: REQUEST,
+  requestId,
   kind: "approval",
 });
 
@@ -254,18 +254,24 @@ const finishedChat = Effect.fnUntraced(function* (
   return thread;
 });
 
-const approval = Effect.fnUntraced(function* (threadId: ThreadId, status: "pending" | "resolved") {
+const approval = Effect.fnUntraced(function* (
+  threadId: ThreadId,
+  status: "pending" | "resolved",
+  requestId = REQUEST,
+  prompt = "Run npm publish?",
+) {
   const now = yield* DateTime.now;
-  const node = makeNode(threadId, NodeId.make(`node:${threadId}`), now);
+  const key = `${threadId}:${requestId}`;
+  const node = makeNode(threadId, NodeId.make(`node:${key}`), now);
   yield* store(
-    nodeUpdatedEvent(`node:${threadId}:${status}`, node),
+    nodeUpdatedEvent(`node:${key}:${status}`, node),
     {
-      id: EventId.make(`request:${threadId}:${status}`),
+      id: EventId.make(`request:${key}:${status}`),
       type: "runtime-request.updated",
       threadId,
       occurredAt: now,
       payload: {
-        id: REQUEST,
+        id: requestId,
         nodeId: node.id,
         providerTurnId: null,
         nativeRequestRef: null,
@@ -277,13 +283,13 @@ const approval = Effect.fnUntraced(function* (threadId: ThreadId, status: "pendi
       },
     },
     turnItemUpdatedEvent(
-      `item:${threadId}:${status}`,
-      makeTurnItem(threadId, TurnItemId.make(`item:${threadId}`), now, {
+      `item:${key}:${status}`,
+      makeTurnItem(threadId, TurnItemId.make(`item:${key}`), now, {
         type: "approval_request",
         nodeId: node.id,
-        requestId: REQUEST,
+        requestId,
         requestKind: "command",
-        prompt: "Run npm publish?",
+        prompt,
       }),
     ),
   );
@@ -412,6 +418,101 @@ describe("PhoneAlerts", () => {
       });
       yield* tell(workflowAsks());
       assert.lengthOf(pushService.sent, 1);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("takes an answered question back from a phone", () => {
+    const { pushService, layer } = setup();
+    return Effect.gen(function* () {
+      const { alerts, open, sessionId, input } = yield* joinPhone;
+      yield* finishedChat(CHAT, { title: "Fix the login page" });
+      const resolved: MilestoneEvent = {
+        ...envelope("resolved"),
+        type: "thread.input_resolved",
+        requestId: REQUEST,
+        kind: "approval",
+        resolution: "resolved",
+      };
+      yield* approval(CHAT, "pending");
+      yield* tell(asks());
+      yield* alerts.handle(resolved);
+      assert.lengthOf(pushService.sent, 1, "a phone from before has no words for it");
+
+      yield* alerts.turnOn(sessionId, { ...input, texts: { ...TEXTS, answered: "Answered" } });
+      yield* tell(asks());
+      yield* alerts.handle(resolved);
+      assert.lengthOf(pushService.sent, 3);
+      assert.notProperty(open(pushService.sent[1]!), "receipt", "also when it arrived");
+      const { url: _url, ...message } = open(pushService.sent[2]!);
+      assert.deepEqual(message as object, {
+        title: "Fix the login page",
+        body: "Answered",
+        tag: CHAT,
+        quiet: true,
+      });
+      yield* alerts.handle(resolved);
+      assert.lengthOf(pushService.sent, 3, "once is enough");
+
+      const policy = yield* BackgroundPolicy.BackgroundPolicy;
+      yield* tell(asks());
+      yield* policy.reportClientActivity(sessionId, RpcClientId.make(1), {
+        clientId: "phone",
+        clientKind: "web",
+        visible: true,
+        focused: true,
+        recentlyInteracted: true,
+        scopes: [{ type: "thread", threadId: CHAT }],
+        observedAt: yield* DateTime.now,
+      });
+      yield* alerts.handle(resolved);
+      assert.lengthOf(pushService.sent, 4, "the person answered on that phone");
+
+      yield* tell(workflowAsks());
+      yield* Effect.forkChild(
+        alerts.handle({
+          ...RUN,
+          type: "workflow.input_resolved",
+          step: "found 2",
+          resolution: "answered",
+        }),
+        { startImmediately: true },
+      );
+      assert.strictEqual(open(pushService.sent[5]!).body, "Answered");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("keeps asking while another question of the same chat is open", () => {
+    const { pushService, layer } = setup();
+    return Effect.gen(function* () {
+      const { alerts, open, sessionId, input } = yield* joinPhone;
+      yield* alerts.turnOn(sessionId, { ...input, texts: { ...TEXTS, answered: "Answered" } });
+      yield* alerts.setOptions({ ...OPTIONS, showContents: true });
+      const first = RuntimeRequestId.make("request:first");
+      const second = RuntimeRequestId.make("request:second");
+      yield* finishedChat(CHAT, { title: "Fix the login page" });
+      yield* approval(CHAT, "pending", first, "Run npm publish?");
+      yield* approval(CHAT, "pending", second, "Delete the branch?");
+      const resolved = (requestId: RuntimeRequestId): MilestoneEvent => ({
+        ...envelope(`resolved:${requestId}`),
+        type: "thread.input_resolved",
+        requestId,
+        kind: "approval",
+        resolution: "resolved",
+      });
+      const last = () => open(pushService.sent.at(-1)!);
+
+      yield* tell(asks(CHAT, first));
+      yield* tell(asks(CHAT, second));
+      yield* alerts.handle(resolved(first));
+      assert.lengthOf(pushService.sent, 2, "the phone shows the one that is still open");
+
+      yield* tell(asks(CHAT, first));
+      yield* alerts.handle(resolved(first));
+      assert.lengthOf(pushService.sent, 4);
+      assert.include(last().body, "Delete the branch?");
+      assert.isTrue((last() as { quiet?: unknown }).quiet);
+      yield* alerts.handle(resolved(second));
+      assert.strictEqual(last().body, "Answered");
     }).pipe(Effect.provide(layer));
   });
 

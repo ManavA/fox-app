@@ -17,6 +17,7 @@ import {
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
   RESTART_CUT_NOTICE,
+  RESTART_LIMIT_NOTICE,
   UPDATE_CLOSED_REQUEST_NOTICE,
   UPDATE_KEPT_QUESTION_NOTICE,
 } from "@t3tools/contracts/orchestrationV2";
@@ -39,6 +40,7 @@ import * as UpdateGap from "./UpdateGap.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { adoptStepTurn } from "../workflows/WorkflowStore.ts";
 import {
+  MAX_CONTINUATION_CHAIN,
   restartContinuationBlocked,
   restartContinuationRun,
   restartStopRequested,
@@ -84,6 +86,34 @@ function isUnreadableThread(error: ProviderRuntimeRecoveryError): boolean {
   let cause: unknown = error.cause;
   while (isProjectionStoreError(cause)) cause = cause.cause;
   return !SqlError.isSqlError(cause);
+}
+
+/** A run this long did real work, so a restart during it is no crash loop. */
+const LONG_WORK_MS = 30 * 60 * 1_000;
+
+function workedLong(run: OrchestrationV2Run, now: DateTime.Utc): boolean {
+  return (
+    run.startedAt !== null &&
+    DateTime.toEpochMillis(now) - DateTime.toEpochMillis(run.startedAt) >= LONG_WORK_MS
+  );
+}
+
+/** Nothing continues this run any more, so it ends as failed: a cancelled one asks for nobody. */
+function failAtRestartLimit(events: Array<OrchestrationV2DomainEvent>, runId: RunId): void {
+  for (const [index, event] of events.entries()) {
+    if (event.type === "run.updated" && event.payload.id === runId) {
+      events[index] = { ...event, payload: { ...event.payload, status: "failed" } };
+    } else if (
+      event.type === "turn-item.updated" &&
+      event.payload.type === "system_notice" &&
+      event.payload.runId === runId
+    ) {
+      events[index] = {
+        ...event,
+        payload: { ...event.payload, message: RESTART_LIMIT_NOTICE, level: "error" },
+      };
+    }
+  }
 }
 
 const MAX_RESENDS = 3;
@@ -941,6 +971,12 @@ export const make = Effect.gen(function* () {
                 }),
             ),
           ));
+        const closedRequest = requests.some(
+          (request) =>
+            request.kind !== "dynamic_tool_call" &&
+            request.kind !== "auth_refresh" &&
+            projection.nodes.some((node) => node.id === request.nodeId && node.runId === run.id),
+        );
         // A cancelled run is skipped by the next send. Keep an unbound worktree setup
         // retryable like Stop does, or that send would start in the project checkout.
         const status =
@@ -958,7 +994,8 @@ export const make = Effect.gen(function* () {
           occurredAt: now,
           payload: {
             ...run,
-            status,
+            // A cancelled run asks for nobody, and this chat waited for the person.
+            status: cutByRestart && closedRequest ? "failed" : status,
             queuePosition: null,
             completedAt: now,
             ...(cutByRestart ? { cutByRestart } : {}),
@@ -1304,8 +1341,10 @@ export const make = Effect.gen(function* () {
       if (continuationRun && !isSettledRun(continuationRun)) {
         const previous = yield* previousContinuation(projection.thread.id, continuationRun);
         // Normal upgrades must not exhaust an unfinished turn's crash allowance.
-        processLossCount += previous?.processLossCount ?? 0;
+        if (!workedLong(continuationRun, now)) processLossCount += previous?.processLossCount ?? 0;
         waitingRuns = restartQueue(queuedRuns, previous);
+        if (processLossCount > MAX_CONTINUATION_CHAIN)
+          failAtRestartLimit(events, continuationRun.id);
       }
       const effects: Array<EffectOutbox.PendingOrchestrationEffectV2> = continuationRun
         ? [

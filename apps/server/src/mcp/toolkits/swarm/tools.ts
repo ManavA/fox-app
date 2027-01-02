@@ -15,6 +15,7 @@ import {
   SwarmCounts,
   SwarmSendFailure,
   SwarmTask,
+  SwarmWaitDetail,
   SwarmWaitReason,
   SwarmWorkerState,
 } from "@t3tools/contracts/swarm";
@@ -78,7 +79,7 @@ const SwarmTool = Tool.make("t3_swarm", {
   success: Schema.Struct({
     group: Schema.optional(Schema.String),
     counts: Schema.optional(SwarmCounts),
-    waitingFor: Schema.optional(SwarmWaitReason),
+    waitingFor: Schema.optional(Schema.Union([SwarmWaitReason, SwarmWaitDetail])),
     workers: Schema.optional(Schema.Array(SwarmWorkerRow)),
     failures: Schema.optional(Schema.Array(SwarmSendFailure)),
     timedOut: Schema.optional(Schema.Literal(true)),

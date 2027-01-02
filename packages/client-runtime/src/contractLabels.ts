@@ -16,6 +16,7 @@ import {
   outageRetryNotice,
   RESTART_CONTINUED_SUMMARY,
   RESTART_CUT_NOTICE,
+  RESTART_LIMIT_NOTICE,
   RESTART_STOPPED_WORK_SUMMARY,
   RUN_STOPPED_BY_PROVIDER_REASON,
   RUN_STOPPED_BY_USER_REASON,
@@ -70,6 +71,13 @@ export function systemNoticeLabel(message: string, resolve: M = mSource): string
     );
   }
   if (message === RESTART_CUT_NOTICE) return resolve(msg("Fox restarted while this was running."));
+  if (message === RESTART_LIMIT_NOTICE) {
+    return resolve(
+      msg(
+        "Fox restarted several times during this work, so it stopped. Continue when you are ready.",
+      ),
+    );
+  }
   if (message === UPDATE_CLOSED_REQUEST_NOTICE) {
     return resolve(
       msg(

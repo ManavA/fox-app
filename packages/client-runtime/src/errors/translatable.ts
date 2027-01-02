@@ -7,6 +7,7 @@ import {
   markedTextEnglish,
   resolveMarkedText,
 } from "./markedText.ts";
+import { rewindUndoErrorText } from "./rewindUndo.ts";
 
 export * from "./markedText.ts";
 
@@ -28,7 +29,7 @@ export function translatableMessage(...text: MarkedText): {
 
 export function errorI18nMessage(error: unknown): MarkedText | undefined {
   if (typeof error !== "object" || error === null) return undefined;
-  if (!("i18nMessage" in error)) return gitCommandErrorText(error);
+  if (!("i18nMessage" in error)) return gitCommandErrorText(error) ?? rewindUndoErrorText(error);
   const text = error.i18nMessage;
   return isMarkedText(text) ? text : undefined;
 }

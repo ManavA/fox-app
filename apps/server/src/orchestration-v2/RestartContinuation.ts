@@ -77,7 +77,7 @@ export function continuePrompt(commands: ReadonlyArray<string>): string {
   ].join(" ");
 }
 
-const MAX_CONTINUATION_CHAIN = 3;
+export const MAX_CONTINUATION_CHAIN = 3;
 const CONTINUATION_LOOP_WINDOW_MS = 5 * 60 * 1_000;
 
 export function restartContinuationBlocked(

@@ -180,6 +180,8 @@ import {
 import {
   WorkspaceFoldersError,
   TaskFolder,
+  RewindUndoError,
+  RewindUndoInput,
   TaskFolderError,
   WorkspaceAddTaskFolderRepositoryInput,
   WorkspaceApproveLayoutCommandsInput,
@@ -817,6 +819,7 @@ export const WS_METHODS = {
   workspaceScanFolders: "workspace.scanFolders",
   workspaceTaskFolder: "workspace.taskFolder",
   workspaceAddTaskFolderRepository: "workspace.addTaskFolderRepository",
+  workspaceUndoRewind: "workspace.undoRewind",
   workspaceLayoutCommands: "workspace.layoutCommands",
   workspaceApproveLayoutCommands: "workspace.approveLayoutCommands",
   filesystemGetMetadata: "filesystem.getMetadata",
@@ -2562,6 +2565,11 @@ const WsWorkspaceAddTaskFolderRepositoryRpc = Rpc.make(
   },
 );
 
+const WsWorkspaceUndoRewindRpc = Rpc.make(WS_METHODS.workspaceUndoRewind, {
+  payload: RewindUndoInput,
+  error: Schema.Union([RewindUndoError, EnvironmentAuthorizationError]),
+});
+
 const WsWorkspaceLayoutCommandsRpc = Rpc.make(WS_METHODS.workspaceLayoutCommands, {
   payload: WorkspaceLayoutCommandsInput,
   success: WorkspaceLayoutCommandsResult,
@@ -4244,6 +4252,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkspaceScanFoldersRpc,
   WsWorkspaceTaskFolderRpc,
   WsWorkspaceAddTaskFolderRepositoryRpc,
+  WsWorkspaceUndoRewindRpc,
   WsWorkspaceLayoutCommandsRpc,
   WsWorkspaceApproveLayoutCommandsRpc,
   WsFilesystemGetMetadataRpc,

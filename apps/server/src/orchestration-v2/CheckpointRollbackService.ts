@@ -10,11 +10,18 @@ import {
   isIntermediateCheckpointBaseline,
   latestProviderTurnForAttempt,
   repositoryRewindCheckpoint,
+  type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
 } from "@t3tools/contracts/orchestrationV2";
+import {
+  REWIND_UNDO_KEPT,
+  RewindUndoError,
+  type RewindUndoInput,
+} from "@t3tools/contracts/workspaceFolders";
 import { VcsProcessExitError } from "@t3tools/contracts/vcs";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -114,6 +121,11 @@ export class CheckpointRollbackExecutionError extends Schema.TaggedError<Checkpo
   }
 }
 
+type RewindUndo = NonNullable<OrchestrationV2AppThread["rollbackUndo"]>;
+type KeptFolder = RewindUndo["folders"][number];
+const WORKING_RUN_STATUSES = new Set(["queued", "preparing", "starting", "running", "waiting"]);
+const REPLACED_FILES_KEPT_MS = Duration.toMillis(REWIND_UNDO_KEPT);
+const isRewindUndoError = Schema.is(RewindUndoError);
 const isCheckpointRollbackExecutionError = Schema.is(CheckpointRollbackExecutionError);
 const isVcsProcessExitError = Schema.is(VcsProcessExitError);
 const isCheckpointRestoreError = Schema.is(CheckpointRestoreError);
@@ -173,6 +185,8 @@ export interface CheckpointRollbackServiceV2Shape {
     readonly interrupted?: boolean | undefined;
     readonly setProgress?: (progress: RewindProgress) => Effect.Effect<void, EffectOutboxError>;
   }) => Effect.Effect<void, CheckpointRollbackExecutionError>;
+  /** Puts back the files the last rewind replaced, or takes that back. The conversation stays. */
+  readonly undoFiles: (input: RewindUndoInput) => Effect.Effect<void, RewindUndoError>;
 }
 
 export class CheckpointRollbackServiceV2 extends Context.Service<
@@ -306,6 +320,126 @@ export const layer: Layer.Layer<
 
     const folderAccess = yield* AgentFolderAccess;
     const folderPrograms = yield* FolderPrograms;
+
+    /** What an earlier rewind replaced stays in Git for a while, in case this one hides it. */
+    const keepReplaced = Effect.fnUntraced(function* (
+      before: OrchestrationV2AppThread["rollbackUndo"],
+      kept: Omit<RewindUndo, "earlier">,
+    ) {
+      const all =
+        before == null ? [] : [{ at: before.at, folders: before.folders }, ...before.earlier];
+      const isOld = ({ at }: { readonly at: number }) => at < kept.at - REPLACED_FILES_KEPT_MS;
+      yield* Effect.forEach(
+        all.filter(isOld).flatMap(({ folders }) => folders),
+        ({ cwd, ref }) => checkpoints.forgetKept(cwd, [ref]),
+        { discard: true },
+      );
+      return { ...kept, earlier: all.filter((entry) => !isOld(entry)) };
+    });
+    const undoFilesIn = Effect.fn("orchestrationV2.checkpointRollback.undoFiles")(function* ({
+      threadId,
+      requestId,
+      programsAnswer,
+    }: Parameters<CheckpointRollbackServiceV2Shape["undoFiles"]>[0]) {
+      const { thread, runs } = yield* projections.getThreadRecords(threadId, ["runs"]);
+      const undo = thread.rollbackUndo;
+      const { worktreePath } = thread;
+      if (undo == null || undo.requestId !== requestId || worktreePath === null) {
+        return yield* new RewindUndoError({
+          reason: "gone",
+          detail: "These files can no longer be put back.",
+        });
+      }
+      if (undo.worktreePath !== worktreePath) {
+        return yield* new RewindUndoError({
+          reason: "moved",
+          detail: "This chat now works in another folder, so nothing was put back.",
+        });
+      }
+      if (runs.some((run) => WORKING_RUN_STATUSES.has(run.status))) {
+        return yield* new RewindUndoError({
+          reason: "working",
+          detail: "The agent works in this folder now. Stop it first, then undo.",
+        });
+      }
+      const taskFolder = yield* taskFolders.find(worktreePath);
+      const isolated = yield* isCheckpointRestoreIsolated(
+        thread,
+        { cwd: worktreePath },
+        taskFolder,
+        { fileSystem, projections, projects, path },
+      );
+      if (!isolated) {
+        return yield* new RewindUndoError({
+          reason: "shared",
+          detail: "Another chat may have changed files in this folder, so nothing was put back.",
+        });
+      }
+      const folders = rewindFolders(worktreePath, taskFolder);
+      // Like the question before a rewind, this names them also where agents have full access.
+      const programs = programsAnswer === undefined ? yield* folderPrograms.running(folders) : [];
+      yield* (
+        programs.length > 0
+          ? Effect.fail(new FolderProgramsRunningError({ programs }))
+          : folderPrograms.prepare(folders, { answer: programsAnswer, threadId })
+      ).pipe(
+        Effect.mapError(
+          (error) =>
+            new RewindUndoError({
+              detail: error.message,
+              ...(error.chats === undefined
+                ? { reason: "programs", programs: error.programs }
+                : { reason: "busy" }),
+            }),
+        ),
+      );
+      const now = yield* DateTime.now;
+      const at = DateTime.toEpochMillis(now);
+      const replaced: Array<KeptFolder> = [];
+      yield* checkpoints.restore({
+        targets: undo.folders.map(({ scopeId, cwd, ref }) => ({
+          scope: { id: scopeId, cwd },
+          checkpoint: { ordinalWithinScope: 0, ref, status: "ready" as const },
+        })),
+        scopes: undo.folders.map(({ scopeId, cwd }) => ({ id: scopeId, cwd })),
+        submodules: yield* folderAccess.alwaysFull(folders),
+        keep: {
+          at,
+          onKept: (kept) => {
+            const { cwd } = undo.folders.find(({ scopeId }) => scopeId === kept.scopeId)!;
+            replaced.push({ ...kept, cwd });
+          },
+        },
+      });
+      yield* threadCommands.withLock(
+        threadId,
+        Effect.gen(function* () {
+          const fresh = yield* projections.getThread(threadId);
+          yield* eventSink.write({
+            events: [
+              {
+                id: yield* ids.allocate.event({ threadId }),
+                type: "thread.metadata-updated",
+                threadId,
+                providerInstanceId: fresh.providerInstanceId,
+                occurredAt: now,
+                payload: {
+                  ...fresh,
+                  rollbackUndo:
+                    replaced.length === 0
+                      ? null
+                      : { ...undo, at, undone: !undo.undone, folders: replaced },
+                  updatedAt: now,
+                },
+              },
+            ],
+          });
+        }),
+      );
+      yield* Effect.forEach(undo.folders, ({ cwd, ref }) => checkpoints.forgetKept(cwd, [ref]), {
+        discard: true,
+      });
+    });
     const execute = Effect.fn("orchestrationV2.checkpointRollback.execute")(function* (input: {
       readonly threadId: ThreadId;
       readonly providerThreadId: ProviderThreadId;
@@ -747,6 +881,10 @@ export const layer: Layer.Layer<
         cwd: target.scope.cwd,
         snapshot: null,
       }));
+      const replaced = {
+        at: DateTime.toEpochMillis(yield* DateTime.now),
+        folders: new Array<KeptFolder>(),
+      };
       // A retry in the same process must not restore again what an earlier attempt finished.
       if (restoreFiles && progress !== "files-restored") {
         // Closing the conversation can leave programs behind too.
@@ -760,6 +898,15 @@ export const layer: Layer.Layer<
           targets: restoreTargets,
           scopes: [scope, ...repositories],
           submodules: restoreSubmodules,
+          keep: {
+            at: replaced.at,
+            onKept: (kept) => {
+              const { cwd } = restoreTargets.find(
+                (target) => target.scope.id === kept.scopeId,
+              )!.scope;
+              replaced.folders.push({ ...kept, cwd });
+            },
+          },
         });
         submodulesLeft = [
           ...left,
@@ -814,8 +961,35 @@ export const layer: Layer.Layer<
                 }) as Event,
             );
           const events: Array<OrchestrationV2DomainEvent> = [];
+          const unrestored =
+            input.requestId !== undefined && unrestorable.length + submodulesLeft.length > 0
+              ? {
+                  requestId: input.requestId,
+                  repositories: unrestorable.map(
+                    (repository) => repository.label ?? path.basename(repository.cwd),
+                  ),
+                  ...(submodulesLeft.length === 0
+                    ? {}
+                    : {
+                        submodules: submodulesLeft.map(({ cwd, snapshot }) => ({
+                          path: path.relative(worktreePath ?? scope.cwd, cwd) || cwd,
+                          command: snapshot === null ? null : restoreCommand(cwd, snapshot),
+                        })),
+                      }),
+                }
+              : undefined;
+          const undo =
+            input.requestId !== undefined && replaced.folders.length > 0
+              ? yield* keepReplaced(freshContext.thread.rollbackUndo, {
+                  requestId: input.requestId,
+                  at: replaced.at,
+                  undone: false,
+                  folders: replaced.folders,
+                  worktreePath: worktreePath ?? scope.cwd,
+                })
+              : undefined;
           // First, so a client that sees the runs rolled back already knows what was left.
-          if (input.requestId !== undefined && unrestorable.length + submodulesLeft.length > 0) {
+          if (unrestored !== undefined || undo !== undefined) {
             events.push(
               yield* makeEvent({
                 type: "thread.metadata-updated",
@@ -824,20 +998,8 @@ export const layer: Layer.Layer<
                 occurredAt: now,
                 payload: {
                   ...freshContext.thread,
-                  rollbackUnrestored: {
-                    requestId: input.requestId,
-                    repositories: unrestorable.map(
-                      (repository) => repository.label ?? path.basename(repository.cwd),
-                    ),
-                    ...(submodulesLeft.length === 0
-                      ? {}
-                      : {
-                          submodules: submodulesLeft.map(({ cwd, snapshot }) => ({
-                            path: path.relative(worktreePath ?? scope.cwd, cwd) || cwd,
-                            command: snapshot === null ? null : restoreCommand(cwd, snapshot),
-                          })),
-                        }),
-                  },
+                  ...(unrestored === undefined ? {} : { rollbackUnrestored: unrestored }),
+                  ...(undo === undefined ? {} : { rollbackUndo: undo }),
                   updatedAt: now,
                 },
               }),
@@ -980,6 +1142,28 @@ export const layer: Layer.Layer<
     }, Effect.scoped);
 
     return CheckpointRollbackServiceV2.of({
+      undoFiles: Effect.fnUntraced(
+        function* (input) {
+          const { worktreePath } = yield* projections.getThread(input.threadId);
+          if (worktreePath === null) return yield* undoFilesIn(input);
+          const folder = path.resolve(worktreePath);
+          yield* withCheckpointRestoreReservation(
+            fileSystem,
+            path,
+            folder,
+            withWorkspaceLease(folder, undoFilesIn(input)),
+          );
+        },
+        Effect.mapError((cause) =>
+          isRewindUndoError(cause)
+            ? cause
+            : new RewindUndoError({
+                reason: "failed",
+                detail: "Fox could not put the files back.",
+                cause,
+              }),
+        ),
+      ),
       // The inner execute owns the rollback span; this wrapper selects the workspace lease.
       execute: Effect.fnUntraced(
         function* (input) {

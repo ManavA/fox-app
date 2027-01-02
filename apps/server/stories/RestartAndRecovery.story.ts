@@ -224,10 +224,35 @@ describe("Spec: Server Restart Continuation & Recovery", () => {
         // The 4th process loss exceeds the continuation cap even outside the 5m loop window.
         Story.advance("8 minutes"),
         Story.reconcile("startup"),
-        Story.runs(t1, ["cancelled", "cancelled", "cancelled", "cancelled"]),
+        // Failed is what the chat list, Needs you and the phone show.
+        Story.runs(t1, ["cancelled", "cancelled", "cancelled", "failed"]),
+        Story.projection(t1, (p) => {
+          assert.isTrue(p.runs.at(-1)?.cutByRestart);
+          assert.include(
+            p.turnItems.flatMap((item) => (item.type === "system_notice" ? [item.message] : [])),
+            "Fox restarted several times during this work, so it stopped. Continue when you are ready.",
+          );
+        }),
       );
     },
   );
+
+  it.effect("keeps continuing a chat that worked for a long time between restarts", () => {
+    const t1 = Thread.ref("restart-long-work");
+    const lossAfterWork = () => [
+      Story.advance("31 minutes"),
+      Story.reconcile("startup"),
+      Story.turnStarts(t1),
+    ];
+    return autoContinueStory(
+      Story.runningTurn(t1, "long running job"),
+      ...lossAfterWork(),
+      ...lossAfterWork(),
+      ...lossAfterWork(),
+      ...lossAfterWork(),
+      Story.runs(t1, ["cancelled", "cancelled", "cancelled", "cancelled", "running"]),
+    );
+  });
 });
 
 describe("Spec: Provider Runtime Recovery", () => {
@@ -254,7 +279,8 @@ describe("Spec: Provider Runtime Recovery", () => {
         Story.events(t1, (events) => {
           assert.equal(events.length, eventsAfterFirstReconcile);
         }),
-        Story.runs(t1, ["cancelled"]),
+        // The person was asked, and the question is gone: the chat must still ask for them.
+        Story.runs(t1, ["failed"]),
         Story.projection(t1, (p) => {
           const byId = new Map<string, (typeof p.runtimeRequests)[number]>(
             p.runtimeRequests.map((req) => [req.id, req]),
@@ -290,7 +316,7 @@ describe("Spec: Provider Runtime Recovery", () => {
       Story.rejected("OrchestratorDispatchError", /can no longer be resumed/),
       Story.turnStarts(t1, /confirm it did not take effect/),
       Story.emit(Provider.turnCompleted(t1)),
-      Story.runs(t1, ["cancelled", "completed"]),
+      Story.runs(t1, ["failed", "completed"]),
     );
   });
 

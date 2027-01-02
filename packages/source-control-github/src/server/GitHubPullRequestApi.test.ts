@@ -896,8 +896,13 @@ layer("GitHubPullRequestApi.layer", (it) => {
       ]);
       const capped = { host: "github.com", repository: "octo/repo", tailLines: 5 };
       expect(yield* api.readCheckLogs({ ...capped, checks: [job(13, 30)] })).toMatchObject([
-        { log: "one long line", truncated: true },
+        { log: "one long line", truncated: true, detail: null },
       ]);
+      expect(
+        mockedExecute.mock.calls.find(
+          ([call]) => call.kind === "rest" && /jobs\/13\/logs$/.test(call.path),
+        )?.[0],
+      ).toMatchObject({ keep: "end" });
       const refused = yield* Effect.flip(api.readCheckLogs({ ...capped, checks: [job(14, 30)] }));
       const [unstarted] = yield* api.readCheckLogs({ ...capped, checks: [job(16, 30)] });
       expect(unstarted?.detail).toContain("The job was not started because of a billing problem.");

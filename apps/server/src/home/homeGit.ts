@@ -338,6 +338,14 @@ export const makeHomeGit = Effect.gen(function* () {
       }),
     );
 
+  const stampOf = (root: string, file: string) =>
+    Effect.map(lstat(path.join(root, file)), (stat) =>
+      // A folder is no file, as in `readStored`: Fox's own removals can take it away.
+      stat === null || stat.isDirectory()
+        ? null
+        : `${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.mode}`,
+    );
+
   const inTheWay = Effect.fn("homeGit.inTheWay")(function* (
     root: string,
     changes: ReadonlyArray<Change>,
@@ -720,11 +728,20 @@ export const makeHomeGit = Effect.gen(function* () {
     const other = side === "after" ? "before" : "after";
     const folder = yield* scratch(root);
     const left: HomeClash[] = [];
+    const seen = new Map<string, string | null>();
+    for (const file of operation.files) seen.set(file.path, yield* stampOf(root, file.path));
     const now = yield* readStored(
       root,
       root,
       operation.files.map((file) => file.path),
     );
+    /** False when someone saved the file after Fox compared it. */
+    const isUntouched = Effect.fnUntraced(function* (file: string) {
+      if ((yield* stampOf(root, file)) === seen.get(file)) return true;
+      left.push({ path: file, reason: "running" });
+      if (!onlyKnown) return yield* failClash(left);
+      return false;
+    });
     const todo = operation.files.filter((file) => {
       const current = now.get(file.path) ?? null;
       if (sameStored(current, file[side])) return false;
@@ -734,7 +751,7 @@ export const makeHomeGit = Effect.gen(function* () {
     });
     if (left.length > 0 && !onlyKnown) return yield* failClash(left);
     for (const file of todo) {
-      if (file[side] !== null) continue;
+      if (file[side] !== null || !(yield* isUntouched(file.path))) continue;
       yield* node(() => NodeFSP.unlink(path.join(root, file.path)));
       yield* removeEmptyParents(root, file.path);
     }
@@ -763,6 +780,9 @@ export const makeHomeGit = Effect.gen(function* () {
               next.permissions ?? (next.mode === "100755" ? usual | ((usual & 0o444) >> 2) : usual),
             );
           }
+        });
+        if (!(yield* isUntouched(file.path))) continue;
+        yield* node(async () => {
           await NodeFSP.rename(temporary, target).catch(async (error: NodeJS.ErrnoException) => {
             if (error.code !== "EXDEV") throw error;
             const beside = `${target}.fox-${process.pid}`;
