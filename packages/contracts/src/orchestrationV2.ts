@@ -633,6 +633,12 @@ export const sameThreadGroup = (
   b: ThreadGroup | null | undefined,
 ) => a?.id === b?.id && a?.name === b?.name && iconKey(a?.icon) === iconKey(b?.icon);
 
+const KeptFolder = Schema.Struct({
+  scopeId: CheckpointScopeId,
+  cwd: Schema.NonEmptyString,
+  ref: CheckpointRef,
+});
+
 export const OrchestrationV2AppThread = Schema.Struct({
   ...OrchestrationV2CreationFields,
   id: ThreadId,
@@ -742,6 +748,21 @@ export const OrchestrationV2AppThread = Schema.Struct({
             }),
           ),
         ),
+      }),
+    ),
+  ),
+  /** The files as they were before the last rewind or its undo, which Fox can put back. */
+  rollbackUndo: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        requestId: CommandId,
+        /** Epoch milliseconds, like each `at` below. */
+        at: Schema.Int,
+        /** The rewind's files were put back; another undo takes that back. */
+        undone: Schema.Boolean,
+        folders: Schema.Array(KeptFolder),
+        /** What earlier rewinds replaced, still in Git until it is too old. */
+        earlier: Schema.Array(Schema.Struct({ at: Schema.Int, folders: Schema.Array(KeptFolder) })),
       }),
     ),
   ),

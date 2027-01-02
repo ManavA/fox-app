@@ -97,7 +97,7 @@ After a turn completes, the empty composer shows a predicted next message (tab c
 On web and desktop, select **Edit from here** under a sent message to rewind the conversation to before that message and return it to the composer:
 
 - **Revert and keep changes**: Rewinds the conversation only.
-- **Revert files too**: Restores workspace files to the checkpoint before that message (including your own edits). Only available for chat in a folder copys when no other chat or active session shares that directory.
+- **Revert files too**: Restores workspace files to the checkpoint before that message (including your own edits). Fox keeps the files as they were for 7 days: **Undo** above the message box puts them back. Undo does not bring back messages, or files that Git ignores. Only available for chat in a folder copys when no other chat or active session shares that directory.
 
 If an agent left a program running that can change these files, such as a dev server, Fox shows you every such program with its command, its chat and when it started. Fox stops them only after you agree, and never stops a program it did not show you. You may be using one of them yourself, such as a terminal that the agent opened, so read the list first. Fox leaves out programs that everything on your computer shares, such as `ssh-agent`. Switching branches, pulling, checking out a pull request in the project folder, and keeping or undoing a race work the same way. Fox also waits while another chat works in the same folder.
 

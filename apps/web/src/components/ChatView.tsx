@@ -66,6 +66,7 @@ import { environmentFileUploadLimit } from "./chat/composerAttachmentFiles";
 import { useComposerSelection } from "./chat/useComposerSelection";
 import { useComposerFocus } from "./chat/useComposerFocus";
 import { useProjectCloneBanner } from "./chat/useProjectCloneBanner";
+import { useRewindUndoBanner } from "./chat/useRewindUndoBanner";
 import { useSubmodulesLeftBanner } from "./chat/useSubmodulesLeftBanner";
 import { useAttachmentPreviewHandoff } from "./chat/useAttachmentPreviewHandoff";
 import {
@@ -1905,6 +1906,11 @@ export default function ChatView(props: ChatViewProps) {
     conversationProviderStatus !== null &&
     conversationProviderStatus.supportsConversationRollback !== false;
   const phase = derivePhase(activeRuntime);
+  const rewindUndoBanner = useRewindUndoBanner(
+    environmentId,
+    serverProjection?.thread,
+    !canOperateThread || phase === "running" || phase === "connecting",
+  );
   const serverThreadId = serverThread?.id;
   const serverThreadEnvironmentId = serverThread?.environmentId;
   const setThreadError = makeThreadErrorSetter({
@@ -3593,7 +3599,9 @@ export default function ChatView(props: ChatViewProps) {
     const usageLimitsItems = usageLimitsBanner === null ? [] : [usageLimitsBanner];
     const projectCloneItems = projectCloneBannerItem === null ? [] : [projectCloneBannerItem];
     const homeFolderItems = homeFolderNotice === null ? [] : [homeFolderNotice];
-    const submodulesLeftItems = submodulesLeftBanner === null ? [] : [submodulesLeftBanner];
+    const submodulesLeftItems = [submodulesLeftBanner, rewindUndoBanner].filter(
+      (item) => item !== null,
+    );
     // An approval's feedback goes to that approval; the armed session waits for the next message.
     const freshSessionItems =
       freshSessionPending && activePendingApproval === null

@@ -340,7 +340,17 @@ export interface CheckpointServiceV2Shape {
     readonly scopes: ReadonlyArray<Pick<OrchestrationV2CheckpointScope, "id" | "cwd">>;
     /** Whether submodules are restored too; see `AgentFolderAccess`. */
     readonly submodules: boolean;
+    /** Keeps the files it replaces for an undo, and says under which name. */
+    readonly keep?: {
+      /** Epoch milliseconds. */
+      readonly at: number;
+      readonly onKept: (folder: {
+        readonly scopeId: CheckpointScopeId;
+        readonly ref: CheckpointRef;
+      }) => void;
+    };
   }) => Effect.Effect<ReadonlyArray<SubmoduleLeft>, CheckpointServiceV2Error>;
+  readonly forgetKept: (cwd: string, refs: ReadonlyArray<CheckpointRef>) => Effect.Effect<void>;
   readonly deleteStaleRefs: (input: {
     readonly scope: OrchestrationV2CheckpointScope;
     readonly checkpoints: ReadonlyArray<OrchestrationV2Checkpoint>;
@@ -375,6 +385,10 @@ const scopeRef = Effect.fnUntraced(function* (scopeId: CheckpointScopeId, name: 
 // Storage cleanup knows the name: a mark left behind would keep a deleted thread's snapshot.
 const refusedStartRef = (scopeId: CheckpointScopeId, turnOrdinal: number) =>
   scopeRef(scopeId, `ordinal/${turnOrdinal}-refused-start`);
+
+/** Storage cleanup knows this name too. */
+const replacedFilesRef = (scopeId: CheckpointScopeId, at: number) =>
+  scopeRef(scopeId, `ordinal/${at}-replaced`);
 
 export const checkpointRefForScopeOrdinal = Effect.fn("checkpointRefForScopeOrdinal")(
   (input: { readonly scopeId: CheckpointScopeId; readonly ordinalWithinScope: number }) =>
@@ -1480,6 +1494,38 @@ export const layer: Layer.Layer<
               { discard: true },
             ),
           ),
+          Effect.andThen(
+            Effect.forEach(
+              input.keep === undefined ? [] : input.targets,
+              Effect.fnUntraced(
+                function* ({ scope }) {
+                  const { at, onKept } = input.keep!;
+                  const ref = yield* replacedFilesRef(scope.id, at).pipe(
+                    Effect.provideService(Digest.Digest, crypto),
+                  );
+                  const copied = yield* withWorkspaceLock(
+                    scope.cwd,
+                    Effect.flatMap(
+                      scopeRef(scope.id, "pre-rewind").pipe(
+                        Effect.provideService(Digest.Digest, crypto),
+                      ),
+                      (from) =>
+                        checkpointStore.copyCheckpointRef({
+                          cwd: scope.cwd,
+                          fromCheckpointRef: from,
+                          toCheckpointRef: ref,
+                        }),
+                    ),
+                  );
+                  if (copied) onKept({ scopeId: scope.id, ref });
+                },
+                Effect.catch((cause) =>
+                  Effect.logWarning("The files before a rewind could not be kept", { cause }),
+                ),
+              ),
+              { discard: true },
+            ),
+          ),
           Effect.ensuring(
             Effect.suspend(() =>
               Effect.forEach(
@@ -1821,7 +1867,14 @@ export const layer: Layer.Layer<
         ),
       );
 
+    const forgetKept: CheckpointServiceV2Shape["forgetKept"] = (cwd, refs) =>
+      withWorkspaceLock(
+        cwd,
+        checkpointStore.deleteCheckpointRefs({ cwd, checkpointRefs: [...refs] }),
+      ).pipe(Effect.ignore({ log: true }));
+
     return CheckpointServiceV2.of({
+      forgetKept,
       prepareRootRunScope: (input) =>
         makeRootRunScope({ ...input, idAllocator }).pipe(
           Effect.mapError(

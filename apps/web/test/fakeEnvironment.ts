@@ -277,6 +277,7 @@ export interface FakeThread {
   readonly runtimeRequests?: OrchestrationV2ThreadProjection["runtimeRequests"];
   /** What the thread list says about it, over the defaults. */
   readonly shell?: Partial<OrchestrationV2ThreadShell>;
+  readonly rollbackUndo?: OrchestrationV2ThreadProjection["thread"]["rollbackUndo"];
   /** What the opened thread holds, over the defaults. */
   readonly projection?: Partial<OrchestrationV2ThreadProjection>;
 }
@@ -397,6 +398,7 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
       settledOverride: shell.settledOverride,
       settledAt: shell.settledAt,
       lastVisitedAt: AT,
+      ...(thread.rollbackUndo === undefined ? {} : { rollbackUndo: thread.rollbackUndo }),
       deletedAt: thread.deleted ? AT : null,
     },
     runs: [...thread.runs],
