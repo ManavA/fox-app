@@ -5570,6 +5570,7 @@
   "91c3bfc16eff1f65": "Recherche de fichiers",
   "eb3d2650a8b6632a": "Recherche web",
   "1f04bb13e0cc55da": "Outil",
+  "c72f4b6af4be670c": ["Interrompu après ", ["duration"]],
   "58f82f7100dc158f": ["Vous avez arrêté après ", ["duration"]],
   "78c7ab410041fdc3": "Vous avez arrêté cette réponse",
   "5adf4a9b90f2f182": ["A travaillé pendant ", ["duration"]],

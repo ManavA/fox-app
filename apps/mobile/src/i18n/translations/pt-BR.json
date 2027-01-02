@@ -5535,6 +5535,7 @@
   "91c3bfc16eff1f65": "Pesquisa de arquivos",
   "eb3d2650a8b6632a": "Pesquisa na web",
   "1f04bb13e0cc55da": "Ferramenta",
+  "c72f4b6af4be670c": ["Interrompido após ", ["duration"]],
   "58f82f7100dc158f": ["Você parou após ", ["duration"]],
   "78c7ab410041fdc3": "Você parou esta resposta",
   "5adf4a9b90f2f182": ["Trabalhou por ", ["duration"]],

@@ -250,6 +250,7 @@ function summarizeThreadRun(
   );
   return {
     runId: run.id,
+    ...(run.cutByRestart ? { cutByRestart: run.cutByRestart } : {}),
     status: run.status,
     requestedAt: DateTime.formatIso(run.requestedAt),
     startedAt: run.startedAt === null ? null : DateTime.formatIso(run.startedAt),

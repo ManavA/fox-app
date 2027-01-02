@@ -5306,6 +5306,7 @@
   "91c3bfc16eff1f65": "Filsökning",
   "eb3d2650a8b6632a": "Webbsökning",
   "1f04bb13e0cc55da": "Verktyg",
+  "c72f4b6af4be670c": ["Avbröts efter ", ["duration"]],
   "58f82f7100dc158f": ["Du stoppade efter ", ["duration"]],
   "78c7ab410041fdc3": "Du stoppade det här svaret",
   "5adf4a9b90f2f182": ["Arbetade i ", ["duration"]],

@@ -104,6 +104,7 @@ export interface ThreadRunSummary {
   readonly requestedAt: string | null;
   readonly startedAt: string | null;
   readonly completedAt: string | null;
+  readonly cutByRestart?: true;
   readonly assistantMessageId: MessageId | null;
   /**
    * The run is still open, but its provider turn already ended, so nothing is

@@ -359,6 +359,7 @@ export interface ThreadFeedLatestRun {
   readonly status: OrchestrationV2RunStatus;
   readonly startedAt: string | null;
   readonly completedAt: string | null;
+  readonly cutByRestart?: true;
   readonly turnEnded?: boolean;
   readonly providerStartingLabel?: string;
   readonly providerStartingLabelMsg?: string | Msg;
@@ -1971,13 +1972,18 @@ function deriveThreadFeedRunFolds(
       stopped ||
       (latestRunMatches &&
         (latestRun.status === "interrupted" || latestRun.status === "cancelled"));
-    const label = interrupted
-      ? duration
-        ? resolve(msg`You stopped after ${{ duration }}`)
-        : resolve(msg("You stopped this response"))
-      : duration
-        ? resolve(msg`Worked for ${{ duration }}`)
-        : resolve(msg("Worked"));
+    const label =
+      !stopped && latestRunMatches && latestRun.cutByRestart
+        ? duration
+          ? resolve(msg`Interrupted after ${{ duration }}`)
+          : resolve(msg("Interrupted"))
+        : interrupted
+          ? duration
+            ? resolve(msg`You stopped after ${{ duration }}`)
+            : resolve(msg("You stopped this response"))
+          : duration
+            ? resolve(msg`Worked for ${{ duration }}`)
+            : resolve(msg("Worked"));
     // The top row keeps the whole turn's time. Work after a steer folds under
     // its own row below that steer, keyed apart so each segment opens alone.
     const segments = [

@@ -4317,3 +4317,20 @@ it("keeps the last two steps and an earlier failure in a large finished work blo
     [3, 18, 19].map((index) => expect.stringContaining(`block-command-${index}`)),
   );
 });
+
+it("says that a restart interrupted the work, not that the person stopped it", () => {
+  const rows = deriveThreadFeedPresentation(
+    buildThreadFeed([projected(userMessage(), 0), projected(command(), 1)]),
+    {
+      runId,
+      status: "cancelled",
+      startedAt: "2026-06-20T00:00:00.000Z",
+      completedAt: "2026-06-20T00:00:10.000Z",
+      cutByRestart: true,
+    },
+    new Set(),
+  );
+  expect(rows.find((entry) => entry.type === "run-fold")).toMatchObject({
+    label: "Interrupted after 10s",
+  });
+});

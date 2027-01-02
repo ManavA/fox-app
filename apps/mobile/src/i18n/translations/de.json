@@ -5634,6 +5634,7 @@
   "91c3bfc16eff1f65": "Dateisuche",
   "eb3d2650a8b6632a": "Websuche",
   "1f04bb13e0cc55da": "Tool",
+  "c72f4b6af4be670c": ["Nach ", ["duration"], " unterbrochen"],
   "58f82f7100dc158f": ["Von dir nach ", ["duration"], " gestoppt"],
   "78c7ab410041fdc3": "Du hast diese Antwort gestoppt",
   "5adf4a9b90f2f182": [["duration"], " gearbeitet"],

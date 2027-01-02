@@ -5885,6 +5885,7 @@
   "91c3bfc16eff1f65": "Przeszukiwanie plików",
   "eb3d2650a8b6632a": "Przeszukiwanie sieci",
   "1f04bb13e0cc55da": "Narzędzie",
+  "c72f4b6af4be670c": ["Przerwano po ", ["duration"]],
   "58f82f7100dc158f": ["Zatrzymałeś po ", ["duration"]],
   "78c7ab410041fdc3": "Zatrzymałeś tę odpowiedź",
   "5adf4a9b90f2f182": ["Pracował przez ", ["duration"]],
