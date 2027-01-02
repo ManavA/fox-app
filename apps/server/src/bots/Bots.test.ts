@@ -384,6 +384,30 @@ it.effect("a chat becomes the Commander once, and a second chat does not replace
   ),
 );
 
+it.effect("a run that found nothing says so in the routine's line, and a failed one does not", () =>
+  withBots(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const bot = yield* made({ type: "time", timeOfDay: "09:00" });
+      yield* act({ action: "try-routine", botId: bot.botId, taskId: bot.routines[0]!.taskId });
+      const [chat] = yield* sentPrompts;
+      const found = Effect.map(now(bot), ({ routines }) => routines[0]!.foundNothing);
+      expect(yield* found).toBe(false);
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_messages (
+          message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json
+        ) SELECT 'said', thread_id, run_id, 'assistant', 0, '2100-01-01', '2100-01-01',
+          '{"text":"Nothing new."}'
+        FROM orchestration_v2_projection_runs WHERE thread_id = ${chat!.thread_id}
+      `;
+      yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed'`;
+      expect(yield* found).toBe(true);
+      yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'failed'`;
+      expect(yield* found).toBe(false);
+    }),
+  ),
+);
+
 it.effect("a run ends at the Bot's time limit, and waiting for the person does not count", () =>
   withBots(
     Effect.gen(function* () {

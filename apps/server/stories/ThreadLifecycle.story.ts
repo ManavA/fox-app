@@ -264,6 +264,16 @@ describe("Spec: Thread Lifecycle (Settle and Archive)", () => {
       Story.when(Thread.send(t1, "check 5", scheduled)),
       ...quietRun(/check 5/),
       lastResultIs(null),
+
+      // A model that must say something says this, whatever it told about its steps before.
+      Story.when(Thread.send(t1, "check 6", scheduled)),
+      Story.turnStarts(t1, /check 6/),
+      Story.emit(Provider.assistantMessage(t1, "I look at the builds.")),
+      Story.emit(Provider.assistantMessage(t1, "Nothing new.")),
+      Story.advance("1 minute"),
+      Story.emit(Provider.turnCompleted(t1)),
+      lastResultIs(null),
+      Story.shell(t1, (shell) => assert.isTrue(shell.latestRunQuiet)),
     );
   });
 

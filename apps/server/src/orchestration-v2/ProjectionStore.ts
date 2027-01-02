@@ -1,3 +1,4 @@
+import { saysNothingNew } from "../bots/nothingNew.ts";
 import { approvalCommandText, approvalDirectory } from "@t3tools/shared/approvalCommand";
 import type { ProjectThreadAwarenessV2Input } from "@t3tools/shared/agentAwareness";
 import {
@@ -3049,13 +3050,17 @@ function isBackgroundWakeRunForShell(
 }
 
 /**
- * A scheduled task run that completed and said nothing: no text, attachment, steer, output,
- * sent message or rendered page.
+ * A scheduled task run that completed and said nothing, or "Nothing new" at its end: no other text,
+ * attachment, steer, output, sent message or rendered page.
  */
 export function isQuietRunForShell(
   run: OrchestrationV2ThreadProjection["runs"][number],
   projection: Pick<OrchestrationV2ThreadProjection, "messages" | "turnItems">,
 ): boolean {
+  const lastSaid = projection.messages.findLast(
+    (message) => message.runId === run.id && message.role === "assistant",
+  );
+  const endsWithNothingNew = lastSaid !== undefined && saysNothingNew(lastSaid.text);
   return (
     run.status === "completed" &&
     run.output === undefined &&
@@ -3066,7 +3071,8 @@ export function isQuietRunForShell(
       (message) =>
         message.runId === run.id &&
         message.id !== run.userMessageId &&
-        (message.text.trim() !== "" || message.attachments.length > 0),
+        (message.attachments.length > 0 ||
+          (message.text.trim() !== "" && !(endsWithNothingNew && message.role === "assistant"))),
     ) &&
     !projection.turnItems.some(
       (item) =>
@@ -13756,8 +13762,20 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           WHERE said.run_id = ${run}.run_id
             AND said.message_id <> json_extract(${run}.payload_json, '$.userMessageId')
             AND (
-              ${trimmedMessageText("said")} <> ''
-              OR coalesce(json_array_length(said.payload_json, '$.attachments'), 0) > 0
+              coalesce(json_array_length(said.payload_json, '$.attachments'), 0) > 0
+              OR (
+                ${trimmedMessageText("said")} <> ''
+                AND NOT (said.role = 'assistant' AND EXISTS (
+                  SELECT 1 FROM orchestration_v2_projection_messages last
+                  WHERE last.run_id = ${run}.run_id AND last.role = 'assistant'
+                    AND lower(${trimmedMessageText("last")}) IN ('nothing new', 'nothing new.')
+                    AND NOT EXISTS (
+                      SELECT 1 FROM orchestration_v2_projection_messages later
+                      WHERE later.run_id = ${run}.run_id AND later.role = 'assistant'
+                        AND (later.created_at, later.message_id) > (last.created_at, last.message_id)
+                    )
+                ))
+              )
             )
         ) THEN NULL
         ELSE (

@@ -136,6 +136,14 @@ it("a Bot's page says why a run did not start, and sends what the person decides
     .element(page.getByText("the runs of this day are used up", { exact: false }))
     .toBeVisible();
   await expect.element(page.getByText("Today: 4 of 4 routine runs")).toBeVisible();
+  const bot = sampleBot();
+  const quiet = {
+    ...bot.routines[0]!,
+    foundNothing: true,
+    last: { kind: "started", at: "2026-12-31T10:00:00.000Z", detail: null },
+  };
+  computer.show({ bots: [{ ...bot, routines: [quiet] }], mayDecide: true });
+  await expect.element(page.getByText(/^Checked .*, nothing new$/)).toBeVisible();
   await button("Try once").click();
   await page.getByRole("switch", { name: "What changed" }).click();
   await button("Undo the note: The price list is in docs.").click();
