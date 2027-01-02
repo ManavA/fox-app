@@ -230,6 +230,8 @@ class MuseReplayController {
       open: true,
     };
     this.hosts.push(host);
+    // After a mismatch nothing answers, and the test clock never ends the wait for the handshake.
+    if (this.failure !== null) host.incoming.end();
     this.receive(host, { type: "host_start", args: [...args] });
     return host;
   }
