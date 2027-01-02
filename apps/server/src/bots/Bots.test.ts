@@ -534,6 +534,25 @@ it.effect("a run that found nothing says so in the routine's line, and a failed 
   ),
 );
 
+it.effect("a run that goes on after a restart counts once", () =>
+  withBots(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const bot = yield* made({ type: "time", timeOfDay: "09:00" });
+      yield* act({ action: "try-routine", botId: bot.botId, taskId: bot.routines[0]!.taskId });
+      const [chat] = yield* sentPrompts;
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_runs (
+          run_id, thread_id, ordinal, provider, status, requested_at, payload_json
+        ) SELECT 'goes-on', thread_id, ordinal + 1, provider, status, requested_at,
+          json_set(payload_json, '$.restartContinuationOfRunId', run_id)
+        FROM orchestration_v2_projection_runs WHERE thread_id = ${chat!.thread_id}
+      `;
+      expect(yield* now(bot)).toMatchObject({ runsToday: 1, usage: { runs: 1 } });
+    }),
+  ),
+);
+
 it.effect("a run ends at the Bot's time limit, and waiting for the person does not count", () =>
   withBots(
     Effect.gen(function* () {

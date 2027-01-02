@@ -337,11 +337,13 @@ const make = Effect.gen(function* () {
       `.pipe(Effect.orDie);
       return Math.round(row?.minutes ?? 0);
     }),
+    /** A run that goes on after a restart is still the same one. */
     runsInChats: Effect.fn("BotStore.runsInChats")(function* (botId: string, since: string) {
       const [row] = yield* sql<{ readonly runs: number }>`
         SELECT COUNT(*) AS runs FROM orchestration_v2_projection_runs AS r
         JOIN bot_chats AS c ON c.thread_id = r.thread_id
         WHERE c.bot_id = ${botId} AND r.requested_at >= ${since}
+          AND json_extract(r.payload_json, '$.restartContinuationOfRunId') IS NULL
       `.pipe(Effect.orDie);
       return Number(row?.runs ?? 0);
     }),
