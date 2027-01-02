@@ -13,8 +13,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: fox-ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: fox-ci-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  # A commit on main keeps its own result.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   check:
@@ -72,7 +73,12 @@ jobs:
         run: node apps/web/node_modules/playwright/cli.js install --with-deps --only-shell chromium
       - name: Test
         # Focus and clipboard tests can miss a time limit on a busy runner, so a failed test runs once more.
-        run: vp run --filter @t3tools/web test --retry 1 --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+        # The job summary names each one, and the warning shows it on the page of the run.
+        run: |
+          vp run --filter @t3tools/web test --retry 1 --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+          if grep -q '^### Flaky Tests' "$GITHUB_STEP_SUMMARY"; then
+            echo "::warning title=Tests passed only on the second try::The summary of this job names them. Repair them."
+          fi
 
   packages:
     name: Desktop, mobile and packages
