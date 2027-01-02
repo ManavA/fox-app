@@ -45,7 +45,7 @@ const groupResult = (
   return {
     group: swarm.swarmId,
     counts: swarm.counts,
-    ...(swarm.waitingFor === null ? {} : { waitingFor: swarm.waitingFor }),
+    ...(swarm.waitingFor === null ? {} : { waitingFor: swarm.waitingDetail ?? swarm.waitingFor }),
     ...(swarm.clashes === undefined
       ? {}
       : {
@@ -121,9 +121,14 @@ export const layer = McpToolAccess.toLayer(SwarmToolkit, {
               title: input.title,
               startedByUser: scope.thread === undefined && scope.client?.startedByUser === true,
             });
+            if (scope.thread === undefined) return groupResult(scope, swarm);
+            const missing = tasks.every((task) => task.shared === true)
+              ? null
+              : yield* swarms.missingInCopies(scope.thread.threadId);
+            const next = nextAfterStart(scope, swarm);
             return {
               ...groupResult(scope, swarm),
-              ...(scope.thread === undefined ? {} : { next: nextAfterStart(scope, swarm) }),
+              next: missing === null ? next : `${missing} ${next}`,
             };
           }
           case "send": {

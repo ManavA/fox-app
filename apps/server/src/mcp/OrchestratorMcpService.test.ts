@@ -600,6 +600,71 @@ const layerIsolatedMcpEnvironment = (options: {
 };
 
 it.layer(layerMcpSupportBase)("OrchestratorMcpService", (it) => {
+  it.effect("names the files that a finished task left without a commit", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const git = yield* GitVcsDriver.GitVcsDriver;
+        const worktreePath = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-mcp-left-" });
+        yield* git.execute({ operation: "left-test", cwd: worktreePath, args: ["init"] });
+        const parentThreadId = ThreadId.make("thread:mcp-left-parent");
+        const childThreadId = ThreadId.make("thread:mcp-left-child");
+        const task = makeSubagent({
+          id: NodeId.make("node:mcp-left-task"),
+          threadId: parentThreadId,
+          childThreadId,
+          status: "completed",
+          result: "Written.",
+        });
+        const parent = makeThreadProjection(parentThreadId, { subagents: [task] });
+        const child = makeThreadProjection(childThreadId, {
+          thread: { worktreePath },
+          runs: [
+            makeRun({
+              id: RunId.make("run:mcp-left-child"),
+              threadId: childThreadId,
+              ordinal: 1,
+              status: "completed",
+            }),
+          ],
+        });
+        const scope: McpInvocationScope = {
+          environmentId: EnvironmentId.make("environment:mcp-left"),
+          requestNamespace: "provider-session:mcp-left",
+          thread: {
+            threadId: parentThreadId,
+            providerSessionId: "provider-session:mcp-left",
+            providerInstanceId: ProviderInstanceId.make("codex"),
+          },
+          client: undefined,
+          capabilities: new Set(["orchestration"]),
+          issuedAt: 1,
+        };
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          assert.isUndefined((yield* service.peekTask(scope, task.id)).next);
+          yield* fileSystem.writeFileString(`${worktreePath}/draft.txt`, "Not committed.\n");
+          const left = (yield* service.peekTask(scope, task.id)).next;
+          assert.include(left, "without a commit");
+          assert.include(left, "draft.txt");
+        }).pipe(
+          Effect.provide(
+            layerOrchestratorMcp({
+              wrapThreads: (real) =>
+                ThreadManagementService.ThreadManagementService.of({
+                  ...real,
+                  getThreadRecords: (threadId) =>
+                    Effect.succeed(threadId === parentThreadId ? parent : child),
+                  getThreadShell: (threadId) => Effect.succeed(liveThreadShell(threadId)),
+                  delegatedTaskResultPending: () => Effect.succeed(false),
+                }),
+            }),
+          ),
+        );
+      }),
+    ),
+  );
+
   it.effect("retries terminal acknowledgement with a fresh command id", () =>
     Effect.gen(function* () {
       const parentThreadId = ThreadId.make("thread:mcp-ack-parent");
@@ -2893,6 +2958,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           ]) {
             yield* git.execute({ operation: "delegate-base-test", cwd: workspaceRoot, args });
           }
+          yield* fileSystem.writeFileString(`${workspaceRoot}/plan.md`, "Not committed.\n");
           const commands: Array<OrchestrationV2ServerCommand> = [];
           const task = makeSubagent({
             id: taskId,
@@ -2904,12 +2970,13 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           });
           yield* Effect.gen(function* () {
             const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-            yield* service.delegateTask(scope, {
+            const started = yield* service.delegateTask(scope, {
               task: "Change a and b together.",
               isolation: "worktree",
               mode: "async",
               clientRequestId: "worktree-parent-branch",
             });
+            assert.include(started.next, "do not have your open changes: plan.md");
             const workspaceStrategy = (commands[0] as { workspaceStrategy?: unknown })
               .workspaceStrategy;
             assert.include(

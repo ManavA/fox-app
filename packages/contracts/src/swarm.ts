@@ -75,6 +75,9 @@ export type SwarmWorkerState = typeof SwarmWorkerState.Type;
 /** Why queued workers have not started. */
 export const SwarmWaitReason = Schema.Literals(["limit", "memory", "machine"]);
 export type SwarmWaitReason = typeof SwarmWaitReason.Type;
+/** An overloaded processor or disk, or another worker that still works in the shared folder. */
+export const SwarmWaitDetail = Schema.Literals(["load", "folder"]);
+export type SwarmWaitDetail = typeof SwarmWaitDetail.Type;
 
 /** What Fox found on one computer when it looked for a place for a worker. */
 export const SwarmPlace = Schema.Struct({
@@ -214,6 +217,8 @@ export const Swarm = Schema.Struct({
   counts: SwarmCounts,
   /** Null while nothing is queued. */
   waitingFor: Schema.NullOr(SwarmWaitReason),
+  /** Separate, because older apps refuse a `waitingFor` they do not know. */
+  waitingDetail: Schema.optionalKey(SwarmWaitDetail),
   workers: Schema.Array(SwarmWorker),
   clashes: Schema.optionalKey(CollisionClashes),
   runOn: Schema.optionalKey(SwarmRunOn),

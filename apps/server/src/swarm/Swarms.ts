@@ -35,6 +35,7 @@ import {
   type SwarmCounts,
   type SwarmPlace,
   type SwarmSendFailure,
+  type SwarmWaitDetail,
   type SwarmWaitReason,
   type SwarmWorker,
 } from "@t3tools/contracts/swarm";
@@ -109,6 +110,7 @@ import { makeCommitsLeftOut } from "../mcp/WorktreeCommits.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import { fileList, missingInCopy, uncommittedFiles } from "../vcs/uncommittedFiles.ts";
 import * as LocalFiles from "../git/localFiles.ts";
 import { bestPlace } from "./placementRule.ts";
 import * as SwarmStore from "./SwarmStore.ts";
@@ -122,6 +124,9 @@ const MEMORY_RETRY = "15 seconds";
 const LAST_LINE_KEPT = 200;
 const ACTIVITY_THREADS_KEPT = 512;
 const WAIT_RESULT_KEPT = 2_000;
+const WAIT_RESULT_OPENING = 400;
+/** A computer that is off for longer may stay off, so the lead should know. */
+const COMPUTER_WAIT_TOLD_MS = 10 * 60_000;
 const TASK_KEPT = 120_000;
 
 const incomingWorkersDisabled = new OrchestratorMcpFailure({
@@ -179,6 +184,8 @@ export interface SwarmsShape {
       };
     },
   ) => Effect.Effect<Swarm, OrchestratorMcpFailure>;
+  /** What the lead's folder has and a worker's own copy will not have, or null. */
+  readonly missingInCopies: (leadThreadId: ThreadId) => Effect.Effect<string | null>;
   readonly raceStart: (
     scope: McpInvocationScope,
     input: RaceStart,
@@ -338,6 +345,22 @@ const raceTitle = (task: string) => {
 const lastLineOf = (text: string | undefined) => {
   const line = text?.trimEnd().split(/\r?\n/u).at(-1)?.trim();
   return line ? graphemePrefix(line, LAST_LINE_KEPT) : null;
+};
+
+const waitOf = (
+  reason: SwarmWaitReason | SwarmWaitDetail | null,
+): Pick<Swarm, "waitingFor" | "waitingDetail"> => {
+  if (reason === "load") return { waitingFor: "memory", waitingDetail: reason };
+  if (reason === "folder") return { waitingFor: "limit", waitingDetail: reason };
+  return { waitingFor: reason };
+};
+
+/** Workers often conclude at the end, so a long result keeps its opening and its last part. */
+const shortResult = (text: string) => {
+  if (text.length <= WAIT_RESULT_KEPT) return text;
+  const opening = graphemePrefix(text, WAIT_RESULT_OPENING);
+  const cut = "\n[...]\n";
+  return `${opening}${cut}${text.slice(opening.length + cut.length - WAIT_RESULT_KEPT)}`;
 };
 
 const endedStateOf = (
@@ -547,7 +570,7 @@ const make = Effect.gen(function* () {
   );
   /** Threads inside `wait`, which do nothing until a worker of theirs gets a place. */
   const waitingInTurn = new Map<ThreadId, number>();
-  let waitingFor: SwarmWaitReason | null = null;
+  let waitingFor: SwarmWaitReason | SwarmWaitDetail | null = null;
   let queuedParents: ReadonlySet<ThreadId> = new Set();
 
   const wake = Queue.offer(wakes, undefined).pipe(Effect.asVoid);
@@ -917,7 +940,7 @@ const make = Effect.gen(function* () {
       ...(runOn === null ? {} : { runOn }),
       environmentId: hereId,
       counts,
-      waitingFor: counts.queued === 0 ? null : waitingFor,
+      ...(counts.queued === 0 ? { waitingFor: null } : waitOf(waitingFor)),
       workers,
       ...(clashes.length === 0 ? {} : { clashes }),
     } satisfies Swarm;
@@ -1623,10 +1646,59 @@ const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => false),
   );
 
+  const tellLead = (
+    row: SwarmStore.WorkerRow,
+    about: string,
+    message: { readonly text: string; readonly summary: string; readonly failed: boolean },
+  ) =>
+    threads.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make(`server:${about}:${row.workerId}`),
+      threadId: row.parentThreadId,
+      messageId: MessageId.make(`message:${about}:${row.workerId}`),
+      text: message.text,
+      notification: {
+        source: { kind: "delegated_task", taskIds: [] },
+        outcome: message.failed ? "failed" : "updated",
+        summary: message.summary,
+      },
+      attachments: [],
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: "agent",
+      creationSource: "server",
+    });
+
+  const toldLongWait = new Set<string>();
+  const tellLongWait = Effect.fn("Swarms.tellLongWait")(function* (
+    row: SwarmStore.WorkerRow,
+    why: string | null,
+  ) {
+    if (row.raceTarget !== null || toldLongWait.has(row.workerId)) return;
+    const waited = (yield* Clock.currentTimeMillis) - Date.parse(row.createdAt);
+    if (waited < COMPUTER_WAIT_TOLD_MS) return;
+    const title = titleOf(row.task);
+    yield* tellLead(row, "swarm-long-wait", {
+      text: `Worker ${row.workerId} ("${title}") still waits for a computer. ${why ?? ""}\nFox keeps trying. To run it elsewhere, stop this worker and start the task again without that computer.`,
+      summary: `Worker "${title}" still waits for a computer`,
+      failed: false,
+    }).pipe(Effect.ignore({ log: true }));
+    toldLongWait.add(row.workerId);
+  });
+
+  /** Files of a worker's own checkout that its branch does not have. */
+  const leftUncommitted = Effect.fnUntraced(function* (row: SwarmStore.WorkerRow) {
+    if (row.environmentId !== hereId || row.threadId === null || row.task.shared === true)
+      return null;
+    const checkout = (yield* shellOf(row.threadId))?.worktreePath;
+    if (checkout == null) return null;
+    const files = yield* uncommittedFiles(git, checkout);
+    return files.length === 0 ? null : `The worker has uncommitted changes: ${fileList(files)}.`;
+  });
+
   const fillPlaces = Effect.fn("Swarms.fillPlaces")(function* () {
     yield* reconcileStops();
     yield* reconcileResults();
-    const waiting = new Map<string, SwarmWaitReason>();
+    const waiting = new Map<string, SwarmWaitReason | SwarmWaitDetail>();
     // A place that frees up during this pass goes to the next pass, so a later task cannot take it first.
     let full = false;
     while (true) {
@@ -1649,7 +1721,8 @@ const make = Effect.gen(function* () {
         // Set only once every queued worker was looked at, or a group read meanwhile has no reason.
         waitingFor = queued.length === 0 ? null : (waiting.get(queued[0]!.workerId) ?? null);
         if (
-          (waiting.size > 0 && [...waiting.values()].some((reason) => reason !== "limit")) ||
+          (waiting.size > 0 &&
+            [...waiting.values()].some((reason) => reason !== "limit" && reason !== "folder")) ||
           queued.some((row) => row.environmentId !== hereId)
         ) {
           yield* retry();
@@ -1687,6 +1760,7 @@ const make = Effect.gen(function* () {
               ? "memory"
               : "machine",
         );
+        if (waiting.get(next.workerId) === "machine") yield* tellLongWait(next, chosen.reason);
         continue;
       }
       if (environmentId === undefined) continue;
@@ -1698,13 +1772,20 @@ const make = Effect.gen(function* () {
               full ||= (yield* occupied(open)) >= workers;
               if (full) return "limit" as const;
               if (row.task.shared === true && (yield* sharedFolderBusy(parent, open)))
-                return "limit" as const;
-              if ((yield* host.readPressure).memory === "severe") return "memory" as const;
+                return "folder" as const;
+              const { memory, cpu, io, disk } = yield* host.readPressure;
+              if (memory === "severe") return "memory" as const;
+              // The load of other programs may never end, so one worker always gets through.
+              if ([cpu, io, disk].includes("severe") && (yield* occupied(open)) > 0)
+                return "load" as const;
               return yield* startWorker(row, parent, chosen);
             }),
           )
         : startWorker(row, parent, chosen);
       if (reason !== undefined) waiting.set(next.workerId, reason);
+      if (reason === "machine") {
+        yield* tellLongWait(row, (yield* store.worker(row.workerId))?.reason ?? null);
+      }
     }
   });
   // A start that has begun must be recorded, so a caller that goes away does not cut it.
@@ -1712,31 +1793,29 @@ const make = Effect.gen(function* () {
     .withPermits(1)(Effect.uninterruptible(fillPlaces()))
     .pipe(Effect.ensuring(announce));
 
+  /** Workers whose failed start the running `start` call reports itself. */
+  const reportedByStart = new Set<string>();
   /** One message to the parent for workers that failed to start after it stopped looking. */
-  const tellFailedStarts = Effect.fn("Swarms.tellFailedStarts")(function* (
-    before: ReadonlyArray<SwarmStore.WorkerRow>,
-  ) {
-    for (const queued of before) {
-      const row = yield* store.worker(queued.workerId);
-      if (row?.state !== "failed" || row.taskId !== null || row.told || row.raceTarget !== null)
-        continue;
-      const title = titleOf(row.task);
-      yield* threads.dispatch({
-        type: "message.dispatch",
-        commandId: CommandId.make(`server:swarm-start-failed:${row.workerId}`),
-        threadId: row.parentThreadId,
-        messageId: MessageId.make(`message:swarm-start-failed:${row.workerId}`),
-        text: `Worker ${row.workerId} ("${title}") waited for a place and could not start: ${row.reason ?? "unknown reason"}`,
-        notification: {
-          source: { kind: "delegated_task", taskIds: [] },
-          outcome: "failed",
+  const tellFailedStarts = Effect.fn("Swarms.tellFailedStarts")(function* () {
+    for (const row of yield* store.untoldStartFailures) {
+      if (reportedByStart.has(row.workerId)) continue;
+      const parent = yield* shellOf(row.parentThreadId);
+      if (parent !== null && parent.deletedAt === null && parent.archivedAt === null) {
+        const title = titleOf(row.task);
+        const told = yield* tellLead(row, "swarm-start-failed", {
+          text: `Worker ${row.workerId} ("${title}") waited for a place and could not start: ${row.reason ?? "unknown reason"}`,
           summary: `Worker "${title}" could not start`,
-        },
-        attachments: [],
-        dispatchMode: { type: "queue_after_active" },
-        createdBy: "agent",
-        creationSource: "server",
-      });
+          failed: true,
+        }).pipe(Effect.result);
+        if (told._tag === "Failure") {
+          yield* Effect.logWarning("telling a lead about a failed start failed", {
+            workerId: row.workerId,
+            cause: told.failure,
+          });
+          yield* retry();
+          continue;
+        }
+      }
       yield* store.told([row.workerId]);
     }
   });
@@ -1753,7 +1832,11 @@ const make = Effect.gen(function* () {
       return;
     }
     if (row.taskId === null || row.taskId === task.id) {
-      yield* store.ended(row.workerId, ended, ended === "failed" ? task.result : null);
+      yield* store.ended(
+        row.workerId,
+        ended,
+        ended === "failed" ? task.result : yield* leftUncommitted(row),
+      );
       if (row.raceTarget !== null && ended === "done") yield* wakeChecks;
     }
   });
@@ -1881,10 +1964,8 @@ const make = Effect.gen(function* () {
       Effect.andThen(
         Effect.forever(
           Queue.take(wakes).pipe(
-            Effect.andThen(store.open),
-            Effect.map((open) => open.filter((row) => row.state === "queued")),
-            Effect.tap(() => fill),
-            Effect.flatMap(tellFailedStarts),
+            Effect.andThen(fill),
+            Effect.andThen(tellFailedStarts()),
             Effect.catchCause((cause) =>
               Effect.logWarning("starting waiting workers failed", { cause }),
             ),
@@ -2282,19 +2363,36 @@ const make = Effect.gen(function* () {
             }),
           );
         }
+        for (const { workerId } of added) reportedByStart.add(workerId);
         yield* stored(store.addWorkers(added.map((worker) => ({ ...worker, swarmId }))));
         return swarmId;
       }),
     );
-    yield* stored(fill);
     const ids = new Set(added.map((worker) => worker.workerId));
-    const { swarm, rows } = yield* requireSwarm({ ...scope, thread: undefined }, swarmId);
-    const own = rows.filter((row) => ids.has(row.workerId));
-    yield* stored(
-      store.told(own.filter((row) => row.state === "failed").map((row) => row.workerId)),
+    return yield* Effect.gen(function* () {
+      yield* stored(fill);
+      const { swarm, rows } = yield* requireSwarm({ ...scope, thread: undefined }, swarmId);
+      const own = rows.filter((row) => ids.has(row.workerId));
+      yield* stored(
+        store.told(own.filter((row) => row.state === "failed").map((row) => row.workerId)),
+      );
+      return yield* swarmView(swarm, own);
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          for (const id of ids) reportedByStart.delete(id);
+        }),
+      ),
     );
-    return yield* swarmView(swarm, own);
   });
+
+  const missingInCopies: SwarmsShape["missingInCopies"] = Effect.fn("Swarms.missingInCopies")(
+    function* (leadThreadId) {
+      const lead = yield* shellOf(leadThreadId);
+      const cwd = lead === null ? undefined : yield* folderOf(lead);
+      return cwd === undefined ? null : missingInCopy(yield* uncommittedFiles(git, cwd));
+    },
+  );
 
   const sendWorker = Effect.fnUntraced(function* (
     scope: McpInvocationScope,
@@ -2444,7 +2542,7 @@ const make = Effect.gen(function* () {
               : [
                   {
                     workerId: row.workerId,
-                    text: graphemePrefix(text, WAIT_RESULT_KEPT),
+                    text: shortResult(text),
                     cut: text.length > WAIT_RESULT_KEPT,
                   },
                 ],
@@ -3119,6 +3217,7 @@ const make = Effect.gen(function* () {
 
   return {
     start,
+    missingInCopies,
     raceStart,
     raceAction,
     raceStatuses: () => stored(store.raceStatuses),

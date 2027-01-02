@@ -230,8 +230,13 @@ const makeMachine = Effect.fnUntraced(function* (
   );
   yield* Effect.provide(Effect.void, databaseLayer);
   const turns: Array<McpToolkitSupport.ScriptedStartedTurn> = [];
-  const memory: { level: HostPressureLevel; reading: Effect.Effect<void> } = {
+  const memory: {
+    level: HostPressureLevel;
+    cpu: HostPressureLevel;
+    reading: Effect.Effect<void>;
+  } = {
     level: "none",
+    cpu: "none",
     reading: Effect.void,
   };
 
@@ -418,7 +423,13 @@ const makeMachine = Effect.fnUntraced(function* (
           }),
           pressure: Stream.empty,
           readPressure: Effect.suspend(() => memory.reading).pipe(
-            Effect.andThen(Effect.sync(() => ({ ...CALM_HOST_PRESSURE, memory: memory.level }))),
+            Effect.andThen(
+              Effect.sync(() => ({
+                ...CALM_HOST_PRESSURE,
+                memory: memory.level,
+                cpu: memory.cpu,
+              })),
+            ),
           ),
         }),
       ),
@@ -445,7 +456,9 @@ const makeMachine = Effect.fnUntraced(function* (
       Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
       Layer.provideMerge(AssetSigner.layer.pipe(Layer.provideMerge(runtimeLayer()))),
     );
-  return { cwd, turns, programs, memory, end, serverLayer, runtimeLayer };
+  const sql = <A, E>(run: (client: SqlClient.SqlClient) => Effect.Effect<A, E>) =>
+    Effect.flatMap(SqlClient.SqlClient, run).pipe(Effect.provide(databaseLayer));
+  return { cwd, turns, programs, memory, sql, end, serverLayer, runtimeLayer };
 });
 type Machine = Effect.Success<ReturnType<typeof makeMachine>>;
 
@@ -1714,6 +1727,25 @@ it.live("no worker starts while memory is short, and the group says so", () =>
   ),
 );
 
+it.live("a busy computer finishes what runs before it starts more workers", () =>
+  onMachine((machine) =>
+    Effect.gen(function* () {
+      yield* openLead(machine);
+      machine.memory.cpu = "severe";
+      const service = yield* swarms;
+      const { workers } = yield* service.start(scopeOf(lead), {
+        leadThreadId: lead,
+        tasks: [read("One"), read("Two")],
+      });
+      expect(workers.map(({ state }) => state)).toEqual(["working", "queued"]);
+      expect((yield* groupOf(lead)).waitingDetail).toBe("load");
+      yield* working(machine, workers[0]!.threadId!);
+      yield* machine.end(workers[0]!.threadId!, "completed", "Done.");
+      yield* eventually(statesOf(lead), (states) => states === "done working");
+    }),
+  ),
+);
+
 it.live("a waiting group keeps its reason while Fox looks for places again", () =>
   onMachine((machine) =>
     Effect.gen(function* () {
@@ -1875,6 +1907,67 @@ it.live("a worker that waited and cannot start tells its lead why", () =>
         );
       }),
     { swarmWorkerLimit: 1 },
+  ),
+);
+
+it.live("a restarted server tells the lead of a failed start that it had not heard of", () =>
+  Effect.gen(function* () {
+    const machine = yield* makeMachine();
+    yield* Effect.gen(function* () {
+      yield* openLead(machine);
+      const { workers } = yield* (yield* swarms).start(scopeOf(lead), {
+        leadThreadId: lead,
+        tasks: [read("One", { provider: "nobody" }), read("Two", { provider: "nobody" })],
+      });
+      expect(workers.map(({ state }) => state)).toEqual(["failed", "failed"]);
+      yield* machine.end(lead, "completed");
+    }).pipe(Effect.provide(machine.serverLayer()));
+    // The server ended after it wrote the failure and before it told the lead.
+    yield* machine.sql((sql) => sql`UPDATE swarm_workers SET told = 0`);
+
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* eventually(
+        orchestrator.getThreadProjection(lead),
+        ({ messages }) =>
+          messages.filter(({ text }) => text.includes("could not start")).length === 2,
+      );
+    }).pipe(Effect.provide(machine.serverLayer()));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("tells the lead once about a worker whose computer stays off", () =>
+  onMachine(
+    (machine) =>
+      Effect.gen(function* () {
+        yield* (yield* ProjectService.ProjectService).create({
+          commandId: CommandId.make("create-project"),
+          projectId: ProjectId.make("project:swarm"),
+          title: "Swarm",
+          workspaceRoot: machine.cwd,
+        });
+        yield* openLead(machine);
+        const service = yield* swarms;
+        const { swarmId } = yield* service.start(scopeOf(lead), {
+          leadThreadId: lead,
+          tasks: [{ task: "Read it." }],
+        });
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const told = Effect.map(orchestrator.getThreadProjection(lead), ({ messages }) =>
+          messages.filter(({ text }) => text.includes("still waits for a computer")),
+        );
+        expect(yield* told).toEqual([]);
+        yield* machine.sql(
+          (sql) => sql`UPDATE swarm_workers SET created_at = '2026-01-01T00:00:00.000Z'`,
+        );
+        yield* service.setRunOn(swarmId, null);
+        const [message] = yield* eventually(told, (found) => found.length > 0);
+        expect(message!.text).toContain("Could not reach this computer.");
+        yield* service.setRunOn(swarmId, null);
+        yield* eventually(groupOf(lead), ({ waitingFor }) => waitingFor === "machine");
+        expect(yield* told).toHaveLength(1);
+      }),
+    { swarmRunOn: "mini" },
   ),
 );
 
@@ -2119,6 +2212,7 @@ it.live("preserves explicit isolation and serializes shared workers in a plain f
           ],
         });
         expect(workers.slice(1).map(({ state }) => state)).toEqual(["working", "queued"]);
+        expect((yield* groupOf(lead)).waitingDetail).toBe("folder");
         const isolated = workers[0]!.threadId;
         if (isolated !== null) {
           const orch = yield* Orchestrator.OrchestratorV2;
@@ -2363,6 +2457,48 @@ it.live("a worker that changes files gets its own worktree and branch", () =>
       expect(new Set(after.map(({ branch }) => branch)).size).toBe(2);
       expect(after[0]!.changedFiles).toEqual({ count: 2, paths: ["README.md", "draft.txt"] });
       expect(after[1]!.changedFiles).toEqual({ count: 0, paths: [] });
+    }),
+  ),
+);
+
+it.live("says what the copies miss at the start, and what a worker left at the end", () =>
+  onMachine((machine) =>
+    Effect.gen(function* () {
+      yield* (yield* ProjectService.ProjectService).create({
+        commandId: CommandId.make("create-project"),
+        projectId: ProjectId.make("project:swarm"),
+        title: "Swarm",
+        workspaceRoot: machine.cwd,
+      });
+      yield* openLead(machine);
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tasks = { action: "start", tasks: [{ task: "Write" }] };
+      const clean = yield* callTool(scopeOf(lead), tasks);
+      expect(clean.next).not.toContain("do not have");
+      yield* fs.writeFileString(path.join(machine.cwd, "plan.md"), "Only the lead has this.\n");
+      const started = yield* callTool(scopeOf(lead), tasks);
+      expect(started.next).toContain("plan.md");
+      expect(started.next).toContain("do not have");
+
+      const { workers } = yield* groupOf(lead);
+      const worker = workers[1]!;
+      yield* working(machine, worker.threadId!);
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const checkout = (yield* orchestrator.getThreadShell(worker.threadId!))!.worktreePath!;
+      yield* fs.writeFileString(path.join(checkout, "draft.txt"), "Not committed.\n");
+      yield* machine.end(
+        worker.threadId!,
+        "completed",
+        `${"I looked at many files. ".repeat(300)}The test still fails.`,
+      );
+      yield* eventually(groupOf(lead), ({ counts }) => counts.done === 1);
+      const waited = yield* (yield* swarms).wait(scopeOf(lead), { until: "any" });
+      expect(waited.swarm.workers[1]!.reason).toContain("draft.txt");
+      const [result] = waited.results;
+      expect(result!.cut).toBe(true);
+      expect(result!.text.length).toBeLessThanOrEqual(2_000);
+      expect(result!.text).toContain("The test still fails.");
     }),
   ),
 );
