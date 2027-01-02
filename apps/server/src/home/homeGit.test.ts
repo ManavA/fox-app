@@ -214,6 +214,35 @@ describe("bringing a result home", () => {
     ),
   );
 
+  it.effect.each(["a folder", "a file"] as const)(
+    "replaces %s by the other kind, and back",
+    (was) =>
+      scoped(
+        Effect.gen(function* () {
+          const t = yield* setup();
+          if (was === "a folder") yield* t.put(t.project, "x/b.txt", "old\n");
+          else yield* t.put(t.project, "x", "old\n");
+          const before = yield* t.state;
+          const base = yield* t.start;
+          yield* t.fs.remove(t.path.join(t.copy, "x"), { recursive: true });
+          yield* was === "a folder"
+            ? t.put(t.copy, "x", "new\n")
+            : t.put(t.copy, "x/b.txt", "new\n");
+          const operation = yield* t.add(base);
+          expect(yield* t.get(t.project, was === "a folder" ? "x" : "x/b.txt")).toBe("new\n");
+          yield* t.undo(operation);
+          expect((yield* t.state).files).toEqual(before.files);
+          yield* t.home.perform(operation);
+          // The stop came after the files were written and before the branch moved.
+          yield* t.home.recover({
+            ...operation,
+            head: { branch: "main", old: null, new: "0".repeat(40) },
+          });
+          expect((yield* t.state).files).toEqual(before.files);
+        }),
+      ),
+  );
+
   live(
     "leaves uncommitted, partly staged, untracked and ignored files and the stash alone",
     scoped(

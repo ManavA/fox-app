@@ -340,7 +340,10 @@ export const makeHomeGit = Effect.gen(function* () {
 
   const stampOf = (root: string, file: string) =>
     Effect.map(lstat(path.join(root, file)), (stat) =>
-      stat === null ? null : `${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.mode}`,
+      // A folder is no file, as in `readStored`: Fox's own removals can take it away.
+      stat === null || stat.isDirectory()
+        ? null
+        : `${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.mode}`,
     );
 
   const inTheWay = Effect.fn("homeGit.inTheWay")(function* (
