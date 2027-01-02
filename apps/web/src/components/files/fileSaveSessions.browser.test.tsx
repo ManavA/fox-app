@@ -46,9 +46,11 @@ vi.mock(import("~/state/projects"), async (original) => {
 });
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { FILE_DRAFTS_KEY } from "./fileDraftStorage";
 import {
   changeFileSaveSession,
   dropFileDraft,
+  restoreFileDrafts,
   saveOverChangedFile,
   useFileSaveSession,
 } from "./fileSaveSessions";
@@ -188,6 +190,50 @@ describe("file save sessions in React", () => {
     edit("read, mine again", "read");
     await vi.runAllTimersAsync();
     expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it("keeps unsaved text when the desktop app closes and saves it at the next start", async () => {
+    window.desktopBridge = {} as never;
+    using _desktop = { [Symbol.dispose]: () => delete window.desktopBridge };
+    const session = { authenticated: true, permissions: [AuthFilesystemWriteScope] } as never;
+    const sessionAtom = sessionState.atom as Parameters<typeof appAtomRegistry.set>[0];
+    const closeAndStartAgain = async () => {
+      expect(asksBeforeLeaving()).toBe(false);
+      await vi.runAllTimersAsync();
+      dropFileDraft(target);
+      appAtomRegistry.set(sessionAtom, AsyncResult.initial(true));
+      runAtomCommand.mockReset().mockImplementation(async (_registry, _command, { input }) => {
+        if (!input.ifRevisions.includes(fileContentRevision(disk.text))) {
+          const failure = "changed_on_disk";
+          return AsyncResult.failure(
+            Cause.fail(new ProjectWriteFileError({ cwd: "/", relativePath: "f", failure })),
+          );
+        }
+        disk.text = input.contents;
+        return AsyncResult.success(undefined);
+      });
+      restoreFileDrafts();
+      appAtomRegistry.set(sessionAtom, AsyncResult.success(session));
+      await vi.runAllTimersAsync();
+    };
+    using _timers = fakeTimers();
+    disk.text = "read";
+    runAtomCommand.mockReset().mockResolvedValue(AsyncResult.failure(Cause.fail("disk is full")));
+    edit("read, mine", "read");
+    await closeAndStartAgain();
+    expect(disk.text).toBe("read, mine");
+    expect(draft()).toBeNull();
+
+    runAtomCommand.mockReset().mockResolvedValue(AsyncResult.failure(Cause.fail("disk is full")));
+    edit("read, mine, more", "read, mine");
+    disk.text = "from an agent";
+    await closeAndStartAgain();
+    expect(disk.text).toBe("from an agent");
+    expect(draft()).toMatchObject({ changedOnDisk: true, data: { contents: "read, mine, more" } });
+    dropFileDraft(target);
+
+    expect(asksBeforeLeaving()).toBe(false);
+    expect(localStorage.getItem(FILE_DRAFTS_KEY)).toBeNull();
   });
 
   it("never writes over a change from outside until the person chooses", async () => {

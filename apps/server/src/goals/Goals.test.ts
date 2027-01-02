@@ -726,7 +726,7 @@ it.live("a restart that closes the question of a goal's own turn pauses the goal
     }).pipe(Effect.provide(machine.server()));
     yield* Effect.gen(function* () {
       const { goal } = yield* until(({ goal }) => goal.status === "paused" || goal.turns > 1);
-      expect(goal).toMatchObject({ status: "paused", turns: 1 });
+      expect(goal).toMatchObject({ status: "paused", pauseReason: "restart", turns: 1 });
       expect(machine.seen).toHaveLength(2);
     }).pipe(Effect.provide(machine.server()));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -1116,7 +1116,12 @@ it.live("a waiting message that the person removes pauses the goal", () =>
         runId: waiting!.id,
       });
       const { goal } = yield* until(({ goal }) => goal.status !== "working");
-      expect(goal).toMatchObject({ status: "paused", turns: 1, held: false });
+      expect(goal).toMatchObject({
+        status: "paused",
+        pauseReason: "turn-stopped",
+        turns: 1,
+        held: false,
+      });
     }).pipe(Effect.provide(machine.server()));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

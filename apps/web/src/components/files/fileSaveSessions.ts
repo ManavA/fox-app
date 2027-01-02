@@ -1,6 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { AuthFilesystemWriteScope } from "@t3tools/contracts/auth";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ProjectWriteFileError } from "@t3tools/contracts/project";
 import {
   type AtomCommandResult,
@@ -18,10 +18,16 @@ import { useEffect } from "react";
 
 import { toastManager } from "~/components/ui/toast";
 
+import {
+  getLocalStorageItem,
+  removeLocalStorageItem,
+  setLocalStorageItem,
+} from "~/hooks/useLocalStorage";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { projectEnvironment } from "~/state/projects";
 import { environmentSession, readEnvironmentScope, sessionHasScope } from "~/state/session";
 
+import { FILE_DRAFTS_KEY } from "./fileDraftStorage";
 import { FileSaveCoordinator } from "./fileSaveCoordinator";
 import {
   clearProjectFileQueryData,
@@ -29,6 +35,8 @@ import {
   getProjectFileQueryAtom,
   getUnsavedProjectFile,
   hasUnsavedProjectFile,
+  setProjectFileQueryData,
+  unsavedProjectFiles,
   updateUnsavedProjectFile,
 } from "./projectFilesQueryState";
 
@@ -216,6 +224,23 @@ function fileSaveKey({ environmentId, cwd, relativePath }: FileSaveTarget): stri
   return `${environmentId}\u0000${cwd}\u0000${relativePath}`;
 }
 
+function subscribeWritable(
+  { environmentId }: Pick<FileSaveTarget, "environmentId">,
+  onWritable: () => void,
+): () => void {
+  const sessionStateAtom = environmentSession.sessionStateAtom(environmentId);
+  // A dropped connection keeps the stale grant while waiting, and reconnecting
+  // resolves the same grant, so only a settled grant counts as regained access.
+  const settledWritable = (state: Parameters<typeof sessionHasScope>[0]) =>
+    !state.waiting && sessionHasScope(state, AuthFilesystemWriteScope);
+  let writable = settledWritable(appAtomRegistry.get(sessionStateAtom));
+  return appAtomRegistry.subscribe(sessionStateAtom, (state) => {
+    const next = settledWritable(state);
+    if (next && !writable) onWritable();
+    writable = next;
+  });
+}
+
 const fileSaveSessions = createFileSaveSessions({
   debounceMs: 500,
   canPersist: ({ environmentId, cwd, relativePath }) => {
@@ -223,19 +248,7 @@ const fileSaveSessions = createFileSaveSessions({
     const unsaved = getUnsavedProjectFile(environmentId, cwd, relativePath);
     return !unsaved?.changedOnDisk || unsaved.replaces === null;
   },
-  subscribeWritable: ({ environmentId }, onWritable) => {
-    const sessionStateAtom = environmentSession.sessionStateAtom(environmentId);
-    // A dropped connection keeps the stale grant while waiting, and reconnecting
-    // resolves the same grant, so only a settled grant counts as regained access.
-    const settledWritable = (state: Parameters<typeof sessionHasScope>[0]) =>
-      !state.waiting && sessionHasScope(state, AuthFilesystemWriteScope);
-    let writable = settledWritable(appAtomRegistry.get(sessionStateAtom));
-    return appAtomRegistry.subscribe(sessionStateAtom, (state) => {
-      const next = settledWritable(state);
-      if (next && !writable) onWritable();
-      writable = next;
-    });
-  },
+  subscribeWritable,
   persist: async ({ environmentId, cwd, relativePath }, contents) => {
     const unsaved = getUnsavedProjectFile(environmentId, cwd, relativePath);
     // Without a draft there is nothing to save, and nothing that says what a save may replace.
@@ -329,12 +342,60 @@ export function dropFileDraft(target: FileSaveTarget): void {
   clearProjectFileQueryData(target.environmentId, target.cwd, target.relativePath);
 }
 
+const FileDrafts = Schema.Array(
+  Schema.Struct({
+    environmentId: EnvironmentId,
+    cwd: Schema.String,
+    relativePath: Schema.String,
+    contents: Schema.String,
+    /** Revisions of the file that this text may replace. */
+    replaces: Schema.Array(Schema.String),
+  }),
+);
+
+/** The desktop app closes without a question, also for an update, so its next start gets the text. */
+function keepFileDrafts(): void {
+  const drafts = unsavedProjectFiles();
+  try {
+    if (drafts.length === 0) removeLocalStorageItem(FILE_DRAFTS_KEY);
+    else setLocalStorageItem(FILE_DRAFTS_KEY, drafts, FileDrafts);
+  } catch (error) {
+    console.error("Fox could not keep unsaved file text.", error);
+  }
+}
+
+/** Saves the text of the last run once its computer answers. A refused save says so like any other. */
+export function restoreFileDrafts(): void {
+  const drafts = getLocalStorageItem(FILE_DRAFTS_KEY, FileDrafts) ?? [];
+  const waiting = new Map<EnvironmentId, FileSaveTarget[]>();
+  for (const { contents, replaces, ...target } of drafts) {
+    const { environmentId, cwd, relativePath } = target;
+    if (getUnsavedProjectFile(environmentId, cwd, relativePath) !== null) continue;
+    setProjectFileQueryData(environmentId, cwd, relativePath, contents, contents);
+    updateUnsavedProjectFile(environmentId, cwd, relativePath, { replaces });
+    waiting.set(environmentId, [...(waiting.get(environmentId) ?? []), target]);
+  }
+  for (const [environmentId, targets] of waiting) {
+    const save = () => {
+      for (const target of targets.splice(0)) fileSaveSessions.save(target, () => undefined);
+    };
+    const stop = subscribeWritable({ environmentId }, () => {
+      save();
+      queueMicrotask(() => stop());
+    });
+    if (readEnvironmentScope(environmentId, AuthFilesystemWriteScope)) save();
+  }
+}
+
 // A reload drops every draft, so save now and ask while one is not saved. No question on desktop,
 // where a prevented unload keeps the window open without a word.
 if (typeof window !== "undefined") {
   window.addEventListener?.("beforeunload", (event) => {
     fileSaveSessions.flushAll();
-    if (window.desktopBridge !== undefined) return;
+    if (window.desktopBridge !== undefined) {
+      keepFileDrafts();
+      return;
+    }
     // An edit taken back counts as saved, but not while its own save can still reach the file.
     if (hasUnsavedProjectFile() || fileSaveSessions.isWritingOlderDraft()) event.preventDefault();
   });

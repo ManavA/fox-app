@@ -64,6 +64,7 @@ export function GoalLine({
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const state = goalState(goal);
+  const pauseReason = labels.pauseReason(goal);
   const over = goal.status === "reached" || goal.status === "stopped";
   const clock = goalClockStart(goal);
   const time = (
@@ -98,7 +99,12 @@ export function GoalLine({
             {goal.text}
           </span>
           <span role="status" className={cn("shrink-0", TONES[state])}>
-            {state !== "stopped" || !goal.stopReason ? (
+            {pauseReason !== null ? (
+              <>
+                {labels.states[state]}
+                <span className="max-sm:sr-only"> · {pauseReason}</span>
+              </>
+            ) : state !== "stopped" || !goal.stopReason ? (
               labels.states[state]
             ) : goal.stopReason === "changed" ? (
               labels.reasons.changed
@@ -194,6 +200,7 @@ export function GoalLine({
             {goal.stopReason === null ? null : (
               <p className="text-warning-foreground">{labels.reasons[goal.stopReason]}</p>
             )}
+            {pauseReason === null ? null : <p className="text-warning-foreground">{pauseReason}</p>}
             {goal.missing.length === 0 ? null : (
               <div>
                 <h3 className="font-medium text-foreground">

@@ -22,6 +22,8 @@ const state = vi.hoisted(() => ({
   commits: 0,
   pushes: 0,
   actionCwds: [] as (string | null)[],
+  chatOnly: [] as (boolean | undefined)[],
+  leftOutFiles: 0,
   repositoryActions: [] as { cwd: string }[],
   metadataRequests: [] as { environmentId: string; branch: string }[],
   results: [] as { type: string; description?: string }[],
@@ -125,7 +127,8 @@ vi.mock("./vcs", () => ({
     track: (_registry: unknown, _target: unknown, _operation: unknown, run: () => unknown) => run(),
     runStackedAction:
       (target: { cwd: string | null }) =>
-      async (input: { action: string; featureBranch?: boolean }) => {
+      async (input: { action: string; featureBranch?: boolean; chatFilesOnly?: boolean }) => {
+        state.chatOnly.push(input.chatFilesOnly);
         state.actionCwds.push(target.cwd);
         if (input.featureBranch) state.branch = "feature";
         if (input.action === "commit") state.commits += 1;
@@ -135,6 +138,7 @@ vi.mock("./vcs", () => ({
           branch: input.featureBranch
             ? { status: "created", name: "feature" }
             : { status: "skipped_not_requested" },
+          commit: { status: "created", leftOutFiles: state.leftOutFiles },
           toast: { title: "Done", description: "Done", cta: { kind: "none" } },
         });
       },
@@ -154,6 +158,8 @@ describe("thread Git mutation permissions", () => {
     state.commits = 0;
     state.pushes = 0;
     state.actionCwds = [];
+    state.chatOnly = [];
+    state.leftOutFiles = 0;
     state.repositoryActions = [];
     state.metadataRequests = [];
     state.results = [];
@@ -187,6 +193,21 @@ describe("thread Git mutation permissions", () => {
     expect(state.pushes).toBe(1);
     expect(state.thread.branch).toBe("main");
     expect(state.metadataRequests).toEqual([]);
+  });
+
+  it("commits only the files of the chat unless the person chose the files", async () => {
+    state.leftOutFiles = 2;
+    const actions = useSelectedThreadGitActions();
+    await actions.onRunSelectedThreadGitAction({ action: "commit_push" });
+    expect(state.results[0]?.description).toBe("Done\nLeft out files of other chats: 2");
+    state.leftOutFiles = 0;
+    await actions.onRunSelectedThreadGitAction({ action: "commit", filePaths: ["a.ts"] });
+    await actions.onRunSelectedThreadGitAction({ action: "commit", chatFilesOnly: false });
+    await actions.onRunSelectedThreadGitAction({ action: "push" });
+    const beside = useSelectedThreadGitActions({ key: "/repo/api", cwd: "/repo/api", name: "api" });
+    await beside.onRunSelectedThreadGitAction({ action: "commit" });
+    expect(state.chatOnly).toEqual([true, undefined, undefined, undefined, undefined]);
+    expect(state.results[1]?.description).toBe("Done");
   });
 
   it("keeps a thread that moved while its commit on a new branch ran where it is", async () => {

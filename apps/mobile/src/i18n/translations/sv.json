@@ -5955,6 +5955,7 @@
   "c10c63f28bc019af": "Kunde inte återställa köade meddelanden.",
   "8df45972ff345b56": "Kunde inte parkoppla med miljön.",
   "a789f642c7ca9894": "Den här anslutningen kan inte uppdatera chattens gren.",
+  "dd67086faff1d9ca": ["Utelämnade filer från andra chattar: ", ["count"]],
   "9ca21d8f7622f31a": "Bilagorna är inte klara",
   "e8e508394f9ae7ab": "Vänta tills uppladdningarna är klara, eller försök igen med misslyckade uppladdningar.",
   "7f900c33fec31cf9": [["count", "plural", { "one": [["count"], " kommentarsbilaga lades inte till. Meddelanden kan innehålla högst ", ["max"], " bilagor."], "other": [["count"], " kommentarsbilagor lades inte till. Meddelanden kan innehålla högst ", ["max"], " bilagor."] }]],

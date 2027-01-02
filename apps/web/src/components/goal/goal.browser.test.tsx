@@ -117,6 +117,15 @@ it("pauses with one button", async () => {
   expect(onAction).toHaveBeenCalledExactlyOnceWith("pause");
 });
 
+it("says what paused the goal when it was not the person", async () => {
+  await using screen = await render(line(goal({ status: "paused", pauseReason: "turn-stopped" })));
+  await expect
+    .element(screen.getByRole("status"))
+    .toHaveTextContent("Paused · The turn was stopped");
+  await screen.rerender(line(goal({ status: "working", pauseReason: "turn-stopped" })));
+  await expect.element(screen.getByRole("status")).toHaveTextContent("Working");
+});
+
 it("says that a race goes on after a pause, with the way to it", async () => {
   const onOpenThread = vi.fn();
   const racer = ThreadId.make("racer");

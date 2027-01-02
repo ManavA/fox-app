@@ -57,6 +57,10 @@ export const GoalStopReason = Schema.Literals([
 ]);
 export type GoalStopReason = typeof GoalStopReason.Type;
 
+/** What paused a goal when it was not the person's own click on Pause. */
+export const GoalPauseReason = Schema.Literals(["turn-stopped", "restart"]);
+export type GoalPauseReason = typeof GoalPauseReason.Type;
+
 export const GoalCheckResult = Schema.Struct({
   check: GoalCheck,
   status: Schema.Literals(["passed", "failed", "timed-out", "cannot-run"]),
@@ -108,6 +112,8 @@ export const Goal = Schema.Struct({
   otherAgent: Schema.Boolean,
   status: GoalStatus,
   stopReason: Schema.NullOr(GoalStopReason),
+  /** Counts only while the goal is paused. */
+  pauseReason: Schema.optionalKey(GoalPauseReason),
   /** What is not there yet, in the words of the checks or the reviewer. */
   missing: Schema.Array(Schema.String),
   /** Waits for the person's answer in the chat. */

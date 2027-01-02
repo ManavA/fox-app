@@ -6175,6 +6175,7 @@
   "c10c63f28bc019af": "No se pudieron restaurar los mensajes en cola.",
   "8df45972ff345b56": "No se pudo emparejar con el entorno.",
   "a789f642c7ca9894": "Esta conexión no puede actualizar la rama del chat.",
+  "dd67086faff1d9ca": ["Archivos de otros chats omitidos: ", ["count"]],
   "9ca21d8f7622f31a": "Los adjuntos no están listos",
   "e8e508394f9ae7ab": "Espera a que terminen las subidas o reintenta las fallidas.",
   "7f900c33fec31cf9": [["count", "plural", { "one": ["No se añadió ", ["count"], " adjunto de comentario. Los mensajes pueden tener como máximo ", ["max"], " adjuntos."], "other": ["No se añadieron ", ["count"], " adjuntos de comentarios. Los mensajes pueden tener como máximo ", ["max"], " adjuntos."] }]],

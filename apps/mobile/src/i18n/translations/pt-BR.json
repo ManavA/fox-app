@@ -6184,6 +6184,7 @@
   "c10c63f28bc019af": "Não foi possível restaurar as mensagens da fila.",
   "8df45972ff345b56": "Falha ao parear com o ambiente.",
   "a789f642c7ca9894": "Esta conexão não pode atualizar o branch da conversa.",
+  "dd67086faff1d9ca": ["Arquivos de outras conversas deixados de fora: ", ["count"]],
   "9ca21d8f7622f31a": "Os anexos não estão prontos",
   "e8e508394f9ae7ab": "Aguarde os envios terminarem ou tente novamente os que falharam.",
   "7f900c33fec31cf9": [["count", "plural", { "one": [["count"], " anexo de comentário não foi adicionado. As mensagens podem conter no máximo ", ["max"], " anexos."], "other": [["count"], " anexos de comentário não foram adicionados. As mensagens podem conter no máximo ", ["max"], " anexos."] }]],

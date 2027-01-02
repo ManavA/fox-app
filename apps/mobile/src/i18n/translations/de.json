@@ -6285,6 +6285,7 @@
   "c10c63f28bc019af": "Eingereihte Nachrichten konnten nicht wiederhergestellt werden.",
   "8df45972ff345b56": "Kopplung mit der Umgebung fehlgeschlagen.",
   "a789f642c7ca9894": "Diese Verbindung kann den Branch des Chats nicht aktualisieren.",
+  "dd67086faff1d9ca": ["Ausgelassene Dateien anderer Chats: ", ["count"]],
   "9ca21d8f7622f31a": "Anhänge sind nicht bereit",
   "e8e508394f9ae7ab": "Warte, bis die Uploads abgeschlossen sind, oder wiederhole fehlgeschlagene Uploads.",
   "7f900c33fec31cf9": [["count", "plural", { "one": [["count"], " Kommentaranhang wurde nicht hinzugefügt. Nachrichten können höchstens ", ["max"], " Anhänge enthalten."], "other": [["count"], " Kommentaranhänge wurden nicht hinzugefügt. Nachrichten können höchstens ", ["max"], " Anhänge enthalten."] }]],

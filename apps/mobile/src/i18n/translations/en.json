@@ -5659,6 +5659,7 @@
   "c10c63f28bc019af": "Could not restore queued messages.",
   "8df45972ff345b56": "Failed to pair with the computer.",
   "a789f642c7ca9894": "This connection cannot update the chat's branch.",
+  "dd67086faff1d9ca": ["Left out files of other chats: ", ["count"]],
   "9ca21d8f7622f31a": "Attachments are not ready",
   "e8e508394f9ae7ab": "Wait for uploads to finish, or retry failed uploads.",
   "7f900c33fec31cf9": [["count", "plural", { "one": [["count"], " comment attachment was not added. Messages can contain at most ", ["max"], " attachments."], "other": [["count"], " comment attachments were not added. Messages can contain at most ", ["max"], " attachments."] }]],

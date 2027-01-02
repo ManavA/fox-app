@@ -1,7 +1,7 @@
 import type { Goal, GoalCheckResult, GoalEasierTest, GoalTurn } from "@t3tools/contracts/goal";
 import { goalPassed, type GoalState } from "@t3tools/client-runtime/state/goals";
 import { useGT, useMessages } from "gt-react";
-import { goalStopReasons, type GoalStopReason } from "./goalStopReasons";
+import { goalPauseReasons, goalStopReasons, type GoalStopReason } from "./goalStopReasons";
 
 export function useGoalLabels() {
   const gt = useGT();
@@ -22,6 +22,8 @@ export function useGoalLabels() {
   const reasons = Object.fromEntries(
     Object.entries(goalStopReasons).map(([reason, text]) => [reason, m(text)]),
   ) as Record<GoalStopReason, string>;
+  const pauseReason = (goal: Goal) =>
+    goal.status === "paused" && goal.pauseReason ? m(goalPauseReasons[goal.pauseReason]) : null;
   const results = {
     passed: gt`Passed`,
     failed: gt`Failed`,
@@ -48,6 +50,7 @@ export function useGoalLabels() {
     states,
     easier,
     reasons,
+    pauseReason,
     results,
     next,
     proof: (goal: Goal) =>

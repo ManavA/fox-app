@@ -6568,6 +6568,7 @@
   "c10c63f28bc019af": "Nie udało się przywrócić wiadomości w kolejce.",
   "8df45972ff345b56": "Nie udało się sparować ze środowiskiem.",
   "a789f642c7ca9894": "To połączenie nie może zaktualizować gałęzi czatu.",
+  "dd67086faff1d9ca": ["Pominięte pliki innych czatów: ", ["count"]],
   "9ca21d8f7622f31a": "Załączniki nie są gotowe",
   "e8e508394f9ae7ab": "Poczekaj, aż wysyłki się zakończą, albo ponów nieudane wysyłki.",
   "7f900c33fec31cf9": [

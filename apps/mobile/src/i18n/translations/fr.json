@@ -6219,6 +6219,7 @@
   "c10c63f28bc019af": "Impossible de restaurer les messages en file d’attente.",
   "8df45972ff345b56": "Échec de l’appairage avec l’environnement.",
   "a789f642c7ca9894": "Cette connexion ne peut pas mettre à jour la branche du chat.",
+  "dd67086faff1d9ca": ["Fichiers d’autres chats laissés de côté : ", ["count"]],
   "9ca21d8f7622f31a": "Les pièces jointes ne sont pas prêtes",
   "e8e508394f9ae7ab": "Attendez la fin des envois, ou relancez les envois échoués.",
   "7f900c33fec31cf9": [

@@ -426,7 +426,14 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
           ...(input.commitMessage ? { commitMessage: input.commitMessage } : {}),
           ...(input.featureBranch ? { featureBranch: input.featureBranch } : {}),
           ...(input.expectedBranch !== undefined ? { expectedBranch: input.expectedBranch } : {}),
-          ...(input.filePaths?.length ? { filePaths: [...input.filePaths] } : {}),
+          ...(input.filePaths?.length
+            ? { filePaths: [...input.filePaths] }
+            : // Another chat can work in the same folder, so its files stay out of this commit.
+              input.chatFilesOnly !== false &&
+                input.action.startsWith("commit") &&
+                repository === undefined
+              ? { chatFilesOnly: true }
+              : {}),
           threadId: thread.id,
           ...(input.onProgress ? { onProgress: input.onProgress } : {}),
         });
@@ -447,7 +454,16 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
         reportGitActionResult({
           type: "success",
           title: result.value.toast.title,
-          description: result.value.toast.description,
+          description: [
+            result.value.toast.description,
+            result.value.commit.leftOutFiles
+              ? m(
+                  msg`Left out files of other chats: ${{ count: result.value.commit.leftOutFiles }}`,
+                )
+              : null,
+          ]
+            .filter(Boolean)
+            .join("\n"),
           prUrl: result.value.toast.cta.kind === "open_pr" ? result.value.toast.cta.url : undefined,
         });
         return result;

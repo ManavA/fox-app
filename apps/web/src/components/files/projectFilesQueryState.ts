@@ -39,12 +39,20 @@ export function optimisticFileAtom(
 }
 
 // Dirty contents must survive a closed preview, including failed or unauthorized saves.
-const unsavedFileMounts = new Map<ReturnType<typeof optimisticFileAtom>, () => void>();
+const unsavedFileMounts = new Map<
+  ReturnType<typeof optimisticFileAtom>,
+  {
+    readonly unmount: () => void;
+    readonly environmentId: EnvironmentId;
+    readonly cwd: string;
+    readonly relativePath: string;
+  }
+>();
 
 function releaseUnsavedFile(atom: ReturnType<typeof optimisticFileAtom>): void {
-  const unmount = unsavedFileMounts.get(atom);
+  const mount = unsavedFileMounts.get(atom);
   unsavedFileMounts.delete(atom);
-  unmount?.();
+  mount?.unmount();
 }
 
 interface ProjectQueryState<A> {
@@ -101,7 +109,12 @@ export function setProjectFileQueryData(
   const atom = optimisticFileAtom(environmentId, cwd, relativePath);
   const previous = appAtomRegistry.get(atom);
   if (!unsavedFileMounts.has(atom)) {
-    unsavedFileMounts.set(atom, appAtomRegistry.mount(atom));
+    unsavedFileMounts.set(atom, {
+      unmount: appAtomRegistry.mount(atom),
+      environmentId,
+      cwd,
+      relativePath,
+    });
   }
   appAtomRegistry.set(atom, {
     ...(previous?.saved === false
@@ -161,19 +174,24 @@ export function updateUnsavedProjectFile(
   });
 }
 
-/** Whether a file has typed text that is not on disk, going by the finished saves. */
-export const hasUnsavedProjectFile = (): boolean =>
-  [...unsavedFileMounts.keys()].some((atom) => {
+/** The files with typed text that is not on disk, going by the finished saves. */
+export const unsavedProjectFiles = () =>
+  [...unsavedFileMounts].flatMap(([atom, { environmentId, cwd, relativePath }]) => {
     const file = appAtomRegistry.get(atom);
-    if (file?.saved !== false) return false;
+    if (file?.saved !== false) return [];
     // An edit taken back leaves the text the file already holds.
     const revision = fileContentRevision(file.data.contents);
     const isFileText =
       !file.changedOnDisk &&
       !!file.replaces?.length &&
       file.replaces.every((replaced) => replaced === revision);
-    return !isFileText;
+    if (isFileText) return [];
+    // A save may still arrive without an answer, and must not look like somebody else's change.
+    const replaces = [...(file.replaces ?? []), revision];
+    return [{ environmentId, cwd, relativePath, contents: file.data.contents, replaces }];
   });
+
+export const hasUnsavedProjectFile = (): boolean => unsavedProjectFiles().length > 0;
 
 export function confirmProjectFileQueryData(
   environmentId: EnvironmentId,

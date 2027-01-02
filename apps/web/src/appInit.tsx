@@ -26,6 +26,7 @@ import {
 } from "./components/chat/threadOverlayRetention";
 import { resolveWindowTitleThreadStatus } from "./components/Sidebar.logic";
 import { startSshPasswordPromptQueue } from "./components/desktop/SshPasswordPromptDialog";
+import { FILE_DRAFTS_KEY } from "./components/files/fileDraftStorage";
 import { startKeybindingsUpdateToasts } from "./components/KeybindingsUpdateToast";
 import { startPhoneAlerts } from "./phoneAlertsClient";
 import { startThreadNotifications } from "./components/ThreadNotificationCoordinator";
@@ -315,6 +316,9 @@ export function startAppServices(): AppRouter {
 
   syncDocumentPinchZoomAttribute();
   installDesktopPasteAsText(window.desktopBridge, window);
+  if (isElectron && localStorage.getItem(FILE_DRAFTS_KEY) !== null) {
+    void import("./components/files/fileSaveSessions").then((files) => files.restoreFileDrafts());
+  }
   guardDomAgainstPageTranslation();
 
   startClientAppearance();

@@ -747,7 +747,13 @@ const make = Effect.gen(function* () {
       yield* change(goalId, (current) => ({
         ...current,
         countedRunId: run.id,
-        goal: { ...current.goal, status: "paused", needsYou: false, held: false },
+        goal: {
+          ...current.goal,
+          status: "paused",
+          pauseReason: run.cutByRestart === true ? "restart" : "turn-stopped",
+          needsYou: false,
+          held: false,
+        },
       }));
       return;
     }
@@ -1197,11 +1203,14 @@ const make = Effect.gen(function* () {
         if (action.type === "pause" || action.type === "stop") {
           const shell = yield* threads.getThreadShell(goal.threadId);
           const row = yield* action.type === "pause"
-            ? change(goalId, (current) => ({
-                ...current,
-                countedRunId: shell?.activeRunId ?? current.countedRunId,
-                goal: { ...current.goal, status: "paused", needsYou: false, held: false },
-              }))
+            ? change(goalId, (current) => {
+                const { pauseReason: _, ...goal } = current.goal;
+                return {
+                  ...current,
+                  countedRunId: shell?.activeRunId ?? current.countedRunId,
+                  goal: { ...goal, status: "paused", needsYou: false, held: false },
+                };
+              })
             : end(goalId, "stopped", "person");
           yield* takeBackMessages(goal);
           const activeRunId = (yield* threads.getThreadShell(goal.threadId))?.activeRunId ?? null;

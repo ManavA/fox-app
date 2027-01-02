@@ -168,7 +168,10 @@ export function GitCommitSheet(props: GitCommitSheetProps) {
       featureBranch,
       ...(commitMessage ? { commitMessage } : {}),
       ...(commitStatus?.refName ? { expectedBranch: commitStatus.refName } : {}),
-      ...(excludedFiles.size > 0 ? { filePaths: selectedFiles.map((file) => file.path) } : {}),
+      // The person saw every file here and chose them.
+      ...(excludedFiles.size > 0
+        ? { filePaths: selectedFiles.map((file) => file.path) }
+        : { chatFilesOnly: false }),
       onProgress: (event) => {
         if (event.kind === "action_failed") checkedOutBranch = event.createdBranch;
       },
