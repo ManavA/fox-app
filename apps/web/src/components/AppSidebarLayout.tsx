@@ -55,7 +55,12 @@ import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
 import ThreadSidebar from "./Sidebar";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
-import { closeAppModal, isAppModalPage } from "./sidebar/mainAppLocation";
+import {
+  closeAppModal,
+  isAppModalPage,
+  isSidebarUtilityPage,
+  navigateToMainApp,
+} from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
 import {
@@ -217,27 +222,30 @@ function registerWorkspaceFocusCommands(router: AnyRouter): () => void {
   };
 }
 
-// Escape leaves the pull requests page when no scope (a selection, a dialog,
-// a drag) claimed it, so it observes after every other scope.
-function registerPullRequestsEscapeCommand(router: AnyRouter): () => void {
+// Escape leaves pull requests, issues, workflows and project pages when no scope (a selection, a
+// dialog, a drag) claimed it, so it observes after every other scope. In a field it leaves the
+// field first.
+function registerUtilityPageEscapeCommand(router: AnyRouter): () => void {
   return registerCommands(
     {},
     {
       observe: (event, consumed) => {
         if (consumed || event.repeat || event.isComposing || event.key !== "Escape") return;
-        if (router.state.location.pathname !== "/pull-requests") return;
+        const { pathname } = router.state.location;
+        if (!isSidebarUtilityPage(pathname) || pathname.startsWith("/wrapped")) return;
+        if (event.target instanceof Element && event.target.closest(OPEN_LAYER)) return;
         event.preventDefault();
+        const wasInField = isEditableFocused(document.activeElement);
         const activeElement = document.activeElement;
         if (activeElement instanceof HTMLElement) activeElement.blur();
-        if (router.state.location.state.__TSR_index !== 0) {
-          navigateHistory("back");
-          return;
-        }
-        void router.navigate({ to: "/" });
+        if (wasInField) return;
+        void navigateToMainApp(router);
       },
     },
   );
 }
+
+const OPEN_LAYER = "[role=dialog],[role=alertdialog],[role=menu]";
 
 const MODIFIER_KEYS = new Set(["Alt", "Control", "Meta", "Shift"]);
 
@@ -347,7 +355,7 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
     registerThreadUndoCommands(router, readSidebarVisible),
     registerNavigationHistoryCommands(router),
     registerWorkspaceFocusCommands(router),
-    registerPullRequestsEscapeCommand(router),
+    registerUtilityPageEscapeCommand(router),
     registerMenuAction("open-settings", toggleSettings),
     registerMenuAction(
       "open-help",

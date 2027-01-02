@@ -327,7 +327,7 @@ import {
   useSidebarOutlines,
 } from "./sidebar/SidebarThreadGroup";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
-import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
+import { isSidebarUtilityPage, useLeaveOpenPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarAttention } from "./peek/AttentionList";
@@ -1283,6 +1283,7 @@ export default function Sidebar({
   const allShellsBootstrapped = useAllEnvironmentShellsBootstrapped();
   const delegatedUnderParent = useDelegatedUnderParent();
   const router = useRouter();
+  const leaveOpenPage = useLeaveOpenPage();
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const composerRef = useComposerHandleContext();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
@@ -4266,11 +4267,14 @@ export default function Sidebar({
         defaultProjectRef: newThreadContext.defaultProjectRef,
         handleNewThread: (ref) => handleNewThread(readNewThreadProjectRef(ref)),
       }).then((started) => {
-        if (!started) openCommandPalette({ open: "new-thread-in" });
+        if (started) return;
+        leaveOpenPage();
+        openCommandPalette({ open: "new-thread-in" });
       });
       return;
     }
     if (isMobile) setOpenMobile(false);
+    leaveOpenPage();
     openCommandPalette({ open: "new-thread-in" });
   };
 

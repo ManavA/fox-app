@@ -1,4 +1,3 @@
-import { focusWorkWindow } from "../ui/WorkWindow";
 import { Menu, MenuItem, MenuPopup } from "../ui/menu";
 import { SampleOffer } from "../tour/SampleOffer";
 import { useMemoryOffered } from "../../state/memory";
@@ -56,7 +55,7 @@ import {
 import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
 import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { IssueGlyph } from "../issue/issuePresentation";
-import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
+import { isSidebarUtilityPage, useLeavePage, useNavigateToMainApp } from "./mainAppLocation";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
@@ -320,6 +319,7 @@ function SidebarUtilityItem({
 const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const navigate = useNavigate();
   const navigateToMainApp = useNavigateToMainApp();
+  const leavePage = useLeavePage();
   const gt = useGT();
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const isOnUtilityPage = useLocation({
@@ -361,6 +361,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   };
   const handleSettingsClick = () => {
     closeMobileSidebar();
+    if (leavePage("/settings")) return;
     if (first) {
       void navigate({
         to: "/settings/tools",
@@ -368,21 +369,14 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
         hash: mcpFailureRowId(first.failure),
         hashScrollIntoView: false,
       });
-    } else if (!focusWorkWindow("settings")) {
+    } else {
       void navigate({ to: "/settings" });
     }
   };
 
-  const openPage = (to: "/scheduled-tasks" | "/memory", windowId: string) => {
+  const togglePage = (to: "/scheduled-tasks" | "/memory" | "/usage") => {
     closeMobileSidebar();
-    if (!focusWorkWindow(windowId)) void navigate({ to });
-  };
-
-  const handleUsageClick = () => {
-    if (isMobile) {
-      setOpenMobile(false);
-    }
-    if (!focusWorkWindow("usage")) void navigate({ to: "/usage" });
+    if (!leavePage(to)) void navigate({ to });
   };
 
   const handleWrappedClick = () => {
@@ -419,13 +413,13 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
           <SidebarUtilityItem
             icon={<CalendarClockIcon />}
             label={gt`Scheduled tasks`}
-            onClick={() => openPage("/scheduled-tasks", "scheduled-tasks")}
+            onClick={() => togglePage("/scheduled-tasks")}
           />
           {memoryOffered ? (
             <SidebarUtilityItem
               icon={<BookmarkIcon />}
               label={gt`Memory`}
-              onClick={() => openPage("/memory", "memory")}
+              onClick={() => togglePage("/memory")}
             />
           ) : null}
           {pullRequestsSupported && !hiddenEntries.includes("pullRequests") ? (
@@ -447,7 +441,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             <SidebarUtilityItem
               icon={<ChartNoAxesColumnIcon />}
               label={gt`Usage`}
-              onClick={handleUsageClick}
+              onClick={() => togglePage("/usage")}
             />
           ) : null}
           {WRAPPED_OFFERED ? (

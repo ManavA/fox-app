@@ -16,6 +16,7 @@ import { useId, useState } from "react";
 
 import { requestConfirmDialog } from "../../confirmDialog";
 import { useClientSettings } from "../../hooks/useSettings";
+import { usePageDraft } from "../../lib/pageDraft";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useQuietThreadShells } from "../../state/entities";
 import { ScheduledRelativeLabel } from "../settings/ScheduledRelativeLabel";
@@ -420,7 +421,7 @@ function Settings({
 }) {
   const gt = useGT();
   const { busy, error, run } = useBotAction(environmentId);
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const [draft, setDraft] = usePageDraft<Draft | null>(`bot:${environmentId}:${bot.botId}`, null);
   const { name, icon, role, agent, mode, projectId, runsPerDay, minutesPerRun } = bot;
   const shown = draft ?? {
     version: bot.version,

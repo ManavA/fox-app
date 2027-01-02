@@ -11,6 +11,7 @@ import { usePortalContainer } from "./portal-container";
 
 type Frame = { x: number; y: number; width: number; height: number };
 type View = { width: number; height: number };
+type Area = { left: number; top: number; right: number; bottom: number };
 type Gesture = { frame: Frame; x: number; y: number; edge: string; next?: Frame };
 const resizeEdges = [
   ["n", "inset-x-2 top-0 h-2 cursor-ns-resize"],
@@ -70,6 +71,7 @@ export function WorkWindow({
   showCloseButton,
   windowRef,
   minimized = false,
+  area,
   ...props
 }: Primitive.Popup.Props & {
   windowId: string;
@@ -77,13 +79,15 @@ export function WorkWindow({
   initialHeight?: number;
   showCloseButton?: boolean;
   minimized?: boolean;
+  /** The part of the page the window stays in, so that what is beside it can be clicked. */
+  area?: Area | undefined;
   windowRef?: RefObject<HTMLDivElement | null>;
 }) {
   const gt = useGT();
   const container = usePortalContainer();
   const view = container?.ownerDocument.defaultView ?? window;
   const titlebarHeight = useNativeTitlebarHeight();
-  const top = Math.max(8, titlebarHeight);
+  const top = Math.max(8, titlebarHeight, area === undefined ? 0 : area.top + 4);
   const storageKey = `t3code:work-window:${windowId}`;
   const readView = (): View => ({ width: view.innerWidth, height: view.innerHeight });
   const [viewport, setViewport] = useState(readView);
@@ -104,14 +108,16 @@ export function WorkWindow({
   }, [view]);
 
   const small = viewport.width < 640 || viewport.height < 420;
-  const maxWidth = Math.max(0, viewport.width - 16);
+  const left = (area?.left ?? 0) + 8;
+  const right = (area?.right ?? viewport.width) - 8;
+  const maxWidth = Math.max(0, right - left);
   const maxHeight = Math.max(0, viewport.height - top - 8);
   const minWidth = Math.min(360, maxWidth);
   const minHeight = Math.min(240, maxHeight);
   const width = clamp(frame?.width ?? initialWidth, minWidth, maxWidth);
   const height = clamp(frame?.height ?? initialHeight, minHeight, maxHeight);
   const normal = {
-    x: clamp(frame?.x ?? (viewport.width - width) / 2, 8, viewport.width - width - 8),
+    x: clamp(frame?.x ?? (left + right - width) / 2, left, right - width),
     y: clamp(frame?.y ?? (viewport.height + top - height) / 2, top, viewport.height - height - 8),
     width,
     height,
@@ -124,7 +130,7 @@ export function WorkWindow({
         height: Math.max(0, viewport.height - titlebarHeight),
       }
     : large
-      ? { x: 8, y: top, width: maxWidth, height: maxHeight }
+      ? { x: left, y: top, width: maxWidth, height: maxHeight }
       : normal;
 
   function begin(event: PointerEvent<HTMLDivElement>) {
@@ -146,23 +152,21 @@ export function WorkWindow({
     if (!start.next && Math.abs(dx) + Math.abs(dy) < 4) return;
     const base = start.frame;
     const edge = start.edge;
-    const right = base.x + base.width;
+    const baseRight = base.x + base.width;
     const bottom = base.y + base.height;
-    const x = edge.includes("w") ? clamp(base.x + dx, 8, right - minWidth) : base.x;
+    const x = edge.includes("w") ? clamp(base.x + dx, left, baseRight - minWidth) : base.x;
     const y = edge.includes("n") ? clamp(base.y + dy, top, bottom - minHeight) : base.y;
     const next =
       edge === ""
         ? {
             ...base,
-            x: clamp(x + dx, 8, viewport.width - base.width - 8),
+            x: clamp(x + dx, left, right - base.width),
             y: clamp(y + dy, top, viewport.height - base.height - 8),
           }
         : {
             x,
             y,
-            width: edge.includes("e")
-              ? clamp(base.width + dx, minWidth, viewport.width - x - 8)
-              : right - x,
+            width: edge.includes("e") ? clamp(base.width + dx, minWidth, right - x) : baseRight - x,
             height: edge.includes("s")
               ? clamp(base.height + dy, minHeight, viewport.height - y - 8)
               : bottom - y,

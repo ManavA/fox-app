@@ -3,6 +3,7 @@ import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 
 import { AppRoot } from "~/AppRoot";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import { __forgetPageDraftsForTests } from "~/lib/pageDraft";
 import { getRouter } from "~/router";
 import { render } from "./render";
 
@@ -13,6 +14,7 @@ type AppRouter = ReturnType<typeof getRouter>;
  * `beforeRender` gets the loaded router, for a test that watches where the first render goes.
  */
 export async function openApp(path: string, beforeRender?: (router: AppRouter) => void) {
+  __forgetPageDraftsForTests();
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     windowLayout: "classic",

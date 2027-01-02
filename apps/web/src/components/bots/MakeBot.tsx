@@ -11,12 +11,13 @@ import {
   botTextFits,
 } from "@t3tools/contracts/bots";
 import { T, useGT, useMessages } from "gt-react";
-import { useId, useState } from "react";
+import { useId } from "react";
 
 import { openCommandPalette } from "../../commandPaletteBus";
 import { useConnectAgent } from "../../hooks/useConnectAgent";
 import { useCurrentProjectRef } from "../../hooks/useCurrentProjectRef";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
+import { usePageDraft } from "../../lib/pageDraft";
 import { randomUUID } from "../../lib/utils";
 import { useProjects } from "../../state/entities";
 import { useManagedPolicy } from "../../state/managedPolicy";
@@ -56,8 +57,8 @@ export function MakeBot({
   const sentenceId = useId();
   const exampleId = useId();
   const routineSwitchId = useId();
-  const [sentence, setSentence] = useState("");
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const [sentence, setSentence] = usePageDraft(`bot-sentence:${environmentId}`, "");
+  const [draft, setDraft] = usePageDraft<Draft | null>(`bot-new:${environmentId}`, null);
   const { busy, error, run } = useBotAction(environmentId);
   const projects = useProjects().filter((project) => project.environmentId === environmentId);
   const current = useCurrentProjectRef();
@@ -234,7 +235,10 @@ export function MakeBot({
           }
         : {}),
     });
-    if (made?.bot != null) onMade(made.bot);
+    if (made?.bot == null) return;
+    setSentence("");
+    setDraft(null);
+    onMade(made.bot);
   };
   return (
     <form

@@ -6,6 +6,7 @@ import {
   isCommandPaletteMounted,
   useCommandPaletteStore,
 } from "../commandPaletteStore";
+import { closeAppModal } from "../components/sidebar/mainAppLocation";
 import { overlayModeForCommand } from "../components/CommandPalette.logic";
 import { APPEARANCE_OPTIONS, notifyThemeSaveFailure } from "../components/CommandPaletteThemeItems";
 import { toggleThemeEditorForTheme } from "../components/settings/themeEditorStore";
@@ -145,7 +146,8 @@ export function installCommandPaletteCommands(
         consume(event);
         if (event.repeat) return;
         dispatchCommandPalette({ _tag: "SetOpen", open: false });
-        void router.navigate({ to: "/usage" });
+        if (router.state.location.pathname === "/usage") void closeAppModal(router);
+        else void router.navigate({ to: "/usage" });
       },
       "commandPalette.toggle": togglePalette,
       "filePicker.toggle": toggleOverlay("filePicker.toggle"),

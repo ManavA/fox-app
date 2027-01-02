@@ -13,6 +13,7 @@ import { ArchiveRestoreIcon, PencilIcon, PlusIcon, SearchIcon, Trash2Icon } from
 import { useState } from "react";
 
 import { useCurrentProjectRef } from "../../hooks/useCurrentProjectRef";
+import { usePageDraft } from "../../lib/pageDraft";
 import { useProjects } from "../../state/entities";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import {
@@ -245,7 +246,10 @@ function NoteRow({
   readonly onRestore: () => void;
 }) {
   const gt = useGT();
-  const [draft, setDraft] = useState<string | null>(null);
+  const [draft, setDraft] = usePageDraft<string | null>(
+    `note:${environmentId}:${note.handle}`,
+    null,
+  );
   const project = useProjects().find(
     (project) => project.environmentId === environmentId && project.id === note.projectId,
   );
@@ -266,11 +270,6 @@ function NoteRow({
             maxLength={MEMORY_NOTE_MAX_CHARS}
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
-              event.stopPropagation();
-              setDraft(null);
-            }}
           />
           <div className="flex justify-end gap-2">
             <Button type="button" size="sm" variant="ghost" onClick={() => setDraft(null)}>

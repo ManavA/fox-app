@@ -9,6 +9,7 @@ import { PlusIcon, SlidersHorizontalIcon } from "lucide-react";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { cn } from "../../lib/utils";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
+import { useLeavePage } from "../sidebar/mainAppLocation";
 import { Button } from "../ui/button";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -31,6 +32,7 @@ export function SidebarBots({
 }) {
   const gt = useGT();
   const navigate = useNavigate();
+  const leavePage = useLeavePage();
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const [expanded, setExpanded] = useLocalStorage(EXPANDED_KEY, true, Schema.Boolean);
   const bots = useBots().filter(({ environmentId }) => !excludedEnvironmentIds.has(environmentId));
@@ -78,6 +80,7 @@ export function SidebarBots({
                 aria-label={gt`Make a Bot`}
                 onClick={() => {
                   leave();
+                  if (leavePage("/bots", ({ make }) => make === true)) return;
                   void navigate({ to: "/bots", search: { make: true } });
                 }}
               />
@@ -117,6 +120,7 @@ function BotRow({
 }) {
   const gt = useGT();
   const navigate = useNavigate();
+  const leavePage = useLeavePage();
   const openChat = useOpenBotChat();
   const primary = usePrimaryEnvironmentId();
   const { presentationById } = useEnvironments();
@@ -169,6 +173,10 @@ function BotRow({
               aria-label={gt`Settings of ${{ name: bot.name }}`}
               onClick={() => {
                 onLeave();
+                if (
+                  leavePage("/bots", (open) => open.env === environmentId && open.bot === bot.botId)
+                )
+                  return;
                 void navigate({ to: "/bots", search: { env: environmentId, bot: bot.botId } });
               }}
             />

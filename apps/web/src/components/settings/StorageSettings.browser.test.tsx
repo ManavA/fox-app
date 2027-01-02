@@ -254,6 +254,10 @@ it("discards an unsaved edit to a saved retention age on Escape without closing 
 
   await paste("+");
   await expect.element(input).toHaveValue("30");
+  // With nothing to discard, the first Escape leaves the field and the second one Settings.
+  await userEvent.keyboard("{Escape}");
+  await expect.element(input).not.toHaveFocus();
+  await expect.element(settings).toHaveAttribute("data-open");
   await userEvent.keyboard("{Escape}");
   await expect.element(settings).not.toBeInTheDocument();
   expect(state.update).not.toHaveBeenCalled();

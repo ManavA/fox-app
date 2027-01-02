@@ -5,8 +5,10 @@ import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { getCommandPaletteOpener } from "../commandPaletteStore";
+import { isEditableFocused } from "../lib/editableFocus";
 import { requestWorkspaceContentFocus } from "../lib/workspaceFocus";
 import { useCloseAppModal } from "./sidebar/mainAppLocation";
+import { usePageArea } from "./usePageArea";
 import { GlobalVoiceInputIndicator } from "./chat/GlobalVoiceInputIndicator";
 import { Button } from "./ui/button";
 import { WorkWindow } from "./ui/WorkWindow";
@@ -37,6 +39,7 @@ export function AppRouteModal({
       (document.activeElement instanceof HTMLElement ? document.activeElement : null),
   );
   const router = useRouter();
+  const area = usePageArea();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- popups opened before a keyboard shortcut opened the modal would stay drawn above it
   useEffect(closeOpenPopups, []);
   // Leaving the page without closing (Navigation: Back) unmounts a focused field during a
@@ -75,14 +78,23 @@ export function AppRouteModal({
         ) {
           return eventDetails.cancel();
         }
-        // Esc from a layer outside Base UI (Clerk's modals) is that layer's to handle.
+        // Esc from a layer outside Base UI (Clerk's modals) is that layer's to handle. The sidebar
+        // and the tabs are no layer: a click there takes the focus, and Esc still leaves the page.
         const target = eventDetails.event.target;
         if (
           eventDetails.reason === "escape-key" &&
           target !== document.body &&
-          target instanceof Node &&
-          !popupRef.current?.contains(target)
+          target instanceof Element &&
+          !popupRef.current?.contains(target) &&
+          target.closest('[data-slot="sidebar-wrapper"]') === null
         ) {
+          return eventDetails.cancel();
+        }
+        // The first Esc leaves the field, and its blur keeps what was typed.
+        if (eventDetails.reason === "escape-key" && isEditableFocused()) {
+          const field = document.activeElement;
+          if (popupRef.current?.contains(field)) popupRef.current.focus({ preventScroll: true });
+          else if (field instanceof HTMLElement) field.blur();
           return eventDetails.cancel();
         }
         // Closing unmounts a focused field without a blur, so commit-on-blur rows would
@@ -98,6 +110,7 @@ export function AppRouteModal({
       <WorkWindow
         windowId={windowId}
         windowRef={popupRef}
+        area={area}
         initialWidth={1080}
         initialHeight={760}
         finalFocus={(closeType) => {

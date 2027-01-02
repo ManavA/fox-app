@@ -130,6 +130,8 @@ import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/envir
 import { useNavigate } from "@tanstack/react-router";
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useStore } from "zustand";
+import { useLeaveOpenPage } from "../components/sidebar/mainAppLocation";
+import { setTabStrip } from "../components/usePageArea";
 import { TabsRightPanelProvider } from "../components/chat/ChatRightPanelContext";
 import { RightPanelMaximizeControl } from "../components/chat/PanelLayoutControls";
 import { readThreadShell } from "../state/entities";
@@ -206,6 +208,7 @@ export function WorkspaceView({
   readonly renderChat: (thread: ScopedThreadRef, host: ScopedThreadRef) => ReactNode;
 }) {
   const navigate = useNavigate();
+  const leaveOpenPage = useLeaveOpenPage();
   const workspaceId = useId();
   const view = useOwnerWindow();
   const terminalActions = useThreadTerminalActions(thread);
@@ -307,6 +310,11 @@ export function WorkspaceView({
   const chatInTitleRow =
     !phone && !zoomed && mainTerminalId === undefined && shownPanes.includes("chat");
   const titlebar = useRef<HTMLDivElement>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an open page measures where the tabs end
+  useLayoutEffect(() => {
+    setTabStrip(titlebar.current);
+    return () => setTabStrip(null);
+  }, []);
 
   const showPaneFocus = !zoomed && shownPanes.length > 1;
   const sheetPane =
@@ -859,6 +867,7 @@ export function WorkspaceView({
 
   const select = ({ id }: WorkspaceTab) => {
     if (id === active) {
+      leaveOpenPage();
       const current = findWorkspaceTab(workspaceLayoutStore.getState().layout, project, id);
       if (current) focusPane(workspaceTabFocus(current).paneId);
       return;

@@ -17,6 +17,10 @@ In a web browser, plain `F6` may focus the browser toolbar. Use `mod+F6` and `mo
 - `F2`: Renames the focused chat.
 - `Shift+F10` (or Context Menu key): Opens the focused chat's menu (`Esc` closes it).
 
+## Leave a page
+
+Usage, Settings, Scheduled tasks, Memory, Bots, Pull requests and Issues open from the sidebar. Click a tab, a chat or **New chat** to leave such a page, or press `Esc`. In a text field, the first `Esc` leaves the field and the second one the page. In **Memory** and **Make a Bot**, your text is still there when you come back. Usage, Settings and Scheduled tasks also close with the button that opened them.
+
 ## Focus behavior
 
 - Closing the command palette returns focus to the composer in chat (or the previous control elsewhere).

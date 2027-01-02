@@ -1,4 +1,4 @@
-import { useNavigate, useRouter, type AnyRouter, type HistoryState } from "@tanstack/react-router";
+import { useRouter, type AnyRouter, type HistoryState } from "@tanstack/react-router";
 
 import { readWorkspaceStartupTab } from "../../workspaceLayoutStore";
 import { GUEST_PAGE_PATH } from "../../guestPage";
@@ -225,14 +225,38 @@ export function getAppModalReturnWorkspacePrimary() {
 }
 
 export function useNavigateToMainApp() {
-  const navigate = useNavigate();
-  return () => navigate(mainAppLocation ?? { href: "/" });
+  const router = useRouter();
+  return () => navigateToMainApp(router);
+}
+
+/** Leaves a utility page for the last chat or start page. */
+export function navigateToMainApp(router: AnyRouter) {
+  return router.navigate(mainAppLocation ?? { href: "/" });
 }
 
 /** Leaves Settings or Usage for the page that opened it. */
 export function useCloseAppModal() {
   const router = useRouter();
   return () => closeAppModal(router);
+}
+
+/** Leaves the page that is open over the chat, for controls that open nothing else. */
+export function useLeaveOpenPage() {
+  const router = useRouter();
+  return () => {
+    if (isAppModalPage(router.state.location.pathname)) void closeAppModal(router);
+  };
+}
+
+/** Leaves the page at `path` when it is the open one: the control that opens a page also closes it. */
+export function useLeavePage() {
+  const router = useRouter();
+  return (path: string, isSame: (search: Record<string, unknown>) => boolean = () => true) => {
+    const { pathname, search } = router.state.location;
+    if ((pathname !== path && !pathname.startsWith(`${path}/`)) || !isSame(search)) return false;
+    void closeAppModal(router);
+    return true;
+  };
 }
 
 export function closeAppModal(router: AnyRouter) {
