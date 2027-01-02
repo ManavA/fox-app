@@ -327,7 +327,6 @@ export function WelcomePage({
       if (nextStep !== undefined) goTo(nextStep);
     },
   };
-  const skip: SetupAction = { ...next, label: gt`Skip this step` };
   const back: SetupAction | null =
     previousStep !== undefined
       ? {
@@ -418,7 +417,7 @@ export function WelcomePage({
       ),
       main:
         onlyStep === null
-          ? { ...next, disabled: !agentReady }
+          ? next
           : {
               label: continueLabel,
               onClick:
@@ -437,13 +436,10 @@ export function WelcomePage({
               onClick: () => void trySample(),
             },
           }),
-      skip: agentReady
-        ? null
-        : onlyStep === null
-          ? skip
-          : close === undefined
-            ? { label: gt`Start without an agent`, onClick: () => leave() }
-            : null,
+      skip:
+        !agentReady && onlyStep !== null && close === undefined
+          ? { label: gt`Start without an agent`, onClick: () => leave() }
+          : null,
     },
     try: {
       title: gt`Try Fox with a sample project`,
@@ -498,9 +494,13 @@ export function WelcomePage({
       main={view.main}
       second={view.second}
       note={
-        onlyStep === null && permission && (step === "look" || step === "agents") && view.skip
-          ? gt`What agents may do if you skip: ${{ mode: permission.label }}. ${{ meaning: permission.description }}`
-          : null
+        step === "agents" && !agentReady
+          ? onlyStep === null
+            ? gt`No agent is ready yet. You can continue without one and connect it later.`
+            : gt`You can continue as soon as an agent is ready.`
+          : step === "look" && permission
+            ? gt`What agents may do if you skip: ${{ mode: permission.label }}. ${{ meaning: permission.description }}`
+            : null
       }
       canClose={!isImporting && !isFinishing}
       onClose={onlyStep === null ? close : undefined}

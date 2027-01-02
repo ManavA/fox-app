@@ -93,7 +93,7 @@ export function SetupFrame({
   readonly main: SetupAction;
   /** Another way on, beside the main one. */
   readonly second?: SetupAction | undefined;
-  /** What skipping this step means. */
+  /** What skipping this step means, or what it still needs. */
   readonly note?: string | null | undefined;
   /** Indexing goes on without the page, so it holds the steps but not the way out. */
   readonly canClose: boolean;

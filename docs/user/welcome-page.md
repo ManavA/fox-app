@@ -3,7 +3,7 @@
 The Welcome page sets up Fox in four short screens on a fresh local installation. You can skip every one of them. Only a ready agent matters for chatting.
 
 1. **Look**: Choose light, dark, or system mode and a color theme. Point at a theme to see all of Fox in it, and click to keep it. If this computer has a Ghostty config, **Use my Ghostty look** takes its colors, font and cursor, and **Undo** puts your own back. [Appearance and themes](./appearance.md)
-2. **Agents and permissions**: Install and sign in to an agent, and choose how much agents may do. In the desktop app on a Mac, also give Fox the permissions agents need to use your apps. Each agent has a line that says which account or plan it needs. **Try a sample first, no account needed** opens the sample project at once, and **Skip this step** goes on without an agent.
+2. **Agents and permissions**: Install and sign in to an agent, and choose how much agents may do. In the desktop app on a Mac, also give Fox the permissions agents need to use your apps. Each agent has a line that says which account or plan it needs. **Try a sample first, no account needed** opens the sample project at once. **Continue** also works without an agent, and you can connect one later.
 3. **Sample project**: Try Fox on a small made-up project, open your own, or choose **Not now**. [Sample project](#sample-project)
 4. **Open a folder**: Choose a recent folder, look for another one, type its path, or clone a repository. **Start without a folder** gives the chat an empty folder of its own. You can also import projects and chats from Codex and Claude Code.
 
@@ -53,7 +53,7 @@ Codex on another device shows a code instead: copy it, then enter it on the page
 - **Desktop CLI**: Click **Add to PATH** if the `fox-app` command isn't yet on your shell `PATH`.
 - **From a chat**: Without a ready agent, the message box says **Connect an agent first**, and **Connect an agent** opens this page. When an agent is not signed in, **Open agent settings** opens that agent in **Agents & accounts**.
 
-After sign-in, the same agent stays open. Check the account, then choose **Continue** or, after **Set up all**, **Next agent**. Use **Switch account** or **Sign out** if you used the wrong account. Fox asks first because signing out may also affect the agent’s command line on this computer. You can manage the same accounts in **Settings → Agents & accounts**. **Skip this step** goes on without an agent.
+After sign-in, the same agent stays open. Check the account, then choose **Continue** or, after **Set up all**, **Next agent**. Use **Switch account** or **Sign out** if you used the wrong account. Fox asks first because signing out may also affect the agent’s command line on this computer. You can manage the same accounts in **Settings → Agents & accounts**. During setup, **Continue** also works without an agent.
 
 FoxDB comes with the desktop app and helps supported agents find project code and use saved notes. Ask in chat as usual. **Settings → Agents & accounts** has the FoxDB and Fox skills switches, and shows what to do if either one has a problem.
 

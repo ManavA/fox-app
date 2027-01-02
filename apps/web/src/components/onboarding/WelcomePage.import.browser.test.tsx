@@ -562,12 +562,15 @@ it("leaves the Settings import with Back or Escape without importing or finishin
   expect(state.onDone).not.toHaveBeenCalled();
 });
 
-it("waits for a ready agent to go on, and setup still finishes without one", async () => {
+it("goes on from the agents without one, and says that one can come later", async () => {
   using _now = setup();
   appAtomRegistry.set(state.providers as Atom.Writable<ReadonlyArray<ServerProvider>>, []);
   await using _screen = await mountWelcome({ step: "agents" });
-  expect(button("Continue").disabled).toBe(true);
-  await click("Skip this step");
+  expect(pageText()).toContain(
+    "No agent is ready yet. You can continue without one and connect it later.",
+  );
+  expect(pageText()).not.toContain("Skip this step");
+  await click("Continue");
   // With no agent turned on there is no history to look through.
   expect(pageText()).not.toContain("Import projects and chats");
   expect(state.scan).not.toHaveBeenCalled();

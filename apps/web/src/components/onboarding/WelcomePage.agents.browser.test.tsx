@@ -452,7 +452,7 @@ it("starts with three closed rows, then installs every agent at once and opens t
   // Codex waits its turn, and its row still shows its install.
   expect(pageText()).toContain("Installing · 96 of 160 MB");
   // Installs go on while another step is open.
-  await click("Skip this step");
+  await click("Continue");
   expect(pageText()).toContain("Open a folder");
   await click("Back");
   expect(pageText()).toContain("Installing · 96 of 160 MB");
@@ -1222,6 +1222,9 @@ it.each([
   );
   if (!had) {
     await expect.element(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+    await expect
+      .element(screen.getByText("You can continue as soon as an agent is ready."))
+      .toBeVisible();
     await act(async () => setProviders([agent("codex", "Codex")]));
   }
   await screen.getByRole("button", { name: "Continue" }).click();
